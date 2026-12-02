@@ -60,6 +60,8 @@ beforeAll(() => {
   for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
     if (existsSync(join(FIXTURE_CONFIG, "..", f)))
       copyFileSync(join(FIXTURE_CONFIG, "..", f), join(project, f));
+  // The release session.sh records for a tender (RISA-1559: release-cycle.mjs compares it).
+  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "risa", version: "9.8.7" }));
   mkdirSync(join(project, "loops"));
   copyLoops(project, { roots: ROOTS, extra: EXTRA });
   cpSync(join(HERE, "prompts"), join(project, "loops/prompts"), { recursive: true });
@@ -97,7 +99,7 @@ describe("session.sh tender", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     const record = rec("tender");
-    expect(record).toMatchObject({ kind: "tender", model: "sonnet", remote: "tender" });
+    expect(record).toMatchObject({ kind: "tender", model: "sonnet", remote: "tender", release: "9.8.7" });
     expect(record.persona).toBeFalsy();
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 2)).toEqual(["--settings", SETTINGS]);

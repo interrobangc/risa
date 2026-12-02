@@ -6,10 +6,12 @@
 // the real ~/.local/bin.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readlinkSync,
   realpathSync,
   symlinkSync,
@@ -22,6 +24,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { installPlan, tagCommit } from "./install.mjs";
 import { relink } from "./link-check.mjs";
+import { cycleAfterRelink, cycleSessions } from "./release-cycle.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { readRecord, writeRecord } from "./sessions.mjs";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const RISA = join(HERE, "bin", "risa");
@@ -252,5 +257,164 @@ describe("tagCommit", () => {
     expect(tagCommit(out, "v1.0.0")).toBe("bbb");
     expect(tagCommit("ddd\trefs/tags/v2.0.0\n", "v2.0.0")).toBe("ddd");
     expect(tagCommit(out, "v3.0.0")).toBeNull();
+  });
+});
+
+describe("a new release cycles a managed tender and coordinator on an older prompt (RISA-1559)", () => {
+  /**
+   * A fixture: a releases folder (RISA_RELEASES_DIR) whose fake releases render their
+   * prompts from PROMPTS and log their end and open calls to a file, and a main checkout
+   * (MAIN, risa.json the sample's, PIN its risaVersion) with its session records.
+   */
+  const fixture = () => {
+    const dir = mkdtempSync(join(root, "cycle-"));
+    const log = join(dir, "calls.log");
+    writeFileSync(log, "");
+    const env = { ...clean(), HOME: dir, RISA_RELEASES_DIR: join(dir, "releases"), CYCLE_LOG: log };
+    /** Release VERSION, rendering PROMPTS (role → text); its folder. */
+    const release = (/** @type {string} */ version, /** @type {Record<string, string>} */ prompts) => {
+      const folder = join(env.RISA_RELEASES_DIR, `v${version}`);
+      mkdirSync(join(folder, "loops"), { recursive: true });
+      writeFileSync(join(folder, "package.json"), JSON.stringify({ version }));
+      const script = (/** @type {string} */ name, /** @type {string} */ body) => {
+        writeFileSync(join(folder, "loops", name), `#!/usr/bin/env bash\n${body}\n`);
+        chmodSync(join(folder, "loops", name), 0o755);
+      };
+      script(
+        "prompt.sh",
+        `case $1 in ${Object.entries(prompts)
+          .map(([role, text]) => `${role}) echo ${JSON.stringify(text)} ;;`)
+          .join(" ")} *) exit 1 ;; esac`,
+      );
+      script("end-session.sh", `echo "v${version} end $*" >> "$CYCLE_LOG"; echo "Ending $1."`);
+      script("open-session.sh", `echo "v${version} open $*" >> "$CYCLE_LOG"; echo "Opened $1."`);
+      return folder;
+    };
+    /** A main checkout under DIR named NAME, pinning PIN when given; its path. */
+    const repo = (/** @type {string} */ name, pin = "") => {
+      const main = join(dir, name);
+      mkdirSync(main, { recursive: true });
+      const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+      writeFileSync(
+        join(main, "risa.json"),
+        JSON.stringify({ ...sample, name, ...(pin ? { risaVersion: pin } : {}) }),
+      );
+      return main;
+    };
+    /** MAIN's record for KIND (a live one, per the injected liveness). */
+    const record = (
+      /** @type {string} */ main,
+      /** @type {string} */ kind,
+      /** @type {Record<string, unknown>} */ fields,
+    ) =>
+      writeRecord(join(main, ".loops", ".sessions"), kind, {
+        kind,
+        pid: 4242,
+        started: new Date().toISOString(),
+        ...fields,
+      });
+    const calls = () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
+    return { env, release, repo, record, calls };
+  };
+  const live = () => true;
+  const idle = () => false;
+
+  it("cycles a managed tender whose prompt the new release changed, and leaves one whose prompt is the same", () => {
+    const f = fixture();
+    f.release("1.0.0", { tender: "tend the lanes", coordinator: "coordinate" });
+    const next = f.release("1.1.0", { tender: "tend the lanes and file reports", coordinator: "coordinate" });
+    const main = f.repo("alpha");
+    f.record(main, "tender", { managed: true, release: "1.0.0" });
+    /** @type {string[]} */
+    const lines = [];
+    const acts = cycleSessions({
+      main,
+      root: next,
+      env: f.env,
+      live,
+      landing: idle,
+      out: (l) => void lines.push(l),
+    });
+    expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "cycle"]]);
+    expect(f.calls()).toEqual(["v1.1.0 end tender", "v1.1.0 open tender --background"]);
+    expect(lines).toEqual([
+      "release-cycle tender: cycled (v1.0.0 → v1.1.0, its prompt changed): Opened tender.",
+    ]);
+
+    const g = fixture();
+    g.release("1.0.0", { tender: "tend the lanes" });
+    const same = g.release("1.0.1", { tender: "tend the lanes" });
+    const beta = g.repo("beta");
+    g.record(beta, "tender", { managed: true, release: "1.0.0" });
+    const kept = cycleSessions({ main: beta, root: same, env: g.env, live, landing: idle });
+    expect(kept.map((a) => [a.kind, a.action])).toEqual([["tender", "kept"]]);
+    expect(g.calls()).toEqual([]);
+    // Moved up, so the next tick renders nothing again.
+    expect(readRecord(join(beta, ".loops", ".sessions"), "tender")?.release).toBe("1.0.1");
+    expect(cycleSessions({ main: beta, root: same, env: g.env, live, landing: idle })).toEqual([]);
+  });
+
+  it("cycles a managed coordinator whose prompt changed, but leaves one with a landing under way, saying why", () => {
+    const f = fixture();
+    f.release("1.0.0", { tender: "tend", coordinator: "coordinate" });
+    const next = f.release("1.1.0", { tender: "tend", coordinator: "coordinate the fleet" });
+    const main = f.repo("alpha");
+    f.record(main, "coordinator", { managed: true, release: "1.0.0" });
+    /** @type {string[]} */
+    const lines = [];
+    const out = (/** @type {string} */ l) => void lines.push(l);
+    const left = cycleSessions({ main, root: next, env: f.env, live, landing: () => true, out });
+    expect(left.map((a) => [a.kind, a.action])).toEqual([["coordinator", "left"]]);
+    expect(lines).toEqual([
+      "release-cycle coordinator: left on v1.0.0 (its prompt changed in v1.1.0, but a landing is under way; cycled once it ends)",
+    ]);
+    expect(f.calls()).toEqual([]);
+    expect(readRecord(join(main, ".loops", ".sessions"), "coordinator")?.release).toBe("1.0.0");
+
+    const cycled = cycleSessions({ main, root: next, env: f.env, live, landing: idle });
+    expect(cycled.map((a) => [a.kind, a.action])).toEqual([["coordinator", "cycle"]]);
+    expect(f.calls()).toEqual(["v1.1.0 end coordinator", "v1.1.0 open coordinator --background"]);
+  });
+
+  it("never cycles a session opened by hand, a dead one or one with no recorded release", () => {
+    const f = fixture();
+    f.release("1.0.0", { tender: "tend", coordinator: "coordinate" });
+    const next = f.release("2.0.0", { tender: "tend anew", coordinator: "coordinate anew" });
+    const main = f.repo("alpha");
+    f.record(main, "tender", { release: "1.0.0" });
+    f.record(main, "coordinator", { managed: false, release: "1.0.0" });
+    expect(cycleSessions({ main, root: next, env: f.env, live, landing: idle })).toEqual([]);
+    f.record(main, "tender", { managed: true, release: undefined });
+    f.record(main, "coordinator", { managed: true, release: "1.0.0" });
+    expect(cycleSessions({ main, root: next, env: f.env, live: idle, landing: idle })).toEqual([]);
+    expect(cycleSessions({ main, root: next, env: f.env, live, landing: idle }).map((a) => a.kind)).toEqual([
+      "coordinator",
+    ]);
+    expect(f.calls()).toEqual(["v2.0.0 end coordinator", "v2.0.0 open coordinator --background"]);
+  });
+
+  it("after a relink, cycles each machine repo that runs the link, never one pinned to another release", () => {
+    const f = fixture();
+    f.release("1.0.0", { tender: "tend" });
+    const next = f.release("1.1.0", { tender: "tend better" });
+    const alpha = f.repo("alpha");
+    const pinned = f.repo("pinned", "1.0.0");
+    for (const main of [alpha, pinned]) f.record(main, "tender", { managed: true, release: "1.0.0" });
+    const machine = join(f.env.HOME, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: alpha }, { path: pinned }] }));
+    /** @type {string[]} */
+    const lines = [];
+    const acts = cycleAfterRelink(
+      next,
+      { ...f.env, RISA_MACHINE_CONFIG: machine },
+      (l) => void lines.push(l),
+      {
+        live,
+        landing: idle,
+      },
+    );
+    expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "cycle"]]);
+    expect(f.calls()).toEqual(["v1.1.0 end tender", "v1.1.0 open tender --background"]);
+    expect(lines).toHaveLength(1);
   });
 });

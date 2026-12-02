@@ -20,12 +20,15 @@
 // pointed at the new folder (a pinned project runs its pin whatever the link says); a
 // newer one or a dev checkout's link is left, and the line says why. `--no-link` skips
 // it and prints the line that links it instead. Nothing else in ~/.local/bin is touched.
+// A relink then cycles each machine repo's managed tender and coordinator whose prompt the
+// new release changed (RISA-1559; release-cycle.mjs cycleAfterRelink), a line each.
 // bin/risa routes here before it loads any config or resolves any pin, so it runs in a
 // project whose pinned release is the one missing.
 //
 //   node install.mjs install <version> [--from <url>] [--no-link]
 //     install=<folder> (or reused=<folder>), then link=relinked ~/.local/bin/risa: v<x> → v<version>
 //     (or link=left …: <why>; with --no-link, link=ln -sf <folder>/bin/risa ~/.local/bin/risa)
+//     then release-cycle <kind>: … for each session a relink cycled or left
 //     exit 2 with one line on a refusal
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -280,9 +283,14 @@ export async function install(argv, tool, { home = process.env.HOME || homedir()
   const { binLink, relink } = await import("./link-check.mjs");
   const env = { ...process.env, HOME: home };
   const link = noLink ? null : binLink(env);
-  console.log(
-    `link=${link ? relink(link, folder, env).line : `ln -sf ${folder}/bin/risa ~/.local/bin/risa`}`,
-  );
+  const linked = link ? relink(link, folder, env) : null;
+  console.log(`link=${linked ? linked.line : `ln -sf ${folder}/bin/risa ~/.local/bin/risa`}`);
+  // Relinked: each machine repo's managed tender and coordinator on an older prompt is
+  // cycled onto the new release (RISA-1559; release-cycle.mjs).
+  if (linked?.relinked) {
+    const { cycleAfterRelink } = await import("./release-cycle.mjs");
+    cycleAfterRelink(folder, env, (l) => console.log(l));
+  }
 }
 
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {

@@ -12,6 +12,8 @@
 # managed (--managed: the dispatcher started it), session (a hotfix's Claude
 # conversation id, below), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
+# release (a tender's or coordinator's: this tool folder's package.json version,
+# which a new release's cycle compares, release-cycle.mjs, RISA-1559),
 # clearing rotating, ended and exit; when it exits, ended and exit, but
 # only while the record's pid is still this session's (sessions.mjs set
 # --if-pid): a second session opened under the same name keeps its record
@@ -167,6 +169,11 @@ if [[ $kind == hotfix ]]; then
   fi
 fi
 session_field=${claude_session:+"session=$claude_session"}
+# The release a tender or coordinator starts on (release-cycle.mjs, RISA-1559).
+release_field=""
+if [[ $kind == tender || $kind == coordinator ]]; then
+  release_field="release=$(node -e 'try { console.log(require(process.argv[1]).version ?? "") } catch {}' "$bin/../package.json" 2> /dev/null || true)"
+fi
 
 # The Remote Control name, kept so a rotation reopens under the same one.
 remote="" prev=""
@@ -310,9 +317,9 @@ fi
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
 trap 'rm -f "$pidfile"' EXIT
 code=0
-bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= reopened= ${13:+"${13}"} ${14:+"${14}"} &&
-  echo $$ > "${12}" && shift 14 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
-  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$claude_bin" "$@" || code=$?
+bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} &&
+  echo $$ > "${12}" && shift 15 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
+  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$claude_bin" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then
