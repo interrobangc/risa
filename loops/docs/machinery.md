@@ -36,5 +36,5 @@ A `session.sh` session has `.loops/.sessions/<name>.json` till its worktree goes
 - **`{{prd}} tidy`** sorts leftovers **safe**/**ask**; `--yes` removes the safe (not dirty/unmerged work, main, sessions).
 - `rm.sh <name>` removes worktree, stack, DB, slot, merged branch (dirty: `--force`).
 - **Cross-repo side**: worktrees `<home>-<topic>[-<n>]`; slices note the home's backlog; the home's `rm` ends both.
-- **`{{prd}} cost [<topic>]`**: hub tokens per slice (`--by-day`), rows' `kind`, `subagent`; `ledger --standing` sweeps standing sessions' tagged transcripts (stamp `.loops/.cost-sweep.json`); weights: `node loops/token-price.mjs --weights`.
+- **`{{prd}} cost [<topic>]`**: tokens per slice (`--by-day`), `kind`, `subagent`; `ledger --standing`; weights: `token-price.mjs --weights`.
 - **`RISA_TEST_PG_URL`**: the hub's races on real Postgres (CI; locally `risa test-db`).
