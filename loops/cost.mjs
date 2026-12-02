@@ -5,6 +5,8 @@
 //   node loops/cost.mjs report [<topic>] [--json]   the table (no topic: one total line per topic)
 //   node loops/cost.mjs report [<topic>] --ci       the CI turns' price, a line per topic
 //   node loops/cost.mjs ledger <topic>              merge what's on disk into the ledger
+//   node loops/cost.mjs report import               put every ledger file's rows on the hub
+//                                                   (importLedgers), the files left as they are
 //
 // A topic's transcripts are in the projects folders of its worktrees
 // (<main>/.loops/<topic>, plan-<topic>, <topic>-<n>, in Claude Code's encoding:
@@ -16,7 +18,9 @@
 // (host.mjs's claudeProjects). The ledger, .loops/.cost/<topic>.json, keeps the rows
 // (by message id: model, the four counts, the line) after the transcripts are gone.
 // Each assistant message counts once, by its id, across every file and the ledger:
-// the last line of a streamed message wins, a --continue copy adds nothing.
+// the last line of a streamed message wins, a --continue copy adds nothing. A row
+// keeps its message's time (`at`, ISO) and the 1-hour part of its cache write
+// (`cacheWrite1h`, as token-price.mjs's tokensOf splits it), for the hub's cost rows.
 // A message that ran a CI or sync command (CI_COMMAND) and the assistant message
 // after it (reading the result) are the CI turns (`ci`, kept in the ledger); `runs`
 // counts its `ci run` and `land` calls; --ci prices them per topic.
@@ -31,8 +35,10 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
 import { backlogText } from "../backlog/backlog-home.mjs";
-import { branchKinds, loadConfig } from "./config.mjs";
+import { branchKinds, loadConfig, loadConfigOrExit } from "./config.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
+import { putCostRows } from "./hub-cost.mjs";
+import { tokensOf } from "./token-price.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -44,7 +50,7 @@ const COUNT_NAMES = { input: "input", output: "output", cacheRead: "cache read",
  * @typedef {{ input: number, output: number, cacheRead: number, cacheWrite: number }} Counts
  * @typedef {Counts & { id: string, model: string, file?: string, worktree?: string,
  *   subagent?: boolean, description?: string, prompt?: string, line?: string,
- *   ci?: boolean, runs?: number }} Row
+ *   ci?: boolean, runs?: number, cacheWrite1h?: number, at?: string }} Row
  */
 
 /** A CI or sync command in a Bash command: risa's (or prd.sh's) ci run, ci gate, ci status, sync or land. */
@@ -114,6 +120,8 @@ export function parseTranscript(text, { file = "", worktree = "", meta = null } 
     if (msg.model.startsWith("<")) return;
     const id = String(msg.id ?? entry.requestId ?? `${file}:${i + 1}`);
     const u = msg.usage;
+    const at = Date.parse(entry.timestamp);
+    const cacheWrite1h = tokensOf(u).write1h;
     if (!byId.has(id)) order.push(id);
     for (const [callId, command] of bashCalls(msg.content)) {
       if (!CI_COMMAND.test(command)) continue;
@@ -128,6 +136,8 @@ export function parseTranscript(text, { file = "", worktree = "", meta = null } 
       output: num(u.output_tokens),
       cacheRead: num(u.cache_read_input_tokens),
       cacheWrite: num(u.cache_creation_input_tokens),
+      ...(cacheWrite1h ? { cacheWrite1h } : {}),
+      ...(Number.isFinite(at) ? { at: new Date(at).toISOString() } : {}),
       file,
       worktree,
       subagent: !!meta,
@@ -153,7 +163,7 @@ const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
  * already has a line (the ledger's) keeps it. With PLANTOPIC (plan-<topic> is a
  * topic of its own: planTopic), a plan-<topic> worktree's rows are that topic's,
  * not this one's planning, and are left out. Each row out is the ledger's shape:
- * id, model, the four counts, line, and ci and runs when set.
+ * id, model, the four counts, line, and cacheWrite1h, ci, runs and at when set.
  * @param {Row[]} rows
  * @param {string} topic
  * @param {{ planTopic?: boolean }} [opts]
@@ -181,22 +191,38 @@ export function attribute(rows, topic, { planTopic = false } = {}) {
       output,
       cacheRead,
       cacheWrite,
+      ...(r.cacheWrite1h ? { cacheWrite1h: r.cacheWrite1h } : {}),
       line,
       ...(r.ci ? { ci: true } : {}),
       ...(r.runs ? { runs: r.runs } : {}),
+      ...(r.at ? { at: r.at } : {}),
     };
   });
 }
 
 /**
  * One row per message id from LISTS in order: a later list's (or a later row's)
- * wins.
+ * wins, keeping an earlier one's time and 1-hour write part when it has none (a
+ * ledger row from before either was kept has neither).
  * @param {...Row[]} lists
  */
 export function mergeRows(...lists) {
   /** @type {Map<string, Row>} */
   const byId = new Map();
-  for (const list of lists) for (const r of list ?? []) byId.set(r.id, r);
+  for (const list of lists)
+    for (const r of list ?? []) {
+      const was = byId.get(r.id);
+      byId.set(
+        r.id,
+        was && ((was.at && !r.at) || (was.cacheWrite1h && !r.cacheWrite1h))
+          ? {
+              ...r,
+              ...(r.at || !was.at ? {} : { at: was.at }),
+              ...(r.cacheWrite1h || !was.cacheWrite1h ? {} : { cacheWrite1h: was.cacheWrite1h }),
+            }
+          : r,
+      );
+    }
   return [...byId.values()];
 }
 
@@ -453,13 +479,60 @@ export function writeLedger(/** @type {string} */ main, /** @type {string} */ to
   return rows.length;
 }
 
+/**
+ * Puts each ledger file in MAIN (.loops/.cost/<topic>.json) on the hub as PROJECT's
+ * rows for its topic: each row dated (and given its 1-hour write part) from the
+ * topic's transcripts still on disk, by message id, else undated (the hub keeps a
+ * time it already has). Reads the files, never writes them. Per topic in name order:
+ * { topic, rows, dated }. Throws HubDown or HubOld from a put (on a down hub the first,
+ * so nothing is put).
+ * @param {string} main @param {string} project
+ * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
+ */
+export function importLedgers(main, project, { env = process.env, hub } = {}) {
+  const kinds = branchKinds();
+  const topics = list(ledgerDir(main)).flatMap((f) => (f.endsWith(".json") ? [f.slice(0, -5)] : []));
+  return topics.map((topic) => {
+    const planTopic = isTopic(main, `plan-${topic}`, kinds);
+    /** @type {Map<string, Row>} */
+    const seen = new Map();
+    for (const { folder, worktree } of topicFolders(main, topic, claudeProjects(env), kinds, planTopic))
+      for (const p of readFolder(folder, worktree)) for (const r of p.rows) seen.set(r.id, r);
+    let dated = 0;
+    const rows = readLedger(main, topic).map((/** @type {Row} */ r) => {
+      const t = seen.get(r.id);
+      const at = r.at ?? t?.at;
+      const cacheWrite1h = r.cacheWrite1h ?? t?.cacheWrite1h;
+      if (at) dated++;
+      return {
+        ...r,
+        line: r.line ?? "orchestration",
+        ...(cacheWrite1h ? { cacheWrite1h } : {}),
+        at: at ?? null,
+      };
+    });
+    putCostRows(project, topic, rows, { env, hub });
+    return { topic, rows: rows.length, dated };
+  });
+}
+
+/**
+ * The line a command fails with when the hub can't serve the cost rows (E, a HubDown or
+ * HubOld): DONE says what didn't happen ("nothing was imported").
+ */
+export const hubDownLine = (/** @type {unknown} */ e, done = "nothing was done") =>
+  `cost: the hub is ${/** @type {any} */ (e)?.name === "HubOld" ? "too old" : "down"}, and ${done}: the cost rows are kept on it (${e instanceof Error ? e.message : String(e)})`;
+
+const hubFault = (/** @type {unknown} */ e) => ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
+
 const mainCheckout = (env = process.env) =>
   env.RISA_MAIN ||
   execFileSync("git", ["-C", HERE, "worktree", "list", "--porcelain"], { encoding: "utf8" })
     .split("\n")[0]
     .replace(/^worktree /, "");
 
-const USAGE = "usage: cost.mjs report [<topic>] [--json] [--ci] | cost.mjs ledger <topic>";
+const USAGE =
+  "usage: cost.mjs report [<topic>] [--json] [--ci] | cost.mjs report import | cost.mjs ledger <topic>";
 
 function main() {
   const argv = process.argv.slice(2);
@@ -474,6 +547,24 @@ function main() {
   }
   const mainDir = mainCheckout();
   const [topic] = args;
+  if (cmd === "report" && rest[0] === "import") {
+    if (rest.length > 1) {
+      console.error(USAGE);
+      process.exit(2);
+    }
+    const project = loadConfigOrExit("cost").config.name;
+    let counts;
+    try {
+      counts = importLedgers(mainDir, project);
+    } catch (e) {
+      if (!hubFault(e)) throw e;
+      console.error(hubDownLine(e, "nothing was imported"));
+      process.exit(1);
+    }
+    if (!counts.length) return console.log(`cost: no ledger files in ${ledgerDir(mainDir)}`);
+    for (const c of counts) console.log(`${c.topic}: ${c.rows} rows, ${c.dated} dated`);
+    return;
+  }
   if (cmd === "ledger") {
     if (!topic || json || ci) {
       console.error(USAGE);
