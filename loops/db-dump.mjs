@@ -10,13 +10,16 @@
 //   local address, a name resolving to one, localhost); a pglite: URL is not.
 // - nightlyDue({ now, host, files, lastTry, toReport }) (pure): the tender's cheap ask.
 //   nightlyState(dir): its inputs from the dumps folder and the state file.
-// - nightly({ env, run, report, now, alive, pid }): the run itself, recording in the
-//   state file (state.json beside the dumps) per part (`dump`; `drill` comes later) the
-//   last success, the run of failures and the line last reported. A failure is reported
-//   once per run of failures and again when its line changes, and counts as reported
-//   only when the report exits 0 (reportIfNew); with today's dump already there it only
-//   tries a report still to go. The try ({ at, pid }) is in the state file, so a second
-//   run (a restarted tender's) finding a live one exits at once.
+// - nightly({ env, run, report, now, alive, pid, drill }): the run itself, recording in the
+//   state file (state.json beside the dumps) per part (`dump`, `drill`) the last success,
+//   the run of failures and the line last reported. After the dump, failed or not, DRILL
+//   runs when none was tried this local day (the drill part's `day`), so the hourly tries
+//   after a failed dump dump only; the program passes drillChild (`risa db drill` in a
+//   child), the function's default is none. A failure is reported, per part, once per run
+//   of failures and again when its line changes, and counts as reported only when the
+//   report exits 0 (reportIfNew); with today's dump already there it only tries a report
+//   still to go. The try ({ at, pid }) is in the state file, so a second run (a restarted
+//   tender's) finding a live one exits at once.
 // - reportMain({ machine, env }): the checkout a report is filed from: the machine
 //   config's repo whose config sets `tool.self`, else the first named, else null.
 //
@@ -56,6 +59,8 @@ export const NIGHTLY_HOUR = 3;
 export const RETRY_MS = 3_600_000;
 /** The script `risa report` runs, beside this module: run under node, never looked up. */
 export const REPORT_SCRIPT = fileURLToPath(new URL("./report.mjs", import.meta.url));
+/** The `risa db` command, whose `drill` the nightly run runs in a child. */
+export const DB_CLI_SCRIPT = fileURLToPath(new URL("./db-cli.mjs", import.meta.url));
 /** This module, for the tender's detached start. */
 export const DUMP_SCRIPT = fileURLToPath(import.meta.url);
 
@@ -68,7 +73,7 @@ const DUMP_NAME = /^(.+)-(\d{8})-(\d{6})\.dump$/;
  *   cwd?: string }) => RunResult} Run
  * @typedef {{ lastOk: string | null, failures: number, failedSince: string | null,
  *   line: string | null, reported: string | null, toReport: string | null,
- *   evidence: string | null }} Part
+ *   evidence: string | null, day?: string | null }} Part
  * @typedef {{ v: 1, try?: { at: string, pid: number }, dump?: Part, drill?: Part }} NightlyState
  */
 
@@ -364,13 +369,34 @@ export const pidAlive = (pid) => {
 };
 
 /**
+ * @typedef {() => { ok: boolean, line: string, output: string }} Drill
+ */
+
+/**
+ * The drill in a child: `node db-cli.mjs drill` under this node, its last line the
+ * failure's (the drill's summary). Sync, as the nightly run is.
+ * @param {{ env?: Record<string, string | undefined>, run?: Run }} [opts]
+ * @returns {Drill}
+ */
+export const drillChild =
+  ({ env = process.env, run = realRun } = {}) =>
+  () => {
+    const r = run(process.execPath, [DB_CLI_SCRIPT, "drill"], { env });
+    const output = `${r.out}${r.err}`.trim();
+    if (r.status === 0) return { ok: true, line: "", output };
+    const last = r.out.trim().split("\n").at(-1)?.trim();
+    return { ok: false, line: last || toolLine(r), output };
+  };
+
+/**
  * The nightly run; returns its exit code. A live try of another pid in the state file:
  * 0, nothing done. Else the try is written, then: with today's dump there, only a report
- * still to go is tried; else the dump, its failure reported (reportIfNew).
+ * still to go is tried; else the dump, its failure reported (reportIfNew), then DRILL when
+ * none was tried today, its failure reported apart from the dump's.
  * @param {{ env?: Record<string, string | undefined>, run?: Run,
  *   report?: (line: string, evidence: string) => number, now?: number,
  *   alive?: (pid: number) => boolean, pid?: number, tools?: string | null,
- *   out?: (l: string) => void }} [opts]
+ *   out?: (l: string) => void, drill?: Drill }} [opts]
  */
 export function nightly({
   env = process.env,
@@ -381,6 +407,7 @@ export function nightly({
   pid = process.pid,
   tools,
   out = () => {},
+  drill,
 } = {}) {
   const dir = dumpsDir(env);
   const state = readState(dir);
@@ -417,7 +444,25 @@ export function nightly({
       reportIfNew(state, "dump", line, send, r.output || r.line);
       out(line);
     }
-    for (const p of PARTS) if (p !== "dump" && state[p]?.toReport) reportIfNew(state, p, null, send);
+    let drilled = false;
+    if (drill && state.drill?.day !== dayOf(now)) {
+      drilled = true;
+      const d = drill();
+      if (d.ok) {
+        succeeded(state, "drill", now);
+        out("drill passed");
+      } else {
+        code = 1;
+        failed(state, "drill", d.line, now);
+        const line = `the hub's nightly drill failed on ${machineName(env)}: ${d.line}`;
+        reportIfNew(state, "drill", line, send, d.output || d.line);
+        out(line);
+      }
+      /** @type {Part} */ (state.drill).day = dayOf(now);
+    }
+    for (const p of PARTS)
+      if (p !== "dump" && !(p === "drill" && drilled) && state[p]?.toReport)
+        reportIfNew(state, p, null, send);
   }
   writeState(dir, state);
   return code;
@@ -464,7 +509,7 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   try {
-    process.exitCode = nightly({ out: (l) => console.log(l) });
+    process.exitCode = nightly({ out: (l) => console.log(l), drill: drillChild() });
   } catch (e) {
     process.stderr.write(`db-dump: ${e instanceof Error ? e.message : e}\n`);
     process.exitCode = 1;
