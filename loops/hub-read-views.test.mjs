@@ -1,0 +1,425 @@
+// The read views (hub-readonly): the schema fleet_read and its seven views, on one PGlite
+// folder for the file migrated from the release's own migrations, written through the hub's
+// operations and read back through the views.
+import { copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { publishFacts } from "./state-facts.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+
+const T0 = "2026-12-01T09:00:00.000Z";
+const T1 = "2026-12-01T09:05:00.000Z";
+const LONG_AGO = "2020-01-01T00:00:00.000Z";
+
+const TEXT = "text";
+const TIME = "timestamp with time zone";
+const JSONB = "jsonb";
+const NUM = "numeric";
+
+/** The contract: each view's columns and types, in order. */
+const GOLDEN = {
+  accounts: [
+    ["machine", TEXT],
+    ["name", TEXT],
+    ["fingerprint", TEXT],
+    ["logged_in", "boolean"],
+    ["plan", TEXT],
+    ["headroom", NUM],
+    ["stalled_until", TEXT],
+    ["read_at", TEXT],
+    ["sessions", NUM],
+    ["seen_at", TIME],
+    ["fact", JSONB],
+  ],
+  answers: [
+    ["project", TEXT],
+    ["n", "integer"],
+    ["id", TEXT],
+    ["kind", TEXT],
+    ["reply", TEXT],
+    ["by_machine", TEXT],
+    ["by_project", TEXT],
+    ["by_session", TEXT],
+    ["asked_at", TEXT],
+    ["applied", JSONB],
+    ["at", TIME],
+  ],
+  claims: [
+    ["project", TEXT],
+    ["topic", TEXT],
+    ["machine", TEXT],
+    ["account", TEXT],
+    ["state", TEXT],
+    ["at", TIME],
+    ["renewed_at", TIME],
+  ],
+  digests: [
+    ["project", TEXT],
+    ["machine", TEXT],
+    ["account", TEXT],
+    ["release", TEXT],
+    ["at", TIME],
+    ["record", JSONB],
+  ],
+  machines: [
+    ["machine", TEXT],
+    ["at", TIME],
+    ["record", JSONB],
+  ],
+  messages: [
+    ["id", TEXT],
+    ["to_project", TEXT],
+    ["from_project", TEXT],
+    ["from_machine", TEXT],
+    ["from_session", TEXT],
+    ["to_address", TEXT],
+    ["text", TEXT],
+    ["sent_at", TIME],
+    ["taken_at", TIME],
+  ],
+  sessions: [
+    ["machine", TEXT],
+    ["pid", NUM],
+    ["account", TEXT],
+    ["project", TEXT],
+    ["name", TEXT],
+    ["kind", TEXT],
+    ["topic", TEXT],
+    ["dir", TEXT],
+    ["state", TEXT],
+    ["since", TEXT],
+    ["started_at", TEXT],
+    ["seen_at", TIME],
+    ["fact", JSONB],
+  ],
+};
+
+/** The read-views migration, found by name in the folder. */
+const viewsFile = () => {
+  const f = migrationFiles().find((m) => m.name === "read-views");
+  if (!f) throw new Error("no read-views migration");
+  return f;
+};
+
+const iso = (v) => (v == null ? null : new Date(v).toISOString());
+const num = (v) => (v == null ? null : Number(v));
+const json = (v) => (typeof v === "string" ? JSON.parse(v) : v);
+
+/** The schema's relations (tables, views, sequences …) by name and kind. */
+const relations = async (db, schema) =>
+  (
+    await db.query(
+      `select c.relname as name, c.relkind as kind from pg_class c
+       join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 order by c.relname`,
+      [schema],
+    )
+  ).map((r) => `${r.name}:${r.kind}`);
+
+describe("the read views", () => {
+  /** @type {any} */
+  let db;
+  /** @type {string} */
+  let folder;
+  beforeAll(async () => {
+    folder = tempDir("hub-read-views-");
+    db = await connect(`pglite:${folder}`);
+    await migrate(db);
+  });
+  afterAll(async () => {
+    await db?.end();
+    removeTemp(folder);
+  });
+
+  it("the schema holds exactly the seven views, each with the golden columns and types in order", async () => {
+    expect(await relations(db, "fleet_read")).toEqual(Object.keys(GOLDEN).map((v) => `${v}:v`));
+    const [{ n }] = await db.query(
+      `select count(*)::int as n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+       where s.nspname = 'fleet_read'`,
+    );
+    expect(n).toBe(0);
+    const rows = await db.query(
+      `select table_name, column_name, data_type from information_schema.columns
+       where table_schema = 'fleet_read' order by table_name, ordinal_position`,
+    );
+    /** @type {Record<string, string[][]>} */
+    const got = {};
+    for (const r of rows) (got[r.table_name] ??= []).push([r.column_name, r.data_type]);
+    expect(got).toEqual(GOLDEN);
+  });
+
+  it("a claim, a message, a digest, a machine record and an answer read back through their views", async () => {
+    await OPS["claims.edit"](db, {
+      project: "bakery",
+      edit: "claim",
+      args: { topic: "ovens", machine: "galley", account: "crew", at: T0 },
+    });
+    const [claim] = await db.query("select * from fleet_read.claims where project = 'bakery'");
+    expect({ ...claim, at: iso(claim.at), renewed_at: iso(claim.renewed_at) }).toEqual({
+      project: "bakery",
+      topic: "ovens",
+      machine: "galley",
+      account: "crew",
+      state: "running",
+      at: T0,
+      renewed_at: T0,
+    });
+
+    await OPS["messages.sync"](db, {
+      entries: [
+        {
+          id: "m-bakery-1",
+          from: { project: "cellar", machine: "pantry", session: "cellar-backlog" },
+          to: "bakery",
+          text: "the flour is in",
+          sentAt: T0,
+        },
+      ],
+    });
+    await OPS["messages.taken"](db, { ids: ["m-bakery-1"], now: T1 });
+    const [msg] = await db.query("select * from fleet_read.messages where id = 'm-bakery-1'");
+    expect({ ...msg, sent_at: iso(msg.sent_at), taken_at: iso(msg.taken_at) }).toEqual({
+      id: "m-bakery-1",
+      to_project: "bakery",
+      from_project: "cellar",
+      from_machine: "pantry",
+      from_session: "cellar-backlog",
+      to_address: "bakery",
+      text: "the flour is in",
+      sent_at: T0,
+      taken_at: T1,
+    });
+
+    const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
+    await OPS["records.put"](db, { kind: "digest", key: "bakery", record: digest, at: T0 });
+    const [d] = await db.query("select * from fleet_read.digests where project = 'bakery'");
+    expect({ ...d, at: iso(d.at), record: json(d.record) }).toEqual({
+      project: "bakery",
+      machine: "galley",
+      account: "crew",
+      release: "0.6.8",
+      at: T0,
+      record: digest,
+    });
+
+    const machine = { v: 1, machine: "galley", release: "0.6.8" };
+    await OPS["records.put"](db, { kind: "machine", key: "galley", record: machine, at: T1 });
+    const [m] = await db.query("select * from fleet_read.machines");
+    expect({ ...m, at: iso(m.at), record: json(m.record) }).toEqual({
+      machine: "galley",
+      at: T1,
+      record: machine,
+    });
+    expect(await db.query("select * from fleet_read.digests where project = 'galley'")).toEqual([]);
+
+    const { n } = await OPS["answers.add"](db, {
+      project: "bakery",
+      entry: {
+        id: "ask-3",
+        askedAt: T0,
+        kind: "answer",
+        reply: "yes, bake it",
+        by: { machine: "galley", project: "bakery", session: "bakery-backlog" },
+      },
+      now: T1,
+    });
+    const [a] = await db.query("select * from fleet_read.answers where project = 'bakery'");
+    expect({ ...a, at: iso(a.at) }).toEqual({
+      project: "bakery",
+      n,
+      id: "ask-3",
+      kind: "answer",
+      reply: "yes, bake it",
+      by_machine: "galley",
+      by_project: "bakery",
+      by_session: "bakery-backlog",
+      asked_at: T0,
+      applied: null,
+      at: T1,
+    });
+    const mark = { n, at: T1, ok: true, line: "applied" };
+    await OPS["answers.applied"](db, { project: "bakery", marks: [mark] });
+    const [applied] = await db.query("select applied from fleet_read.answers where project = 'bakery'");
+    expect(json(applied.applied)).toEqual({ at: T1, ok: true, line: "applied" });
+  });
+
+  it("published session and account facts read back while unexpired; an expired one does not", async () => {
+    const session = {
+      pid: 4242,
+      startedAt: T0,
+      account: "crew",
+      project: "bakery",
+      name: "bakery-backlog",
+      kind: "backlog",
+      topic: "ovens",
+      dir: "/fictional/bakery",
+      state: "busy",
+      since: T1,
+      risa: true,
+    };
+    const account = {
+      name: "crew",
+      fingerprint: "0123456789abcdef",
+      loggedIn: true,
+      plan: "max",
+      fiveHour: { percent: 40, resetsAt: T1 },
+      sevenDay: null,
+      stalledUntil: T1,
+      readAt: T0,
+      headroom: 42.5,
+      sessions: 1,
+    };
+    await publishFacts(db, {
+      machine: "galley",
+      facts: [
+        { kind: "session", key: "4242", fact: session },
+        { kind: "account", key: "crew", fact: account },
+      ],
+      ttlSec: 3600,
+    });
+    // publishFacts deletes every expired row; put the stale one back, as a row the tender
+    // hasn't swept yet.
+    await db.query(
+      `insert into machine_facts (machine, kind, key, fact, seen_at, expires_at)
+       values ('attic', 'session', '7', $1::text::jsonb, $2, $2), ('attic', 'account', 'crew', $3::text::jsonb, $2, $2)`,
+      [JSON.stringify({ ...session, pid: 7 }), LONG_AGO, JSON.stringify(account)],
+    );
+
+    const sessions = await db.query("select * from fleet_read.sessions");
+    expect(sessions).toHaveLength(1);
+    const [s] = sessions;
+    expect(s.seen_at).not.toBeNull();
+    expect({ ...s, pid: num(s.pid), seen_at: undefined, fact: json(s.fact) }).toEqual({
+      machine: "galley",
+      pid: 4242,
+      account: "crew",
+      project: "bakery",
+      name: "bakery-backlog",
+      kind: "backlog",
+      topic: "ovens",
+      dir: "/fictional/bakery",
+      state: "busy",
+      since: T1,
+      started_at: T0,
+      seen_at: undefined,
+      fact: session,
+    });
+
+    const accounts = await db.query("select * from fleet_read.accounts");
+    expect(accounts).toHaveLength(1);
+    const [ac] = accounts;
+    expect(ac.seen_at).not.toBeNull();
+    expect({
+      ...ac,
+      headroom: num(ac.headroom),
+      sessions: num(ac.sessions),
+      seen_at: undefined,
+      fact: json(ac.fact),
+    }).toEqual({
+      machine: "galley",
+      name: "crew",
+      fingerprint: "0123456789abcdef",
+      logged_in: true,
+      plan: "max",
+      headroom: 42.5,
+      stalled_until: T1,
+      read_at: T0,
+      sessions: 1,
+      seen_at: undefined,
+      fact: account,
+    });
+  });
+
+  it("a field missing or of the wrong JSON type gives null, and the view still reads", async () => {
+    await publishFacts(db, {
+      machine: "scullery",
+      facts: [
+        { kind: "session", key: "1", fact: { pid: "one", account: 3, state: null, startedAt: {} } },
+        { kind: "session", key: "2", fact: [1, 2] },
+        {
+          kind: "account",
+          key: "odd",
+          fact: { name: ["odd"], loggedIn: "yes", headroom: "lots", sessions: true },
+        },
+        { kind: "account", key: "bare", fact: "just text" },
+      ],
+      ttlSec: 3600,
+    });
+    const sessions = await db.query(
+      "select pid, account, state, started_at, project from fleet_read.sessions where machine = 'scullery'",
+    );
+    expect(sessions).toEqual([
+      { pid: null, account: null, state: null, started_at: null, project: null },
+      { pid: null, account: null, state: null, started_at: null, project: null },
+    ]);
+    const accounts = await db.query(
+      "select name, logged_in, headroom, sessions, plan from fleet_read.accounts where machine = 'scullery'",
+    );
+    expect(accounts).toEqual([
+      { name: null, logged_in: null, headroom: null, sessions: null, plan: null },
+      { name: null, logged_in: null, headroom: null, sessions: null, plan: null },
+    ]);
+
+    await OPS["records.put"](db, {
+      kind: "digest",
+      key: "larder",
+      record: { machine: 7, release: false },
+      at: T0,
+    });
+    await OPS["records.put"](db, { kind: "digest", key: "cellar", record: [], at: T0 });
+    const digests = await db.query(
+      "select project, machine, account, release from fleet_read.digests where project in ('cellar', 'larder') order by project",
+    );
+    expect(digests).toEqual([
+      { project: "cellar", machine: null, account: null, release: null },
+      { project: "larder", machine: null, account: null, release: null },
+    ]);
+
+    await OPS["messages.sync"](db, {
+      entries: [{ id: "m-odd", from: "nobody", to: "larder", text: 12, sentAt: T0 }],
+    });
+    const [msg] = await db.query(
+      "select from_project, from_machine, from_session, to_address, text from fleet_read.messages where id = 'm-odd'",
+    );
+    expect(msg).toEqual({
+      from_project: null,
+      from_machine: null,
+      from_session: null,
+      to_address: "larder",
+      text: null,
+    });
+
+    await OPS["answers.add"](db, {
+      project: "larder",
+      entry: { id: "ask-9", by: "someone", reply: 5 },
+      now: T1,
+    });
+    const [a] = await db.query(
+      "select id, kind, reply, by_machine, by_project, by_session, asked_at from fleet_read.answers where project = 'larder'",
+    );
+    expect(a).toEqual({
+      id: "ask-9",
+      kind: null,
+      reply: null,
+      by_machine: null,
+      by_project: null,
+      by_session: null,
+      asked_at: null,
+    });
+  });
+
+  it("adds nothing to public", async () => {
+    const dir = testTempDir("hub-read-views-before-");
+    const views = viewsFile();
+    for (const f of migrationFiles())
+      if (f.n !== views.n) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
+    const before = await connect("pglite:");
+    try {
+      await migrate(before, { dir });
+      expect(await relations(db, "public")).toEqual(await relations(before, "public"));
+    } finally {
+      await before.end();
+    }
+  });
+});
