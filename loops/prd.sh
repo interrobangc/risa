@@ -159,10 +159,12 @@ ${prd_cmd} <command>
                               (--background: the terminal stays where it is and the selected tab stays selected)
     end [<name>]              end a recorded session, or with no name the calling shell's own (a finished
                               session; ${prd_cmd} rm ends a finished orchestrator or planner itself); its tab closes
-    bye [--dry-run] [--json]  a session's hand-over check, when the user says just "bye": clean (no uncommitted or
-                              unpushed work, worktree, branch, stack, server, running lease, background job or open
-                              question of its own left), it prints the hand-off line, releases its leases and ends the
-                              session (a slice only reports); else it lists each open thing and exits 3, closing nothing
+    bye [--dry-run] [--json] [--handed <path-or-branch>]...   a session's hand-over check, when the user says
+                              just "bye": clean (no uncommitted or unpushed work, worktree, branch, stack, server,
+                              running lease, background job or open question of its own left), it prints the hand-off
+                              line, releases its leases and ends the session (a slice only reports); else it lists each
+                              open thing and exits 3, closing nothing; --handed records a worktree or branch the user
+                              handed off (kept in the session's record), left out of the open list from then on
     context [--keep "<why>" | --all [--json]]   this session's context size and the limit; --keep leaves it
                               alone for 30 minutes; --all lists every live session
     activity [--json] [--session <name>]   each live session's state (working, idle, waiting-on-user, unknown)
@@ -721,7 +723,7 @@ case $cmd in
         line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
         line+=" --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
-        exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background
+        exec "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background --session "hotfix-$name"
       fi
       cd "$dir" && exec "$wrapper" "hotfix-$name" --kind hotfix --topic "$name" -- \
         --model "$model" --permission-mode "$pmode" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})"

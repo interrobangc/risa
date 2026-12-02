@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { applyLinks, linkPlan, readEntries } from "./account-links.mjs";
+import { applyLinks, linkPlan, linkProblems, readEntries } from "./account-links.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -102,6 +102,41 @@ describe("the link plan", () => {
       backup: { dir: "/b", entries: [{ name: "settings.json", kind: "link", target: "../m/settings.json" }] },
     });
     expect(rel[0].action).toBe("linked");
+  });
+});
+
+describe("an empty project memory (RISA-1535)", () => {
+  it("is neither planned as a link nor a problem; with a file in it, it is both", () => {
+    const main = join(tmp, "empty", "main");
+    const backup = join(tmp, "empty", "backup");
+    mkdirSync(join(main, "projects/-tmp-scratch/memory"), { recursive: true });
+    mkdirSync(backup, { recursive: true });
+    const f = { main, backup };
+    const machine = {
+      repos: [],
+      accounts: [
+        { name: "main", dir: main },
+        { name: "work", dir: backup },
+      ],
+    };
+    const problems = () =>
+      linkProblems(/** @type {any} */ (machine)).problems.filter((p) => p.includes("-tmp-scratch"));
+
+    expect(actions(planOf(f))).toEqual({});
+    expect(problems()).toEqual([]);
+
+    writeFileSync(join(main, "projects/-tmp-scratch/memory/MEMORY.md"), "- a fictional memory\n");
+    expect(actions(planOf(f))).toEqual({ "projects/-tmp-scratch/memory": "link" });
+    expect(problems()).toEqual([expect.stringMatching(/work: .*-tmp-scratch\/memory isn't linked/)]);
+  });
+
+  it("an empty real memory in the backup is still a skip, never linked over", () => {
+    const main = join(tmp, "empty-backup", "main");
+    const backup = join(tmp, "empty-backup", "backup");
+    mkdirSync(join(main, "projects/-x/memory"), { recursive: true });
+    writeFileSync(join(main, "projects/-x/memory/MEMORY.md"), "- a fictional memory\n");
+    mkdirSync(join(backup, "projects/-x/memory"), { recursive: true });
+    expect(actions(planOf({ main, backup }))).toEqual({ "projects/-x/memory": "skip", projects: "own" });
   });
 });
 

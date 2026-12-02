@@ -423,6 +423,51 @@ describe("land.sh's CI gate", () => {
       expect(merged()).toBe(false);
     });
 
+    // RISA-1628: a skip-merge sync took dev's quarantine list as its own commit, and dev
+    // then edits it again. merge-tree stops on it, but sync takes dev's copy there, so
+    // land, as sync and pr, calls it no conflict: it syncs, and CI tests the synced tip.
+    const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
+    const takenList = (more = {}) => {
+      const list = `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`;
+      commit({ "quarantine.txt": list }, "quarantine on dev");
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "quarantine.txt": list, ...more }, "take dev's CI lists");
+      git("checkout", "-q", "dev");
+      tip = git("rev-parse", "prd/throwaway-x");
+      git("push", "-q", "origin", "prd/throwaway-x");
+      git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
+      const edited = `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\n`;
+      commit({ "quarantine.txt": edited, "web/dev.ts": "d" }, "dev edits the list");
+      git("push", "-q", "origin", "dev");
+    };
+
+    it("a moved trunk whose only conflict is a CI list the branch took syncs, not refuses", () => {
+      takenList();
+      expect(
+        spawnSync("git", ["-C", repo, "merge-tree", "--write-tree", "dev", "prd/throwaway-x"]).status,
+      ).toBe(1);
+      const r = land({ requested: verdict("green", { commit: "" }) }, [], {
+        ...logged(),
+        PR_HEAD_REMOTE: "1",
+      });
+      expect(r.status, out(r)).toBe(0);
+      expect(out(r)).not.toMatch(/the merge with (origin\/)?dev conflicts/);
+      expect(r.stdout).toContain("dev changed CI lists prd/throwaway-x took from it (quarantine.txt)");
+      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      expect(git("show", "prd/throwaway-x:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+    });
+
+    it("a taken CI list and another conflicting file still refuses", () => {
+      takenList({ "docs/a.md": "the branch's\n" });
+      commit({ "docs/a.md": "dev's\n" }, "docs on dev");
+      git("push", "-q", "origin", "dev");
+      const r = land({ requested: verdict("green") }, [], logged());
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/the merge with (origin\/)?dev conflicts/);
+      expect(asked()).toBe("");
+      expect(merged()).toBe(false);
+    });
+
     it("a trunk move under the gate whose merge conflicts stops the run and refuses", async () => {
       onBranch();
       const pending = join(root, "run-pending");

@@ -154,6 +154,26 @@ describe("mergeReadings", () => {
     expect(merge([newer, lagging]).fiveHour).toMatchObject({ percent: 60 });
   });
 
+  it("lets a figure that changed later beat a higher one restated with a fresh at (RISA-1480)", () => {
+    const changed = (r, name, at) => {
+      r.windows[name].changedAt = isoAt(at);
+      return r;
+    };
+    // An idle session restates its cached 97% at NOW; another read 0% after a plan change.
+    const stale = changed(reading("backlog", NOW, { fiveHour: [97, reset] }), "fiveHour", NOW - 60 * MIN);
+    const fresh = changed(reading("prd-a", NOW - MIN, { fiveHour: [0, reset] }), "fiveHour", NOW - 2 * MIN);
+    expect(merge([stale, fresh]).fiveHour).toMatchObject({ percent: 0 });
+    expect(merge([fresh, stale]).fiveHour).toMatchObject({ percent: 0 });
+    // Equal changedAt: the higher percent still wins.
+    const tie = changed(reading("prd-b", NOW, { fiveHour: [40, reset] }), "fiveHour", NOW - 2 * MIN);
+    expect(merge([fresh, tie]).fiveHour).toMatchObject({ percent: 40 });
+    expect(merge([tie, fresh]).fiveHour).toMatchObject({ percent: 40 });
+    // A reading with no changedAt (an older file) merges as before: the higher percent wins.
+    const old = reading("inbox", NOW, { fiveHour: [30, reset] });
+    expect(merge([fresh, old]).fiveHour).toMatchObject({ percent: 30 });
+    expect(merge([old, stale]).fiveHour).toMatchObject({ percent: 97 });
+  });
+
   it("takes the later reset as the current window, whatever its percent", () => {
     const before = reading("prd-a", NOW - 3 * MIN, { fiveHour: [97, NOW + MIN] });
     const after = reading("prd-b", NOW - MIN, { fiveHour: [2, NOW + 5 * 60 * MIN] });
@@ -209,12 +229,38 @@ describe("the reading and the stall", () => {
       pid: 99_999_999,
       now: NOW,
     });
-    expect(next.windows.fiveHour).toEqual({ percent: 12, resetsAt: isoAt(NOW + MIN), at: isoAt(NOW) });
+    expect(next.windows.fiveHour).toEqual({
+      percent: 12,
+      resetsAt: isoAt(NOW + MIN),
+      at: isoAt(NOW),
+      changedAt: isoAt(NOW),
+    });
     expect(next.windows.sevenDay).toEqual(current.windows.sevenDay);
     expect(next.stalled).toEqual(current.stalled);
     expect(
       nextReading(current, parseInput({}), { session: "prd-a", pid: 99_999_998, now: NOW }).stalled,
     ).toBeUndefined();
+  });
+
+  it("keeps a window's changedAt while the input restates its figure, and sets it when the figure moves (RISA-1480)", () => {
+    const at = { session: "prd-a", pid: 99_999_999 };
+    const first = nextReading(null, parseInput(input({ five: [97, NOW + 60 * MIN] })), {
+      ...at,
+      now: NOW - 30 * MIN,
+    });
+    expect(first.windows.fiveHour.changedAt).toBe(isoAt(NOW - 30 * MIN));
+    const same = nextReading(first, parseInput(input({ five: [97, NOW + 60 * MIN] })), { ...at, now: NOW });
+    expect(same.windows.fiveHour).toMatchObject({ at: isoAt(NOW), changedAt: isoAt(NOW - 30 * MIN) });
+    const dropped = nextReading(same, parseInput(input({ five: [0, NOW + 60 * MIN] })), {
+      ...at,
+      now: NOW + MIN,
+    });
+    expect(dropped.windows.fiveHour.changedAt).toBe(isoAt(NOW + MIN));
+    const reset = nextReading(dropped, parseInput(input({ five: [0, NOW + 6 * 60 * MIN] })), {
+      ...at,
+      now: NOW + 2 * MIN,
+    });
+    expect(reset.windows.fiveHour.changedAt).toBe(isoAt(NOW + 2 * MIN));
   });
 
   it("drops a reading from another account instead of merging it (RISA-1087)", () => {
@@ -230,7 +276,12 @@ describe("the reading and the stall", () => {
     const onB = nextReading(onA, week, { ...at, account: B });
     expect(onB.account).toBe(B);
     expect(onB.windows).toEqual({
-      sevenDay: { percent: 20, resetsAt: isoAt(NOW + 2 * 24 * 60 * MIN), at: isoAt(NOW) },
+      sevenDay: {
+        percent: 20,
+        resetsAt: isoAt(NOW + 2 * 24 * 60 * MIN),
+        at: isoAt(NOW),
+        changedAt: isoAt(NOW),
+      },
     });
     expect(onB.stalled).toBeUndefined();
     // A reading with no account (the default) is another account's once the new one has one, and back.

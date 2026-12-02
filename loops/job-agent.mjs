@@ -50,6 +50,7 @@ import {
   readRecord,
   runnerCmdOf,
   spawnRunner,
+  unknownOption,
   writeRecord,
 } from "./job.mjs";
 
@@ -188,7 +189,7 @@ export function startAgent(args, env, cwd) {
     if (args[i] === "--label" && i + 1 < args.length) label = args[++i];
     else if (args[i] === "--model" && i + 1 < args.length) model = args[++i];
     else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];
-    else throw new JobRefusal(`unknown option ${args[i]}; ${AGENT_USAGE}`);
+    else throw new JobRefusal(unknownOption(args[i], AGENT_USAGE));
   }
   const prompt = args
     .slice(i + 1)

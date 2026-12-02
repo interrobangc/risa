@@ -72,23 +72,39 @@ unsynced_verdict() {
 # and `ready` share this, so a skipped sync never blocks the next step. A merge
 # that conflicts isn't safe though dev-brought's verdict goes (Markdown both sides
 # changed isn't shared): sync then merges and stops on it at once, and pr refuses,
-# not land (RISA-1620). A merge-tree that can't run says nothing, as in land.sh;
-# a conflict on a CI list the branch only took (trunk_list_taken) is none: sync
-# takes dev's copy again (RISA-1448).
+# not land (RISA-1620). merge_conflicts_outside judges that conflict, as land does.
 unsynced_safe() {
-  local go rc=0 out f l
+  local go
   [[ ${RISA_UNSYNCED:-} != off ]] || return 1
   IFS=$'\t' read -r go _ <<< "$(unsynced_verdict "$2" "$1")"
   [[ $go == go ]] || return 1
-  out=$(git -C "$main" merge-tree --write-tree --no-messages --name-only "$2" "$1" 2>/dev/null) || rc=$?
-  ((rc == 1)) || return 0
+  ! merge_conflicts_outside "$2" "$1"
+}
+
+# merge_conflicts_outside TRUNK BRANCH → true when merging TRUNK into BRANCH stops
+# on a conflict (git merge-tree: no worktree touched) outside the CI lists BRANCH
+# only took (trunk_list_taken): sync takes TRUNK's copy of those again (RISA-1448),
+# so they are none, though merge_taken names them (space-separated; else empty) for
+# a caller whose own merge would stop on them (land.sh syncs first). A merge-tree
+# that can't run says nothing (false): a later merge still judges it. unsynced_safe
+# and land.sh's merge_conflicts share it (RISA-1628).
+merge_taken=""
+merge_conflicts_outside() {
+  local rc=0 out f l
+  merge_taken=""
+  out=$(git -C "$main" merge-tree --write-tree --no-messages --name-only "$1" "$2" 2>/dev/null) || rc=$?
+  ((rc == 1)) || return 1
   while IFS= read -r f; do
     for l in ${ci_lists[@]+"${ci_lists[@]}"}; do
-      [[ $f == "$l" ]] && trunk_list_taken "$1" "$f" "$2" && continue 2
+      if [[ $f == "$l" ]] && trunk_list_taken "$2" "$f" "$1"; then
+        merge_taken+="${merge_taken:+ }$f"
+        continue 2
+      fi
     done
-    return 1
+    merge_taken=""
+    return 0
   done < <(tail -n +2 <<< "$out" | grep . || true)
-  return 0
+  return 1
 }
 
 # unsynced_dev_brake SHA → sets dev_brake to why dev is known to be braked, or

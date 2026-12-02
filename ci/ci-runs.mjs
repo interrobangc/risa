@@ -130,6 +130,7 @@ export function verdictLines(/** @type {any} */ v) {
   for (const t of v.flaky ?? [])
     lines.push(`  flaky${t.brake ? " (brake list)" : ""}: ${t.file}${t.name ? `: ${t.name}` : ""}`);
   if (v.infra?.notRun?.length) lines.push(`  browser checks not run: ${v.infra.notRun.join(", ")}`);
+  else if (v.infra?.crash) lines.push(`  crashed (${v.infra.crash}): ${v.infra.jobs.join(", ")}`);
   else if (v.infra?.jobs?.length) lines.push(`  died before any test: ${v.infra.jobs.join(", ")}`);
   for (const t of v.time?.breaches ?? [])
     lines.push(
