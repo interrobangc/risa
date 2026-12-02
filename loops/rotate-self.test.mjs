@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
 import {
   ADMIRALS,
   shown,
@@ -169,6 +170,129 @@ describe("pnpm prd rotate --self", () => {
       prompt.indexOf("You are the new backlog/inbox planning agent."),
     );
     expect(existsSync(file)).toBe(false);
+  });
+
+  describe("with an inbox store (private-briefs)", () => {
+    /** A temp bare repo as the private store, the fixture config with it as `inbox`, and clones of the test's own. */
+    const store = () => {
+      const dir = join(root, `store-${Math.random().toString(36).slice(2)}`);
+      mkdirSync(dir);
+      const remote = join(dir, "store.git");
+      expect(runGroup("git", ["init", "-q", "--bare", remote], { limit: 30 }).status).toBe(0);
+      const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
+      const withStore = (repo) => {
+        const path = join(dir, `config-${Math.random().toString(36).slice(2)}.json`);
+        writeFileSync(path, JSON.stringify({ ...raw, inbox: { repo } }));
+        return path;
+      };
+      const storeEnv = (clones, repo = remote) => ({
+        RISA_CONFIG: withStore(repo),
+        RISA_INBOX_STORE: join(dir, clones),
+        RISA_MACHINE_NAME: "m1",
+        RISA_INBOX_STORE_BACKOFF_MS: "1",
+        GIT_AUTHOR_NAME: "T",
+        GIT_AUTHOR_EMAIL: "t@example.com",
+        GIT_COMMITTER_NAME: "T",
+        GIT_COMMITTER_EMAIL: "t@example.com",
+      });
+      /** The store's commits, newest first: subject, then each file's status and path. */
+      const log = () => {
+        const r = runGroup("git", ["-C", remote, "log", "--format=%s", "--name-status", "main"], {
+          encoding: "utf8",
+          limit: 30,
+        });
+        return r.status === 0 ? String(r.stdout).split("\n").filter(Boolean).join("\n") : "";
+      };
+      return { dir, remote, storeEnv, log };
+    };
+    const backlogSession = async () => {
+      const s = start(
+        "bash",
+        [scripts("session.sh"), "backlog", "--", "--model", "sonnet", "--remote-control", "backlog", "x"],
+        { STUB_MODE: "wait", STUB_NAME: "backlog" },
+      );
+      await until(() => existsSync(join(state, "ready")));
+      return { s, pid: stubPid() };
+    };
+    const intoWith = (line, extra) =>
+      runGroup("bash", ["-c", line], {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...env, STUB_MODE: "exit", STUB_NAME: "backlog", ...extra },
+        limit: 90,
+      });
+
+    it("puts the brief to the store, leads the prompt with it, then empties the store's copy", async () => {
+      const { storeEnv, log } = store();
+      const text = "Fictional hand-over through the store.\nNext: sort the inbox.";
+      const file = join(root, "store brief.md");
+      writeFileSync(file, `${text}\n`);
+      const old = await backlogSession();
+      const r = intoWith(
+        `cd ${main} && ${scripts("rotate-into.sh")} backlog ${old.pid} --brief '${file}'`,
+        storeEnv("clones-a"),
+      );
+      expect(r.status).toBe(0);
+      expect(String(r.stderr)).not.toContain("private store");
+      await old.s.done;
+      const prompt = promptOf(newArgs());
+      expect(prompt.startsWith("## Brief from the session before")).toBe(true);
+      expect(prompt).toContain(text);
+      expect(existsSync(file)).toBe(false);
+      const key = `${JSON.parse(readFileSync(env.RISA_CONFIG, "utf8")).name}/brief-backlog.md`;
+      // Newest first: the drop (emptying the file), then the put (adding it).
+      expect(log()).toBe(`brief: drop backlog\nM\t${key}\nbrief: put backlog (m1)\nA\t${key}`);
+    });
+
+    it("never reads a leftover brief another clone put into a --no-brief rotation", async () => {
+      const { storeEnv, log } = store();
+      const left = join(root, "left.md");
+      writeFileSync(left, "Fictional leftover from another machine.\n");
+      const put = runGroup(process.execPath, [scripts("brief-home.mjs"), "put", "backlog", "--file", left], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, ...storeEnv("clones-b") },
+        limit: 60,
+      });
+      expect(put.status).toBe(0);
+      const before = log();
+      const old = await backlogSession();
+      const r = intoWith(
+        `cd ${main} && ${scripts("rotate-into.sh")} backlog ${old.pid} --no-brief`,
+        storeEnv("clones-a"),
+      );
+      expect(r.status).toBe(0);
+      await old.s.done;
+      const prompt = promptOf(newArgs());
+      expect(prompt.startsWith("## No brief from the session before")).toBe(true);
+      expect(prompt).not.toContain("Fictional leftover");
+      expect(log()).toBe(before);
+    });
+
+    it("hands off with the local brief and one warning when the store can't be reached", async () => {
+      const { dir, storeEnv } = store();
+      const text = "Fictional hand-over while the store is down.";
+      const file = join(root, "down brief.md");
+      writeFileSync(file, `${text}\n`);
+      const old = await backlogSession();
+      const r = intoWith(
+        `cd ${main} && ${scripts("rotate-into.sh")} backlog ${old.pid} --brief '${file}'`,
+        storeEnv("clones-a", join(dir, "gone.git")),
+      );
+      expect(r.status).toBe(0);
+      await old.s.done;
+      const warnings = String(r.stderr)
+        .split("\n")
+        .filter((l) => l.includes("private store"));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(
+        /^rotate-into: the brief didn't reach the private store \(brief-home: .+\)/,
+      );
+      const prompt = promptOf(newArgs());
+      expect(prompt.startsWith("## Brief from the session before")).toBe(true);
+      expect(prompt).toContain(text);
+      expect(existsSync(file)).toBe(false);
+    });
   });
 
   it("passes --brief on as an absolute path and prints where to write one", async () => {

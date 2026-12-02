@@ -1,7 +1,6 @@
 // The brief home: a temp bare repo stands in for the private store, each clone's folder
 // is the test's own (RISA_INBOX_STORE), the configs are temp files (RISA_CONFIG for the
 // CLI), so nothing reads ~/.risa.
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +26,12 @@ const quiet = () => {};
 /** @type {Record<string, string | undefined>} */ let envB;
 const saved = { ...process.env };
 
-const onRemote = (...args) => execFileSync("git", ["-C", remote, ...args], { encoding: "utf8" }).trim();
+/** Git in the store's bare repo, through a process group of its own; a failure throws. */
+const onRemote = (...args) => {
+  const r = runGroup("git", ["-C", remote, ...args], { encoding: "utf8", limit: 30 });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${String(r.stderr ?? "").trim()}`);
+  return String(r.stdout ?? "").trim();
+};
 const commits = () => {
   try {
     return Number(onRemote("rev-list", "--count", BRANCH));
@@ -63,7 +67,7 @@ beforeEach(() => {
   Object.assign(process.env, IDENTITY);
   root = realpathSync(tempDir("brief-home-"));
   remote = join(root, "store.git");
-  execFileSync("git", ["init", "-q", "--bare", remote]);
+  expect(runGroup("git", ["init", "-q", "--bare", remote], { limit: 30 }).status).toBe(0);
   const base = { ...process.env, RISA_MACHINE_NAME: "m1", RISA_INBOX_STORE_BACKOFF_MS: "1" };
   delete base.RISA_BRIEF_HOME_STALL;
   envA = { ...base, RISA_INBOX_STORE: join(root, "clones-a") };
