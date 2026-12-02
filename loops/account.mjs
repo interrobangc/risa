@@ -690,8 +690,9 @@ export function useText(from, to) {
  * defaultDir) first, then each repo the machine config lists (its main checkout's
  * `.loops/.sessions`, sessions.mjs sessionsDirOf), the account being machine-wide. A repo
  * whose own claudeConfigDir pins it doesn't follow the swap, and one with no records' folder
- * has nothing to unpin: both skipped. With RISA_SESSIONS_DIR set (tests) only a listed repo
- * inside the OS temp dir joins. Each `{ repo, dir }`, REPO the listed path (null for this
+ * has nothing to unpin: both skipped. Under Vitest (ENV.VITEST, the signal sessions.mjs
+ * liveDirRefusal reads) only a listed repo inside the OS temp dir joins; RISA_SESSIONS_DIR,
+ * which every Risa session exports (session.sh), changes nothing here. Each `{ repo, dir }`, REPO the listed path (null for this
  * repo's folder when the machine config doesn't list it). Pure but for the folders' existence.
  * @param {{ dir: string, machine: import("./machine.mjs").Machine | null,
  *   dirOf: (main: string) => string, env?: Record<string, string | undefined>, tmp?: string }} facts
@@ -716,7 +717,7 @@ export function unpinFolders({ dir, machine, dirOf, env = process.env, tmp = tmp
       continue;
     }
     if (r.claudeConfigDir || !existsSync(d)) continue;
-    if (env.RISA_SESSIONS_DIR && !inTemp(d)) continue;
+    if (env.VITEST && !inTemp(d)) continue;
     if (out.some((o) => key(o.dir) === key(d))) continue;
     out.push({ repo: r.path, dir: d });
   }
