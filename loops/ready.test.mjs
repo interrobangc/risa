@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
 import { readinessOf, readyAll, readyCli } from "./ready.mjs";
 import { tempDir } from "./test-temp.mjs";
 
@@ -65,6 +65,30 @@ esac
       expect(r.stdout).toContain("- B-2 A follow-up bug (triaged)");
       expect(r.stdout).toContain(`- work (\`${tip}\`)`);
       expect(r.stdout).toContain('Say **"land throwaway-x"**');
+    });
+
+    // RISA-1575: the doc budget land holds it to, run as land runs it: a warning, no blocker.
+    it("prints a doc budget breach and the warning, and still reports", () => {
+      prd({ "docs/x.md": "d" });
+      const raw = JSON.parse(readFileSync(config, "utf8"));
+      raw.hooks.docBudget = `sh -c 'echo "docs/x.md: 900 bytes, budget 800 ($1 $2 $3 $4)"; exit 1' budget`;
+      writeFileSync(config, JSON.stringify(raw));
+      const r = ready();
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("- ⚠ docs/x.md: 900 bytes, budget 800 (land dev --head prd/throwaway-x)");
+      expect(r.stdout).toContain(
+        "- ⚠ warning: prd/throwaway-x grows a doc past its budget (the config's docBudget hook): trim it before land",
+      );
+      expect(r.stdout).toContain('Say **"land throwaway-x"**');
+    });
+
+    it("prints nothing of a budget with no docBudget hook", () => {
+      prd({ "docs/x.md": "d" });
+      expect(JSON.parse(readFileSync(config, "utf8")).hooks.docBudget).toBeUndefined();
+      const r = ready();
+      expect(r.status).toBe(0);
+      expect(r.stdout).not.toMatch(/budget|⚠/);
     });
 
     it("refuses a branch dev has moved past: sync first", () => {
