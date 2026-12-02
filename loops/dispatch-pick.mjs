@@ -46,6 +46,10 @@
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
 //      for the next fixes hand-over, which closes to give it that lane (rotate.mjs standingClose).
+//      A lone urgent item (urgent-hotfix.mjs loneUrgent: one waiting, no urgent orchestrator, no
+//      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
+//      (RISA-1659). Each live hotfix-urgent-* worktree counts as a running urgent session, in the
+//      lanes and in the share; an idle urgent row with a stranded claim waiting counts as planned.
 //      A parked standing topic (facts.parked, RISA-1569) doesn't start: one that closed with
 //      nothing runnable, its waiting items all left for running topics' hot files. The pick can't
 //      know an item's files (the orchestrator reads them), so the dispatcher remembers instead
@@ -84,7 +88,10 @@
 import { awaitsAnswer } from "./asks.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { WORK_VAR } from "./machine.mjs";
+import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
+
+export { URGENT_TOPIC };
 
 /** A managed session that died is reopened this many times; the next death is an ask. */
 export const MAX_REOPENS = 2;
@@ -98,8 +105,6 @@ export const KEEP_SESSION = "dispatch-keep";
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
 /** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, the wave minimum (wave-min.mjs). */
 export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: DEFAULT_WAVE_MIN };
-/** The fixes topic that goes before all other work (rule 5): whatever the user or the backlog session deems urgent. */
-export const URGENT_TOPIC = "fixes-urgent";
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. @param {number} prds */
 export const fixesShare = (prds) => (prds > 1 ? prds - 1 : 1);
 /** The start of the reason a fixes topic waits on the share (rule 5); rotate.mjs reads it. */
@@ -128,10 +133,12 @@ export const SHARE_WHY = "fixes topics hold";
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
  *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun>,
- *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo> }} PickFacts
+ *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
+ *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[] }} PickFacts
  *   design: each planned `design` row's plan hash and whether its latest design review found findings;
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
- *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs)
+ *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
+ *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.mjs)
  * @typedef {{ items: string[], by: string[], parked?: boolean }} StandingRun
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
  *   running topics that held hot files then; parked: it closed with those items untouched
@@ -139,9 +146,10 @@ export const SHARE_WHY = "fixes topics hold";
  *   hash: the plan text's (skeptics.mjs planHash; null: no plan text); findings: the topic's latest design
  *   record is findings for this plan (designFindings)
  * @typedef {{ topic?: string, why: string }} Reason
- * @typedef {{ action: "start" | "plan" | "reopen" | "ask" | "resume" | "none", topic?: string,
+ * @typedef {{ action: "start" | "plan" | "hotfix" | "reopen" | "ask" | "resume" | "none", topic?: string,
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
- *   reasons: Reason[] }} Pick
+ *   item?: string, name?: string, reasons: Reason[] }} Pick
+ *   hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.mjs loneUrgent)
  */
 
 const asTime = (/** @type {number | string | null | undefined} */ t) =>
@@ -323,7 +331,13 @@ export function parkedBlock(row, run, running) {
 
 /** @param {PickFacts} facts @returns {Pick} */
 export function pick(facts) {
-  const rows = facts.rows ?? [];
+  // An idle urgent row with a stranded claim waiting (urgent-hotfix.mjs) is planned: it has work.
+  const urgentStranded = facts.urgentItems ? urgentWaiting(facts).length : 0;
+  const rows = (facts.rows ?? []).map((r) =>
+    r.topic === URGENT_TOPIC && r.state === "idle" && urgentStranded
+      ? { ...r, state: "planned", waiting: urgentStranded }
+      : r,
+  );
   const caps = { ...DEFAULT_CAPS, ...facts.caps };
   const now = facts.now ?? Date.now();
   const byTopic = new Map(rows.map((r) => [r.topic, r]));
@@ -455,11 +469,14 @@ export function pick(facts) {
 
   // ---- rules 4 and 5: who may start ----
   const aloneRunning = runningRows.find((r) => flags(r).includes("alone"));
-  const slotFree = running.size < caps.prds;
+  // Each live hotfix-urgent-* worktree is a running urgent session: a lane, and in the share.
+  const urgentHotfixes = hotfixLanes(facts).length;
+  const lanesHeld = running.size + urgentHotfixes;
+  const slotFree = lanesHeld < caps.prds;
   const standing = (/** @type {PickRow | undefined} */ r) => flags(r).includes("standing");
   const urgent = (/** @type {PickRow} */ r) => r.topic === URGENT_TOPIC;
   const share = fixesShare(caps.prds);
-  const fixesHeld = runningRows.filter(standing).length;
+  const fixesHeld = runningRows.filter(standing).length + urgentHotfixes;
   const unmet = (/** @type {PickRow} */ r) => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
 
   /** Why `r` may not start, or null when it may. @param {PickRow} r */
@@ -478,7 +495,7 @@ export function pick(facts) {
     const design = designBlock(r, facts.design?.[r.topic]);
     if (design) return design;
     if (!slotFree)
-      return `no free slot (${running.size} of ${caps.prds} running)${urgent(r) ? ": the next fixes hand-over gives it a lane" : ""}`;
+      return `no free slot (${lanesHeld} of ${caps.prds} running)${urgent(r) ? ": the next fixes hand-over gives it a lane" : ""}`;
     if (standing(r) && !urgent(r) && fixesHeld >= share)
       return `${SHARE_WHY} ${fixesHeld} of the ${share} lane${share === 1 ? "" : "s"} they may (lane cap ${caps.prds}${caps.prds > 1 ? " - 1" : ""})`;
     if (aloneRunning) return `${aloneRunning.topic} runs alone`;
@@ -535,15 +552,20 @@ export function pick(facts) {
   const toWrite = rows.filter((r) => r.state === "to-write" || r.state === "replan");
   const planPick = toWrite.find((r) => !planBlock(r) && !holds(r.topic)) ?? null;
 
+  // A lone urgent item goes to a hotfix in place of the urgent start, under the same lane test.
+  const lone = startPick && urgent(startPick) ? loneUrgent(facts) : null;
+  /** @type {{ action: "start" | "plan" | "hotfix", row: PickRow } | null} */
   const chosen = reopen
     ? null
     : workOff || facts.busy
       ? null
       : startPick
-        ? { action: /** @type {const} */ ("start"), row: startPick }
+        ? { action: lone ? "hotfix" : "start", row: startPick }
         : planPick
-          ? { action: /** @type {const} */ ("plan"), row: planPick }
+          ? { action: "plan", row: planPick }
           : null;
+  const firstWhy = (/** @type {string | undefined} */ topic) =>
+    lone && topic === startPick?.topic ? `${topic}'s hotfix opens first` : `${topic} starts first`;
 
   // ---- the reasons, in row order ----
   for (const r of rows) {
@@ -569,14 +591,14 @@ export function pick(facts) {
         why = `${r.waiting ?? 0} waiting, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
-      if (!why) why = `waits a tick: ${startPick?.topic} starts first`;
+      if (!why) why = `waits a tick: ${firstWhy(startPick?.topic)}`;
     } else if (r.state === "to-write" || r.state === "replan") {
       why = planBlock(r);
       if (!why && holds(r.topic)) why = `no plan while ${heldWhy}`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why)
-        why = `waits a tick: ${chosen?.row.topic} ${chosen?.action === "start" ? "starts" : "is planned"} first`;
+        why = `waits a tick: ${chosen?.action === "plan" ? `${chosen.row.topic} is planned first` : firstWhy(chosen?.row.topic)}`;
     } else why = `state ${r.state}`;
     reasons.push({ topic: r.topic, why });
   }
@@ -585,6 +607,15 @@ export function pick(facts) {
       reasons.push({ topic: w.topic, why: `${worktreeWhy.get(w.topic)} (no registry row)` });
 
   if (reopen) return { ...reopen, reasons };
+  if (chosen?.action === "hotfix" && lone)
+    return {
+      action: "hotfix",
+      topic: chosen.row.topic,
+      item: lone.item,
+      name: lone.name,
+      why: `one urgent item waiting (${lone.item}): a hotfix, hotfix-${lone.name}, not a one-item wave (a wave instead: ${toolCmd.prd} dispatch --wave-go ${URGENT_TOPIC})`,
+      reasons,
+    };
   if (chosen) {
     const r = chosen.row;
     const why =
@@ -594,6 +625,10 @@ export function pick(facts) {
           : `${r.waiting} waiting, no plan yet`
         : flags(r).includes("standing")
           ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}${
+              urgent(r) && facts.waveGo?.[r.topic] && loneUrgent({ ...facts, waveGo: {} })
+                ? `, a wave and not a hotfix on ${goText(facts.waveGo[r.topic])}`
+                : ""
+            }${
               !urgent(r) && (r.waiting ?? 0) < caps.fixesMin && facts.waveGo?.[r.topic]
                 ? `, under the wave minimum of ${caps.fixesMin} on ${goText(facts.waveGo[r.topic])}`
                 : ""
