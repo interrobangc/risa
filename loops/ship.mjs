@@ -49,9 +49,17 @@
 //                                told=<project> (RISA-n, …). No such tag: it records
 //                                nothing (release=none). A throw (a down hub, a refused
 //                                send) fails the phase with its line.
-//   runShip(version, { dryRun, from, at })   the command; resolves to its exit code
+//   runShip(version, { dryRun, from, at, ciWait, ci })   the command; resolves to its exit code.
+//                                The CI wait (RISA-1499, ship-ci-wait.mjs): a hook phase
+//                                failing with ciVerdict's "CI is still running on <sha>" or
+//                                "no CI run on <sha>" waits for that commit's run (at most
+//                                CIWAIT min, default 60; 0 off) and runs again, once per
+//                                pending sha; each wait is a ci-wait=<sha> (<n> min) fact of
+//                                the phase. Past the limit the phase fails with "CI on <sha>
+//                                didn't finish within <n> min". CI: waitForCi's listRuns,
+//                                sleep and now, injected in tests.
 //
-// CLI: node ship.mjs <version> [--dry-run] [--from <phase>] [--at <sha>] [--no-link]   (prd ship;
+// CLI: node ship.mjs <version> [--dry-run] [--from <phase>] [--at <sha>] [--ci-wait <min>] [--no-link]   (prd ship;
 // prd.sh sets RISA_ASKS_DIR and RISA_SHIPS_DIR). --no-link sets RISA_NO_LINK=1 for every
 // hook: a project's hook that relinks the machine's `risa` (Risa's own notify) skips it. Generic pre-checks before any hook: the version
 // has the config's version shape, the config sets hooks.ship, no other ship of the
@@ -70,6 +78,7 @@ import { startHook } from "./hooks.mjs";
 import { isMain } from "./is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
 import { itemsBetween, notices, putRelease } from "./releases.mjs";
+import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.mjs";
 
 /** The phases, in order, and each one's hook (null: built in, run by the runner). */
 export const PHASES = Object.freeze([
@@ -444,11 +453,44 @@ async function runRecord(/** @type {string} */ version, /** @type {Record<string
 }
 
 /**
+ * RUN (one phase's run) until it passes or fails for a reason other than CI pending on
+ * a commit: each pending sha is waited for once (waitForCi), then RUN runs again. The
+ * last result, with a ci-wait= fact per wait; a wait past LIMITMIN fails it.
+ * @param {() => Promise<PhaseResult>} run
+ * @param {{ limitMin: number, ci?: Partial<Parameters<typeof waitForCi>[1]> }} opts
+ * @returns {Promise<PhaseResult>}
+ */
+export async function withCiWait(run, { limitMin, ci = {} }) {
+  /** @type {string[]} */
+  const waits = [];
+  const waited = new Set();
+  for (;;) {
+    const result = await run();
+    const sha = result.ok || !limitMin ? null : ciPending(result.tail.join("\n"));
+    if (!sha || waited.has(sha)) return { ...result, facts: [...waits, ...result.facts] };
+    waited.add(sha);
+    const w = await waitForCi(sha, { ...ci, limitMin });
+    waits.push(`ci-wait=${sha} (${w.minutes} min)`);
+    if (w.step === "give-up") {
+      const why = `CI on ${sha} didn't finish within ${limitMin} min`;
+      warn(why);
+      return {
+        ...result,
+        facts: [...waits, ...result.facts],
+        tail: [...result.tail, why].slice(-TAIL_LINES),
+      };
+    }
+  }
+}
+
+/**
  * The command: resolves to its exit code (0 shipped, 1 a phase failed, 2 refused).
  * @param {string} version
- * @param {{ dryRun?: boolean, from?: string, at?: string }} [opts] AT: --at's sha, RISA_SHIP_AT for every hook
+ * @param {{ dryRun?: boolean, from?: string, at?: string, ciWait?: number,
+ *   ci?: Partial<Parameters<typeof waitForCi>[1]> }} [opts] AT: --at's sha, RISA_SHIP_AT for every
+ *   hook; CIWAIT: the CI wait's limit in minutes (0 off); CI: the wait's listRuns, sleep and now
  */
-export async function runShip(version, { dryRun = false, from, at } = {}) {
+export async function runShip(version, { dryRun = false, from, at, ciWait = DEFAULT_CI_WAIT_MIN, ci } = {}) {
   const refuse = (/** @type {string} */ why) => (warn(`ship: ${why}`), 2);
   if (!isVersion(version)) return refuse(`${version} isn't a version (1.2.3)`);
   const { config } = loadConfigOrExit("ship");
@@ -482,8 +524,12 @@ export async function runShip(version, { dryRun = false, from, at } = {}) {
       const phase = /** @type {{ name: string, hook: string | null }} */ (
         PHASES.find((p) => p.name === name)
       );
-      const result = phase.hook
-        ? await runPhase({ name, hook: phase.hook }, version, config, dir, at ?? shipAtOf(rec.phases))
+      const hook = phase.hook;
+      const result = hook
+        ? await withCiWait(() => runPhase({ name, hook }, version, config, dir, at ?? shipAtOf(rec.phases)), {
+            limitMin: ciWait,
+            ...(ci ? { ci } : {}),
+          })
         : await runRecord(version, config);
       rec.phases.push(result);
       if (!result.ok) {
@@ -514,7 +560,7 @@ export async function runShip(version, { dryRun = false, from, at } = {}) {
   }
 }
 
-const USAGE = "usage: ship <version> [--dry-run] [--from <phase>] [--at <sha>] [--no-link]";
+const USAGE = "usage: ship <version> [--dry-run] [--from <phase>] [--at <sha>] [--ci-wait <min>] [--no-link]";
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
@@ -525,6 +571,7 @@ if (isMain(import.meta.url)) {
   /** @type {string | undefined} */
   let at;
   let dryRun = false;
+  let ciWait = DEFAULT_CI_WAIT_MIN;
   let bad = "";
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -536,6 +583,10 @@ if (isMain(import.meta.url)) {
     } else if (a === "--at") {
       at = args[++i];
       if (!at || at.startsWith("-")) bad = "--at needs a sha";
+    } else if (a === "--ci-wait") {
+      const n = args[++i];
+      if (!n || !/^\d+$/.test(n)) bad = "--ci-wait needs minutes (0 turns the wait off)";
+      else ciWait = Number(n);
     } else if (a.startsWith("-")) bad = `unknown flag ${a}`;
     else if (version === undefined) version = a;
     else bad = `one version only, not ${a} too`;
@@ -545,5 +596,5 @@ if (isMain(import.meta.url)) {
     warn(`ship: ${bad}\n${USAGE}`);
     process.exit(2);
   }
-  process.exit(await runShip(/** @type {string} */ (version), { dryRun, from, at }));
+  process.exit(await runShip(/** @type {string} */ (version), { dryRun, from, at, ciWait }));
 }
