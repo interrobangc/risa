@@ -65,6 +65,15 @@ describe("loneUrgent", () => {
     expect(hotfixLanes(f)).toEqual(["hotfix-urgent-5"]);
   });
 
+  it("counts only a hotfix whose session opened: a failed open's worktree holds no lane (RISA-1739)", () => {
+    // RISA-5's open failed after its worktree was made: unclaimed, it holds no lane.
+    const failed = facts({ worktrees: [hotfixTree("urgent-5")] });
+    expect(hotfixLanes(failed)).toEqual([]);
+    expect(loneUrgent(failed)).toEqual({ item: "RISA-5", name: "urgent-5" });
+    // With no items given, every hotfix-urgent-* worktree counts, as before.
+    expect(hotfixLanes({ worktrees: [hotfixTree("urgent-5")] })).toEqual(["hotfix-urgent-5"]);
+  });
+
   it("with no items given, reads the row's waiting ids", () => {
     expect(loneUrgent({ rows: [urgentRow({ waitingIds: ["RISA-7"] })] })).toEqual({
       item: "RISA-7",
@@ -121,6 +130,27 @@ describe("the pick", () => {
     });
     expect(p.action).toBe("none");
     expect(p.reasons.find((r) => r.topic === "b")?.why).toBe("no free slot (2 of 2 running)");
+  });
+
+  it("at the cap, a failed open's leftover worktree is retried, not counted as its lane (RISA-1739)", () => {
+    const p = pick(
+      facts({
+        rows: [{ topic: "a", state: "running" }, urgentRow()],
+        worktrees: [hotfixTree("urgent-5")],
+        caps: { prds: 2 },
+      }),
+    );
+    expect(p).toMatchObject({ action: "hotfix", item: "RISA-5", name: "urgent-5" });
+  });
+
+  it("an alone topic gives way to a live urgent hotfix (RISA-1741)", () => {
+    const p = pick({
+      rows: [{ topic: "big", flags: ["alone"], state: "planned", waiting: 1 }],
+      worktrees: [hotfixTree("urgent-5")],
+      caps: { prds: 4 },
+    });
+    expect(p.action).toBe("none");
+    expect(p.reasons.find((r) => r.topic === "big")?.why).toBe("runs alone, and hotfix-urgent-5 is running");
   });
 
   it("with an urgent hotfix live, another fixes topic gives way, as to the urgent orchestrator", () => {
