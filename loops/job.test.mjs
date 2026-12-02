@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   exitOf,
   idNameOf,
+  isTwin,
   jobState,
   listed,
   newId,
@@ -245,6 +246,46 @@ describe("risa job", () => {
     // Ended: the same command starts a new job.
     const again = startJob(["--", ...cmd]);
     expect(again).not.toBe(first);
+  });
+
+  it("attaches only to a running twin made at the same commit (RISA-1488)", () => {
+    const repo = tempDir("risa-jobs-head-");
+    const git = (/** @type {string[]} */ args) =>
+      expect(spawnSync("git", args, { cwd: repo, encoding: "utf8" }).status).toBe(0);
+    const commit = () =>
+      git([
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "x",
+      ]);
+    git(["init", "-q"]);
+    commit();
+    const cmd = ["bash", "-c", "sleep 30"];
+    const atA = startJob(["--", ...cmd], {}, repo);
+    const headA = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
+    expect(readRecord(dir, atA).head).toBe(headA);
+    const again = cli(["start", "--", ...cmd], {}, repo);
+    expect(again.out.trim()).toBe(atA);
+    expect(again.err).toBe(`job ${atA} (already running: attached)`);
+    commit();
+    const atB = cli(["start", "--", ...cmd], {}, repo);
+    expect(atB.status, atB.err).toBe(0);
+    expect(atB.out.trim()).not.toBe(atA);
+    expect(atB.err).toBe("");
+    expect(readRecords(dir).map((j) => j.id)).toEqual([atA, atB.out.trim()]);
+    removeTemp(repo);
+    const job = { owner: "main", checkout: null, cwd: "/", cmd: ["true"], then: "" };
+    const record = { kind: "command", owner: "main", cwd: "/", cmd: ["true"] };
+    expect(isTwin({ ...record, head: "a" }, { ...job, head: "b" })).toBe(false);
+    expect(isTwin({ ...record, head: "a" }, { ...job, head: "a" })).toBe(true);
+    expect(isTwin(record, { ...job, head: null })).toBe(true);
+    expect(isTwin(record, { ...job, head: "a" })).toBe(false);
   });
 
   it("a different command, follow-up or --rearm starts its own job beside a running one", () => {
