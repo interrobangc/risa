@@ -380,6 +380,74 @@ describe("backlog CLI: safety, doctor and archive", () => {
   });
 });
 
+// A commit-derived status set by hand without a commit (RISA-1473), in a repo of its own.
+describe("backlog CLI: set refuses a landed-family status without a commit", () => {
+  let r6, m6, p6;
+  const f6 = () => readFileSync(join(m6, "plans/backlog.md"), "utf8");
+  const item = (id) =>
+    f6()
+      .split(/^### /m)
+      .find((s) => s.startsWith(`${id} `)) ?? "";
+
+  beforeAll(() => {
+    r6 = realpathSync(tempDir("backlog-test-"));
+    m6 = join(r6, "repo");
+    p6 = join(r6, "prd-w");
+    execFileSync("git", ["init", "-q", "-b", "dev", m6]);
+    git(m6, "config", "user.email", "test@example.com");
+    git(m6, "config", "user.name", "Test");
+    git(m6, "config", "commit.gpgsign", "false");
+    execFileSync("mkdir", ["-p", join(m6, "plans")]);
+    const rows = ["One", "Two", "Three", "Four", "Five"].map((t, i) => [
+      `B-${i + 1}`,
+      "bug",
+      t,
+      "triaged",
+      "fixes-w",
+    ]);
+    writeFileSync(join(m6, "plans/backlog.md"), `# Backlog\n\n## Items\n${items(...rows)}`);
+    git(m6, "add", ".");
+    git(m6, "commit", "-q", "-m", "init");
+    git(m6, "worktree", "add", "-q", "-b", "prd/w", p6);
+  });
+  afterAll(() => removeTemp(r6));
+
+  it("refuses status=ready with no commit and leaves the item as it was", () => {
+    const at = git(m6, "rev-parse", "HEAD");
+    const text = f6();
+    for (const status of ["ready", "landed", "staging", "live"]) {
+      expect(cliFails(m6, "set", "B-1", `status=${status}`)).toMatch(
+        new RegExp(
+          `B-1: status ${status} follows from a commit; use .*backlog done B-1, or set commit= too, or leave it triaged`,
+        ),
+      );
+    }
+    expect(git(m6, "rev-parse", "HEAD")).toBe(at);
+    expect(f6()).toBe(text);
+    expect(item("B-1")).toMatch(/- status: triaged\n/);
+  });
+
+  it("sets status=ready with commit= in one set", () => {
+    expect(cli(m6, "set", "B-2", "status=ready", "commit=abc1234")).toBe("updated B-2");
+    expect(item("B-2")).toMatch(/- status: ready\n[\s\S]*- commit: abc1234/);
+  });
+
+  it("done still gives ready with its commit", () => {
+    writeFileSync(join(p6, "work.txt"), "w\n");
+    git(p6, "add", "work.txt");
+    git(p6, "commit", "-q", "-m", "work");
+    const sha = git(p6, "rev-parse", "--short", "HEAD");
+    expect(cli(p6, "done", "B-3")).toMatch(/^B-3 ready at /);
+    expect(item("B-3")).toMatch(new RegExp(`- status: ready\\n[\\s\\S]*- commit: ${sha}`));
+  });
+
+  it("leaves dropped and in-progress unaffected", () => {
+    expect(cli(m6, "set", "B-4", "status=dropped")).toBe("updated B-4");
+    expect(cli(m6, "set", "B-5", "status=in-progress")).toBe("updated B-5");
+    expect(item("B-5")).toMatch(/- status: in-progress\n/);
+  });
+});
+
 // Multi-id writes and amending, in a repo of their own.
 describe("backlog CLI: multi-id writes and amending", () => {
   let r3, m3, p3;

@@ -2121,6 +2121,14 @@ function main() {
             if (eq < 1) throw new fmt.BacklogError(`"${p}" isn't key=value`);
             fmt.setField(it, p.slice(0, eq), p.slice(eq + 1));
           }
+          // A commit-derived status with no commit is counted by nothing, so its topic never
+          // starts (RISA-1473). Checked only when this set touches status or commit: an old
+          // item's other fields still set.
+          const touches = pairs.some((p) => /^(status|commit)=/.test(p));
+          if (touches && fmt.DERIVED.includes(it.status) && !it.commit)
+            throw new fmt.BacklogError(
+              `${id}: status ${it.status} follows from a commit; use ${toolCmd.backlog} done ${id}, or set commit= too, or leave it triaged`,
+            );
           if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
         }
       });
