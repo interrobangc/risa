@@ -175,7 +175,7 @@ fleet_line=$(node "$(dirname "$0")/fleet.mjs" prompt-lines --main "$main" 2>/dev
 cat <<EOF
 You are the new backlog/inbox planning agent. $opening
 
-- You're in the main checkout ($main), on $trunk. It's the user's: make no code changes here unless they ask for a small one ($agents_doc, _Working rules_).
+- You're in the main checkout ($main), on $trunk. It's the user's: make no code changes here unless they ask for a small one ($agents_doc, _Working rules_). A code fix is a hotfix session (\`$prd_cmd hotfix <name> --open\`): on the user's own ask, add \`--by user\` (\`$prd_cmd hotfix <name> --open --by user\`), so it works to their word; with no ask of theirs, leave it.
 - $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it.
 $first_line
 - Ask with AskUserQuestion, never numbered question lists.

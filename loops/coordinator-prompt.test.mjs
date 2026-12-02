@@ -3,11 +3,13 @@
 // (RISA_CONFIG, from the test setup), and on the sample project's with
 // roles.coordinator.additions set: its start, the mailbox, reports (left to a live tender), the
 // tender's messages and hand-overs, self-healing,
-// releases, notes, the never list, its questions and how it ends. Nothing here starts a session.
+// releases, notes, the never list, its questions and how it ends; and the backlog
+// prompt's hotfix line (--by user on the user's ask). Nothing here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
@@ -87,6 +89,13 @@ describe("prompt.sh coordinator", () => {
     ])
       expect(t, name).toContain(name);
     expect(t).toContain("start it again each time it exits");
+  });
+
+  it("passes --by user to a hotfix only on the user's own ask (RISA-1599)", () => {
+    const t = text();
+    expect(t).toContain(
+      "On the user's own ask, add `--by user` (`pnpm prd hotfix <name> --open --by user`), so it works to their word; with no ask of theirs, leave it.",
+    );
   });
 
   it("files reports with the backlog session's rule text", () => {
@@ -169,4 +178,16 @@ describe("prompt.sh coordinator", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("coordinator takes no topic or options");
   });
+});
+
+describe("prompt.sh backlog's hotfix line", () => {
+  it("passes --by user to a hotfix only on the user's own ask (RISA-1599)", () => {
+    const out = renderPrompts(SAMPLE_CONFIG, { cases: [["backlog"]] });
+    expect(out).toMatch(/^===== backlog \(exit 0\)\n/);
+    const line = out.split("\n").find((l) => l.startsWith("- You're in the main checkout")) ?? "";
+    expect(line).toContain("A code fix is a hotfix session (`risa hotfix <name> --open`)");
+    expect(line).toContain(
+      "on the user's own ask, add `--by user` (`risa hotfix <name> --open --by user`), so it works to their word; with no ask of theirs, leave it.",
+    );
+  }, 60_000);
 });
