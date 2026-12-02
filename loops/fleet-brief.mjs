@@ -3,7 +3,7 @@
 // Markdown), written only when asked (`risa fleet brief`) and only when something changed.
 //
 // basisOf (pure): one hash over every digest's material parts (rows, lanes, the next pick,
-// asks, the items' ids and statuses, the charter, the release, paused and drain; never `at`
+// asks, the items' ids, statuses and waits, the charter, the release, paused and drain; never `at`
 // or `usage`) and the raw text of `fleet-ranks.json` and `fleet-ledger.json` when the store
 // has them. briefDue (pure): "none" (no brief yet), "changed" (its basis differs),
 // "forced" (--force), or null. briefPrompt (pure): the prompt, its sections and rules
@@ -126,7 +126,12 @@ const material = (/** @type {Digest} */ d) => ({
   asks: d.asks ?? [],
   items: {
     counts: d.items?.counts ?? {},
-    list: (d.items?.list ?? []).map((i) => ({ id: i.id, status: i.status })),
+    // A blocked row keeps its wait (RISA-1268); a row with none hashes as before.
+    list: (d.items?.list ?? []).map((i) => ({
+      id: i.id,
+      status: i.status,
+      ...(i.waits ? { waits: i.waits } : {}),
+    })),
   },
   charter: d.charter ?? null,
 });
