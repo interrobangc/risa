@@ -29,7 +29,9 @@
 # instead (backlog prd set <topic> hot=—), merged or not; its flags stay.
 # --no-registry does neither: the dispatcher's undo of a start it couldn't
 # finish (a fresh prd/ branch from dev counts as merged) leaves the row alone.
-# A prd/ or plan/ worktree's cost ledger (cost.mjs) is saved before anything goes.
+# A prd/ or plan/ worktree's cost ledger (cost.mjs) is put on the hub before anything
+# goes; while the hub is down rm refuses, removing nothing (no hub configured at all,
+# the git-only mode, removes it, saying the ledger was not recorded).
 #
 # --replan (a prd/ worktree; rotate.sh's replan close, RISA-998): the topic goes
 # back to its planner, so its Markdown tail past the last landing (plan-only or
@@ -146,6 +148,26 @@ if [[ -z $force && $branch == "$prd_prefix"* ]]; then
     [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$slice_prefix${branch#"$prd_prefix"}/"* ]] && {
       echo "slice worktree $(basename "$d") still exists (remove it first, or pass --force)" >&2; exit 1; }
   done
+fi
+# A prd/ or plan/ worktree's cost ledger goes to the hub (below), so the hub is checked
+# now, before anything is removed: a down (or too old) hub refuses with its line. No hub
+# configured at all (no hub.url, no RISA_HUB_URL: the git-only mode) isn't a down hub:
+# rm goes on, the ledger not recorded.
+case $branch in
+  "$prd_prefix"*) cost_topic=${branch#"$prd_prefix"} ;;
+  "$plan_prefix"*) cost_topic=${branch#"$plan_prefix"} ;;
+  *) cost_topic="" ;;
+esac
+if [[ -z $gone && -n $cost_topic ]]; then
+  hub_rc=0
+  hub_out=$(node "$(dirname "$0")/cost.mjs" hub-check 2>&1) || hub_rc=$?
+  if [[ $hub_rc == 3 ]]; then
+    echo "cost ledger: no hub configured, not recorded" >&2
+    cost_topic=""
+  elif [[ $hub_rc != 0 ]]; then
+    why=$(grep -m1 '^cost: ' <<<"$hub_out" || true)
+    die "${why:-cost: the hub check failed, and nothing was removed (${hub_out:-exit $hub_rc})}"
+  fi
 fi
 
 # Run from inside the worktree it removes, the caller's shell would be left in
@@ -352,13 +374,8 @@ if [[ -n $registry && $branch == "$prd_prefix"* && -n $hot_rows ]] &&
 fi
 
 # A prd/ or plan/ worktree's cost record (cost.mjs, RISA-560): its transcripts'
-# rows merged into .loops/.cost/<topic>.json before anything goes, so the totals
-# outlive the worktree and transcript cleanup. A failure says why; rm goes on.
-case $branch in
-  "$prd_prefix"*) cost_topic=${branch#"$prd_prefix"} ;;
-  "$plan_prefix"*) cost_topic=${branch#"$plan_prefix"} ;;
-  *) cost_topic="" ;;
-esac
+# rows put on the hub (checked above) before anything goes, so the totals outlive
+# the worktree and transcript cleanup. A failure still says why; rm goes on.
 if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/cost.mjs" ledger "$cost_topic" 2>&1); then
   why=$(grep -m1 -E '^[A-Za-z]*Error' <<<"$cost_out" || true)
   [[ -n $why ]] || why=$(grep -v '^[[:space:]]*$' <<<"$cost_out" | tail -n1 || true)

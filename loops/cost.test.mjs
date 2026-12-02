@@ -1,12 +1,15 @@
 // cost.mjs: the pure parser, attribution, merge and summary, and the CLI against a
-// temp projects folder (RISA_CLAUDE_PROJECTS) and main checkout (RISA_MAIN). Every
-// transcript here is made up.
+// temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and, for the
+// ledger, a `pglite:` hub folder (RISA_HUB_URL). Every transcript here is made up.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CI_COMMAND, attribute, formatCi, mergeRows, parseTranscript, summarise } from "./cost.mjs";
+import { loadConfig } from "./config.mjs";
 import { projectFolder } from "./host.mjs";
+import { costRows } from "./hub-cost.mjs";
+import { connect, migrate } from "./hub-db.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -289,12 +292,20 @@ describe("cost.mjs report and ledger", () => {
     return r.stdout;
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     root = tempDir("cost-");
     main = join(root, "main.repo");
     projects = join(root, "projects");
     mkdirSync(main, { recursive: true });
-    env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects };
+    const hub = join(root, "hub");
+    mkdirSync(hub);
+    const db = await connect(`pglite:${hub}`);
+    try {
+      await migrate(db);
+    } finally {
+      await db.end();
+    }
+    env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects, RISA_HUB_URL: `pglite:${hub}` };
     const orch = folderOf("demo");
     // The orchestrator's session and its --continue copy, with a malformed line.
     put(join(orch, "s1.jsonl"), jsonl(user("start", "prd/demo"), reply("o1", { input: 10 }), "{oops"));
@@ -320,7 +331,7 @@ describe("cost.mjs report and ledger", () => {
     put(join(folderOf("plan-demo"), "p.jsonl"), jsonl(user("plan", "plan/demo"), reply("p1", { input: 7 })));
     // Another topic whose name is demo-<n>: not demo's slice 3.
     put(join(folderOf("demo-3"), "x.jsonl"), jsonl(user("other", "prd/demo-3"), reply("x1")));
-  });
+  }, 60_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   const expected = {
@@ -356,18 +367,23 @@ describe("cost.mjs report and ledger", () => {
     ]);
   });
 
-  it("after ledger and the transcripts deleted, report gives the same numbers", () => {
-    const before = JSON.parse(cli("report", "demo", "--json"));
+  it("ledger puts the topic's rows on the hub, writing no file; run again with nothing on disk, keeps them", () => {
+    const project = loadConfig({ env }).config.name;
     expect(cli("ledger", "demo")).toMatch(/6 messages/);
-    expect(existsSync(join(main, ".loops/.cost/demo.json"))).toBe(true);
+    expect(existsSync(join(main, ".loops/.cost"))).toBe(false);
+    const rows = costRows(project, { topic: "demo" }, { env });
+    expect(rows.map((r) => [r.id, r.line]).sort()).toEqual([
+      ["a1", "slice 1"],
+      ["b1", "slice 2"],
+      ["c1", "orchestration"],
+      ["o1", "orchestration"],
+      ["o2", "orchestration"],
+      ["p1", "planning"],
+    ]);
     for (const w of ["demo", "plan-demo"]) rmSync(folderOf(w), { recursive: true });
-    const after = JSON.parse(cli("report", "demo", "--json"));
-    expect(byLine(after)).toEqual(byLine(before));
-    expect(after.total).toEqual(before.total);
-    // A ledger run again with nothing on disk keeps every row.
     cli("ledger", "demo");
-    expect(JSON.parse(cli("report", "demo", "--json")).total).toEqual(before.total);
-  });
+    expect(costRows(project, { topic: "demo" }, { env })).toEqual(rows);
+  }, 60_000);
 });
 
 describe("cost.mjs with a topic named plan-<x> beside <x>", () => {

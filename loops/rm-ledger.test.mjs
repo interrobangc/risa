@@ -1,39 +1,52 @@
-// rm.sh keeps a topic's cost ledger (cost.mjs, RISA-560): against a throwaway repo
-// with the loops scripts copied in (stack.test.mjs's rm fixtures, with no stack
-// or testDb hooks) and a made-up transcript under RISA_CLAUDE_PROJECTS, rm of a
-// prd/<t> worktree writes .loops/.cost/<t>.json first, a ledger it can't write
-// is one line and no stop, and `risa cost <t> --json` reads the ledger once the
-// transcripts are gone.
-import { execFileSync, spawnSync } from "node:child_process";
+// rm.sh keeps a topic's cost ledger on the hub (cost.mjs, RISA-560; cost-measure slice 3,
+// RISA-1542): against a throwaway repo with the loops scripts and the migrations copied in
+// (stack.test.mjs's rm fixtures, with no stack or testDb hooks), a made-up transcript under
+// RISA_CLAUDE_PROJECTS and a `pglite:` hub folder for this file, rm of a prd/<t> worktree
+// puts one cost row per assistant message on the hub, dated, and writes no .loops/.cost
+// file; a dead hub (nothing on port 1) refuses a prd/ worktree's rm, removing nothing, and
+// leaves a slice's alone; no hub configured at all removes it, the ledger not recorded.
+// Projects, topics and transcripts are fictional.
+import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { projectFolder } from "./host.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { costRows } from "./hub-cost.mjs";
+import { connect, migrate } from "./hub-db.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const PREFIX = `${loadConfig({ path: FIXTURE_CONFIG }).config.name.toUpperCase().replace(/-/g, "_")}_`;
-const INHERITED = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith(PREFIX)));
+const NODE_MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
+const PROJECT = loadConfig({ path: FIXTURE_CONFIG }).config.name;
+const PREFIX = `${PROJECT.toUpperCase().replace(/-/g, "_")}_`;
+const INHERITED = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => !k.startsWith(PREFIX) && k !== "RISA_HUB_URL"),
+);
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
+// Nothing listens on port 1.
+const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 
-/** An assistant line of message ID on BRANCH. */
-const reply = (id, model, output, branch) =>
+/** An assistant line of message ID on BRANCH at time AT. */
+const reply = (id, model, output, branch, at) =>
   JSON.stringify({
     type: "assistant",
     gitBranch: branch,
+    timestamp: at,
     message: {
       id,
       model,
@@ -47,15 +60,19 @@ const reply = (id, model, output, branch) =>
     },
   });
 
-let root, main, loops, projects, env;
-beforeAll(() => {
+let root, main, loops, projects, hubUrl, env;
+beforeAll(async () => {
   root = realpathSync(tempDir("rm-ledger-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   projects = join(root, "projects");
   const bin = join(root, "bin");
+  const hub = join(root, "hub");
   mkdirSync(bin);
   mkdirSync(projects);
+  mkdirSync(hub);
+  // The hub client package, where the copied loops/ resolve it (above the repo).
+  symlinkSync(NODE_MODULES, join(root, "node_modules"));
   writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
   for (const [k, v] of [
@@ -70,6 +87,7 @@ beforeAll(() => {
     for (const f of readdirSync(from).filter((f) => /\.(mjs|sh)$/.test(f) && !f.includes(".test.")))
       copyFileSync(join(from, f), join(main, d, f));
   }
+  cpSync(join(HERE, "../db/migrations"), join(main, "db/migrations"), { recursive: true });
   // The sample config with no stack or testDb hooks: rm skips those steps.
   const config = stubHookConfig(main, { copy: true });
   const raw = JSON.parse(readFileSync(config, "utf8"));
@@ -83,8 +101,16 @@ beforeAll(() => {
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");
   mkdirSync(loops);
+  hubUrl = `pglite:${hub}`;
+  const db = await connect(hubUrl);
+  try {
+    await migrate(db);
+  } finally {
+    await db.end();
+  }
   env = {
     ...INHERITED,
+    HOME: root,
     PATH: `${bin}:${process.env.PATH}`,
     TRUNK: "dev",
     RISA_CONFIG: config,
@@ -92,80 +118,86 @@ beforeAll(() => {
     RISA_CLAUDE_PROJECTS: projects,
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
     RISA_SESSIONS_DIR: join(root, "sessions"),
+    RISA_HUB_URL: hubUrl,
     BACKLOG_BY: "",
   };
   delete env.RISA_MAIN;
   delete env.RISA_CONFIG_FOUND;
 }, 60_000);
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => removeTemp(root));
 
-const run = (script, args) => {
-  const r = spawnSync("bash", [join(main, "loops", script), ...args], { cwd: main, encoding: "utf8", env });
+const run = (script, args, e = env) => {
+  const r = runGroup("bash", [join(main, "loops", script), ...args], { cwd: main, encoding: "utf8", env: e });
   return { code: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout };
 };
 
-/** A prd/<topic> worktree with one session transcript of two messages (one streamed twice). */
-const worktreeWithTranscript = (topic) => {
-  git(main, "branch", `prd/${topic}`);
-  git(main, "worktree", "add", "-q", join(loops, topic), `prd/${topic}`);
-  const folder = join(projects, projectFolder(join(loops, topic)));
+/** A worktree on BRANCH with one session transcript of two messages (m1 streamed twice). */
+const worktreeWithTranscript = (name, branch = `prd/${name}`) => {
+  git(main, "branch", branch);
+  git(main, "worktree", "add", "-q", join(loops, name), branch);
+  const folder = join(projects, projectFolder(join(loops, name)));
   mkdirSync(folder, { recursive: true });
-  const b = `prd/${topic}`;
   writeFileSync(
     join(folder, "s1.jsonl"),
-    [reply("m1", OPUS, 1, b), reply("m1", OPUS, 7, b), reply("m2", HAIKU, 3, b)].join("\n") + "\n",
+    [
+      reply(`${name}-m1`, OPUS, 1, branch, "2026-11-28T09:00:00.000Z"),
+      reply(`${name}-m1`, OPUS, 7, branch, "2026-11-28T09:00:05.000Z"),
+      reply(`${name}-m2`, HAIKU, 3, branch, "2026-11-29T23:30:00.000Z"),
+    ].join("\n") + "\n",
   );
   return folder;
 };
 
-describe("rm.sh keeps the cost ledger (RISA-560)", () => {
-  it("writes .loops/.cost/<t>.json with its rows before removing a prd/ worktree", () => {
-    const folder = worktreeWithTranscript("t");
+/** The hub rows of TOPIC, read straight off the PGlite folder. */
+const stored = (topic) => costRows(PROJECT, { topic }, { env: { ...INHERITED, RISA_HUB_URL: hubUrl } });
+
+describe("rm.sh keeps the cost ledger on the hub (RISA-560, RISA-1542)", () => {
+  it("puts one dated hub row per assistant message before removing a prd/ worktree, and no file", () => {
+    worktreeWithTranscript("t");
     const r = run("rm.sh", ["t"]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).not.toMatch(/cost ledger:/);
     expect(existsSync(join(loops, "t"))).toBe(false);
-    const ledger = JSON.parse(readFileSync(join(loops, ".cost/t.json"), "utf8"));
-    expect(ledger.topic).toBe("t");
-    expect(ledger.rows).toEqual([
-      { id: "m1", model: OPUS, input: 10, output: 7, cacheRead: 100, cacheWrite: 5, line: "orchestration" },
-      { id: "m2", model: HAIKU, input: 10, output: 3, cacheRead: 100, cacheWrite: 5, line: "orchestration" },
+    expect(existsSync(join(loops, ".cost"))).toBe(false);
+    const rows = stored("t");
+    // t-m1, rewritten in a later line, is one row: the last line's counts and time.
+    expect(rows.map((x) => [x.id, x.model, x.output, x.line, x.at])).toEqual([
+      ["t-m1", OPUS, 7, "orchestration", "2026-11-28T09:00:05.000Z"],
+      ["t-m2", HAIKU, 3, "orchestration", "2026-11-29T23:30:00.000Z"],
     ]);
+    expect(rows[0]).toMatchObject({ input: 10, cacheRead: 100, cacheWrite: 5, topic: "t" });
+  }, 120_000);
 
-    // The transcripts go (Claude Code's cleanup): risa cost reads the ledger.
-    rmSync(folder, { recursive: true, force: true });
-    const cost = run("prd.sh", ["cost", "t", "--json"]);
-    expect(cost.code, cost.out).toBe(0);
-    const report = JSON.parse(cost.stdout);
-    expect(report.files).toBe(0);
-    expect(report.total).toEqual({
-      messages: 2,
-      models: {
-        [OPUS]: { input: 10, output: 7, cacheRead: 100, cacheWrite: 5 },
-        [HAIKU]: { input: 10, output: 3, cacheRead: 100, cacheWrite: 5 },
-      },
-    });
-  });
+  it("refuses a prd/ worktree's rm on a dead hub, removing nothing; a slice's goes on", () => {
+    const dead = { ...env, RISA_HUB_URL: DEAD };
+    worktreeWithTranscript("v-1", "slice/v/1");
+    const slice = run("rm.sh", ["v-1"], dead);
+    expect(slice.code, slice.out).toBe(0);
+    expect(slice.out).not.toMatch(/cost/);
+    expect(existsSync(join(loops, "v-1"))).toBe(false);
 
-  it("prints one line and still removes the worktree when the ledger can't be written", () => {
-    worktreeWithTranscript("u");
-    // A file where the ledger folder goes: nothing can be written under it.
-    const costDir = join(loops, ".cost");
-    const kept = existsSync(costDir) ? readdirSync(costDir) : [];
-    rmSync(costDir, { recursive: true, force: true });
-    writeFileSync(costDir, "not a folder\n");
-    try {
-      const r = run("rm.sh", ["u"]);
-      expect(r.code, r.out).toBe(0);
-      expect(r.out.match(/^cost ledger: .*$/gm)).toEqual([
-        expect.stringMatching(/^cost ledger: \S.* \(rm goes on\)$/),
-      ]);
-      expect(existsSync(join(loops, "u"))).toBe(false);
-    } finally {
-      rmSync(costDir, { force: true });
-    }
-    expect(kept).toContain("t.json");
-  });
+    worktreeWithTranscript("v");
+    const r = run("rm.sh", ["v"], dead);
+    expect(r.code, r.out).not.toBe(0);
+    expect(r.out.trim()).toMatch(
+      /^cost: the hub is down, and nothing was removed: the cost rows are kept on it \(.+\)$/,
+    );
+    expect(existsSync(join(loops, "v"))).toBe(true);
+    expect(git(main, "branch", "--list", "prd/v")).not.toBe("");
+    expect(stored("v")).toEqual([]);
+  }, 120_000);
+
+  it("removes a prd/ worktree with no hub configured, saying the ledger was not recorded", () => {
+    const none = { ...env };
+    delete none.RISA_HUB_URL;
+    worktreeWithTranscript("w");
+    const r = run("rm.sh", ["w"], none);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out.match(/^cost ledger: .*$/gm)).toEqual(["cost ledger: no hub configured, not recorded"]);
+    expect(existsSync(join(loops, "w"))).toBe(false);
+    expect(existsSync(join(loops, ".cost"))).toBe(false);
+    expect(stored("w")).toEqual([]);
+  }, 120_000);
 
   it("routes risa cost to the report, with a usage line", () => {
     const help = run("prd.sh", ["help"]);
