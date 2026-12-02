@@ -884,7 +884,9 @@ describe("the opened session's start (RISA-1470)", () => {
     for (const pid of readFileSync(f, "utf8").split("\n").filter(Boolean)) {
       try {
         process.kill(Number(pid));
-      } catch {}
+      } catch {
+        // already gone
+      }
     }
     rmSync(f, { force: true });
   };
