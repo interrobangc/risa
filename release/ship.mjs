@@ -1130,6 +1130,7 @@ function linkLine(version, dir, noLink) {
  */
 async function autostartLine(version, dir) {
   const script = join(dir, "loops", "autostart.mjs");
+  if (!existsSync(script)) return null;
   /** @type {any} */
   let a;
   try {
