@@ -489,10 +489,14 @@ function block(
     const list = d.items?.list ?? [];
     if (list.length) {
       lines.push("  item list:");
-      for (const i of list)
-        lines.push(
-          `    ${[i.id, i.type, i.status, i.topic].filter(Boolean).join("  ")}${i.title ? `  ${i.title}` : ""}`,
-        );
+      for (const i of list) {
+        // A blocked item names what it waits on (RISA-1268).
+        const head =
+          i.status === "blocked" && i.waits
+            ? [`${i.id} blocked, waits on ${i.waits}`, i.type]
+            : [i.id, i.type, i.status];
+        lines.push(`    ${[...head, i.topic].filter(Boolean).join("  ")}${i.title ? `  ${i.title}` : ""}`);
+      }
     }
     if (d.cut?.length) lines.push(`  cut to fit: ${d.cut.join(", ")}`);
   }

@@ -2,7 +2,7 @@
 
 Risa runs Claude sessions in the repos a machine config names (README.md). This repo is
 Risa's own code, and a configured repo of its own (`risa.json`): its sessions read the
-generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the planner's _What to ask_ (`docs/planner.md`), which the skeptic brief reads, and the backlog's _Fix topics_ (`docs/backlog.md`).
+generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the planner's _What to ask_ and _The card_ (`docs/planner.md`), which the skeptic brief reads, and the backlog's _Fix topics_ and _Follow-on topics_ (`docs/backlog.md`).
 
 ## Working rules
 
@@ -10,6 +10,7 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   item only when the user says so. Work here is off by default on every machine
   (`tool.self`): `"work": true` for this repo in `~/.risa/machine.json`, or
   `RISA_WORK_SELF=1` for one shell, turns it on.
+- **Follow-on checkpoints:** at each landing and each catch-up the backlog session checks held rows for a checkpoint (`risa doc backlog "Follow-on topics"`).
 - **No new dependencies without the user's approval**, and no runtime dependencies at
   all: projects install Risa from a git tag. Pin dev dependencies exactly.
 - **Commit only when the user explicitly asks.** Exceptions: loops on their `slice/`
