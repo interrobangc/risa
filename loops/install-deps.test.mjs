@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { install, installDeps, peersCommand } from "./install.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const COMMAND =
@@ -160,8 +161,7 @@ describe("hub-db's HubDown", () => {
   it("names the same command and folder when a copy with no node_modules connects to a postgres URL", () => {
     const dir = realpathSync(testTempDir("install-deps-bare-"));
     mkdirSync(join(dir, "loops"));
-    for (const f of ["hub-db.mjs", "install.mjs"])
-      copyFileSync(join(ROOT, "loops", f), join(dir, "loops", f));
+    copyLoops(dir, { roots: ["loops/hub-db.mjs"] });
     copyFileSync(join(ROOT, "package.json"), join(dir, "package.json"));
     const script = `import("./loops/hub-db.mjs").then((m) => m.connect("postgres://fleet:secret@127.0.0.1:1/fleet")).then(
       () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
