@@ -1,14 +1,15 @@
 // RISA-1268 (slice 6 of backlog-blocked): a topic with no slice left whose only items left are
 // blocked is closed but not done: the dispatcher counts it landed (no orchestrator reopened),
 // finish frees its worktree, and rm removes it without --force, marking nothing done.
-import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { pick } from "./dispatch-pick.mjs";
 import { withItemsLanded } from "./dispatch.mjs";
 import { finishDecision } from "./finish.mjs";
 import { blockedOf, inProgressOf, itemsLeft, workItemsLeft } from "./landed.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
 import { git, plan, MERGED, main, loops, run, backlog, useRotateRepo } from "./rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -53,7 +54,7 @@ describe("workItemsLeft with blocked items", () => {
 
 describe("landed.mjs work-left", () => {
   const cli = (/** @type {string} */ mode, /** @type {object[]} */ items) =>
-    spawnSync(process.execPath, [join(import.meta.dirname, "landed.mjs"), mode], {
+    runGroup(process.execPath, [join(import.meta.dirname, "landed.mjs"), mode], {
       input: JSON.stringify(items),
       encoding: "utf8",
     });
@@ -86,6 +87,20 @@ describe("withItemsLanded with blocked items", () => {
 
   it("drops one with a triaged item left", () => {
     expect(withItemsLanded("/r", LANDED, () => [blocked, triaged])).toEqual({});
+  });
+});
+
+describe("the pick on a landed topic with only blocked items left", () => {
+  it("explains it as parked, never offering to mark it done", () => {
+    const p = pick({
+      now: Date.parse("2026-03-01T12:00:00Z"),
+      rows: [{ topic: "t", state: "planned", flags: [], waiting: 0, open: 0, blocked: 1 }],
+      landed: { t: { sha: "aaaaaaaa" } },
+    });
+    expect(p.action).toBe("none");
+    const why = p.reasons.find((r) => r.topic === "t")?.why;
+    expect(why).toBe("only blocked items");
+    expect(why).not.toContain("done");
   });
 });
 

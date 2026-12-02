@@ -597,9 +597,10 @@ export function pick(facts) {
     else if (running.has(r.topic)) why = "running";
     else if (r.state === "done") continue;
     else if (r.state === "hold") why = "on hold";
+    // Parked before landed: a landed topic with only blocked items left is never offered as done.
+    else if (r.state === "planned" && parkedRow(r)) why = "only blocked items";
     else if (r.state === "planned" && landedWhy(r.topic))
       why = `${landedWhy(r.topic)}: never started again (mark it done: ${toolCmd.backlog} prd set ${r.topic} flags=done)`;
-    else if (r.state === "planned" && parkedRow(r)) why = "only blocked items";
     else if (r.state === "planned" && spent(r))
       why = `no waiting items left: mark it done (${toolCmd.backlog} prd set ${r.topic} flags+=done) or add items`;
     else if (r.state === "idle") why = "no waiting items";
