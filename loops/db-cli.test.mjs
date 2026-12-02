@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { maskUrl, pinsOf } from "./db-cli.mjs";
+import { dbMain, maskUrl, pinsOf } from "./db-cli.mjs";
 import { URL_FILE } from "./db-setup.mjs";
 import { LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "./machine.mjs";
@@ -171,5 +171,34 @@ describe("the machine config's hub key", () => {
       pinsOf({ pantry: { release: "0.6.0" }, larder: { release: null }, cellar: { release: "0.6.0" } }),
     ).toEqual(["0.6.0"]);
     expect(pinsOf({})).toEqual([]);
+  });
+});
+
+describe("risa db setup's arguments", () => {
+  /** dbMain(ARGV) with a fake setup; its code, stderr lines and the dryRun setup saw. */
+  async function run(/** @type {string[]} */ argv) {
+    /** @type {string[]} */
+    const errs = [];
+    /** @type {boolean[]} */
+    const seen = [];
+    const code = await dbMain(argv, {
+      env: envWith({}),
+      out: () => {},
+      err: (l) => errs.push(l),
+      setup: async ({ dryRun }) => (seen.push(dryRun), 0),
+    });
+    return { code, errs, seen };
+  }
+
+  it("takes the --main prd.sh appends and reaches setup with the right dryRun (RISA-1539)", async () => {
+    expect(await run(["setup", "--dry-run", "--main", "/x"])).toEqual({ code: 0, errs: [], seen: [true] });
+    expect(await run(["setup", "--main", "/x"])).toEqual({ code: 0, errs: [], seen: [false] });
+  });
+
+  it("still refuses an unknown argument, naming it, exit 2", async () => {
+    const r = await run(["setup", "--bogus"]);
+    expect(r.code).toBe(2);
+    expect(r.seen).toEqual([]);
+    expect(r.errs.join("\n")).toContain("db setup: unknown argument --bogus");
   });
 });
