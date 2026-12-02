@@ -16,9 +16,11 @@
 //                                          --rearm) starts nothing: it prints
 //                                          `job <id> (already running: attached)` (stderr)
 //                                          and the twin's id (RISA-1443)
-//   risa job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>
+//   risa job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…>
 //                                          start, then wait (for run_in_background); on a
-//                                          running twin, waits on it as `wait <id>` does
+//                                          running twin, waits on it as `wait <id>` does;
+//                                          --timeout as `wait`'s: past S seconds the
+//                                          still-running line, exit 75, the job runs on
 //   risa job wait <id> [--timeout S]       prints the log from its start and follows it until
 //                                          the job ends (and its follow-up, if any); exits with
 //                                          its code (a signal: 128 + its number), 1 on a lost
@@ -85,7 +87,7 @@ import { parseAt, tick } from "./job-tick.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
 const DAY = 24 * 60 * 60 * 1000;
 /** The states a record can read. */
 export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
@@ -376,12 +378,13 @@ export function isTwin(record, { owner, checkout, cwd, cmd, then, head = null })
 }
 
 /**
- * An unknown option's refusal: `--timeout` names `job wait`, the one subcommand that
- * takes it (RISA-1466); any other gives the usage.
+ * An unknown option's refusal: `--timeout` names `job run` and `job wait`, the
+ * subcommands that take it (RISA-1466); any other gives the usage.
  * @param {string} option @param {string} usage
  */
 export function unknownOption(option, usage) {
-  if (option === "--timeout") return `unknown option --timeout: --timeout belongs to job wait <id>`;
+  if (option === "--timeout")
+    return `unknown option --timeout: --timeout belongs to job run and job wait <id>`;
   return `unknown option ${option}; ${usage}`;
 }
 
@@ -786,6 +789,26 @@ export function stop(args, env, cwd, out) {
 }
 
 /**
+ * `run`'s `--timeout S` (before `--`), taken out for the wait it runs; the rest go to
+ * `startOrAttach`, which refuses it for `start`.
+ * @param {string[]} args @returns {{ rest: string[], timeout: string | null }}
+ */
+export function runTimeout(args) {
+  /** @type {string | null} */ let timeout = null;
+  const rest = [];
+  let i = 0;
+  for (; i < args.length && args[i] !== "--"; i++) {
+    if (args[i] === "--timeout" && i + 1 < args.length) {
+      timeout = args[++i];
+      if (!(Number(timeout) > 0)) throw new JobRefusal(`--timeout ${timeout}: give seconds, above 0`);
+    } else if (["--label", "--then", "--at"].includes(args[i]) && i + 1 < args.length)
+      rest.push(args[i], args[++i]);
+    else rest.push(args[i]);
+  }
+  return { rest: [...rest, ...args.slice(i)], timeout };
+}
+
+/**
  * The CLI: returns the exit code (wait's own; else 0).
  * @param {string[]} argv @param {Record<string, string | undefined>} env @param {string} cwd
  */
@@ -804,9 +827,10 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
       out(`${startAgent(args, env, cwd)}\n`);
       return 0;
     case "run": {
-      const { id, attached } = startOrAttach(args, env, cwd);
+      const { rest, timeout } = runTimeout(args);
+      const { id, attached } = startOrAttach(rest, env, cwd);
       err(attached ? attachedLine(id) : `job ${id}`);
-      return wait([id], env, cwd, out, err);
+      return wait(timeout === null ? [id] : [id, "--timeout", timeout], env, cwd, out, err);
     }
     case "wait":
       return wait(args, env, cwd, out, err);
