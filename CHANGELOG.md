@@ -16,6 +16,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **Ship finds a finished CI run past GitHub's lagging `--commit` listing:** ship's CI check (on the base and on the release commit) and its CI wait merge the repo's newest runs, kept to the commit, with `gh run list --commit`, which can miss a green run for minutes to hours, so ship no longer says "no CI run" and waits on a run that passed. A project does nothing (RISA-1712).
 - **CI finds a just-started run:** `risa ci run` merges the repo's newest runs, kept to the ref, with GitHub's `--branch` listing, which can miss a run for minutes, so it no longer says "no run started" and `risa land` no longer refuses its gate. A project does nothing (RISA-1700, RISA-1699).
 - **Only sessions the user talks to get the flavor line and rank prefix:** backlog, inbox and user-started hotfix sessions keep them; orchestrator, plan, recover and agent-started hotfix sessions get neither. A project does nothing (RISA-1688).
 - **The ship's merge-back keeps its queue entry:** a hold child renews the entry from enter to leave and a place check before the push waits for the head again or joins again, redoing the fetch and merge. A project does nothing (RISA-1431).
