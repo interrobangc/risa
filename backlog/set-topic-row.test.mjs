@@ -1,5 +1,6 @@
-// `backlog set <id> prd=<topic>` to a topic with no PRD row warns on stderr and still
-// sets (RISA-1291); one to a topic with a row is silent. Against a throwaway repo.
+// `backlog set <id> prd=<topic>` to a topic with no PRD row is refused, naming the add
+// command (RISA-1291 warned; RISA-1623 refuses); one to a topic with a row is silent.
+// Against a throwaway repo.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,23 +49,22 @@ const set = (dir, ...a) => spawnSync("node", [CLI, "set", ...a], { cwd: dir, enc
 const item = (dir, id) => readFileSync(join(dir, "plans/backlog.md"), "utf8").split(`### ${id} `)[1];
 
 describe("set prd=<topic>", () => {
-  it("to a topic with no row warns, names the add command, and still sets", () => {
+  it("to a topic with no row is refused, names the add command, and sets nothing", () => {
     const dir = repo();
     const r = set(dir, "B-1", "prd=orphan", "status=triaged");
-    expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("updated B-1");
-    expect(r.stderr).toMatch(/warning: orphan has no PRD row/);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/orphan has no PRD row/);
     expect(r.stderr).toMatch(/prd add orphan/);
-    expect(item(dir, "B-1")).toContain("- prd: orphan");
-    expect(item(dir, "B-1")).toContain("- status: triaged");
+    expect(item(dir, "B-1")).not.toContain("- prd: orphan");
+    expect(item(dir, "B-1")).toContain("- status: inbox");
   });
 
-  it("to a fixes topic with no row warns the same", () => {
+  it("to a fixes topic with no row is refused the same", () => {
     const dir = repo();
     const r = set(dir, "B-2", "prd=fixes-perf");
-    expect(r.status).toBe(0);
-    expect(r.stderr).toMatch(/warning: fixes-perf has no PRD row.*prd add fixes-perf/);
-    expect(item(dir, "B-2")).toContain("- prd: fixes-perf");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/fixes-perf has no PRD row.*prd add fixes-perf/);
+    expect(item(dir, "B-2")).not.toContain("- prd: fixes-perf");
   });
 
   it("to a topic with a row is silent", () => {

@@ -106,6 +106,22 @@ describe("land.sh on an unsynced tip", () => {
     atTip();
   });
 
+  // RISA-1482: Markdown both sides changed isn't shared, but the merge takes it.
+  const MD_LINE =
+    "sharing no code file with it (the merge also took 1 Markdown file both changed: docs/a.md)";
+
+  it("names the Markdown both sides changed in the landing's report", () => {
+    started({ [OWN]: "own", "docs/a.md": "same\n" });
+    toDev({ "web/dev.ts": "d", "docs/a.md": "same\n" });
+    const r = go();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain(
+      `landed on an unsynced tip: \`dev\` had 1 commit since the last sync, ${MD_LINE}; only the merged result's typecheck ran`,
+    );
+    expect(r.stdout).not.toContain("sharing no file with it");
+    atTip();
+  });
+
   it("takes --fixes in the config's id form", () => {
     started();
     const conf = sample((c) => (c.backlog.idPrefix = "RISA"));
@@ -236,5 +252,22 @@ describe("land.sh on an unsynced tip", () => {
     );
     const [file] = readdirSync(join(repo, "to-test"));
     expect(readFileSync(join(repo, "to-test", file), "utf8")).toContain("landed on an unsynced tip");
+  });
+
+  it("the merge commit's line names the Markdown both sides changed", () => {
+    git("checkout", "-qb", "hotfix/throwaway-y");
+    commit({ [OWN]: "own", "docs/a.md": "same\n" }, "fix it");
+    git("checkout", "-q", "dev");
+    git("worktree", "add", "-q", join(repo, ".loops", "hotfix-throwaway-y"), "hotfix/throwaway-y");
+    commit({ "web/dev.ts": "d", "docs/a.md": "same\n" }, "dev work");
+    const r = spawnSync("bash", ["loops/land.sh", "hotfix/throwaway-y", "--local", "-m", "fix(web): c"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, ...env(), PATH: `${join(root, "bin")}:${process.env.PATH}` },
+    });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(git("log", "-1", "--format=%b")).toContain(
+      `Landed on an unsynced tip: dev had 1 commit since the last sync, ${MD_LINE}`,
+    );
   });
 });

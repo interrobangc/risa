@@ -453,6 +453,23 @@ export function moveRow(rows, topic, pos) {
   );
 }
 
+/**
+ * Why filing a waiting item into `topic` is refused, or null when it may be filed (RISA-1623):
+ * a topic with no row (none, or removed) is one nothing picks up, and a `done` one (archived
+ * too: how a retired topic is closed) must not take new work, or a standing one's row starts
+ * again with it (rule 5). Each names the topic and where the fix topics are.
+ * @param {Row[]} rows @param {string[]} archived the archive's topics @param {string} topic
+ */
+export function filingRefusal(rows, archived, topic) {
+  const where = `file into another topic (the fix topics: ${toolCmd.prd} doc backlog)`;
+  const row = rows.find((r) => r.topic === topic);
+  if (row?.flags.includes("done") || (!row && archived.includes(topic)))
+    return `${topic} is done or retired: ${where}`;
+  if (!row)
+    return `${topic} has no PRD row, so nothing would pick the item up: ${where}, or add its row first (${toolCmd.backlog} prd add ${topic})`;
+  return null;
+}
+
 // ---- doctor -------------------------------------------------------------------------
 
 /**
