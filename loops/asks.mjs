@@ -90,7 +90,8 @@
 // commit it names (landingCommitOf) is an ancestor of the trunk (the caller's `landed`), or,
 // naming none, it is over STALE_MS old and its topic's row is done or idle. `asks --relay`'s
 // text gives the reports as a count line (formatRelay) unless asked for them (`--reports`).
-import { toolCmd } from "./config.mjs";
+import { loadConfig, toolCmd } from "./config.mjs";
+import { execFileSync } from "node:child_process";
 import { coordinatorLive } from "./coordinator-live.mjs";
 import {
   closeSync,
@@ -684,6 +685,21 @@ export function isLandedReport(
   return now - Date.parse(ask.askedAt) > STALE_MS && settledTopics.has(ask.topic);
 }
 
+/**
+ * Whether a landing report the state has moved past (RISA-1502): one naming no commit (a PR
+ * number only, so the trunk check can't place it), not dismissed, whose topic has a later
+ * landing report (by `askedAt`) among ASKS. Never a question or a report that isn't a
+ * landing's. Pure.
+ * @param {any} ask @param {any[]} asks
+ */
+export function supersededLanding(ask, asks) {
+  if (ask.doneAt || !isLandingReport(ask) || landingCommitOf(ask)) return false;
+  const at = Date.parse(ask.askedAt);
+  return asks.some(
+    (o) => o.id !== ask.id && o.topic === ask.topic && isLandingReport(o) && Date.parse(o.askedAt) > at,
+  );
+}
+
 /** The topic of a report about an upstream fault: no registry row, so it retires by age only. */
 export const UPSTREAM_TOPIC = "upstream";
 
@@ -743,8 +759,9 @@ const tidyEach = (dir, due, write, lockWaitMs) => {
 /**
  * Expire each report filed more than days ago, or on a topic in doneTopics (isExpired), and
  * each landing report whose wave is in the trunk (isLandedReport, over landed and
- * settledTopics; marked `landed: true` too): dismissed with `doneAt` and `expired: true`,
- * under its lock. Returns the expired asks.
+ * settledTopics) or that a later landing report on its topic supersedes (supersededLanding,
+ * over the folder's asks, read once; both marked `landed: true` too): dismissed with `doneAt`
+ * and `expired: true`, under its lock. Returns the expired asks.
  * @param {string} dir
  * @param {{ now?: number, days?: number, doneTopics?: Set<string>, lockWaitMs?: number,
  *   landed?: (sha: string) => boolean, settledTopics?: Set<string> }} [opts]
@@ -761,7 +778,10 @@ export function expireReports(
   } = {},
 ) {
   const at = now ?? Date.now();
-  const inTrunk = (a) => isLandedReport(a, at, { landed, settledTopics });
+  const folder = folderIds(dir)
+    .map((n) => readIn(dir, `a${n}`))
+    .filter(Boolean);
+  const inTrunk = (a) => isLandedReport(a, at, { landed, settledTopics }) || supersededLanding(a, folder);
   return tidyEach(
     dir,
     (a) => isExpired(a, at, days, doneTopics) || inTrunk(a),
@@ -828,6 +848,75 @@ export function tidyAsks(
   });
   const archived = archiveAsks(dir, { now: at, days: archiveDays, lockWaitMs });
   return { expired, archived };
+}
+
+/**
+ * What `asks --tidy` retires reports on, from MAIN: doneTopics (asks.mjs doneTopicsOf: the
+ * registry rows flagged done and the archive's rows), settledTopics (those and the rows the
+ * registry's stateOf calls idle: standing, no prd worktree, no triaged item) and landed (a
+ * commit is an ancestor of the local trunk or its origin copy). The backlog is read
+ * in-process through its home with no fetch, as the bye check reads it; a missing or
+ * unreadable backlog gives no topics, and a commit git can't place is not landed.
+ * Moved here from ask.mjs (importing it runs its CLI) so the watchdog runs the same tidy;
+ * CONFIG (else the loaded one) names the trunk, the prd prefix and the backlog's home.
+ * @param {string} main the project's main checkout @param {{ config?: any }} [opts]
+ * @returns {Promise<{ doneTopics: Set<string>, settledTopics: Set<string>, landed: (sha: string) => boolean }>}
+ */
+export async function tidyFacts(main, { config = loadConfig().config } = {}) {
+  const trunk = config.branches.trunk;
+  const git = (/** @type {string[]} */ args) =>
+    execFileSync("git", ["-C", main, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const seen = new Map();
+  const landed = (/** @type {string} */ sha) => {
+    if (!seen.has(sha))
+      seen.set(
+        sha,
+        [trunk, `origin/${trunk}`].some((ref) => {
+          try {
+            git(["merge-base", "--is-ancestor", sha, ref]);
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      );
+    return seen.get(sha);
+  };
+  try {
+    const reg = await import("../backlog/registry.mjs");
+    const { parse: parseBacklog } = await import("../backlog/format.mjs");
+    const { backlogText, archiveText } = await import("../backlog/backlog-home.mjs");
+    const text = backlogText(config, main, { fetch: false });
+    const parsed = text === null ? null : reg.parseRegistry(text);
+    const rows = parsed?.format === "new" ? parsed.rows : [];
+    const doneTopics = doneTopicsOf(
+      rows,
+      reg.archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
+    );
+    const prd = config.branches.prefixes.prd;
+    let worktrees = new Set();
+    try {
+      worktrees = new Set(
+        [...git(["worktree", "list", "--porcelain"]).matchAll(/^branch refs\/heads\/(.+)$/gm)]
+          .map((m) => m[1])
+          .filter((b) => b.startsWith(prd))
+          .map((b) => b.slice(prd.length)),
+      );
+    } catch {
+      // no git: no worktrees
+    }
+    const waiting = new Map();
+    try {
+      for (const i of parseBacklog(text ?? "", { lenient: true }).items)
+        if (i.prd && i.status === "triaged") waiting.set(i.prd, (waiting.get(i.prd) ?? 0) + 1);
+    } catch {
+      // no items section: none waiting
+    }
+    const idle = rows.filter((r) => reg.stateOf(r, { plans: new Set(), worktrees, waiting }) === "idle");
+    return { doneTopics, settledTopics: new Set([...doneTopics, ...idle.map((r) => r.topic)]), landed };
+  } catch {
+    return { doneTopics: new Set(), settledTopics: new Set(), landed }; // no backlog (or no backlog/ beside loops/)
+  }
 }
 
 /** The asks the dispatcher pushes now: open questions with `push: "dispatcher"` and no `pushedAt`, oldest first. */
