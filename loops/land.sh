@@ -1407,21 +1407,30 @@ fi
 # The PR path.
 number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs (gh auth status?)"
 [[ -n $number ]] || die "no open PR from $branch into $trunk: open it with \`${prd_cmd} pr $what\`"
+# pr_read_head POLL WHAT → raw, v, head, state and url from PR #number (dying with
+# WHAT when gh can't read it). Just after a push (land_sync's, or the head push
+# below), GitHub may still name the old head for a moment: with POLL set it reads
+# again, up to 5 more times RISA_LAND_HEAD_SLEEP seconds apart (2; the tests' 0),
+# until the head is the tip (RISA-1530, RISA-1612).
+pr_read_head() {
+  local tries=0
+  while :; do
+    raw=$(pr_state "$number") || die "$2"
+    v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
+    head=$(field headSha) state=$(field state) url=$(field url)
+    [[ $head != "$tip" && -n $1 && $tries -lt 5 ]] || break
+    tries=$((tries + 1))
+    sleep "${RISA_LAND_HEAD_SLEEP:-2}"
+  done
+}
 # pr_ready → the PR's checks on the branch's local tip: its head (pushed under
 # --no-review), Codex's verdict, and the merge pinned to that tip. Run again after
 # land_sync moves the tip (pr_read).
 pr_ready() {
-  local tries=0
+  local poll=""
   tip=$(git -C "$main" rev-parse "$branch")
-  while :; do
-    raw=$(pr_state "$number") || die "gh couldn't read PR #$number"
-    v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
-    head=$(field headSha) state=$(field state) url=$(field url)
-    # Just after land_sync's push, GitHub may still name the old head for a moment.
-    [[ $head != "$tip" && $land_syncs -gt 0 && $tries -lt 5 ]] || break
-    tries=$((tries + 1))
-    sleep 2
-  done
+  ((land_syncs == 0)) || poll=1
+  pr_read_head "$poll" "gh couldn't read PR #$number"
   # A stale PR head: under --no-review there's no Codex verdict to protect, so land
   # pushes the tip (never forced) and reads the PR again; else it refuses.
   if [[ $head != "$tip" ]]; then
@@ -1431,9 +1440,7 @@ pr_ready() {
       die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: if origin's copy has moved, find out why first)"
     head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it (--no-review)"
     echo "$head_pushed"
-    raw=$(pr_state "$number") || die "gh couldn't read PR #$number after the push"
-    v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
-    head=$(field headSha) state=$(field state) url=$(field url)
+    pr_read_head 1 "gh couldn't read PR #$number after the push"
     [[ $head == "$tip" ]] ||
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
