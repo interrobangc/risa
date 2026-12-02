@@ -770,13 +770,19 @@ case $cmd in
     # budget with them (RISA_CHECK_FILES, RISA-1462); none read, no count.
     # A prd/ or hotfix/ tip's check is a wave gate's or a landing's: it takes a
     # freed check lease ahead of slice checks (lease.sh, RISA_LEASE_PRIORITY).
+    # Its usual time (check-budget.mjs --expect) places it in the lease queue:
+    # a short check goes ahead of a long one queued not long before (RISA-1516).
     priority=""
     case $(git -C "$dir" branch --show-current) in "$prd_prefix"* | "$hotfix_prefix"*) priority=1 ;; esac
     # shellcheck disable=SC2086
     (cd "$dir" && use_node &&
       steps=$("$bin/check-hook.sh" --steps "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
       files=$("$bin/check-hook.sh" --files "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
-      RISA_CHECK_STEPS=$steps RISA_CHECK_FILES=$files RISA_LEASE_PRIORITY=$priority "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
+      expect=$(node "$bin/check-budget.mjs" --expect 1 --mode "$pmode" --branch "$(git branch --show-current)" \
+        --worktree "$(basename "$dir")" --log "${RISA_CHECK_LOG:-$loops/.check-times.log}" --steps "$steps" \
+        --files "$files" 2> /dev/null || true) &&
+      RISA_CHECK_STEPS=$steps RISA_CHECK_FILES=$files RISA_LEASE_EXPECT=$expect \
+        RISA_LEASE_PRIORITY=$priority "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
         "$bin/check-run.sh" "$pmode" "$why" -- "$bin/check-hook.sh" "$pmode" "$base" "$ptooling" $pown)
     if [[ $pmode == quick || $pmode == slice ]]; then
       echo "$(git -C "$dir" rev-parse HEAD) quick $base $why" > "$record"

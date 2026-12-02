@@ -33,7 +33,7 @@
 // worst 261 s, so about twice that.
 import { existsSync, readFileSync } from "node:fs";
 
-import { parseLog } from "./check-times.mjs";
+import { parseLog, prdOf } from "./check-times.mjs";
 import { branchKind } from "./metrics.mjs";
 import { isMain } from "./is-main.mjs";
 
@@ -115,6 +115,41 @@ export function checkBudget(runs, query) {
   return { ...base, budget, from: "history" };
 }
 
+/**
+ * How long a check about to run is expected to take, for the check lease's
+ * queue (lease.sh, RISA_LEASE_EXPECT; RISA-1516): over the budget's samples
+ * (the last 20 passing runs of the same mode, branch kind and steps), the median
+ * of those of the same topic (prdOf) when it has two, else the median of all
+ * when there are three; at least the samples' median seconds a test file times
+ * the files it will run. Null when too few samples say.
+ * @param {import("./check-times.mjs").Run[]} runs
+ * @param {{ mode: string, branch: string, worktree?: string, steps?: string[] | null, files?: number | null,
+ *   last?: number }} query
+ * @returns {number | null} whole seconds
+ */
+export function expectedSeconds(runs, query) {
+  const o = { ...DEFAULTS, ...query };
+  const kind = branchKind(o.branch);
+  const want = stepKey(o.steps ?? []) || null;
+  const sameSteps = (r) => want === null || stepKey((r.stepTimes ?? []).map((t) => t.step)) === want;
+  const samples = runs
+    .filter((r) => r.exit === 0 && r.mode === o.mode && branchKind(r.branch) === kind && sameSteps(r))
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    .slice(-o.last);
+  const topic = prdOf({ branch: o.branch, worktree: o.worktree ?? "" });
+  const own = samples.filter((r) => prdOf(r) === topic);
+  const base =
+    own.length >= 2
+      ? median(own.map((r) => r.seconds))
+      : samples.length >= 3
+        ? median(samples.map((r) => r.seconds))
+        : null;
+  if (base === null) return null;
+  const rate = median(samples.filter((r) => r.filesRun > 0).map((r) => r.seconds / r.filesRun));
+  const files = Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
+  return Math.max(1, Math.round(Math.max(base, rate !== null && files !== null ? rate * files : 0)));
+}
+
 const m = (s) => `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
 
 /** One line for the check's start: the two limits and where they came from. */
@@ -141,6 +176,8 @@ export function budgetBasis(b) {
 
 if (isMain(import.meta.url)) {
   // node check-budget.mjs --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
+  //   [--expect 1 --worktree W]
+  //   --expect: print only the expected seconds (expectedSeconds), or an empty line.
   //   → "<budget> <silence>" on the first line, the description on the second, the
   //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
@@ -157,6 +194,18 @@ if (isMain(import.meta.url)) {
     if (opt.log && existsSync(opt.log)) runs = parseLog(readFileSync(opt.log, "utf8")).runs;
   } catch {
     runs = [];
+  }
+  if (opt.expect) {
+    const steps = (opt.steps ?? "").split(",").filter(Boolean);
+    const e = expectedSeconds(runs, {
+      mode,
+      branch: opt.branch ?? "",
+      worktree: opt.worktree,
+      steps,
+      files: num(opt.files, null),
+    });
+    console.log(e ?? "");
+    process.exit(0);
   }
   const b = checkBudget(runs, {
     mode,
