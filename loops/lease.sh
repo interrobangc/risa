@@ -23,11 +23,15 @@
 #
 # A lease is the directory <dir>/<N> (mkdir is the atomic take), holding a
 # `name` file of key=value lines: kind, worktree, check (what the holder is
-# doing), pid, cmd (a string the holder's command line contains, so a reused pid
-# isn't mistaken for it), started (epoch seconds) and, for check and browser,
+# doing), pid, cmd (a string the holder's command line contains), pstart (the
+# holder's start time as ps prints it, so a reused pid isn't mistaken for it:
+# every lease.sh holder's command line contains lease.sh; RISA-1486), started
+# (epoch seconds) and, for check and browser,
 # from (the result log's size in bytes when the lease was taken, so a wait
 # begun mid-run still reads every result the run recorded). A lease whose holder is
-# gone is taken over by the next waiter, under a short mutex (<dir>/.takeover).
+# gone is taken over by the first waiter to poll after it went, whatever its
+# place in the queue, under a short mutex (<dir>/.takeover); the freed slot then
+# goes by the queue.
 # A taker leaves the same name file in <dir>/.waiting/<pid>/ from before its
 # first try until it takes a lease or gives up, so `wait` sees a check still
 # queued. Its order (a nanosecond key) puts the waiters in a queue (RISA-1449):
@@ -164,10 +168,29 @@ lease_field() { env_get "$1/name" "$2" 2>/dev/null; }
 # lease_mtime PATH → its modification time (epoch seconds), or 0.
 lease_mtime() { file_mtime "$1" || echo 0; }
 
-# lease_alive DIR [KIND] → true while the lease's holder is running. A lease
-# with no name file yet is being taken (alive) unless it's over a minute old.
+# lease_pstart PID → the process's start time as ps prints it (lstart, in the C
+# locale, its words joined by single spaces), or nothing when it isn't running.
+# It survives an exec, and a reused pid has another (RISA-1486).
+lease_pstart() {
+  local a b c d e
+  read -r a b c d e _ < <(LC_ALL=C ps -p "$1" -o lstart= 2>/dev/null) || true
+  [[ -z ${e:-} ]] || echo "$a $b $c $d $e"
+  return 0
+}
+# lease_my_pstart → set lease_my_start to lease_pstart of this taker's pid
+# (lease_pid, else $$), read once a pid.
+lease_my_pid="" lease_my_start=""
+lease_my_pstart() {
+  local me=${lease_pid:-$$}
+  [[ $lease_my_pid == "$me" ]] || lease_my_pid=$me lease_my_start=$(lease_pstart "$me")
+}
+
+# lease_alive DIR [KIND] → true while the lease's holder is running: its pid
+# runs, and with the start time it recorded (pstart) and the command line
+# string (cmd), a reused pid isn't it. A lease with no name file yet is being
+# taken (alive) unless it's over a minute old.
 lease_alive() {
-  local pid cmd
+  local pid cmd start out a b c d e rest
   if [[ ! -f $1/name ]]; then
     [[ -d $1 ]] || return 1
     (($(date +%s) - $(lease_mtime "$1") < 60))
@@ -175,8 +198,12 @@ lease_alive() {
   fi
   pid=$(lease_field "$1" pid)
   [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null || return 1
-  cmd=$(lease_field "$1" cmd)
-  [[ -z $cmd ]] || ps -p "$pid" -o command= 2>/dev/null | grep -qF -- "$cmd"
+  cmd=$(lease_field "$1" cmd) start=$(lease_field "$1" pstart)
+  [[ -n $cmd$start ]] || return 0
+  out=$(LC_ALL=C ps -p "$pid" -o lstart= -o command= 2>/dev/null) || return 1
+  read -r a b c d e rest <<< "$out"
+  [[ -z $start || "$a $b $c $d $e" == "$start" ]] || return 1
+  [[ -z $cmd || $rest == *"$cmd"* ]]
 }
 
 # lease_line DIR → "worktree: what (pid P, 3m12s)" for messages.
@@ -253,10 +280,11 @@ lease_write() {
   local p=$lease_path me=${lease_pid:-$$} tmp ok=""
   tmp=$p/name.tmp.${BASHPID:-$$}
   [[ $lease_test_hook != write:* ]] || lease_test_write_pause "${lease_test_hook#write:}"
+  lease_my_pstart
   if {
-    printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\nstarted=%s\n' "$lease_kind" \
+    printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\n' "$lease_kind" \
       "${lease_worktree:-$(lease_here)}" "${1//$'\n'/ }" "$me" "${lease_cmd-$(basename "$0")}" \
-      "${lease_started:-$(date +%s)}"
+      "$lease_my_start" "${lease_started:-$(date +%s)}"
     [[ -z $lease_from ]] || printf 'from=%s\n' "$lease_from"
   } 2>/dev/null > "$tmp"; then
     if [[ ! -f $p/name ]]; then
@@ -322,12 +350,13 @@ lease_test_pause() {
 
 # lease_take_over KIND N → remove lease N if its holder is gone (under a short
 # mutex, so two waiters can't both remove it and one of them delete a fresh lease).
+# A mutex left over 30 s by a killed taker is removed and taken in the same call.
 lease_take_over() {
   local dir d mutex
   dir=$(lease_dir "$1") d=$dir/$2 mutex=$dir/.takeover
   if ! mkdir "$mutex" 2>/dev/null; then
     (($(date +%s) - $(lease_mtime "$mutex") > 30)) && rmdir "$mutex" 2>/dev/null
-    return 0
+    mkdir "$mutex" 2>/dev/null || return 0
   fi
   # The second test: a lease released while lease_alive read it is gone, not
   # stale, and the directory there now may be a new taker's (B-867).
@@ -375,12 +404,13 @@ lease_waiting_mark() {
   d=$(lease_dir "$1")/.waiting/${lease_pid:-$$}
   [[ -n $lease_waiting_key ]] || lease_waiting_key=$(lease_order_key "$1")
   mkdir -p "$d" || return 0
+  lease_my_pstart
   what="waiting for a lease"
   ! lease_priority || what="a landing's check, waiting for a lease ahead of slice checks"
   {
-    printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\nstarted=%s\norder=%s\n' "$1" \
+    printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\norder=%s\n' "$1" \
       "${lease_worktree:-$(lease_here)}" "${2//$'\n'/ } ($what)" "${lease_pid:-$$}" \
-      "${lease_cmd-$(basename "$0")}" "$(date +%s)" "$lease_waiting_key"
+      "${lease_cmd-$(basename "$0")}" "$lease_my_start" "$(date +%s)" "$lease_waiting_key"
     ! lease_priority || echo "priority=1"
     [[ ${3:-} != 1 ]] || echo "taking=1"
   } > "$d/name.tmp.$$" && mv "$d/name.tmp.$$" "$d/name"
