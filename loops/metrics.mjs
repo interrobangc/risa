@@ -20,7 +20,8 @@
 //
 // metrics escapes [--since <date>] [--json]: the bugs filed within seven days of each
 // of the trunk's landings, by item and by file overlap (escapes.mjs), a line per
-// landing with escapes, then landings, escapes and the rate.
+// landing with escapes, then landings, escapes and the rate, and the common files the
+// files rule set aside (--json: common).
 //
 // Pure functions over the logs' text; readData and the CLI at the bottom read files.
 import { existsSync, readFileSync } from "node:fs";
@@ -483,7 +484,8 @@ if (isMain(import.meta.url)) {
                 since: since ?? null,
                 days: 7,
                 ...escapeTotals(result),
-                byLanding: result.filter((l) => l.escapes.length),
+                byLanding: result.landings.filter((l) => l.escapes.length),
+                common: result.common,
               },
               null,
               2,
