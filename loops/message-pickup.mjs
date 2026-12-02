@@ -21,9 +21,13 @@
 // the hub it holds one listening connection (loops/hub-db.mjs listen on `messages`) and,
 // as hubWatchStep says, picks up and drains the outbox (loops/outbox.mjs) when a
 // notification names its project, each time the listen is (re)established, and every
-// PICKUP_SEC; it fetches the store every HEAD_SEC (keeping the marker fresh); a connect
-// that fails waits longer each time, up to BACKOFF_MAX_SEC. A marker that changes moves it
-// to the other mode, closing or opening the connection.
+// PICKUP_SEC. It listens on `store` too, and fetches the store (keeping the marker fresh) at
+// its start, on each new listen, on a notification naming its store (`store.moved`, sent by
+// any machine's store write: backlog/inbox-store.mjs storeIdOf), and every HEAD_SEC unless
+// the marker lists all of QUIET_KINDS (fleet-state-2-2, RISA-1344): then nothing it reads
+// from the store needs a timed fetch. A connect that fails waits longer each time, up to
+// BACKOFF_MAX_SEC. A marker that changes moves it to the other mode, closing or opening the
+// connection.
 //
 // A session-addressed entry (console-direct: `session` names a record other than
 // `backlog`) goes to that session's own mailbox (messages.mjs sessionMailbox), and only
@@ -58,11 +62,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { storeFor } from "../backlog/inbox-store.mjs";
+import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
 import { connect as connectHub } from "./hub-db.mjs";
 import { isMain } from "./is-main.mjs";
-import { MARKER_FILE, cacheDir, defaultHub, hubEnv, liveBackend, viaHub } from "./live-backend.mjs";
+import {
+  MARKER_FILE,
+  cacheDir,
+  defaultHub,
+  hubEnv,
+  liveBackend,
+  parseMarker,
+  viaHub,
+} from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
 import {
   MessageError,
@@ -84,6 +96,8 @@ export const BACKOFF_MAX_SEC = 60;
 export const PICKUP_SEC = 60;
 /** On the hub: seconds between fetches of the store (its head check). */
 export const HEAD_SEC = 30;
+/** On the hub: with all of these in the marker, the store is fetched only when it moved. */
+export const QUIET_KINDS = ["claims", "digests", "machines", "answers"];
 /** How long the home keeps a session-addressed entry no machine has taken. */
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
 
@@ -406,17 +420,21 @@ export function awayTake(entries, { live, now }) {
  * "up" (held) or "down" (no connection); NOW in ms; PROJECT this watcher's store name;
  * EVERY the poll interval in seconds (the first wait after a failed connect).
  * Picks up (and drains) on a notification naming PROJECT, a new listen, or PICKUP_SEC since
- * the last pickup (and at the start); the head check is due HEAD_SEC after the last (and at
- * the start). Down, it asks for a connect when no wait is pending, each one counted a
+ * the last pickup (and at the start). The head check (a fetch of the store) is due at the
+ * start, on a new listen, on MOVED (a notification naming this watcher's store) and, unless
+ * QUIET (the marker lists every QUIET_KINDS kind), HEAD_SEC after the last. Down, it asks for a connect when no wait is pending, each one counted a
  * failure until a "new" resets them, the wait doubling up to BACKOFF_MAX_SEC. WAIT is the ms
  * until the next thing is due.
  * @param {HubWatchState} state
  * @param {{ notified?: string[] | string | null, listening: "new" | "up" | "down", now: number,
- *   project: string, every?: number }} facts
+ *   project: string, every?: number, moved?: boolean, quiet?: boolean }} facts
  * @returns {{ pickup: boolean, head: boolean, connect: boolean, wait: number, state: HubWatchState,
  *   line: string | null }}
  */
-export function hubWatchStep(state, { notified = [], listening, now, project, every = WATCH_SEC }) {
+export function hubWatchStep(
+  state,
+  { notified = [], listening, now, project, every = WATCH_SEC, moved = false, quiet = false },
+) {
   const s = { ...state };
   let line = null;
   let connect = false;
@@ -438,17 +456,33 @@ export function hubWatchStep(state, { notified = [], listening, now, project, ev
   const pick =
     listening === "new" || named || s.lastPickup === undefined || now - s.lastPickup >= PICKUP_SEC * 1000;
   if (pick) s.lastPickup = now;
-  const head = s.lastHead === undefined || now - s.lastHead >= HEAD_SEC * 1000;
+  const head =
+    moved ||
+    listening === "new" ||
+    s.lastHead === undefined ||
+    (!quiet && now - s.lastHead >= HEAD_SEC * 1000);
   if (head) s.lastHead = now;
-  const due = [
-    /** @type {number} */ (s.lastPickup) + PICKUP_SEC * 1000,
-    /** @type {number} */ (s.lastHead) + HEAD_SEC * 1000,
-  ];
+  const due = [/** @type {number} */ (s.lastPickup) + PICKUP_SEC * 1000];
+  if (!quiet) due.push(/** @type {number} */ (s.lastHead) + HEAD_SEC * 1000);
   if (listening === "down" && s.retryAt !== undefined) due.push(s.retryAt);
   return { pickup: pick, head, connect, wait: Math.max(0, Math.min(...due) - now), state: s, line };
 }
 
 // ---- the watcher ----------------------------------------------------------------
+
+/**
+ * The kinds the store's last fetched marker lists (no fetch); none when it can't be read,
+ * as liveBackend reads it.
+ * @param {{ read: (file: string, opts?: { fetch?: boolean }) => string | null }} store
+ * @returns {string[]}
+ */
+const markerKinds = (store) => {
+  try {
+    return parseMarker(store.read(MARKER_FILE, { fetch: false })).kinds;
+  } catch {
+    return [];
+  }
+};
 
 /** Whether a pid is a live process. @param {number} pid */
 const alive = (pid) => {
@@ -566,6 +600,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
   }
   const project = storeName(config);
   const store = storeFor(where.repo, { env });
+  const storeId = storeIdOf(where.repo);
   const every = watchSec(env);
   const procEnv = /** @type {NodeJS.ProcessEnv} */ (env);
   const call = hub ?? defaultHub(procEnv);
@@ -581,6 +616,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
   let listening = "down";
   /** @type {string[]} */
   let notified = [];
+  let moved = false;
   let why = "";
   /** @type {(() => void) | null} */
   let wake = null;
@@ -620,20 +656,39 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
   const open = async () => {
     /** @type {{ db: any, stop: (() => any) | null }} */
     const l = { db: null, stop: null };
+    /** @type {(() => any)[]} */
+    const stops = [];
+    l.stop = async () => {
+      for (const stop of stops.splice(0)) await stop();
+    };
+    const onListen = () => {
+      if (listener !== l) return;
+      listening = "new";
+      nudge();
+    };
     try {
       l.db = await connect(String(hubEnv(procEnv)[HUB_VAR] ?? ""));
       listener = l;
-      l.stop = await l.db.listen(
-        "messages",
-        (/** @type {unknown} */ payload) => {
-          notified.push(String(payload));
-          nudge();
-        },
-        () => {
-          if (listener !== l) return;
-          listening = "new";
-          nudge();
-        },
+      stops.push(
+        await l.db.listen(
+          "messages",
+          (/** @type {unknown} */ payload) => {
+            notified.push(String(payload));
+            nudge();
+          },
+          onListen,
+        ),
+      );
+      stops.push(
+        await l.db.listen(
+          "store",
+          (/** @type {unknown} */ payload) => {
+            if (String(payload) !== storeId) return;
+            moved = true;
+            nudge();
+          },
+          onListen,
+        ),
       );
       // Listening once listen resolves; onListen says so again on each reconnect.
       if (listener === l) listening = "new";
@@ -657,7 +712,8 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
         log(`the dispatcher's lock is gone or names a dead pid: stopping, pid ${process.pid}`);
         return;
       }
-      const backend = liveBackend(store, "messages");
+      const kinds = markerKinds(store);
+      const backend = kinds.includes("messages") ? "hub" : "git";
       if (backend !== mode) {
         if (mode !== null) log(`${project}'s messages are on ${backend === "hub" ? "the hub" : "git"} now`);
         if (backend === "git") {
@@ -667,7 +723,17 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
         mode = backend;
       }
       if (mode === "hub") {
-        const facts = { notified: notified.splice(0), listening, now: Date.now(), project, every };
+        const quiet = QUIET_KINDS.every((k) => kinds.includes(k));
+        const facts = {
+          notified: notified.splice(0),
+          listening,
+          now: Date.now(),
+          project,
+          every,
+          moved,
+          quiet,
+        };
+        moved = false;
         if (listening === "new") listening = "up";
         const step = hubWatchStep(hubState, facts);
         hubState = step.state;
@@ -696,7 +762,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
           await open();
           if (listener) continue;
         }
-        if (!notified.length && listening !== "new") await rest(Math.min(step.wait, every * 1000));
+        if (!notified.length && !moved && listening !== "new") await rest(Math.min(step.wait, every * 1000));
         continue;
       }
       const now = Date.now();

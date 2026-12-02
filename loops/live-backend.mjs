@@ -15,7 +15,8 @@
 // A good claims list is saved there too (saveClaims); a degraded read returns this
 // machine's own claims from it (cachedOwnClaims). The folder is injectable (`dir`).
 // The messages' outbox (loops/outbox.mjs) drains through viaHub too, its lines naming
-// `messages` (the `kind` option); the state file and its quiet period are shared.
+// `messages` (the `kind` option); the state file and its quiet period are shared. hubQuiet
+// reads that state for a best-effort call that must never write it (the store's wake-up).
 //
 // Imports no package: hub.mjs loads the database client only inside a call's child.
 import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
@@ -154,6 +155,14 @@ export const defaultHub =
 
 /** The default logger: one line to stderr, the dispatcher's log when it runs as one. */
 export const defaultLog = (/** @type {string} */ line) => void process.stderr.write(`${line}\n`);
+
+/**
+ * Whether the shared hub state in DIR says down (viaHub's last answer was HubDown or
+ * HubOld, and no call has answered since). Only reads: a best-effort caller (the store's
+ * wake-up) skips its call on it and never writes the state itself.
+ * @param {{ dir?: string }} [opts]
+ */
+export const hubQuiet = ({ dir = cacheDir() } = {}) => readJson(join(dir, HUB_STATE))?.down === true;
 
 /** Whether E says the hub can't serve: HubDown or HubOld. @param {unknown} e */
 const unserved = (e) =>
