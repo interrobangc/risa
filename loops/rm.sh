@@ -4,14 +4,14 @@
 # and its integration workers' copies), remove the worktree, its session record
 # (.loops/.sessions/) and release its slot. Then delete its branch if it's
 # fully merged into its parent (slice/<topic>/<n> → prd/<topic>; prd/* and
-# plan/* and hotfix/* → dev); an unmerged branch is kept. A merged branch's
+# plan/* and hotfix/* → the trunk); an unmerged branch is kept. A merged branch's
 # leftover branch on origin (a PR's head) is deleted too, when origin's tip is
 # in the parent as well; an unmerged one stays. Refuses uncommitted changes, and a
 # PRD worktree whose slices still have worktrees, unless --force. Just before the
 # worktree goes (or when it is already gone) its service copies are released
 # (service-release.mjs: units removed, ports freed, a line each; never fails).
 #
-# A PRD worktree whose branch is merged into dev (or landed there, with only
+# A PRD worktree whose branch is merged into the trunk (or landed there, with only
 # docs past its last landing: landed.mjs), whose plan's _Status_ has no slice
 # left to run and whose items are all landed marks its topic done in the PRD
 # registry (backlog prd set <topic> flags=…,done), except a standing
@@ -23,32 +23,32 @@
 # (a slice still to run, an inbox or triaged item: RISA-1248) refuses, removing nothing, unless --force (which
 # removes it without marking it done) or --replan; a standing topic never does.
 # Not marking done for another reason (a code tail, an unreadable registry or item
-# list, no slice table) removes it as before. Such a docs tail is landed in dev (a local merge), or
+# list, no slice table) removes it as before. Such a docs tail is landed in the trunk (a local merge), or
 # dropped with the branch when it changes only the topic's own plan.
 # A standing topic's PRD worktree (a fixes wave) clears its row's hot files
 # instead (backlog prd set <topic> hot=—), merged or not; its flags stay.
 # --no-registry does neither: the dispatcher's undo of a start it couldn't
-# finish (a fresh prd/ branch from dev counts as merged) leaves the row alone.
+# finish (a fresh prd/ branch from the trunk counts as merged) leaves the row alone.
 # A prd/ or plan/ worktree's cost ledger (cost.mjs) is put on the hub before anything
 # goes; while the hub is down rm refuses, removing nothing (no hub configured at all,
 # the git-only mode, removes it, saying the ledger was not recorded).
 #
 # --replan (a prd/ worktree; rotate.sh's replan close, RISA-998): the topic goes
 # back to its planner, so its Markdown tail past the last landing (plan-only or
-# docs) is landed in dev with the same local merge a finished topic's docs tail
+# docs) is landed in the trunk with the same local merge a finished topic's docs tail
 # gets, though the topic isn't marked done: the branch is then merged and
-# deleted by the rule above (origin's too, when its tip is in dev). The merge
+# deleted by the rule above (origin's too, when its tip is in the trunk). The merge
 # comes first, before any teardown: one that fails exits non-zero naming the
 # branch and git's reason, with the worktree and session record kept. A code
 # tail, a branch that never landed, a tail that won't merge cleanly or a main
-# checkout off dev refuses before anything is removed. The done check and its
+# checkout off the trunk refuses before anything is removed. The done check and its
 # done-path tail handling are unchanged: a topic it marks done is done.
 #
 # With no worktree (RISA-1205: an earlier rm kept the branch for its code tail, and
 # land landed that code with the worktree gone, RISA-1200), `rm <topic>` reads the
 # topic's prd/ branch from the main checkout instead: when the done check above
 # passes (the plan read from the branch's own copy), it lands the branch's docs
-# tail into dev with the same local merge, marks the row done and deletes the
+# tail into the trunk with the same local merge, marks the row done and deletes the
 # merged branch, with no worktree, stack, database or slot to remove. Anything
 # short of done (a code tail, a slice left, a branch that never landed, an item
 # not landed, --replan or --no-registry) refuses, naming what to run, and
