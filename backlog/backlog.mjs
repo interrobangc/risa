@@ -97,7 +97,7 @@
 //                                            a look-alike prints it and files nothing (exit 3)
 //                                            unless --anyway; ingest always files, and notes them;
 //                                            --details TEXT is --note's other name (inbox add's)
-//   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit
+//   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit notify
 //                                            --note: each item gets the note, in the same commit
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
 //                                            --archived: change archived items in place (they stay archived)
@@ -1431,6 +1431,7 @@ function show(id) {
     console.log(
       `  ${f}: ${f === "status" && status !== it.status ? `${status} (file says ${it.status})` : it[f]}`,
     );
+  for (const f of fmt.OPTIONAL_FIELDS) if (it[f]) console.log(`  ${f}: ${it[f]}`);
   if (it.notes) console.log(`\n${it.notes}`);
 }
 
