@@ -378,6 +378,7 @@ import {
 import { doneFlags, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "./landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
 import { belowWave, briefProblem } from "./rotate.mjs";
+import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
 import {
   GO_BY,
   MAX_WAVE_MIN,
@@ -1483,6 +1484,36 @@ export function noRowLines(items, rows) {
     .map((i) => `no row: ${i.id} waits on ${i.prd}`);
 }
 
+/**
+ * The urgent topic's triaged and in-progress items, an in-progress one with its notes (a hotfix's
+ * claim, urgent-hotfix.mjs), when ROWS has its row and it isn't done; else undefined (the pick
+ * reads the row's waiting ids then), as when the backlog doesn't list.
+ * @param {string} main @param {{ topic: string, state: string }[]} rows
+ * @returns {import("./urgent-hotfix.mjs").UrgentItem[] | undefined}
+ */
+export function urgentItemsOf(main, rows) {
+  const row = rows.find((r) => r.topic === URGENT_TOPIC);
+  if (!row || row.state === "done") return undefined;
+  const listed = backlog(main, ["list", "--json", "--prd", URGENT_TOPIC]);
+  if (!listed.ok) return undefined;
+  /** @type {{ id: string, status: string, prd?: string }[]} */
+  let items;
+  try {
+    items = JSON.parse(listed.out);
+  } catch {
+    return undefined;
+  }
+  return items
+    .filter((i) => i.prd === URGENT_TOPIC && (i.status === "triaged" || i.status === "in-progress"))
+    .map((i) => {
+      if (i.status !== "in-progress") return { id: i.id, status: i.status };
+      const shown = backlog(main, ["show", i.id]);
+      // Its notes follow the first blank line; unreadable, none (so no claim of a hotfix).
+      const notes = shown.ok ? shown.out.split("\n\n").slice(1).join("\n\n") : "";
+      return { id: i.id, status: i.status, notes };
+    });
+}
+
 /** Everything the pick needs, and the records for the bookkeeping. */
 export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env) {
   // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
@@ -1557,6 +1588,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
         fixesMin: waveMinOf(p.waveMin, env).min,
       },
       waveGo: readGoes(p.waveGo),
+      urgentItems: urgentItemsOf(p.main, rows),
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
@@ -4994,9 +5026,17 @@ export function tick(
       if (choice.action === "start") accountOfStart(topic);
       // A standing start is remembered (RISA-1569): closed again with nothing runnable, it is parked.
       // A start below the wave minimum is its go's one wave (RISA-1658): spent, and logged with who and why.
-      const go = choice.action === "start" && belowWave(facts, topic) ? facts.waveGo?.[topic] : undefined;
+      // So is the urgent start a go turned from a lone item's hotfix into a wave (RISA-1659).
+      const lone =
+        choice.action === "start" && topic === URGENT_TOPIC && !!loneUrgent({ ...facts, waveGo: {} });
+      const go =
+        choice.action === "start" && (belowWave(facts, topic) || lone) ? facts.waveGo?.[topic] : undefined;
       if (go && spendGo(p.waveGo, topic))
-        out(`  ${topic}: below the wave minimum on ${goText(go)}; the go is spent`);
+        out(
+          lone
+            ? `  ${topic}: one urgent item, a wave and not a hotfix on ${goText(go)}; the go is spent`
+            : `  ${topic}: below the wave minimum on ${goText(go)}; the go is spent`,
+        );
       if (choice.action === "start") {
         const run = standingRun(facts, topic);
         updateState(p.state, (s) => {
@@ -5050,6 +5090,23 @@ export function tick(
         if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
         if (go) writeGo(p.waveGo, topic, go);
       }
+      break;
+    }
+    case "hotfix": {
+      // A lone urgent item (RISA-1659): `hotfix <name> --item <id> --by agent --open`, with no
+      // terminal, makes the worktree, opens its session through open-session.sh --background (a
+      // start's open path) and claims the item. A failed one logs and changes nothing: the item
+      // stays waiting for a later tick.
+      const name = /** @type {string} */ (choice.name);
+      const item = /** @type {string} */ (choice.item);
+      const r = run(
+        "bash",
+        [join(bin, "prd.sh"), "hotfix", name, "--item", item, "--by", "agent", "--open"],
+        { cwd: p.main, timeout: SETUP_TIMEOUT_MS },
+      );
+      out(
+        `  hotfix-${name} for ${item}: ${result(r)}${r.ok ? "" : `; ${item} is left waiting, a later tick retries`}`,
+      );
       break;
     }
     case "reopen": {
@@ -5311,7 +5368,10 @@ async function main() {
     else {
       const go = { by: /** @type {string} */ (o.by), why: /** @type {string} */ (o.why), at: stamp(now) };
       writeGo(p.waveGo, topic, go);
-      line = `${topic}: one wave below the wave minimum (${waveMinOf(p.waveMin).min}) on ${goText(go)}`;
+      line =
+        topic === URGENT_TOPIC
+          ? `${topic}: one wave for a lone urgent item, not a hotfix, on ${goText(go)}`
+          : `${topic}: one wave below the wave minimum (${waveMinOf(p.waveMin).min}) on ${goText(go)}`;
     }
     log([line], now);
     console.log(`${line}.`);

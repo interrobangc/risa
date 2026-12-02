@@ -729,11 +729,36 @@ case $cmd in
     dir=$loops/hotfix-$name
     # --item (RISA-1683): the item read before the worktree; a done one, or one a
     # hotfix with a live worktree claimed, refuses. Its title and notes are the brief
-    # when none is given; the claim waits for the session (claim_item, below).
-    claimed=""
+    # when none is given, and a given brief starts with its id (RISA-1736); the claim
+    # waits for the session (claim_item, below).
+    # The reservation (RISA-1735): from before the check to the claim, the item is this
+    # start's, a symlink in $loops/.hotfix-items naming its pid and hotfix (made in one
+    # step, so two starts can't both take it); a second start refuses while that pid
+    # lives, and takes over one whose start died. Any exit lets it go: a failed open
+    # claims nothing and leaves the item free.
+    claimed="" reserved=""
+    release_item() { [[ -z $reserved ]] || rm -f "$reserved"; reserved=""; }
+    reserve_item() {
+      local res=$loops/.hotfix-items/$1 holder
+      mkdir -p "$loops/.hotfix-items" || die "hotfix: couldn't make $loops/.hotfix-items"
+      if ! ln -s "$$ $name" "$res" 2>/dev/null; then
+        holder=$(readlink "$res" 2>/dev/null) || holder=""
+        if [[ -n $holder ]] && kill -0 "${holder%% *}" 2>/dev/null; then
+          die "hotfix: $1 is being taken by another start (hotfix-${holder#* }, pid ${holder%% *}): nothing made"
+        fi
+        # Its start died before the claim: stale, taken over (unless another start just did).
+        [[ $(readlink "$res" 2>/dev/null) != "$holder" ]] || rm -f "$res"
+        ln -s "$$ $name" "$res" 2>/dev/null || die "hotfix: $1 is being taken by another start: nothing made"
+      fi
+      reserved=$res
+      trap release_item EXIT
+    }
     if [[ -n $item ]]; then
       item_text=$(cd "$main" && backlog_run show "$item") || die "hotfix: couldn't read $item ($backlog_cmd show $item)"
       item_id=$(sed -n '1s/ · .*//p' <<<"$item_text")
+      reserve_item "$item_id"
+      # Read again under the reservation: a start that claimed it meanwhile shows.
+      item_text=$(cd "$main" && backlog_run show "$item_id") || die "hotfix: couldn't read $item_id ($backlog_cmd show $item_id)"
       item_title=$(sed -n '1{s/^[^·]* · [^·]* · //;s/ (archived in [^)]*)$//;p;}' <<<"$item_text")
       item_status=$(sed -n 's/^  status: \([a-z-]*\).*/\1/p' <<<"$item_text")
       item_notes=$(awk 'f; /^$/ { f = 1 }' <<<"$item_text")
@@ -748,10 +773,14 @@ case $cmd in
             die "hotfix: $item_id is claimed by hotfix-$other, whose worktree ($loops/hotfix-$other) still lives"
         done < <(sed -n 's/.*Hotfix hotfix-\([a-z0-9-]*\) opened by .*/\1/p' <<<"$item_notes")
       fi
-      [[ -n $fix ]] || fix="$item_id: $item_title${item_notes:+
+      if [[ -n $fix ]]; then
+        fix="$item_id: $fix"
+      else
+        fix="$item_id: $item_title${item_notes:+
 
 Its notes:
 $item_notes}"
+      fi
     fi
     if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
     # Who started it (RISA-1562), in its session record (sessions.mjs), which its
@@ -769,10 +798,11 @@ $item_notes}"
     # starter, once its session opens (a failed open claims nothing); a rerun of the
     # hotfix that claimed it already adds nothing.
     claim_item() {
-      [[ -n $item && -z $claimed ]] || return 0
+      [[ -n $item && -z $claimed ]] || { release_item; return 0; }
       local who=${by:-$(node "$bin/sessions.mjs" get "hotfix-$name" by 2>/dev/null)}
       (cd "$main" && backlog_run set "$item_id" status=in-progress --note "Hotfix hotfix-$name opened by ${who:-agent}") ||
         die "hotfix: hotfix-$name is open, but $item_id wasn't claimed: $backlog_cmd set $item_id status=in-progress"
+      release_item
     }
     # The mode every other session gets (RISA-1422): open-session.mjs's, from one source.
     pmode=$(permission_mode) || die "hotfix: the machine config didn't load"
