@@ -3,7 +3,6 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -33,6 +32,7 @@ import {
   useDispatchRepo,
   CLAUDE,
 } from "./dispatch-fixture.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
 useDispatchRepo();
@@ -128,8 +128,7 @@ describe("the session-request tick", () => {
   });
 
   it("the opened line really starts a recorded session with the brief at the top", () => {
-    for (const f of ["session.sh", "prompt.sh", "lib.sh", "config.mjs"])
-      copyFileSync(join(HERE, f), scripts(f));
+    copyLoops(main, { roots: ["loops/config.mjs"], extra: ["session.sh", "prompt.sh", "lib.sh"] });
     cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
     const seen = join(root, "claude-args");
     const stub = join(root, "bin", "claude-args");
