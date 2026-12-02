@@ -151,15 +151,18 @@ export function newId(owner, now, hex = randomBytes(2).toString("hex")) {
 /**
  * A new record, before its runner starts; THEN, a follow-up, is kept as `then.cmd`; AT
  * (an ISO time) writes it `waiting` until then; REARM lets `tick` start it again once.
- * @param {{ id: string, label: string, cmd: string[], cwd: string, owner: string, now: Date, then?: string, at?: string | null, rearm?: boolean }} o
+ * HEAD is the checkout's commit at start (null outside a repo), so a twin is one made
+ * at the same commit (RISA-1488).
+ * @param {{ id: string, label: string, cmd: string[], cwd: string, owner: string, now: Date, then?: string, at?: string | null, rearm?: boolean, head?: string | null }} o
  */
-export const newRecord = ({ id, label, cmd, cwd, owner, now, then, at, rearm }) => ({
+export const newRecord = ({ id, label, cmd, cwd, owner, now, then, at, rearm, head = null }) => ({
   id,
   kind: "command",
   label,
   cmd,
   cwd,
   owner,
+  head,
   started: now.toISOString(),
   runnerPid: null,
   runnerCmd: null,
@@ -225,6 +228,12 @@ export function mainCheckout(cwd) {
 /** The checkout CWD is in (its top), or null. @param {string} cwd */
 function checkoutTop(cwd) {
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** The commit CWD's checkout has checked out (`HEAD`), or null outside a repo. @param {string} cwd */
+export function headOf(cwd) {
+  const r = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
@@ -343,17 +352,19 @@ const numberOr = (v, fallback) => {
 // ---- the commands -------------------------------------------------------------------
 
 /**
- * Whether RECORD is a twin of a new job: a command job of the same owner, checkout and
- * cwd, the same command exactly and the same follow-up, with no `at` or `rearm`. Pure;
- * the caller checks it is still running.
+ * Whether RECORD is a twin of a new job: a command job of the same owner, checkout,
+ * cwd and `head` commit (a record from before `head` was kept matches only a job with
+ * none: RISA-1488), the same command exactly and the same follow-up, with no `at` or
+ * `rearm`. Pure; the caller checks it is still running.
  * @param {any} record
- * @param {{ owner: string, checkout: string | null, cwd: string, cmd: string[], then: string }} job
+ * @param {{ owner: string, checkout: string | null, cwd: string, cmd: string[], then: string, head?: string | null }} job
  */
-export function isTwin(record, { owner, checkout, cwd, cmd, then }) {
+export function isTwin(record, { owner, checkout, cwd, cmd, then, head = null }) {
   return (
     record.kind === "command" &&
     record.owner === owner &&
     (record.checkout ?? null) === checkout &&
+    (record.head ?? null) === head &&
     record.cwd === cwd &&
     !record.at &&
     !record.rearm &&
@@ -391,9 +402,10 @@ export function startOrAttach(args, env, cwd) {
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
   const checkout = checkoutOf(cwd);
+  const head = headOf(cwd);
   if (!at && !rearm) {
     const twin = readRecords(dir)
-      .filter((r) => isTwin(r, { owner, checkout, cwd, cmd, then }))
+      .filter((r) => isTwin(r, { owner, checkout, cwd, cmd, then, head }))
       .find((r) => jobState(r, runnerAlive(r)) === "running");
     if (twin) return { id: twin.id, attached: true };
   }
@@ -409,6 +421,7 @@ export function startOrAttach(args, env, cwd) {
       then,
       at,
       rearm,
+      head,
     }),
     checkout,
   });
