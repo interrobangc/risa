@@ -8,6 +8,10 @@
 //   dispatch --once                one tick, then exit
 //   dispatch --dry-run             one tick's pick, printed: writes and opens nothing
 //   dispatch --pause [<why>]       the running dispatcher (and any later one) does nothing
+//   dispatch --pause --until <id> [<why>]   the same, lifted by the first tick that finds ID in a
+//                                           shipped release (the hub's `releases` records): it
+//                                           logs `pause lifted: <id> is in v<x>` and files a
+//                                           report; a down hub keeps the pause (dispatch-hold.mjs)
 //   dispatch --resume              undo --pause
 //   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
@@ -375,6 +379,8 @@ import {
   hubConfigured,
 } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
+import { holdLifts, untilId } from "./dispatch-hold.mjs";
+import { listReleases } from "./releases.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
@@ -440,6 +446,8 @@ export const REOPEN_RESET_MS = 30 * 60_000;
 export const HELPER_SESSION = "dispatch-push";
 /** The marker of the home's reports (home.mjs). */
 export const HOME_SESSION = "dispatch-home";
+/** The marker of the report a lifted `--pause --until` files. */
+export const HOLD_SESSION = "dispatch-hold";
 
 // ---- the pure parts ----------------------------------------------------------------
 
@@ -761,7 +769,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
   return fromEnv ? { cap: fromEnv, from: "RISA_MAX_PRDS" } : { cap: 4, from: "default" };
 }
 
-/** @typedef {{ paused?: { at: string, why: string } | null, lastTickAt?: number,
+/** @typedef {{ paused?: { at: string, why: string, until?: string } | null, lastTickAt?: number,
  *   reopens?: Record<string, number>,
  *   asked?: Record<string, { id: string, topic: string }>, lastTidy?: number,
  *   context?: Record<string, import("./dispatch-context.mjs").ContextEntry>,
@@ -2767,6 +2775,54 @@ function swapStep(
   return acted;
 }
 
+// ---- the pause until an item ships ---------------------------------------------------
+
+/**
+ * A pause with `until`: the hub's releases read once; one carrying the item clears the pause
+ * (only the one this tick read: a --pause written since stays), logs it and files a report.
+ * A down hub (or any failed read) logs one line and keeps the pause.
+ */
+function holdStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {ReturnType<typeof gather>} */ g,
+  /** @type {{ env: NodeJS.ProcessEnv, out: (l: string) => void,
+   *   list: (opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[] }} */ {
+    env,
+    out,
+    list,
+  },
+) {
+  const paused = /** @type {{ at: string, why: string, until: string }} */ (g.state.paused);
+  let release;
+  try {
+    release = holdLifts(paused, list({ env }));
+  } catch (e) {
+    out(
+      `pause kept: couldn't read the releases for ${paused.until} (${e instanceof Error ? e.message : String(e)})`,
+    );
+    return;
+  }
+  if (!release) return;
+  let cleared = false;
+  updateState(p.state, (s) => {
+    if (s.paused?.until !== paused.until || s.paused?.at !== paused.at) return;
+    s.paused = null;
+    cleared = true;
+  });
+  if (!cleared) return;
+  g.state.paused = null;
+  g.facts.paused = false;
+  const version = `v${String(release.version).replace(/^v/, "")}`;
+  out(`pause lifted: ${paused.until} is in ${version}`);
+  const text = `The dispatcher's pause (${paused.why}) lifted itself: ${paused.until} is in ${release.project} ${version}.`;
+  const r = run(
+    "node",
+    [join(HERE, "ask.mjs"), "ask", "--topic", "dispatch", "--report", text, "--session", HOLD_SESSION],
+    { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
+  );
+  if (!r.ok) out(`pause lifted, but filing its report failed: ${(r.err || r.out).split("\n").pop()}`);
+}
+
 // ---- the resume after a limit -----------------------------------------------------
 
 /** Files one report under the drain's session. Returns whether it was filed. */
@@ -3743,6 +3799,9 @@ export function tick(
     home = homeModule,
     fleet = fleetModule,
     watcher = /** @type {Watcher | null} */ (null),
+    releases = /** @type {(opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[]} */ (
+      listReleases
+    ),
   } = {},
 ) {
   const lines = [];
@@ -3764,6 +3823,8 @@ export function tick(
     // The heartbeat (`status`'s last tick): every tick writes it, paused,
     // limited or not; the stuck watch keeps its own `stuck.lastTickAt`.
     updateState(p.state, (s) => void (s.lastTickAt = now));
+    // The pause that lifts when its item ships (--pause --until), before the pick.
+    if (facts.paused && g.state.paused?.until) holdStep(p, g, { env, out, list: releases });
     // Due defaults first, so a question whose session died still settles and
     // its reopened session finds the answer (a dry run writes nothing).
     let settled = [];
@@ -4896,12 +4957,16 @@ export function tick(
 
 const stamp = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
-function parse(/** @type {string[]} */ argv) {
+export function parse(
+  /** @type {string[]} */ argv,
+  ids = /** @type {ReturnType<typeof import("./config.mjs").backlogIds> | null} */ (null),
+) {
   const o = {
     every: 60,
     once: false,
     dryRun: false,
     pause: /** @type {string | null} */ (null),
+    until: /** @type {string | null} */ (null),
     resume: false,
     stop: false,
     restart: false,
@@ -4920,7 +4985,14 @@ function parse(/** @type {string[]} */ argv) {
     } else if (a === "--once") o.once = true;
     else if (a === "--dry-run") o.dryRun = true;
     else if (a === "--pause") o.pause = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
-    else if (a === "--resume") o.resume = true;
+    else if (a === "--until") {
+      const id = untilId(argv[i + 1], ids ?? undefined);
+      if (!id) throw new Error("--until takes an item id (RISA-n)");
+      o.until = id;
+      i++;
+      // `--pause --until RISA-n <why>`: the why may follow the id.
+      if (argv[i + 1] && !argv[i + 1].startsWith("--") && o.pause === "") o.pause = argv[++i];
+    } else if (a === "--resume") o.resume = true;
     else if (a === "--stop") o.stop = true;
     else if (a === "--restart") o.restart = true;
     else if (a === "--restarted") o.restarted = argv[++i] ?? "";
@@ -4939,9 +5011,10 @@ function parse(/** @type {string[]} */ argv) {
     else if (a === "-h" || a === "--help") o.help = true;
     else
       throw new Error(
-        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --pause [<why>], --resume, --stop, --restart, --cap <n>|default, --allow <topic>|none)`,
+        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --pause [<why>] [--until <id>], --resume, --stop, --restart, --cap <n>|default, --allow <topic>|none)`,
       );
   }
+  if (o.until !== null && o.pause === null) throw new Error("--until goes with --pause");
   return o;
 }
 
@@ -5035,9 +5108,19 @@ async function main() {
     if (o.pause !== null && o.resume) throw new Error("--pause or --resume, not both");
     const now = nowOf();
     updateState(p.state, (s) => {
-      s.paused = o.pause !== null ? { at: stamp(now), why: o.pause || "paused by hand" } : null;
+      s.paused =
+        o.pause !== null
+          ? {
+              at: stamp(now),
+              why: o.pause || (o.until ? `until ${o.until} ships` : "paused by hand"),
+              ...(o.until ? { until: o.until } : {}),
+            }
+          : null;
     });
-    const line = o.pause !== null ? `paused${o.pause ? `: ${o.pause}` : ""}` : "resumed";
+    const line =
+      o.pause !== null
+        ? `paused${o.until ? ` until ${o.until} ships` : ""}${o.pause ? `: ${o.pause}` : ""}`
+        : "resumed";
     log([line], now);
     const holder = lockHolder(p.lock);
     console.log(

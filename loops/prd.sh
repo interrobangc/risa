@@ -80,12 +80,14 @@ ${prd_cmd} <command>
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
     slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
                               with the --continue prompt (a dead one after a limit too); nothing else
-    hotfix <name> [--open] [--model <m>] ["<the fix>"]   a stackless worktree on ${hotfix_prefix}<name> from dev, for a fix
+    hotfix <name> [--open] [--model <m>] [--by <who>] ["<the fix>"]   a stackless worktree on ${hotfix_prefix}<name> from dev, for a fix
                               outside any PRD (reused if it exists); --open starts its session here
                               (with no terminal, as from a tool call, in a new background tab)
                               (on opus; --model <m> for another model)
+                              (--by user|coordinator|tender|orchestrator|agent: who started it, in its record;
+                              default user from a terminal, else agent, and a session acting on the user's ask passes --by user)
                               (prompt hotfix <name> ["<the fix>"] is that session's first prompt)
-                              (${prd_cmd} check there, then ${prd_cmd} land ${hotfix_prefix}<name> on your word)
+                              (user-started: lands on your word; any other: the session picks --pr or --local and lands)
     stack up|down [name]      add or remove a worktree's dev stack (slot, env files, Compose, seed)
     rm <name> [--force]       remove a worktree, its stack, its test database and, if merged, its branch
                               (from inside a ${prd_prefix} or ${plan_prefix} worktree, by its own session: then ends it)
@@ -360,7 +362,8 @@ ${prd_cmd} <command>
                               this landing fixes; --force (skip the gate) and --no-review (skip the verdict)
                               need a land skeptic's go for this tip or --by-user; out of credits needs neither;
                               --local: a local merge, the fallback, on their word)
-    land ${hotfix_prefix}<name> --pr|--local [-m subject]   a hotfix: ask the user "PR or local?" each time
+    land ${hotfix_prefix}<name> --pr|--local [-m subject]   a hotfix: the user chooses only for one they started
+                              (ask "PR or local?"); any other's session chooses itself
     land ${plan_prefix}<topic>         a plan branch: always a local merge
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
                               exit 3 asks (an unknown state, or a merge that isn't its own)
@@ -429,9 +432,9 @@ case $cmd in
     for a in "$@"; do
       if ((skip)); then skip=0; continue; fi
       case $cmd:$a in
-        plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=*) ;;
+        plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=* | hotfix:--by=*) ;;
         slice:--restart | slice:--continue | start:--by-user) ;;
-        plan:--model | hotfix:--model) skip=1 ;;
+        plan:--model | hotfix:--model | hotfix:--by) skip=1 ;;
         *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
       esac
     done
@@ -668,19 +671,36 @@ case $cmd in
   slice) work_switch slice; exec "$bin/new.sh" slice "$@" ;;
   home) exec node "$bin/home.mjs" "$@" ;;
   hotfix)
-    name=${1:?"usage: ${prd_cmd} hotfix <name> [--open] [--model <m>] [\"<the fix>\"]"}; shift; open=0 fix="" model=$agent_model
+    name=${1:?"usage: ${prd_cmd} hotfix <name> [--open] [--model <m>] [--by <who>] [\"<the fix>\"]"}; shift; open=0 fix="" model=$agent_model by=""
     while (($#)); do
       case $1 in
         --open) open=1 ;;
+        --by) by=${2:-}; shift ;;
+        --by=*) by=${1#--by=} ;;
         --model) [[ -n ${2:-} && ${2:-} != -* ]] || die "hotfix: --model needs a model name (e.g. opus)"; model=$2; shift ;;
         --model=*) model=${1#--model=}; [[ -n $model ]] || die "hotfix: --model needs a model name (e.g. opus)" ;;
-        -*) die "hotfix: unknown option $1 (--open, --model <m>)" ;;
+        -*) die "hotfix: unknown option $1 (--open, --model <m>, --by <who>)" ;;
         *) [[ -z $fix ]] || die "hotfix: give the fix as one quoted argument"; fix=$1 ;;
       esac
       shift
     done
     dir=$loops/hotfix-$name
+    case $by in
+      user | coordinator | tender | orchestrator | agent | "") ;;
+      *) die "hotfix: --by user, coordinator, tender, orchestrator or agent, not '$by'" ;;
+    esac
     if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
+    # Who started it (RISA-1562), in its session record (sessions.mjs), which its
+    # prompt and land.sh read: a user-started hotfix asks "PR or local?", any other
+    # runs through. --by sets it; else a first start records user from a terminal
+    # the user drives, agent otherwise, and a rerun keeps it.
+    if [[ -z $by ]] && [[ -z $(node "$bin/sessions.mjs" get "hotfix-$name" by 2>/dev/null) ]]; then
+      if [[ -t 0 && -t 1 ]]; then by=user; else by=agent; fi
+    fi
+    if [[ -n $by ]]; then
+      node "$bin/sessions.mjs" set "hotfix-$name" kind=hotfix topic="$name" by="$by" ||
+        die "hotfix: couldn't record who started hotfix-$name"
+    fi
     # The mode every other session gets (RISA-1422): open-session.mjs's, from one source.
     pmode=$(permission_mode) || die "hotfix: the machine config didn't load"
     if ((open)); then

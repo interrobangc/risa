@@ -46,7 +46,7 @@ const INBOX_SETTINGS = expect.stringMatching(
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -844,6 +844,37 @@ describe("sessions start through the wrapper", () => {
       shown("hotfix-trim", "hotfix", "hotfix-trim"),
     ]);
   });
+  it("pnpm prd hotfix --by records who started it, the prompt reads it back, and a rerun keeps it (RISA-1562)", () => {
+    // Its child processes in a group of their own (runGroup), so none outlives a killed test.
+    const sh = (script, args) =>
+      runGroup("bash", [scripts(script), ...args], { cwd: main, encoding: "utf8", env });
+    git(main, "worktree", "add", "-q", "-b", "hotfix/menu", join(loops, "hotfix-menu"), "dev");
+    try {
+      const r = sh("prd.sh", ["hotfix", "menu", "--by", "coordinator"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(record("hotfix-menu")).toEqual({ kind: "hotfix", topic: "menu", by: "coordinator" });
+      const text = sh("prompt.sh", ["hotfix", "menu"]).stdout;
+      expect(text).toContain("**Run it through: the coordinator started this hotfix, not the user.**");
+      expect(text).not.toContain("PR or local?");
+      // A rerun with no --by keeps the starter; --by sets it again.
+      expect(sh("prd.sh", ["hotfix", "menu"]).status).toBe(0);
+      expect(record("hotfix-menu").by).toBe("coordinator");
+      expect(sh("prd.sh", ["hotfix", "menu", "--by=user"]).status).toBe(0);
+      expect(record("hotfix-menu").by).toBe("user");
+      expect(sh("prompt.sh", ["hotfix", "menu"]).stdout).toContain("PR or local?");
+      // No --by and no record: no terminal here, so an agent started it.
+      rmSync(join(sessions, "hotfix-menu.json"));
+      expect(sh("prd.sh", ["hotfix", "menu"]).status).toBe(0);
+      expect(record("hotfix-menu").by).toBe("agent");
+      // An unknown starter is refused.
+      const bad = sh("prd.sh", ["hotfix", "menu", "--by", "someone"]);
+      expect(bad.status).not.toBe(0);
+      expect(bad.stderr).toContain("--by user, coordinator, tender, orchestrator or agent");
+    } finally {
+      git(main, "worktree", "remove", "--force", join(loops, "hotfix-menu"));
+    }
+  });
+
   it("pnpm prd plan <topic> --open with no terminal opens a background tab, running no session here", () => {
     // A fake open-session.sh records its arguments, one per line (RISA-1421).
     const fake = scripts("open-session.sh");
