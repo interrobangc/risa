@@ -43,7 +43,7 @@ beforeAll(() => {
   };
   for (const k of Object.keys(env)) {
     if (
-      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT)$/.test(
+      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|CHECK_SHORT_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_SHORT)$/.test(
         k,
       ) ||
       /_WAIT$/.test(k)
@@ -797,6 +797,86 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     });
     expect(r.status).toBe(0);
     expect(r.out).toBe("[unset]\n");
+  });
+});
+
+describe("a short check takes its own slot past long holders (RISA-1561)", SLOW, () => {
+  // The check kind's defaults (2 shared slots, 1 for short checks, short under 180 s) in a root of its own.
+  const setup = async (name) => {
+    const extra = { [ROOT_VAR]: join(root, name, "leases") };
+    const held = [
+      await hold("check", "long one", { ...extra, [EXPECT_VAR]: "600" }),
+      await hold("check", "long two", { ...extra, [EXPECT_VAR]: "600" }),
+    ];
+    expect(held.map((h) => h.n).sort()).toEqual([1, 2]);
+    // A short taker gets the third slot at once, and says so.
+    const short = await hold("check", "short one", { ...extra, [EXPECT_VAR]: "60" });
+    expect(short.n).toBe(3);
+    expect(short.err).toMatch(
+      /The 2 shared check leases are taken or queued for; as a short check \(usual 1m00s, under 3m00s\), took check lease 3, the short checks' own\./,
+    );
+    // A long taker waits: the short checks' slot isn't for it.
+    const long = start(["hold", "check", "--label", "long waiter"], { ...extra, [EXPECT_VAR]: "600" });
+    await until(() => long.err.includes("All 2 check leases are taken; waiting"));
+    // A second short taker waits for the short slot or a shared one.
+    const second = start(["hold", "check", "--label", "short two"], { ...extra, [EXPECT_VAR]: "30" });
+    await until(() => second.err.includes("Expected wait"));
+    expect(second.err).toMatch(
+      /All 2 check leases are taken, and the 1 kept for short checks too; waiting as a short check/,
+    );
+    expect(second.err).toMatch(/lease 3 \(short checks' own\): /);
+    const holders = cli(["holders", "check"], extra).out;
+    expect(holders).toMatch(/^check leases: 2 of 2 held$/m);
+    expect(holders).toMatch(/^check leases for short checks: 1 of 1 held$/m);
+    await sleep(POLLS);
+    expect(holdLine(long)).toBeNull();
+    expect(holdLine(second)).toBeNull();
+    return { extra, held, short, long, second };
+  };
+  const end = async (all) => {
+    for (const h of all) h.child.stdin.end();
+    await Promise.all(all.map((h) => h.exit));
+  };
+
+  it("gives a short taker the extra slot at once while a long one waits; a second short one takes it once freed", async () => {
+    const { held, short, long, second } = await setup("short-own");
+    short.child.stdin.end();
+    await until(() => holdLine(second), 8000);
+    expect(holdLine(second)[1]).toBe("3");
+    expect(second.err).toMatch(/took check lease 3, the short checks' own, after waiting \d+m\d\ds\./);
+    await sleep(POLLS);
+    expect(holdLine(long)).toBeNull();
+    held[0].child.stdin.end();
+    await until(() => holdLine(long), 8000);
+    expect(holdLine(long)[1]).toBe("1");
+    await end([...held, short, long, second]);
+  });
+
+  it("gives a second short taker a freed shared slot ahead of the long waiter", async () => {
+    const { held, short, long, second } = await setup("short-shared");
+    held[0].child.stdin.end();
+    await until(() => holdLine(second), 8000);
+    expect(holdLine(second)[1]).toBe("1");
+    await sleep(POLLS);
+    expect(holdLine(long)).toBeNull();
+    await end([...held, short, long, second]);
+  });
+
+  it("has no short slot with RISA_CHECK_SHORT_SLOTS=0, and counts a check of 180 s or more as long", async () => {
+    const extra = { [ROOT_VAR]: join(root, "short-none", "leases") };
+    const held = [await hold("check", "one", extra), await hold("check", "two", extra)];
+    const off = start(["hold", "check", "--label", "off"], {
+      ...extra,
+      RISA_CHECK_SHORT_SLOTS: "0",
+      [EXPECT_VAR]: "60",
+    });
+    const edge = start(["hold", "check", "--label", "edge"], { ...extra, [EXPECT_VAR]: "180" });
+    await until(() => [off, edge].every((p) => p.err.includes("All 2 check leases are taken; waiting")));
+    await sleep(POLLS);
+    expect(holdLine(off)).toBeNull();
+    expect(holdLine(edge)).toBeNull();
+    expect(existsSync(dir("check", 3).replace(env[ROOT_VAR], extra[ROOT_VAR]))).toBe(false);
+    await end([...held, off, edge]);
   });
 });
 
