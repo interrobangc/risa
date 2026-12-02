@@ -44,7 +44,7 @@ export const FLAGS = ["hold", "done", "standing", "alone", "design", "replan"];
 /** The worked-out states, as `prd list` prints them. */
 export const STATES = ["to-write", "planned", "running", "idle", "hold", "replan", "done"];
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
-export const WAITING = ["inbox", "triaged", "in-progress"];
+export const WAITING = ["inbox", "triaged", "in-progress", "blocked"];
 
 export const SECTION = config.backlog.prdsHeading;
 const BACKLOG = config.paths.backlog;
@@ -308,9 +308,9 @@ export const withoutAfter = (rows, met) =>
 // ---- the worked-out state --------------------------------------------------------
 
 /**
- * @typedef {{ plans: Set<string>, worktrees: Set<string>, waiting: Map<string, number> }} Facts
+ * @typedef {{ plans: Set<string>, worktrees: Set<string>, waiting: Map<string, number>, blocked?: Map<string, number> }} Facts
  *   plans: topics with plans/<topic>-plan.md on dev; worktrees: topics with a
- *   prd/<topic> worktree; waiting: triaged items per topic
+ *   prd/<topic> worktree; waiting: triaged items per topic; blocked: blocked items per topic
  */
 
 /**
