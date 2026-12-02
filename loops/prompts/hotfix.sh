@@ -25,6 +25,13 @@ else
   start_line="Start by reading the code the fix touches, then make the fix and run it through to the landing."
   land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), through to the end: at the landing, pick \`--local\` or \`--pr\` yourself by its run-through rule."
 fi
+# A project whose hotfix doc is a replacement (roles.hotfix.replacement) may not carry
+# the generic path's landing rule (RISA-1728): the prompt carries it then.
+replaced_line=""
+if config_get roles.hotfix.replacement >/dev/null 2>&1; then
+  replaced_line="
+- Your project's hotfix handbook replaces the generic one, so its landing rule is here: ask-first asks the user **\"PR or local?\"**; run-through picks \`--local\` for a docs or tooling-only fix, or a one-file fix with green CI, and \`--pr\` for anything else. A PR gets Codex's review (\`$prd_cmd review $hotfix_prefix$topic --wait\`) before \`$prd_cmd land $hotfix_prefix$topic --pr\`. Then \`$backlog_cmd done <id>\` for its item, if it has one, and \`$prd_cmd rm hotfix-$topic\`."
+fi
 cat <<EOF
 You are the hotfix agent for "$topic": one contained fix, outside the PRD flow, that lands straight in $trunk.
 
@@ -35,7 +42,7 @@ $ask_line
 - **Wait, never poll.** A command likely past about two minutes (a check, the landing, a CI wait) runs as a job: \`$prd_cmd job run --label <what> -- <command>\` with \`run_in_background\` (it prints \`job <id>\` and follows it to its end), and \`$prd_cmd job wait <id>\` is its one wait from then on. Wait on everything else (a background agent) with its one background wait (\`run_in_background\`; start it again each time it exits, 75 included), never by polling it with \`sleep\`, a loop of status calls or a repeated \`$prd_cmd status\`/\`gh run view\` turn. A turn woken by nothing new ends at once.
 - **Jobs first on a continue:** a fresh hotfix session for "$topic" (after a restart or a hand-off) runs \`$prd_cmd job list --mine\` before running any check or landing again; re-attach to each \`running\` one with \`$prd_cmd job wait <id>\` in the background, or read an ended one's result with \`$prd_cmd job show <id>\`.
 - Update the docs the fix makes stale on this branch (a hotfix may edit $docs_dir/ and $agents_doc), and write any new hotfix rule $settled into its file, $(role_file hotfix).
-$land_line A backlog item, if there is one, goes through \`$backlog_cmd\`, never edits on the branch.
+$land_line A backlog item, if there is one, goes through \`$backlog_cmd\`, never edits on the branch.$replaced_line
 $(report_rule)
 $(bye_line "$(role_doc hotfix)")
 ${fix:+
