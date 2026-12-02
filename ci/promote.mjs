@@ -3,8 +3,11 @@
 // merge commit, then deletes its rc/ branch and its ci/candidate/ ref.
 //
 // Only an open PR from this repository's rc/* is a candidate (candidate.mjs), so a
-// held dev PR into staging is never read, merged, closed or edited. The user's merge
-// by hand on GitHub is the override; agents never merge a candidate any other way.
+// held dev PR into staging is never read, merged, closed or edited. The override is
+// `--accept-time --by-user "<the user's words>"`: a `time` verdict (its tests passed, a
+// timed step ran past its ceiling) on the exact tip then passes, every other check
+// kept, and the merge commit's body quotes the words. Agents never merge a candidate
+// any other way, and never by hand on GitHub, which skips the clean-up and the filing.
 // Exit 6 is a refusal, with nothing changed. Exit 5 means the merge can't be confirmed
 // and the refs are kept. A passing flake's tests are filed once the merge is
 // confirmed, the way `ci file` files them (filing.mjs): an item per test, or a note on
@@ -91,7 +94,12 @@ function fileFlakes(io, branch, verdict, run) {
   for (const line of out.removed) io.log(`  left the quarantine: ${line.replaceAll("\t", " ")}`);
 }
 
-function promote(/** @type {Io} */ io, /** @type {Deps} */ deps) {
+/**
+ * @param {Io} io
+ * @param {Deps} deps
+ * @param {string | null} byUser the user's words with `--accept-time`, else null
+ */
+function promote(io, deps, byUser) {
   fetchRefs(io);
   const open = currentCandidate(io);
   if (!open) return refuse(`no open candidate: ${toolCmd.prd} ci candidate cut`);
@@ -113,8 +121,10 @@ function promote(/** @type {Io} */ io, /** @type {Deps} */ deps) {
       `no readable ${TIER} verdict for ${short(tip)} (none ran, or its 7-day artifact expired). Run: ${toolCmd.prd} ci run ${TIER} --ref origin/${branch} --wait`,
     );
   for (const line of deps.verdictLines(found.verdict)) io.log(line);
-  const decision = releasePasses(found.verdict, TIER, tip);
+  const decision = releasePasses(found.verdict, TIER, tip, { acceptTime: byUser !== null });
   if (!decision.pass) refuse(`${branch} at ${short(tip)}: ${decision.why}`);
+  const overTime = found.verdict.kind === "time";
+  if (overTime) io.log(`promoting over a time verdict on the user's word: "${byUser}"`);
 
   const merged = io.gh([
     "pr",
@@ -126,7 +136,10 @@ function promote(/** @type {Io} */ io, /** @type {Deps} */ deps) {
     "--subject",
     `chore(release): promote ${branch} to staging (#${pr.number})`,
     "--body",
-    `Candidate ${tip}, ${found.verdict.kind} in run ${found.verdict.runId}.`,
+    `Candidate ${tip}, ${found.verdict.kind} in run ${found.verdict.runId}.` +
+      (overTime
+        ? `\n\nPromoted over a time verdict (its tests passed; a timed step ran past its ceiling) on the user's word: "${byUser}"`
+        : ""),
   ]);
 
   // The merge's answer can be lost, and a merged PR must not be read as refused.
@@ -145,15 +158,32 @@ function promote(/** @type {Io} */ io, /** @type {Deps} */ deps) {
   return UNCONFIRMED;
 }
 
+const USAGE = `usage: ${toolCmd.prd} ci promote [--accept-time --by-user "<the user's words>"]`;
+
+/** `--accept-time` and `--by-user <words>`; anything else is a usage error. */
+function parseArgs(/** @type {string[]} */ argv) {
+  let acceptTime = false;
+  /** @type {string | null} */ let byUser = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--accept-time") acceptTime = true;
+    else if (argv[i] === "--by-user" && i + 1 < argv.length) byUser = String(argv[++i]);
+    else throw new Error(USAGE);
+  }
+  return { acceptTime, byUser };
+}
+
 /**
  * @param {string[]} argv the arguments after `promote`
  * @param {Io} io
  * @param {Deps} deps
  */
 export function runPromote(argv, io, deps) {
-  if (argv.length) throw new Error(`usage: ${toolCmd.prd} ci promote`);
+  const { acceptTime, byUser } = parseArgs(argv);
   try {
-    return promote(io, deps);
+    if (acceptTime && !byUser?.trim())
+      refuse(`--accept-time needs the user's word: --by-user "<the user's words>"`);
+    if (byUser !== null && !acceptTime) refuse("--by-user goes with --accept-time");
+    return promote(io, deps, acceptTime ? /** @type {string} */ (byUser).trim() : null);
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     io.log(`refused: ${e.message}`);

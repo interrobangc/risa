@@ -188,6 +188,19 @@ skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" no
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
 queue_cli=$land_here/land-queue-cli.mjs
+# queue_leave → leave the landing queue, once: the holder ends and the entry goes.
+# Called as soon as the merge has succeeded, and from land_log_end on every path out.
+queue_leave() {
+  [[ -n $queue_id && -z $queue_left ]] || return 0
+  queue_left=1
+  if [[ -n $queue_holder ]]; then
+    kill "$queue_holder" 2> /dev/null || true
+    wait "$queue_holder" 2> /dev/null || true
+  fi
+  node "$queue_cli" leave --id "$queue_id" > /dev/null 2>&1 ||
+    echo "warning: couldn't leave the landing queue (entry $queue_id): its lease drops it" >&2
+  return 0
+}
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
 while (($#)); do
@@ -1031,19 +1044,6 @@ gate_to_commit() {
     queue_commit && return 0
     queue_reenter
   done
-}
-# queue_leave → leave the landing queue, once: the holder ends and the entry goes.
-# Called as soon as the merge has succeeded, and from land_log_end on every path out.
-queue_leave() {
-  [[ -n $queue_id && -z $queue_left ]] || return 0
-  queue_left=1
-  if [[ -n $queue_holder ]]; then
-    kill "$queue_holder" 2> /dev/null || true
-    wait "$queue_holder" 2> /dev/null || true
-  fi
-  node "$queue_cli" leave --id "$queue_id" > /dev/null 2>&1 ||
-    echo "warning: couldn't leave the landing queue (entry $queue_id): its lease drops it" >&2
-  return 0
 }
 # hot_line → the landing report's line for a landing sent to the front (--hot), naming
 # whose word it was; none outside the queue, where it changed nothing.

@@ -24,7 +24,7 @@ import {
 } from "./ci.mjs";
 import { brakeNotice } from "./blame.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
-import { commitRuns, findTrunkVerdict, isVerdict } from "./ci-runs.mjs";
+import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./filing.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 import { fixtureTierData, sampleFoldersConfig } from "../loops/config-fixture.mjs";
@@ -487,6 +487,41 @@ describe("the runs on a commit (RISA-1712)", () => {
     expect(commitRuns(/** @type {any} */ ({}), sha, lister(null, null))).toBeNull();
     expect(commitRuns(/** @type {any} */ ({}), sha, lister(null, [run(1)]))?.length).toBe(1);
     expect(commitRuns(/** @type {any} */ ({}), sha, lister([run(2)], null))?.length).toBe(1);
+  });
+});
+
+describe("a commit's runs past GitHub's lagging --commit listing (RISA-1700)", () => {
+  /** An io whose `gh run list --commit` lists nothing while the unfiltered listing shows the runs. */
+  const lagging = (/** @type {any} */ io) => ({
+    ...io,
+    gh: (/** @type {string[]} */ args) =>
+      args[1] === "list" && args.includes("--commit") ? { ok: true, out: "[]" } : io.gh(args),
+  });
+  const done = (/** @type {any} */ over = {}) => ({
+    ...running,
+    status: "completed",
+    conclusion: "success",
+    ...over,
+  });
+
+  it("finds a ci/ run's verdict, the tip's and the trunk's", () => {
+    expect(findVerdict({ sha: SHA }, lagging(world({ runs: [done()] }).io))?.verdict).toEqual(green);
+    const tip = findTipVerdict({ sha: SHA, tier: "unit" }, lagging(world({ runs: [done()] }).io));
+    expect(tip?.verdict).toEqual(green);
+    expect(tip?.run?.databaseId).toBe(7);
+    const trunk = findTrunkVerdict(
+      { sha: SHA },
+      lagging(world({ runs: [done({ databaseId: 9, headBranch: trunkBranch() })] }).io),
+    );
+    expect(trunk?.verdict).toEqual(green);
+    expect(trunk?.run?.databaseId).toBe(9);
+  });
+
+  it("reads null when neither listing can be read", () => {
+    const io = () => world({ runs: [done()], reachable: false }).io;
+    expect(findVerdict({ sha: SHA }, io())).toBeNull();
+    expect(findTipVerdict({ sha: SHA, tier: "unit" }, io())).toBeNull();
+    expect(findTrunkVerdict({ sha: SHA }, io())).toBeNull();
   });
 });
 
@@ -1195,5 +1230,14 @@ describe("ci cancel", () => {
       await main(["cancel", SHA], /** @type {any} */ (cancelWorld([running], { cancels: false }).io)),
     ).toBe(EXIT.unknown);
     expect(await main(["cancel"], /** @type {any} */ (cancelWorld([]).io))).toBe(EXIT.usage);
+  });
+
+  it("cancels a live run only the unfiltered listing shows (RISA-1700)", async () => {
+    const w = cancelWorld([running]);
+    const gh = w.io.gh;
+    w.io.gh = (/** @type {string[]} */ args) =>
+      args[1] === "list" && args.includes("--commit") ? { ok: true, out: "[]" } : gh(args);
+    expect(await main(["cancel", SHA], /** @type {any} */ (w.io))).toBe(EXIT.green);
+    expect(w.calls.filter((c) => c.startsWith("gh run cancel"))).toEqual(["gh run cancel 7"]);
   });
 });
