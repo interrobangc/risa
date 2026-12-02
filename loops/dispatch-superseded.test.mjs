@@ -2,13 +2,14 @@
 // topic whose earlier orchestrator is still live (its worktree gone, or a claude its dead
 // record no longer names) ends that one first, and waits a tick while it is mid-call.
 // Ticks on dispatch-fixture.mjs's throwaway repo; the earlier "claude" is a node process
-// named as the fixture's claude (claude-stub), so nothing real is started or ended.
+// named as the fixture's claude (CLAUDE), so nothing real is started or ended.
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import {
+  CLAUDE,
   calls,
   deadRecord,
   loops,
@@ -42,10 +43,10 @@ beforeEach(() => {
   rmSync(heartbeats(), { recursive: true, force: true });
   mkdirSync(old(), { recursive: true });
   // Named as the fixture's claude (RISA_CLAUDE_BIN's basename), so the process table reads it as one.
-  writeFileSync(join(old(), "claude-stub"), "setInterval(() => {}, 1000);\n");
+  writeFileSync(join(old(), CLAUDE), "setInterval(() => {}, 1000);\n");
   writeFileSync(
     join(old(), "session.sh"),
-    `node "${join(old(), "claude-stub")}" &\necho $! > "${join(old(), "child")}"\nwait\n`,
+    `node "${join(old(), CLAUDE)}" &\necho $! > "${join(old(), "child")}"\nwait\n`,
   );
 });
 afterEach(() => {
@@ -59,7 +60,7 @@ afterEach(() => {
 
 /** A live earlier session: a claude, its pid recorded in prd-a's live record. */
 const liveRecorded = () => {
-  const c = spawn("node", [join(old(), "claude-stub")], { stdio: "ignore", detached: true });
+  const c = spawn("node", [join(old(), CLAUDE)], { stdio: "ignore", detached: true });
   spawned.push(/** @type {number} */ (c.pid));
   mkdirSync(sessions, { recursive: true });
   writeFileSync(
