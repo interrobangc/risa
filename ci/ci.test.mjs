@@ -411,6 +411,24 @@ describe("ci run", () => {
     expect(await request(w)).toBe(EXIT.unknown);
     expect(w.lines.at(-1)).toMatch(/no run started/);
   });
+
+  it("finds its run when GitHub's --branch listing lags behind the unfiltered one (RISA-1700)", async () => {
+    const w = world();
+    const gh = w.io.gh;
+    w.io.gh = (args) =>
+      args[1] === "list" && args.includes("--branch") ? { ok: true, out: "[]" } : gh(args);
+    expect(await request(w)).toBe(EXIT.green);
+    expect(w.lines.join("\n")).not.toMatch(/no run started/);
+  });
+
+  it("keeps the unfiltered listing to its own ref", async () => {
+    const w = world({ afterPush: [{ ...running, headBranch: "ci/unit/slice-other-1" }] });
+    const gh = w.io.gh;
+    w.io.gh = (args) =>
+      args[1] === "list" && args.includes("--branch") ? { ok: true, out: "[]" } : gh(args);
+    expect(await request(w)).toBe(EXIT.unknown);
+    expect(w.lines.at(-1)).toMatch(/no run started/);
+  });
 });
 
 describe("a narrowed run", () => {
