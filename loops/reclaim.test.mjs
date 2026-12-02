@@ -17,6 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -116,11 +117,10 @@ beforeAll(() => {
     ["commit.gpgsign", "false"],
   ])
     git(main, "config", k, v);
-  mkdirSync(join(main, "loops"), { recursive: true });
-  for (const f of readdirSync(HERE).filter(
-    (f) => f.endsWith(".sh") || ["slice-fields.mjs", "config.mjs", "host.mjs", "is-main.mjs"].includes(f),
-  ))
-    copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoops(main, {
+    roots: ["loops/slice-fields.mjs", "loops/config.mjs", "loops/host.mjs"],
+    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+  });
   config = stubHookConfig(main);
   // The check build on the sample project's path, not the fixture config's own.
   const raw = JSON.parse(readFileSync(config, "utf8"));
