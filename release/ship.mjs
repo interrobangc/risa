@@ -35,7 +35,10 @@
 //                     Where the landing queue is live (shipQueue, landing-queue), the
 //                     merge-back first migrates the hub (migrateForQueue), then runs
 //                     between the queue's enter (kind ship) and leave, commit before the
-//                     push; its refusals say to run the ship again and print no push, and
+//                     push, its entry kept by a hold child (land-queue-cli.mjs hold) from
+//                     enter to leave; a place check before the push that finds it passed
+//                     (waiting) or dropped (gone) waits or joins again and redoes the
+//                     fetch and merge. Its refusals say to run the ship again and print no push, and
 //                     a conflict is merged by hand on merge-back/v<version>, which the
 //                     next run pushes (queuedMergeBack).
 //   smoke <version>   installs the tag at $HOME/.risa/releases/v<version> (git worktree
@@ -91,7 +94,7 @@
 // shipBase (RISA_SHIP_AT's commit, else releaseBase),
 // ciOn (CI's conclusion on a commit, through ci-runs.mjs's listRuns, filtered to
 // WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -103,7 +106,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
@@ -119,6 +122,7 @@ import {
   defaultCall,
   enter,
   leave,
+  place,
   queueLive,
 } from "../loops/land-queue-wait.mjs";
 import { thisMachine } from "../loops/live-backend.mjs";
@@ -630,15 +634,59 @@ export async function migrateForQueue(dir, version, q, out = say) {
   }
 }
 
-/** How often a merge-back joins again after losing the lock at commit. */
+/** How often a merge-back redoes its fetch and merge after losing the head before its push. */
 const REJOINS = 5;
+
+const HOLD_CLI = fileURLToPath(new URL("../loops/land-queue-cli.mjs", import.meta.url));
+
+/**
+ * The hold child for entry ID (landing-queue-2): land-queue-cli.mjs hold renewing it for as
+ * long as this process lives, in a process of its own since the merge-back's git calls are
+ * synchronous and would starve an in-process timer.
+ * @param {number} id @param {ReturnType<typeof shipQueue>} q
+ */
+function startHold(id, q) {
+  const child = spawn(
+    process.execPath,
+    [HOLD_CLI, "hold", "--id", String(id), "--pid", String(process.pid), "--project", q.project],
+    { env: q.env, stdio: ["ignore", "ignore", "inherit"] },
+  );
+  child.on("error", () => {});
+  return child;
+}
+
+const sleepMs = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms).unref());
+
+/** Whether CHILD has not ended (as far as this process has heard). */
+const running = (/** @type {import("node:child_process").ChildProcess | null} */ child) =>
+  Boolean(child && child.pid && child.exitCode === null && child.signalCode === null);
+
+/** Stop the hold child CHILD and wait for its end. */
+async function stopHold(/** @type {import("node:child_process").ChildProcess | null} */ child) {
+  if (!running(child)) return;
+  const c = /** @type {import("node:child_process").ChildProcess} */ (child);
+  const ended = new Promise((r) => c.once("exit", r));
+  c.kill("SIGTERM");
+  const late = await Promise.race([ended.then(() => false), sleepMs(5_000).then(() => true)]);
+  if (late) {
+    c.kill("SIGKILL");
+    await ended;
+  }
+}
+
+/** One turn of the event loop: a child's exit the synchronous git calls held back is heard. */
+const turn = () => new Promise((r) => setImmediate(r));
 
 /**
  * The merge-back with the queue live (landing-queue): the hub migrated, then fetch,
- * merge and push between enter (kind ship) and leave, commit before the push. A hand
- * merge on handBranch is used in place of its own: origin's trunk merged in when it
- * moved since, its tip pushed, the branch deleted. Every refusal says to run the ship
- * again; none prints a push. The local trunk never moves.
+ * merge and push between enter (kind ship) and leave, commit before the push. From enter
+ * to leave a hold child keeps the entry (startHold), whatever the git calls take
+ * (landing-queue-2). Before the push one place: passed (waiting) it waits for the head
+ * again, dropped (gone) it joins again with a new hold, and either way it fetches and
+ * merges again; it never pushes without its hold running. A hand merge on handBranch is
+ * used in place of its own: origin's trunk merged in when it moved since, its tip pushed,
+ * the branch deleted. Every refusal says to run the ship again; none prints a push. The
+ * local trunk never moves.
  * @param {string} commit @param {string} version @param {string} dir
  * @param {ReturnType<typeof shipQueue>} q
  */
@@ -655,15 +703,51 @@ async function queuedMergeBack(commit, version, dir, q) {
     );
   /** @type {number | null} */
   let id = null;
+  /** @type {import("node:child_process").ChildProcess | null} */
+  let holder = null;
+  /** Wait to be the head; a new entry (or a hold that ended) gets a new hold child. */
+  const enterHeld = async () => {
+    /** @type {number | null} */
+    let got;
+    try {
+      ({ id: got } = await enter({ ...base, branch, kind: "ship", machine: q.machine, log: q.log }));
+    } catch (e) {
+      if (e instanceof QueueDown) down(e);
+      if (e instanceof QueueRefused) refuse(unmergedQueued(version, e.message));
+      throw e;
+    }
+    await turn();
+    if (got !== id || !running(holder)) {
+      await stopHold(holder);
+      id = got;
+      holder = startHold(/** @type {number} */ (id), q);
+    }
+  };
+  /** Whether the entry is still the head with its hold running: else it waits or joins again. */
+  const stillHead = async () => {
+    let where;
+    try {
+      where = await place({ ...base, id: /** @type {number} */ (id) });
+    } catch (e) {
+      if (e instanceof QueueDown) down(e);
+      throw e;
+    }
+    await turn();
+    if (where === "head" && running(holder)) return true;
+    say(
+      where === "gone"
+        ? `${branch}'s entry left the landing queue before its push: joining again`
+        : where === "waiting"
+          ? `${branch} is no longer the head of the landing queue: waiting for the head again`
+          : `${branch}'s hold on the landing queue ended: holding it again`,
+    );
+    return false;
+  };
   try {
     for (let tries = 0; ; tries++) {
-      try {
-        ({ id } = await enter({ ...base, branch, kind: "ship", machine: q.machine, log: q.log }));
-      } catch (e) {
-        if (e instanceof QueueDown) down(e);
-        if (e instanceof QueueRefused) refuse(unmergedQueued(version, e.message));
-        throw e;
-      }
+      if (tries >= REJOINS)
+        refuse(unmergedQueued(version, `the landing queue's head was lost ${REJOINS} times before the push`));
+      await enterHeld();
       fetchTrunk(dir);
       const trunk = must(["rev-parse", `origin/${TRUNK}`], `reading origin/${TRUNK}`, dir);
       if (git(["merge-base", "--is-ancestor", commit, trunk], dir).ok) {
@@ -690,6 +774,7 @@ async function queuedMergeBack(commit, version, dir, q) {
         );
         if (!merged.ok) refuse(conflicted(version, abortMerge(dir, merged)));
       }
+      if (!(await stillHead())) continue;
       let held;
       try {
         held = await queueCommit({ ...base, id: /** @type {number} */ (id) });
@@ -698,8 +783,6 @@ async function queuedMergeBack(commit, version, dir, q) {
         throw e;
       }
       if (!held.ok) {
-        if (tries + 1 >= REJOINS)
-          refuse(unmergedQueued(version, `the landing queue's lock was lost: ${held.refused}`));
         say(`${branch} lost the landing queue's lock (${held.refused}): joining again`);
         continue;
       }
@@ -714,6 +797,7 @@ async function queuedMergeBack(commit, version, dir, q) {
       return;
     }
   } finally {
+    await stopHold(holder);
     if (id != null) await leave({ ...base, id }).catch(() => {});
   }
 }
