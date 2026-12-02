@@ -4,11 +4,11 @@
 // as before. The throwaway repo is land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never
 // pushed), with a `gh` that logs what pr.sh asks of it; no GitHub.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, queueFile, useLandRepo } from "./land-fixture.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 useLandRepo({ queue: true });
 // No PR is open; a create logs its call to $GH_LOG.
@@ -29,7 +29,7 @@ beforeEach(() => {
 const ghLog = () => join(root, "gh.log");
 const read = () => (existsSync(ghLog()) ? readFileSync(ghLog(), "utf8") : "");
 const pr = (env, ...args) =>
-  spawnSync("bash", ["loops/pr.sh", ...args], {
+  runGroup("bash", ["loops/pr.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: {
