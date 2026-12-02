@@ -50,6 +50,29 @@ On the hub's machine the state tender starts a nightly run after 03:00: `risa db
 
 `risa db drill` (hub's machine only) migrates a scratch `fleet_drill_*` made over the socket, a line per step: `claims` (this machine's running claims rebuilt), `messages` (the outbox synced), `facts`, `dump` (the newest restored). A listed kind with no step is `not drilled: <kind>`. All drop; a failure exits 1. Restore: `pg_restore --no-owner -d <url> <file>` into an empty database.
 
+## Reading the hub
+
+A reader such as risa-console logs in as `fleet_read`: read-only transactions by default, a 5 s statement limit, at most 8 connections, `select` on the schema `fleet_read` and nothing else (no table, no write).
+
+`risa db reader [--dry-run] [--rotate]`, on the hub's machine after `risa db migrate`, over the local socket as the server's owner, a line per step (`ok:`, `did:`, `would:`): the role with a generated password, its settings and grants, `host fleet fleet_read 100.64.0.0/10 scram-sha-256` in `pg_hba.conf` and a reload (never a restart), the URL in `~/.risa/hub-read-url` (0600). The file stays: the console reads it (copy it by hand to another machine). It refuses off the hub's machine or with no schema, never shows the password and never changes an existing role's: `--rotate` sets a new one and rewrites the file (the way back from a lost file). Run again, it changes nothing. Until it has run, `risa db status` ends `reader: missing (run risa db reader on the hub's machine)` (`reader: ready` once run) and `risa db migrate` prints that line too.
+
+Elsewhere: that `pg_hba.conf` line and a reload;
+as the server's owner, `readerStatements`' SQL (`loops/hub-reader.mjs`) with a password.
+
+The views (migration 007), each column in order:
+
+- `claims`: project, topic, machine, account, state, at, renewed_at
+- `messages`: id, to_project, from_project, from_machine, from_session, to_address, text, sent_at, taken_at
+- `digests`: project, machine, account, release, at, record
+- `machines`: machine, at, record
+- `answers`: project, n, id, kind, reply, by_machine, by_project, by_session, asked_at, applied, at
+- `sessions` (unexpired): machine, pid, account, project, name, kind, topic, dir, state, since, started_at, seen_at, fact
+- `accounts` (unexpired): machine, name, fingerprint, logged_in, plan, headroom, stalled_until, read_at, sessions, seen_at, fact
+
+A value taken out of JSON is text, but `pid`, `headroom`, `sessions` (numeric) and `logged_in` (boolean); a malformed record gives null.
+
+**The contract:** a view's columns only grow, at the end; a name or type never changes; anything else is a new view. The inside of `record`, `fact` and `applied` isn't promised. Name the schema (`fleet_read.claims`). A later migration adds a view by creating it in `fleet_read`, nothing else: the default privileges grant the reader `select`.
+
 ## Moving the hub
 
-`risa db dump` first. With only `claims` and `messages` listed: stop the dispatchers, cut both `--back`, stand up the new host, repoint `hub.url` (or `RISA_HUB_URL`), `risa db migrate`, cut both over. With a one-way kind: stop the dispatchers, `pg_restore` the dump into the new host, repoint.
+`risa db dump` first. With only `claims` and `messages` listed: stop the dispatchers, cut both `--back`, stand up the new host, repoint `hub.url` (or `RISA_HUB_URL`), `risa db migrate`, cut both over. With a one-way kind: stop the dispatchers, `pg_restore` the dump into the new host, repoint. Then `risa db reader --rotate` on the new machine.

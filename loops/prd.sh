@@ -123,6 +123,9 @@ ${prd_cmd} <command>
     db dump                   pg_dump the hub into ~/.risa/hub-dumps, the newest 7 kept (nightly on the hub's machine)
     db drill                  on the hub's machine: rebuild this machine's state in a scratch database and restore
                               the newest dump into another, both dropped; a line per step, exit 1 on any failure
+    db reader [--dry-run] [--rotate]   on the hub's machine: the read-only role fleet_read (its grants and
+                              pg_hba.conf line) for a reader such as risa-console, its URL in ~/.risa/hub-read-url
+                              (0600), never the terminal; a rerun keeps the password, --rotate sets a new one
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
                               reruns), servers, then, only when all of those recovered, the dispatcher in a background
