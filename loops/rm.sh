@@ -240,7 +240,7 @@ if [[ -z $gone && -n $cost_topic ]]; then
 fi
 # Whether a finished PRD marks its topic done: decided now, while its plan (and
 # this script's own checkout, maybe the worktree) is still here. A branch with
-# commits past its last landing in dev (B-431: the orchestrator's 'landed'
+# commits past its last landing in the trunk (B-431: the orchestrator's 'landed'
 # status after the final land) counts when they are docs only: a tail that
 # changes only its own plan is dropped, other Markdown is landed below.
 mark_done="" flags="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left=""
@@ -437,8 +437,8 @@ case $branch in
   "$hotfix_prefix"*) rm -f "$loops/.sessions/hotfix-${branch#"$hotfix_prefix"}.json" ;;
 esac
 
-# A finished topic's docs past its last landing: landed in dev with a local
-# merge, as a plan/ branch lands (only in a main checkout on dev; a merge that
+# A finished topic's docs past its last landing: landed in the trunk with a local
+# merge, as a plan/ branch lands (only in a main checkout on the trunk; a merge that
 # stops is aborted and the branch kept); a tail that changes only its own plan
 # (the status after the landing) or nothing at all is dropped with the branch.
 drop_tail=""
@@ -458,7 +458,7 @@ case $tail_kind in
     ;;
 esac
 
-# Mark it done through the main checkout's backlog tool (one commit on dev); a
+# Mark it done through the main checkout's backlog tool (one commit on the trunk); a
 # failure here doesn't undo the removal.
 if [[ -n $mark_done ]]; then
   if (cd "$main" && backlog_run prd set "$mark_done" "flags=$flags" >/dev/null); then
