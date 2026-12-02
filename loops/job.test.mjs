@@ -237,7 +237,7 @@ describe("risa job", () => {
     expect(t.status).toBe(0);
     expect(t.out.trim()).toBe(first);
     expect(t.err).toBe(`job ${first} (already running: attached)`);
-    const r = cli(["run", "--label", "slice check", "--", ...cmd]);
+    const r = cli(["run", "--label", "slice check", "--timeout", "5", "--", ...cmd]);
     expect(r.err).toBe(`job ${first} (already running: attached)`);
     expect(r.out).toBe("hi\n");
     expect(r.status).toBe(4);
@@ -315,13 +315,44 @@ describe("risa job", () => {
     }
   });
 
-  it("refuses --timeout on run, start and agent, naming job wait, and writes no record (RISA-1466)", () => {
-    for (const sub of ["run", "start", "agent"]) {
+  it("refuses --timeout on start and agent, naming job run and job wait, and writes no record (RISA-1466)", () => {
+    for (const sub of ["start", "agent"]) {
       const r = cli([sub, "--timeout", "5", "--", "true"]);
       expect(r.status).toBe(1);
-      expect(r.err).toMatch(/--timeout belongs to job wait <id>/);
+      expect(r.err).toMatch(/--timeout belongs to job run and job wait <id>/);
       expect(readdirSync(dir)).toEqual([]);
     }
+    const bad = cli(["run", "--timeout", "soon", "--", "true"]);
+    expect(bad.status).toBe(1);
+    expect(bad.err).toMatch(/--timeout soon: give seconds/);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("run --timeout says a running job still runs and exits 75; a later wait gets its code", () => {
+    const r = cli([
+      "run",
+      "--label",
+      "slow",
+      "--timeout",
+      "1",
+      "--",
+      "bash",
+      "-c",
+      "echo started; sleep 2; exit 6",
+    ]);
+    const id = r.err.replace(/^job /, "");
+    expect(r.status).toBe(75);
+    expect(r.out).toBe(`started\njob ${id} still running: risa job wait ${id} again\n`);
+    expect(readRecord(dir, id)).toMatchObject({ state: "running", label: "slow" });
+    const w = cli(["wait", id]);
+    expect(w.status).toBe(6);
+    expect(w.out).toBe("started\n");
+  });
+
+  it("run --timeout on a quick command exits with its code", () => {
+    const r = cli(["run", "--timeout", "5", "--", "bash", "-c", "echo hi; exit 3"]);
+    expect(r.status).toBe(3);
+    expect(r.out).toBe("hi\n");
   });
 
   it("runs through bin/risa", () => {
