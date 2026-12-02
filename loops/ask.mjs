@@ -47,7 +47,20 @@
 //                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
 //                                     the archive (read-only, still found by id). Prints one line
 //                                     (--json: { expired, archived } as id lists); exit 0
+//   asks --full                       the review (RISA-1703): the listed asks, ranked, each
+//                                     report's text in full, leaving out the reports the state
+//                                     has moved past (asks.mjs movedPastWhy: the tidy's isExpired,
+//                                     isLandedReport and supersededLanding, nothing written) and
+//                                     saying how many; grouped under NEEDS YOU (open questions,
+//                                     each option and the recommendation), TO TRY BY HAND (a
+//                                     to-test file or hand checks), RISKS (a risk, a skipped
+//                                     review or a forced landing) and ROUTINE (one line each).
+//                                     Records the ids it showed for --done --shown
+//   asks --show <id>                  one ask in full (or, moved past, the one line saying so)
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
+//   asks --done a1,a2,…               dismiss each (under its lock), one line per id: a missing or
+//                                     already-dismissed one says so and the rest go on
+//   asks --done --shown               dismiss the batch --full last showed, as a list
 //   asks --go-between                 `live` while the main backlog session's record (`backlog`,
 //                                     kind backlog) is live, else `none`: whether to file or ask
 //                                     in the tab
@@ -133,26 +146,34 @@ import {
   TENDER_ASKER,
   TENDER_LINE,
   TENDER_MIN,
+  age,
   answerAsk,
+  clearShown,
   clock,
   createAsk,
   dismissAsk,
+  dismissAsks,
   factsPaths,
+  formatAsk,
   formatAsks,
   formatAsksShort,
   formatRelay,
+  formatReview,
   getAsk,
   goBetweenLive,
   handToCoordinator,
   handToUser,
   heldFor,
   isDue,
+  lastShown,
   listAsks,
   awaitsAnswer,
   markAskerPush,
   markRelayed,
+  movedPastWhy,
   pushText,
   rankAsks,
+  recordShown,
   relayFrom,
   relayOverdue,
   relayPlan,
@@ -203,6 +224,11 @@ function parse(argv, valued, flags = []) {
     const a = argv[i];
     const name = a.startsWith("--") ? a.slice(2) : null;
     if (name && valued.includes(name)) {
+      // One that is a flag too (`asks --done`, then `--shown`) takes no value when none follows.
+      if (flags.includes(name) && (argv[i + 1] == null || argv[i + 1].startsWith("--"))) {
+        opts[name] = true;
+        continue;
+      }
       const v = argv[++i];
       if (v == null) fail(`--${name} needs a value`);
       if (name === "option") opts.option.push(v);
@@ -550,18 +576,37 @@ async function openRows(main) {
 async function asks(argv) {
   const { opts, rest } = parse(
     argv,
-    ["done", "relayed", "to-user", "to-coordinator"],
-    ["json", "short", "relay", "reports", "pushed", "go-between", "watch", "tidy"],
+    ["done", "relayed", "to-user", "to-coordinator", "show"],
+    ["json", "short", "relay", "reports", "pushed", "go-between", "watch", "tidy", "full", "done", "shown"],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
   if (opts.pushed && opts.relayed == null) fail("--pushed goes with --relayed <id>");
   if (opts.reports && !opts.relay) fail("--reports goes with --relay");
+  if (opts.shown && opts.done !== true) fail("--shown goes with --done");
+  if (opts.done === true && !opts.shown) fail("--done needs an id, a list a1,a2,… or --shown");
+  if (opts.done === true) {
+    const ids = lastShown(dir);
+    if (!ids) fail("asks --done --shown: no batch shown (asks --full records one)");
+    const { lines } = dismissAsks(dir, ids, { now: nowOf() });
+    clearShown(dir);
+    console.log(lines.length ? lines.join("\n") : "The batch shown was empty: nothing to dismiss.");
+    return;
+  }
+  if (opts.done != null && opts.done.includes(",")) {
+    const ids = opts.done
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    console.log(dismissAsks(dir, ids, { now: nowOf() }).lines.join("\n"));
+    return;
+  }
   if (opts.done != null) {
     const a = dismissAsk(dir, opts.done, { now: nowOf() });
     console.log(`${a.id} dismissed`);
     return;
   }
+  if (opts.full || opts.show != null) return review(dir, opts.show);
   if (opts.relayed != null) {
     const a = markRelayed(dir, opts.relayed, { pushed: Boolean(opts.pushed) });
     console.log(`${a.id} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
@@ -634,6 +679,43 @@ async function asks(argv) {
       ),
     );
   } else console.log(formatAsks(ranked, now));
+}
+
+/**
+ * `asks --full` and `asks --show <id>` (RISA-1703): leave out the reports the state has moved
+ * past (asks.mjs movedPastWhy, the tidy's own judgment over its facts, writing nothing) and
+ * say how many; --full shows the rest grouped (formatReview) and records their ids for
+ * `asks --done --shown`, --show prints the one ask in full.
+ * @param {string} dir @param {string | undefined} id
+ */
+async function review(dir, id) {
+  const now = nowOf();
+  const all = listAsks(dir, { all: true });
+  const past = {
+    now,
+    days: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
+    ...(await tidyFacts(factsPaths(dir).main)),
+  };
+  if (id != null) {
+    const a = getAsk(dir, id);
+    if (!a) fail(`no ask ${id}`);
+    const why = movedPastWhy(a, all, past);
+    console.log(
+      why
+        ? `${a.id} left out (1 left out): the state has moved past it (${why}).`
+        : `${formatAsk(a, now)}${a.doneAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}`,
+    );
+    return;
+  }
+  const open = listAsks(dir);
+  const kept = open.filter((a) => !movedPastWhy(a, all, past));
+  const ranked = rankAsks(kept, await gatherFacts(dir));
+  recordShown(
+    dir,
+    ranked.map((a) => a.id),
+    { now },
+  );
+  console.log(formatReview(ranked, now, { left: open.length - kept.length }));
 }
 
 /**
