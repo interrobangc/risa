@@ -1,11 +1,11 @@
 // The cost ledger on the hub (loops/hub-cost.mjs, the cost.* operations in hub-ops.mjs):
-// the operations on one migrated in-memory PGlite, a hub below the cost-rows migration, and
-// the module through hubCall against one `pglite:` folder (each call a child opening it,
+// the operations on one migrated in-memory PGlite, hubs below the cost-rows and cost-kinds migrations,
+// and the module through hubCall against one `pglite:` folder (each call a child opening it,
 // about 2 s) and a dead port. Projects, topics and message ids are fictional.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { costRows, costSchema, costTopics, putCostRows } from "./hub-cost.mjs";
+import { costKindsSchema, costRows, costSchema, costTopics, putCostRows } from "./hub-cost.mjs";
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { hubCall } from "./hub.mjs";
@@ -66,6 +66,8 @@ describe("the cost operations on PGlite", () => {
         ci: false,
         runs: 0,
         at: null,
+        kind: null,
+        subagent: null,
       },
       {
         id: "m1",
@@ -80,6 +82,8 @@ describe("the cost operations on PGlite", () => {
         ci: false,
         runs: 0,
         at: "2026-11-28T10:00:00.000Z",
+        kind: null,
+        subagent: null,
       },
     ]);
     // A later time replaces the stored one.
@@ -118,6 +122,34 @@ describe("the cost operations on PGlite", () => {
     expect(await OPS["cost.topics"](db, { project: "cellar" })).toEqual([]);
   });
 
+  it("finds the cost-kinds migration by name, past cost-rows", () => {
+    expect(migrationFiles().find((f) => f.n === costKindsSchema())?.file).toMatch(/^\d+-cost-kinds\.sql$/);
+    expect(costKindsSchema()).toBeGreaterThan(costSchema());
+  });
+
+  it("puts and reads a row's kind and subagent mark, null when absent; a re-put updates kind and keeps at", async () => {
+    await db.query("delete from cost_rows");
+    await put(db, "bakery", "backlog", [
+      row("k1", { at: "2026-12-01T09:00:00.000Z", kind: "backlog", subagent: true }),
+      row("k2", { at: "2026-12-01T10:00:00.000Z" }),
+      row("k3", { at: "2026-12-01T11:00:00.000Z", subagent: false }),
+    ]);
+    const pick = (rs) => rs.map((r) => ({ id: r.id, kind: r.kind, subagent: r.subagent, at: r.at }));
+    expect(pick(await rows(db, "bakery"))).toEqual([
+      { id: "k1", kind: "backlog", subagent: true, at: "2026-12-01T09:00:00.000Z" },
+      { id: "k2", kind: null, subagent: null, at: "2026-12-01T10:00:00.000Z" },
+      { id: "k3", kind: null, subagent: false, at: "2026-12-01T11:00:00.000Z" },
+    ]);
+    await put(db, "bakery", "tender", [row("k1", { kind: "tender", subagent: true })]);
+    expect((await rows(db, "bakery")).find((r) => r.id === "k1")).toMatchObject({
+      topic: "tender",
+      kind: "tender",
+      subagent: true,
+      at: "2026-12-01T09:00:00.000Z",
+    });
+    await expect(put(db, "bakery", "rye", [row("x", { kind: 7 })])).rejects.toThrow(/kind is not a name/);
+  });
+
   it("refuses a row with no id, a bad count, a bad time or a bad day", async () => {
     await expect(put(db, "bakery", "rye", [row("")])).rejects.toThrow(/needs an id/);
     await expect(put(db, "bakery", "rye", [row("x", { input: -1 })])).rejects.toThrow(/not a count/);
@@ -138,6 +170,30 @@ describe("the cost operations on a hub below the cost-rows migration", () => {
       await expect(put(db, "bakery", "rye", [row("x")])).rejects.toThrow(HubOld);
       await expect(rows(db, "bakery")).rejects.toThrow(HubOld);
       await expect(OPS["cost.topics"](db, { project: "bakery" })).rejects.toThrow(HubOld);
+    } finally {
+      await db.end();
+    }
+  });
+});
+
+describe("the cost operations on a hub below the cost-kinds migration", () => {
+  it("reads kind and subagent as null, drops a subagent mark and refuses a kind with HubOld", async () => {
+    const dir = testTempDir("hub-cost-kinds-old-");
+    for (const f of migrationFiles())
+      if (f.n < costKindsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
+    const db = await connect("pglite:");
+    try {
+      await migrate(db, { dir });
+      expect(await put(db, "bakery", "rye", [row("o1", { at: "2026-12-01T09:00:00.000Z" })])).toEqual({
+        put: 1,
+      });
+      expect(await put(db, "bakery", "rye", [row("o2", { subagent: true })])).toEqual({ put: 1 });
+      expect((await rows(db, "bakery")).map((r) => [r.id, r.kind, r.subagent])).toEqual([
+        ["o2", null, null],
+        ["o1", null, null],
+      ]);
+      await expect(put(db, "bakery", "backlog", [row("o3", { kind: "backlog" })])).rejects.toThrow(HubOld);
+      expect(ids(await rows(db, "bakery"))).toEqual(["o2", "o1"]);
     } finally {
       await db.end();
     }
