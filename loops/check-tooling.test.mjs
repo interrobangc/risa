@@ -1,11 +1,12 @@
-// check-tooling.mjs's toolingStep under load (RISA-1088): the Vitest limits its run
+// check-tooling.mjs's toolingStep under load (RISA-1088), and the tests a diff reaches (diffTests, RISA-1515): the Vitest limits its run
 // and its rerun get, by a stub vitest that works them out as vitest.config.mjs does
 // (test-limits.mjs's testLimits of testLoad) and fails a file once. The load is a
 // stand-in file (RISA_LOAD_FILE) and an injected reading, never the machine's.
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { toolingStep } from "./check-tooling.mjs";
+import { diffHunks, diffTests, helpCommands, repoDiffTests, toolingStep } from "./check-tooling.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
@@ -189,5 +190,145 @@ describe("toolingStep with --ran (RISA-1369)", () => {
     });
     expect(code).toBe(0);
     expect(readFileSync(runs, "utf8")).toBe("run --project t:unit --passWithNoTests loops/a.test.mjs\n");
+  });
+});
+
+// RISA-1515: after a Check field that is a command, the tooling step runs only the
+// tests the slice's diff reaches (diffTests), not the whole tooling suite. A fictional
+// prd.sh, its help in `cat <<USAGE`, and a handful of test files.
+const PRD = (extra = "") => `#!/usr/bin/env bash
+usage() {
+  cat <<USAGE
+\${prd_cmd} <command>
+    status                    every worktree
+    db dump                   pg_dump the hub
+                              the newest 7 kept${extra}
+    widget make <name>        a widget
+USAGE
+}
+case "$1" in help) usage ;; esac
+`;
+const READER = `
+    db reader [--rotate]      the read-only role
+                              its URL, never the terminal`;
+
+const TESTS = [
+  {
+    file: "loops/prd-help.test.mjs",
+    text: `spawnSync("bash", [PRD_SH, "help"]);\nconst PRD_SH = new URL("./prd.sh", import.meta.url).pathname;`,
+  },
+  { file: "loops/stack.test.mjs", text: `spawnSync("bash", [join(main, "loops/prd.sh"), "stack", "up"]);` },
+  { file: "loops/queue.test.mjs", text: `spawnSync("bash", [join(main, "loops/prd.sh"), "queue", "t"]);` },
+  { file: "loops/db-reader.test.mjs", text: `run(["db", "reader", "--dry-run"]);` },
+  {
+    file: "loops/hub-read.test.mjs",
+    text: `// the hub's read-only URL\nimport { x } from "./hub.mjs";`,
+  },
+  { file: "loops/exports.test.mjs", text: `import { BUDGETS } from "./docs-budget.mjs";` },
+  { file: "loops/budget-cli.test.mjs", text: `import { check } from "./docs-budget.mjs";` },
+  { file: "loops/drain.test.mjs", text: `import { drain } from "./drain.mjs";` },
+  { file: "loops/is-main-guards.test.mjs", text: `// every module's main guard` },
+];
+const GUARDS = [{ test: "loops/is-main-guards.test.mjs", reads: /^loops\/[^/]+(?<!\.test)\.mjs$/ }];
+const hunksOf = (before, after) => {
+  const dir = realpathSync(tempDir("check-tooling-hunks-"));
+  try {
+    writeFileSync(join(dir, "a"), before);
+    writeFileSync(join(dir, "b"), after);
+    const r = spawnSync("git", ["diff", "--no-index", "-U0", join(dir, "a"), join(dir, "b")], {
+      encoding: "utf8",
+    });
+    return diffHunks(r.stdout);
+  } finally {
+    removeTemp(dir);
+  }
+};
+
+describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () => {
+  it("reads help lines alone in prd.sh as the commands they belong to, and any other change as none", () => {
+    expect(helpCommands(PRD(), PRD(READER), hunksOf(PRD(), PRD(READER)))).toEqual(["db reader"]);
+    const kept = PRD().replace("newest 7", "newest 8").replace("every worktree", "each worktree");
+    expect(helpCommands(PRD(), kept, hunksOf(PRD(), kept))).toEqual(["db dump", "status"]);
+    const code = PRD().replace("help) usage ;;", "help|-h) usage ;;");
+    expect(helpCommands(PRD(), code, hunksOf(PRD(), code))).toBeNull();
+  });
+
+  it("selects for docs, CHANGELOG.md and prd.sh's help lines only the tests reading its help or naming those commands", () => {
+    const help = helpCommands(PRD(), PRD(READER), hunksOf(PRD(), PRD(READER)));
+    const r = diffTests(["CHANGELOG.md", "loops/docs/hub.md", "loops/prd.sh"], TESTS, {
+      help,
+      guards: GUARDS,
+    });
+    expect(r).toEqual({ mode: "narrow", tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs"] });
+  });
+
+  it("selects every test running prd.sh for a change outside its help, not the whole suite", () => {
+    const r = diffTests(["loops/prd.sh"], TESTS, { help: null, guards: GUARDS });
+    expect(r).toEqual({
+      mode: "narrow",
+      tests: ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"],
+    });
+  });
+
+  it("selects a changed module's importers' tests, and the guard tests listing its folder", () => {
+    const r = diffTests(["loops/docs-budget.mjs", "loops/docs/hub.md"], TESTS, { guards: GUARDS });
+    expect(r).toEqual({
+      mode: "narrow",
+      tests: ["loops/budget-cli.test.mjs", "loops/exports.test.mjs", "loops/is-main-guards.test.mjs"],
+    });
+  });
+
+  it("selects a changed test itself, and nothing for Markdown alone", () => {
+    expect(diffTests(["loops/drain.test.mjs"], TESTS, { guards: GUARDS })).toEqual({
+      mode: "narrow",
+      tests: ["loops/drain.test.mjs"],
+    });
+    expect(
+      diffTests(["CHANGELOG.md", "loops/docs/hub.md", "plans/x-plan.md"], TESTS, { guards: GUARDS }),
+    ).toEqual({
+      mode: "narrow",
+      tests: [],
+    });
+  });
+
+  it("still selects everything for a change it can't place: other files, a module no test imports, a script no test runs", () => {
+    expect(diffTests(["package.json", "loops/docs/hub.md"], TESTS, { guards: GUARDS })).toEqual({
+      mode: "full",
+      unplaced: ["package.json"],
+    });
+    expect(diffTests(["loops/orphan.mjs"], TESTS, { guards: GUARDS })).toEqual({
+      mode: "full",
+      unplaced: ["loops/orphan.mjs"],
+    });
+    expect(diffTests(["loops/nobody.sh", "loops/drain.mjs"], TESTS, { guards: GUARDS })).toEqual({
+      mode: "full",
+      unplaced: ["loops/nobody.sh"],
+    });
+  });
+
+  it("reads a repo's diff against its base: help lines and a doc select only the help tests; a bad base, null", () => {
+    const dir = realpathSync(tempDir("check-tooling-diff-"));
+    try {
+      const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+      git("init", "-q", "-b", "main");
+      mkdirSync(join(dir, "loops/docs"), { recursive: true });
+      writeFileSync(join(dir, "loops/prd.sh"), PRD());
+      writeFileSync(join(dir, "loops/docs/hub.md"), "# Hub\n");
+      for (const t of TESTS) writeFileSync(join(dir, t.file), t.text);
+      git("add", "-A");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
+      writeFileSync(join(dir, "loops/prd.sh"), PRD(READER));
+      writeFileSync(join(dir, "loops/docs/hub.md"), "# Hub\n\nReading the hub.\n");
+      writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n");
+      git("add", "-A");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "help");
+      expect(repoDiffTests(dir, "HEAD~1")).toEqual({
+        mode: "narrow",
+        tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs"],
+      });
+      expect(repoDiffTests(dir, "no-such-base")).toBeNull();
+    } finally {
+      removeTemp(dir);
+    }
   });
 });

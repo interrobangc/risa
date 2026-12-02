@@ -6,7 +6,7 @@
 // The tests `pnpm test:tooling` runs (tooling-tests.mjs), without its lint (the
 // check's static steps linted everything) and without the check plan (decided).
 //
-//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]…
+//   node check-tooling.mjs [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]… [--diff BASE]
 //
 // With --file (check-hook.sh, after a slice's own check: its Check files), only
 // those files of the projects; a file in none of them runs nothing, and passes.
@@ -20,6 +20,15 @@
 // ran in full and passed in the hook: they're skipped, in one line, so a full
 // check of Risa's own repo, whose `pnpm check` runs its tooling tests, runs them once.
 //
+// With --diff BASE (check-hook.sh, after a slice's Check field that is a command, as
+// `pnpm docs:budget`: no Check files to narrow to; RISA-1515), only the tooling
+// tests the slice's diff against BASE reaches (diffTests): a changed test itself, a
+// changed module's importers (one hop, importer-tests.mjs), a changed script's tests
+// (check-plan.mjs's runsScript; help lines alone in loops/prd.sh, the tests reading
+// its help or naming the commands they changed), the guard tests listing a changed
+// file's folder; Markdown none. A change it can't place (a module no test imports, a
+// script no test runs, any other file) or a diff it can't read runs them all, as before.
+//
 // No tooling tests in the config (testProjects.tooling unset): the project has
 // none, so the step runs nothing and passes (tooling-tests.mjs too). First, the
 // project-data check (project-check.mjs): its failure fails the step with its
@@ -27,11 +36,199 @@
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, normalize, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { GUARD_TESTS, guardTests, runsScript } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
+import { importerTests } from "./importer-tests.mjs";
 import { isMain } from "./is-main.mjs";
 import { testLoad } from "./test-limits.mjs";
+
+/** A test file. */
+const TEST_FILE = /\.(test|spec)\.[^/]*$/;
+/** A module: its tests import it. */
+const MODULE = /\.[cm]?[jt]sx?$/;
+/** Where a script's tests are found by their text (check-plan.mjs's SCRIPT_DIRS). */
+const SCRIPT_DIRS = ["loops", "ci", "bin"];
+/** The script whose help lines alone select only the tests reading them. */
+const PRD_SH = "loops/prd.sh";
+
+/**
+ * The hunks of a `git diff -U0` text: each one's old and new start line and count.
+ * @param {string} text
+ * @returns {{ oldStart: number, oldCount: number, newStart: number, newCount: number }[]}
+ */
+export function diffHunks(text) {
+  return [...text.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({
+    oldStart: +(m[1] ?? 0),
+    oldCount: m[2] === undefined ? 1 : +m[2],
+    newStart: +(m[3] ?? 0),
+    newCount: m[4] === undefined ? 1 : +m[4],
+  }));
+}
+
+/**
+ * The 1-based line range of prd.sh's usage text (inside `cat <<USAGE` … `USAGE`), or null.
+ * @param {string[]} lines
+ */
+function usageRange(lines) {
+  const open = lines.findIndex((l) => /cat <<-?["']?USAGE["']?\s*$/.test(l));
+  if (open < 0) return null;
+  const close = lines.findIndex((l, i) => i > open && l === "USAGE");
+  return close < 0 ? null : { first: open + 2, last: close };
+}
+
+/**
+ * The commands whose help lines a prd.sh diff changed, when every changed line lies in
+ * its usage text (a command's own line or its continuation lines below it), each as its
+ * words (`db reader`); null when any change lies outside it or the usage can't be found.
+ * @param {string} before prd.sh at the base
+ * @param {string} after prd.sh at the head
+ * @param {ReturnType<typeof diffHunks>} hunks
+ * @returns {string[] | null}
+ */
+export function helpCommands(before, after, hunks) {
+  const old = before.split("\n");
+  const now = after.split("\n");
+  const was = usageRange(old);
+  const is = usageRange(now);
+  if (!was || !is || !hunks.length) return null;
+  const within = (
+    /** @type {number} */ start,
+    /** @type {number} */ count,
+    /** @type {{ first: number, last: number }} */ r,
+  ) => !count || (start >= r.first && start + count - 1 <= r.last);
+  if (!hunks.every((h) => within(h.oldStart, h.oldCount, was) && within(h.newStart, h.newCount, is)))
+    return null;
+  /** The command a line of LINES (1-based AT) belongs to: its own or the nearest above it. */
+  const commandAt = (
+    /** @type {string[]} */ lines,
+    /** @type {number} */ at,
+    /** @type {number} */ first,
+  ) => {
+    for (let i = at; i >= first; i--) {
+      const m = /^ {4}(\S.*)$/.exec(lines[i - 1] ?? "");
+      if (!m) continue;
+      const words = [];
+      for (const w of (m[1] ?? "").split(/ {2,}/)[0]?.split(" ") ?? []) {
+        if (!/^[a-z][a-z0-9-]*$/.test(w) || words.length === 3) break;
+        words.push(w);
+      }
+      return words.join(" ");
+    }
+    return "";
+  };
+  const found = new Set();
+  for (const h of hunks) {
+    for (let i = 0; i < h.newCount; i++) found.add(commandAt(now, h.newStart + i, is.first));
+    for (let i = 0; i < h.oldCount; i++) found.add(commandAt(old, h.oldStart + i, was.first));
+  }
+  found.delete("");
+  return [...found].sort();
+}
+
+/** @param {string} s */
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether TEST names COMMAND (`db reader`): its file is named for it (`db-reader.test.mjs`,
+ * `db-reader-status.test.mjs`), or its text holds the command's words in a row, in one
+ * string or as an argument list's (`"db", "reader"`); a one-word command, as a string of its own.
+ * @param {{ file: string, text: string }} test
+ * @param {string} command
+ */
+export function namesCommand(test, command) {
+  const words = command.split(" ");
+  const stem = basename(test.file).replace(TEST_FILE, "");
+  const joined = words.join("-");
+  if (stem === joined || stem.startsWith(`${joined}-`)) return true;
+  if (words.length === 1) return new RegExp(`["'\`]${escapeRe(command)}["'\`]`).test(test.text);
+  const gap = `(?:\\s+|["'\`]\\s*,\\s*["'\`])`;
+  return new RegExp(`(?<![\\w-])${words.map(escapeRe).join(gap)}(?![\\w-])`).test(test.text);
+}
+
+/**
+ * The tooling tests a slice's diff reaches (RISA-1515), for a slice check with no Check
+ * files to narrow its tooling step to: each changed test file; a changed module's
+ * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript), and
+ * for prd.sh changed only in its help (`help`: the commands helpCommands read, null for
+ * any other change) the tests running prd.sh's help and those naming the commands; the
+ * guard tests listing a changed file's folder (GUARD_TESTS); Markdown none. `full` with
+ * the files it can't place (a module no test imports, a script no test runs, any other
+ * file): the whole tooling tests run.
+ * @param {string[]} changed files changed against the base, deleted ones dropped
+ * @param {{ file: string, text: string }[]} tests every test file and its text
+ * @param {{ help?: string[] | null, guards?: { test: string, reads: RegExp }[] }} [opts]
+ * @returns {{ mode: "narrow", tests: string[] } | { mode: "full", unplaced: string[] }}
+ */
+export function diffTests(changed, tests, { help = null, guards = GUARD_TESTS } = {}) {
+  /** @type {Set<string>} */
+  const picked = new Set();
+  /** @type {string[]} */
+  const unplaced = [];
+  const have = new Set(tests.map((t) => t.file));
+  for (const f of changed) {
+    if (f.endsWith(".md")) continue;
+    /** @type {string[]} */
+    let hits;
+    if (TEST_FILE.test(f)) hits = have.has(f) ? [f] : [];
+    else if (MODULE.test(f)) hits = importerTests([f], tests);
+    else if (f === PRD_SH && help)
+      hits = tests
+        .filter(
+          (t) => (runsScript(t, f) && /["'`]help["'`]/.test(t.text)) || help.some((c) => namesCommand(t, c)),
+        )
+        .map((t) => t.file);
+    else if (SCRIPT_DIRS.includes(f.split("/")[0] ?? "") && f.includes("/"))
+      hits = tests.filter((t) => runsScript(t, f)).map((t) => t.file);
+    else hits = [];
+    if (!hits.length) unplaced.push(f);
+    for (const h of hits) picked.add(h);
+  }
+  if (unplaced.length) return { mode: "full", unplaced };
+  for (const g of guardTests(
+    changed.filter((f) => !f.endsWith(".md")),
+    [...have],
+    guards,
+  ))
+    picked.add(g);
+  return { mode: "narrow", tests: [...picked].sort() };
+}
+
+/**
+ * diffTests on ROOT's diff against BASE (`BASE...HEAD`, as check-hook.sh reads it) and
+ * its tracked test files; null when git can't tell, so every tooling test runs.
+ * @param {string} root
+ * @param {string} base
+ * @returns {ReturnType<typeof diffTests> | null}
+ */
+export function repoDiffTests(root, base) {
+  const git = (/** @type {string[]} */ ...args) =>
+    spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
+  const diff = git("diff", "--name-only", "--no-renames", "--diff-filter=d", `${base}...HEAD`);
+  const ls = git("ls-files", "-z");
+  if (diff.status !== 0 || ls.status !== 0) return null;
+  const changed = diff.stdout.split("\n").filter(Boolean);
+  /** @type {string[] | null} */
+  let help = null;
+  if (changed.includes(PRD_SH)) {
+    const since = git("merge-base", base, "HEAD").stdout.trim();
+    const before = git("show", `${since}:${PRD_SH}`);
+    const after = git("show", `HEAD:${PRD_SH}`);
+    const hunks = git("diff", "-U0", "--no-renames", `${since}`, "HEAD", "--", PRD_SH);
+    if (since && before.status === 0 && after.status === 0 && hunks.status === 0)
+      help = helpCommands(before.stdout, after.stdout, diffHunks(hunks.stdout));
+  }
+  /** @type {{ file: string, text: string }[]} */
+  const tests = [];
+  for (const file of ls.stdout.split("\0").filter((f) => TEST_FILE.test(f)))
+    try {
+      tests.push({ file, text: readFileSync(join(root, file), "utf8") });
+    } catch {
+      // deleted in the working tree
+    }
+  return diffTests(changed, tests, { help });
+}
 
 /**
  * The failed test files of a Vitest JSON report, relative to cwd, sorted; none
@@ -354,14 +551,36 @@ if (isMain(import.meta.url)) {
       "The project config names no tooling tests (testProjects.tooling): the tooling step has none to run.",
     );
   } else {
-    process.exitCode = await toolingStep({
-      root: root || process.cwd(),
-      projects,
-      files,
-      ran: files.length > 0 && args.includes("--ran"),
-      hookRan: args.flatMap((a, i) => (a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [])),
-      state,
-      rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
-    });
+    const base = opt("--diff");
+    const picked = base && !files.length ? repoDiffTests(root || process.cwd(), base) : null;
+    if (base && !files.length) {
+      if (!picked)
+        console.log(`tooling: can't read the slice's diff against ${base}, so the whole tooling tests run`);
+      else if (picked.mode === "full")
+        console.log(
+          `tooling: no test can be placed for ${picked.unplaced.join(" ")}, so the whole tooling tests run`,
+        );
+      else if (!picked.tests.length)
+        console.log(
+          "tooling: the slice's diff reaches no tooling test (Markdown alone), so no Vitest starts",
+        );
+      else
+        console.log(
+          `tooling: the slice's diff reaches ${picked.tests.length} tooling test file(s), and the step runs only those: ${picked.tests.join(" ")}`,
+        );
+    }
+    if (picked?.mode === "narrow") files.push(...picked.tests);
+    process.exitCode =
+      picked?.mode === "narrow" && !picked.tests.length
+        ? 0
+        : await toolingStep({
+            root: root || process.cwd(),
+            projects,
+            files,
+            ran: files.length > 0 && args.includes("--ran"),
+            hookRan: args.flatMap((a, i) => (a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [])),
+            state,
+            rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
+          });
   }
 }
