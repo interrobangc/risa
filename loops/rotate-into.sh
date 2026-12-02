@@ -16,6 +16,9 @@
 # (brief-home.mjs, <folder>/brief-<name>.md) before the prompt is built and dropped
 # (emptied) once it is; a store that fails or takes over 20 s warns once and the
 # hand-off goes on with the local file. Nothing here reads a brief from the store.
+# A slice's --brief is put the same way before its start and dropped once the start
+# succeeded; a failed start keeps both copies for --restart (slice-session.mjs reads
+# the local draft, else the store's copy, on any machine).
 # The main one (backlog) reopens under a new captain's name (captain.mjs): the
 # --captain its opener titled the tab with, else one drawn here, unlike the last.
 # The inbox session (its live record at that pid, too) reopens through `prd.sh
@@ -180,13 +183,38 @@ if [[ -n $wrapped ]]; then
 fi
 
 cd "$dir"
+# With an inbox store, a --brief is kept there too until the fresh session has it
+# (brief-home.mjs, from this checkout's config: exit 2 is no store, the brief stays
+# local); a store that fails or takes over 20 s costs its copy, never the hand-off.
+put_brief() {
+  local code=0 out why
+  out=$(node "$bin/brief-home.mjs" put "$name" --file "$brief" --timeout 20 2>&1) || code=$?
+  ((code != 0)) || return 0
+  if ((code != 2)); then
+    why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
+    echo "rotate-into: the brief didn't reach the private store (${why:-exit $code}): handing off with the local copy" >&2
+  fi
+  return 1
+}
+drop_brief() {
+  local code=0 out why
+  out=$(node "$bin/brief-home.mjs" drop "$name" --timeout 20 2>&1) || code=$?
+  ((code != 0)) || return 0
+  why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
+  echo "rotate-into: couldn't drop the brief's copy in the private store (${why:-exit $code}); left there, it never leads a prompt" >&2
+}
+
 if [[ $kind == slice ]]; then
   # The launcher starts it in its worktree, headless, with no tab: this one closes either way.
+  # The store's copy is put first (from the main checkout's config) and kept until the start succeeded.
+  stored=""
+  [[ -z $brief ]] || ! (cd "$main" && put_brief) || stored=1
   code=0
   out=$(node "$bin/slice-session.mjs" start "$topic" "$slice_n" --continue ${brief:+--brief "$brief"} 2>&1) || code=$?
   [[ -z $out ]] || echo "$out"
   if ((code == 0)); then
     [[ -z $brief ]] || rm -f "$brief"
+    [[ -z $stored ]] || (cd "$main" && drop_brief)
     exit 0
   fi
   why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
@@ -212,16 +240,7 @@ if [[ $kind == backlog ]]; then
   # (brief-home.mjs: exit 2 is no store, the brief stays local); a store that fails or
   # takes over 20 s costs its copy, never the hand-off.
   stored=""
-  if [[ -n $brief ]]; then
-    code=0
-    out=$(node "$bin/brief-home.mjs" put "$name" --file "$brief" --timeout 20 2>&1) || code=$?
-    if ((code == 0)); then
-      stored=1
-    elif ((code != 2)); then
-      why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
-      echo "rotate-into: the brief didn't reach the private store (${why:-exit $code}): handing off with the local copy" >&2
-    fi
-  fi
+  [[ -z $brief ]] || ! put_brief || stored=1
   # The old session is gone, so a brief that went bad now costs the brief, never the session.
   prompt=""
   if [[ -n $brief ]]; then
@@ -234,14 +253,7 @@ if [[ $kind == backlog ]]; then
   fi
   [[ -n $prompt ]] || prompt=$("$bin/prompt.sh" backlog ${no_brief:+--no-brief})
   # The prompt is built and the start replaces this shell: the store's copy goes now, as the local file did.
-  if [[ -n $stored ]]; then
-    code=0
-    out=$(node "$bin/brief-home.mjs" drop "$name" --timeout 20 2>&1) || code=$?
-    if ((code != 0)); then
-      why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
-      echo "rotate-into: couldn't drop the brief's copy in the private store (${why:-exit $code}); left there, it never leads a prompt" >&2
-    fi
-  fi
+  [[ -z $stored ]] || drop_brief
   unset RISA_CAPTAIN
   args=()
   [[ -z $model ]] || args+=(--model "$model")
