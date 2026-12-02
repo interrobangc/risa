@@ -1361,8 +1361,9 @@ describe("the go-between", () => {
       expect(relay).toContain(
         "Check a report `--relay --reports` marks stale against `pnpm prd status` and the registry (`pnpm backlog prd list`) before you pass it on: one the state has moved past, dismiss with `pnpm prd asks --done <id>` and don't pass on.",
       );
-      // Beside the messages watch, the main backlog session only.
-      expect(text.indexOf("- **Messages from peers:**")).toBeLessThan(text.indexOf("- **The go-between**"));
+      // No messages watch: the coordinator reads the mailbox (RISA-1556).
+      expect(text).not.toContain("Messages from peers");
+      expect(text).not.toContain("messages --wait");
       expect(text).toContain(
         "- **The go-between** (the main backlog session only, never a `backlog - <name>` one)",
       );

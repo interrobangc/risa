@@ -50,11 +50,10 @@ import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine
 import { parseQueue, renderQueue, storeFileFor } from "./messages.mjs";
 
 /**
- * The first release that reads messages on the hub (the outbox, pickup from the hub): the
- * release shipping fleet-state-2's slices 1 to 6; the orchestrator sets it to the one that
- * actually ships them.
+ * The first release that reads messages on the hub (the outbox, pickup from the hub): v0.6.1,
+ * which shipped fleet-state-2's slices 1 to 6 (RISA-1475).
  */
-export const FIRST_MESSAGES_RELEASE = "0.7.0";
+export const FIRST_MESSAGES_RELEASE = "0.6.1";
 
 /**
  * The first release that reads digests, machine records and answers on the hub: the word

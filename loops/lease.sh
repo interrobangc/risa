@@ -21,7 +21,7 @@
 # (check: 1800 s); giving up exits 75. Waiters poll every RISA_<KIND>_POLL
 # (else RISA_LEASE_POLL, else 5) seconds, fractions allowed (tests poll fast).
 #
-# A lease is the directory <dir>/<N> (mkdir is the atomic take), holding a
+# A lease is the directory <dir>/<N> (_mkdir_excl is the atomic take), holding a
 # `name` file of key=value lines: kind, worktree, check (what the holder is
 # doing), pid, cmd (a string the holder's command line contains), pstart (the
 # holder's start time as ps prints it, so a reused pid isn't mistaken for it:
@@ -411,7 +411,7 @@ lease_test_write_pause() {
   done
 }
 
-# lease_claim KIND DIR N → make lease DIR/N (mkdir is the atomic take) and
+# lease_claim KIND DIR N → make lease DIR/N (_mkdir_excl is the atomic take) and
 # record it as ours (lease_path and the rest), with TERM and INT held off
 # between the two: a signal in that window used to leave the directory behind,
 # since the caller's trap releases only $lease_path (B-742). A signal that came
@@ -424,7 +424,7 @@ lease_claim() {
   lease_deferred=""
   trap 'lease_deferred=TERM' TERM
   trap 'lease_deferred=INT' INT
-  if mkdir "$2/$3" 2>/dev/null; then
+  if _mkdir_excl "$2/$3"; then
     [[ -z $lease_test_hook || $lease_test_hook == write:* ]] || lease_test_pause "$lease_test_hook"
     lease_kind=$1 lease_path=$2/$3 lease_n=$3 lease_started=$(date +%s) lease_from=""
     log=$(lease_result_log "$1")
@@ -454,9 +454,9 @@ lease_test_pause() {
 lease_take_over() {
   local dir d mutex
   dir=$(lease_dir "$1") d=$dir/$2 mutex=$dir/.takeover
-  if ! mkdir "$mutex" 2>/dev/null; then
+  if ! _mkdir_excl "$mutex"; then
     (($(date +%s) - $(lease_mtime "$mutex") > 30)) && rmdir "$mutex" 2>/dev/null
-    mkdir "$mutex" 2>/dev/null || return 0
+    _mkdir_excl "$mutex" || return 0
   fi
   # The second test: a lease released while lease_alive read it is gone, not
   # stale, and the directory there now may be a new taker's (B-867).
@@ -472,7 +472,7 @@ lease_take_over() {
 lease_take_counted() {
   local dir mutex n rc=1
   dir=$(lease_dir "$1") mutex=$(lease_dir "$1")/.take
-  if ! mkdir "$mutex" 2>/dev/null; then
+  if ! _mkdir_excl "$mutex"; then
     (($(date +%s) - $(lease_mtime "$mutex") > 30)) && rmdir "$mutex" 2>/dev/null
     return 1
   fi

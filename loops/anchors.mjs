@@ -39,6 +39,11 @@
 //     warning, likely removed or renamed (RISA-1447). Not one after an adding
 //     word ("add `newThing`"), one an earlier slice of the plan names, or one in
 //     the slice's own Check field.
+//     A name the slice says it adds is neither a symbol miss nor loose, at every
+//     mention in the slice: one up to 40 characters after an adding word (new,
+//     add, gains, defines, …; no preposition between: "add a check to `fn`"
+//     reads `fn`) and the list after it ("new columns `a`, `b` on `x.ts`",
+//     "`x.ts`: add `a`, `b`", "a new group `g` in `x.ts`", RISA-1597).
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
 //     files, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
@@ -73,7 +78,20 @@ export function codeSpans(/** @type {string} */ line) {
 }
 
 const IDENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?$/;
-const NEW_BEFORE = /\b(?:new|adds?|creates?|introduces?|writes?|makes?)\b[^`).;]{0,16}$/i;
+/** A preposition between an adding word and a span: the span is where it adds, not what ("add a check to `x`"). */
+const WHERE = String.raw`\b(?:to|in|into|on|onto|from|of|for|with|by|at|via|inside|after|before|around|through|calls?|uses?|reads?)\b`;
+const NEW_BEFORE = new RegExp(
+  String.raw`\b(?:new|adds?|creates?|introduces?|writes?|makes?)\b(?:(?!${WHERE})[^\`).;]){0,16}$`,
+  "i",
+);
+/**
+ * An adding word shortly before a symbol: "new columns `a`", "`x.ts`: add `a`",
+ * "`x.ts` gains a new catalog group `g`" (RISA-1597); a list after it is added too.
+ */
+const ADDS_BEFORE = new RegExp(
+  String.raw`\b(?:new|adds?|adding|creates?|introduces?|gains?|defines?|writes?|makes?)\b(?:(?!${WHERE})[^\`).;:!?]){0,40}$`,
+  "i",
+);
 /**
  * A file the slice's code puts somewhere at run time: "`x.json` (…) under
  * `<main>/.loops/.services/`", the directory a placeholder, a home or a runtime dir.
@@ -111,15 +129,20 @@ export function asPath(/** @type {string} */ text, /** @type {Set<string>} */ to
 }
 
 /**
- * A slice body's anchors: { paths: [{ path, isNew }], symbols: [{ path, symbol }], loose: string[] }.
+ * A slice body's anchors: { paths: [{ path, isNew }], symbols: [{ path, symbol }], loose: string[],
+ * adds: string[] }: `adds` holds the names the slice says it adds (their last names, RISA-1597).
  * A symbol belongs to the path it follows on the same line, across short gaps
  * (`path` plus `fn`, `path` (`fn`, `fn2`)); a code-shaped identifier beside no
  * path, and not after an adding word ("add `newThing`"), is loose (RISA-1447).
+ * A symbol after an adding word (within 40 characters, no preposition between:
+ * "new columns `a`", "`x.ts`: add `a`", "gains a new group `g`"), or listed
+ * after one ("`a`, `b` and `c`"), is added: not a symbol, not loose, and in `adds`.
  */
 export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */ tops) {
   const paths = [];
   const symbols = [];
   const loose = [];
+  const adds = [];
   let inFence = false;
   for (const line of body.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) {
@@ -131,6 +154,7 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
     let listed = 0; // symbols attached to it so far
     let prevEnd = 0;
     let prevNew = false;
+    let prevAdded = false; // the span before was a symbol the slice adds
     for (const span of codeSpans(line)) {
       const gap = line.slice(prevEnd, span.start);
       prevEnd = span.end;
@@ -145,9 +169,14 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
         owner = isNew ? null : path;
         listed = 0;
         prevNew = isNew;
+        prevAdded = false;
         continue;
       }
       prevNew = false;
+      // A name the slice adds: after an adding word, or listed after one it adds (RISA-1597).
+      const added = ADDS_BEFORE.test(line.slice(0, span.start)) || (prevAdded && LIST_GAP.test(gap));
+      prevAdded = added && IDENT.test(span.text);
+      if (prevAdded && !adds.includes(symbolWord(span.text))) adds.push(symbolWord(span.text));
       // The first symbol sits close after its path (`path`'s `fn`, `path` (`fn`);
       // more follow as a list (`fn`, `fn2` and `fn3`); anything else ends it.
       const beside = listed
@@ -155,19 +184,14 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
         : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, "")) && !CONJUNCTION_GAP.test(gap);
       if (!owner || !beside || !IDENT.test(span.text) || NOT_SYMBOLS.has(span.text)) {
         owner = null;
-        if (
-          codeShaped(span.text) &&
-          !NEW_BEFORE.test(line.slice(0, span.start)) &&
-          !loose.includes(span.text)
-        )
-          loose.push(span.text);
+        if (codeShaped(span.text) && !added && !loose.includes(span.text)) loose.push(span.text);
         continue;
       }
       listed++;
-      if (!/\bnew\s*$/i.test(gap)) symbols.push({ path: owner, symbol: span.text });
+      if (!added) symbols.push({ path: owner, symbol: span.text });
     }
   }
-  return { paths, symbols, loose };
+  return { paths, symbols, loose, adds };
 }
 
 export { mergedSlices };
@@ -219,7 +243,8 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
     for (const a of lineAnchors(body))
       warnings.push({ slice: n, text: `line-number anchor "${a}": name the file and function instead` });
     const own = sliceFields(planText, n).check; // the slice's own test files, likely new
-    const { paths, symbols, loose } = anchorsOf(body, tops);
+    const { paths, symbols, loose, adds } = anchorsOf(body, tops);
+    const added = new Set(adds); // names this slice adds: none is a miss anywhere in it (RISA-1597)
     // its own test files, and every mention of a file the slice says it creates
     const makes = paths.filter((p) => p.isNew).map((p) => p.path);
     for (const p of paths) if ([...own, ...makes].some((c) => sameFile(c, p.path))) p.isNew = true;
@@ -233,7 +258,7 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
     const seen = new Set();
     for (const { path, symbol } of symbols) {
       const key = `${path} ${symbol}`;
-      if (seen.has(key) || missing.has(path)) continue;
+      if (seen.has(key) || missing.has(path) || added.has(symbolWord(symbol))) continue;
       seen.add(key);
       const r = resolve(path);
       if (!r.files.length) continue; // a directory, ignored, or created earlier
@@ -243,7 +268,8 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
         misses.push({ slice: n, kind: "symbol", path, symbol });
     }
     for (const id of loose) {
-      if (!base.grep || earlier.has(symbolWord(id)) || own.some((c) => c.includes(id))) continue;
+      if (!base.grep || earlier.has(symbolWord(id)) || added.has(symbolWord(id))) continue;
+      if (own.some((c) => c.includes(id))) continue;
       if (!base.grep(symbolWord(id)))
         warnings.push({ slice: n, text: `\`${id}\` is found nowhere in the tree: removed or renamed?` });
     }

@@ -316,9 +316,8 @@ describe("the backlog prompt's peer rule", () => {
     expect(line).toContain(`**gamma** (home: mac-a, main checkout \`${gamma}\`)`);
     expect(line).toContain(`for gamma, \`${sample.tool.backlog} inbox add <type> <text>\` in \`${gamma}\``);
     expect(line).not.toContain("for sample-peer,");
-    expect(r.stdout).toContain(
-      "- **Messages from peers:** keep `risa messages --wait` running in the background",
-    );
+    expect(r.stdout).not.toContain("Messages from peers");
+    expect(r.stdout).not.toContain("messages --wait");
   });
 
   it("says none on a machine with no other project", () => {

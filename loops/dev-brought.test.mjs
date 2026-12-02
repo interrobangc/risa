@@ -120,6 +120,8 @@ describe("devBrought", () => {
     expect(v.refusal).toBe(`dev brought ${kind} (${file})`);
   });
 
+  // Markdown both sides changed stays out of shared: land's verdict reads it so, and
+  // unsynced_safe asks merge-tree whether it conflicts instead (RISA-1620).
   it.each(["plans/topic-plan.md", "docs/sync.md"])("doesn't call %s shared", (file) => {
     on("branch");
     commit(file, "mine.ts");

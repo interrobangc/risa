@@ -10,6 +10,8 @@
 // guard the faster had made since, and both took the lock (RISA-1211). A guard judged
 // crashed by age alone let a waiter replace a live lock under a taker that had
 // merely stalled past 10 s; a guard whose taker still runs stands (RISA-1286).
+// On CI's ubuntu-26.04 the mkdir command (Rust coreutils) isn't exclusive, and two
+// callers at once both took a free lock; it is made with _mkdir_excl (RISA-1593).
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
@@ -73,7 +75,14 @@ async function until(files, ms) {
 // guard still stands.
 // With `live`, it only counts its tries on the stale lock (one per pass past the
 // guard) and logs a guard it judges a crashed taker's.
-const waiter = (id, all, { meet = scaledWait(1000) / 1000, skew = 0, race = false, live = false } = {}) =>
+// With `shim`, a mkdir command that "makes" a folder already there is first on its
+// PATH (nonExclusiveMkdir), and it asks for the lock only once every waiter in `all`
+// is waiting, so all ask at once.
+const waiter = (
+  id,
+  all,
+  { meet = scaledWait(1000) / 1000, skew = 0, race = false, live = false, shim = false } = {},
+) =>
   new Promise((resolve) => {
     const every = (kind) => all.map((w) => `[[ -e $B/${kind}-${w} ]]`).join(" && ");
     const script = `source loops/lib.sh
@@ -110,21 +119,41 @@ _backlog_lock_guard_stale() { echo "guard judged crashed" >> "$B/log"; }`
 }
 hold() { echo "in $ID" >> "$B/log"; sleep 0.5; echo "out $ID" >> "$B/log"; }
 touch "$B/waiting-$ID"
+${shim ? `until ${every("waiting")}; do sleep 0.01; done` : ""}
 with_backlog_lock hold`;
     const env = { ...process.env, B: root, ID: id };
     if (skew) {
-      const shim = join(root, "shim");
-      mkdirSync(shim, { recursive: true });
+      const dateShim = join(root, "shim");
+      mkdirSync(dateShim, { recursive: true });
       const real = execFileSync("bash", ["-c", "command -v date"], { encoding: "utf8" }).trim();
       const date = `#!/bin/bash\nif [[ $1 == +%s ]]; then echo $(( $(${real} +%s) + ${skew} )); else exec ${real} "$@"; fi\n`;
-      writeFileSync(join(shim, "date"), date, { mode: 0o755 });
-      env.PATH = `${shim}:${env.PATH}`;
+      writeFileSync(join(dateShim, "date"), date, { mode: 0o755 });
+      env.PATH = `${dateShim}:${env.PATH}`;
     }
+    if (shim) env.PATH = `${nonExclusiveMkdir()}:${env.PATH}`;
     const child = spawn("bash", ["-c", script], { cwd: repo, env });
     let err = "";
     child.stderr.on("data", (d) => (err += d));
     child.on("close", (status) => resolve({ status, err }));
   });
+/** The mkdir command's own path, for the shim to call. */
+const MKDIR = execFileSync("bash", ["-c", "command -v mkdir"], { encoding: "utf8" }).trim();
+
+/** A mkdir like ubuntu-26.04's when two run at once: one that "makes" a folder already
+ * there (the create fails, the folder is there, it calls that made), in root/mkdir-shim;
+ * that folder, for PATH. */
+function nonExclusiveMkdir() {
+  const bin = join(root, "mkdir-shim");
+  if (!existsSync(bin)) {
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "mkdir"),
+      `#!/bin/sh\nfor a; do last=$a; done\n"${MKDIR}" "$@" 2>/dev/null || [ -d "$last" ]\n`,
+      { mode: 0o755 },
+    );
+  }
+  return bin;
+}
 const log = () => readFileSync(join(root, "log"), "utf8").trim().split("\n");
 
 describe("with_backlog_lock over a stale lock", () => {
@@ -224,5 +253,24 @@ describe("with_backlog_lock over a stale lock", () => {
     expect(log()).toEqual([`in ${id}`, `out ${id}`, `in ${other}`, `out ${other}`]);
     expect(existsSync(lock)).toBe(false);
     expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+});
+
+describe("with_backlog_lock on a free lock", () => {
+  it("two callers at once where the mkdir command isn't exclusive: one at a time (RISA-1593)", async () => {
+    rmSync(lock, { recursive: true });
+    const results = await Promise.all([
+      waiter("a", ["a", "b"], { shim: true }),
+      waiter("b", ["a", "b"], { shim: true }),
+    ]);
+    expect(results).toEqual([
+      { status: 0, err: "" },
+      { status: 0, err: "" },
+    ]);
+    const [first] = log();
+    const id = first.slice(3);
+    const other = id === "a" ? "b" : "a";
+    expect(log()).toEqual([`in ${id}`, `out ${id}`, `in ${other}`, `out ${other}`]);
+    expect(existsSync(lock)).toBe(false);
   });
 });

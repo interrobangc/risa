@@ -1192,3 +1192,55 @@ describe("takeLease (Node)", SLOW, () => {
     await off.release();
   });
 });
+
+// On CI's ubuntu-26.04 the mkdir command (Rust coreutils) isn't exclusive: two takers
+// at once both "made" one lease or mutex. Each is made with _mkdir_excl (RISA-1593).
+describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () => {
+  const MKDIR = execFileSync("bash", ["-c", "command -v mkdir"], { encoding: "utf8" }).trim();
+  let bin;
+  beforeAll(() => {
+    // A mkdir like ubuntu-26.04's when two run at once: one that "makes" a folder
+    // already there (the create fails, the folder is there, it calls that made).
+    bin = join(root, "mkdir-shim");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "mkdir"),
+      `#!/bin/sh\nfor a; do last=$a; done\n"${MKDIR}" "$@" 2>/dev/null || [ -d "$last" ]\n`,
+      { mode: 0o755 },
+    );
+  });
+
+  /** Two shells that source lease.sh with the shim first on PATH, meet at a barrier,
+   * then run TAKE at once, printing "took" when it succeeds; how many did. */
+  const twoAtOnce = async (/** @type {string} */ name, /** @type {string} */ take) => {
+    const meet = join(root, `meet-${name}`);
+    mkdirSync(meet);
+    const script =
+      'source "$1"; touch "$2/$3"; until [[ -e $2/a && -e $2/b ]]; do sleep 0.01; done; ' +
+      `if ${take}; then echo took; fi`;
+    const runs = ["a", "b"].map((id) => {
+      const child = spawn("bash", ["-c", script, "excl", LEASE_SH, meet, id], {
+        env: { ...env, PATH: `${bin}:${env.PATH}` },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      children.push(child);
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      return new Promise((r) => child.once("exit", (code) => r({ code, out })));
+    });
+    const results = await Promise.all(runs);
+    expect(results.map((r) => r.code)).toEqual([0, 0]);
+    return results.filter((r) => r.out.includes("took")).length;
+  };
+
+  it("two lease_claims of one slot: only one takes it", async () => {
+    const leases = join(env[ROOT_VAR], "exclclaim");
+    mkdirSync(leases, { recursive: true });
+    expect(await twoAtOnce("claim", `lease_claim exclclaim "${leases}" 1`)).toBe(1);
+  });
+
+  it("two lease_take_counted calls on one slot: only one takes it", async () => {
+    mkdirSync(join(env[ROOT_VAR], "exclcounted"), { recursive: true });
+    expect(await twoAtOnce("counted", "lease_take_counted exclcounted t 1 0")).toBe(1);
+  });
+});
