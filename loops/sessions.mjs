@@ -97,7 +97,7 @@ export function parseEtime(/** @type {string} */ s) {
 /**
  * @typedef {{ pid?: number, kind?: string, topic?: string, started?: string, command?: string, model?: string,
  *   remote?: string, dir?: string, auto?: boolean, managed?: boolean, rotating?: boolean, ended?: string, exit?: number,
- *   bye?: string, persona?: string, session?: string, release?: string, by?: string }} SessionRecord
+ *   bye?: string, removing?: string, persona?: string, session?: string, release?: string, by?: string }} SessionRecord
  */
 
 /**
@@ -539,6 +539,7 @@ if (isMain(import.meta.url)) {
             ended: undefined,
             exit: undefined,
             bye: undefined,
+            removing: undefined,
           });
           console.log(`${t.pid} reopened ${r?.pid ?? "none"}`);
         }
@@ -567,6 +568,7 @@ if (isMain(import.meta.url)) {
               ended: undefined,
               exit: undefined,
               bye: undefined,
+              removing: undefined,
             });
             console.error(`caller: adopted ${a.name}'s record for its claude (pid ${p})`);
             hit = { name: a.name, record: /** @type {SessionRecord} */ (record) };

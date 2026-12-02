@@ -306,7 +306,7 @@ if $headless; then
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
   node "$bin/sessions.mjs" set "$name" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
-    dir="$(pwd -P)" rotating= ended= exit= bye= ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
+    dir="$(pwd -P)" rotating= ended= exit= bye= removing= ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
     die "session.sh: $name started headless but its record wasn't written"
   exit 0
 fi
@@ -317,7 +317,7 @@ fi
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
 trap 'rm -f "$pidfile"' EXIT
 code=0
-bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} &&
+bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} &&
   echo $$ > "${12}" && shift 15 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
   "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$claude_bin" "$@" || code=$?
 

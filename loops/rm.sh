@@ -332,6 +332,16 @@ if [[ -n ${replan_tail:-} ]]; then
   fi
 fi
 
+# Closed on purpose (RISA-1571): past every refusal and before any teardown, its session
+# record says rm is taking it down (removing=<time>). A session that ends while its worktree
+# is still here (rm's own end of its caller, or rm stopping part way and the caller ending
+# anyway) is then no death to the dispatcher's pick, which would reopen it. A reopen
+# (session.sh) clears it.
+if [[ -z $gone && -n $record && -f $loops/.sessions/$record.json ]]; then
+  RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/sessions.mjs" set "$record" "removing=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ||
+    echo "rm: couldn't mark $record's record as being removed (the dispatcher may reopen it as a death)" >&2
+fi
+
 # The sides go first (read above): from each side's main checkout with this file's
 # own path, the side's config (RISA_CONFIG and its mark) and none of this repo's
 # trunk or main, RISA_CROSS_HOME naming the home's worktree, as new.sh runs a side;

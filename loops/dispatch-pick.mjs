@@ -111,9 +111,11 @@ export const SHARE_WHY = "fixes topics hold";
  * @typedef {{ name: string, branch: string }} PickWorktree
  *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
- *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean }} PickSession
+ *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean,
+ *   removing?: string }} PickSession
  *   a session record (prd-<topic>, plan-<topic>) with its liveness; rotatingAt
- *   is when it was marked rotating (ms or ISO; none counts as just now);
+ *   is when it was marked rotating (ms or ISO; none counts as just now); removing: when
+ *   `rm` began taking its worktree down (RISA-1571), so its end is no death;
  *   resuming: the resume after a limit has claimed it (resume.mjs); stalled: its stall mark's
  *   reset is still ahead (drain.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
@@ -394,6 +396,10 @@ export function pick(facts) {
     else if (landed && !s?.live) why = `${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`;
     // The user's brake (or the answer "hold the topic"): a dead session stays down.
     else if (flags(row).includes("hold") && !s?.live) why = `on hold; ${what} isn't live (not reopened)`;
+    // Closed on purpose (RISA-1571): rm marked the record before its teardown, so a session that
+    // ended before the worktree went (rm's own end of its caller, or rm stopped part way) is no death.
+    else if (s?.removing && !s.live)
+      why = `${what} ended through ${toolCmd.prd} rm, its worktree left: not reopened (${toolCmd.prd} rm ${w.name} finishes it)`;
     else if (!s?.managed)
       why = s?.live ? `running, opened by hand` : `opened by hand, ${what} isn't live (left alone)`;
     else if (s.live) why = w.kind === "plan" ? "being planned" : "running";
