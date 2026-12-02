@@ -19,7 +19,7 @@
 // One reading per session, written atomically (a temp file renamed in, under a short lock):
 //   .loops/.usage/<session>.json  (RISA_USAGE_DIR; else .usage beside RISA_SESSIONS_DIR)
 //     session, pid, at, windows: { fiveHour?, sevenDay?, spend? } (each percent, resetsAt
-//     ISO or null, at: when it was read, and for spend usedUsd, limitUsd, period),
+//     ISO or null, at: when it was read, changedAt: when its figure last changed, and for spend usedUsd, limitUsd, period),
 //     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
 //     session's claude used, when not Claude Code's default: host.mjs claudeAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
@@ -28,8 +28,9 @@
 //
 // The merge (`mergeReadings`, pure): a window read more than RISA_USAGE_STALE_MIN (15)
 // ago, or past its reset, doesn't count; with none left the usage is unknown. Of the rest,
-// the latest reset is the current window, and within one reset the highest percent wins,
-// so an older reading never lowers a newer one. A stall lasts until its reset (one with
+// the latest reset is the current window, and within one reset the figure that changed
+// last wins (changedAt; ties, or a window without one, the highest percent), so a cached
+// figure restated by an idle session never outlasts a fresh drop. A stall lasts until its reset (one with
 // none: STALL_NO_RESET_MS); it takes its reset from the input when that has one, else
 // from the last reading (the most used window's).
 //
@@ -127,7 +128,23 @@ const sameAccount = (/** @type {any} */ current, /** @type {string | null} */ ac
   (current?.account ?? null) === (account ?? null);
 
 /**
+ * Whether input window W restates stored window WAS: the same percent and the same reset
+ * (within SAME_RESET_MS, a reading's rounding). Pure.
+ * @param {any} was @param {{ percent: number, resetsAt: number | null }} w
+ */
+function sameFigure(was, w) {
+  if (!was || typeof was !== "object" || finite(was.percent) !== w.percent) return false;
+  const before = was.resetsAt == null ? null : timeOf(was.resetsAt);
+  if (before === null || w.resetsAt === null) return before === w.resetsAt;
+  return Math.abs(before - w.resetsAt) <= SAME_RESET_MS;
+}
+
+/**
  * This session's next reading: the input's windows read now, the others kept as they were;
+ * each window's changedAt is when its percent or reset last differed from the stored one
+ * (a new window: now), kept while the input restates it (RISA-1480: an idle session's status
+ * line restates its cached figure with a fresh `at`, and nothing else in the input tells
+ * a restated figure from a fresh one, so `at` alone can't say which is current);
  * a stall kept only while the pid is the same; ACCOUNT (claudeAccount's) kept when set. A
  * current reading under another account keeps nothing: its windows were that account's. Pure.
  * @param {any} current the session's last reading, or null
@@ -137,8 +154,12 @@ const sameAccount = (/** @type {any} */ current, /** @type {string | null} */ ac
 export function nextReading(current, parsed, { session, pid, now, account = null }) {
   if (!sameAccount(current, account)) current = null;
   const windows = { ...(current?.windows && typeof current.windows === "object" ? current.windows : {}) };
-  for (const [name, w] of Object.entries(parsed.windows))
+  for (const [name, w] of Object.entries(parsed.windows)) {
+    const was = windows[name];
+    const changedAt = sameFigure(was, w) ? was.changedAt : iso(now);
     windows[name] = { ...w, resetsAt: iso(w.resetsAt), at: iso(now) };
+    if (changedAt) windows[name].changedAt = changedAt;
+  }
   /** @type {any} */
   const next = { session, pid, at: iso(now), windows };
   if (account) next.account = account;
@@ -216,7 +237,7 @@ export function stallHolds(/** @type {any} */ stalled, /** @type {number} */ now
  *   known: a current reading of some window; overage: a plan window at 100% or more (extra
  *   usage, if it's on, is being spent); resetsAt: when the binding limit resets (a stall's
  *   latest, else the most used window's)
- * @typedef {{ percent: number, resetsAt: number | null, at: number, usedUsd?: number, limitUsd?: number, period?: string }} Window
+ * @typedef {{ percent: number, resetsAt: number | null, at: number, changedAt?: string, usedUsd?: number, limitUsd?: number, period?: string }} Window
  */
 export function mergeReadings(readings, { now, staleMs }) {
   /** @type {Record<string, Window | null>} */
@@ -243,8 +264,18 @@ export function mergeReadings(readings, { now, staleMs }) {
         best.resetsAt !== null &&
         Math.abs(resetsAt - best.resetsAt) <= SAME_RESET_MS
       ) {
-        // One window: usage only grows within it, so the higher reading is the later truth.
-        if (percent > best.percent || (percent === best.percent && at > best.at))
+        // One window: the figure that changed last is the current one (a session restating
+        // a cached figure keeps its old changedAt, so a plan change's drop wins, RISA-1480);
+        // with equal changedAt, or either without one (an older file), usage only grows
+        // within a window, so the higher reading is the later truth.
+        const changed = timeOf(w.changedAt);
+        const bestChanged = timeOf(best.changedAt);
+        const byChange = changed !== null && bestChanged !== null && changed !== bestChanged;
+        if (
+          byChange
+            ? changed > bestChanged
+            : percent > best.percent || (percent === best.percent && at > best.at)
+        )
           best = { ...cand, resetsAt: Math.max(resetsAt, best.resetsAt) };
       } else if ((resetsAt ?? -1) > (best.resetsAt ?? -1)) best = cand;
       else if (resetsAt === null && best.resetsAt === null && at > best.at) best = cand;
