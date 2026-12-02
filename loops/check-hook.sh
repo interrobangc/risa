@@ -65,8 +65,10 @@
 # imports, so a changed file under loops/, ci/ or bin/ that no import reaches (a
 # shell script; RISA-1284) adds the test files that run it (check-plan.mjs
 # --script-tests, one pass over the tests' text; RISA-1440: named for it, or spawning,
-# sourcing or copying it, a mere mention left to CI); one that no test runs makes the
-# tooling step run the whole tooling tests, not just the changed test files.
+# sourcing or copying it, a mere mention left to CI; loops/prd.sh changed only in its
+# help lines and case arms, only those of its tests naming the commands they touch,
+# RISA-1570); one that no test runs makes the tooling step run the whole tooling tests,
+# not just the changed test files.
 #
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
@@ -182,32 +184,51 @@ names_files() {
     [[ -e $top/$f || $f == *.test.* || $f == *.spec.* ]] || return 1
   done
 }
-# changed_files: the files the slice changed against BASE (deleted ones dropped)
-# into `changed`, and the tests naming the scripts among them, which no import
-# reaches (RISA-1284), into `named`; `script_mode` is full when one is a script no
-# test names, `unnamed` those scripts.
+# changed_files: the files the slice changed against BASE into `changed`, deleted
+# ones too (RISA-1574), and those into `gone`; the tests naming the scripts among
+# them, which no import reaches (RISA-1284), and those importing a deleted module,
+# which `vitest related` can't follow, into `named`; `script_mode` is full when one
+# is a script no test names, `unnamed` those scripts.
 changed_files() {
-  local diff f scripts script_tests
-  diff=$(git -C "$top" diff --name-only --diff-filter=d "$base...HEAD") || {
+  local diff f scripts script_tests importers
+  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
     echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
     exit 2
   }
-  changed=() named=() script_mode="" unnamed=""
-  while IFS= read -r f; do [[ -z $f ]] || changed+=("$f"); done <<< "$diff"
+  changed=() gone=() named=() script_mode="" unnamed=""
+  while IFS= read -r f; do
+    [[ -z $f ]] || changed+=("$f")
+    [[ -z $f || -e $top/$f ]] || gone+=("$f")
+  done <<< "$diff"
   ((${#changed[@]})) || return 0
-  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top") || {
+  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top" --base "$base") || {
     echo "The slice check can't tell which tests name the scripts the slice changed." >&2
     exit 2
   }
   { read -r script_mode; read -r script_tests; read -r unnamed; } <<< "$scripts"
   [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
+  ((${#gone[@]})) || return 0
+  importers=$(printf '%s\n' "${gone[@]}" | node "$here/importer-tests.mjs" --repo "$top") || {
+    echo "The slice check can't tell which tests import the modules the slice deleted." >&2
+    exit 2
+  }
+  # shellcheck disable=SC2086 # importers: test paths, one a word
+  [[ -z $importers ]] || read -r -a named <<< "$(dedup ${named[@]+"${named[@]}"} $importers | tr '\n' ' ')"
 }
-# changed_tests: the changed files that are tests.
-changed_tests() {
+# live: the changed files still in the checkout, one per line: the deleted ones
+# are no test to run nor a file to give affectedTests.
+live() {
   local f
   for f in ${changed[@]+"${changed[@]}"}; do
-    [[ $f != *.test.* && $f != *.spec.* ]] || echo "$f"
+    [[ ! -e $top/$f ]] || echo "$f"
   done
+}
+# changed_tests: the changed files that are tests, deleted ones left out.
+changed_tests() {
+  local f
+  while IFS= read -r f; do
+    [[ -z $f || ($f != *.test.* && $f != *.spec.*) ]] || echo "$f"
+  done <<< "$(live)"
 }
 # dedup ENTRY…: each entry once, in its first place.
 dedup() {
@@ -351,9 +372,10 @@ if own=$(slice_check); then
       own_files=()
       while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$uniq"
       args=()
-      while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup "${entries[@]}" ${changed[@]+"${changed[@]}"} ${named[@]+"${named[@]}"})"
+      # shellcheck disable=SC2046 # live: repo paths, one a word
+      while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup "${entries[@]}" $(live) ${named[@]+"${named[@]}"})"
       echo "The slice's Check field names ${entries[*]}: the slice check runs the project's check without its tests, then those and the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
-      ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed, which no import reaches: ${named[*]}."
+      ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
       if over_cap "${entries[@]}" ${named[@]+"${named[@]}"}; then
         say_capped
         args=("${narrowed[@]}")
@@ -378,14 +400,18 @@ elif affected_check; then
   if ((${#changed[@]})); then
     echo "The slice has no Check field: the slice check runs the project's check without its tests, then the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
     if ((${#named[@]})); then
-      echo "It adds the test file(s) naming the script(s) it changed, which no import reaches: ${named[*]}."
+      echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
       own_files+=("${named[@]}")
     fi
     if [[ $script_mode == full ]]; then
       narrow=0
       echo "No test names $unnamed, so the tooling step runs the whole tooling tests."
     fi
-    unit=(run_project affectedTests "${changed[@]}" ${named[@]+"${named[@]}"})
+    live_files=()
+    while IFS= read -r f; do [[ -z $f ]] || live_files+=("$f"); done <<< "$(live)"
+    unit=(run_project affectedTests ${live_files[@]+"${live_files[@]}"} ${named[@]+"${named[@]}"})
+    # Only deletions no test reaches: no file to give it.
+    ((${#live_files[@]} + ${#named[@]})) || unit=(true)
     if over_cap ${named[@]+"${named[@]}"}; then
       say_capped
       if ((${#narrowed[@]})); then unit=(run_project affectedTests "${narrowed[@]}"); else unit=(true); fi

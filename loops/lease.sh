@@ -59,6 +59,13 @@
 # with its time left by its usual time, and the waiters ahead) and the expected
 # wait. `run` drops the variable for its command, as the priority one.
 #
+# Short checks' own slot (RISA-1561): a take whose expected time is under
+# RISA_LEASE_SHORT (default 180 s) may also take one of RISA_<KIND>_SHORT_SLOTS
+# more slots (check: default 1; else 0), numbered after the shared ones, so a
+# quick check needn't wait behind long holders; a long take never does. Short
+# waiters take it in their own queue order (lease_ahead_short), and a short
+# check says when it takes it.
+#
 # Where: the main checkout's .loops/.lease/<kind>/, browser included.
 # RISA_LEASE_ROOT moves every kind (tests use a temp dir);
 # RISA_BROWSER_LEASES moves the browser kind alone. RISA_LEASES=off
@@ -137,11 +144,13 @@ lease_old_live() {
   echo "$count"
 }
 
-# lease_held KIND → how many lease directories the kind has (live or not).
+# lease_held KIND → how many of the kind's shared lease directories exist (live
+# or not); the short checks' slots (lease_short_slots) aren't counted.
 lease_held() {
-  local d count=0
+  local d count=0 slots
+  slots=$(lease_slots "$1")
   for d in "$(lease_dir "$1")"/*/; do
-    [[ -d $d && $(basename "$d") =~ ^[0-9]+$ ]] && count=$((count + 1))
+    [[ -d $d && $(basename "$d") =~ ^[0-9]+$ ]] && (($(basename "$d") <= slots)) && count=$((count + 1))
   done
   echo "$count"
 }
@@ -150,6 +159,29 @@ lease_slots() {
   local d=1
   case $1 in browser) d=2 ;; check) d=2 ;; esac
   lease_env "$1" SLOTS "$d"
+}
+# lease_short_slots KIND → the slots after the shared ones that only a short
+# take may hold (RISA-1561): RISA_<KIND>_SHORT_SLOTS, else 1 for check, 0 else.
+lease_short_slots() {
+  local d=0 v
+  [[ $1 == check ]] && d=1
+  v=$(lease_env "$1" SHORT_SLOTS "$d")
+  [[ $v =~ ^[0-9]+$ ]] || v=$d
+  echo "$((10#$v))"
+}
+# lease_all_slots KIND → the shared slots plus the short ones.
+lease_all_slots() { echo $(($(lease_slots "$1") + $(lease_short_slots "$1"))); }
+# lease_short_max → the expected time a short take stays under: RISA_LEASE_SHORT, else 180 s.
+lease_short_max() {
+  local v=${RISA_LEASE_SHORT:-180}
+  [[ $v =~ ^[0-9]+$ ]] || v=180
+  echo "$((10#$v))"
+}
+# lease_is_short [EXPECT] → true when EXPECT (else this take's, lease_expect) is
+# a whole number of seconds under lease_short_max; no expected time is long.
+lease_is_short() {
+  local e=${1-$(lease_expect)}
+  [[ $e =~ ^[0-9]+$ ]] && ((10#$e < $(lease_short_max)))
 }
 lease_wait_max() {
   local d=1200
@@ -229,15 +261,17 @@ lease_line() {
 
 # lease_list KIND → one line per held lease of KIND: "  lease N: …".
 lease_list() {
-  local dir n d
-  dir=$(lease_dir "$1")
-  for n in $(seq 1 "$(lease_slots "$1")"); do
+  local dir n d slots what
+  dir=$(lease_dir "$1") slots=$(lease_slots "$1")
+  for n in $(seq 1 "$(lease_all_slots "$1")"); do
     d=$dir/$n
     [[ -d $d ]] || continue
+    what="lease $n"
+    ((n <= slots)) || what+=" (short checks' own)"
     if lease_alive "$d" "$1"; then
-      echo "  lease $n: $(lease_line "$d")"
+      echo "  $what: $(lease_line "$d")"
     else
-      echo "  lease $n: stale, $(lease_line "$d") isn't running (the next taker takes it over)"
+      echo "  $what: stale, $(lease_line "$d") isn't running (the next taker takes it over)"
     fi
   done
 }
@@ -268,11 +302,13 @@ lease_holders() {
     done
   fi
   for kind in "${kinds[@]}"; do
+    held=$(lease_held "$kind")
+    echo "$kind leases: $held of $(lease_slots "$kind") held"
     held=0
     for d in "$(lease_dir "$kind")"/*/; do
-      [[ -d $d && $(basename "$d") =~ ^[0-9]+$ ]] && held=$((held + 1))
+      [[ -d $d && $(basename "$d") =~ ^[0-9]+$ ]] && (($(basename "$d") > $(lease_slots "$kind"))) && held=$((held + 1))
     done
-    echo "$kind leases: $held of $(lease_slots "$kind") held"
+    ((held == 0)) || echo "$kind leases for short checks: $held of $(lease_short_slots "$kind") held"
     lease_list "$kind"
     lease_list_old "$kind"
   done
@@ -518,6 +554,25 @@ lease_ahead() {
   done
   return 1
 }
+# lease_ahead_short KIND → the first live short waiter (lease_is_short) of KIND
+# ahead of this taker in the queue, as its directory: the one a short check's
+# own slot goes to first (RISA-1561); nothing (and false) when none is.
+lease_ahead_short() {
+  local d
+  for d in "$(lease_dir "$1")"/.waiting/*/; do
+    d=${d%/}
+    [[ -f $d/name ]] && lease_is_short "$(lease_field "$d" expect)" || continue
+    lease_waiter_ahead "$1" "$d" || continue
+    echo "$d"
+    return 0
+  done
+  return 1
+}
+# lease_short_ok KIND → true when this take may hold the kind's short slots:
+# it is short, the kind has some, and no holder is left under the old path.
+lease_short_ok() {
+  (($(lease_short_slots "$1") > 0 && $(lease_old_live "$1") == 0)) && lease_is_short
+}
 # lease_behind KIND → one line saying what this waiter waits behind: each
 # holder (its worktree, and its time left by its usual time, expect=), the
 # waiters ahead of it, any longer ones it went ahead of, and the expected wait:
@@ -525,10 +580,11 @@ lease_ahead() {
 # this one the next (RISA-1516). With a holder or a waiter ahead that records
 # no usual time, the wait is unknown.
 lease_behind() {
-  local kind=$1 dir now d n e s left held="" ahead="" passed=0 known=1 k mine rank i best wait
+  local kind=$1 dir now d n e s left held="" ahead="" passed=0 known=1 k mine rank i best wait last
   local -a free=() queue=()
-  dir=$(lease_dir "$kind") now=$(date +%s)
-  for n in $(seq 1 "$(lease_slots "$kind")"); do
+  dir=$(lease_dir "$kind") now=$(date +%s) last=$(lease_slots "$kind")
+  ! lease_short_ok "$kind" || last=$(lease_all_slots "$kind") # a short check waits for its own slot too
+  for n in $(seq 1 "$last"); do
     d=$dir/$n
     if [[ ! -d $d ]]; then free+=(0); continue; fi
     e=$(lease_field "$d" expect) s=$(lease_field "$d" started)
@@ -731,9 +787,12 @@ lease_wait() {
 # The caller releases it (lease_release, from an EXIT trap). Waiters take in
 # queue order (RISA-1449): each marks itself before its first try, and a taker
 # with a live waiter ahead of it (lease_ahead) takes no slot, freed or not, so
-# the front waiter takes the next one whatever its poll's phase.
+# the front waiter takes the next one whatever its poll's phase. A short take
+# (lease_short_ok) may also take the kind's short slots, after the shared ones,
+# when no short waiter is ahead of it (lease_ahead_short; RISA-1561).
 lease_take() {
   local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced="" ahead="" yielded="" prio_ahead=""
+  local all short="" sahead="" sfree
   lease_valid_kind "$kind" || { echo "lease: not a kind: $kind" >&2; return 64; }
   if [[ ${RISA_LEASES:-} == off ]]; then
     lease_kind=$kind lease_path="" lease_n=0
@@ -741,6 +800,7 @@ lease_take() {
   fi
   dir=$(lease_dir "$kind") slots=$(lease_slots "$kind") poll=$(lease_poll "$kind") # (waited: ms)
   [[ -n $wait_max ]] || wait_max=$(lease_wait_max "$kind")
+  all=$(lease_all_slots "$kind")
   mkdir -p "$dir"
   lease_waiting_key=""
   lease_waiting_mark "$kind" "$label" 1
@@ -773,13 +833,31 @@ lease_take() {
         return 0
       fi
     done
-    for n in $(seq 1 "$slots"); do
+    # A short check with the shared slots taken (or queued for) takes one of
+    # its own, unless a short waiter is ahead of it; a long one never does.
+    short="" sahead=""
+    if ((all > slots)) && lease_short_ok "$kind"; then
+      short=1
+      sahead=$(lease_ahead_short "$kind") || sahead=""
+      [[ -n $sahead ]] || for ((n = slots + 1; n <= all; n++)); do
+        if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
+          lease_waiting_clear
+          echo "The $slots shared $kind leases are taken or queued for; as a short check (usual $(fmt_secs "$(lease_expect)"), under $(fmt_secs "$(lease_short_max)")), took $kind lease $n, the short checks' own${announced:+, after waiting $(fmt_secs $((waited / 1000)))}." >&2
+          return 0
+        fi
+      done
+    fi
+    for n in $(seq 1 "$all"); do
       lease_alive "$dir/$n" "$kind" || lease_take_over "$kind" "$n"
     done
-    free=""
+    free="" sfree=""
     for n in $(seq 1 "$slots"); do [[ -d $dir/$n ]] || free=1; done
     if ((old > 0 && $(lease_held "$kind") + old >= slots)); then free=""; fi
     [[ -n $free && -z $ahead ]] && continue # one was just freed: take it at once
+    if [[ -n $short ]]; then
+      for ((n = slots + 1; n <= all; n++)); do [[ -d $dir/$n ]] || sfree=1; done
+      [[ -n $sfree && -z $sahead ]] && continue # the short checks' own was just freed
+    fi
     if [[ -z $announced ]]; then
       lease_waiting_mark "$kind" "$label" # in the queue now: a later taker yields to it
       if [[ -n $free && -n $prio_ahead ]]; then
@@ -788,6 +866,8 @@ lease_take() {
         echo "A $kind lease is free, but an earlier waiter is ahead in the queue; waiting behind it (up to $(fmt_secs "$wait_max")):" >&2
       elif lease_priority; then
         echo "All $slots $kind leases are taken; waiting as a landing's check, ahead of slice checks (up to $(fmt_secs "$wait_max")):" >&2
+      elif [[ -n $short ]]; then
+        echo "All $slots $kind leases are taken, and the $((all - slots)) kept for short checks too; waiting as a short check (up to $(fmt_secs "$wait_max")):" >&2
       else
         echo "All $slots $kind leases are taken; waiting (up to $(fmt_secs "$wait_max")):" >&2
       fi
@@ -898,7 +978,7 @@ lease_main() {
       local dir n
       lease_pid=${pid:-$PPID} lease_kind=$kind
       dir=$(lease_dir "$kind")
-      for n in ${num:-$(seq 1 "$(lease_slots "$kind")")}; do
+      for n in ${num:-$(seq 1 "$(lease_all_slots "$kind")")}; do
         lease_path=$dir/$n lease_n=$n
         lease_release
       done

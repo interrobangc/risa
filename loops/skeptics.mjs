@@ -530,6 +530,8 @@ Check the plan against each of these:
 6. **Where each piece of data lives, and for how long.**
 7. **Clashes with neighbouring topics:** their After, hot files and plans.
 
+Judge the design only: modules, interfaces, data, the slice breakdown, risks. Naming, build detail and test mechanics are the slice's.
+
 Answer **go** when the plan holds up against all seven. Answer **findings** when it doesn't, each finding naming the plan section, the problem and the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. On a conflict the caller reruns this review on Fable (\`model: "fable"\`); a second conflict goes to the user.
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
@@ -578,7 +580,7 @@ export function skepticBrief(kind, { evidence, rules, plan, earlier }) {
     ? `
 ## The last round
 
-The last reviewer's findings and their fixes. Check each fix, then review the rest as fresh:
+The last reviewer's findings and their fixes. Report only what those fixes missed or broke, no new small points:
 
 ${earlier.trim()}
 `

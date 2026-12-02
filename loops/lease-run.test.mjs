@@ -1,11 +1,11 @@
 // lease-run.sh (`risa lease run`): a load script under a check lease, with the free
 // cores exported and its workers killed with it (RISA-1485). A throwaway lease root.
-import { spawn } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { alive, runGroup, testTempDir } from "./test-temp.mjs";
+import { describe, expect, it } from "vitest";
+import { alive, runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
 
 const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
 const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
@@ -31,15 +31,11 @@ const until = async (cond, ms = 10_000) => {
   }
 };
 
-const groups = [];
-afterEach(() => {
-  for (const pid of groups.splice(0))
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      /* gone */
-    }
-});
+// Running and not a zombie: a killed worker may wait a moment for init to reap it.
+const running = (pid) => {
+  const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
+  return stat !== "" && !stat.startsWith("Z");
+};
 
 const SLOW = { timeout: 30_000 };
 
@@ -82,23 +78,33 @@ describe("risa lease run", SLOW, () => {
     expect(checkLeases(root)).toEqual([]);
   });
 
-  it("kills the script's children and releases the lease when it is stopped", async () => {
+  it("kills the script's children, even one ignoring TERM, before it releases the lease when stopped", async () => {
     const root = testTempDir("lease-run-");
     const pidFile = join(root, "workers");
-    const script = `for i in 1 2 3; do sleep 300 & echo $! >> "${pidFile}"; done; wait`;
-    const child = spawn("bash", [RUN_SH, "run", "--", "bash", "-c", script], {
-      env: envFor(root),
-      detached: true,
+    const stubborn = `bash -c "trap '' TERM; sleep 300" & echo $! >> "${pidFile}"`;
+    const script = `for i in 1 2; do sleep 300 & echo $! >> "${pidFile}"; done; ${stubborn}; wait`;
+    const child = spawnGroup("bash", [RUN_SH, "run", "--", "bash", "-c", script], {
+      env: { ...envFor(root), RISA_LEASE_KILL_WAIT: "1" },
       stdio: "ignore",
+      limit: 60,
     });
-    groups.push(child.pid);
     const exit = new Promise((r) => child.once("exit", (code, signal) => r(code ?? signal)));
     await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim().split("\n").length === 3);
     expect(checkLeases(root)).toHaveLength(1);
     const workers = readFileSync(pidFile, "utf8").trim().split("\n").map(Number);
+    // What still ran when the lease was first seen gone.
+    let atRelease;
+    const watch = setInterval(() => {
+      if (!atRelease && checkLeases(root).length === 0) atRelease = workers.filter(running);
+    }, 20);
     child.kill("SIGTERM");
-    expect(await exit).toBe(143);
-    await until(() => workers.every((p) => !alive(p)));
+    try {
+      expect(await exit).toBe(143);
+    } finally {
+      clearInterval(watch);
+    }
+    expect(atRelease ?? []).toEqual([]);
+    expect(workers.filter(running)).toEqual([]);
     expect(checkLeases(root)).toEqual([]);
   });
 });

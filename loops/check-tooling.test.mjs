@@ -6,7 +6,14 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { diffHunks, diffTests, helpCommands, repoDiffTests, toolingStep } from "./check-tooling.mjs";
+import {
+  diffHunks,
+  diffTests,
+  helpCommands,
+  prdChange,
+  repoDiffTests,
+  toolingStep,
+} from "./check-tooling.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
@@ -195,8 +202,9 @@ describe("toolingStep with --ran (RISA-1369)", () => {
 
 // RISA-1515: after a Check field that is a command, the tooling step runs only the
 // tests the slice's diff reaches (diffTests), not the whole tooling suite. A fictional
-// prd.sh, its help in `cat <<USAGE`, and a handful of test files.
-const PRD = (extra = "") => `#!/usr/bin/env bash
+// prd.sh, its help in `cat <<USAGE` and its dispatch's case arms (RISA-1570), and a
+// handful of test files.
+const PRD = (extra = "", arms = "") => `#!/usr/bin/env bash
 usage() {
   cat <<USAGE
 \${prd_cmd} <command>
@@ -207,6 +215,16 @@ usage() {
 USAGE
 }
 case "$1" in help) usage ;; esac
+shared() { echo "the shared part"; }
+case $cmd in
+  status | ls) exec "$bin/ls.sh" "$@" ;;
+  stack) exec "$bin/stack.sh" "$@" ;;
+  queue)
+    exec node "$bin/queue.mjs" "$@"
+    ;;${arms}
+  help | -h | --help) usage ;;
+  *) usage >&2; exit 1 ;;
+esac
 `;
 const READER = `
     db reader [--rotate]      the read-only role
@@ -256,18 +274,66 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   it("selects for docs, CHANGELOG.md and prd.sh's help lines only the tests reading its help or naming those commands", () => {
     const help = helpCommands(PRD(), PRD(READER), hunksOf(PRD(), PRD(READER)));
     const r = diffTests(["CHANGELOG.md", "loops/docs/hub.md", "loops/prd.sh"], TESTS, {
-      help,
+      prd: { help, cases: [] },
       guards: GUARDS,
     });
     expect(r).toEqual({ mode: "narrow", tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs"] });
   });
 
   it("selects every test running prd.sh for a change outside its help, not the whole suite", () => {
-    const r = diffTests(["loops/prd.sh"], TESTS, { help: null, guards: GUARDS });
+    const r = diffTests(["loops/prd.sh"], TESTS, { prd: null, guards: GUARDS });
     expect(r).toEqual({
       mode: "narrow",
       tests: ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"],
     });
+  });
+
+  it("reads prd.sh's changed case arms as their commands, and a change outside any arm as none (RISA-1570)", () => {
+    const body = PRD().replace('exec node "$bin/queue.mjs" "$@"', 'exec node "$bin/queue.mjs" --all "$@"');
+    expect(prdChange(PRD(), body, hunksOf(PRD(), body))).toEqual({ help: null, cases: ["queue"] });
+    const label = PRD().replace("status | ls)", "status | ls | st)");
+    expect(prdChange(PRD(), label, hunksOf(PRD(), label))).toEqual({
+      help: null,
+      cases: ["ls", "st", "status"],
+    });
+    const added = PRD(READER, '\n  db) exec node "$bin/db.mjs" "$@" ;;');
+    expect(prdChange(PRD(), added, hunksOf(PRD(), added))).toEqual({ help: ["db reader"], cases: ["db"] });
+    const helps = PRD().replace("help | -h | --help) usage ;;", "help | -h | --help) usage; exit 0 ;;");
+    expect(prdChange(PRD(), helps, hunksOf(PRD(), helps))).toEqual({ help: null, cases: ["help"] });
+    for (const outside of [
+      PRD().replace("the shared part", "the common part"),
+      PRD().replace("*) usage >&2; exit 1 ;;", "*) usage >&2; exit 2 ;;"),
+      PRD().replace("case $cmd in", "case $cmd in\n  # the commands"),
+      PRD().replace('exec node "$bin/queue.mjs" "$@"', 'exec node "$bin/queue.mjs" --all "$@"') +
+        "echo done\n",
+    ])
+      expect(prdChange(PRD(), outside, hunksOf(PRD(), outside))).toBeNull();
+  });
+
+  it("selects for one prd.sh case arm only the tests naming its command; outside any arm, every test running prd.sh (RISA-1570)", () => {
+    const body = PRD().replace('exec node "$bin/queue.mjs" "$@"', 'exec node "$bin/queue.mjs" --all "$@"');
+    const prd = prdChange(PRD(), body, hunksOf(PRD(), body));
+    expect(diffTests(["loops/prd.sh"], TESTS, { prd, guards: GUARDS })).toEqual({
+      mode: "narrow",
+      tests: ["loops/queue.test.mjs"],
+    });
+    const shared = PRD().replace("the shared part", "the common part");
+    expect(
+      diffTests(["loops/prd.sh"], TESTS, {
+        prd: prdChange(PRD(), shared, hunksOf(PRD(), shared)),
+        guards: GUARDS,
+      }),
+    ).toEqual({
+      mode: "narrow",
+      tests: ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"],
+    });
+    const nobody = PRD().replace("status | ls)", "status | ls | st)");
+    expect(
+      diffTests(["loops/prd.sh"], TESTS, {
+        prd: prdChange(PRD(), nobody, hunksOf(PRD(), nobody)),
+        guards: GUARDS,
+      }).tests,
+    ).toEqual(["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"]);
   });
 
   it("selects a changed module's importers' tests, and the guard tests listing its folder", () => {
@@ -327,6 +393,30 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
         tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs"],
       });
       expect(repoDiffTests(dir, "no-such-base")).toBeNull();
+    } finally {
+      removeTemp(dir);
+    }
+  });
+
+  it("keeps deleted paths: a deleted module selects its importer's test, a deleted test nothing (RISA-1574)", () => {
+    const dir = realpathSync(tempDir("check-tooling-gone-"));
+    try {
+      const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+      const commit = (m) => git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", m);
+      git("init", "-q", "-b", "main");
+      mkdirSync(join(dir, "loops"), { recursive: true });
+      writeFileSync(join(dir, "loops/drain.mjs"), "export const drain = 1;\n");
+      writeFileSync(join(dir, "loops/drain.test.mjs"), `import { drain } from "./drain.mjs";\n`);
+      writeFileSync(join(dir, "loops/queue.test.mjs"), "// the queue\n");
+      git("add", "-A");
+      commit("base");
+      git("rm", "-q", "loops/drain.mjs");
+      commit("the module goes");
+      expect(repoDiffTests(dir, "main~1")).toEqual({ mode: "narrow", tests: ["loops/drain.test.mjs"] });
+      git("checkout", "-q", "-b", "slice", "main~1");
+      git("rm", "-q", "loops/queue.test.mjs");
+      commit("the test goes");
+      expect(repoDiffTests(dir, "main~1")).toEqual({ mode: "narrow", tests: [] });
     } finally {
       removeTemp(dir);
     }
