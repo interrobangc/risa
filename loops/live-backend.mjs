@@ -178,6 +178,10 @@ const LINES = {
     down: "messages sent from this machine wait in its outbox until it's back",
     back: "the outbox is sent to it again",
   },
+  answers: {
+    down: "no answer is filed or applied until it's back",
+    back: "the answers are filed and applied again",
+  },
   other: { down: "nothing is written to it until it's back", back: "the <kind> are written to it again" },
 };
 const linesOf = (/** @type {string} */ kind) => (Object.hasOwn(LINES, kind) ? LINES[kind] : LINES.other);
