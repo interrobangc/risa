@@ -529,6 +529,14 @@ if [[ -z $resume ]]; then
       resync_why="$drift_ref changed CI lists $branch took from it ($merge_taken)"
       return 0
     fi
+    # Refused now too (RISA-1685): a known dev brake refuses an unsynced landing after
+    # the gate (land_unsynced), so a run asked first is wasted. land_unsynced reads it
+    # again, for a brake set during the wait. --force got here on the user's word.
+    if [[ -z $force ]]; then
+      unsynced_dev_brake "$(git -C "$main" rev-parse "$drift_ref")"
+      [[ -z $dev_brake ]] || refuse_cause=brake
+      [[ -z $dev_brake ]] || drift_refusal "$dev_brake"
+    fi
     if ! docs_only "$drift_ref" "$branch"; then
       unsynced_tc=1
       [[ -d $dir ]] || drift_refusal "no worktree to typecheck the merge in"
