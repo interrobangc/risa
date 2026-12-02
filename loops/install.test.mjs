@@ -45,11 +45,18 @@ const clean = () => Object.fromEntries(Object.entries(process.env).filter(([k]) 
 const newHome = () => mkdtempSync(join(root, "home-"));
 
 /** `bin/risa ...ARGS` with HOME at HOME, from a temp directory outside any checkout. */
-const risa = (/** @type {string} */ home, /** @type {string[]} */ ...args) => {
+const risa = (/** @type {string} */ home, /** @type {string[]} */ ...args) => risaWith(home, "", ...args);
+
+/** `risa` as above, with the machine config at MACHINE ("": none). */
+const risaWith = (
+  /** @type {string} */ home,
+  /** @type {string} */ machine,
+  /** @type {string[]} */ ...args
+) => {
   const r = spawnSync(RISA, args, {
     cwd: away,
     encoding: "utf8",
-    env: { ...clean(), HOME: home, RISA_MACHINE_CONFIG: "" },
+    env: { ...clean(), HOME: home, RISA_MACHINE_CONFIG: machine },
   });
   return { status: r.status, out: r.stdout, err: r.stderr };
 };
@@ -150,6 +157,80 @@ describe("risa install", () => {
     expect(r.status).toBe(2);
     expect(r.err.trim().split("\n")).toHaveLength(1);
     expect(existsSync(join(home, ".risa", "releases", "v9.9.9"))).toBe(false);
+  });
+});
+
+describe("risa install's account links (RISA-1521)", () => {
+  /**
+   * A machine config in HOME naming a main account (a project memory) and a backup,
+   * `personal`, holding the entries setup doesn't know (as v0.6.8's smoke saw them);
+   * with MEMORY, a real folder where the backup's project memory link goes.
+   */
+  const accounts = (/** @type {string} */ home, { memory = false } = {}) => {
+    const main = join(home, ".claude");
+    const backup = join(home, ".claude-personal");
+    mkdirSync(join(main, "projects", "-x", "memory"), { recursive: true });
+    writeFileSync(join(main, "projects", "-x", "memory", "MEMORY.md"), "- a fictional memory\n");
+    mkdirSync(join(backup, "daemon"), { recursive: true });
+    mkdirSync(join(backup, "jobs"));
+    writeFileSync(join(backup, "daemon.log"), "");
+    writeFileSync(join(backup, "mcp-needs-auth-cache.json"), "{}\n");
+    writeFileSync(join(backup, "settings.json.bak-2026-11-28"), "{}\n");
+    const own = join(backup, "projects", "-x", "memory");
+    mkdirSync(join(own, ".."), { recursive: true });
+    if (memory) {
+      mkdirSync(own);
+      writeFileSync(join(own, "MEMORY.md"), "- the backup's own fictional memory\n");
+    } else symlinkSync(join(main, "projects", "-x", "memory"), own);
+    const file = join(home, "machine.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        repos: [],
+        accounts: [
+          { name: "main", dir: main },
+          { name: "personal", dir: backup },
+        ],
+      }),
+    );
+    return file;
+  };
+
+  it("leaves the exit 0 when the backup has only unknown entries, each a note", () => {
+    const home = newHome();
+    const r = risaWith(home, accounts(home), "install", "9.9.9", "--no-link", "--from", `file://${src}`);
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    for (const n of [
+      "daemon",
+      "daemon.log",
+      "jobs",
+      "mcp-needs-auth-cache.json",
+      "settings.json.bak-2026-11-28",
+    ])
+      expect(r.out).toMatch(
+        new RegExp(`^note: accounts: personal: unknown {2}.*/${n.replace(/\./g, "\\.")}: `, "m"),
+      );
+    expect(r.out).toContain(`install=${join(home, ".risa", "releases", "v9.9.9")}\n`);
+  });
+
+  it("exits 3, naming the skip, when a real memory folder stands where its link goes", () => {
+    const home = newHome();
+    const r = risaWith(
+      home,
+      accounts(home, { memory: true }),
+      "install",
+      "9.9.9",
+      "--no-link",
+      "--from",
+      `file://${src}`,
+    );
+    expect(r.status).toBe(3);
+    expect(r.err).toMatch(
+      /^accounts: personal: skip {2}.*\/projects\/-x\/memory: a real folder, not replaced/m,
+    );
+    expect(r.err).toMatch(/risa install: v9\.9\.9 is at .* but this machine's account links have problems/);
+    expect(r.out).not.toMatch(/install=/);
   });
 });
 

@@ -164,7 +164,7 @@ describe("risa account setup and machine check", () => {
       spawnSync(process.execPath, [join(HERE, script), ...args], { encoding: "utf8", env });
 
     const before = run("machine.mjs", ["check"]);
-    expect(before.status).toBe(2);
+    expect(before.status).toBe(3);
     expect(before.stderr).toMatch(/work: .*settings\.json isn't linked/);
 
     const setup = run("account.mjs", ["setup", "work"]);
@@ -185,7 +185,7 @@ describe("risa account setup and machine check", () => {
 
     unlinkSync(join(f.backup, "settings.json"));
     const broken = run("machine.mjs", ["check"]);
-    expect(broken.status).toBe(2);
+    expect(broken.status).toBe(3);
     expect(broken.stderr).toMatch(/work: .*settings\.json isn't linked to .*\(risa account setup work\)/);
 
     expect(run("account.mjs", ["setup", "main"]).stderr).toMatch(/main account/);
