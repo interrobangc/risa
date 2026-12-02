@@ -15,7 +15,7 @@ import { writeRecord } from "./sessions.mjs";
 import "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
@@ -287,25 +287,10 @@ beforeAll(() => {
   ])
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
-  // With session.sh's own (sessions.test.mjs's list), for the runs it starts.
+  // With session.sh's entry points, for the runs it starts.
   copyLoops(main, {
-    roots: [
-      "bye.mjs",
-      "sessions.mjs",
-      "session-names.mjs",
-      "captain.mjs",
-      "host.mjs",
-      "machine.mjs",
-      "config.mjs",
-    ].map((f) => `loops/${f}`),
-    extra: [
-      "prd.sh",
-      "lib.sh",
-      "end-session.sh",
-      "session.sh",
-      "inbox-settings.json",
-      "context-settings.json",
-    ],
+    roots: ["loops/bye.mjs", ...SESSION_SH.roots],
+    extra: ["prd.sh", "end-session.sh", ...SESSION_SH.extra],
   });
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.
   mkdirSync(join(main, "backlog"));
