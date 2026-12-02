@@ -31,6 +31,8 @@ import { findPgTools, socketEnv } from "./pg-tools.mjs";
 
 /** The pg_hba.conf line setup appends: the fleet role, its database, the tailnet, a password. */
 export const HBA_LINE = "host fleet fleet 100.64.0.0/10 scram-sha-256";
+/** The reader's line (hub-readonly, db-reader.mjs): the same, with the role `fleet_read`. */
+export const READER_HBA_LINE = "host fleet fleet_read 100.64.0.0/10 scram-sha-256";
 /** Where the doc's manual steps are, for a machine setup doesn't serve. */
 export const DOC = "loops/docs/hub.md (Standing it up)";
 /** The URL file, under HOME: the hand-off to each machine's config, read by nothing. */
@@ -56,6 +58,36 @@ export const realRun = (cmd, args, { env = process.env, input } = {}) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", env, input, timeout: 60_000 });
   return { status: r.status ?? 1, out: r.stdout ?? "", err: `${r.stderr ?? ""}${r.error?.message ?? ""}` };
 };
+
+/**
+ * Whether pg_hba.conf at FILE has LINE (comments and spacing aside); an unreadable file
+ * counts as without it, and appending says why.
+ * @param {string} file @param {string} line
+ */
+export function hbaHas(file, line) {
+  try {
+    return readFileSync(file, "utf8")
+      .split("\n")
+      .some((l) => l.replace(/#.*/, "").trim().split(/\s+/).join(" ") === line);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * LINE appended to pg_hba.conf at FILE: an ok result, or the line saying why it couldn't be.
+ * @param {string} file @param {string} line
+ * @returns {RunResult | string}
+ */
+export function appendHba(file, line) {
+  try {
+    const text = readFileSync(file, "utf8");
+    appendFileSync(file, `${text.endsWith("\n") || !text ? "" : "\n"}${line}\n`);
+    return { status: 0, out: "", err: "" };
+  } catch (e) {
+    return `can't append to ${file}: ${e instanceof Error ? e.message : e}`;
+  }
+}
 
 /** The Homebrew formula a tools folder belongs to (postgresql@17), or null. @param {string} dir */
 export function formulaOf(dir) {
@@ -110,14 +142,7 @@ export function readFacts({ run = realRun, env = process.env, home = homedir(), 
   if (!formula)
     return { refused: `the Postgres at ${dir} isn't Homebrew's: set it up by hand, as ${DOC} says` };
   const hbaFile = q("show hba_file") ?? "";
-  let hba = false;
-  try {
-    hba = readFileSync(hbaFile, "utf8")
-      .split("\n")
-      .some((l) => l.replace(/#.*/, "").trim().split(/\s+/).join(" ") === HBA_LINE);
-  } catch {
-    // Unreadable: the line counts as absent, and appending says why.
-  }
+  const hba = hbaHas(hbaFile, HBA_LINE);
   const sleep = run("pmset", ["-g"], { env: local });
   const sleepMin = sleep.status === 0 ? sleep.out.match(/^\s*sleep\s+(\d+)/m)?.[1] : undefined;
   return {
@@ -239,15 +264,7 @@ export function setup({
           env: local,
         },
       ),
-    hba: () => {
-      try {
-        const text = readFileSync(f.hbaFile, "utf8");
-        appendFileSync(f.hbaFile, `${text.endsWith("\n") || !text ? "" : "\n"}${HBA_LINE}\n`);
-        return { status: 0, out: "", err: "" };
-      } catch (e) {
-        return `can't append to ${f.hbaFile}: ${e instanceof Error ? e.message : e}`;
-      }
-    },
+    hba: () => appendHba(f.hbaFile, HBA_LINE),
     role: () => {
       const secret = randomBytes(24).toString("base64url");
       // The password on stdin, never in the arguments.

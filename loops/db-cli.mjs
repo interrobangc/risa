@@ -24,6 +24,9 @@
 //       (db-drill.mjs); a line per step, exit 1 on any failure.
 //   node db-cli.mjs setup [--dry-run]   readies this Mac's Homebrew Postgres as the hub
 //       (db-setup.mjs), changing nothing already right; needs no hub URL.
+//   node db-cli.mjs reader [--dry-run] [--rotate]   on the hub's machine: the read-only role
+//       fleet_read, its grants and pg_hba.conf line, its URL in ~/.risa/hub-read-url
+//       (db-reader.mjs); --rotate sets a new password.
 //   node db-cli.mjs state [--json]   the machines' facts (hub facts.list) as the fleet's
 //       machines, sessions, accounts, shared logins and problems (state-view.mjs), as text
 //       or JSON; the text ends with a `watchdog:` line when this machine's autostart job
@@ -59,9 +62,10 @@ import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.mjs";
+import { reader } from "./db-reader.mjs";
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill";
+  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate]";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -184,6 +188,23 @@ export async function dbMain(
       return 2;
     }
     return setup({ dryRun: rest.includes("--dry-run"), env, out, err });
+  }
+  if (verb === "reader") {
+    // prd.sh adds `--main <main>` to every db verb; the reader needs none.
+    const flags = rest.filter((a, i) => a !== "--main" && rest[i - 1] !== "--main");
+    const bad = flags.find((a) => a !== "--dry-run" && a !== "--rotate");
+    if (bad !== undefined) {
+      err(`db reader: unknown argument ${bad}\n${USAGE}`);
+      return 2;
+    }
+    return reader({
+      dryRun: flags.includes("--dry-run"),
+      rotate: flags.includes("--rotate"),
+      env,
+      out,
+      err,
+      hubHost,
+    });
   }
   if (!["migrate", "status", "state", "cutover", "dump", "drill"].includes(verb)) {
     err(USAGE);
