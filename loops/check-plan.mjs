@@ -6,9 +6,10 @@
 //   node check-plan.mjs --mode slice|quick|full
 //   → three lines: mode, tooling (2 with the browser harness test, 1 without, 0
 //     for none), the diff's own integration and component test files (space-separated)
-//   node check-plan.mjs --script-tests [--repo DIR] < changed-files
+//   node check-plan.mjs --script-tests [--repo DIR] [--base REF] < changed-files
 //   → three lines (scriptTests, below): narrow or full, the test files running a changed
-//     script and the guard tests listing a changed file's folder (GUARD_TESTS)
+//     script (with --base, loops/prd.sh's narrowed to the commands its diff touches,
+//     prdTests) and the guard tests listing a changed file's folder (GUARD_TESTS)
 //     (space-separated), and the changed scripts no test runs; on stderr a line per
 //     script some tests only mention ("N tests only mention <script>: left to CI")
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
@@ -77,6 +78,7 @@ import {
   sliceSections,
 } from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
+import { PRD_SH, namesCommand, repoPrdChange } from "./prd-commands.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -493,12 +495,15 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * as a whole word) is left to the wave's CI and counted in `mentioned`. A script no test
  * runs makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
  * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
+ * loops/prd.sh with PRD (the commands its diff touches, prd-commands.mjs's prdChange)
+ * keeps only its tests naming them (prdTests, RISA-1570).
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @param {import("./prd-commands.mjs").PrdChange | null} [prd]
  * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[] }}
  */
-export function scriptTests(changed, tests, guards = GUARD_TESTS) {
+export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null) {
   const own = new Set(changed);
   const scripts = changed.filter(
     (f) =>
@@ -517,10 +522,11 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS) {
     const base = basename(script);
     const name = base.includes(".") ? base : script;
     const re = new RegExp(`(^|[^\\w.-])${escapeRe(name)}(?![\\w-])`);
-    const hits = tests.filter((t) => runsScript(t, script));
-    const only = tests.filter((t) => !own.has(t.file) && !hits.includes(t) && re.test(t.text)).length;
+    const runs = tests.filter((t) => runsScript(t, script));
+    const hits = script === PRD_SH && prd ? prdTests(tests, prd) : runs;
+    const only = tests.filter((t) => !own.has(t.file) && !runs.includes(t) && re.test(t.text)).length;
     if (only) mentioned.push({ script, count: only });
-    if (!hits.length) unnamed.push(script);
+    if (!runs.length) unnamed.push(script);
     for (const t of hits) if (!own.has(t.file)) picked.add(t.file);
   }
   for (const f of guardTests(
@@ -534,6 +540,26 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS) {
 
 /** @param {string} s */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The tests of loops/prd.sh a diff reaches when prd-commands.mjs's prdChange read the
+ * commands it touched (RISA-1515, RISA-1570): for help lines, the tests running prd.sh's
+ * help and those naming the commands; for case arms, the tests running prd.sh
+ * (runsScript) that name the arm's commands. None of them: every test running prd.sh.
+ * @param {{ file: string, text: string }[]} tests
+ * @param {import("./prd-commands.mjs").PrdChange} prd
+ * @returns {{ file: string, text: string }[]}
+ */
+export function prdTests(tests, { help, cases }) {
+  const runs = tests.filter((t) => runsScript(t, PRD_SH));
+  const picked = tests.filter(
+    (t) =>
+      (help &&
+        ((runs.includes(t) && /["'`]help["'`]/.test(t.text)) || help.some((c) => namesCommand(t, c)))) ||
+      (runs.includes(t) && cases.some((c) => namesCommand(t, c))),
+  );
+  return picked.length ? picked : runs;
+}
 
 /** The calls whose string argument naming a script runs it, builds its path or copies it into a fixture. */
 const RUNNER_CALL = /spawn|exec|join|resolve|URL|run|sh$|bash|fixture|script|cop(y|ies)|^cp|link|write/i;
@@ -620,8 +646,11 @@ function closer(/** @type {string} */ text, /** @type {number} */ open) {
 const callee = (/** @type {string} */ text, /** @type {number} */ open) =>
   /([\w$]+)\s*$/.exec(text.slice(Math.max(0, open - 80), open))?.[1] ?? "";
 
-/** `--script-tests`: scriptTests on the repo's tracked test files, read once each. */
-function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ changed) {
+/**
+ * `--script-tests`: scriptTests on the repo's tracked test files, read once each; with
+ * BASE, loops/prd.sh's diff since its merge base read for prdTests.
+ */
+function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ changed, base = "") {
   const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
   if (ls.status !== 0) {
     console.error(`check-plan: can't list the test files in ${repo} (${ls.stderr.trim()})`);
@@ -640,7 +669,8 @@ function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ chan
     } catch {
       // deleted in the working tree
     }
-  const { mode, tests: picked, unnamed, mentioned } = scriptTests(changed, tests);
+  const prd = base && changed.includes(PRD_SH) ? repoPrdChange(repo, base) : null;
+  const { mode, tests: picked, unnamed, mentioned } = scriptTests(changed, tests, GUARD_TESTS, prd);
   for (const { script, count } of mentioned)
     console.error(`${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`);
   console.log([mode, picked.join(" "), unnamed.join(" ")].join("\n"));
@@ -1066,7 +1096,7 @@ function planCli(/** @type {string} */ file) {
 }
 
 const USAGE = `usage: check-plan.mjs --mode slice|quick|full [--repo DIR --base REF --head REF] < changed-files
-       check-plan.mjs --script-tests [--repo DIR] < changed-files
+       check-plan.mjs --script-tests [--repo DIR] [--base REF] < changed-files
        check-plan.mjs --propose [--declared <tier>] [--repo DIR] [--base REF [--head REF] [--branch NAME [--standing]] | < changed-files]
        check-plan.mjs --plan <plan-file>`;
 
@@ -1099,8 +1129,8 @@ export function parseArgs(argv) {
       ? { ok: false, error: "--plan goes alone" }
       : { ok: true, propose, opts };
   if (opts.scriptTests)
-    return propose || Object.keys(opts).some((k) => k !== "scriptTests" && k !== "repo")
-      ? { ok: false, error: "--script-tests takes only --repo" }
+    return propose || Object.keys(opts).some((k) => !["scriptTests", "repo", "base"].includes(k))
+      ? { ok: false, error: "--script-tests takes only --repo and --base" }
       : { ok: true, propose, opts };
   if (!propose && !opts.mode) return { ok: false, error: "give --mode or --propose" };
   if (propose && opts.mode) return { ok: false, error: "--mode and --propose don't go together" };
@@ -1145,7 +1175,7 @@ async function cli({ propose, opts }) {
   if (opts.scriptTests) {
     let piped = "";
     for await (const chunk of process.stdin) piped += chunk;
-    return scriptTestsCli(repo, piped.split("\n").filter(Boolean));
+    return scriptTestsCli(repo, piped.split("\n").filter(Boolean), opts.base || "");
   }
   // Which tooling paths are folders is read in the repo the check runs on.
   if (opts.repo) ours = checkPlanFor(loadConfig(), { repo });

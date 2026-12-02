@@ -684,7 +684,9 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
   // src/mid.mjs, and adds a test.
   const PLAN =
     "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
-    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 5: one prd.sh case\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 6: prd.sh outside its cases\n\nStack: no · Reads: a · Tests: unit\n";
   const STUB_RELATED = [
     "#!/bin/sh",
     'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
@@ -709,6 +711,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         "src/far.test.mjs": 'import { hub } from "./mid.mjs";\n',
         "src/c.test.mjs": "// the Check file\n",
         "src/z.test.mjs": "// hub.mjs, mentioned only\n",
+        "loops/gc-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "gc"]);\n',
+        "loops/stack-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack", "up"]);\n',
       },
     });
     const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
@@ -727,6 +731,17 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("add", "-A");
     git("commit", "-qm", "the slice");
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
+    // RISA-1570: slice 5 changes prd.sh's gc arm alone, slice 6 a line outside its cases.
+    const prd = readFileSync(join(cap, "loops/prd.sh"), "utf8");
+    for (const [branch, changed] of [
+      ["part/t/5", prd.replace(/^ {2}gc\) (.*)$/m, "  gc) $1 # the arm")],
+      ["part/t/6", prd.replace(/^agent_model=opus$/m, "agent_model=opus # the top")],
+    ]) {
+      expect(changed, branch).not.toBe(prd);
+      git("checkout", "-q", "-B", branch, base);
+      writeFileSync(join(cap, "loops/prd.sh"), changed);
+      git("commit", "-qam", branch);
+    }
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -750,6 +765,17 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(r.out).toContain(line(6, 3, 4));
     expect(r.out).toContain("affected: src/c.test.mjs src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n");
     expect(on("part/t/3", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("4\n");
+  });
+
+  it("narrows named to the tests naming one changed prd.sh case's command, and to every test running it outside its cases (RISA-1570)", () => {
+    const one = on("part/t/5", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(one.status, one.err).toBe(0);
+    expect(one.out).toContain(line(6, 1, 1));
+    expect(one.out).toContain("affected: loops/gc-run.test.mjs\n");
+    const all = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(all.status, all.err).toBe(0);
+    expect(all.out).toContain(line(7, 1, 2));
+    expect(all.out).toContain("affected: loops/gc-run.test.mjs loops/stack-run.test.mjs\n");
   });
 
   it("runs the full list as now under the cap, the default 40 or a higher RISA_AFFECTED_CAP", () => {
