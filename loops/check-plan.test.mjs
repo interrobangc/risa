@@ -584,6 +584,65 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     }
   });
 
+  it("--propose counts only the branch's own changes after a sync, the local trunk behind origin's (RISA-1615)", () => {
+    const root = tempDir("check-plan-sync-");
+    const run = (dir, ...args) =>
+      execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        encoding: "utf8",
+      }).trim();
+    const commit = (dir, file, text, msg = "c") => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+      run(dir, "add", ".");
+      run(dir, "commit", "-qm", msg);
+    };
+    const origin = join(root, "origin.git");
+    const repo = join(root, "main");
+    const other = join(root, "other");
+    const tier = (head) =>
+      spawnSync("node", [CLI, "--propose", "--repo", repo, "--base", "main", "--head", head], {
+        input: "",
+        encoding: "utf8",
+        env,
+      }).stdout.split("\n")[0];
+    try {
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+      execFileSync("git", ["clone", "-q", origin, repo]);
+      commit(repo, "README.md", "a\n");
+      commit(repo, "ci/quarantine.txt", "# none\n");
+      run(repo, "push", "-q", "origin", "main");
+      run(repo, "checkout", "-qb", "topic/x");
+      commit(repo, "web/a.js", "export {};\n");
+      // The trunk moves on origin: a CI list (a file whose own tier is the whole suite's).
+      execFileSync("git", ["clone", "-q", origin, other]);
+      commit(other, "ci/quarantine.txt", "# none\nweb/b.test.js\tflaky\tSAM-1\n");
+      run(other, "push", "-q", "origin", "main");
+      run(repo, "fetch", "-q", "origin");
+      expect(tier("topic/x")).toBe("test");
+      // Sync takes origin's list alone (a commit of its own), the local trunk still behind.
+      run(repo, "checkout", "-q", "origin/main", "--", "ci/quarantine.txt");
+      run(repo, "commit", "-qm", "take main's CI lists");
+      expect(run(repo, "rev-list", "--count", "main..origin/main")).toBe("1");
+      expect(tier("topic/x")).toBe("test");
+      // The trunk moves its list again: the branch's older copy is still the trunk's.
+      commit(other, "ci/quarantine.txt", "# none\n");
+      run(other, "push", "-q", "origin", "main");
+      run(repo, "fetch", "-q", "origin");
+      expect(tier("topic/x")).toBe("test");
+      // A merge of origin's trunk, taking its side of the list as sync does: the merged
+      // commits aren't the branch's either.
+      run(repo, "merge", "-q", "--no-ff", "--no-commit", "origin/main");
+      run(repo, "checkout", "origin/main", "--", "ci/quarantine.txt");
+      run(repo, "commit", "-qm", "merge");
+      expect(tier("topic/x")).toBe("test");
+      // A list the branch changed itself still counts.
+      commit(repo, "ci/quarantine.txt", "# mine\n");
+      expect(tier("topic/x")).toBe("e2e");
+    } finally {
+      removeTemp(root);
+    }
+  });
+
   it("refuses a declared tier the project doesn't have", () => {
     const r = spawnSync("node", [CLI, "--propose", "--declared", "full"], {
       input: "",
