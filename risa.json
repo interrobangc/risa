@@ -57,7 +57,7 @@
     "typegen": "true",
     "toolingTests": "pnpm test",
     "log": "git log --oneline",
-    "docBudget": "pnpm docs:budget",
+    "docBudget": "node loops/docs-budget.mjs",
     "format": "pnpm exec prettier --write --ignore-unknown",
     "datastoreStart": "true",
     "datastoreReset": "true",
