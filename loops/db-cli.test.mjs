@@ -1,12 +1,14 @@
 // `risa db migrate` and `risa db status` (loops/db-cli.mjs) as child processes on a
 // PGlite hub, and the machine config's `hub` key (loops/machine.mjs).
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { maskUrl, pinsOf } from "./db-cli.mjs";
+import { URL_FILE } from "./db-setup.mjs";
 import { LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "./machine.mjs";
+import { hermeticEnv } from "./test-env.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const DB_CLI = fileURLToPath(new URL("./db-cli.mjs", import.meta.url));
@@ -15,12 +17,16 @@ const DEAD = "postgres://fleet:hunter2-secret@127.0.0.1:1/fleet";
 const FILES = migrationFiles().map((f) => `${String(f.n).padStart(3, "0")}-${f.name}`);
 const TOP = migrationFiles().at(-1)?.n ?? 0;
 
-/** The env a child runs with: no machine config, an empty store root, and HUB. */
+/**
+ * The env a child runs with: the tests' own (hermeticEnv), a temp HOME, so no status
+ * line reads the machine's ~/.risa (RISA-1511), no machine config, an empty store root,
+ * and OVER.
+ */
 function envWith(/** @type {Record<string, string | undefined>} */ over) {
   /** @type {Record<string, string | undefined>} */
   const env = {
-    ...process.env,
-    RISA_MACHINE_CONFIG: "",
+    ...hermeticEnv(process.env),
+    HOME: testTempDir("db-cli-home-"),
     RISA_MACHINE_NAME: "galley",
     RISA_INBOX_STORE: testTempDir("db-cli-store-"),
   };
@@ -85,9 +91,23 @@ describe("risa db status", () => {
     const m = db(["migrate"], envWith({ RISA_HUB_URL: DEAD }));
     expect(m.status).toBe(1);
     expect(m.out + m.err).not.toContain("hunter2");
+    // The temp HOME holds no hub-url and no dumps: never the machine's.
+    expect(r.out).toContain("last dump: none\n");
+    expect(r.out).not.toContain("delete ");
     expect(maskUrl("postgres://h:5432/fleet?user=a&password=hunter2&ssl=1")).toBe(
       "postgres://h:5432/fleet?user=a&password=***&ssl=1",
     );
+  });
+
+  it("reads the hub-url file from the HOME it is given, never the machine's", () => {
+    const env = envWith({ RISA_HUB_URL: DEAD });
+    const file = join(String(env.HOME), URL_FILE);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "postgres://galley:pantry-secret@127.0.0.1:1/fleet\n");
+    const r = db(["status"], env);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`delete ${file} once every machine's config has the hub URL`);
+    expect(r.out.match(/^delete /gm)).toHaveLength(1);
   });
 });
 
