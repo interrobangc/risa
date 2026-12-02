@@ -19,6 +19,9 @@
 //       (once recorded) and a line to delete ~/.risa/hub-url while that file is there.
 //   node db-cli.mjs dump   pg_dump of the hub into ~/.risa/hub-dumps, the newest 7 kept
 //       (db-dump.mjs); the tool's line and exit 1 on a failure.
+//   node db-cli.mjs drill   on the hub's machine only: a scratch database rebuilt from this
+//       machine's state and the newest dump restored into a second, both dropped
+//       (db-drill.mjs); a line per step, exit 1 on any failure.
 //   node db-cli.mjs setup [--dry-run]   readies this Mac's Homebrew Postgres as the hub
 //       (db-setup.mjs), changing nothing already right; needs no hub URL.
 //   node db-cli.mjs state [--json]   the machines' facts (hub facts.list) as the fleet's
@@ -39,6 +42,7 @@ import { configIn, inboxStore, loadConfig } from "./config.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { cutover, dispatchersHere } from "./db-cutover.mjs";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.mjs";
+import { drill } from "./db-drill.mjs";
 import { digestsNow } from "./fleet-budget.mjs";
 import {
   HubDown,
@@ -57,7 +61,7 @@ import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.mjs";
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump";
+  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -181,7 +185,7 @@ export async function dbMain(
     }
     return setup({ dryRun: rest.includes("--dry-run"), env, out, err });
   }
-  if (!["migrate", "status", "state", "cutover", "dump"].includes(verb)) {
+  if (!["migrate", "status", "state", "cutover", "dump", "drill"].includes(verb)) {
     err(USAGE);
     return 2;
   }
@@ -194,7 +198,7 @@ export async function dbMain(
   let json = false;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--main" && i + 1 < rest.length) main = rest[++i];
-    else if (rest[i] === "--dry-run" && !["status", "state", "dump"].includes(verb)) dryRun = true;
+    else if (rest[i] === "--dry-run" && !["status", "state", "dump", "drill"].includes(verb)) dryRun = true;
     else if (rest[i] === "--json" && verb === "state") json = true;
     else if (rest[i] === "--back" && verb === "cutover") back = true;
     else if (verb === "cutover" && kind === undefined && !rest[i].startsWith("-")) kind = rest[i];
@@ -229,6 +233,7 @@ export async function dbMain(
     out(got.line);
     return 0;
   }
+  if (verb === "drill") return drill({ url: hub.url, env, out, hubHost });
   if (verb === "state") return state({ ...env, [HUB_VAR]: hub.url }, shown, json, out, err);
   if (verb === "cutover") {
     const store = storeOf(main, env);
