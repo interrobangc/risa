@@ -273,6 +273,57 @@ describe("a re-sent hand-off (RISA-1443)", () => {
   });
 });
 
+describe("a slice waiting on its own job (RISA-1496)", () => {
+  const f = {
+    name: "topic-4",
+    dir: "/fixture/topic-4",
+    branch: "slice/topic/4",
+    agents: [
+      {
+        session: "prd-topic",
+        agent: "a1",
+        firstAt: at(30),
+        lastActivityAt: at(12),
+        stoppedAt: at(12),
+        running: [],
+      },
+    ],
+    unknown: false,
+    lastActivityAt: at(12),
+    stopped: false,
+    running: [],
+    leases: [],
+    changes: [],
+    lastProgressAt: at(12),
+  };
+  const job = (extra = {}) => ({
+    id: "topic-4-20261124-114800-ab12",
+    owner: "prd-topic",
+    state: "running",
+    ...extra,
+  });
+  const of = (jobs) => one(watchFacts({ topic: "topic", facts: [f], plan: {}, asks: [], jobs }).workers[0]);
+
+  it("is stopped with no job, or with a job that isn't running or isn't its", () => {
+    expect(of([])).toMatchObject({ state: "stopped", reason: "its stop is recorded" });
+    expect(of([job({ state: "done" })])).toMatchObject({ state: "stopped" });
+    expect(of([job({ state: "lost" })])).toMatchObject({ state: "stopped" });
+    expect(of([job({ id: "topic-40-20261124-114800-ab12" })])).toMatchObject({ state: "stopped" });
+  });
+
+  it("is ok while its own job runs, named by its id or its owner", () => {
+    expect(of([job()])).toMatchObject({
+      state: "ok",
+      action: "none",
+      reason: "running job topic-4-20261124-114800-ab12",
+    });
+    expect(of([job({ id: "main-20261124-114800-ab12", owner: "topic-4" })])).toMatchObject({
+      state: "ok",
+      reason: "running job main-20261124-114800-ab12",
+    });
+  });
+});
+
 describe("watchFacts and the state", () => {
   it("picks the topic's slices, their _Status_ state and the orchestrator", () => {
     const f = (name, branch, agents, extra = {}) => ({
