@@ -135,6 +135,9 @@ ${prd_cmd} <command>
     db reader [--dry-run] [--rotate]   on the hub's machine: the read-only role fleet_read (its grants and
                               pg_hba.conf line) for a reader such as risa-console, its URL in ~/.risa/hub-read-url
                               (0600), never the terminal; a rerun keeps the password, --rotate sets a new one
+    db rotate [--wait <seconds>] [--without <machine>]...   on the hub's machine: a new password for the hub's
+                              role, staged on every machine through the hub first, set only once all hold it (waits
+                              --wait seconds, 120); --without leaves a retired machine out; never shown
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
                               reruns), servers, then, only when all of those recovered, the dispatcher in a background
