@@ -264,19 +264,23 @@ export function mergeReadings(readings, { now, staleMs }) {
         best.resetsAt !== null &&
         Math.abs(resetsAt - best.resetsAt) <= SAME_RESET_MS
       ) {
-        // One window: the figure that changed last is the current one (a session restating
-        // a cached figure keeps its old changedAt, so a plan change's drop wins, RISA-1480);
-        // with equal changedAt, or either without one (an older file), usage only grows
-        // within a window, so the higher reading is the later truth.
-        const changed = timeOf(w.changedAt);
-        const bestChanged = timeOf(best.changedAt);
-        const byChange = changed !== null && bestChanged !== null && changed !== bestChanged;
-        if (
-          byChange
+        // One window, one total order so the winner doesn't hang on the order the files are
+        // read (RISA-1636): the figure that changed last is the current one (a session
+        // restating a cached figure keeps its old changedAt, so a plan change's drop wins,
+        // RISA-1480); then, usage only growing within a window, the higher percent; then the
+        // later at. A reading without changedAt (an older file) counts as changed at 0: it
+        // can't say when its figure moved, so any dated figure outranks it, and among
+        // undated ones the higher percent wins as before.
+        const changed = timeOf(w.changedAt) ?? 0;
+        const bestChanged = timeOf(best.changedAt) ?? 0;
+        const wins =
+          changed !== bestChanged
             ? changed > bestChanged
-            : percent > best.percent || (percent === best.percent && at > best.at)
-        )
-          best = { ...cand, resetsAt: Math.max(resetsAt, best.resetsAt) };
+            : percent !== best.percent
+              ? percent > best.percent
+              : at > best.at;
+        const latestReset = Math.max(resetsAt, best.resetsAt);
+        best = { ...(wins ? cand : best), resetsAt: latestReset };
       } else if ((resetsAt ?? -1) > (best.resetsAt ?? -1)) best = cand;
       else if (resetsAt === null && best.resetsAt === null && at > best.at) best = cand;
     }

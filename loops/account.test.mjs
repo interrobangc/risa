@@ -2,7 +2,7 @@
 // `risa account status`. Every machine config, state file, Claude config folder and
 // readings folder here is a temp one; none is the machine's own.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
@@ -25,7 +25,7 @@ import {
 } from "./account.mjs";
 import { toolCmd } from "./config.mjs";
 import { drainSettings } from "./drain.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir, testTempDir } from "./test-temp.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
 const ACCOUNTS = [
@@ -279,6 +279,7 @@ describe("risa account swap", () => {
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: state,
       RISA_USAGE_DIR: usage,
+      RISA_SESSIONS_DIR: join(testTempDir("risa-account-swap-"), ".loops", ".sessions"),
     };
     const run = (/** @type {string[]} */ args) =>
       spawnSync(process.execPath, [ACCOUNT, ...args], { encoding: "utf8", env });
@@ -301,7 +302,12 @@ describe("risa account swap", () => {
   it("refuses with no accounts", () => {
     const r = spawnSync(process.execPath, [ACCOUNT, "swap", "work"], {
       encoding: "utf8",
-      env: { ...process.env, RISA_MACHINE_CONFIG: "", RISA_ACCOUNT_STATE: join(tmp, "none.json") },
+      env: {
+        ...process.env,
+        RISA_MACHINE_CONFIG: "",
+        RISA_ACCOUNT_STATE: join(tmp, "none.json"),
+        RISA_SESSIONS_DIR: join(testTempDir("risa-account-none-"), ".loops", ".sessions"),
+      },
     });
     expect([r.status, r.stderr]).toEqual([1, expect.stringMatching(/names no accounts/)]);
   });
@@ -339,6 +345,7 @@ describe("risa account use", () => {
       HOME: join(tmp, "use-home"),
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: state,
+      RISA_SESSIONS_DIR: join(testTempDir("risa-account-use-"), ".loops", ".sessions"),
     };
     const run = (/** @type {string[]} */ args) =>
       spawnSync(process.execPath, [ACCOUNT, ...args], { encoding: "utf8", env });
@@ -352,6 +359,47 @@ describe("risa account use", () => {
     expect([again.status, again.stderr]).toEqual([1, "account use: work is already the current account\n"]);
     expect(run(["use", "gone"]).status).toBe(1);
     expect(run(["use"]).status).toBe(2);
+  });
+
+  it("unpins the lanes in RISA_SESSIONS_DIR, and under Vitest refuses a records' folder outside the temp dir", () => {
+    const root = testTempDir("risa-account-unpin-");
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], accounts: ACCOUNTS }));
+    const record = (/** @type {string} */ dir, /** @type {string} */ account) => {
+      mkdirSync(dir, { recursive: true });
+      const f = join(dir, "prd-x.json");
+      writeFileSync(f, JSON.stringify({ name: "prd-x", account, accountAt: "2026-01-01T00:00:00.000Z" }));
+      return f;
+    };
+    const env = (/** @type {Record<string, string>} */ more) => ({
+      ...process.env,
+      HOME: join(root, "home"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: join(root, "state", "account.json"),
+      ...more,
+    });
+    // In the temp dir: unpinned.
+    const inTemp = join(root, "repo", ".loops", ".sessions");
+    const f = record(inTemp, "main");
+    const r = spawnSync(process.execPath, [ACCOUNT, "use", "work"], {
+      encoding: "utf8",
+      env: env({ RISA_SESSIONS_DIR: inTemp }),
+    });
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toContain("Lanes unpinned from their old account, to reopen on work: prd-x.");
+    expect(JSON.parse(readFileSync(f, "utf8"))).toEqual({ name: "prd-x" });
+    // A records' folder outside the OS temp dir (TMPDIR moved off it) stands in for a real
+    // checkout's: refused, the record untouched.
+    const outside = join(root, "live", ".loops", ".sessions");
+    const g = record(outside, "work");
+    const before = readFileSync(g, "utf8");
+    const refused = spawnSync(process.execPath, [ACCOUNT, "use", "main"], {
+      encoding: "utf8",
+      env: env({ RISA_SESSIONS_DIR: outside, TMPDIR: join(root, "elsewhere") }),
+    });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/refusing to write session records .* under Vitest/);
+    expect(readFileSync(g, "utf8")).toBe(before);
   });
 });
 
@@ -406,6 +454,7 @@ describe("risa account status", () => {
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: state,
       RISA_USAGE_DIR: usage,
+      RISA_SESSIONS_DIR: join(testTempDir("risa-account-swap-"), ".loops", ".sessions"),
     };
     delete env.CLAUDE_CONFIG_DIR;
     // The temp HOME's .claude.json, not the tests' missing one (test-env.mjs).

@@ -1,6 +1,6 @@
 // land.sh's CI gate (land.test.mjs has the rest): the throwaway repo is land-fixture.mjs's.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -46,7 +46,7 @@ describe("land.sh's CI gate", () => {
         "throwaway-x",
         "-m",
         "feat(throwaway-x): t",
-        ...(args.includes("--local") ? [] : ["--no-review", "--by-user"]),
+        ...(args.includes("--local") || args.includes("--no-review") ? [] : ["--no-review", "--by-user"]),
         ...args,
       ],
       {
@@ -531,6 +531,37 @@ describe("land.sh's CI gate", () => {
       expect(readFileSync(cancels, "utf8").trim()).toBe("902");
       expect(merged()).toBe(false);
     });
+  });
+
+  // RISA-1580: the limit comment, then Codex's 👀 on the same head (it reacts to a
+  // push or an `@codex review` before it finds it has no credits).
+  it("--no-review lands with no skeptic when Codex is out of credits, a newer 👀 or request apart", () => {
+    const r = land(on(verdict("green")), ["--no-review"], {
+      PR_COMMENTS: JSON.stringify([
+        {
+          author: { login: "chatgpt-codex-connector" },
+          body: "You have reached your Codex usage limits for code reviews.",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+        { author: { login: "a-human" }, body: "@codex review", createdAt: "2026-01-01T00:01:00Z" },
+      ]),
+      PR_REACTIONS: JSON.stringify([
+        {
+          content: "EYES",
+          createdAt: "2026-01-01T00:01:01Z",
+          user: { login: "chatgpt-codex-connector[bot]" },
+        },
+      ]),
+      RISA_SKEPTIC_DIR: join(root, "skeptic"),
+    });
+    expect(r.status, out(r)).toBe(0);
+    expect(merged()).toBe(true);
+    expect(r.stdout).toContain("codex: out of credits");
+    const [file] = readdirSync(join(repo, "to-test"));
+    expect(readFileSync(join(repo, "to-test", file), "utf8")).toContain(
+      "`--no-review`: Codex is out of credits, so no skeptic was needed",
+    );
   });
 
   it("--recheck is gone, and says what replaced it", () => {

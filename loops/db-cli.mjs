@@ -192,7 +192,8 @@ export async function readerLine(url, db) {
  * @param {string[]} argv
  * @param {{ env?: Record<string, string | undefined>, out?: (l: string) => void,
  *   err?: (l: string) => void, connect?: typeof connect,
- *   hubHost?: (url: string) => Promise<boolean> }} [io] CONNECT, HUBHOST: for tests
+ *   hubHost?: (url: string) => Promise<boolean>, setup?: typeof setup }} [io] CONNECT,
+ *   HUBHOST, SETUP: for tests
  */
 export async function dbMain(
   argv,
@@ -202,16 +203,20 @@ export async function dbMain(
     err = console.error,
     connect: open = connect,
     hubHost = isHubHost,
+    setup: runSetup = setup,
   } = {},
 ) {
   const [verb, ...rest] = argv;
   if (verb === "setup") {
-    // Before the hub's URL: setup makes the hub, and needs none.
-    if (rest.some((a) => a !== "--dry-run")) {
-      err(`db setup: unknown argument ${rest.find((a) => a !== "--dry-run")}\n${USAGE}`);
+    // Before the hub's URL: setup makes the hub, and needs none. As reader: `--main <main>`
+    // (prd.sh's) is dropped first (RISA-1539).
+    const flags = rest.filter((a, i) => a !== "--main" && rest[i - 1] !== "--main");
+    const bad = flags.find((a) => a !== "--dry-run");
+    if (bad !== undefined) {
+      err(`db setup: unknown argument ${bad}\n${USAGE}`);
       return 2;
     }
-    return setup({ dryRun: rest.includes("--dry-run"), env, out, err });
+    return runSetup({ dryRun: flags.includes("--dry-run"), env, out, err });
   }
   if (verb === "reader") {
     // prd.sh adds `--main <main>` to every db verb; the reader needs none.

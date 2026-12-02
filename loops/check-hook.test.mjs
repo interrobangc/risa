@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.mjs";
 import { makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 let root, repo, calls, state;
 
@@ -1068,5 +1068,60 @@ describe("check-tooling.mjs", () => {
     });
     expect(failedFiles(report, "/r")).toEqual(["a.test.mjs", "b.test.mjs"]);
     expect(failedFiles("not json", "/r")).toEqual([]);
+  });
+});
+
+describe("a failing typecheck fails the quick check with its code (RISA-1601)", () => {
+  // A sample repo whose commands.typecheck prints "typecheck failed" and exits 3
+  // (TC_EXIT moves it), and whose check hook runs that typecheck first; on a prd
+  // branch with a fix since its trunk, so a quick check with affectedTests set
+  // runs the static step (no staticCheck: the typecheck), and without it the hook.
+  let tc, base;
+  const git = (...a) => runGroup("git", ["-C", tc, ...a], { encoding: "utf8" });
+  const config = (affected) => {
+    const cfg = JSON.parse(readFileSync(join(tc, "risa.json"), "utf8"));
+    const { affectedTests: _a, staticCheck: _s, ...commands } = cfg.commands;
+    cfg.commands = { ...commands, typecheck: "sh tools/typecheck.sh" };
+    if (affected) cfg.commands.affectedTests = "echo affected:";
+    cfg.hooks.check = "sh tools/tc-hook.sh";
+    writeFileSync(join(tc, "risa.json"), JSON.stringify(cfg));
+  };
+  beforeAll(() => {
+    tc = join(root, "typecheck");
+    makeRepo(tc, {
+      files: {
+        ...sampleData(),
+        "src/x.mjs": "export const x = 1;\n",
+        "tools/typecheck.sh": 'echo "typecheck failed"; exit "${TC_EXIT:-3}"\n',
+        "tools/tc-hook.sh": 'sh tools/typecheck.sh || exit\necho "hook tests ran"\n',
+      },
+    });
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "topic/tc");
+    writeFileSync(join(tc, "src/x.mjs"), "export const x = 2;\n");
+    git("commit", "-qam", "a fix");
+    mkdirSync(join(tc, "node_modules/.bin"), { recursive: true });
+    writeFileSync(join(tc, "node_modules/.bin/vitest"), STUB);
+    chmodSync(join(tc, "node_modules/.bin/vitest"), 0o755);
+  });
+
+  it("exits with the typecheck's code in the static step, with affectedTests set, and runs no test", () => {
+    config(true);
+    const r = hook(["quick", base, "1"], {}, tc, tc);
+    expect(r.status).toBe(3);
+    expect(r.out).toContain("typecheck failed\n");
+    expect(r.out).not.toContain("affected:");
+    expect(r.step).toBe("static");
+    expect(r.ran).toEqual([]);
+    expect(hook(["quick", base, "1"], { TC_EXIT: "0" }, tc, tc).out).toContain("affected: src/x.mjs\n");
+  });
+
+  it("exits with the typecheck's code through the hook, with affectedTests unset, and runs no test", () => {
+    config(false);
+    const r = hook(["quick", base, "1"], {}, tc, tc);
+    expect(r.status).toBe(3);
+    expect(r.out).toBe("typecheck failed\n");
+    expect(r.ran).toEqual([]);
+    expect(hook(["quick", base, "0"], { TC_EXIT: "0" }, tc, tc).status).toBe(0);
   });
 });

@@ -43,7 +43,9 @@
 //                     reused, one at another commit refused), then runs from it, here:
 //                     loops/machine.mjs check, bin/risa --root (it must print the
 //                     install), bin/risa doc planner and bin/risa backlog list, each to
-//                     exit 0 (their output kept off the facts). Then migrates the hub
+//                     exit 0 (their output kept off the facts). The install and the
+//                     machine check ending only on this machine's account link problems
+//                     (ACCOUNT_LINKS_EXIT) pass, each problem a note: line (RISA-1521). Then migrates the hub
 //                     (migrateHub, fleet-state-2): with no hub URL here it says it skipped;
 //                     else it runs the install's bin/risa db migrate, printing its output,
 //                     and refuses only when the hub can't be reached or its schema is below
@@ -854,6 +856,33 @@ const real = (/** @type {string} */ p) => {
 const tail = (/** @type {{ stdout?: string | null, stderr?: string | null }} */ r) =>
   `${r.stderr ?? ""}\n${r.stdout ?? ""}`.trim().split("\n").filter(Boolean).slice(-5).join(" | ");
 
+/**
+ * The machine check's exit when its only problems are this machine's account links
+ * (loops/machine.mjs's ACCOUNT_LINKS_EXIT): a user's account folders, not the release's
+ * fault, so a smoke step that ends on it notes each problem and passes (RISA-1521).
+ */
+const ACCOUNT_LINKS_EXIT = 3;
+
+/**
+ * Notes each account link problem in R's stderr (its `accounts: ` lines) not in SEEN,
+ * as a smoke step that ended on ACCOUNT_LINKS_EXIT; one line when it named none.
+ * @param {string} tag @param {string} name
+ * @param {{ stderr?: string | null }} r @param {Set<string>} seen
+ */
+const noteAccountLinks = (tag, name, r, seen) => {
+  const lines = `${r.stderr ?? ""}`
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith("accounts: "));
+  if (!lines.length && !seen.size)
+    say(`note: ${tag}'s ${name} found account link problems on this machine (not the release's): passing`);
+  for (const l of lines) {
+    if (seen.has(l)) continue;
+    seen.add(l);
+    say(`note: this machine's account links, not the release's: ${l}`);
+  }
+};
+
 /** How long one smoke step may take. */
 const STEP_MS = 120_000;
 
@@ -864,7 +893,11 @@ const STEP_MS = 120_000;
  * loops/install.mjs has nothing to install. A failed run, or one that leaves an
  * optional peer missing (install only warns of that), refuses naming the step.
  */
-function installRelease(/** @type {string} */ version, /** @type {string} */ dir) {
+function installRelease(
+  /** @type {string} */ version,
+  /** @type {string} */ dir,
+  /** @type {Set<string>} */ seen = new Set(),
+) {
   const script = join(dir, "loops", "install.mjs");
   if (!existsSync(script)) return;
   const name = "loops/install.mjs install";
@@ -875,7 +908,8 @@ function installRelease(/** @type {string} */ version, /** @type {string} */ dir
     timeout: STEP_MS,
   });
   const tag = `v${version}`;
-  if (r.status !== 0)
+  if (r.status === ACCOUNT_LINKS_EXIT) noteAccountLinks(tag, name, r, seen);
+  else if (r.status !== 0)
     refuse(
       `${tag}'s ${name} failed (${r.error ? r.error.message : `exit ${r.status ?? r.signal}`}): ${tail(r)}`,
     );
@@ -986,7 +1020,9 @@ export async function smoke(/** @type {string} */ version) {
     mkdirSync(dirname(dir), { recursive: true });
     must(["worktree", "add", "-q", "--detach", dir, tag], `installing ${tag} at ${dir}`);
   }
-  installRelease(version, dir);
+  /** @type {Set<string>} */
+  const seen = new Set();
+  installRelease(version, dir, seen);
   const risa = join(dir, "bin", "risa");
   /** @type {[string, string, string[]][]} */
   const steps = [
@@ -997,7 +1033,9 @@ export async function smoke(/** @type {string} */ version) {
   ];
   for (const [name, cmd, args] of steps) {
     const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: STEP_MS });
-    if (r.status !== 0)
+    if (name === "loops/machine.mjs check" && r.status === ACCOUNT_LINKS_EXIT)
+      noteAccountLinks(tag, name, r, seen);
+    else if (r.status !== 0)
       refuse(
         `${tag}'s ${name} failed (${r.error ? r.error.message : `exit ${r.status ?? r.signal}`}): ${tail(r)}`,
       );

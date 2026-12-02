@@ -30,7 +30,8 @@
 //     install=<folder> (or reused=<folder>), then link=relinked ~/.local/bin/risa: v<x> → v<version>
 //     (or link=left …: <why>; with --no-link, link=ln -sf <folder>/bin/risa ~/.local/bin/risa)
 //     then release-cycle <kind> (<repo>): … for each session the dispatcher will cycle
-//     exit 2 with one line on a refusal
+//     exit 2 with one line on a refusal; 3 when the machine check finds only account
+//     link problems (machine.mjs's ACCOUNT_LINKS_EXIT: the machine's, not the release's)
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -277,6 +278,14 @@ export async function install(argv, tool, { home = process.env.HOME || homedir()
   const check = spawnSync(process.execPath, [join(folder, "loops", "machine.mjs"), "check"], {
     stdio: "inherit",
   });
+  // Only the machine's account links (ACCOUNT_LINKS_EXIT): its own exit, which a smoke
+  // tells from a release's fault (RISA-1521).
+  if (check.status === 3) {
+    console.error(
+      `risa install: ${tag} is at ${folder} but this machine's account links have problems (above): risa account setup <name>`,
+    );
+    process.exit(3);
+  }
   if (check.status !== 0) refuse(`risa install: ${tag} is at ${folder} but its machine check failed (above)`);
   console.log(`${verb}=${folder}`);
   // Loaded here, not at the top: hub-db.mjs imports this file, and a release copy

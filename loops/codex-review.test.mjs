@@ -173,13 +173,33 @@ describe("codex-review verdict", () => {
     );
   });
 
-  it("isn't out of credits once Codex is back at work after its limit comment", () => {
+  // RISA-1580: Codex's 👀 on a push or an `@codex review` comes before its limit
+  // comment; land read waiting there and asked for a skeptic.
+  it("stays out of credits after a newer 👀 from Codex or a request on the same head", () => {
     const pr = fixture("out-of-credits");
     pr.reactions.nodes.push({
       content: "EYES",
       createdAt: "2026-11-22T06:00:00Z",
       user: { login: "chatgpt-codex-connector[bot]" },
     });
+    pr.comments.nodes.push({
+      author: { login: "a-human" },
+      body: "@codex review",
+      createdAt: "2026-11-22T05:59:59Z",
+      updatedAt: "2026-11-22T05:59:59Z",
+    });
+    expect(outOfCreditsAt(pr)).toBe("2026-11-22T05:04:50Z");
+    expect(verdict(pr)).toMatchObject({
+      state: "out-of-credits",
+      headSha: "7a205be1d73d85e099e8a70b3e80b03f1372cde5",
+    });
+  });
+
+  it("isn't out of credits once Codex is back at work after its limit comment", () => {
+    const pr = fixture("out-of-credits");
+    const summary = pr.comments.nodes.find((c) => c.body.includes("codex-review-state:v1"));
+    summary.body = summary.body.replace('"status":"failed"', '"status":"running"');
+    summary.updatedAt = "2026-11-22T06:00:00Z";
     expect(outOfCreditsAt(pr)).toBeNull();
     expect(verdict(pr).state).toBe("waiting");
   });

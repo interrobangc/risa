@@ -74,7 +74,10 @@
 //   node machine.mjs check                  the git floor, then loads it, then each
 //                                           backup account's links (account-links.mjs:
 //                                           missing links and skips are problems, unknown
-//                                           entries notes); prints each problem; exit 2 on any
+//                                           entries notes); prints each problem; exit 2 on
+//                                           a git or config problem, 3 on link problems
+//                                           only (ACCOUNT_LINKS_EXIT: the machine's account
+//                                           folders, which a release's smoke only notes)
 //   node machine.mjs repo --cwd <dir>       the main checkout of DIR's repo when the
 //                                           file lists it, then its project config's
 //                                           path (configFor: DIR's checkout's own
@@ -102,6 +105,13 @@ export const WORK_VAR = "RISA_WORK_SELF";
 
 /** The oldest git Risa and its tests run on: `git init -b` needs it. */
 export const GIT_FLOOR = "2.28";
+
+/**
+ * `machine.mjs check`'s exit when its only problems are a backup account's links (a
+ * skip, a missing link, a missing folder): the machine's own folders, which install.mjs
+ * passes on and a release's smoke notes without failing (RISA-1521).
+ */
+export const ACCOUNT_LINKS_EXIT = 3;
 
 /** The major.minor `git --version` printed, or null when it isn't one. @param {string} text */
 const gitVersionOf = (text) => {
@@ -643,7 +653,7 @@ if (isMain()) {
         const { problems, notes } = linkProblems(m);
         for (const n of notes) console.log(`note: ${n}`);
         for (const p of problems) console.error(p);
-        if (problems.length) process.exit(2);
+        if (problems.length) process.exit(ACCOUNT_LINKS_EXIT);
       });
   } else if (verb === "repo") {
     const cwd = opt("--cwd") ?? usage();

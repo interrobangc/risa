@@ -818,6 +818,9 @@ case $cmd in
     # a short check goes ahead of a long one queued not long before (RISA-1516).
     priority=""
     case $(git -C "$dir" branch --show-current) in "$prd_prefix"* | "$hotfix_prefix"*) priority=1 ;; esac
+    # Its status tested here, not left to set -e (RISA-1601): a failed check exits
+    # with its code, and no passing line or record follows it.
+    check_rc=0
     # shellcheck disable=SC2086
     (cd "$dir" && use_node &&
       steps=$("$bin/check-hook.sh" --steps "$pmode" "$base" "$ptooling" $pown 2> /dev/null || true) &&
@@ -827,7 +830,11 @@ case $cmd in
         --files "$files" 2> /dev/null || true) &&
       RISA_CHECK_STEPS=$steps RISA_CHECK_FILES=$files RISA_LEASE_EXPECT=$expect \
         RISA_LEASE_PRIORITY=$priority "$bin/lease.sh" run check --label "pnpm check${pmode:+ ($pmode)}" -- \
-        "$bin/check-run.sh" "$pmode" "$why" -- "$bin/check-hook.sh" "$pmode" "$base" "$ptooling" $pown)
+        "$bin/check-run.sh" "$pmode" "$why" -- "$bin/check-hook.sh" "$pmode" "$base" "$ptooling" $pown) || check_rc=$?
+    if ((check_rc)); then
+      echo "$pmode check failed (exit $check_rc) on $(git -C "$dir" rev-parse --short HEAD): no passing record written" >&2
+      exit "$check_rc"
+    fi
     if [[ $pmode == quick || $pmode == slice ]]; then
       echo "$(git -C "$dir" rev-parse HEAD) quick $base $why" > "$record"
       echo "quick check passed on $(git -C "$dir" rev-parse --short HEAD) ($(git -C "$dir" branch --show-current)): $why"

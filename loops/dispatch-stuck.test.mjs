@@ -267,9 +267,54 @@ describe("a running job of the topic (RISA-1469)", () => {
     expect(job({ owner: "prd-x-later" })).toBeNull();
   });
 
-  it("leaves the notified and reopened stalls alone", () => {
-    expect(asks({ jobs: read([record()]) })).toHaveLength(1);
+  it("leaves the reopened stall alone, and the notified one for the orchestrator's own job", () => {
+    const ownJob = record({ id: "x-20270115-114000-ab12" });
+    expect(asks({ jobs: read([ownJob]) })).toHaveLength(1);
     const reopened = sess({ notifiedAt: null, reopenedAt: msAgo(12) });
     expect(asks({ sessions: [reopened], heartbeats: [], jobs: read([record()]) })).toHaveLength(1);
+  });
+});
+
+describe("a slice at work while the orchestrator idles on watch --wait (RISA-1496)", () => {
+  // Notified 11 minutes ago, its turn ended on a background `watch --wait`; its slice
+  // agent's stop is recorded 40 minutes ago (past the limit), so only the slice's job or
+  // a headless slice speaks for it.
+  const idle = own({
+    background: { t1: { command: "risa prd watch x --wait", at: ago(12.5), taskId: "b1" } },
+  });
+  const agent = own({ agent: "agent-s1", lastStart: ago(41), lastEnd: ago(40.5), stoppedAt: ago(40) });
+  const sliceJob = (/** @type {object} */ extra = {}) =>
+    liveJobs(
+      [{ id: "x-3-20270115-114000-ab12", owner: "prd-x", state: "running", runnerPid: 1, ...extra }],
+      () => true,
+    );
+  const stalls = (/** @type {object} */ facts = {}) => asks({ heartbeats: [idle, agent], ...facts });
+
+  it("is a stall with no slice job running", () => {
+    expect(stalls()).toHaveLength(1);
+    expect(stalls({ jobs: sliceJob({ state: "done", exit: 0 }) })).toHaveLength(1);
+  });
+
+  it("isn't one while its slice's job runs", () => {
+    expect(stalls({ jobs: sliceJob() })).toEqual([]);
+    // A runner gone reads lost: it is again.
+    expect(
+      asks({
+        heartbeats: [idle, agent],
+        jobs: liveJobs([{ id: "x-3-20270115-114000-ab12", state: "running", runnerPid: 1 }], () => false),
+      }),
+    ).toHaveLength(1);
+  });
+
+  it("isn't one while a live headless slice of its topic is active", () => {
+    const slice = { name: "slice-x-3", pid: 300, kind: "slice", topic: "x", live: true };
+    const beat = own({ session: "slice-x-3", pid: 300, lastStart: ago(2), lastEnd: ago(2), stoppedAt: null });
+    expect(stalls({ sessions: [sess(), slice], heartbeats: [idle, agent, beat] })).toEqual([]);
+    // Its record gone (or another pid), or another topic's slice: no.
+    expect(stalls({ sessions: [sess()], heartbeats: [idle, agent, beat] })).toHaveLength(1);
+    const other = { ...slice, name: "slice-y-3" };
+    expect(
+      stalls({ sessions: [sess(), other], heartbeats: [idle, agent, { ...beat, session: "slice-y-3" }] }),
+    ).toHaveLength(1);
   });
 });

@@ -134,6 +134,51 @@ describe("the verdict", () => {
     );
   });
 
+  // RISA-1634: the session's own worktree handed off leaves out its unpushed commits, not its uncommitted work.
+  it("leaves out the unpushed commits of its own worktree handed off by branch or path", () => {
+    const hotfix = (over = {}) =>
+      facts({
+        role: "hotfix",
+        name: "hotfix-x",
+        topic: "x",
+        worktree: tree({ path: "/r/.loops/hotfix-x", branch: "hotfix/x", unpushed: 1 }),
+        ...over,
+      });
+    const byBranch = hotfix({ handed: ["hotfix/x"] });
+    const v = byeVerdict(byBranch);
+    expect(v.clean).toBe(true);
+    expect(v.handed).toEqual(["hotfix/x"]);
+    expect(byeLines(byBranch, v)[0]).toBe(
+      "bye: hotfix-x (hotfix) is clean: nothing open; handed off: hotfix/x.",
+    );
+
+    for (const name of ["/r/.loops/hotfix-x", "hotfix-x"]) {
+      const byPath = hotfix({ handed: [name] });
+      const p = byeVerdict(byPath);
+      expect(p.clean).toBe(true);
+      expect(p.handed).toEqual(["/r/.loops/hotfix-x"]);
+      expect(byeLines(byPath, p)[0]).toBe(
+        "bye: hotfix-x (hotfix) is clean: nothing open; handed off: /r/.loops/hotfix-x.",
+      );
+    }
+
+    // Not handed: the commits stay open.
+    const kept = byeVerdict(hotfix());
+    expect(kept.clean).toBe(false);
+    expect(kept.open.map((o) => o.what)).toEqual(["unpushed commits"]);
+
+    // Handed with uncommitted files: those stay open.
+    const dirty = byeVerdict(
+      hotfix({
+        handed: ["hotfix/x"],
+        worktree: tree({ path: "/r/.loops/hotfix-x", branch: "hotfix/x", unpushed: 1, dirty: ["a.ts"] }),
+      }),
+    );
+    expect(dirty.clean).toBe(false);
+    expect(dirty.open.map((o) => o.what)).toEqual(["uncommitted work"]);
+    expect(dirty.handed).toEqual(["hotfix/x"]);
+  });
+
   it("counts no shell running the context hook as a background job", () => {
     const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "$(dirname "$RISA_CONTEXT_HOOK")/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
     const table = new Map([

@@ -168,10 +168,35 @@ describe("mergeReadings", () => {
     const tie = changed(reading("prd-b", NOW, { fiveHour: [40, reset] }), "fiveHour", NOW - 2 * MIN);
     expect(merge([fresh, tie]).fiveHour).toMatchObject({ percent: 40 });
     expect(merge([tie, fresh]).fiveHour).toMatchObject({ percent: 40 });
-    // A reading with no changedAt (an older file) merges as before: the higher percent wins.
+    // A reading with no changedAt (an older file) yields to any dated figure (RISA-1636).
     const old = reading("inbox", NOW, { fiveHour: [30, reset] });
-    expect(merge([fresh, old]).fiveHour).toMatchObject({ percent: 30 });
-    expect(merge([old, stale]).fiveHour).toMatchObject({ percent: 97 });
+    expect(merge([fresh, old]).fiveHour).toMatchObject({ percent: 0 });
+    expect(merge([old, fresh]).fiveHour).toMatchObject({ percent: 0 });
+    // Two without changedAt: the higher percent wins.
+    const older = reading("prd-c", NOW, { fiveHour: [20, reset] });
+    expect(merge([old, older]).fiveHour).toMatchObject({ percent: 30 });
+    expect(merge([older, old]).fiveHour).toMatchObject({ percent: 30 });
+  });
+
+  it("merges one window's readings the same way in every order (RISA-1636)", () => {
+    const changed = (r, at) => {
+      r.windows.fiveHour.changedAt = isoAt(at);
+      return r;
+    };
+    const a = changed(reading("prd-a", NOW - 2 * MIN, { fiveHour: [40, reset] }), NOW - 30 * MIN);
+    const b = changed(reading("prd-b", NOW - MIN, { fiveHour: [30, reset + 20_000] }), NOW - 10 * MIN);
+    const c = reading("inbox", NOW, { fiveHour: [35, reset + 10_000] });
+    const orders = [
+      [a, b, c],
+      [a, c, b],
+      [b, a, c],
+      [b, c, a],
+      [c, a, b],
+      [c, b, a],
+    ];
+    const results = orders.map((rs) => merge(rs).fiveHour);
+    for (const w of results) expect(w).toEqual(results[0]);
+    expect(results[0]).toMatchObject({ percent: 30, resetsAt: reset + 20_000, at: NOW - MIN });
   });
 
   it("takes the later reset as the current window, whatever its percent", () => {

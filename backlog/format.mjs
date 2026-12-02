@@ -553,9 +553,24 @@ function likeness(/** @type {Set<string>} */ a, /** @type {Set<string>} */ b) {
 }
 
 /**
+ * A text's content words with each file path cut to its base name: the
+ * folders and extensions most titles name (`loops/`, `.mjs`, `.json`) are
+ * no sign two items are alike (RISA-1536). `loops/fleet-records.mjs` and
+ * `.loops/.notices` give `fleet-records` and `notices`.
+ * @param {string} s
+ */
+const lookAlikeWords = (s) =>
+  contentWords(
+    s.replace(/[\w.-]*[/.][\w./-]*\w/g, (p) =>
+      (p.split("/").pop() ?? "").replace(/^\.+/, "").replace(/\.[a-z0-9]+$/i, ""),
+    ),
+  );
+
+/**
  * The items most like `text`, best first: the same words, or at least two
- * shared content words making up SIMILAR_THRESHOLD of both. A long bullet is
- * also compared by the title it would be filed under.
+ * shared content words making up SIMILAR_THRESHOLD of both, paths counted by
+ * their base names. A long bullet is also compared by the title it would be
+ * filed under.
  * @param {string} text
  * @param {(Pick<Item, "id" | "status" | "prd" | "title"> & { archived?: boolean })[]} items
  * @returns {{ id: string, status: string, topic: string, title: string, archived: boolean, score: number }[]}
@@ -563,11 +578,11 @@ function likeness(/** @type {Set<string>} */ a, /** @type {Set<string>} */ b) {
 export function similarItems(text, items) {
   const exact = foldedText(text);
   if (!exact) return [];
-  const words = contentWords(text);
-  const titleWords = contentWords(titleFromBullet(text));
+  const words = lookAlikeWords(text);
+  const titleWords = lookAlikeWords(titleFromBullet(text));
   return items
     .map((it) => {
-      const other = contentWords(it.title);
+      const other = lookAlikeWords(it.title);
       const score =
         foldedText(it.title) === exact ? 1 : Math.max(likeness(words, other), likeness(titleWords, other));
       return {
