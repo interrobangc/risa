@@ -16,6 +16,4 @@
 
 **Services:** `services.<name>`, machines opting in: `risa doc services`.
 
-**Batched landings:** `land.batchWindow` (no timed wait) batches queued prd/ landings in one CI run; on a failure each lands alone.
-
 **CI's prior verdict:** `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the run's commit (or a parent with its tree), so main and PR runs skip the suite: copy `ci.yml`'s `prior` job (`actions: read`, `fetch-depth: 2`, Risa at the pinned tag in `$RUNNER_TEMP/risa`), then `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"` with `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`, uploaded as `verdict` on `found == 'true'`; test jobs, verdict step on `found != 'true'`.
