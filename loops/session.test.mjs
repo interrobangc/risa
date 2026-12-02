@@ -23,7 +23,7 @@ import { personaFor } from "./flavor.mjs";
 import { processOf, writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -208,7 +208,7 @@ describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
 describe("session.sh and the last session's hand-off (RISA-1635)", () => {
   const sessions = () => join(project, ".loops/.sessions");
   const run = (/** @type {string[]} */ args, /** @type {string[]} */ opts = []) =>
-    spawnSync("bash", [join(tool, "loops/session.sh"), "prd-quay", ...opts, "--", ...args], {
+    runGroup("bash", [join(tool, "loops/session.sh"), "prd-quay", ...opts, "--", ...args], {
       cwd: project,
       encoding: "utf8",
       env,

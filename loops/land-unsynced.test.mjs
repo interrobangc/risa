@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch } from "./land-fixture.mjs";
 import { OWN, steps, go, toDev, started, atTip, env, useUnsyncedRepo } from "./land-unsynced-fixture.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 useUnsyncedRepo();
 
@@ -260,7 +261,7 @@ describe("land.sh on an unsynced tip", () => {
     git("checkout", "-q", "dev");
     git("worktree", "add", "-q", join(repo, ".loops", "hotfix-throwaway-y"), "hotfix/throwaway-y");
     commit({ "web/dev.ts": "d", "docs/a.md": "same\n" }, "dev work");
-    const r = spawnSync("bash", ["loops/land.sh", "hotfix/throwaway-y", "--local", "-m", "fix(web): c"], {
+    const r = runGroup("bash", ["loops/land.sh", "hotfix/throwaway-y", "--local", "-m", "fix(web): c"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...process.env, ...env(), PATH: `${join(root, "bin")}:${process.env.PATH}` },

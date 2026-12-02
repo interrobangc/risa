@@ -1,10 +1,10 @@
 // The backlog CLI end to end, against a throwaway repo: a "main checkout" on
 // dev plus a prd/ worktree, like the real layout.
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config.mjs";
 
@@ -1086,11 +1086,11 @@ describe("filing into a topic", () => {
   beforeAll(() => {
     r5 = realpathSync(tempDir("backlog-filing-"));
     m5 = join(r5, "repo");
-    execFileSync("git", ["init", "-q", "-b", "dev", m5]);
+    runGroup("git", ["init", "-q", "-b", "dev", m5]);
     git(m5, "config", "user.email", "test@example.com");
     git(m5, "config", "user.name", "Test");
     git(m5, "config", "commit.gpgsign", "false");
-    execFileSync("mkdir", ["-p", join(m5, "plans")]);
+    mkdirSync(join(m5, "plans"), { recursive: true });
     writeFileSync(
       join(m5, "plans/backlog.md"),
       [
@@ -1116,7 +1116,7 @@ describe("filing into a topic", () => {
   });
   afterAll(() => removeTemp(r5));
 
-  const backlog5 = (...a) => spawnSync("node", [CLI, ...a], { cwd: m5, encoding: "utf8", env });
+  const backlog5 = (...a) => runGroup("node", [CLI, ...a], { cwd: m5, encoding: "utf8", env });
   const text5 = () => readFileSync(join(m5, "plans/backlog.md"), "utf8");
 
   it("add --prd for a topic with no row is refused, naming the topic and the fix topics doc", () => {
