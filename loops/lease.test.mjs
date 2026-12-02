@@ -157,6 +157,74 @@ describe("taking and waiting", SLOW, () => {
     expect(existsSync(dir("killed", 1))).toBe(false);
   });
 
+  // RISA-1486: a stale lease goes on the first poll after its holder does, by
+  // whichever waiter polls first, and the slot still goes by the queue.
+  it("takes over a lease whose holder died on a waiter's next poll, whatever its place in the queue", async () => {
+    const extra = { RISA_NEXTPOLL_SLOTS: "1" };
+    const h = await hold("nextpoll", "holder", extra);
+    // a queues first and polls slowly; b queues behind it and polls fast.
+    const a = start(["hold", "nextpoll", "--label", "a"], { ...extra, RISA_NEXTPOLL_POLL: "1.5" });
+    await until(() => a.err.includes("All 1 nextpoll leases are taken; waiting"));
+    const b = start(["hold", "nextpoll", "--label", "b"], { ...extra, RISA_NEXTPOLL_POLL: "0.05" });
+    await until(() => b.err.includes("All 1 nextpoll leases are taken; waiting"));
+    await sleep(POLLS); // a live holder is never taken over
+    expect(a.err + b.err).not.toContain("Taking over");
+
+    h.child.kill("SIGKILL");
+    // b, polling every 50 ms, takes it over within a few polls, long before a's
+    // next poll would, let alone a wait's limit.
+    await until(() => /Taking over stale nextpoll lease 1/.test(b.err), 1500);
+    expect(b.err).toMatch(/Taking over stale nextpoll lease 1: \S+: holder \(pid \d+.*isn't running/);
+    await until(() => holdLine(a), 4000); // a, first in the queue, takes the freed slot
+    expect(holdLine(b)).toBeNull();
+    a.child.stdin.end();
+    await until(() => holdLine(b), 8000);
+    b.child.stdin.end();
+    await Promise.all([a.exit, b.exit]);
+  });
+
+  it("records the holder's start time, and takes over a lease whose pid now runs another process", async () => {
+    const extra = { RISA_REUSED_SLOTS: "1" };
+    const live = await hold("reused", "live");
+    const name = readFileSync(join(live.path, "name"), "utf8");
+    const pstart = /^pstart=(.+)$/m.exec(name)[1];
+    const ps = execFileSync("ps", ["-p", String(live.child.pid), "-o", "lstart="], {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+    });
+    expect(pstart).toBe(ps.trim().split(/\s+/).join(" "));
+    // The same name file with another start time: the pid is a lease.sh
+    // process, as a reused one may well be, but not the one that took it.
+    writeFileSync(join(live.path, "name"), name.replace(/^pstart=.*$/m, "pstart=Mon Jan  1 00:00:00 2001"));
+    expect(cli(["holders", "reused"], extra).out).toMatch(
+      /lease 1: stale, \S+: live \(pid \d+.*isn't running/,
+    );
+    const r = cli(["take", "reused", "--wait", "3", "--label", "next", "--pid", String(process.pid)], extra);
+    expect(r.status).toBe(0);
+    expect(r.err).toMatch(/Taking over stale reused lease 1: \S+: live/);
+    expect(readFileSync(join(dir("reused", 1), "name"), "utf8")).toMatch(/^check=next$/m);
+    cli(["release", "reused", "--pid", String(process.pid)], extra);
+    live.child.stdin.end();
+    await live.exit;
+  });
+
+  it("lets two waiters on one stale lease make only one taker", async () => {
+    const extra = { RISA_TWOSTALE_SLOTS: "1" };
+    const h = await hold("twostale", "doomed", extra);
+    h.child.kill("SIGKILL");
+    await h.exit;
+    const waiters = ["x", "y"].map((label) => start(["hold", "twostale", "--label", label], extra));
+    await until(() => waiters.some(holdLine), 8000);
+    await sleep(POLLS);
+    expect(waiters.filter(holdLine)).toHaveLength(1);
+    expect(cli(["holders", "twostale"], extra).out).toMatch(/^twostale leases: 1 of 1 held$/m);
+    const [first, second] = holdLine(waiters[0]) ? waiters : [...waiters].reverse();
+    first.child.stdin.end();
+    await until(() => holdLine(second), 8000);
+    second.child.stdin.end();
+    await Promise.all(waiters.map((w) => w.exit));
+  });
+
   // B-867: on CI a takeover removed a lease made a moment before, a second taker
   // made the slot again, and both went ahead. Here the test makes that
   // interleaving by hand: each taker stops after its mkdir, before writing its
