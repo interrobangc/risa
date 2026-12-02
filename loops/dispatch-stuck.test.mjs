@@ -318,3 +318,29 @@ describe("a slice at work while the orchestrator idles on watch --wait (RISA-149
     ).toHaveLength(1);
   });
 });
+
+describe("a landed slice's watch action (RISA-1581)", () => {
+  // Active, not notified: only the watch stall can fire.
+  const facts = (/** @type {string[] | undefined} */ live, /** @type {object} */ extra = {}) => ({
+    sessions: [sess({ notifiedAt: null })],
+    heartbeats: [own({ lastEnd: ago(1), stoppedAt: ago(1) })],
+    watch: { x: { state: { actions: { 2: { action: "restart", since: ago(35) } } }, marks: [], live } },
+    ...extra,
+  });
+
+  it("raises no stall once the slice has no worktree; with its worktree it still does", () => {
+    expect(asks(facts([]))).toEqual([]);
+    expect(asks(facts(["3"]))).toEqual([]);
+    const [a] = asks(facts(["2", "3"]));
+    expect(a.text).toContain("slice 2's watch action (restart) has waited 35m unhandled");
+  });
+
+  it("closes the question it filed once the slice's worktree goes", () => {
+    const question = { id: "a9", topic: "x", kind: "question", session: STUCK_SESSION };
+    const entries = { "prd-x": { pid: 100, askId: "a9", since: msAgo(5) } };
+    const stuck = decide(facts(["2"], { entries, asks: [question] }));
+    expect(stuck.filter((a) => a.type === "clear")).toEqual([]);
+    const gone = decide(facts([], { entries, asks: [question] }));
+    expect(gone).toEqual([{ type: "clear", session: "prd-x", askId: "a9" }]);
+  });
+});
