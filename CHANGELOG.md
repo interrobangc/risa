@@ -8,6 +8,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **BREAKING: `land.batchWindow` is removed:** the batch code (`land-batch`, `land-candidate`, the journal's `batch` step) is gone and one landing path remains; a project setting `land.batchWindow` fails config as an unknown key until it drops the line (RISA-1537).
 - **`risa ship`'s merge-back holds its place in the landing queue:** a hold child renews its entry until the push, and a merge-back passed or dropped before its push rejoins and merges again. A project does nothing (RISA-1579).
+- **A denied command ends that line of work:** the loop and orchestrator handbooks now say a command the permissions deny is reported (what, and what for) in the hand-off or to the orchestrator, coordinator or user, never reached another way (another tool or command, an exact path after a denied wildcard); only a command refused for chaining steps is split. An orchestrator briefs its slice agents the same. A project does nothing (RISA-1702).
 
 ## v0.6.10
 
