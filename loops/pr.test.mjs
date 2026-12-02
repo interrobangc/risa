@@ -65,6 +65,11 @@ describe("pr.sh", () => {
     expect(onOrigin("prd/throwaway-x")).toBe(git("rev-parse", "prd/throwaway-x"));
     expect(r.stdout).toContain("opened https://example.test/pr/8");
     expect(read()).toBe("pr create\n");
+    // What comes next: the push needs a review, which review --wait asks for (RISA-1766).
+    expect(r.stdout).toMatch(
+      /^a new push needs a Codex review \(a clean verdict carries over a plain dev merge\); .+ review throwaway-x --wait \(in the background\) waits for it, and asks for it when the verdict doesn't carry$/m,
+    );
+    expect(r.stdout).not.toContain("reviews each push by itself");
     // The stub backlog ignores --status, so every item is named.
     expect(read(".title")).toMatch(/^feat\(throwaway-x\): land prd\/throwaway-x \(B-1\b/);
     const body = read(".body");
