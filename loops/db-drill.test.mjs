@@ -6,6 +6,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { KINDS } from "./db-cutover.mjs";
 import { DRILL_PREFIX, STEPS, drill, guardScratch, socketServer } from "./db-drill.mjs";
 import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.mjs";
 import { connect, migrate } from "./hub-db.mjs";
@@ -43,6 +44,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await live.query("delete from claims");
+  await live.query("delete from records");
+  await live.query("delete from answers");
+  await live.query("delete from answer_seq");
 });
 
 /** A handle whose end() leaves the shared database open. */
@@ -213,11 +217,94 @@ describe("messages and facts", () => {
   });
 });
 
-describe("the marker, the dump and a throw", () => {
-  it("a marker listing digests: `not drilled: digests` and exit 1", async () => {
-    const r = await go({ checkouts: [bakery(["claims", "digests"])] });
+describe("digests, machines and answers", () => {
+  const T0 = new Date(at(2)).toISOString();
+  const ALL = ["claims", "digests", "machines", "answers"];
+  const answer = (/** @type {number} */ n, /** @type {string} */ id) => ({
+    n,
+    id,
+    kind: "answer",
+    reply: "yes",
+    by: { machine: "scullery", project: "cellar", session: null },
+    at: T0,
+    applied: n === 1 ? { at: T0, ok: true, line: "answered" } : null,
+  });
+  /** A digest, a machine record and two answers on the live hub. */
+  async function seed() {
+    await OPS["records.put"](live, {
+      kind: "digest",
+      key: "bakery",
+      record: { v: 1, release: "0.9.0", at: T0, rows: [] },
+      at: T0,
+    });
+    await OPS["records.put"](live, {
+      kind: "machine",
+      key: "scullery",
+      record: { v: 1, machine: "scullery", at: T0, lanes: 2 },
+      at: T0,
+    });
+    await OPS["answers.import"](live, {
+      files: [{ project: "bakery", seq: 2, answers: [answer(1, "a7"), answer(2, "a9")] }],
+    });
+  }
+  /** The live hub's rows of the three kinds. */
+  const liveRows = async () => ({
+    digests: await OPS["records.list"](live, { kind: "digest" }),
+    machines: await OPS["records.list"](live, { kind: "machine" }),
+    answers: await OPS["answers.list"](live, {}),
+  });
+
+  it("each copied into the scratch database and read back; the live hub unchanged", async () => {
+    await seed();
+    const before = await liveRows();
+    const r = await go({ checkouts: [bakery(ALL)] });
+    expect(r.lines).toContain("digests: ok (1 records)");
+    expect(r.lines).toContain("machines: ok (1 records)");
+    expect(r.lines).toContain("answers: ok (2 answers)");
+    expect(r.code, r.text).toBe(0);
+    expect(await OPS["records.list"](scratch, { kind: "digest" })).toEqual(before.digests);
+    expect(await OPS["records.list"](scratch, { kind: "machine" })).toEqual(before.machines);
+    expect(await OPS["answers.list"](scratch, { project: "bakery" })).toEqual({
+      bakery: before.answers.bakery,
+    });
+    expect(await liveRows()).toEqual(before);
+  });
+
+  it("none on the live hub: each passes with a count of 0", async () => {
+    const r = await go({ checkouts: [bakery(ALL)] });
+    expect(r.lines).toContain("digests: ok (0 records)");
+    expect(r.lines).toContain("machines: ok (0 records)");
+    expect(r.lines).toContain("answers: ok (0 answers)");
+    expect(r.code, r.text).toBe(0);
+  });
+
+  it("a scratch records.list that drops a row: digests fails naming its key", async () => {
+    await seed();
+    const r = await go({
+      checkouts: [bakery(ALL)],
+      ops: {
+        ...OPS,
+        "records.list": async (/** @type {any} */ db, /** @type {any} */ a) => {
+          const rows = await OPS["records.list"](db, a);
+          return db.query === scratch.query && a.kind === "digest" ? rows.slice(1) : rows;
+        },
+      },
+    });
     expect(r.code).toBe(1);
-    expect(r.lines).toContain("not drilled: digests");
+    expect(r.text).toMatch(/digests: failed: bakery /);
+    expect(r.lines).toContain("machines: ok (1 records)");
+  });
+});
+
+describe("the marker, the dump and a throw", () => {
+  it("a marker listing a kind with no step: `not drilled: <kind>` and exit 1", async () => {
+    const r = await go({ checkouts: [bakery(["claims", "pantries"])] });
+    expect(r.code).toBe(1);
+    expect(r.lines).toContain("not drilled: pantries");
+  });
+
+  it("STEPS has a key for every kind the cutover knows", () => {
+    for (const kind of Object.keys(KINDS)) expect(Object.hasOwn(STEPS, kind), kind).toBe(true);
   });
 
   it("no dump yet: a line saying so, not a failure", async () => {
