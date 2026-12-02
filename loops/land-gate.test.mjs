@@ -1,10 +1,11 @@
 // land.sh's CI gate (land.test.mjs has the rest): the throwaway repo is land-fixture.mjs's.
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { scaledWait } from "./test-limits.mjs";
 
 useLandRepo();
 
@@ -362,6 +363,128 @@ describe("land.sh's CI gate", () => {
     const r = land({ ...on(verdict("green", { commit: checked }), checked), requested: verdict("infra") });
     expect(r.status).toBe(4);
     expect(merged()).toBe(false);
+  });
+
+  // RISA-1588: what land can see at the start refuses before CI is waited on or asked.
+  describe("refusals before the CI wait", () => {
+    const calls = () => join(root, "ci-calls.log");
+    const asked = () => (existsSync(calls()) ? readFileSync(calls(), "utf8").trim() : "");
+    const logged = () => {
+      writeFileSync(
+        join(root, "gh-ci-log.mjs"),
+        `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(calls())}, process.argv.slice(2).join(" ") + "\\n");\nawait import("./gh-ci.mjs");\n`,
+      );
+      return { GH_CI: join(root, "gh-ci-log.mjs") };
+    };
+    // The branch and dev each add docs/a.md: Markdown isn't shared, so dev-brought's
+    // verdict goes ahead, and only the merge sees the conflict.
+    const onBranch = () => {
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "docs/a.md": "the branch's\n" }, "docs on the branch");
+      git("checkout", "-q", "dev");
+      tip = git("rev-parse", "prd/throwaway-x");
+      git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
+    };
+    const devMoves = () => {
+      commit({ "docs/a.md": "dev's\n" }, "docs on dev");
+      git("push", "-q", "origin", "dev");
+    };
+
+    it("a branch over its doc budget, with no verdict yet: CI is never asked", () => {
+      const raw = JSON.parse(readFileSync(config, "utf8"));
+      raw.hooks.docBudget = "sh -c 'exit 1'";
+      writeFileSync(join(root, "budget.json"), JSON.stringify(raw));
+      for (const rel of [raw.paths.tierData, raw.paths.checkPlanRules]) {
+        mkdirSync(dirname(join(root, rel)), { recursive: true });
+        cpSync(join(dirname(config), rel), join(root, rel));
+      }
+      const r = land({ requested: verdict("green") }, [], {
+        ...logged(),
+        RISA_CONFIG: join(root, "budget.json"),
+      });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("grows a doc that is over its budget");
+      expect(asked()).toBe("");
+      expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
+      expect(merged()).toBe(false);
+    });
+
+    it("a moved trunk whose merge conflicts, with no verdict yet: CI is never asked", () => {
+      onBranch();
+      devMoves();
+      const r = land({ requested: verdict("green") }, [], logged());
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(
+        /has moved since prd\/throwaway-x last synced \(the merge with (origin\/)?dev conflicts\): run `.+ sync --force`/,
+      );
+      expect(asked()).toBe("");
+      expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
+      expect(merged()).toBe(false);
+    });
+
+    it("a trunk move under the gate whose merge conflicts stops the run and refuses", async () => {
+      onBranch();
+      const pending = join(root, "run-pending");
+      const cancels = join(root, "cancels.log");
+      writeFileSync(pending, "");
+      writeFileSync(
+        join(root, "fixture.json"),
+        JSON.stringify({ byCommit: {}, requested: verdict("green") }),
+      );
+      let out = "";
+      const child = spawn(
+        "bash",
+        ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"],
+        {
+          cwd: repo,
+          env: {
+            ...process.env,
+            PATH: `${join(root, "bin")}:${process.env.PATH}`,
+            PR_HEAD: tip,
+            GH_CI: join(root, "gh-ci.mjs"),
+            GH_CI_FIXTURE: join(root, "fixture.json"),
+            RISA_CI_POLL: "0",
+            RISA_NOTICES_DIR: join(root, "notices"),
+            RISA_LAND_WATCH: "1",
+            GH_RUN_PENDING: pending,
+            GH_CANCEL_LOG: cancels,
+          },
+        },
+      );
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (out += d));
+      const code = new Promise((done) => child.on("exit", done));
+      const live = join(root, "fixture.json.902");
+      await expect
+        .poll(() => existsSync(live) && readFileSync(live, "utf8") === tip, { timeout: scaledWait(30_000) })
+        .toBe(true);
+      // Pushed from a clone, so only land's watcher fetches origin/dev (RISA-1509).
+      const other = join(root, "other");
+      execFileSync("git", ["clone", "-q", "-b", "dev", join(root, "origin.git"), other]);
+      mkdirSync(join(other, "docs"), { recursive: true });
+      writeFileSync(join(other, "docs", "a.md"), "dev's\n");
+      execFileSync("git", ["-C", other, "add", "-A"]);
+      execFileSync("git", [
+        "-C",
+        other,
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "user.name=T",
+        "commit",
+        "-qm",
+        "moved",
+      ]);
+      execFileSync("git", ["-C", other, "push", "-q", "origin", "dev"]);
+      const moved = "refs/test/moved";
+      git("fetch", "-q", "--no-write-fetch-head", join(root, "origin.git"), `dev:${moved}`);
+      git("merge", "-q", "--ff-only", moved);
+      expect(await code, out).not.toBe(0);
+      expect(out).toContain("moved under the gate (the merge with");
+      expect(out).toMatch(/last synced \(the merge with (origin\/)?dev conflicts\)/);
+      expect(readFileSync(cancels, "utf8").trim()).toBe("902");
+      expect(merged()).toBe(false);
+    });
   });
 
   it("--recheck is gone, and says what replaced it", () => {
