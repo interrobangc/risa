@@ -1,0 +1,273 @@
+// land.sh on an unsynced tip, its syncs: land's own and prd.sh sync's (land-unsynced-fixture.mjs).
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { scaledWait } from "./test-limits.mjs";
+import { root, repo, git, commit } from "./land-fixture.mjs";
+import {
+  OWN,
+  inWt,
+  steps,
+  env,
+  go,
+  toDev,
+  started,
+  atTip,
+  syncIt,
+  useUnsyncedRepo,
+} from "./land-unsynced-fixture.mjs";
+
+useUnsyncedRepo();
+
+describe("land.sh on an unsynced tip", () => {
+  it("syncs over a shared file, and leaves a merge that conflicts to finish", () => {
+    started({ "web/a.ts": "mine", [OWN]: "own" });
+    toDev({ "web/a.ts": "theirs" });
+    const r = go();
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toContain("land syncs prd/throwaway-x, and CI tests the synced tip");
+    expect(r.stderr).toContain("has moved since prd/throwaway-x last synced");
+    expect(r.stderr).toContain("changed web/a.ts");
+    expect(r.stderr).toContain("land's sync stopped: finish the merge in");
+    expect(r.stderr).not.toContain("prd check");
+    expect(steps()).toEqual([]);
+  });
+
+  // landing-ci-only: where a sync fixes the drift and a CI tier runs, land syncs the
+  // branch itself and the gate tests the synced tip; no local check runs.
+  describe("syncing instead of refusing", () => {
+    const green = (tip = "") => ({
+      version: 1,
+      commit: tip,
+      runId: "902",
+      tier: "components",
+      ranTier: "components",
+      kind: "green",
+      flaky: [],
+      brake: { jobs: [], tests: [], files: [] },
+      failed: { tests: [], files: [], jobs: [], unnamedJobs: [] },
+    });
+    const ciGreen = () =>
+      writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green() }));
+    const synced = () => {
+      expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "prd/throwaway-x"));
+      expect(
+        execFileSync("git", ["-C", repo, "merge-base", "--is-ancestor", "dev", "prd/throwaway-x"]).length,
+      ).toBe(0);
+    };
+
+    it("syncs when dev brings a package.json, and lands on the synced tip's CI run", () => {
+      started({ "web/b.ts": "2", [OWN]: "own" });
+      toDev({ "web/package.json": "x" });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain("web/package.json");
+      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      expect(r.stdout).toContain("check: CI green at components");
+      expect(steps()).toEqual([]);
+      synced();
+    });
+
+    it("syncs and reruns CI when the merged result doesn't typecheck", () => {
+      started({ "web/b.ts": "2", [OWN]: "own" });
+      toDev({ "web/dev.ts": "d" });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1", PNPM_FAIL: "1" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(steps()).toEqual(["typegen", "typecheck"]);
+      expect(r.stdout).toContain("the merged result doesn't typecheck): land syncs");
+      expect(r.stdout).not.toContain("landed on an unsynced tip");
+      synced();
+    });
+
+    it("refuses after RISA_LAND_SYNC_MAX syncs", () => {
+      started({ "web/b.ts": "2", [OWN]: "own" });
+      toDev({ "web/package.json": "x" });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1", RISA_LAND_SYNC_MAX: "0" });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("land synced it 0 times already");
+      atTip();
+    });
+
+    it("stops the gate when dev moves onto a shared file under it, cancels the run, syncs and lands", async () => {
+      started({ "web/b.ts": "2", [OWN]: "own" });
+      ciGreen();
+      const pending = join(root, "pending");
+      const cancels = join(root, "cancels.log");
+      writeFileSync(pending, "");
+      const first = git("rev-parse", "prd/throwaway-x");
+      let out = "";
+      const child = spawn(
+        "bash",
+        ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
+        {
+          cwd: repo,
+          env: {
+            ...process.env,
+            ...env(),
+            PATH: `${join(root, "bin")}:${process.env.PATH}`,
+            RISA_PR_THROWAWAY: "1",
+            PR_HEAD: first,
+            PR_HEAD_REMOTE: "1",
+            RISA_LAND_WATCH: "1",
+            GH_RUN_PENDING: pending,
+            GH_CANCEL_LOG: cancels,
+          },
+        },
+      );
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (out += d));
+      const code = new Promise((done) => child.on("exit", done));
+      const live = join(root, "fixture.json.902");
+      await expect
+        .poll(() => existsSync(live) && readFileSync(live, "utf8") === first, { timeout: scaledWait(30_000) })
+        .toBe(true);
+      // A shared file from elsewhere, pushed to origin while the run is in progress.
+      const other = join(root, "other");
+      execFileSync("git", ["clone", "-q", "-b", "dev", join(root, "origin.git"), other]);
+      mkdirSync(join(other, "web"), { recursive: true });
+      writeFileSync(join(other, "web", "b.ts"), "2");
+      writeFileSync(join(other, "web", "c.ts"), "c");
+      execFileSync("git", ["-C", other, "add", "-A"]);
+      execFileSync("git", [
+        "-C",
+        other,
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "user.name=T",
+        "commit",
+        "-qm",
+        "moved",
+      ]);
+      execFileSync("git", ["-C", other, "push", "-q", "origin", "dev"]);
+      // Local dev takes the move (land's sync merges it) without touching
+      // origin/dev: land's watcher alone fetches that ref, and a fetch of it here
+      // raced the watcher's ("cannot lock ref", RISA-1509). By path, not by the
+      // remote's name, so git updates no remote-tracking ref; into a ref of the
+      // test's own, not FETCH_HEAD, which the watcher's fetch rewrites.
+      const moved = "refs/test/moved";
+      git("fetch", "-q", "--no-write-fetch-head", join(root, "origin.git"), `dev:${moved}`);
+      git("merge", "-q", "--ff-only", moved);
+      expect(await code, out).toBe(0);
+      expect(out).toContain("moved under the gate");
+      expect(out).toContain("cancelled run 902 on ci/components/prd-throwaway-x");
+      expect(out).not.toContain("could not delete");
+      expect(readFileSync(cancels, "utf8").trim()).toBe("902");
+      expect(out).toContain("land syncs prd/throwaway-x");
+      expect(readFileSync(live, "utf8")).not.toBe(first);
+      synced();
+    });
+  });
+
+  it("sync skips a merge dev's changes don't need, and --force merges them", () => {
+    started();
+    toDev({ "web/dev.ts": "d" });
+    const before = inWt("rev-parse", "HEAD");
+    const skip = syncIt();
+    expect(skip.status, skip.stdout + skip.stderr).toBe(0);
+    expect(skip.stdout).toContain("needs no merge");
+    expect(inWt("rev-parse", "HEAD")).toBe(before);
+    const forced = syncIt("--force");
+    expect(forced.status, forced.stdout + forced.stderr).toBe(0);
+    expect(forced.stdout).toContain("Merged dev into prd/throwaway-x");
+  });
+
+  it("sync merges when dev brings something risky", () => {
+    started();
+    toDev({ "eslint.config.js": "export default [];" });
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
+  });
+
+  // RISA-1287: the fixture config's quarantine list is quarantine.txt.
+  const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
+  it("sync merges when dev un-quarantines a test and changes its file", () => {
+    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
+    started();
+    toDev({ "quarantine.txt": "", "web/flaky.test.ts": "fixed" });
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("dev took web/flaky.test.ts out of quarantine");
+    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
+    expect(inWt("show", "HEAD:web/flaky.test.ts")).toBe("fixed");
+  });
+
+  it("sync still skips the merge when dev only adds a quarantine line", () => {
+    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
+    started();
+    toDev({ "quarantine.txt": `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`, "web/dev.ts": "d" });
+    const added = syncIt();
+    expect(added.status, added.stdout + added.stderr).toBe(0);
+    expect(added.stdout).toContain("needs no merge");
+    expect(inWt("show", "HEAD:quarantine.txt")).toContain("web/other.test.ts");
+  });
+
+  it("sync still skips the merge when dev drops a quarantine line for a file it didn't change", () => {
+    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
+    started();
+    toDev({ "quarantine.txt": "", "web/dev.ts": "d" });
+    const dropped = syncIt();
+    expect(dropped.status, dropped.stdout + dropped.stderr).toBe(0);
+    expect(dropped.stdout).toContain("needs no merge");
+    expect(inWt("show", "HEAD:quarantine.txt")).toBe("");
+  });
+
+  // RISA-1299: an earlier skip-merge sync took dev's list as its own commit; dev
+  // then edits it again (here the very line the branch took), which git would stop on.
+  const TAKEN = `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`;
+  const takeList = () => {
+    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
+    started();
+    toDev({ "quarantine.txt": TAKEN, "web/dev.ts": "d" });
+    const took = syncIt();
+    expect(took.status, took.stdout + took.stderr).toBe(0);
+    expect(took.stdout).toContain("Took dev's CI lists (quarantine.txt)");
+  };
+  const EDITED = `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\nweb/third.test.ts\tthird\tB-8\n`;
+
+  // RISA-1448: a list the branch only took is dev's, so dev editing it again is no
+  // reason to merge: the next sync takes it again.
+  it("sync takes a quarantine list an earlier skip-merge sync took again, with no merge", () => {
+    takeList();
+    toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("Took dev's CI lists (quarantine.txt)");
+    expect(r.stdout).toContain("needs no merge");
+    expect(inWt("show", "HEAD:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+  });
+
+  it("sync merges over a quarantine list an earlier skip-merge sync took", () => {
+    takeList();
+    toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
+    const r = syncIt("--force");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
+    expect(r.stdout + r.stderr).not.toContain("CONFLICT");
+    expect(inWt("show", "HEAD:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+    expect(inWt("status", "--porcelain")).toBe("");
+  });
+
+  it("sync still stops on a list the branch edited itself", () => {
+    commit({ "quarantine.txt": QUARANTINED }, "quarantine a flake");
+    started({ [OWN]: "own", "quarantine.txt": `${QUARANTINED}web/mine.test.ts\tmine\tB-9\n` });
+    toDev({ "quarantine.txt": `${QUARANTINED}web/theirs.test.ts\ttheirs\tB-10\n`, "web/dev.ts": "d" });
+    const r = syncIt();
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("stopped on conflicts");
+  });
+
+  it("sync treats a backlog archive commit as no drift", () => {
+    started();
+    toDev({ "plans/backlog-archive.md": "archived" });
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("up to date");
+  });
+});
