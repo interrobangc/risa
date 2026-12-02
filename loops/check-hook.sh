@@ -59,7 +59,8 @@
 # slice has no Check field, in a config that sets commands.affectedTests, runs
 # the static step as above and then, as its `unit` step, commands.affectedTests
 # with the files the slice changed appended (`git diff --name-only BASE...HEAD`,
-# deleted files dropped): Risa's `vitest related --run`, the tests importing them.
+# deleted files dropped; a slice that merged the trunk, only its own changes, lib.sh's
+# slice_own_changes, RISA-1474): Risa's `vitest related --run`, the tests importing them.
 # No changed file: no test runs, and it says so. A failure goes into `failed` as
 # the command's text. No affectedTests: the hook, as above. vitest related follows
 # imports, so a changed file under loops/, ci/ or bin/ that no import reaches (a
@@ -210,12 +211,24 @@ names_files() {
 # them, which no import reaches (RISA-1284), and those importing a deleted module,
 # which `vitest related` can't follow, into `named`; `script_mode` is full when one
 # is a script no test names, `unnamed` those scripts.
+own_changed=0
 changed_files() {
-  local diff f scripts script_tests importers
+  local diff own f scripts script_tests importers
   diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
     echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
     exit 2
   }
+  # A slice's own changes, not the trunk's it merged (lib.sh: slice_own_changes,
+  # RISA-1474), as prd.sh hands the plan; `own_changed` says they are fewer, for
+  # related_tests.
+  if [[ $mode == slice ]]; then
+    own=$(slice_own_changes "$top" "$base" <<< "$diff") || {
+      echo "The slice check can't list the slice's own changes against $base, so it can't run their tests." >&2
+      exit 2
+    }
+    [[ $own == "$diff" ]] || own_changed=1
+    diff=$own
+  fi
   changed=() gone=() named=() script_mode="" unnamed=""
   while IFS= read -r f; do
     [[ -z $f ]] || changed+=("$f")
@@ -274,12 +287,24 @@ all_tests() { git -C "$top" ls-files -- '*.test.*' '*.spec.*'; }
 # related_tests FILE…: the test files commands.affectedTests would run, when it
 # runs `vitest related`: Vitest's list of those the changes since the merge base
 # with BASE reach, and FILE…, each once, one per line. Any other command: false.
+# A slice that merged the trunk (own_changed): those its own changes reach, the
+# `changed` list, which `vitest list` can't take as files (it has no --related):
+# --changed names a file holding it, and changed-list.mjs, as Vitest's VCS provider,
+# reads it (RISA-1474).
 related_tests() {
-  local cmd since listed
+  local cmd since listed list="" code=0
   cmd=$(config_get commands.affectedTests 2>/dev/null) || return 1
   [[ $cmd == *"vitest related"* ]] || return 1
-  since=$(git -C "$top" merge-base "$base" HEAD 2>/dev/null) || return 1
-  listed=$(cd "$top" && eval "${cmd%%vitest related*}vitest list --filesOnly --changed $since" 2>/dev/null) || return 1
+  if ((own_changed)); then
+    list=$(mktemp "${TMPDIR:-/tmp}/risa-changed.XXXXXX") || return 1
+    printf '%s\n' ${changed[@]+"${changed[@]}"} > "$list"
+    since="$(printf %q "$list") --experimental.vcsProvider $(printf %q "$(cd "$here" && pwd)/changed-list.mjs")"
+  else
+    since=$(git -C "$top" merge-base "$base" HEAD 2>/dev/null) || return 1
+  fi
+  listed=$(cd "$top" && eval "${cmd%%vitest related*}vitest list --filesOnly --changed $since" 2>/dev/null) || code=$?
+  [[ -z $list ]] || rm -f "$list"
+  ((!code)) || return 1
   { sed -E 's/^\[[^]]*\] //' <<< "$listed"; printf '%s\n' "$@"; } | { grep -E '\.(test|spec)\.' || true; } | sort -u
 }
 # over_cap FILE…: whether the test files related_tests FILE… lists (FILE…: the
@@ -491,6 +516,13 @@ if ((narrow)); then
   only+=(--ran)
 elif ((by_diff)); then
   only+=(--diff "$base")
+  # A slice that merged the trunk: its own changes (RISA-1474), in the state's
+  # folder (check-run.sh removes it); with no state, the diff since BASE.
+  if [[ -n ${RISA_CHECK_STATE:-} ]] && diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") &&
+    own=$(slice_own_changes "$top" "$base" <<< "$diff") && [[ $own != "$diff" ]]; then
+    printf '%s\n' "$own" > "$RISA_CHECK_STATE/changed"
+    only+=(--diff-files "$RISA_CHECK_STATE/changed")
+  fi
 elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/projects ]]; then
   # The hook ran: the projects it ran and passed aren't run again (RISA-1273).
   hook_ran=()

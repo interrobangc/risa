@@ -779,10 +779,12 @@ land_unsynced() {
   [[ -n $unsynced ]] || return 0
   [[ $gate_kind != brake ]] || refuse_cause=brake
   [[ $gate_kind != brake ]] || drift_refusal "CI reads a brake, so it lands only synced"
-  local tip0 pass go now base lint n ran
+  local tip0 pass go now base lint md verdict n ran shared
   tip0=$(git -C "$main" rev-parse "$branch")
   for pass in 1 2; do
-    IFS=$'\t' read -r go now base lint <<< "$(unsynced_verdict "$drift_ref" "$branch")"
+    verdict=$(unsynced_verdict "$drift_ref" "$branch")
+    IFS=$'\t' read -r go now base _ <<< "$verdict"
+    lint=$(cut -f4 <<< "$verdict") md=$(cut -f5 <<< "$verdict")
     if [[ $go != go ]]; then resync_why=$now; return 0; fi
     refuse_dev_brake "$now"
     [[ -z $unsynced_tc ]] || typecheck_merge "$now" "$lint"
@@ -804,10 +806,17 @@ land_unsynced() {
   [[ -z $lint ]] || ran="only the merged result's typecheck and lint ran"
   [[ -n $unsynced_tc ]] || ran="Markdown only, so no typecheck ran"
   ((n == 1)) && n="1 commit" || n="$n commits"
-  unsynced_line="Landed on an unsynced tip: $trunk had $n since the last sync, sharing no file with it"
+  shared="sharing no file with it"
+  # Markdown both sides changed isn't shared, but the merge took it (RISA-1482).
+  if [[ -n $md ]]; then
+    local md_n=${md%% *} md_files="Markdown files"
+    ((md_n != 1)) || md_files="Markdown file"
+    shared="sharing no code file with it (the merge also took $md_n $md_files both changed: ${md#* })"
+  fi
+  unsynced_line="Landed on an unsynced tip: $trunk had $n since the last sync, $shared"
   # Dev brought lint rules: the body says the merge was linted under them.
   [[ -z $lint || -z $unsynced_tc ]] || unsynced_line+="; only the merged result's typecheck and lint ran"
-  unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, sharing no file with it; $ran"
+  unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, $shared; $ran"
   echo "$unsynced_report"
 }
 # flake_args → the `ci file` arguments for this landing. A local landing outside the

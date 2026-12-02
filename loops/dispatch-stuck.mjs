@@ -313,7 +313,7 @@ export function stallOf(
   /** @type {any[]} */ beats,
   /** @type {{ busy: boolean, job?: boolean, openAsk: boolean, watch: WatchState, marks: { slice: string, at: string }[],
    *   eff: (t: number | null) => number | null, limitMs: number, notifiedMs?: number, now: number,
-   *   slices?: any[], sliceJob?: boolean }} */ f,
+   *   slices?: any[], sliceJob?: boolean, live?: string[] }} */ f,
 ) {
   const own = beats.find((h) => !h.agent);
   // Reopened, and no turn of its own since (RISA-1303): it needs no heartbeat, since a
@@ -369,6 +369,9 @@ export function stallOf(
     };
   let oldest = null;
   for (const [n, a] of Object.entries(f.watch?.actions ?? {})) {
+    // A slice with no worktree left (its wave landed): an action the watch never
+    // cleared is no one's to handle (RISA-1581). `f.live`: the topic's slice numbers.
+    if (f.live && !f.live.includes(String(n))) continue;
     const since = f.eff(ms(a?.since));
     if (since === null || f.now - since < f.limitMs) continue;
     if (f.marks.some((m) => String(m.slice) === n && (ms(m.at) ?? 0) >= (ms(a.since) ?? 0))) continue;
@@ -387,14 +390,15 @@ export function stallOf(
  * This tick's stuck actions, in the order to apply them. Pure.
  * @param {{ sessions: StuckSession[], heartbeats?: any[], running?: Set<string>,
  *   jobs?: ReturnType<typeof liveJobs>, asks?: any[],
- *   watch?: Record<string, { state: WatchState, marks: { slice: string, at: string }[] }>,
+ *   watch?: Record<string, { state: WatchState, marks: { slice: string, at: string }[], live?: string[] }>,
  *   entries?: Record<string, StuckEntry>, reported?: string[], paused?: boolean,
  *   clockFrom?: number | null, limitMs: number, notifiedMs?: number, now: number,
  *   gates?: import("./dispatch-context.mjs").RotationGates,
  *   idleWhy?: (topic: string) => string | null }} facts `heartbeats`: every
  *   record (heartbeat.mjs), stale ones too; `running`: sessions with a busy command under
  *   them; `jobs`: every job record, its state read (liveJobs; a running one of a
- *   session's topic, topicJob, counts as running, RISA-1469); `asks`: every ask; `watch`: each topic's watch state and marks; `gates`: what stops
+ *   session's topic, topicJob, counts as running, RISA-1469); `asks`: every ask; `watch`: each topic's watch state and marks,
+ *   and `live`, its slice numbers with a worktree (unset: every action counts); `gates`: what stops
  *   a rotation on this machine (rotationGate); `idleWhy`: why a standing topic sits idle
  *   (land-idle.mjs standingIdleWhy), or null; asked only for a question about to be filed
  * @returns {StuckAction[]}
@@ -455,6 +459,7 @@ export function stuckDecision({
         openAsk: asks.some((a) => a.topic === topic && a.id !== e?.askId && awaitsAnswer(a)),
         watch: watch[topic]?.state ?? null,
         marks: watch[topic]?.marks ?? [],
+        live: watch[topic]?.live,
         eff,
         limitMs,
         notifiedMs,

@@ -32,4 +32,4 @@ Each turn costs its whole context:
 - **Hand off** after `{{prd}} stack down`, then wait: a CI failure may come back.
 - **Bye** (just 'bye'): hand-off ready, stack down, then `{{prd}} bye`; send your orchestrator what it lists.
 - **A fix request is only:** your prompt's steps: one `--no-ff` merge of `prd/<topic>`, a new commit, its check, a new hand-off.
-- **Headless** (your prompt says so): open the final hand-off with `Hand-off: slice <n>`; past 300k, commit, write a brief and run `{{prd}} rotate --self --brief <file>`, not an unfinished hand-off.
+- **Headless** (your prompt says so): open the final hand-off with `Hand-off: slice <n>`; past 300k, commit, write a brief and run `{{prd}} rotate --self --brief <file>`, not an unfinished hand-off; a private store keeps the brief until the fresh session has it.

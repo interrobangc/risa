@@ -3,6 +3,7 @@
 // action and its reasons out.
 import { describe, expect, it } from "vitest";
 import { toolCmd } from "./config.mjs";
+import { stateOf } from "../backlog/registry.mjs";
 import {
   DEFAULT_CAPS,
   DISPATCH_SESSION,
@@ -410,6 +411,27 @@ describe("rule 5: fixes topics", () => {
       ...runningFacts(["fixes-ui"]),
     });
     expect(p).toMatchObject({ action: "start", topic: "fixes-tooling" });
+  });
+
+  // RISA-1623: the pick's rows are the registry's (`prd list`): an item's prd= alone makes no row.
+  it("a removed topic (no row) with a triaged item, or a done (retired) standing one, is never started", () => {
+    const facts = {
+      plans: new Set(),
+      worktrees: new Set(),
+      waiting: new Map([
+        ["fixes-gone", 1],
+        ["fixes-old", 1],
+      ]),
+    };
+    const listed = [
+      { topic: "fixes-old", flags: ["standing", "done"], after: [], hot: [] },
+      { topic: "fixes-bug", flags: ["standing"], after: [], hot: [] },
+    ].map((r) => ({ ...r, state: stateOf(r, facts), waiting: facts.waiting.get(r.topic) ?? 0 }));
+    const p = go({ rows: listed });
+    expect(p.action).toBe("none");
+    expect(listed.find((r) => r.topic === "fixes-old")?.state).toBe("done");
+    expect(p.reasons.some((r) => r.topic === "fixes-gone")).toBe(false);
+    expect(whyOf(p, "fixes-bug")).toBe("no waiting items");
   });
 
   it("a second fixes topic still waits on a shared hot file, a full lane cap, or a topic running alone", () => {

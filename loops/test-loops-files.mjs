@@ -22,6 +22,17 @@ import { ROOT, reachable } from "./test-backlog-files.mjs";
 export const DISPATCH_ROOTS = ["loops/dispatch.mjs", "loops/ask.mjs", "loops/bye.mjs"];
 
 /**
+ * session.sh's entry points: the modules it runs (their imports follow) as roots, and
+ * its shell and settings files as extra, for a fixture that starts a session through it.
+ */
+export const SESSION_SH = {
+  roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
+    (f) => `loops/${f}`,
+  ),
+  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+};
+
+/**
  * The loops/ files (names, sorted) reachable from opts.roots, with opts.extra.
  * @param {{ roots?: string[], extra?: string[], root?: string }} [opts]
  * @returns {string[]}

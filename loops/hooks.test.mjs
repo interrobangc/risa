@@ -10,7 +10,8 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { fact, factList, runHook } from "./hooks.mjs";
 import { collectFacts } from "./inventory-facts.mjs";
 import { inventory } from "./inventory.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -115,6 +116,44 @@ describe("runHook", () => {
       env: withHooks("fail", { stackReady: "echo half=1; echo boom >&2; exit 3" }),
     });
     expect(r).toEqual({ status: 3, ok: false, out: "half=1", err: "boom" });
+  });
+});
+
+// RISA-1582: the testDb hook runs from the main checkout, so `risa test-db use`
+// (or create) with no name names the .loops worktree it runs in.
+describe("risa test-db", () => {
+  it("names the worktree it runs in for use with no name, the given name as given, none from main", () => {
+    const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    raw.hooks = { ...raw.hooks, testDb: 'printf "arg=%s\\n" hook' };
+    const config = join(root, "testdb-config.json");
+    writeFileSync(config, JSON.stringify(raw));
+    const main = join(root, "testdb-main");
+    makeRepo(main, { config });
+    const added = runGroup(
+      "git",
+      ["-C", main, "worktree", "add", "-q", "-b", "part/x/1", join(main, ".loops/x-1")],
+      {
+        encoding: "utf8",
+      },
+    );
+    expect(added.status, String(added.stderr)).toBe(0);
+    const env = { ...process.env };
+    delete env.RISA_CONFIG;
+    const args = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => {
+      const r = runGroup("bash", [join(main, "loops/prd.sh"), "test-db", ...a], {
+        cwd,
+        encoding: "utf8",
+        env,
+      });
+      expect(r.status, String(r.stderr)).toBe(0);
+      return factList("arg", String(r.stdout)).slice(1);
+    };
+    const wt = join(main, ".loops/x-1");
+    expect(args(wt, "use")).toEqual(["use", "x-1"]);
+    expect(args(wt, "create")).toEqual(["create", "x-1"]);
+    expect(args(wt, "use", "other")).toEqual(["use", "other"]);
+    expect(args(wt, "status")).toEqual(["status"]);
+    expect(args(main, "use")).toEqual(["use"]);
   });
 });
 

@@ -22,19 +22,12 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { personaFor } from "./flavor.mjs";
 import { processOf, writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
-/** session.sh's loops/ files: the modules it runs (and their imports), its shell and settings files. */
-const SCRIPTS = {
-  roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
-    (f) => `loops/${f}`,
-  ),
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
-};
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" > "$STUB_STATE/config-dir"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
@@ -70,7 +63,7 @@ beforeAll(() => {
   repo(tool, "tool");
   repo(project, "project");
   mkdirSync(join(tool, "loops"));
-  copyLoops(tool, SCRIPTS);
+  copyLoops(tool, SESSION_SH);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   mkdirSync(outside);
   const stub = join(root, "claude-stub");
@@ -209,6 +202,32 @@ describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
     expect(session(project).status).toBe(0);
     expect(args()).not.toContain("--session-id");
     expect(record(project).session).toBeUndefined();
+  });
+});
+
+describe("session.sh and the last session's hand-off (RISA-1635)", () => {
+  const sessions = () => join(project, ".loops/.sessions");
+  const run = (/** @type {string[]} */ args, /** @type {string[]} */ opts = []) =>
+    runGroup("bash", [join(tool, "loops/session.sh"), "prd-quay", ...opts, "--", ...args], {
+      cwd: project,
+      encoding: "utf8",
+      env,
+    });
+  const rec = () => JSON.parse(readFileSync(join(sessions(), "prd-quay.json"), "utf8"));
+
+  it("a fresh start clears handedOff; --continue and --resume keep it", () => {
+    const handed = ["/r/.loops/quay-3", "slice/quay/4"];
+    writeRecord(sessions(), "prd-quay", { kind: "prd", handedOff: handed });
+    expect(run(["a prompt"]).status).toBe(0);
+    expect(rec().handedOff).toBeUndefined();
+    for (const args of [
+      ["--continue", "carry on"],
+      ["--resume", "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21"],
+    ]) {
+      writeRecord(sessions(), "prd-quay", { handedOff: handed });
+      expect(run(args).status).toBe(0);
+      expect(rec().handedOff).toEqual(handed);
+    }
   });
 });
 
