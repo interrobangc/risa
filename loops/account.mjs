@@ -682,7 +682,7 @@ export function useText(from, to) {
  * @param {string} account @param {string} at
  */
 async function unpinLanes(account, at) {
-  let dir = null;
+  let dir;
   try {
     dir = (await import("./sessions.mjs")).defaultDir();
   } catch {
