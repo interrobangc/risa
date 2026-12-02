@@ -73,7 +73,11 @@
 //                     checkout's), or any with --no-link (or RISA_NO_LINK=1, which
 //                     `risa ship --no-link` sets), keeps the ask when it doesn't run the
 //                     install: step=this machine still runs v<x>: ask the user to link
-//                     v<version>: ln -sf …. The ship's report and output end with the steps.
+//                     v<version>: ln -sf …. After a relink, an installed autostart job that
+//                     runs another release's watchdog is reinstalled from the install in its
+//                     own project dir (RISA-1463): step=autostart job now runs v<version>, or
+//                     a step saying the reinstall failed (never the ship's failure); no job
+//                     installed, nothing. The ship's report and output end with the steps.
 //
 // check and ship take the release base from RISA_SHIP_AT when it is set (RISA-1453;
 // loops/ship.mjs sets it to check's tip=, so a push to main between them moves
@@ -1107,16 +1111,56 @@ function linkLine(version, dir, noLink) {
   const link = binLink();
   if (!noLink && link) {
     const r = relink(link, dir);
-    if (r.relinked) return `step=${r.line}`;
-    if (/^left .*: it runs v.* already$/.test(r.line)) return null;
-    if (/^left .*: it runs v/.test(r.line)) return `link=${r.line}`;
+    if (r.relinked) return { line: `step=${r.line}`, relinked: true };
+    if (/^left .*: it runs v.* already$/.test(r.line)) return { line: null, relinked: false };
+    if (/^left .*: it runs v/.test(r.line)) return { line: `link=${r.line}`, relinked: false };
   }
   const ask = linkStep(version, dir);
-  return ask ? `step=${ask}` : null;
+  return { line: ask ? `step=${ask}` : null, relinked: false };
+}
+
+/**
+ * After a relink (RISA-1463): an installed autostart job that runs another release's
+ * watchdog (the install's own autostart.mjs's otherRelease) is reinstalled from the
+ * install, in the job's own project dir (jobMainOf), as step=autostart job now runs
+ * v<version>; a failure is a step line too, never the ship's. No job, or one on this
+ * release: null (nothing else installs one).
+ * @param {string} version @param {string} dir
+ * @returns {Promise<string | null>}
+ */
+async function autostartLine(version, dir) {
+  const script = join(dir, "loops", "autostart.mjs");
+  /** @type {any} */
+  let a;
+  try {
+    a = await import(pathToFileURL(script).href);
+  } catch (e) {
+    return `step=couldn't check the autostart job: ${/** @type {Error} */ (e).message}`;
+  }
+  const other = a.otherRelease();
+  if (!other) return null;
+  const was = other.runs ?? other.file;
+  let main = null;
+  try {
+    main = a.jobMainOf(a.where().kind, readFileSync(other.file, "utf8"));
+  } catch {
+    /* unread: said below */
+  }
+  if (!main)
+    return `step=the autostart job runs another release's watchdog (${was}) and its project dir can't be read: run risa autostart install in it`;
+  const r = spawnSync(process.execPath, [script, "install", "--main", main], {
+    cwd: existsSync(main) ? main : undefined,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: STEP_MS,
+  });
+  return r.status === 0
+    ? `step=autostart job now runs v${version}`
+    : `step=the autostart job still runs another release's watchdog (${was}): reinstalling it failed: ${tail(r)}`;
 }
 
 /** The notify verb; NO_LINK (--no-link, or RISA_NO_LINK=1) leaves the `risa` link alone. */
-export function notify(/** @type {string} */ version, noLink = process.env.RISA_NO_LINK === "1") {
+export async function notify(/** @type {string} */ version, noLink = process.env.RISA_NO_LINK === "1") {
   const dir = installDir(version);
   const risa = join(dir, "bin", "risa");
   if (!existsSync(risa)) refuse(`no install at ${dir} (the smoke phase makes it)`);
@@ -1184,7 +1228,9 @@ export function notify(/** @type {string} */ version, noLink = process.env.RISA_
   const pinned = pinnedBelow(version, [self, ...(machine?.repos ?? []).map((r) => r.path)]);
   if (pinned) say(`step=${pinned}`);
   const link = linkLine(version, dir, noLink);
-  if (link) say(link);
+  if (link.line) say(link.line);
+  const job = link.relinked ? await autostartLine(version, dir) : null;
+  if (job) say(job);
   if (failed.length) refuse(`no report or message reached ${failed.join(", ")}`);
 }
 

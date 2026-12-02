@@ -8,6 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  jobMainOf,
   jobPath,
   jobToolOf,
   LABEL,
@@ -437,6 +438,17 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     write("/old/risa 50%/loops");
     expect(otherRelease({ env })).toMatchObject({ runs: "/old/risa 50%/loops/prd.sh", log: null });
     expect(otherRelease({ env, tool: "/old/risa 50%/loops" })).toBeNull();
+  });
+
+  it("jobMainOf reads the job's project dir back from the plist and the service (RISA-1463)", () => {
+    expect(jobMainOf("launchd", plist({ main: "/Users/someone/a&b repo", path: "/usr/bin" }))).toBe(
+      "/Users/someone/a&b repo",
+    );
+    const { service, timer } = units({ main: "/home/someone/my 50% repo", path: "/usr/bin", tool: "/t" });
+    expect(jobMainOf("systemd", service)).toBe("/home/someone/my 50% repo");
+    expect(jobMainOf("systemd", timer)).toBeNull();
+    expect(jobMainOf("launchd", "")).toBeNull();
+    expect(jobMainOf("systemd", "[Service]\nType=oneshot\n")).toBeNull();
   });
 
   it("is nothing when no autostart host can be told", () => {

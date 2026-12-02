@@ -416,6 +416,85 @@ describe("the link step (RISA-1316)", () => {
     git("worktree", "remove", "--force", dir);
   }, 60_000);
 
+  /** A fake launchd host in ROOT: its LaunchAgents folder, a launchctl that does nothing, and what autostart install needs. */
+  const launchdHost = () => {
+    const id = Math.random().toString(36).slice(2);
+    const agents = join(root, `agents-${id}`);
+    const sbin = join(root, `sbin-${id}`);
+    mkdirSync(sbin, { recursive: true });
+    writeFileSync(join(sbin, "launchctl"), '#!/bin/sh\ncase $1 in print) exit 1;; esac\nexit 0\n');
+    chmodSync(join(sbin, "launchctl"), 0o755);
+    mkdirSync(join(root, `iTerm-${id}.app`), { recursive: true });
+    const main = join(root, `job-main-${id}`);
+    mkdirSync(join(main, ".loops"), { recursive: true });
+    return {
+      main,
+      file: join(agents, "com.sample-ship.prd-watchdog.plist"),
+      env: {
+        RISA_HOST_AUTOSTART: "launchd",
+        RISA_LAUNCH_AGENTS_DIR: agents,
+        RISA_LAUNCHCTL: join(sbin, "launchctl"),
+        RISA_HOST_TABS: "iterm",
+        RISA_ITERM_APP: join(root, `iTerm-${id}.app`),
+        RISA_NODE_BIN: process.execPath,
+      },
+    };
+  };
+  /** A job in HOST's agents folder running TOOL's prd.sh in its main (the install's own plist text). */
+  const job = async (/** @type {ReturnType<typeof launchdHost>} */ host, /** @type {string} */ tool) => {
+    const { plist } = await import("../loops/autostart.mjs");
+    mkdirSync(join(host.file, ".."), { recursive: true });
+    writeFileSync(
+      host.file,
+      plist({ main: host.main, path: "/usr/bin", label: "com.sample-ship.prd-watchdog", tool }),
+    );
+  };
+
+  it("after a relink, moves an autostart job on an older release to the shipped one (RISA-1463)", async () => {
+    expect(smoke(VERSION).status).toBe(0);
+    const dir = installDir(VERSION, home);
+    const old = older("9.9.0");
+    link(join(old, "bin", "risa"));
+    const host = launchdHost();
+    await job(host, join(old, "loops"));
+    const r = hook("notify", VERSION, { ...withLink(), ...host.env });
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(lines(r.out).slice(-2)).toEqual([
+      `step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`,
+      `step=autostart job now runs v${VERSION}`,
+    ]);
+    const text = readFileSync(host.file, "utf8");
+    expect(text).toContain(`<string>${join(dir, "loops", "prd.sh")}</string>`);
+    expect(text).not.toContain(join(old, "loops"));
+    expect(text).toMatch(new RegExp(`<key>WorkingDirectory</key>\\s*<string>${host.main}</string>`));
+    git("worktree", "remove", "--force", dir);
+  }, 60_000);
+
+  it("after a relink, says nothing of autostart with no job installed, and leaves a job on this release alone", async () => {
+    expect(smoke(VERSION).status).toBe(0);
+    const dir = installDir(VERSION, home);
+    link(join(older("9.9.0"), "bin", "risa"));
+    const host = launchdHost();
+    const none = hook("notify", VERSION, { ...withLink(), ...host.env });
+    expect(none.err).toBe("");
+    expect(none.status).toBe(0);
+    expect(lines(none.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
+    expect(none.out).not.toMatch(/autostart/);
+    expect(existsSync(host.file)).toBe(false);
+
+    rmSync(join(home, ".local", "bin", "risa"));
+    link(join(installDir("9.9.0", home), "bin", "risa"));
+    await job(host, join(dir, "loops"));
+    const before = readFileSync(host.file, "utf8");
+    const same = hook("notify", VERSION, { ...withLink(), ...host.env });
+    expect(same.status).toBe(0);
+    expect(lines(same.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
+    expect(same.out).not.toMatch(/autostart/);
+    expect(readFileSync(host.file, "utf8")).toBe(before);
+    git("worktree", "remove", "--force", dir);
+  }, 60_000);
+
   it("says nothing of the link once it runs the shipped install", () => {
     expect(smoke(VERSION).status).toBe(0);
     const dir = installDir(VERSION, home);
