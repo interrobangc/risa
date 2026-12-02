@@ -4,10 +4,11 @@
 // Each case runs prompt.sh in a throwaway repo, on a copy of the fixture project's
 // config with or without those additions.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -68,19 +69,16 @@ function project({ own, additions = ADDITIONS }) {
   const main = join(root, "main");
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "plans"), { recursive: true });
-  for (const f of [
-    "prompt.sh",
-    "lib.sh",
-    "config.mjs",
-    "doc.mjs",
-    "slice-fields.mjs",
-    "slice-brief.mjs",
-    "is-main.mjs",
-    "cross.mjs",
-    "machine.mjs",
-    "flavor.mjs",
-  ])
-    copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoops(main, {
+    roots: [
+      "loops/config.mjs",
+      "loops/doc.mjs",
+      "loops/slice-fields.mjs",
+      "loops/slice-brief.mjs",
+      "loops/cross.mjs",
+    ],
+    extra: ["prompt.sh", "lib.sh"],
+  });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);
   writeFileSync(join(main, "plans/T-prd.md"), "# PRD: T\n");
