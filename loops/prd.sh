@@ -796,6 +796,12 @@ case $cmd in
     # A plan that fails (its line is above) or gives no mode runs no check.
     changed=$(git -C "$dir" diff --name-only "$base" HEAD) ||
       die "check: git couldn't list the changes since $base, so no check ran"
+    # A slice's own changes, not the trunk's it merged (lib.sh: slice_own_changes,
+    # RISA-1474); check-hook.sh lists them the same way.
+    if [[ $asked == slice ]]; then
+      changed=$(slice_own_changes "$dir" "$base" <<< "$changed") ||
+        die "check: git couldn't list the slice's own changes since $base, so no check ran"
+    fi
     plan=$(node "$bin/check-plan.mjs" --mode "$asked" --repo "$dir" --base "$base" --head HEAD <<< "$changed") ||
       die "check: the check plan (check-plan.mjs) failed, so no check ran"
     pmode="" ptooling="" pown=""
