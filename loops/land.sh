@@ -10,7 +10,8 @@
 #
 # Two paths:
 #   the PR path    prd/ branches, and hotfix/ ones with --pr: the branch's open
-#                  PR into dev (the pr command) is merged on GitHub (a merge commit
+#                  PR into dev (the pr command; with none open, land runs pr.sh
+#                  to open it first) is merged on GitHub (a merge commit
 #                  with the -m subject, pinned to the checked tip with
 #                  --match-head-commit, the remote branch deleted), after dev is
 #                  pushed to origin (fast-forward only; a pickup of anything but
@@ -1551,6 +1552,20 @@ fi
 
 # The PR path.
 number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs (gh auth status?)"
+# No open PR: land opens it with pr.sh (RISA-1517), which pushes the trunk and the
+# branch and prints the PR's URL; land has judged the drift already. When pr.sh
+# fails, or there is still none, it stops as before.
+if [[ -z $number ]]; then
+  echo "no open PR from $branch into $trunk: opening it (${prd_cmd} pr $what)"
+  pr_args=(-m "$msg")
+  [[ -z $tier ]] || pr_args+=(--tier "$tier")
+  [[ -z $why ]] || pr_args+=(--why "$why")
+  if bash "$land_here/pr.sh" "$branch" "${pr_args[@]}"; then
+    number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs (gh auth status?)"
+  else
+    echo "pr.sh couldn't open the PR (above)" >&2
+  fi
+fi
 [[ -n $number ]] || die "no open PR from $branch into $trunk: open it with \`${prd_cmd} pr $what\`"
 # pr_read_head POLL WHAT → raw, v, head, state and url from PR #number (dying with
 # WHAT when gh can't read it). Just after a push (land_sync's, or the head push

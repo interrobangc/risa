@@ -10,6 +10,8 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
+import { overBudget } from "./docs-budget.mjs";
+import { LAST_HEADINGS, lastHeading } from "./docs-headings.mjs";
 import { DocError, GENERIC_DIR, dropPointer, fillNames, mergeAdditions, roleDoc, sectionOf } from "./doc.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
@@ -86,6 +88,9 @@ describe("prd doc on the sample project", () => {
       "`x land` and `x b add`",
     );
     expect(fillNames("`{{prd}} land`", {})).toBe("`{{prd}} land`");
+    // The hotfix branch prefix: the config's, else hotfix/ (RISA-1727).
+    expect(fillNames("`{{hotfix}}x`", { branches: { prefixes: { hotfix: "fix/" } } })).toBe("`fix/x`");
+    expect(fillNames("`{{hotfix}}x`", {})).toBe("`hotfix/x`");
   });
 
   it("prints a generic doc alone when the config names nothing for the role", () => {
@@ -304,5 +309,40 @@ describe("the fixture project's roles", () => {
       .filter((p) => readFileSync(p, "utf8").includes("docs/agents/"))
       .map((p) => relative(HERE, p));
     expect(naming).toEqual([]);
+  });
+});
+
+describe("a denied command in the loop and orchestrator docs (RISA-1702)", () => {
+  const read = (/** @type {string} */ name) => readFileSync(join(GENERIC_DIR, name), "utf8");
+
+  it.each([
+    ["loop.md", /hand-off or orchestrator/],
+    ["orchestrator.md", /to the coordinator or user[\s\S]*Brief slice agents the same\./],
+  ])(
+    "%s says a denied command ends that line of work, is reported and never reached another way",
+    (name, reportTo) => {
+      const rule = read(name)
+        .split("\n")
+        .find((l) => l.startsWith("- **A denied command ends that line of work:**"));
+      expect(rule, name).toBeDefined();
+      expect(rule).toMatch(reportTo);
+      expect(rule).toMatch(/report it/);
+      expect(rule).toMatch(
+        /never reach it another way \(another tool or command, an exact path after a denied wildcard\)/,
+      );
+      expect(rule).toMatch(/only a refused chain is split/i);
+    },
+  );
+
+  it("loop.md no longer gives 'never loosen a permission' as the whole rule", () => {
+    expect(read("loop.md")).not.toContain("never loosen a permission");
+  });
+
+  it("both docs stay within their budgets and keep their last headings", () => {
+    expect(overBudget(GENERIC_DIR).filter((l) => /\/(loop|orchestrator)\.md:/.test(l))).toEqual([]);
+    for (const name of ["loop.md", "orchestrator.md"])
+      expect(lastHeading(read(name)), name).toBe(
+        LAST_HEADINGS[/** @type {keyof typeof LAST_HEADINGS} */ (name)],
+      );
   });
 });

@@ -38,6 +38,7 @@ import {
   claudeBin,
   claudeName,
   gh,
+  ghNoiseLine,
   hostTools,
   itermApp,
   launchd,
@@ -390,6 +391,34 @@ describe("the CLIs", () => {
     const missing = cli(["gh", "x"], { PATH: empty });
     expect(missing.status).toBe(127);
     expect(missing.stderr).toMatch(/^host: gh: /);
+  });
+
+  // RISA-1451: gh's event-subscriptions preview warning is dropped from its relayed stderr.
+  it("tell gh's preview warning from its other lines", () => {
+    expect(ghNoiseLine("Event subscriptions are in preview and may not be enabled for your account\n")).toBe(
+      true,
+    );
+    expect(ghNoiseLine("event subscriptions are in preview")).toBe(true);
+    expect(ghNoiseLine("GraphQL: Something went wrong\n")).toBe(false);
+    expect(ghNoiseLine("")).toBe(false);
+  });
+
+  it("relay gh's stderr in order without the preview warning, its exit passed through", () => {
+    stub(
+      "gh",
+      [
+        `printf 'an ordinary line\\n' >&2`,
+        `printf 'Event subscriptions are in preview and may not be enabled for your account\\n' >&2`,
+        `printf 'out\\n'`,
+        `printf 'a last line' >&2`,
+        `exit \${FAIL:-0}`,
+      ].join("\n"),
+    );
+    const r = cli(["gh", "pr", "list"], { FAIL: "3" });
+    expect(r.status).toBe(3);
+    expect(r.stdout).toBe("out\n");
+    expect(r.stderr).toBe("an ordinary line\na last line");
+    expect(cli(["gh", "pr", "list"]).status).toBe(0);
   });
 });
 

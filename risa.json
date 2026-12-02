@@ -57,7 +57,7 @@
     "typegen": "true",
     "toolingTests": "pnpm test",
     "log": "git log --oneline",
-    "docBudget": "pnpm docs:budget",
+    "docBudget": "node loops/docs-budget.mjs",
     "format": "pnpm exec prettier --write --ignore-unknown",
     "datastoreStart": "true",
     "datastoreReset": "true",
@@ -69,7 +69,8 @@
     "ship": "node release/ship.mjs ship",
     "shipSmoke": "node release/ship.mjs smoke",
     "shipNotify": "node release/ship.mjs notify",
-    "testDb": "node loops/test-db.mjs"
+    "testDb": "node loops/test-db.mjs",
+    "docBudget": "node loops/docs-budget.mjs"
   },
   "testProjects": {
     "tooling": ["core:unit", "tooling:unit"],

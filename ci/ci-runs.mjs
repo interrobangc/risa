@@ -170,10 +170,13 @@ export function verdictLines(/** @type {any} */ v) {
   if (v.infra?.notRun?.length) lines.push(`  browser checks not run: ${v.infra.notRun.join(", ")}`);
   else if (v.infra?.crash) lines.push(`  crashed (${v.infra.crash}): ${v.infra.jobs.join(", ")}`);
   else if (v.infra?.jobs?.length) lines.push(`  died before any test: ${v.infra.jobs.join(", ")}`);
-  for (const t of v.time?.breaches ?? [])
+  for (const t of v.time?.breaches ?? []) {
     lines.push(
       `  time: ${t.job} (${t.measure}) ${t.seconds} s, ${t.verdict}${t.verdict === "warn" && !t.armed ? ", not armed" : ""}`,
     );
+    // The project's CI may explain a breach (the files behind it); only strings print.
+    if (Array.isArray(t.detail)) for (const d of t.detail) if (typeof d === "string") lines.push(`    ${d}`);
+  }
   if (v.browser?.length) {
     const count = (/** @type {string} */ result) =>
       v.browser.filter((/** @type {{ result: string }} */ c) => c.result === result).length;
