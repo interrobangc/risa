@@ -1,0 +1,166 @@
+// land.sh's tooling gate (landing-queue-2, slice 4; RISA-1585): with the landing queue
+// live, a tier-none landing whose diff check-plan calls tooling runs the project's
+// tooling tests at the head, on the branch's tip, and their exit code is the gate's
+// verdict; Markdown only, or not live, runs none. On land-fixture.mjs's throwaway repo
+// with the queue on a file (useLandRepo({ queue: true })); the config's
+// commands.toolingTests is a fixture script that logs the commit it ran on and copies the
+// queue file, exiting $TOOLING_RC. The stub gh answers for PR #7 (prd/throwaway-x), a
+// merge pushing the branch to origin's dev and logging it. Every child the test starts
+// (git, land.sh) runs through runGroup.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
+import { root, repo, config, queueFile, GH_CI, useLandRepo } from "./land-fixture.mjs";
+
+useLandRepo({ queue: true });
+// One landing a test: four times the base, as the other landing-queue tests.
+vi.setConfig({
+  testTimeout: scaledWait(4 * BASE.testTimeout),
+  hookTimeout: scaledWait(BASE.hookTimeout),
+});
+
+const GH = `#!/usr/bin/env bash
+case "$1 $2" in
+  "repo view") echo o/r ;;
+  "pr list") echo 7 ;;
+  "pr merge") git push -q origin prd/throwaway-x:dev || exit 1; echo prd/throwaway-x >> "$GH_MERGE_LOG" ;;
+  "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
+    elif [[ -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "api graphql") head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
+    printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$head" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+`;
+
+// The project's tooling tests: the commit and folder they ran in, the queue as it stood.
+const TOOLING = `#!/usr/bin/env bash
+echo "$(git rev-parse HEAD) $PWD" >> "$TOOLING_LOG"
+[[ ! -e "$RISA_LAND_QUEUE_FILE" ]] || cp "$RISA_LAND_QUEUE_FILE" "$TOOLING_QUEUE"
+echo "tooling suite: 1 test ran"
+[[ \${TOOLING_RC:-0} == 0 ]] || echo "tooling suite: fixture-tool.test.mjs failed"
+exit "\${TOOLING_RC:-0}"
+`;
+
+/** CMD ARGS through runGroup: its stdout, trimmed; a failure throws. */
+const run = (cmd, args) => {
+  const r = runGroup(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], limit: 60 });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: exit ${r.status}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
+const git = (...a) => run("git", ["-C", repo, ...a]);
+const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : []);
+const merges = () => lines(join(root, "merges.log"));
+const ran = () => lines(join(root, "tooling.log"));
+const entries = () => (existsSync(queueFile) ? JSON.parse(readFileSync(queueFile, "utf8")).entries : []);
+const originDev = () => git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0];
+const runLog = (kind) =>
+  lines(join(root, "run-log.jsonl"))
+    .map((l) => JSON.parse(l))
+    .filter((e) => e.kind === kind);
+const env = (extra = {}) => ({
+  ...process.env,
+  PATH: `${join(root, "bin")}:${process.env.PATH}`,
+  GH_CI: join(root, "gh-ci.mjs"),
+  GH_CI_FIXTURE: join(root, "fixture.json"),
+  GH_MERGE_LOG: join(root, "merges.log"),
+  TOOLING_SH: join(root, "tooling.sh"),
+  TOOLING_LOG: join(root, "tooling.log"),
+  TOOLING_QUEUE: join(root, "at-tooling.json"),
+  RISA_CI_POLL: "0",
+  RISA_LAND_WATCH: "off",
+  RISA_LAND_QUEUE_POLL: "0.2",
+  RISA_NOTICES_DIR: join(root, "notices"),
+  RISA_LEASE_ROOT: join(root, "leases"),
+  RISA_LOAD_GATE: "off",
+  ...extra,
+});
+const ARGS = ["throwaway-x", "-m", "feat(throwaway-x): t (B-1)", "--no-review", "--by-user"];
+const land = (extra = {}) =>
+  runGroup("bash", ["loops/land.sh", ...ARGS], { cwd: repo, encoding: "utf8", env: env(extra), limit: 90 });
+const out = (r) => r.stdout + r.stderr;
+
+/** prd/throwaway-x changing FILES, its worktree at .loops/throwaway-x, pushed (its PR's head); its tip. */
+const prdBranch = (files) => {
+  git("checkout", "-qb", "prd/throwaway-x");
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  }
+  git("add", "-A");
+  git("commit", "-qm", "work on throwaway-x");
+  git("checkout", "-q", "dev");
+  git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
+  git("push", "-q", "origin", "prd/throwaway-x");
+  return git("rev-parse", "prd/throwaway-x");
+};
+const TOOL = { "loops/throwaway-tool.sh": "#!/usr/bin/env bash\necho tool\n" };
+
+beforeEach(() => {
+  writeFileSync(join(root, "bin", "gh"), GH);
+  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+  writeFileSync(join(root, "tooling.sh"), TOOLING);
+  writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {} }));
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+  const c = JSON.parse(readFileSync(config, "utf8"));
+  writeFileSync(
+    config,
+    JSON.stringify({ ...c, commands: { ...c.commands, toolingTests: 'bash "$TOOLING_SH"' } }),
+  );
+});
+
+describe("land.sh's tooling gate at tier none", () => {
+  it("a tooling change runs the tooling tests once, at the head, on the tip, and lands when they pass", () => {
+    const tip = prdBranch(TOOL);
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(out(r)).toContain("tier: tier none");
+    expect(ran()).toEqual([`${tip} ${join(repo, ".loops", "throwaway-x")}`]);
+    const at = JSON.parse(readFileSync(join(root, "at-tooling.json"), "utf8")).entries;
+    expect(at.map((e) => e.branch)).toEqual(["prd/throwaway-x"]);
+    expect(out(r)).toContain(`check: tooling tests (\`bash "$TOOLING_SH"\`) passed on ${tip.slice(0, 7)}`);
+    expect(runLog("land-tooling")).toMatchObject([{ branch: "prd/throwaway-x", tip, exit: 0 }]);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+    expect(entries()).toEqual([]);
+  });
+
+  it("a failing run refuses as a red gate: nothing merged, the queue left, its last lines shown", () => {
+    const tip = prdBranch(TOOL);
+    const dev = originDev();
+    const r = land({ TOOLING_RC: "3" });
+    expect(r.status, out(r)).toBe(5);
+    expect(ran()).toHaveLength(1);
+    expect(r.stderr).toContain("tooling suite: fixture-tool.test.mjs failed");
+    expect(r.stderr).toContain(
+      `the tooling tests (\`bash "$TOOLING_SH"\`) failed on ${tip.slice(0, 7)} (exit 3)`,
+    );
+    expect(merges()).toEqual([]);
+    expect(originDev()).toBe(dev);
+    expect(entries()).toEqual([]);
+    expect(runLog("land-tooling")).toMatchObject([{ tip, exit: 3 }]);
+    expect(runLog("land-end").at(-1)).toMatchObject({ landed: false, cause: "ci" });
+  });
+
+  it("a Markdown-only landing runs none", () => {
+    prdBranch({ "docs/throwaway.md": "# Throwaway\n" });
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran()).toEqual([]);
+    expect(runLog("land-tooling")).toEqual([]);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  it("not live, a tooling change runs none (today's path)", () => {
+    delete process.env.RISA_LAND_QUEUE_FILE;
+    prdBranch(TOOL);
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(out(r)).not.toContain("landing queue");
+    expect(ran()).toEqual([]);
+    expect(runLog("land-tooling")).toEqual([]);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+});

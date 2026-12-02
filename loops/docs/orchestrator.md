@@ -27,7 +27,7 @@ PRDs run side by side and land alone:
 
 ## The check gate
 
-`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait. Tier none (docs, tooling) runs tooling tests; the tier data's `toolingTier` makes tooling propose that tier. A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift itself, even mid-wait: CI retests. `waveTier` caps a wave before the PRD's last, which takes the PRD's highest.
+`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait. Tier none (docs, tooling) runs tooling tests (`land` does, queued); the tier data's `toolingTier` makes tooling propose that tier. A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift itself, even mid-wait: CI retests. `waveTier` caps a wave before the PRD's last, which takes its highest.
 
 **With a landing queue** (`{{prd}} land --queue` shows it or none; look before the first landing): no wave CI run or sync. Land once the slices are merged and reviewed: the job waits its turn and runs the tier once at the head. No later wave's slice starts while it waits; a refusal at the head is fixed and lands again, at the back.
 
