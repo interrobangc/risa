@@ -6,7 +6,6 @@
 // B-1 is prd/throwaway-x's done item. The stub gh answers for PR #7 (prd/throwaway-x), a
 // merge pushing the branch to origin's dev and logging it; origin's post-receive hook
 // copies the queue file when the quarantine commit arrives.
-import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
