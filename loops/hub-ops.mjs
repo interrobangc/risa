@@ -301,7 +301,7 @@ async function doneNotes(db, a) {
 export const recordsSchema = () => migrationFiles().find((f) => f.name === "fleet-records")?.n ?? Infinity;
 
 /** The kinds the records table holds. */
-export const RECORD_KINDS = ["digest", "machine"];
+export const RECORD_KINDS = ["digest", "machine", "releases", "pin-bump", "usage-notice"];
 
 /** NAME's kind, the hub checked to hold the records table first. */
 async function recordsKind(db, name, a) {
