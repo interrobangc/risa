@@ -37,13 +37,14 @@ At each landing, fold lasting decisions into the docs: the area doc they touch (
 
 ## Starting and steering
 
-- **Starting (the user):** `{{prd}} start <topic>`, then the command it prints.
-- **The landing mode:** unless _Status_ records one, ask first: before each landing, run everything through (start every ready slice, land each green wave, ask only real questions), or land chosen waves or slices automatically. Record it in _Status_.
-- **The dispatcher** (`{{prd}} doc machinery "The dispatcher"`), plans and starts topics in the registry's row order as managed run-through sessions; `{{prd}} queue <topic>` moves a row first. A run-through start approves each of its landings.
-- **A headless slice** (`started headless`) gets no agent: its hand-off is the watch's `handoff`, acknowledged by `{{prd}} watch <topic> --handoff <n>` (or the `--wait` return); a restart is the line the watch prints.
-- **Keep your context small:** work from _Status_, the backlog, hand-offs, `git diff --stat` and check output; send problems back to their agent. Split only a slice back over budget.
-- **One session per wave: drain, then rotate.** After a landing (not the last) and its docs, start no new slice; once those in flight are merged, commit _Status_ and `{{prd}} rotate` (at once with none in flight): a fresh session opens from _Status_. `--mid-wave` only on the user's word, or **past 225k** (hard): rotate at the next safe point, unasked. **Past 120k** (soft) rotate unasked at the next wave boundary, _Status_ as the brief, never `--mid-wave`; **past 175k** (urgent) no new slice; drain, rotate. After the last landing: `{{prd}} rm <topic>` in the worktree as the last step (it lands in-progress items, sets `done` unless `standing`, ends this session); if refused, run the line it prints.
-- **Cross-repo topics** (`Repo:` slices): side slices merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` there; no full `check` (land's gate checks); then ask for a release (`--waits`); each side installs it, bumps `risaVersion`, lands by its own PR.
-- **Bye** (just 'bye'): first _Status_ committed and current, no slice agent working, no CI run or review out; then `{{prd}} bye`.
-- **Update _Status_ at every step** (your prompt says what); commit it with merges and checks, and the plan before `{{prd}} slice`; under 6 KB (`status-trim`).
-- **Capacity:** every check is `{{prd}} check`, in one of two leases. Checks and slice starts wait out the load gate.
+- **Starting (the user):** `{{prd}} start <topic>`, then the line it prints.
+- **The landing mode:** unless _Status_ records one, ask: run everything through (start every ready slice, land each green wave, ask only real questions), or auto-land chosen waves or slices; record it.
+- **The dispatcher** (`{{prd}} doc machinery "The dispatcher"`) starts topics in row order as run-through sessions; `{{prd}} queue <topic>` moves a row first. A run-through start approves its landings.
+- **A headless slice** (`started headless`) gets no agent: its hand-off is the watch's `handoff`, acknowledged by `{{prd}} watch <topic> --handoff <n>` (or the `--wait` return); a restart: the line the watch prints.
+- **Keep context small:** work from _Status_, the backlog, hand-offs, `git diff --stat` and check output; send problems to their agent. Split only a slice back over budget.
+- **One session per wave: drain, then rotate.** After a landing (not the last) and its docs, start no new slice; once in-flight slices merge, commit _Status_ and `{{prd}} rotate` (at once with none in flight). `--mid-wave` only on the user's word, or **past 225k** (hard): rotate at the next safe point, unasked. **Past 120k** (soft) rotate unasked at the next wave boundary, never `--mid-wave`; **past 175k** (urgent) no new slice; drain, rotate. After the last landing: `{{prd}} rm <topic>` last (lands in-progress items, sets `done` unless `standing`, ends the session); if refused, run the line it prints.
+- **Cross-repo topics** (`Repo:` slices): side slices merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` there; no full `check` (land's gate does); then ask for a release (`--waits`); each side installs it, bumps `risaVersion`, lands by its own PR.
+- **Bye** (just 'bye'): _Status_ committed, no slice agent working, no CI run or review out, then `{{prd}} bye`.
+- **Update _Status_ at every step** (your prompt says what); commit it with merges and checks, the plan before `{{prd}} slice`; under 6 KB (`status-trim`).
+- **Capacity:** every check is `{{prd}} check` (one of two leases); checks and slice starts wait out the load gate.
+- **A denied command ends that line of work:** report it and why to the coordinator or user; never reach it another way (another tool or command, an exact path after a denied wildcard); only a refused chain is split. Brief slice agents the same.
