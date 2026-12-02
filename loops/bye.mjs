@@ -34,7 +34,9 @@
 // A worktree or branch the user chose to hand off (--handed, repeatable: a path,
 // a worktree folder's name or a branch) is kept in the session's record
 // (handedOff), so later runs leave it out of the open list too; the clean line
-// still names it as handed off (RISA-1507).
+// still names it as handed off (RISA-1507). The role's own worktree handed off the
+// same way leaves out its unpushed commits, never its uncommitted work, stack or
+// server (RISA-1634).
 // Notices for its topic from other sessions are listed to read, never blocking
 // (not for a slice: its orchestrator reads them).
 //
@@ -115,6 +117,14 @@ export function byeVerdict(f) {
     return false;
   });
   const w = f.worktree;
+  // The role's own worktree handed off (by path, folder name or branch): its commits go on
+  // without this session, so they aren't open; uncommitted files, a stack and a server
+  // still are (RISA-1634).
+  const ownHanded = w
+    ? ([w.branch, w.path].find((k) => k && given.has(k)) ??
+      (given.has(basename(w.path)) ? w.path : undefined))
+    : undefined;
+  if (ownHanded && !handed.includes(ownHanded)) handed.push(ownHanded);
   if (w) {
     if (w.dirty.length)
       open.push({
@@ -122,7 +132,7 @@ export function byeVerdict(f) {
         detail: `${count(w.dirty.length, "file")} in ${w.path} (${short(w.dirty.slice(0, 3).join(", "), 60)}${w.dirty.length > 3 ? ", …" : ""})`,
         clear: "commit it, or drop it on the user's word",
       });
-    if (w.unpushed)
+    if (w.unpushed && !ownHanded)
       open.push({
         what: "unpushed commits",
         detail: `${count(w.unpushed, "commit")} on ${w.branch} on no remote and not in the trunk`,
@@ -142,7 +152,7 @@ export function byeVerdict(f) {
     open.push({ what: "a branch not merged into the trunk", detail: b, clear: "land it, or hand it off" });
   let l = f.landing;
   if (l && given.has(l.branch)) {
-    handed.push(l.branch);
+    if (!handed.includes(l.branch)) handed.push(l.branch);
     l = null;
   }
   if (l && l.kind === "docs")
