@@ -1,7 +1,7 @@
 // Session records: .loops/.sessions/<name>.json, one per session started
 // through session.sh: an orchestrator, planner, backlog, hotfix, recovery or inbox
 // session (pid, kind, topic, started, command, model, remote, dir, auto, managed (the dispatcher started it), rotating,
-// persona (one stepped off its hash, captain.mjs's machinePersona), session (a hotfix's Claude conversation id), and ended and exit once it has exited). A record
+// persona (one stepped off its hash, captain.mjs's machinePersona), session (a hotfix's Claude conversation id), ended and exit once it has exited, and bye when it signed off with `risa bye`). A record
 // stays after its session exits and goes with its worktree (rm.sh), so "no
 // live session" is a pid check.
 //
@@ -95,7 +95,7 @@ export function parseEtime(/** @type {string} */ s) {
 /**
  * @typedef {{ pid?: number, kind?: string, topic?: string, started?: string, command?: string, model?: string,
  *   remote?: string, dir?: string, auto?: boolean, managed?: boolean, rotating?: boolean, ended?: string, exit?: number,
- *   persona?: string, session?: string }} SessionRecord
+ *   bye?: string, persona?: string, session?: string }} SessionRecord
  */
 
 /**
@@ -535,6 +535,7 @@ if (isMain(import.meta.url)) {
             started,
             ended: undefined,
             exit: undefined,
+            bye: undefined,
           });
           console.log(`${t.pid} reopened ${r?.pid ?? "none"}`);
         }
@@ -557,7 +558,13 @@ if (isMain(import.meta.url)) {
             const started = new Date(proc ? proc.startedMs : Date.now())
               .toISOString()
               .replace(/\.\d{3}Z$/, "Z");
-            const record = writeRecord(dir, a.name, { pid: p, started, ended: undefined, exit: undefined });
+            const record = writeRecord(dir, a.name, {
+              pid: p,
+              started,
+              ended: undefined,
+              exit: undefined,
+              bye: undefined,
+            });
             console.error(`caller: adopted ${a.name}'s record for its claude (pid ${p})`);
             hit = { name: a.name, record: /** @type {SessionRecord} */ (record) };
           }

@@ -39,7 +39,7 @@
 //     a fresh managed backlog session, and the inbox session (once its folder
 //     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
 //     closed: keep-alive.mjs keptKinds), through the opener when none is live, or its
-//     own question after three quick deaths. RISA_KEEP_SESSIONS=off;
+//     own question after three quick deaths (an end after `risa bye` is none). RISA_KEEP_SESSIONS=off;
 //   - session requests (session-requests.mjs), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
@@ -1468,6 +1468,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
         managed: r.record.managed === true,
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
+        ...(r.record.bye ? { bye: r.record.bye } : {}),
         ...(psFailed ? { unknown: true } : {}),
       })),
       asks: listAsks(p.asks),
