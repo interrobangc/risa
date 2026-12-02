@@ -288,6 +288,30 @@ describe("similarItems", () => {
     expect(fmt.similarItems("Parallel 1", [it_("B-1", "Parallel 2")])).toEqual([]);
   });
 
+  it("doesn't match titles alike only in the folders and extensions they name (RISA-1536)", () => {
+    const items = [
+      it_(
+        "RISA-1524",
+        "Fleet ranks and the ledger of the user's words on the hub (the store's fleet-ranks.json and fleet-ledger.json, loops/fleet-records.mjs)",
+      ),
+      it_("RISA-1526", "Notices on the hub: .loops/.notices (loops/notices.mjs, ci/ci-io.mjs) as hub rows"),
+    ];
+    for (const text of [
+      "The fleet brief on the hub",
+      "The fleet brief on the hub: the written brief (the store's fleet-brief.json, loops/fleet-brief.mjs) as a hub record, not a git file",
+      "Session requests on the hub",
+      "Session requests on the hub: .loops/.requests (loops/session-requests.mjs) as hub rows",
+      "Job records on the hub",
+      "Job records on the hub: .loops/.jobs (loops/job.mjs, loops/tidy.mjs) as hub rows",
+    ])
+      expect(fmt.similarItems(text, items)).toEqual([]);
+  });
+
+  it("still matches titles naming the same file", () => {
+    const items = [it_("B-1", "Calendar export (lib/calendar-export.mjs) drops the time zone")];
+    expect(fmt.similarItems("calendar-export.mjs drops time zones", items).map((m) => m.id)).toEqual(["B-1"]);
+  });
+
   it("returns nothing for an empty backlog or empty text", () => {
     expect(fmt.similarItems("Anything at all", [])).toEqual([]);
     expect(fmt.similarItems("  ", [it_("B-1", "Anything")])).toEqual([]);
