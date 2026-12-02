@@ -554,6 +554,21 @@ describe("blocks and ranking", () => {
     ]);
   });
 
+  it("keeps a no question from a live prd session at no, raised only by its own wait (RISA-1730)", () => {
+    q("no", { session: "prd-x", topic: "x" });
+    q("soon", { session: "prd-x", topic: "x" });
+    const sessions = [{ name: "prd-x", kind: "prd", topic: "x", live: true, pid: 100 }];
+    expect(ranks({ sessions })).toEqual([
+      ["a2", "now", ["holds a slot"]],
+      ["a1", "no", ["holds a slot"]],
+    ]);
+    const table = new Map([[200, { ppid: 100, args: "node ask.mjs ask --wait a1" }]]);
+    expect(ranks({ sessions, table })).toEqual([
+      ["a1", "now", ["its session waits on it", "holds a slot"]],
+      ["a2", "now", ["holds a slot"]],
+    ]);
+  });
+
   it("raises a no question whose topic a row is after: <topic> waits on it", () => {
     q("no", { topic: "t", session: null });
     expect(

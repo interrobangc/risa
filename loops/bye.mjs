@@ -71,8 +71,14 @@ import {
 } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 
-/** A shell running the session's context hook (loops/context-settings.json: context-link.sh, context.mjs). */
-const CONTEXT_HOOK = /(?:^|[\s/"'])(?:context-link\.sh|context\.mjs)(?=$|[\s"'])/;
+/**
+ * A shell running the session's context hook: one naming Risa's hook scripts
+ * (loops/context-settings.json: context-link.sh, context.mjs), or one whose command opens
+ * with the settings' guard on RISA_CONTEXT_HOOK, whatever it runs after it (an older
+ * release's `node "$RISA_CONTEXT_HOOK" hook`, usage.mjs; RISA-1514).
+ */
+const CONTEXT_HOOK =
+  /(?:^|[\s/"'])(?:context-link\.sh|context\.mjs)(?=$|[\s"'])|\s-c\s+\[ -n "?\$\{?RISA_CONTEXT_HOOK\}?"? \] &&/;
 
 /** Exit code when something is open. */
 export const OPEN = 3;
@@ -332,7 +338,7 @@ const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
 
 /**
  * Background jobs: shells directly under the session's claude SESSIONPID, not in MINE (this
- * command's own chain) and not running the session's context hook (RISA-1507).
+ * command's own chain) and not running the session's context hook (RISA-1507, RISA-1514).
  */
 export function jobsOf(
   /** @type {Map<number, { ppid: number, args: string }>} */ table,
