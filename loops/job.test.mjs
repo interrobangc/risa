@@ -1,7 +1,7 @@
 // `risa job`: the pure parts, then the CLI against a temp RISA_JOBS_DIR with short
 // shell commands as jobs (no Claude session, no real records).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -303,6 +303,15 @@ describe("risa job", () => {
       const r = cli(args);
       expect(r.status).toBe(1);
       expect(r.err).toMatch(/usage: risa job/);
+    }
+  });
+
+  it("refuses --timeout on run, start and agent, naming job wait, and writes no record (RISA-1466)", () => {
+    for (const sub of ["run", "start", "agent"]) {
+      const r = cli([sub, "--timeout", "5", "--", "true"]);
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/--timeout belongs to job wait <id>/);
+      expect(readdirSync(dir)).toEqual([]);
     }
   });
 
