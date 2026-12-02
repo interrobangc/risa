@@ -5,15 +5,14 @@
 // process's through the call's `now`, each child's through a preloaded Date.now), and a git
 // stub on PATH makes the merge-back's fetch, merge and push slow, so they outlast a lease
 // together. Projects, branches and machines are fictional.
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR } from "../loops/hub-db.mjs";
 import { LEASE_MS } from "../loops/land-queue.mjs";
 import { fileCall } from "../loops/land-queue-file.mjs";
-import { spawnGroup, testTempDir } from "../loops/test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../loops/test-temp.mjs";
 import { ship } from "./ship.mjs";
 
 const CLI = fileURLToPath(new URL("../loops/land-queue-cli.mjs", import.meta.url));
@@ -28,7 +27,13 @@ const SPEED = 200;
 const SLOW_S = (LEASE_MS / SPEED / 1000) * 0.7;
 const START = Date.now();
 const clock = () => new Date(START + (Date.now() - START) * SPEED).toISOString();
-const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+/** CMD ARGS through runGroup (a time limit, its process group killed): its stdout, trimmed; a failure throws. */
+const run = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+  const r = runGroup(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], limit: 60 });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: exit ${r.status}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
+const REAL_GIT = run("sh", ["-c", "command -v git"]);
 
 let root = "",
   repo = "",
@@ -45,10 +50,8 @@ let write;
 const savedPath = process.env.PATH;
 const savedCap = process.env.RISA_LAND_QUEUE_CAP;
 
-const git = (/** @type {string[]} */ ...a) =>
-  execFileSync(REAL_GIT, ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
-const bare = (/** @type {string[]} */ ...a) =>
-  execFileSync(REAL_GIT, ["-C", origin, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+const git = (/** @type {string[]} */ ...a) => run(REAL_GIT, ["-C", repo, ...a]);
+const bare = (/** @type {string[]} */ ...a) => run(REAL_GIT, ["-C", origin, ...a]);
 const put = (/** @type {string} */ dir, /** @type {Record<string, string>} */ files) => {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -64,12 +67,10 @@ const commit = (/** @type {Record<string, string>} */ files, /** @type {string} 
 /** A commit pushed to origin's main from another clone (a landing's). */
 const elsewhere = (/** @type {Record<string, string>} */ files, /** @type {string} */ msg) => {
   const other = join(root, `other-${Math.random().toString(36).slice(2)}`);
-  execFileSync(REAL_GIT, ["clone", "-q", origin, other]);
+  run(REAL_GIT, ["clone", "-q", origin, other]);
   put(other, files);
   const o = (/** @type {string[]} */ ...a) =>
-    execFileSync(REAL_GIT, ["-C", other, "-c", "user.name=o", "-c", "user.email=o@example.com", ...a], {
-      stdio: "pipe",
-    });
+    run(REAL_GIT, ["-C", other, "-c", "user.name=o", "-c", "user.email=o@example.com", ...a]);
   o("add", "-A");
   o("commit", "-qm", msg);
   o("push", "-q", "origin", "main");
@@ -80,7 +81,7 @@ const entries = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8"))
 const slowCalls = () => (existsSync(gitLog) ? readFileSync(gitLog, "utf8").trim().split("\n") : []);
 /** The hold children of this process still running. */
 const holds = () =>
-  execFileSync("ps", ["-A", "-o", "args="], { encoding: "utf8" })
+  run("ps", ["-A", "-o", "args="])
     .split("\n")
     .filter((l) => l.includes("land-queue-cli.mjs hold") && l.includes(`--pid ${process.pid} `));
 
@@ -176,9 +177,9 @@ beforeEach(() => {
       `if [ -e '${mark}' ]; then case "$1" in fetch|merge|push) echo "$1" >> '${gitLog}'; sleep ${SLOW_S};; esac; fi\n` +
       `exec '${REAL_GIT}' "$@"\n`,
   });
-  execFileSync("chmod", ["+x", join(root, "bin", "git")]);
-  execFileSync(REAL_GIT, ["init", "-q", "--bare", "-b", "main", origin]);
-  execFileSync(REAL_GIT, ["init", "-q", "-b", "main", repo]);
+  chmodSync(join(root, "bin", "git"), 0o755);
+  run(REAL_GIT, ["init", "-q", "--bare", "-b", "main", origin]);
+  run(REAL_GIT, ["init", "-q", "-b", "main", repo]);
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
