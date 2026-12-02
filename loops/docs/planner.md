@@ -21,7 +21,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
 
-**A `design` topic:** once its plan lands or is saved, a fresh Opus reviews it (`{{prd}} prompt skeptic design --topic <t> --evidence <file>`); record `{{prd}} skeptic record --kind design --hash <h> --verdict go|findings|conflict`, <h> the brief's. Findings: revise, re-ask (`--earlier`); a third round's are the user's, as a second send-back. Conflict: rerun on Fable.
+**A `design` topic:** a fresh Opus reviews its plan once saved (`{{prd}} prompt skeptic design --topic <t> --evidence <file>` names the round); record `skeptic record --kind design --hash <h> --verdict go|findings|conflict`, <h> the brief's. Findings: revise, re-ask (`--earlier`); a third round's are the user's, a fourth needs their answer or `--by-user`. Conflict: rerun on Fable.
 
 ## What to ask
 

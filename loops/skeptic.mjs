@@ -13,6 +13,10 @@
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
 //   brief design --topic <t> --evidence <file>             a design topic's plan review
 //   brief plan|design … --earlier <file>                   a later round: the last one's findings and fixes
+//   brief design … [--by-user]                             prints its round on stderr (RISA-1598); past
+//                                                          the third, refused (exit 1) unless an ask on
+//                                                          the topic was answered since the last findings,
+//                                                          or --by-user
 //   gate <topic>                                           exit 0 when the topic may start: not
 //                                                          flagged design, or its row's go is for its
 //                                                          plan as it is; else 1, the reason printed
@@ -21,23 +25,30 @@
 // A design record also writes onto the topic's registry row (backlog prd set): a go
 // sets its review (the hash of the plan text `plans show` prints, the id, today),
 // findings or conflict clear it. A design record takes --hash <h>, the hash its brief
-// printed: a go whose hash isn't the current plan's is refused and records nothing.
+// printed: a go whose hash isn't the current plan's is refused and records nothing. It
+// keeps its round; a third findings in a row prints, on stderr, that they're the user's.
+// The asks are RISA_ASKS_DIR's, else the .asks beside RISA_SKEPTIC_DIR.
 // The directory is RISA_SKEPTIC_DIR (prd.sh sets the main checkout's
 // .loops/.skeptic). The topic and session default to what prd.sh passes as
 // --here-topic and --here-session.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { loadConfig, toolCmd } from "./config.mjs";
+import { listAsks } from "./asks.mjs";
 import { designBlock, designFindings } from "./dispatch-pick.mjs";
 import {
+  DESIGN_ROUNDS,
   SkepticError,
+  designRound,
+  designRoundCheck,
   formatRecords,
   listRecords,
   planHash,
   readRules,
   recordVerdict,
   skepticBrief,
+  userFindingsLine,
 } from "./skeptics.mjs";
 
 const fail = (msg) => {
@@ -126,6 +137,7 @@ function record(argv) {
         `${topic}'s plan changed since the brief (its hash ${opts.hash}, now ${hash}): nothing recorded; brief a fresh review (${toolCmd.prd} prompt skeptic design --topic ${topic})`,
       );
   }
+  const round = opts.kind === "design" && topic ? designRound(listRecords(dirOf(), { topic })).round : null;
   const r = recordVerdict(dirOf(), {
     kind: opts.kind,
     verdict: opts.verdict,
@@ -142,6 +154,7 @@ function record(argv) {
     slice: opts.slice ?? null,
     trigger: opts.trigger ?? null,
     planHash: design ? (opts.hash ?? hash) : null,
+    round,
   });
   if (r.kind === "design") {
     const row = JSON.parse(backlog(["prd", "show", r.topic, "--json"]));
@@ -149,6 +162,8 @@ function record(argv) {
     else if (row.review) backlog(["prd", "set", r.topic, "review=—"]);
   }
   console.log(r.id);
+  if (r.kind === "design" && r.verdict === "findings" && r.round >= DESIGN_ROUNDS)
+    console.error(userFindingsLine(r.topic, r.id));
 }
 
 function list(argv) {
@@ -193,7 +208,7 @@ function gate(argv) {
 }
 
 function brief(argv) {
-  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier"]);
+  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier"], ["by-user"]);
   if (rest.length !== 1)
     fail(
       `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | design --topic <t> --evidence <file>`,
@@ -225,7 +240,22 @@ function brief(argv) {
       : opts.topic
         ? { topic: opts.topic, text: null }
         : undefined;
+  if (rest[0] === "design" && opts.topic) rounds(opts.topic, opts["by-user"]);
   process.stdout.write(skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier }));
+}
+
+/** A design brief's round on stderr; past the third, refused (RISA-1598). */
+function rounds(topic, byUser) {
+  const dir = dirOf();
+  const records = listRecords(dir, { topic });
+  const asks = () => {
+    const asksDir = process.env.RISA_ASKS_DIR || join(dirname(dir), ".asks");
+    return existsSync(asksDir) ? listAsks(asksDir, { all: true }) : [];
+  };
+  const past = designRound(records).round > DESIGN_ROUNDS && !byUser;
+  const { lines, refuse } = designRoundCheck({ topic, records, asks: past ? asks() : [], byUser });
+  for (const line of lines) console.error(line);
+  if (refuse) fail(refuse);
 }
 
 const [cmd, ...argv] = process.argv.slice(2);
