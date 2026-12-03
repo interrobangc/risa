@@ -569,7 +569,9 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
         expect(r.status).toBe(0);
         expect(readFileSync(join(state, `args-${name}`), "utf8")).toContain("a prompt");
         await new Promise((res) => setTimeout(res, 300));
-        expect(existsSync(sessionLog(name))).toBe(false);
+        // The log holds only session.sh's start trace (RISA-1963), nothing of a sweep's.
+        const log = existsSync(sessionLog(name)) ? readFileSync(sessionLog(name), "utf8") : "";
+        expect(log.split("\n").filter((l) => l && !/ session\.sh \S+ start: /.test(l))).toEqual([]);
       } finally {
         r.stopGroup();
       }

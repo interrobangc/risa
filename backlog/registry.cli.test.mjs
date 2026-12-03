@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { storeFor } from "./inbox-store.mjs";
@@ -195,6 +195,32 @@ describe("backlog prd", () => {
     expect(order()).toEqual(["alpha", "beta", "epsilon", "gamma", "fixes-x", "delta"]);
     expect(file()).toContain("| `epsilon` | hold | `beta` | — | waits on the user |");
     expect(cliFails(prd, "prd", "add", "delta").out).toContain("already a PRD row");
+  });
+
+  // The coordinator's short form (RISA-1969): alpha is done and epsilon held here.
+  it("lists only the rows neither done nor held with --pending; the default still lists all", () => {
+    const list = (...a) => {
+      const r = runGroup("node", [CLI, "prd", "list", ...a], { cwd: prd, encoding: "utf8", env });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout.trimEnd().split("\n");
+    };
+    const pending = list("--pending");
+    expect(pending[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING$/);
+    expect(pending.slice(1, -1).map((l) => l.split(/\s+/)[0])).toEqual(["beta", "gamma", "fixes-x", "delta"]);
+    expect(pending.join("\n")).not.toContain("scripts/loops/");
+    expect(pending.at(-1)).toMatch(/^2 done or held: .*prd list lists them$/);
+    const all = list();
+    expect(all[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING\s+HOT FILES$/);
+    expect(all.filter((l) => /^\S/.test(l)).map((l) => l.split(/\s+/)[0])).toEqual([
+      "PRD",
+      "alpha",
+      "beta",
+      "epsilon",
+      "gamma",
+      "fixes-x",
+      "delta",
+    ]);
+    expect(all.join("\n")).toContain("scripts/loops/, src/x.ts");
   });
 
   it("moves in all four forms", () => {
