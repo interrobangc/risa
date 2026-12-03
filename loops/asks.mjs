@@ -98,12 +98,19 @@
 // with the questions (its push line whenever the user isn't there, whatever its urgency),
 // fallbackPushes and handToDispatcher hand it to the dispatcher, and toPush sends it. Once
 // pushed (markPushed) or relayed (markRelayed) it is dismissed (`doneAt`): told, done.
+//
+// One queue per project across machines (fleet-state-3): an ask read from a folder on the
+// hub carries the `machine` that filed it. One from another machine (fromHere false) is never
+// judged by this machine's session records: rankAsks (so relayPlan) and fallbackPushes treat
+// its asker as a live, attended one, and toPush leaves it to the filing machine's dispatcher,
+// so two dispatchers on one queue never push it twice. Everything else covers it alike.
 import { loadConfig, toolCmd } from "./config.mjs";
 import { execFileSync } from "node:child_process";
 import { coordinatorLive } from "./coordinator-live.mjs";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
+import { thisMachine } from "./live-backend.mjs";
 
 export { AskError, ARCHIVE, LOCK_WAIT_MS, withAskLock };
 
@@ -278,6 +285,12 @@ export function getAsk(dir, id) {
 /** A stored ask as getAsk returns it: an archived one marked `archived: true` (not stored). */
 const asRead = ({ ask, archived }) => (archived ? { ...ask, archived: true } : ask);
 
+/**
+ * Whether this machine judges ASK by its own session records and pushes it: an ask with no
+ * `machine` (the files form) or this machine's. @param {any} ask @param {string} [machine]
+ */
+export const fromHere = (ask, machine = thisMachine()) => ask.machine == null || ask.machine === machine;
+
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
 export const awaitsAnswer = (ask) => ask.kind === "question" && !ask.doneAt && !ask.answeredAt;
 
@@ -351,16 +364,17 @@ export function waitsUnder(
  * The listed asks, ranked, each with { urgency, reasons } (a report's and a decided
  * question's: null and none). Pure. Questions first, by urgency (BLOCKS' order), then by
  * how many reasons raised them, then oldest first; then reports, oldest first; then the
- * ones decided for you.
- * @param {any[]} asks @param {AskFacts} [facts]
+ * ones decided for you. Another machine's ask (fromHere) reads no session record here: its
+ * asker counts as live and attended.
+ * @param {any[]} asks @param {AskFacts} [facts] @param {{ machine?: string }} [opts]
  */
-export function rankAsks(asks, facts = {}) {
+export function rankAsks(asks, facts = {}, { machine = thisMachine() } = {}) {
   const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
   const rows = facts.rows ?? [];
   const table = facts.table ?? new Map();
   const ranked = asks.map((a) => {
     if (!awaitsAnswer(a)) return { ...a, urgency: null, reasons: [], raised: 0 };
-    const s = a.session ? sessions.get(a.session) : undefined;
+    const s = a.session && fromHere(a, machine) ? sessions.get(a.session) : undefined;
     const raising = [];
     /** @type {string[]} */
     const context = [];
@@ -776,10 +790,15 @@ export async function tidyFacts(main, { config = loadConfig().config } = {}) {
   }
 }
 
-/** The asks the dispatcher pushes now: open questions and notices with `push: "dispatcher"` and no `pushedAt`, oldest first. */
-export const toPush = (/** @type {any[]} */ asks) =>
+/**
+ * The asks the dispatcher pushes now: open questions and notices with `push: "dispatcher"` and
+ * no `pushedAt`, filed on this machine (fromHere: the filing machine's dispatcher pushes it),
+ * oldest first.
+ * @param {any[]} asks @param {{ machine?: string }} [opts]
+ */
+export const toPush = (asks, { machine = thisMachine() } = {}) =>
   asks
-    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsUser(a))
+    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsUser(a) && fromHere(a, machine))
     .sort(
       (x, y) =>
         Date.parse(x.askedAt) - Date.parse(y.askedAt) || Number(x.id.slice(1)) - Number(y.id.slice(1)),
@@ -887,18 +906,26 @@ export const relayOverdue = (
  * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
  * on a pushable one; else null); then the listed reports, oldest first, as a digest. Pure.
  * @param {any[]} asks @param {AskFacts & { promptAt?: string | null }} facts @param {number} now
- * @param {{ idleMin?: number, tenderMin?: number, coordinatorMin?: number, label?: (ask: any) => string }} [opts]
+ * Another machine's ask is ranked as a live, attended asker's (rankAsks).
+ * @param {{ idleMin?: number, tenderMin?: number, coordinatorMin?: number, label?: (ask: any) => string,
+ *   machine?: string }} [opts]
  * @returns {{ questions: any[], reports: any[] }}
  */
 export function relayPlan(
   asks,
   facts = {},
   now = Date.now(),
-  { idleMin = IDLE_MIN, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN, label = () => "" } = {},
+  {
+    idleMin = IDLE_MIN,
+    tenderMin = TENDER_MIN,
+    coordinatorMin = COORDINATOR_MIN,
+    label = () => "",
+    machine = thisMachine(),
+  } = {},
 ) {
   const prompt = Date.parse(facts.promptAt ?? "");
   const active = !Number.isNaN(prompt) && now - prompt < idleMin * 60_000;
-  const ranked = rankAsks(asks, facts);
+  const ranked = rankAsks(asks, facts, { machine });
   const questions = ranked
     .filter((a) => awaitsUser(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }))
     .map((a) => {
@@ -1008,20 +1035,28 @@ export function markAskerPush(
  * whose asker can't push it: the dispatcher's own (DISPATCHER_SESSIONS), a headless
  * session's, or an ended one's (its record not live, or no record). A live tab asker
  * pushes its own (`ask --wait`'s exit 76). A held question (heldFor: for the tender or the
- * coordinator) is left out. Pure; oldest first, as the asks come.
+ * coordinator) is left out, and so is another machine's ask (fromHere): its asker counts as a
+ * live, attended one, and the filing machine's dispatcher hands it on. Pure; oldest first, as
+ * the asks come.
  * @param {any[]} asks @param {AskFacts} [facts] @param {number} [now]
- * @param {{ relayMin?: number, tenderMin?: number, coordinatorMin?: number }} [opts]
+ * @param {{ relayMin?: number, tenderMin?: number, coordinatorMin?: number, machine?: string }} [opts]
  */
 export function fallbackPushes(
   asks,
   facts = {},
   now = Date.now(),
-  { relayMin = RELAY_MIN, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN } = {},
+  {
+    relayMin = RELAY_MIN,
+    tenderMin = TENDER_MIN,
+    coordinatorMin = COORDINATOR_MIN,
+    machine = thisMachine(),
+  } = {},
 ) {
   const live = goBetweenLive(facts);
   const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
   return asks.filter((a) => {
     if (!awaitsUser(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt) return false;
+    if (!fromHere(a, machine)) return false;
     if (heldFor(a, facts, now, { tenderMin, coordinatorMin })) return false;
     if (live && !relayOverdue(a, now, relayMin, tenderMin, coordinatorMin)) return false;
     if (DISPATCHER_SESSIONS.includes(a.session)) return true;
