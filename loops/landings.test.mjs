@@ -167,6 +167,22 @@ describe("list and show", () => {
   });
 });
 
+describe("--no-fetch", () => {
+  it("reads a store-only project's file list from the last fetched copy (RISA-1854)", () => {
+    storeFor(remote, { env }).write("ghost-app.md", () => "# inbox\n", "inbox", { log: () => {} });
+    expect(cli(["list", "--project", "ghost-app"]).out).toBe("no landing reports\n");
+    const away = { ...env, RISA_INBOX_STORE: join(root, "other-clones") };
+    storeFor(remote, { env: away }).write(
+      "to-test-ghost-app/2026-12-01-0930-topic-x.md",
+      () => "# Landed: g\n",
+      "landing",
+      { log: () => {} },
+    );
+    expect(cli(["list", "--project", "ghost-app", "--no-fetch"]).out).toBe("no landing reports\n");
+    expect(cli(["list", "--project", "ghost-app"]).out).toBe("2026-12-01-0930-topic-x\n");
+  });
+});
+
 describe("no store home", () => {
   it("list exits 1 and write exits 3, writing nothing", () => {
     const cwd = projects["plain-app"];
