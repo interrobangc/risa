@@ -983,6 +983,7 @@ export function storeTopic(topic, env = process.env) {
       const { loadConfig } = await import(configMod);
       const { planHome } = await import(homeMod);
       process.stdout.write(planHome(loadConfig().config, topic, { fetch: false }));`;
+    const homeMod = join(here, "..", "backlog", "plan-home.mjs");
     const home = execFileSync(
       process.execPath,
       [
@@ -992,7 +993,7 @@ export function storeTopic(topic, env = process.env) {
         // The topic first: a module path there would run config.mjs's own command (isMain).
         topic,
         join(here, "config.mjs"),
-        join(here, "..", "backlog", "plan-home.mjs"),
+        homeMod,
       ],
       { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },
     );
