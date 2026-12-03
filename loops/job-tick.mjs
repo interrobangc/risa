@@ -14,6 +14,18 @@
 //       Each action rereads its record first and acts only while the job is still in
 //       the state it was read in with its runner still gone (RISA-1282): a runner that
 //       wrote `done` or `failed` and exited in between leaves nothing to do.
+//       Signals (self-healing, signal.mjs, loaded only when one is due): a lost job's
+//       report also sends `job-lost:<label>` unless it started before the machine's
+//       last boot (a reboot loses every job by design); a `failed` job whose command
+//       couldn't start (exit 127) or died on a signal it wasn't stopped by, ended after
+//       the cut-off (`.signals-since` in the jobs dir, written by the first tick), sends
+//       `job-failed:<label>` once (`reported`). The label is folded (foldLabel), else
+//       the command's first word; the evidence is the log's last lines.
+//
+// signal.mjs's module graph holds a top-level await, so neither this module nor a
+// require can load it: each signal runs it in a child (`node -e`, its import), which
+// calls signalReport in-process there and prints its outcome. A missing signal.mjs
+// (the job modules alone, as dispatch-fixture.mjs copies them) reads `not sent`.
 //
 // `--at` reads `HH:MM` (today, else tomorrow once past), an ISO time, or `+<n>m`.
 //
@@ -21,9 +33,10 @@
 // whose end is past the keep, which `risa tidy` lists as safe and `--yes` deletes
 // (record, log and result file).
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   JobRefusal,
   jobState,
@@ -40,6 +53,10 @@ import {
 import { workAlive } from "./job-agent.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** The signal cut-off's file in the jobs dir: only a failed job ended after it signals. */
+export const SIGNALS_SINCE = ".signals-since";
+/** How many of a job's last log lines a signal's evidence carries. */
+const EVIDENCE_LINES = 5;
 const TICK_USAGE = "usage: risa job tick [--drain <state>] [--dry-run]";
 /** The drain states under which no `agent` job is re-armed. */
 const HELD = ["draining", "limited"];
@@ -78,19 +95,54 @@ export function parseAt(text, now) {
 }
 
 /**
+ * A failed record's signal-worthy end, or null: its command couldn't start (exit 127) or
+ * died on a signal (a stopped job's state is `stopped`, never `failed`).
+ * @param {any} r
+ */
+const failedWhy = (r) =>
+  r.state !== "failed"
+    ? null
+    : r.exit === 127
+      ? "failed: its command couldn't start (exit 127)"
+      : r.signal
+        ? `failed: its command died on ${r.signal}`
+        : null;
+
+/** The text a job's signal key folds: its label, else its command's first word. @param {{ label?: string, cmd?: string[] }} record */
+const labelOf = (record) =>
+  String(record.label ?? "").trim() || String(record.cmd?.[0] ?? "").trim() || "job";
+
+/**
+ * A job's signal key: `job-<what>:` and its label folded, else its command's first word.
+ * FOLD is signal.mjs's foldLabel (passed in: this module can't import it).
+ * @param {"lost" | "failed"} what @param {{ label?: string, cmd?: string[] }} record
+ * @param {(text: string) => string} fold
+ */
+export const jobKey = (what, record, fold) => `job-${what}:${fold(labelOf(record))}`;
+
+/**
  * What the tick does, one action a job: `rearm` a waiting job whose runner is gone; a
  * lost (running, runner gone) `rearm` job not yet re-armed whose command's group is
  * dead, unless it is an `agent` one while DRAIN holds; `report` any other lost job not
- * yet reported (a held agent job waits for a later tick).
+ * yet reported (a held agent job waits for a later tick), `signal` set unless it started
+ * before BOOTAT; `signal` a failed job not yet reported that couldn't start (exit 127) or
+ * died on a signal, ended after SINCE (the cut-off; none when null).
  * @param {any[]} records the records as written
- * @param {{ now: number, alive: (r: any) => boolean, groupAlive: (r: any) => boolean, drain?: string }} o
- * @returns {{ type: "rearm" | "report", id: string, why: string }[]}
+ * @param {{ now: number, alive: (r: any) => boolean, groupAlive: (r: any) => boolean, drain?: string, since?: number | null, bootAt?: number | null }} o
+ * @returns {{ type: "rearm" | "report" | "signal", id: string, why: string, signal?: "lost" | "failed" }[]}
  */
-export function tickActions(records, { alive, groupAlive, drain }) {
-  /** @type {{ type: "rearm" | "report", id: string, why: string }[]} */
+export function tickActions(records, { alive, groupAlive, drain, since = null, bootAt = null }) {
+  /** @type {{ type: "rearm" | "report" | "signal", id: string, why: string, signal?: "lost" | "failed" }[]} */
   const actions = [];
   const held = (/** @type {any} */ r) => r.kind === "agent" && HELD.includes(drain ?? "");
   for (const r of records) {
+    if (r.state === "failed") {
+      const why = failedWhy(r);
+      const ended = Date.parse(r.ended ?? "");
+      if (why && !r.reported && since !== null && Number.isFinite(ended) && ended > since)
+        actions.push({ type: "signal", id: r.id, why, signal: "failed" });
+      continue;
+    }
     if (r.state !== "waiting" && r.state !== "running") continue;
     if (alive(r)) continue;
     if (r.state === "waiting") {
@@ -110,7 +162,9 @@ export function tickActions(records, { alive, groupAlive, drain }) {
       : r.rearmed
         ? "lost again after its re-arm"
         : "lost: its runner is gone (not --rearm)";
-    actions.push({ type: "report", id: r.id, why });
+    const started = Date.parse(r.started ?? "");
+    const rebooted = bootAt !== null && Number.isFinite(started) && started < bootAt;
+    actions.push({ type: "report", id: r.id, why, ...(rebooted ? {} : { signal: "lost" }) });
   }
   return actions;
 }
@@ -163,12 +217,95 @@ function report(record, why, env, cwd) {
 }
 
 /**
+ * The signal cut-off in DIR (ms): its `.signals-since`, written as NOW on the first tick
+ * (not on a dry run, which reads NOW); null when DIR is missing.
+ * @param {string} dir @param {number} now @param {boolean} dry
+ */
+function signalsSince(dir, now, dry) {
+  const file = join(dir, SIGNALS_SINCE);
+  try {
+    const at = Date.parse(readFileSync(file, "utf8").trim());
+    if (Number.isFinite(at)) return at;
+  } catch {
+    // not written yet
+  }
+  if (!existsSync(dir)) return null;
+  if (dry) return now;
+  try {
+    writeFileSync(file, `${new Date(now).toISOString()}\n`);
+  } catch {
+    return null;
+  }
+  return now;
+}
+
+/** The last lines of job ID's log in DIR, joined, for a signal's evidence. @param {string} dir @param {string} id */
+function logTail(dir, id) {
+  try {
+    const lines = readFileSync(logPath(dir, id), "utf8")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(-EVIDENCE_LINES);
+    return lines.join(" | ").slice(-400);
+  } catch {
+    return "";
+  }
+}
+
+/** The child that sends one job signal: argv signal.mjs's path, then the signal as JSON. */
+const SIGNAL_CHILD = `
+const [mod, json] = process.argv.slice(1);
+const { foldLabel, signalReport } = await import(mod);
+const s = JSON.parse(json);
+const key = \`job-\${s.what}:\${foldLabel(s.label)}\`;
+const { outcome } = signalReport({ source: "jobs", key, what: s.text, evidence: s.evidence });
+process.stdout.write(outcome);
+`;
+
+/**
+ * Sends a job's signal (signal.mjs, source `jobs`, in a child); returns its outcome, or
+ * why it wasn't sent. Never throws.
+ * @param {any} record @param {"lost" | "failed"} what @param {string} why @param {string} dir
+ * @param {Record<string, string | undefined>} env @param {string} cwd
+ */
+function sendSignal(record, what, why, dir, env, cwd) {
+  const mod = join(HERE, "signal.mjs");
+  if (!existsSync(mod)) return "not sent (no signal.mjs)";
+  const tail = logTail(dir, record.id);
+  const signal = {
+    what,
+    label: labelOf(record),
+    text:
+      what === "lost"
+        ? "A job was lost: its runner died while it ran"
+        : "A job failed: its command couldn't start or died on a signal",
+    evidence: [`job ${record.id} (${record.label}) ${why}`, tail && `log: ${tail}`]
+      .filter(Boolean)
+      .join("; "),
+  };
+  try {
+    const r = spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", SIGNAL_CHILD, pathToFileURL(mod).href, JSON.stringify(signal)],
+      { cwd, env, encoding: "utf8", timeout: 60_000 },
+    );
+    const outcome = (r.stdout ?? "").trim();
+    if (r.status === 0 && outcome) return outcome;
+    const err = (r.stderr || "").trim().split("\n").pop();
+    return `not sent (${err || (r.error ? r.error.message : `exit ${r.status}`)})`;
+  } catch (e) {
+    return `not sent (${String(e instanceof Error ? e.message : e).split("\n")[0]})`;
+  }
+}
+
+/**
  * `tick`: acts on `tickActions`, one line an action; returns 0. Before each action it
  * rereads the record and skips the job unless it is still in the state the action was
  * computed from and its runner still reads gone (a job that ended in between).
- * PROBES replace the runner and command probes (tests).
+ * PROBES replace the runner and command probes and the last boot (tests).
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
- * @param {{ alive?: (r: any) => boolean, groupAlive?: (r: any) => boolean }} [probes]
+ * @param {{ alive?: (r: any) => boolean, groupAlive?: (r: any) => boolean, bootAt?: number | null }} [probes]
  */
 export function tick(args, env, cwd, out, probes = {}) {
   let drain = "";
@@ -180,19 +317,24 @@ export function tick(args, env, cwd, out, probes = {}) {
   }
   const dir = jobsDir(env, cwd);
   const alive = probes.alive ?? runnerAlive;
+  const now = Date.now();
+  /** Whether signals are on (RISA_SIGNAL=off turns them off: no line, no load). */
+  const on = env.RISA_SIGNAL !== "off";
   const records = readRecords(dir);
   const readIn = new Map(records.map((r) => [r.id, r.state]));
   const actions = tickActions(records, {
-    now: Date.now(),
+    now,
     alive,
     groupAlive: probes.groupAlive ?? workAlive(env, cwd),
     drain,
+    since: signalsSince(dir, now, dry),
+    bootAt: probes.bootAt !== undefined ? probes.bootAt : now - uptime() * 1000,
   });
   for (const a of actions) {
-    const verb = a.type === "rearm" ? "re-arm" : "report";
+    const verb = a.type === "rearm" ? "re-arm" : a.type;
     const r = readRecord(dir, a.id);
     if (!r) continue;
-    if (r.state !== readIn.get(a.id) || alive(r)) {
+    if (r.state !== readIn.get(a.id) || alive(r) || (a.type === "signal" && r.reported)) {
       if (dry)
         out(
           `job tick: won't ${verb} ${a.id}: it ${ENDED.includes(r.state) ? `ended (${r.state})` : "changed"} since the tick read it\n`,
@@ -200,7 +342,15 @@ export function tick(args, env, cwd, out, probes = {}) {
       continue;
     }
     if (dry) {
-      out(`job tick: would ${verb} ${a.id}: ${a.why}\n`);
+      out(
+        `job tick: would ${verb} ${a.id}: ${a.why}${a.type === "report" && a.signal && on ? " (and signal)" : ""}\n`,
+      );
+      continue;
+    }
+    if (a.type === "signal") {
+      writeRecord(dir, { ...r, reported: true });
+      if (on)
+        out(`job tick: signalled ${a.id}: ${a.why} (${sendSignal(r, "failed", a.why, dir, env, cwd)})\n`);
       continue;
     }
     if (a.type === "report") {
@@ -210,7 +360,8 @@ export function tick(args, env, cwd, out, probes = {}) {
         continue;
       }
       writeRecord(dir, { ...r, reported: true });
-      out(`job tick: reported ${a.id}: ${a.why}\n`);
+      const sent = a.signal && on ? ` (signal ${sendSignal(r, "lost", a.why, dir, env, cwd)})` : "";
+      out(`job tick: reported ${a.id}: ${a.why}${sent}\n`);
       continue;
     }
     appendFileSync(logPath(dir, a.id), `--- re-armed: ${a.why}\n`);
