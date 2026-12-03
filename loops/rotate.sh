@@ -372,8 +372,12 @@ fi
 # the wave's run is green, and the context hook says to rotate then, so it counts for nothing
 # (RISA-1338). Unmerged commits or uncommitted changes to tracked files still count; untracked
 # files don't (test output, a copied env file: rotate removes nothing, so nothing is lost), and
-# the refusal names each counted worktree's reason (RISA-1420).
-slices="" headless="" counted=()
+# the refusal names each counted worktree's reason (RISA-1420). A clean worktree whose only reason
+# is unmerged commits and whose _Status_ row reads `held` (handed off, merged later on purpose) is
+# kept: it stops nothing, and the output names it (RISA-1711).
+slices="" headless="" kept="" counted=()
+# Best effort: a plan that can't be read holds nothing.
+held_nums=" $({ node "$bin/rotate.mjs" held "$dir/$plan" 2>/dev/null || true; } | tr '\n' ' ')"
 for d in "$loops"/*/; do
   b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
   [[ $b == "$slice_prefix$topic/"* ]] || continue
@@ -383,6 +387,9 @@ for d in "$loops"/*/; do
   fi
   if (cd "$main" && node "$bin/slice-session.mjs" live "$topic" "${b##*/}") >/dev/null 2>&1; then
     headless+="${headless:+ }$(basename "$d")"
+  elif ((dirty == 0)) && [[ $held_nums == *" ${b##*/} "* ]] &&
+    [[ -n $(git -C "$d" rev-list -n 1 "$(parent_of "$b")..HEAD" 2>/dev/null) ]]; then
+    kept+="${kept:+ }$(basename "$d")"
   else
     slices+="${slices:+ }$(basename "$d")"
     why=()
@@ -419,7 +426,7 @@ fi
 # trunk (landed.mjs's tail, as rm.sh reads it); its claimed items are checked in rotate.mjs. The
 # registry first: only a standing row loads the dispatcher's facts. No registry: rotate as now.
 landed=""
-if [[ -z $mid_wave && -z $slices && -z $headless ]]; then
+if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   if git -C "$main" merge-base --is-ancestor "$prd_prefix$topic" "$trunk" 2>/dev/null; then
     landed=1
   else
@@ -487,6 +494,6 @@ line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
 # rotate-into.sh opens an orchestrator under its own name.
 as=$(shown "$name" prd "$name")
-echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${as:+: the fresh session opens$as}."
+echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${kept:+, leaving $kept held unmerged}${as:+: the fresh session opens$as}."
 [[ -z $self ]] || handoff "$line" "$name" "$name" "$pid" "$as"
 open_tab "$line" "$name"
