@@ -18,6 +18,10 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 - **Fleet,** home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed prd/plan lanes rotate/reopen/resume; places offers. `{{prd}} fleet`, `fleet queue`.
 - **A start's account:** most headroom; dry: moves. **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); ends: `.dispatch.log`; a gone unmarked pid: crashed.
 
+## The route table
+
+`loops/routes.ts`: each command's kind (front, pass, bash: README) and `--help`, gone-folder, notice facts; a new one is an entry.
+
 ## The load gate
 
 Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for quick/slice checks, starts), which wait ≤ `RISA_LOAD_WAIT` (600 s); start warns, dispatch waits. Unread: idle. `RISA_LOAD_GATE=off`.
@@ -30,12 +34,11 @@ A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending
 
 ### Allowed commands
 
-`context-settings.json` (inbox's mirrors it) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (pushes the trunk), or auto mode stalls; headless slices inherit it.
+`context-settings.json` (inbox's mirrors it) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (pushes the trunk), or auto mode stalls; headless slices too.
 
 ## Worktrees and leases
 
 - **`{{prd}} tidy`** sorts leftovers **safe**/**ask**; `--yes` removes the safe.
 - `rm.sh <name>` removes worktree, stack, DB, slot, merged branch (dirty: `--force`).
 - **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note the home's backlog; its `rm` ends both.
-- **`{{prd}} cost [<topic>]`**: tokens per slice (`--by-day`), `kind`, `subagent`; `ledger --standing`; weights: `token-price.mjs --weights`.
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (CI; locally `risa test-db`).
