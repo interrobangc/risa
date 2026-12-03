@@ -1,0 +1,136 @@
+// checkpoint-due.mjs: the held follow-on rows due their checkpoint, pure and as a command
+// on a throwaway repo's registry (the fixture project's config, RISA_CONFIG).
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { CHECKPOINT_MARKER, dueCheckpoints } from "./checkpoint-due.mjs";
+import { testTempDir } from "./test-temp.mjs";
+
+const CLI = new URL("./checkpoint-due.mjs", import.meta.url).pathname;
+
+/** A row in the `prd list --json` shape. */
+const row = (topic, { after = [], state = "planned", hold, why } = {}) => ({
+  topic,
+  flags: [...(hold ? ["hold"] : []), ...(state === "done" ? ["done"] : [])],
+  ...(why !== undefined ? { held: { date: "2026-11-30", why } } : {}),
+  after,
+  hot: [],
+  notes: "",
+  state: hold ? "hold" : state,
+});
+const follow = (topic, after, extra = {}) =>
+  row(topic, {
+    after,
+    hold: true,
+    why: `the backlog planner: follows ${after[0]}; ${CHECKPOINT_MARKER}`,
+    ...extra,
+  });
+const due = (rows, archived = [], opts) => dueCheckpoints(rows, archived, opts).map((r) => r.topic);
+
+describe("dueCheckpoints", () => {
+  it("a held row with the marker is due once its after is done or archived, not while it runs", () => {
+    const rows = [
+      row("alpha", { state: "done" }),
+      row("beta", { state: "running" }),
+      follow("alpha-more", ["alpha"]),
+      follow("beta-more", ["beta"]),
+      follow("gamma-more", ["gamma"]),
+    ];
+    expect(due(rows)).toEqual(["alpha-more"]);
+    expect(due(rows, ["gamma"])).toEqual(["alpha-more", "gamma-more"]);
+  });
+
+  it("a held row without the marker, and an unheld row, are never due", () => {
+    const rows = [
+      row("alpha", { state: "done" }),
+      row("alpha-later", { after: ["alpha"], hold: true, why: "the user's later list" }),
+      row("alpha-bare", { after: ["alpha"], hold: true }),
+      row("alpha-free", { after: ["alpha"], why: CHECKPOINT_MARKER }),
+    ];
+    expect(due(rows)).toEqual([]);
+  });
+
+  it("with followed, only the rows following that topic", () => {
+    const rows = [
+      row("alpha", { state: "done" }),
+      follow("alpha-more", ["alpha"]),
+      follow("delta-more", ["delta"]),
+    ];
+    expect(due(rows, ["delta"])).toEqual(["alpha-more", "delta-more"]);
+    expect(due(rows, ["delta"], { followed: "alpha" })).toEqual(["alpha-more"]);
+    expect(due(rows, ["delta"], { followed: "beta" })).toEqual([]);
+  });
+
+  it("a row with two after topics is due only once both are done", () => {
+    const rows = [
+      row("alpha", { state: "done" }),
+      row("beta", { state: "running" }),
+      follow("both-more", ["alpha", "beta"]),
+    ];
+    expect(due(rows)).toEqual([]);
+    expect(due(rows, [], { followed: "alpha" })).toEqual([]);
+    rows[1] = row("beta", { state: "done" });
+    expect(due(rows, [], { followed: "alpha" })).toEqual(["both-more"]);
+  });
+});
+
+const TABLE = (rows) =>
+  [
+    "| PRD | Flags | After | Hot files | Doc and notes |",
+    "| --- | ----- | ----- | --------- | ------------- |",
+    ...rows,
+  ].join("\n");
+const BACKLOG = (rows) => `# Backlog tracker\n\n## PRDs\n\n${TABLE(rows)}\n\n## Items\n`;
+const ARCHIVE = `# Backlog archive\n\n## PRDs\n\nDone PRDs.\n\n${TABLE(["| `omega` | done | — | — | — |"])}\n\n## Items\n`;
+const held = (topic, after, why) =>
+  `| \`${topic}\` | hold (2026-11-30: ${why}) | ${after.map((a) => `\`${a}\``).join(", ")} | — | — |`;
+
+/** A throwaway repo whose registry has ROWS and an archive with `omega`. */
+function repo(rows) {
+  const dir = testTempDir("checkpoint-due-");
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  git("init", "-q", "-b", "dev");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "Test");
+  git("config", "commit.gpgsign", "false");
+  mkdirSync(join(dir, "plans"));
+  writeFileSync(join(dir, "plans/backlog.md"), BACKLOG(rows));
+  writeFileSync(join(dir, "plans/backlog-archive.md"), ARCHIVE);
+  git("add", ".");
+  git("commit", "-q", "-m", "init");
+  return dir;
+}
+const run = (dir, ...args) =>
+  execFileSync(process.execPath, [CLI, ...args], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { ...process.env, BACKLOG_BY: "" },
+  });
+
+describe("node checkpoint-due.mjs", () => {
+  it("prints one line per due row on a fixture registry, archived after topics too", () => {
+    const dir = repo([
+      "| `alpha` | done | — | — | — |",
+      "| `beta` | — | — | — | — |",
+      held("alpha-more", ["alpha"], `follows alpha; ${CHECKPOINT_MARKER}`),
+      held("omega-more", ["omega", "alpha"], `follows omega; ${CHECKPOINT_MARKER}`),
+      held("beta-more", ["beta"], `follows beta; ${CHECKPOINT_MARKER}`),
+      held("alpha-later", ["alpha"], "the user's later list"),
+    ]);
+    expect(run(dir).trim().split("\n")).toEqual([
+      "checkpoint due: alpha-more (follows alpha)",
+      "checkpoint due: omega-more (follows omega, alpha)",
+    ]);
+    expect(run(dir, "--followed", "omega").trim()).toBe("checkpoint due: omega-more (follows omega, alpha)");
+  });
+
+  it("prints nothing when none is due", () => {
+    const dir = repo([
+      "| `beta` | — | — | — | — |",
+      held("beta-more", ["beta"], `follows beta; ${CHECKPOINT_MARKER}`),
+    ]);
+    expect(run(dir)).toBe("");
+    expect(run(dir, "--followed", "beta")).toBe("");
+  });
+});

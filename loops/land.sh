@@ -1475,9 +1475,28 @@ mark_topic_done() {
   fi
   if (cd "$main" && backlog_run prd set "$topic" "flags=$flags" >/dev/null); then
     echo "Marked $topic done in the PRD registry (its last landing: no slice left, every item landed)"
+    announce_checkpoints
   else
     echo "warning: couldn't mark $topic done ($(tool_command backlog) prd set $topic flags=$flags)" >&2
   fi
+}
+# announce_checkpoints → once mark_topic_done marked $topic done (once per topic, so
+# once per row): the held follow-on rows after it now due their checkpoint
+# (checkpoint-due.mjs, on the backlog's config as backlog_run reads it), echoed and
+# messaged to this project's backlog session. Never fails the landing.
+announce_checkpoints() {
+  local lines
+  lines=$(
+    # shellcheck source=backlog-config.sh
+    source "$loops_lib_dir/backlog-config.sh"
+    backlog_config "$loops_lib_dir/.." || exit 2
+    cd "$main" && node "$loops_lib_dir/checkpoint-due.mjs" --followed "$topic" 2>/dev/null
+  ) || return 0
+  [[ -n $lines ]] || return 0
+  echo "$lines"
+  node "$loops_lib_dir/message.mjs" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
+    echo "warning: couldn't message the backlog session the checkpoints due above" >&2
+  return 0
 }
 # next_steps → what the main checkout needs after the landing.
 next_steps() {
