@@ -125,7 +125,9 @@ bounded() {
   trap 'bounded_late=1' USR1
   (
     trap 'kill "$s" 2> /dev/null; exit 0' TERM
-    sleep "$secs" &
+    # The real sleep, never PATH's: a test's fake sleep (recover-fixture.mjs) returns
+    # at once and logs each call.
+    /bin/sleep "$secs" &
     s=$!
     wait "$s" && kill -USR1 $$
   ) < /dev/null > /dev/null 2>&1 &
