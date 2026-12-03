@@ -429,8 +429,8 @@ cmd=${1:-help}; (($#)) && shift
 
 # The command's route (route.ts over the table in routes.ts, RISA-1902): one line, its
 # fields split on the unit separator, read and never evaluated. An unknown word (exit 3)
-# leaves it empty and falls to the case's default arm, which prints the usage as before;
-# any other failure is the command's: there is no second route.
+# prints the lookup's one line naming the nearest command and exits 1; any other failure
+# is the command's: there is no second route.
 route_rc=0 route_err=
 if ((!route_given)); then
   route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
@@ -438,7 +438,8 @@ if ((!route_given)); then
   route_err=$(cat "$route_errf"); rm -f "$route_errf"
 fi
 if ((route_rc == 3)); then
-  route=
+  printf '%s\n' "$route_err" >&2
+  exit 1
 elif ((route_rc != 0)); then
   [[ -z $route_err ]] || printf '%s\n' "$route_err" >&2
   route_node=$(node -v 2>/dev/null || true); route_major=${route_node#v}; route_major=${route_major%%.*}
@@ -456,17 +457,6 @@ if [[ $route_kind == front ]]; then
   exit 1
 fi
 
-# <command> --help (or -h) as the first argument prints that command's lines
-# from usage(), or the whole text when it has none, and exits 0 before the
-# command runs: nothing made or changed (RISA-1086). The commands whose scripts
-# answer --help themselves keep doing so.
-known_cmds=" status ls status-watch ready watch metrics land serve browser rm stack gc reclaim tidy finish cost ci
-  wait test-db testdb prompt doc project-check queue status-trim anchors dispatch recover down autostart watchdog
-  open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
-  answer skeptic notice notices usage ship help tend "
-known_cmds+=" message messages fleet job db activity "
-known_cmds+=" coordinator release "
-self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
 cmd_usage() {
@@ -479,14 +469,18 @@ cmd_usage() {
     on { print }')
   if [[ -n $out ]]; then printf '%s\n' "$out"; else usage; fi
 }
-if [[ $known_cmds == *" $cmd "* && $self_help != *" $cmd "* && (${1:-} == --help || ${1:-} == -h) ]]; then
+# <command> --help (or -h) as the first argument prints that command's lines
+# from usage(), or the whole text when it has none, and exits 0 before the
+# command runs: nothing made or changed (RISA-1086). A command whose route's help
+# is "self" answers --help itself.
+if [[ $route_help == lines && (${1:-} == --help || ${1:-} == -h) ]]; then
   cmd_usage "$cmd"; exit 0
 fi
 # From a shell whose folder is gone (lib.sh's RISA_GONE_CWD: a worktree `rm` removed,
 # RISA-1200), only the commands that never act on the current worktree run; any
 # other would act on the folder lib.sh moved to instead, so it refuses in one line.
-gone_ok=" bye land rm status ls doc help end start plan hotfix ask asks answer tend notice notices message messages usage fleet open "
-if [[ -n ${RISA_GONE_CWD:-} && $gone_ok != *" $cmd "* ]]; then
+# Which may run is its route's gone field.
+if [[ -n ${RISA_GONE_CWD:-} && -z $route_gone ]]; then
   die "$cmd: this shell's folder $RISA_GONE_CWD is gone (its worktree was removed): run it from the main checkout (cd $main)"
 fi
 # The commands that wrap new.sh and take a topic or name first refuse an
@@ -517,12 +511,11 @@ here_session() {
   elif [[ $h == plan-* ]]; then echo "$h"
   elif [[ -n $h ]]; then echo "prd-$(topic_of "$h")"; fi
 }
-case $cmd in
-  check | sync | slice | browser | pr | ready | land)
-    [[ $cmd == check && " $* " == *" --times "* ]] ||
-      RISA_NOTICES_DIR=$notices_dir node "$bin/notice.mjs" gate --self "$(here_session 2>/dev/null)" 1>&2 2>/dev/null || true
-    ;;
-esac
+# Which commands is its route's notices field.
+if [[ -n $route_notices ]]; then
+  [[ $cmd == check && " $* " == *" --times "* ]] ||
+    RISA_NOTICES_DIR=$notices_dir node "$bin/notice.mjs" gate --self "$(here_session 2>/dev/null)" 1>&2 2>/dev/null || true
+fi
 # A pass command (its route's kind) starts its file here, with its route's variable
 # defaults (each set to a folder under .loops when unset), the words its route puts
 # first, the user's, and --main where its route says.
