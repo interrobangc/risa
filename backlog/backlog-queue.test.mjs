@@ -372,6 +372,22 @@ describe("the queue's entries", () => {
     expect(entryFiles()).toEqual(["f1.json", "f2.json"]);
   }, 60_000);
 
+  it("a put paused while another takes its number, is filed and removed takes the next; both stored", () => {
+    let paused = true;
+    const n = put(side.queue, entry(["note", "B-1", "the paused one"]), {
+      beforeLink: () => {
+        if (!paused) return;
+        paused = false;
+        expect(put(side.queue, entry(["note", "B-1", "the quick one"]))).toBe(1);
+        expect(backlog(["list"]).err).toBe("backlog: filed 1 queued (f1)");
+      },
+    });
+    expect(n).toBe(2);
+    expect(entryFiles()).toEqual(["f2.json"]);
+    expect(backlog(["list"]).err).toBe("backlog: filed 1 queued (f2)");
+    expect(notesOf("B-1")).toMatch(/the quick one[\s\S]*the paused one/);
+  }, 60_000);
+
   it("the 201st unfiled entry is refused in one line, exit 1", () => {
     for (let i = 0; i < 200; i++) put(side.queue, entry(["note", "B-1", `n${i}`]));
     const r = backlog(["note", "B-1", "one too many"], { env: down });
@@ -491,6 +507,51 @@ describe("draining", () => {
     expect(listMessages(side.box)).toHaveLength(1);
     expect(entryFiles()).toEqual([]);
   }, 180_000);
+});
+
+describe("a refused entry whose command ran it elsewhere", () => {
+  it("a command that stopped waiting leaves it refused, told once it's gone and listed by doctor", async () => {
+    const owner = spawnGroup("sleep", ["300"]);
+    put(side.queue, { ...entry(["set", "B-2", "prd=gone"]), pid: owner.pid });
+    const r = backlog(["list"]);
+    expect(r.status, r.err).toBe(0);
+    expect(refused(side.queue).map((e) => [e.n, e.told])).toEqual([[1, false]]);
+    // Its command still runs: the outcome is its to report, nobody told yet.
+    expect(listMessages(side.box)).toEqual([]);
+    const ended = new Promise((done) => owner.on("exit", done));
+    owner.stopGroup();
+    await ended;
+    expect(backlog(["list"]).status).toBe(0);
+    const told = listMessages(side.box);
+    expect(told).toHaveLength(1);
+    expect(told[0].text).toMatch(/refused: f1 set B-2 prd=gone \(/);
+    expect(backlog(["doctor"]).out).toMatch(/^f1 .*set B-2 prd=gone/m);
+    expect(listMessages(side.box)).toHaveLength(1);
+  }, 120_000);
+
+  it("a command still waiting while another drains gets its own error and nobody is told", async () => {
+    mkdirSync(side.queue, { recursive: true });
+    const holder = spawnGroup("sleep", ["300"]);
+    const lock = join(side.queue, ".draining");
+    writeFileSync(lock, `${holder.pid}\n`);
+    // Each puts its entry and waits for the lock; whichever takes it runs the others' as theirs.
+    const runs = together([
+      { args: ["set", "B-2", "prd=gone"] },
+      { args: ["note", "B-1", "from the second"] },
+      { args: ["note", "B-1", "from the third"] },
+    ]);
+    for (let i = 0; i < 300 && entryFiles().length < 3; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(entryFiles()).toHaveLength(3);
+    const ended = new Promise((done) => holder.on("exit", done));
+    holder.stopGroup();
+    await ended;
+    const [set, ...notes] = await runs;
+    expect(set.status).toBe(1);
+    expect(set.err).toMatch(/gone/);
+    for (const r of notes) expect({ status: r.status, out: r.out }).toEqual({ status: 0, out: "noted B-1" });
+    expect(entryFiles()).toEqual([]);
+    expect(listMessages(side.box)).toEqual([]);
+  }, 120_000);
 });
 
 describe("never queued", () => {

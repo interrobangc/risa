@@ -2446,7 +2446,12 @@ function replay(entry, lines) {
  */
 function tellRefused() {
   const q = /** @type {NonNullable<typeof queueing>} */ (queueing);
-  const untold = q.refused(QUEUE_DIR).filter((e) => e.told === false);
+  // One whose command still runs is its to report (it takes the outcome); told once it's gone.
+  const untold = q
+    .refused(QUEUE_DIR)
+    .filter(
+      (e) => e.told === false && !(Number.isSafeInteger(e.pid) && e.pid !== process.pid && q.alive(e.pid)),
+    );
   if (!untold.length || !sender) return;
   const text = `backlog: queued while the hub was down, then refused: ${untold
     .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
@@ -2467,8 +2472,9 @@ function tellRefused() {
  * only by the holder of the drain lock (one of the six waits SIX_LOCK_WAIT_MS for it, any
  * other command not at all) and no backlog lock. Stored or answered `already`: removed. The
  * hub down: marked down (backlog-queue.mjs downMark), the drain stops, the entries stay. The
- * backlog's rules refusing an entry not OWN: marked refused, and the drain goes on (OWN's
- * refusal: removed, its error returned). Any other failure (a StoreError, HubOld, a hub
+ * backlog's rules refusing an entry not OWN: marked refused (its command still running: the
+ * outcome left for it, which removes the entry), and the drain goes on (OWN's refusal:
+ * removed, its error returned). Any other failure (a StoreError, HubOld, a hub
  * child with no result) or an entry it can't read stops it, the entry kept: a later number
  * stored first would put it out of reach. It stops after BUDGETMS too. While the hub was
  * just found down (before the lock and again once held) it tries nothing.
@@ -2527,11 +2533,20 @@ function drainQueue({ own = null, budgetMs = DRAIN_BUDGET_MS } = {}) {
           if (mine) {
             q.remove(QUEUE_DIR, e.n);
             result.own = { error: err };
-          } else if (waiting) {
+          } else {
+            // Never removed here: its command may have stopped waiting (printed `queued`)
+            // during the replay. Marked first, the outcome left after: a command that takes
+            // it removes the entry and prints the error; one gone leaves it refused, told
+            // once and listed by doctor.
             const { message, matches } = /** @type {any} */ (err);
-            q.putResult(QUEUE_DIR, e.n, { error: message, lookAlike: err instanceof LookAlikeStop, matches });
-            q.remove(QUEUE_DIR, e.n);
-          } else q.markRefused(QUEUE_DIR, e.n, /** @type {Error} */ (err).message, nowMs());
+            q.markRefused(QUEUE_DIR, e.n, message, nowMs());
+            if (waiting && q.alive(e.pid))
+              q.putResult(QUEUE_DIR, e.n, {
+                error: message,
+                lookAlike: err instanceof LookAlikeStop,
+                matches,
+              });
+          }
           continue;
         }
         if (/** @type {any} */ (err)?.name !== "HubOld")
@@ -2590,6 +2605,7 @@ function queueCommand(argv) {
   const d = drainQueue({ own: n });
   // Run by another command's drain while this one waited: its outcome.
   const left = d.own ? null : q.takeResult(QUEUE_DIR, n);
+  if (left?.error) q.remove(QUEUE_DIR, n);
   if (left?.error) throw left.lookAlike ? new LookAlikeStop(left.matches) : new fmt.BacklogError(left.error);
   if (left) d.own = { stored: true, already: !!left.already, lines: left.lines ?? [] };
   if (d.own && "error" in d.own) throw d.own.error;

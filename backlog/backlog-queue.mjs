@@ -176,6 +176,16 @@ export function put(dir, entry, { beforeLink } = {}) {
     } finally {
       gone(tmp);
     }
+    // Another put took n, was filed and removed while this one paused (remove raises the
+    // mark before the entry goes): n may already be applied, so it is given up and the next
+    // number above the mark taken. A number published here is above every one sent: a sent
+    // entry stays until the mark covers it.
+    const mark = highWater(dir);
+    if (mark >= n) {
+      gone(entryPath(dir, n));
+      n = Math.max(n + 1, mark + 1);
+      continue;
+    }
     return n;
   }
 }
