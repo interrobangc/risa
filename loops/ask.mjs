@@ -87,7 +87,8 @@
 //                                     --to-user <id>` and when it reaches the user by itself.
 //                                     One line either way. No coordinator live: exit 1, nothing
 //                                     changed, naming `asks --to-user <id>`
-//   asks --watch                      wait (polling every RISA_ASK_POLL seconds) and exit 0
+//   asks --watch                      wait (polling every RISA_ASK_POLL seconds; on the hub,
+//                                     woken by the asks channel, asks-listen.mjs) and exit 0
 //                                     printing the ids of awaiting, unrelayed questions filed since
 //                                     it started (one held for the tender or the coordinator counts
 //                                     once it no longer is), or whose relay turned overdue; never
@@ -125,7 +126,9 @@
 // (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
-// a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2).
+// a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2); with the folder on the
+// hub it wakes on the asks channel instead, checking at least every SAFETY_SEC (60) seconds
+// (asks-listen.mjs, which holds both loops).
 //
 // RISA_CLOCK_FILE (tests, and the dispatcher's own under test): a file
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
@@ -163,29 +166,24 @@ import {
   goBetweenLive,
   handToCoordinator,
   handToUser,
-  heldFor,
-  isDue,
   lastShown,
   listAsks,
   awaitsAnswer,
-  markAskerPush,
   markRelayed,
   movedPastWhy,
   pushText,
   rankAsks,
   recordShown,
   relayFrom,
-  relayOverdue,
   relayPlan,
-  settleAsk,
   shorten,
-  span,
   tenderLive,
   tidyAsks,
   tidyFacts,
   validateAsk,
 } from "./asks.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
+import { waitAsk, watchAsks } from "./asks-listen.mjs";
 import { coordinatorLiveIn } from "./coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
@@ -193,10 +191,6 @@ import { sessionLabel } from "./session-names.mjs";
 import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
 import { lastPrompt } from "./heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
-
-const TIMED_OUT = 75;
-/** `ask --wait`'s exit when the relay is overdue: push it yourself, then wait again. */
-const PUSH_YOURSELF = 76;
 
 const fail = (msg, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -453,59 +447,18 @@ function spendVerdict(opts, input, chose) {
   return kind === "hard" ? { id, kind, trigger, verdict, why } : { id, verdict, why };
 }
 
+/** `ask --wait`: asks-listen.mjs waitAsk with this command's own helpers. */
 async function wait(dir, id, timeout) {
-  const limit = timeout == null ? Infinity : Number(timeout);
-  if (!(limit >= 0)) fail("--timeout takes a number of seconds");
-  const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
-  const end = Date.now() + limit * 1000;
-  const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
-  const tenderMin = tenderMinutes();
-  const coordinatorMin = coordinatorMinutes();
-  /** @type {boolean | null} whether the asker's record is headless (read once, on the first overdue look) */
-  let headless = null;
-  for (;;) {
-    let a = getAsk(dir, id) ?? fail(`no ask ${id}`);
-    if (a.kind !== "question") fail(`${id} is a report: there's no answer to wait for`);
-    if (isDue(a)) {
-      // A waiting session applies its own default once due (a user's answer that got there first stands).
-      try {
-        a = settleAsk(dir, id).ask;
-      } catch (e) {
-        if (!(e instanceof AskError)) throw e;
-      }
-    }
-    if (a.answeredAt) {
-      console.log(a.answer);
-      if (a.defaulted && a.skeptic?.verdict === "decide")
-        console.log(`(decided by skeptic ${a.skeptic.id}: ${a.skeptic.why}; listed under "decided for you")`);
-      else if (a.defaulted)
-        console.log(
-          `(defaulted: no answer in ${span(Date.parse(a.defaultAt) - Date.parse(a.askedAt))}, so it took the recommendation at ${clock(a.answeredAt)}; the user sees it under "decided for you")`,
-        );
-      return;
-    }
-    if (a.doneAt) fail(`${id} was dismissed without an answer`);
-    if (
-      relayOverdue(a, Date.now(), relayMin, tenderMin, coordinatorMin) &&
-      !(headless ??= askerHeadless(dir, a.session))
-    ) {
-      let mine = null;
-      try {
-        mine = markAskerPush(dir, id, { relayMin, tenderMin, coordinatorMin });
-      } catch (e) {
-        if (!(e instanceof AskError)) throw e; // busy: the next poll looks again
-      }
-      if (mine?.pushed) {
-        console.log(`Now send a PushNotification: ${pushText(mine.ask, pushLabel(mine.ask.session))}`);
-        console.log(`Then run --wait ${id} again: ${toolCmd.prd} ask --wait ${id}`);
-        process.exitCode = PUSH_YOURSELF;
-        return;
-      }
-      continue;
-    }
-    if (Date.now() >= end) fail(`no answer to ${id} after ${limit}s`, TIMED_OUT);
-    await new Promise((r) => setTimeout(r, Math.min(poll, Math.max(0, end - Date.now()))));
-  }
+  process.exitCode = await waitAsk(dir, id, {
+    timeout,
+    fail,
+    print: console.log,
+    headless: askerHeadless,
+    label: pushLabel,
+    relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
+    tenderMin: tenderMinutes(),
+    coordinatorMin: coordinatorMinutes(),
+  });
 }
 
 /**
@@ -719,39 +672,18 @@ async function review(dir, id) {
 }
 
 /**
- * `asks --watch`: poll until an awaiting, unrelayed question appears that wasn't there at
- * the start, or one there turns overdue; print their ids and return (exit 0).
+ * `asks --watch`: asks-listen.mjs watchAsks with this command's own helpers (exit 0 once it
+ * prints).
  * @param {string} dir
  */
 async function watch(dir) {
-  const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
-  const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
-  const tenderMin = tenderMinutes();
-  const coordinatorMin = coordinatorMinutes();
-  // A held question (the tender's or the coordinator's) isn't the go-between's yet: it counts as new once it isn't.
-  const open = (/** @type {number} */ now) => {
-    const asks = listAsks(dir);
-    // The records only when one is for someone: most polls read no process.
-    const facts = { sessions: asks.some((a) => a.for) ? gatherSessions(dir) : [] };
-    return asks.filter(
-      (a) => awaitsAnswer(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }),
-    );
-  };
-  const due = (/** @type {any} */ a, /** @type {number} */ at) =>
-    relayOverdue(a, at, relayMin, tenderMin, coordinatorMin);
-  const t0 = Date.now();
-  const start = open(t0);
-  const seen = new Set(start.map((a) => a.id));
-  const overdue = new Set(start.filter((a) => due(a, t0)).map((a) => a.id));
-  for (;;) {
-    await new Promise((r) => setTimeout(r, poll));
-    const now = Date.now();
-    const woke = open(now).filter((a) => !seen.has(a.id) || (!overdue.has(a.id) && due(a, now)));
-    if (woke.length) {
-      console.log(woke.map((a) => a.id).join(" "));
-      return;
-    }
-  }
+  process.exitCode = await watchAsks(dir, {
+    print: console.log,
+    sessions: gatherSessions,
+    relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
+    tenderMin: tenderMinutes(),
+    coordinatorMin: coordinatorMinutes(),
+  });
 }
 
 /**
