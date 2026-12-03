@@ -333,7 +333,7 @@ journal=$journal_dir/${branch//\//-}.json
 journal_body=${journal%.json}.to-test.md
 journal_bin="$(dirname "$0")/land-journal.mjs"
 # kill_seam NAME → the tests' cut-off: RISA_LAND_KILL_AT=NAME kills a throwaway
-# branch's landing here (each journal step, and `quarantine`).
+# branch's landing here (each journal step, `quarantine`, and a local landing's `push`).
 kill_seam() {
   if [[ -n ${RISA_LAND_KILL_AT:-} && $RISA_LAND_KILL_AT == "$1" && $branch == *throwaway* ]]; then
     kill -KILL $$
@@ -1607,6 +1607,15 @@ finish_from() {
   next_steps
   exit "$filed"
 }
+# resume_push → a resumed local landing's push of the trunk, when origin's trunk
+# doesn't hold the local one's tip (or can't be fetched).
+resume_push() {
+  if git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null &&
+    git -C "$main" merge-base --is-ancestor "refs/heads/$trunk" "refs/remotes/origin/$trunk" 2>/dev/null; then
+    return 0
+  fi
+  push_local_landing
+}
 # resume_landing → --resume: the journal's record and what git and GitHub say
 # now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
@@ -1665,6 +1674,10 @@ resume_landing() {
     finish)
       journal_step "$step" "pid=$$"
       landed=true
+      # A local landing cut off between its merge and its push (RISA-1563): origin's
+      # trunk lacks the local tip, so the push runs now (fast-forward only, safe to
+      # repeat); refused twice, local_only and the publish line say so.
+      [[ $path != local ]] || resume_push
       finish_from "$from"
       ;;
     *)
@@ -1686,6 +1699,7 @@ if [[ $path == local ]]; then
   }
   landed=true
   drop_quarantine amend
+  kill_seam push
   push_local_landing
   queue_leave
   echo
