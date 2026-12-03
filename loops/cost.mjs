@@ -877,8 +877,12 @@ function report(
 /** The standing sweep: quiet unless it put rows, a fresh run held the lock, or the hub failed it. */
 function standing(/** @type {string} */ mainDir, backfill = false) {
   if (backfill) {
-    const { tagged, found } = backfillNamed(mainDir);
-    console.log(`cost: tagged ${tagged} of ${found} named backlog transcripts`);
+    const got = backfillNamed(mainDir);
+    if (got.status === "running") {
+      console.error("cost: a standing sweep is running and held its lock; rerun the backfill once it ends");
+      process.exit(1);
+    }
+    console.log(`cost: tagged ${got.tagged} of ${got.found} named backlog transcripts`);
   }
   if (!hubConfigured()) return;
   const project = loadConfigOrExit("cost").config.name;
