@@ -11,6 +11,10 @@
 //                             sessions, never a slice, whose seen-set it leaves alone (RISA-1479)
 //   status                    (ls.sh) every live notice under a heading
 //
+// The hub outage line (loops/hub-outage.mjs, never a stored notice) comes first in each:
+// `status` above the count (alone with no notices, or with no RISA_NOTICES_DIR), `notices`
+// first in the list, `gate` once per --self session per outage.
+//
 // The directory is RISA_NOTICES_DIR (prd.sh sets the main checkout's
 // .loops/.notices). `notice` takes --session <name> (default RISA_SESSION,
 // else what prd.sh passes as --here-session) and the topic defaults to
@@ -19,6 +23,7 @@
 // can't change the exit code of the command they decorate.
 import { execFileSync } from "node:child_process";
 import { branchKinds, toolCmd } from "./config.mjs";
+import { gateLine, line as outageLine } from "./hub-outage.mjs";
 import { isMain } from "./is-main.mjs";
 import {
   NoticeError,
@@ -79,7 +84,9 @@ function notices(argv) {
     return;
   }
   const live = listNotices(dir);
-  console.log(opts.json ? JSON.stringify(live, null, 2) : formatNotices(live));
+  if (opts.json) return void console.log(JSON.stringify(live, null, 2));
+  const outage = advisory(() => outageLine());
+  console.log(outage ? `${outage}\n${formatNotices(live)}` : formatNotices(live));
 }
 
 // Whether the checkout in the current directory is on a slice branch (the
@@ -105,8 +112,19 @@ function onSliceBranch() {
   return branch !== "" && branch.startsWith(prefix);
 }
 
+// FN's value, or null when it throws: advisory only.
+function advisory(fn) {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+}
+
 // Never fails: prints what it can, else nothing.
 function quietly(fn) {
+  const outage = advisory(() => outageLine());
+  if (outage) process.stdout.write(`${outage}\n`);
   try {
     const dir = process.env.RISA_NOTICES_DIR;
     if (!dir) return;
@@ -125,6 +143,8 @@ const main = (cmd, argv) => {
     const self = i >= 0 ? argv[i + 1] || null : null;
     try {
       if (onSliceBranch()) return;
+      const outage = advisory(() => gateLine({ session: self }));
+      if (outage) process.stdout.write(`${outage}\n`);
       const dir = process.env.RISA_NOTICES_DIR;
       const lines = dir ? sessionGateLines(dir, self) : [];
       if (lines.length) process.stdout.write(lines.map((l) => l + "\n").join(""));

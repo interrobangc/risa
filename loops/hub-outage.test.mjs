@@ -1,0 +1,166 @@
+// The hub outage check and its notice (loops/hub-outage.mjs, loops/notice.mjs): a temp HOME
+// per test, a dead hub URL (nothing listens on port 1) or none, probes and clocks injected.
+// The sessions (prd-bakery, prd-orchard) are fictional.
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { HubDown, HubOld } from "./hub-db.mjs";
+import { OUTAGE_FILE, SEEN_DIR, check, gateLine, line } from "./hub-outage.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
+
+const CLI = fileURLToPath(new URL("./notice.mjs", import.meta.url));
+const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+const T0 = Date.parse("2026-12-01T10:00:00Z");
+const S = 1000;
+const MIN = 60 * S;
+
+const down = () => {
+  throw new HubDown("the hub doesn't answer");
+};
+const up = () => ({ v: 1, claims: [] });
+
+/** A temp home and its env, a hub configured unless HUB is given. */
+function setup({ hub = DEAD } = {}) {
+  const home = testTempDir("hub-outage-");
+  const env = {
+    HOME: home,
+    RISA_HUB_URL: hub,
+    RISA_MACHINE_CONFIG: join(home, "no-machine.json"),
+    RISA_MACHINE_NAME: "mac-a",
+  };
+  return { home, env, file: join(home, ".risa", OUTAGE_FILE), seen: join(home, ".risa", SEEN_DIR) };
+}
+
+/** A probe that counts its calls. */
+const counted = (fn) => {
+  const p = () => {
+    p.calls++;
+    return fn();
+  };
+  p.calls = 0;
+  return p;
+};
+
+describe("check", () => {
+  it("raises on the second spaced failure, naming the first failure's time", () => {
+    const { env } = setup();
+    const a = check({ env, now: T0, probe: down });
+    expect(a).toMatchObject({ raised: false, state: { failures: 1 } });
+    expect(line({ env, now: T0 })).toBeNull();
+    const b = check({ env, now: T0 + 45 * S, probe: down });
+    expect(b).toMatchObject({ raised: true, state: { failures: 2 } });
+    expect(line({ env, now: T0 + 45 * S })).toContain("HUB DOWN since 2026-12-01T10:00:00Z:");
+  });
+
+  it("probes nothing and changes nothing inside 45 s of the last check", () => {
+    const { env, file } = setup();
+    check({ env, now: T0, probe: down });
+    const before = readFileSync(file, "utf8");
+    const p = counted(down);
+    expect(check({ env, now: T0 + 44 * S, probe: p })).toMatchObject({ raised: false, cleared: false });
+    expect(p.calls).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("reports raised once and cleared once; an answer, HubOld too, clears", () => {
+    const { env } = setup();
+    const old = () => {
+      throw new HubOld(3);
+    };
+    const run = (i, probe) => check({ env, now: T0 + i * 45 * S, probe });
+    expect([down, down, down].map((p, i) => run(i, p).raised)).toEqual([false, true, false]);
+    expect(run(3, up).cleared).toBe(true);
+    expect(line({ env, now: T0 + 3 * 45 * S })).toBeNull();
+    expect(run(4, up).cleared).toBe(false);
+    run(5, down);
+    expect(run(6, down).raised).toBe(true);
+    expect(run(7, old).cleared).toBe(true);
+    expect(line({ env, now: T0 + 7 * 45 * S })).toBeNull();
+  });
+
+  it("the default probe counts a dead hub as a failure", () => {
+    const { env } = setup();
+    expect(check({ env, now: T0 }).state).toMatchObject({ failures: 1 });
+  });
+
+  it("with no hub configured writes no file and probes nothing", () => {
+    const { env, file } = setup({ hub: "" });
+    const p = counted(down);
+    expect(check({ env, now: T0, probe: p })).toEqual({ state: null, raised: false, cleared: false });
+    expect(p.calls).toBe(0);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("a state over 15 minutes old is not shown, and a failure after it starts the count over", () => {
+    const { env } = setup();
+    check({ env, now: T0, probe: down });
+    check({ env, now: T0 + 45 * S, probe: down });
+    const later = T0 + 45 * S + 15 * MIN + S;
+    expect(line({ env, now: later })).toBeNull();
+    const a = check({ env, now: later, probe: down });
+    expect(a.raised).toBe(false);
+    expect(a.state).toMatchObject({
+      failures: 1,
+      since: new Date(later).toISOString().replace(/\.\d+Z$/, "Z"),
+    });
+    expect(line({ env, now: later })).toBeNull();
+    expect(check({ env, now: later + 45 * S, probe: down }).raised).toBe(true);
+  });
+
+  it("with no hub configured, a raised file gives no line", () => {
+    const { env } = setup();
+    check({ env, now: T0, probe: down });
+    check({ env, now: T0 + 45 * S, probe: down });
+    const off = { ...env, RISA_HUB_URL: "" };
+    expect(line({ env: off, now: T0 + 50 * S })).toBeNull();
+    expect(gateLine({ env: off, now: T0 + 50 * S, session: "prd-bakery" })).toBeNull();
+  });
+});
+
+describe("the notice through notice.mjs", () => {
+  /** Raise an outage on the real clock: its start time is returned. */
+  const raise = (env, t = Date.now()) => {
+    check({ env, now: t - 50 * S, probe: down });
+    check({ env, now: t, probe: down });
+    return new Date(t - 50 * S).toISOString().replace(/\.\d+Z$/, "Z");
+  };
+
+  it("status, the gate once per session per outage, and the list", () => {
+    const { home, env, seen } = setup();
+    const board = join(home, "notices");
+    mkdirSync(board);
+    const cli = (...args) => {
+      const r = runGroup(process.execPath, [CLI, ...args], {
+        cwd: home,
+        encoding: "utf8",
+        env: { ...process.env, ...env, RISA_NOTICES_DIR: board },
+        limit: 30,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout;
+    };
+    const since = raise(env);
+    const text = `HUB DOWN since ${since}: starts and landings wait; what is sent to the hub queues on this machine until it is back (risa db status)\n`;
+    expect(cli("status")).toBe(text);
+    expect(cli("gate", "--self", "prd-bakery")).toBe(text);
+    expect(cli("gate", "--self", "prd-bakery")).toBe("");
+    expect(cli("gate", "--self", "prd-orchard")).toBe(text);
+    expect(cli("notices").startsWith(text)).toBe(true);
+    expect(readdirSync(seen).sort()).toEqual(["prd-bakery", "prd-orchard"]);
+    expect(existsSync(join(board, ".seen"))).toBe(false);
+
+    // A new outage (a new start time, the marks kept): shown again, once.
+    writeFileSync(join(home, ".risa", OUTAGE_FILE), "{}");
+    const again = raise(env, Date.now() + 60 * S);
+    expect(again).not.toBe(since);
+    // The raise is a minute ahead of the child's clock: still under 15 minutes old.
+    expect(cli("gate", "--self", "prd-bakery")).toBe(text.replace(since, again));
+    expect(cli("gate", "--self", "prd-bakery")).toBe("");
+
+    // Back: the marks go, and nothing is shown.
+    check({ env, now: Date.now() + 120 * S, probe: up });
+    expect(existsSync(seen)).toBe(false);
+    expect(cli("gate", "--self", "prd-bakery")).toBe("");
+  });
+});

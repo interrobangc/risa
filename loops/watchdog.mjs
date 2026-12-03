@@ -42,7 +42,8 @@
 // `usage.notice` set, it tells the user of each account and window at or over its line
 // (tellUsageNotices: usage-notice.mjs, RISA-1503), once per window's reset time, filed as a
 // pushed notice and marked on the hub (kind `usage-notice`); a down hub, or any failure, is
-// one line and tells nothing that tick.
+// one line and tells nothing that tick. After deciding, it runs the hub outage check
+// (hub-outage.mjs check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
 // (state-tender-start.mjs ensureTender) and prints a line when it starts,
 // replaces or fails to start one.
@@ -429,6 +430,18 @@ async function main() {
   }
   const line = `${d.action}: ${d.reason}`;
   if (line !== facts.state.lastLine || d.action === "recover") console.log(`${stamp(facts.now)} ${line}`);
+  // The hub outage check (RISA-1460): a notice only, its result read for nothing but the log.
+  try {
+    const { check } = await import("./hub-outage.mjs");
+    const o = check({ env, now: nowOf(env) });
+    if (o.raised)
+      console.log(
+        `${stamp(nowOf(env))} hub: down since ${o.state?.since}, ${o.state?.failures} checks failed: starts and landings wait`,
+      );
+    if (o.cleared) console.log(`${stamp(nowOf(env))} hub: back`);
+  } catch (e) {
+    console.log(`${stamp(nowOf(env))} hub: couldn't check (${e instanceof Error ? e.message : String(e)})`);
+  }
   // The asks tidy (RISA-1502); its failure is one line and never stops the recover decision.
   try {
     const n = await retireReports(mainDir, env);
