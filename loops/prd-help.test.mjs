@@ -9,6 +9,9 @@ describe("prd.sh help", () => {
   it("prints a report line", () => {
     expect(out).toMatch(/^ {4}report "<what>"/m);
   });
+  it("the review line names --reply (RISA-1596)", () => {
+    expect(out).toMatch(/^ {4}review <topic\|branch> .*--reply <threadId> <text>/m);
+  });
   it("prints a research line", () => {
     expect(out).toMatch(/^ {4}research list/m);
     expect(out).toMatch(/^ {4}research append <topic>/m);
