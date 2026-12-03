@@ -19,7 +19,10 @@ import { inboxStore, planningStore, storeNameOf } from "../loops/config.mjs";
 import { hubCall } from "../loops/hub.mjs";
 import { hubEnv } from "../loops/live-backend.mjs";
 import { HUB_VAR } from "../loops/machine.mjs";
+import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.mjs";
 import { StoreError, TRIES, backoffMs, storeFor } from "./inbox-store.mjs";
+
+export { rowsOf, snapshotOf };
 
 // format.mjs reads the project's config as it loads (and exits without one), so it and
 // backlog-rows.mjs load on a moved project's first hub use, never with this module: a
@@ -81,14 +84,6 @@ const parseSwitch = (/** @type {string} */ text) => {
 };
 
 /**
- * The snapshot a switch names, as the hub stores an import's (backlog.import, .confirm,
- * .write): its two files' hashes; undefined for a switch with no backlog hash.
- * @param {{ backlog?: unknown, archive?: unknown } | null | undefined} sw
- */
-export const snapshotOf = (sw) =>
-  typeof sw?.backlog === "string" ? JSON.stringify([sw.backlog, sw.archive ?? null]) : undefined;
-
-/**
  * The switch as read: from the clone with no fetch first (a moved project never moves
  * back), then, absent there and with FETCH, from a fetched tip. `fetched` says whether a
  * fetch ran, so the read that follows needn't fetch again.
@@ -133,31 +128,6 @@ export function hubOf(config, env, hub) {
   if (!withUrl[HUB_VAR]) throw new NoHub(storeNameOf(config));
   return (op, args) => hubCall(op, args, { env: withUrl, timeoutMs: HUB_LIMIT_MS });
 }
-
-/**
- * backlog.read's answer as backlog-rows.mjs's rows (an unset field "", a list []).
- * @param {any} r @returns {import("./backlog-rows.mjs").Rows}
- */
-export const rowsOf = (r) => ({
-  items: r.items.map((/** @type {any} */ x) => ({
-    .../** @type {any} */ (Object.fromEntries(rowsModule().ITEM_COLUMNS.map((c) => [c, x[c] ?? ""]))),
-    n: x.n,
-    archived: Boolean(x.archived),
-  })),
-  topics: r.topics.map((/** @type {any} */ t) => ({
-    topic: t.topic,
-    flags: t.flags ?? [],
-    held: t.held ?? null,
-    after: t.after ?? [],
-    hot: t.hot ?? [],
-    notes: t.notes ?? "",
-    review: t.review ?? null,
-    pos: t.pos,
-    archived: Boolean(t.archived),
-  })),
-  preamble: r.preamble ?? "",
-  archivePreamble: r.archivePreamble ?? null,
-});
 
 /** One hub read of PROJECT's rows; a project the hub holds none of is refused. */
 function hubRead(
@@ -336,6 +306,29 @@ export function writeBacklog(
   return moved ? hubWrite(config, edit, message, hubOpts) : sha;
 }
 
+/**
+ * Confirm a moved project live over its switch (read from the store's fetched tip), its
+ * frozen files imported again when the hub answers stale: the first write after a crash
+ * between the move's switch and its confirm, when another move's import came since.
+ * @param {Record<string, any>} config @param {Hub} call @param {Record<string, string | undefined>} env
+ */
+function restoreMove(config, call, env) {
+  const planning = /** @type {NonNullable<ReturnType<typeof planningStore>>} */ (planningStore(config));
+  const project = storeNameOf(config);
+  const store = storeFor(planning.repo, { env });
+  const text = store.read(/** @type {string} */ (switchPath(config)), { fetch: true });
+  try {
+    confirmMove(call, project, snapshotOf(text === null ? null : parseSwitch(text)), () => ({
+      backlog: store.read(planning.backlog, { fetch: false }),
+      archive: store.read(planning.archive, { fetch: false }),
+    }));
+  } catch (e) {
+    if (e instanceof MoveRefused)
+      throw new Error(`${project}'s move can't be confirmed: ${e.message}`, { cause: e });
+    throw e;
+  }
+}
+
 const sleepSync = (/** @type {number} */ ms) => {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
@@ -433,13 +426,7 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
       // A crash between the move's switch and its confirm, and another move's import since:
       // the rows are imported again from the switch's frozen files and confirmed, once.
       restored = true;
-      /** @type {typeof import("./backlog-to-hub.mjs")} */ (require("./backlog-to-hub.mjs")).restoreMove(
-        config,
-        {
-          env,
-          hub: call,
-        },
-      );
+      restoreMove(config, call, env);
       tries--;
     } else if (r?.ok) {
       stored = true;

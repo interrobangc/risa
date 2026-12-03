@@ -22,7 +22,8 @@
 // rows imported from the switch's files. Two machines moving while the backlog changes can
 // import in either order, so a confirm the hub answers stale imports again from the tip's
 // frozen files (checked against the switch's hashes, then byte for byte) and confirms again
-// (confirmMove; restoreMove for the first write after a crash before the confirm). Once
+// (backlog-confirm.mjs confirmMove; backlog-home.mjs for the first write after a crash
+// before the confirm). Once
 // live, import is refused, so no later import replaces the rows.
 //
 // refreeze writes the frozen files' new hashes into the switch file, after the user has
@@ -36,16 +37,14 @@ import { MACHINE_SUFFIX } from "../loops/fleet-machine.mjs";
 import { versionBelow } from "../loops/hub-db.mjs";
 import { listRecords } from "../loops/hub-records.mjs";
 import { runningRelease } from "../loops/pin.mjs";
+import { MoveRefused as Refused, confirmMove, importChecked } from "./backlog-confirm.mjs";
 import { hashOf } from "./backlog-frozen.mjs";
-import { hubOf, rowsOf, snapshotOf, switchPath } from "./backlog-home.mjs";
-import { changes, normal, toRows, toTexts } from "./backlog-rows.mjs";
+import { hubOf, snapshotOf, switchPath } from "./backlog-home.mjs";
+import { normal } from "./backlog-rows.mjs";
 import { storeFor } from "./inbox-store.mjs";
 
 /** The tool's folder: an installed release's, or a checkout. */
 const TOOL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-
-/** A refusal: the move stops, nothing more written. */
-class Refused extends Error {}
 
 /**
  * @typedef {(op: string, args?: any) => any} Hub
@@ -59,9 +58,6 @@ function hubRefusal(e) {
   if (e?.name === "HubOld") return "the hub's schema is older than this release (risa db migrate)";
   return null;
 }
-
-/** How many times a confirm the hub answers stale imports again before it gives up. */
-const CONFIRM_TRIES = 3;
 
 /** A switch file's value, {} when it can't be parsed. @param {string | null} text */
 const switchValue = (text) => {
@@ -111,104 +107,6 @@ function knownMachines(store, env) {
     .names({ fetch: false })
     .filter((n) => n.endsWith(MACHINE_SUFFIX))
     .map((n) => n.slice(0, -MACHINE_SUFFIX.length));
-}
-
-/**
- * The first item or topic where the hub's read-back rows differ from the copied ones.
- * @param {import("./backlog-rows.mjs").Rows} copied @param {import("./backlog-rows.mjs").Rows} back
- */
-function firstDiffering(copied, back) {
-  const d = changes(copied, back);
-  if (d.put.length) return d.put[0].id;
-  if (d.drop.length) return copied.items.find((r) => r.n === d.drop[0])?.id ?? `item ${d.drop[0]}`;
-  if (d.topics) {
-    const key = (/** @type {any} */ t) => JSON.stringify(t);
-    const was = new Set(copied.topics.map(key));
-    return (
-      d.topics.find((t) => !was.has(key(t)))?.topic ??
-      copied.topics.find((t) => !d.topics?.some((u) => key(u) === key(t)))?.topic ??
-      "the topic table"
-    );
-  }
-  return "the preamble";
-}
-
-/**
- * Import TEXTS as PROJECT's rows with SNAPSHOT, read them back and compare them byte for
- * byte: the counts, or Refused naming the first item or topic that differs. A live project
- * is refused unless LIVE_OK (a confirm's repair: the rows are already live, nothing to do).
- * @param {Hub} call @param {string} project
- * @param {import("./backlog-rows.mjs").Texts} texts @param {string | undefined} snapshot
- * @returns {{ items: number, archived: number, topics: number } | null} null: already live
- */
-function importChecked(call, project, texts, snapshot, liveOk = false) {
-  const copied = toRows(texts);
-  const r = call("backlog.import", { project, ...copied, ...(snapshot ? { snapshot } : {}) });
-  if (r?.live) {
-    if (liveOk) return null;
-    throw new Refused(`the hub already holds a live backlog for ${project}`);
-  }
-  const read = call("backlog.read", { project, archived: true });
-  if (!read) throw new Refused(`the hub holds no backlog for ${project} after the import`);
-  const back = rowsOf(read);
-  const out = toTexts(back);
-  if (out.backlog !== texts.backlog || out.archive !== texts.archive)
-    throw new Refused(
-      `the hub's copy differs from the store's files (first at ${firstDiffering(copied, back)}); nothing is live`,
-    );
-  return {
-    items: copied.items.filter((x) => !x.archived).length,
-    archived: copied.items.filter((x) => x.archived).length,
-    topics: copied.topics.length,
-  };
-}
-
-/**
- * Confirm PROJECT live over SNAPSHOT (the switch's hashes). A stale answer (the rows are
- * another import's) imports FROZEN() (the tip's frozen files, which must hash to the
- * switch's) again, checked, and confirms again.
- * @param {Hub} call @param {string} project @param {string | undefined} snapshot
- * @param {() => { backlog: string | null, archive: string | null }} frozen
- */
-function confirmMove(call, project, snapshot, frozen) {
-  for (let tries = 1; ; tries++) {
-    const r = call("backlog.confirm", { project, ...(snapshot ? { snapshot } : {}) });
-    if (!r?.stale) return;
-    if (tries > CONFIRM_TRIES)
-      throw new Refused(`the hub's rows for ${project} kept changing under the confirm; run it again`);
-    const texts = frozen();
-    if (
-      texts.backlog == null ||
-      snapshotOf({ backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) }) !== snapshot
-    )
-      throw new Refused(
-        `the hub's rows for ${project} aren't the switch's and the frozen files changed since the move: apply them by hand, then risa backlog to-hub --refreeze`,
-      );
-    importChecked(call, project, /** @type {import("./backlog-rows.mjs").Texts} */ (texts), snapshot, true);
-  }
-}
-
-/**
- * Confirm a moved project live over its switch (read from the store's fetched tip): the
- * first write after a crash between the switch and the confirm calls it when the hub
- * answers stale. Throws an Error naming why it can't.
- * @param {Record<string, any>} config @param {{ env?: Record<string, string | undefined>, hub?: Hub }} [opts]
- */
-export function restoreMove(config, { env = process.env, hub } = {}) {
-  const planning = /** @type {NonNullable<ReturnType<typeof planningStore>>} */ (planningStore(config));
-  const project = storeNameOf(config);
-  const store = storeFor(planning.repo, { env });
-  const text = store.read(/** @type {string} */ (switchPath(config)), { fetch: true });
-  try {
-    confirmMove(hubOf(config, env, hub), project, snapshotOf(switchValue(text)), () => ({
-      backlog: store.read(planning.backlog, { fetch: false }),
-      archive: store.read(planning.archive, { fetch: false }),
-    }));
-  } catch (e) {
-    if (e instanceof Refused)
-      throw new Error(`${project}'s move can't be confirmed: ${e.message}`, { cause: e });
-    throw e;
-  }
 }
 
 /**

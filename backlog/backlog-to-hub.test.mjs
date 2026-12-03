@@ -505,6 +505,30 @@ describe("moveToHub", () => {
     expect(state().live).toBe(true);
   }, 120_000);
 
+  it("a write as a child, after an interrupted move and an older import, imports the switch's files again", () => {
+    pushNewer();
+    const paused = fake({
+      "backlog.confirm": () => {
+        throw new Error("paused");
+      },
+    });
+    expect(() => move({ hub: paused })).toThrow("paused");
+    real("backlog.import", {
+      project: "sample",
+      ...toRows(texts),
+      snapshot: snapshotOf({ backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) }),
+    });
+    // The child loads no mover: the stale answer's repair loads with the backlog's home.
+    const r = backlog(["note", "B-2", "the cedar boards are in"]);
+    expect(r, r.err).toMatchObject({ status: 0, out: "noted B-2" });
+    expect(hubIds()).toContain("B-4");
+    const b2 = real("backlog.read", { project: "sample" }).items.find(
+      (/** @type {any} */ x) => x.id === "B-2",
+    );
+    expect(b2.notes).toContain("the cedar boards are in");
+    expect(state().live).toBe(true);
+  }, 120_000);
+
   it("a direct write that finds the switch already in the clone stops before any hub call", () => {
     expect(move()).toMatchObject({ moved: {} });
     const before = state();
