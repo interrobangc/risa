@@ -254,11 +254,14 @@ export const RENUMBERED_MS = 86_400_000;
 export const moving = (dir) => existsSync(join(dir, IMPORTING));
 
 /** Take DIR's folder lock (the move's): the release, or an AskError saying busy after waitMs. */
-export const takeMoveLock = (/** @type {string} */ dir, { waitMs = LOCK_WAIT_MS } = {}) =>
-  takeLock(join(dir, IMPORTING), join(dir, `${IMPORTING}.takeover`), {
+export function takeMoveLock(/** @type {string} */ dir, { waitMs = LOCK_WAIT_MS } = {}) {
+  // A checkout that never filed an ask has no folder yet (RISA-1807).
+  mkdirSync(dir, { recursive: true });
+  return takeLock(join(dir, IMPORTING), join(dir, `${IMPORTING}.takeover`), {
     waitMs,
     busy: "the asks folder is busy: another move to the hub holds it (try again)",
   });
+}
 
 /**
  * Wait while DIR's folder lock stands (a dead or stale holder's is taken over and removed),
@@ -343,10 +346,12 @@ function renumberedTo(/** @type {string} */ dir, /** @type {string} */ id, now =
 /**
  * Test hooks: `beforeLink(dir, record)` in a files create between its check and its link;
  * `changeChecked(dir, id)` in a files change between its check and taking the ask's lock;
- * `changeLocked(dir, id)` once it holds the lock, before it checks again.
+ * `changeLocked(dir, id)` once it holds the lock, before it checks again; `hub`, the hub form's
+ * call when none is passed (in place of defaultHub).
  * @type {{ beforeLink?: (dir: string, record: any) => void,
  *   changeChecked?: (dir: string, id: string) => void,
- *   changeLocked?: (dir: string, id: string) => void }}
+ *   changeLocked?: (dir: string, id: string) => void,
+ *   hub?: (op: string, args?: any) => any }}
  */
 export const storeHooks = {};
 
@@ -614,5 +619,8 @@ function hubStore(dir, { env, hub }) {
  */
 export function storeFor(dir, { env = process.env, hub } = {}) {
   if (!onHub(dir)) return filesStore(dir, { env, hub });
-  return hubStore(dir, { env, hub: hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (env)) });
+  return hubStore(dir, {
+    env,
+    hub: hub ?? storeHooks.hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (env)),
+  });
 }
