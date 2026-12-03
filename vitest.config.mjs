@@ -24,8 +24,9 @@ const setupFiles = [
   fileURLToPath(new URL("./loops/test-quarantine.mjs", import.meta.url)),
 ];
 // Off for every spawned script (they pass process.env on): new.sh and check-run.sh
-// would otherwise poll the real machine's load. The gate's own tests set it back.
-const env = { RISA_LOAD_GATE: "off" };
+// would otherwise poll the real machine's load, and a stopped or flaky fixture check would
+// report a signal to the real backlog. The gate's and the signal's own tests set them back.
+const env = { RISA_LOAD_GATE: "off", RISA_SIGNAL: "off" };
 // In CI (.github/workflows/ci.yml), a JSON report as well: ci/write-verdict.mjs names its failed tests.
 const report = process.env.RISA_CI_REPORT;
 // Beside Vitest's own reporters (`minimal` under an agent, which prints only failed files), a line of

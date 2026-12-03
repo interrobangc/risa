@@ -9,6 +9,9 @@
 //   land-end     land.sh, on every exit: branch, path, exit, landed, seconds;
 //                a refusal (not landed, exit non-zero) adds cause (drift, ci,
 //                brake, time-gate, fence, usage, other) and why (its first line)
+//                and step (the landing journal's step at exit; empty before it)
+//   rescue       land-retry.mjs, each land --resume and acting finish: command
+//                (land-resume, finish), evidence
 //   browser      browser.sh, each check's result: check, result (pass, ended,
 //                flaky, fail, timeout), seconds, retried, worktree, mode
 //   codex        review.sh, Codex's verdict once per PR and head: pr, head,

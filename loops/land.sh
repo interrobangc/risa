@@ -322,7 +322,7 @@ land_log_end() {
     [[ -z $first ]] || refusal+=("why=${first:0:200}")
   fi
   run_log land-end "branch=$branch" "path=$path" "exit:=$rc" "landed:=$landed" "seconds:=$SECONDS" \
-    ${refusal[@]+"${refusal[@]}"}
+    "step=$journal_at" ${refusal[@]+"${refusal[@]}"}
   exit "$rc"
 }
 # The landing journal (land-journal.mjs; the header says what it holds). Its
@@ -350,6 +350,13 @@ journal_note() { node "$journal_bin" step "$journal" "$journal_at" "$@" 2>/dev/n
 journal_drop() { rm -f "$journal" "$journal_body"; }
 run_log land-start "branch=$branch" "path=$path"
 trap land_log_end EXIT
+# land_signal ARGS… → land-retry.mjs on this run log (a signal: it never fails or stops
+# a landing). retries: two or more failed attempts since the branch's last landing
+# report land-retry:<step>; rescue land-resume: a third --resume in 7 days reports.
+land_signal() {
+  RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/land-retry.mjs" "$@" </dev/null 2>/dev/null || true
+}
+land_signal retries "$branch"
 # read_queue_live → whether the landing queue is live (land-queue-wait.mjs queueLive;
 # no queue call), in queue_live. A resume reads it only for a quarantine commit still
 # owed (finish_from's dev-sync), and makes no other queue call.
@@ -1528,6 +1535,7 @@ finish_from() {
 # now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
+  land_signal rescue land-resume --evidence "land --resume $branch"
   if [[ ! -e $journal ]]; then
     echo "no cut-off landing of $branch: there's no journal ($journal), so nothing to finish or undo"
     exit 0

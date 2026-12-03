@@ -63,6 +63,8 @@
 # config's commands.testFile and commands.format), its last line the log's path.
 # A pass prints only the budget's line and the time gate's lines. Quick and full
 # checks print the command's output as it runs.
+# Then its signals (check-times.mjs signals: a limit, a slow run, a flake) report
+# themselves (signal.mjs); they never change the exit.
 # Env: RISA_CHECK_LOG (default: .loops/.check-times.log in the main checkout).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
@@ -245,4 +247,6 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n
   "$start" "$(basename "$top")" "$(clean "$branch")" "$mode" "$(clean "$why")" \
   "$secs" "$l0" "$l1" "$code" "$files_run" "$files_all" "$load_waited" \
   "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "$breach" "$verdict" "$(clean "$step_times")" >> "$log"
+# The check's signals (a limit, a slow run, a flake) report themselves; the exit is unchanged.
+node "$here/check-times.mjs" signals --log "$log" > /dev/null 2>&1 || true
 exit "$code"
