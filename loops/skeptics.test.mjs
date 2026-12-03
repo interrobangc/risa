@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EVERY_FAULT,
+  SKEPTIC_CHECKLIST,
   SLICE_SIZE_RULE,
   SkepticError,
   TRIGGERS,
@@ -469,6 +470,29 @@ describe("the brief", () => {
     ])
       expect(plan).not.toContain(rule);
     for (const kind of ["ask", "land"]) expect(brief(kind)).not.toContain(SLICE_SIZE_RULE);
+  });
+
+  it("the plan brief carries the eight-point checklist once, before the slice-size rule; the planner handbook doesn't (RISA-1774)", () => {
+    const plan = skepticBrief("plan", { evidence: "x", rules: rules() });
+    const titles = [...SKEPTIC_CHECKLIST.matchAll(/^\d\. \*\*(.+?):\*\*/gm)].map((m) => m[1]);
+    expect(titles).toEqual([
+      "A real run, not the test's",
+      "Premises in today's code",
+      "Failure paths",
+      "Every promise built",
+      "Not a slice too big",
+      "Neighbours",
+      "Asked, not assumed",
+      "One story",
+    ]);
+    for (const title of titles) expect(plan.split(`**${title}:**`)).toHaveLength(2);
+    expect(plan.indexOf(SKEPTIC_CHECKLIST)).toBeLessThan(plan.indexOf(SLICE_SIZE_RULE));
+    const handbook = readFileSync(new URL("./docs/planner.md", import.meta.url), "utf8");
+    const pass = handbook.split("## The skeptic pass\n")[1].split("\n## ")[0];
+    expect(pass).toContain("prompt skeptic plan --evidence <file>");
+    expect(pass).toContain("**A second send-back**");
+    expect(pass).not.toMatch(/^\d\. /m);
+    for (const title of titles) expect(pass).not.toContain(`**${title}:**`);
   });
 
   it("the design brief carries the plan, its hash, the preferences, all seven checks and the Fable rerun", () => {
