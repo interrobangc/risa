@@ -447,6 +447,28 @@ export function claimPending(
 }
 
 /**
+ * Drops GUARD when it still holds TEXT (the claim judged dead; a fresh guard names another, live
+ * wrapper): moved aside first (atomic), so of two wrappers dropping one dead guard only one gets
+ * it; a fresh guard taken aside by mistake (another wrapper dropped the dead one and took a new
+ * one in between) is linked back.
+ */
+function dropStaleGuard(/** @type {string} */ guard, /** @type {string} */ text, /** @type {number} */ pid) {
+  const aside = `${guard}.${pid}.stale`;
+  try {
+    renameSync(guard, aside);
+  } catch {
+    return; // gone: another wrapper dropped it
+  }
+  try {
+    if (readFileSync(aside, "utf8") !== text) linkSync(aside, guard);
+  } catch {
+    /* a newer guard is in place already */
+  } finally {
+    unlinkSync(aside);
+  }
+}
+
+/**
  * Creates FILE holding BODY whole, or throws EEXIST when it exists: written to a temp file and
  * linked into place, so a reader never sees it empty and takes it for a dead claim.
  */
@@ -510,17 +532,15 @@ function takeClaim(
     }
     // Another wrapper holds the guard: wait for its claim. A guard whose holder is gone is dropped.
     let holder = null;
+    let text = "";
     try {
-      holder = JSON.parse(readFileSync(guard, "utf8"));
+      text = readFileSync(guard, "utf8");
+      holder = JSON.parse(text);
     } catch {
       /* gone, or not yet written */
     }
     if (holder && !isLive({ pid: holder.pid, started: holder.started }, procOf(holder.pid, now), now))
-      try {
-        unlinkSync(guard);
-      } catch {
-        /* gone */
-      }
+      dropStaleGuard(guard, text, pid);
     else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
   const other = pendingPid(dir, name, procOf, now);
