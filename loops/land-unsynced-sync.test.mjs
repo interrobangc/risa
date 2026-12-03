@@ -1,10 +1,11 @@
 // land.sh on an unsynced tip, its syncs: land's own and prd.sh sync's (land-unsynced-fixture.mjs).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
 import { root, repo, git, commit } from "./land-fixture.mjs";
 import {
   OWN,
@@ -161,6 +162,100 @@ describe("land.sh on an unsynced tip", () => {
       expect(out).toContain("land syncs prd/throwaway-x");
       expect(readFileSync(live, "utf8")).not.toBe(first);
       synced();
+    });
+  });
+
+  // RISA-1586: another process fetching origin/dev at the same moment holds its ref
+  // lock, and git fails the landing's fetch with "cannot lock ref". A git on PATH
+  // logs each fetch's exit code and, with FETCH_FREE set, frees the lock once a
+  // fetch has failed on it (the barrier: no timing). The fetch is land_unsynced's,
+  // after the typecheck, which moves origin/dev (so the fetch has a ref to lock)
+  // and takes the lock.
+  describe("the fetch of origin/dev under another fetch's lock", () => {
+    const realGit = process.env.PATH.split(delimiter)
+      .map((d) => join(d, "git"))
+      .find((f) => existsSync(f));
+    const fetches = () => readFileSync(join(root, "fetches.log"), "utf8").trim().split("\n");
+    const gitIn = (dir, ...a) => {
+      const r = runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+      expect(r.status, r.stderr).toBe(0);
+    };
+    const land = (onTypecheck, extra = {}) => {
+      const other = join(root, "other");
+      gitIn(root, "clone", "-q", "-b", "dev", join(root, "origin.git"), other);
+      writeFileSync(join(other, "web", "later.ts"), "later");
+      gitIn(other, "add", "-A");
+      gitIn(other, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "moved");
+      const lock = join(repo, ".git", "refs", "remotes", "origin", "dev.lock");
+      const bin = join(root, "git-bin");
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(
+        join(bin, "git"),
+        `#!/usr/bin/env bash
+case " $* " in
+  *" fetch "*)
+    rc=0
+    ${JSON.stringify(realGit)} "$@" || rc=$?
+    echo "$rc" >> ${JSON.stringify(join(root, "fetches.log"))}
+    ((rc == 0)) || [[ -z "\${FETCH_FREE:-}" ]] || rm -f ${JSON.stringify(lock)}
+    exit "$rc" ;;
+esac
+exec ${JSON.stringify(realGit)} "$@"
+`,
+      );
+      chmodSync(join(bin, "git"), 0o755);
+      const once = join(root, "once");
+      const take = `mkdir -p ${JSON.stringify(join(lock, ".."))}; git -C ${other} push -q origin dev; touch ${JSON.stringify(lock)}`;
+      return runGroup(
+        "bash",
+        ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
+        {
+          cwd: repo,
+          encoding: "utf8",
+          limit: 300,
+          env: {
+            ...process.env,
+            ...env(),
+            PATH: [bin, join(root, "bin"), process.env.PATH].join(delimiter),
+            RISA_PR_THROWAWAY: "1",
+            PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+            PNPM_ON_TYPECHECK: `[[ -e ${once} ]] || { touch ${once}; ${onTypecheck ?? take}; }`,
+            ...extra,
+          },
+        },
+      );
+    };
+
+    it("tries again once the lock is freed, and lands", () => {
+      started();
+      toDev({ "web/dev.ts": "d" });
+      const r = land(undefined, { FETCH_FREE: "1" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(fetches().filter((c) => c !== "0").length).toBeGreaterThan(0);
+      expect(r.stdout).toContain("judging it once more");
+      expect(r.stdout).toContain("`dev` had 2 commits since");
+    });
+
+    it("refuses as before once the lock outlasts its tries", () => {
+      started();
+      toDev({ "web/dev.ts": "d" });
+      const r = land();
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("cannot lock ref");
+      expect(r.stderr).toContain("couldn't read origin/dev again");
+      expect(fetches().filter((c) => c !== "0")).toHaveLength(5);
+      atTip();
+    });
+
+    it("refuses at once on another failure, with no second try", () => {
+      started();
+      toDev({ "web/dev.ts": "d" });
+      const r = land(
+        `git -C ${JSON.stringify(repo)} remote set-url origin ${JSON.stringify(join(root, "gone.git"))}`,
+      );
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("couldn't read origin/dev again");
+      expect(fetches().filter((c) => c !== "0")).toHaveLength(1);
     });
   });
 

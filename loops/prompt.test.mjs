@@ -1414,6 +1414,8 @@ describe("the go-between", () => {
         "- **The go-between** (the main backlog session only, never a `backlog - <name>` one)",
       );
     }
+    // The coordinator's Asking bullet sends anything for the user through the backlog session (RISA-1747).
+    expect(ok("coordinator")).toContain("never as text in this tab");
     // After a brief, the free-to-answer question is its own one AskUserQuestion, before the brief's lines.
     const brief = ok("backlog", "--brief", quoted);
     expect(brief).toContain("With questions open, first ask one AskUserQuestion: whether the user is free");

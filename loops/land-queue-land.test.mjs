@@ -304,7 +304,7 @@ describe("land.sh in the landing queue: local landings", () => {
     const r = go();
     expect(r.status, out(r)).toBe(0);
     expect(r.stderr).toContain("joined fixture's landing queue at place 0 (the head)");
-    expect(out(r)).toContain("holding the landing queue");
+    expect(out(r)).toContain("pushed dev to origin");
     expect(out(r)).not.toContain("publish it with");
     expect(originDev()).toBe(git("rev-parse", "dev"));
     expect(git("log", "-1", "--format=%s", "dev")).toMatch(/^(docs|fix)\(throwaway-/);
@@ -359,12 +359,12 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     expect(r.status, out(r)).toBe(0);
     expect(existsSync(join(root, "moved"))).toBe(true);
     expect(out(r)).toContain("origin refused the push of dev: dev-sync, then one push more");
-    expect(out(r)).toContain("after dev-sync, holding the landing queue");
+    expect(out(r)).toContain("pushed dev to origin");
     expect(inDev("plan/throwaway-p", originDev())).toBe(true);
     expect(entries()).toEqual([]);
   });
 
-  it("a push origin refuses twice keeps the merge local, still finishes, says so and notes the coordinator", () => {
+  it("a push origin refuses twice keeps the merge local, still finishes, says so, prints the publish line and notes the coordinator", () => {
     plan();
     const hook = join(root, "origin.git", "hooks", "pre-receive");
     writeFileSync(hook, "#!/usr/bin/env bash\necho 'refused by the test' >&2\nexit 1\n");
@@ -376,8 +376,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     expect(originDev()).toBe(before);
     expect(existsSync(join(repo, ".loops", ".skeptic", ".landed-throwaway-p"))).toBe(true);
     expect(r.stdout).toContain("Landed in the local dev only: the merge is in the main checkout's dev only");
-    expect(out(r)).not.toContain("git push");
-    expect(out(r)).not.toContain("publish it with");
+    expect(r.stdout).toContain("publish it with");
     expect(entries()).toEqual([]);
     const notes = queue().notes;
     expect(notes).toHaveLength(1);
@@ -463,14 +462,14 @@ wait`,
     expect(entries()).toEqual([]);
   });
 
-  it("not live (no queue file, no hub), makes no queue call and --queue says there's no hub", () => {
+  it("not live (no queue file, no hub), pushes the trunk to origin, makes no queue call and --queue says there's no hub", () => {
     delete process.env.RISA_LAND_QUEUE_FILE;
     plan();
     let r = landPlan();
     expect(r.status, out(r)).toBe(0);
     expect(out(r)).not.toContain("landing queue");
-    expect(r.stdout).toContain("publish it with");
-    expect(originDev()).not.toBe(git("rev-parse", "dev"));
+    expect(out(r)).not.toContain("publish it with");
+    expect(originDev()).toBe(git("rev-parse", "dev"));
     r = land(["--queue"]);
     expect(r.stdout.trim()).toBe("no queue: this project has no hub");
   });
