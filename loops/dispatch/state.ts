@@ -1,0 +1,438 @@
+// The dispatcher's state (moved from loops/dispatch.mjs): the loop and its wake on
+// new mail, the paths under .loops/, the PRD cap, the state file, and the lock with its
+// takeover.
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { listMessages, ownMailbox } from "../messages.mjs";
+import { loadConfig, toolCmd } from "../config.mjs";
+import { staleCode } from "./base.ts";
+import type { ContextEntry } from "../dispatch-context.mjs";
+import type { StuckEntry } from "../dispatch-stuck.mjs";
+import type { KeepState } from "../keep-alive.mjs";
+import type { HomeState } from "../home.mjs";
+import type { DigestState } from "../fleet-digest.mjs";
+import type { MachineState } from "../fleet-machine.mjs";
+import type { Claim } from "../resume.mjs";
+import type { LandIdleState } from "../land-idle.mjs";
+import type { StandingRun } from "../dispatch-pick.mjs";
+
+/**
+ * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
+ * stopped. Before each tick but the first, CURRENT (the tool's own code
+ * hash) is compared with STARTED: changed, it returns { stale: true } without
+ * ticking, so the caller re-execs between ticks. --once ticks once. With WOKEN the
+ * sleep runs in steps of at most a second and ends early once WOKEN() is true (a new
+ * message in the mailbox); without it the sleep is one call.
+ */
+export async function runLoop({
+  every,
+  once = false,
+  step,
+  started,
+  current,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  woken,
+}: {
+  every: number;
+  once?: boolean;
+  step: () => unknown;
+  started: string | null;
+  current: () => string | null;
+  sleep?: (ms: number) => Promise<unknown>;
+  woken?: () => boolean;
+}) {
+  for (let n = 0; ; n++) {
+    if (n > 0) {
+      const now = current();
+      if (staleCode(started, now)) return { stale: true, from: started, to: now };
+    }
+    await step();
+    if (once) return { stale: false };
+    if (!woken) {
+      await sleep(every * 1000);
+      continue;
+    }
+    for (let left = every * 1000; left > 0; left -= 1000) {
+      await sleep(Math.min(1000, left));
+      if (left > 1000 && woken()) break;
+    }
+  }
+}
+
+/**
+ * Whether the mailbox holds a message the last tick didn't see: any id in UNDELIVERED
+ * not in SEEN.
+ */
+export function newMail(seen: Iterable<string>, undelivered: Iterable<string>) {
+  const known = new Set(seen);
+  for (const id of undelivered) if (!known.has(id)) return true;
+  return false;
+}
+
+/**
+ * The ids of the undelivered messages in MAIN's own mailbox (messages.mjs ownMailbox),
+ * oldest first; null when it can't be read. Each tick lists them (its `mail`), and the
+ * loop's sleep wakes on one the tick didn't see.
+ */
+export function undeliveredIds(main: string, env = process.env) {
+  try {
+    return listMessages(ownMailbox(main, env))
+      .filter((m) => !m.deliveredAt)
+      .map((m) => String(m.id));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * This project's name (its config's `name`), the suffix session.sh qualifies a Remote Control name
+ * with (session-names.mjs), so keep-alive doesn't take another project's session for this one's
+ * (RISA-1230); null when the config can't be read.
+ */
+export function projectName(env = process.env) {
+  try {
+    return loadConfig({ env }).config.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function pathsOf(main: string, env = process.env) {
+  const loops = join(main, ".loops");
+  return {
+    main,
+    loops,
+    lock: join(loops, ".dispatch.lock"),
+    state: join(loops, ".dispatch.json"),
+    log: join(loops, ".dispatch.log"),
+    sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
+    asks: env.RISA_ASKS_DIR || join(loops, ".asks"),
+    requests: env.RISA_REQUESTS_DIR || join(loops, ".requests"),
+    notices: env.RISA_NOTICES_DIR || join(loops, ".notices"),
+    cap: join(loops, ".prd-cap"),
+    allow: join(loops, ".drain-allow"),
+    waveMin: join(loops, ".wave-min"),
+    waveGo: join(loops, ".wave-go"),
+    watch: env.RISA_WATCH_DIR || join(loops, ".watch"),
+    usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
+    landing: env.RISA_LANDING_DIR || join(loops, ".landing"),
+  };
+}
+
+/** The highest --cap: the slots (lib.sh, 1-19). */
+export const MAX_CAP = 19;
+
+/** The stored --cap (.loops/.prd-cap, lib.sh reads it too), or null when none or not 1-MAX_CAP. */
+export function storedCap(file: string) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8").trim();
+  } catch {
+    return null;
+  }
+  const n = /^[1-9][0-9]?$/.test(text) ? Number(text) : 0;
+  return n >= 1 && n <= MAX_CAP ? n : null;
+}
+
+/** The PRD cap and what set it: the stored --cap, else RISA_MAX_PRDS, else 4. */
+export function prdCapOf(file: string, env = process.env) {
+  const stored = storedCap(file);
+  if (stored !== null) return { cap: stored, from: `${toolCmd.prd} dispatch --cap` };
+  const fromEnv = positive(env.RISA_MAX_PRDS, 0);
+  return fromEnv ? { cap: fromEnv, from: "RISA_MAX_PRDS" } : { cap: 4, from: "default" };
+}
+
+export type DispatchState = {
+  paused?: { at: string; why: string; until?: string } | null;
+  lastTickAt?: number;
+  reopens?: Record<string, number>;
+  planRestarts?: Record<string, number>;
+  asked?: Record<string, { id: string; topic: string }>;
+  lastTidy?: number;
+  context?: Record<string, ContextEntry>;
+  stuck?: {
+    lastTickAt?: number;
+    clockFrom?: number | null;
+    sessions?: Record<string, StuckEntry>;
+    reported?: string[];
+  };
+  keepAlive?: KeepState;
+  drain?: { state?: string; unknownReported?: boolean; reported?: string[]; allow?: string | null };
+  inboxReported?: boolean;
+  home?: HomeState;
+  fleet?: DigestState;
+  machine?: MachineState;
+  resume?: { claimed?: Record<string, Claim> };
+  finish?: { reported?: string[] };
+  landIdle?: LandIdleState;
+  code?: { hash: string | null; pid: number; at: string; root?: string; follows?: boolean; every?: number };
+  stopped?: { pid: number; stoppedAt: string; why: string } | null;
+  stopRequest?: { pid: number; by: string } | null;
+  designSent?: Record<string, string>;
+  standing?: Record<string, StandingRun>;
+};
+
+export function readState(file: string): DispatchState {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+/** Re-reads the state, applies FN, writes it atomically: a --pause written mid-tick survives. */
+export function updateState(file: string, fn: (s: DispatchState) => void) {
+  const s = readState(file);
+  fn(s);
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`);
+  renameSync(tmp, file);
+  return s;
+}
+
+/** Counts one restart of TOPIC's planner in S (dispatch-pick.mjs rules 2 and 6). */
+export const countRestart = (s: DispatchState, topic: string) => {
+  s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
+};
+
+export const alive = (pid: number) => {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/** The running dispatcher's pid, or null (no lock, or its pid is gone). */
+export function lockHolder(lock: string) {
+  try {
+    const pid = Number(readFileSync(lock, "utf8").trim());
+    return alive(pid) ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+/** How long a takeover guard's owner file may stand before it counts as a crashed taker's and is removed. */
+export const TAKEOVER_STALE_MS = 10_000;
+/** How long a taker waits for another's takeover guard before it gives up. */
+const TAKEOVER_WAIT_MS = 2_000;
+/** A takeover guard's owner file name starts so: `owner.<pid>.<random>`, unique to one taker. */
+const GUARD_OWNER = "owner.";
+
+export const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** `guard`'s entries, or null when it is gone. */
+const guardNames = (guard: string) => {
+  try {
+    return readdirSync(guard);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
+ * process clock when it can't be written (mirrors backlog/lock.mjs's, RISA-1213).
+ */
+const fsNow = (path: string) => {
+  const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
+  try {
+    writeFileSync(probe, "");
+    return statSync(probe).mtimeMs;
+  } catch {
+    return Date.now();
+  } finally {
+    try {
+      unlinkSync(probe);
+    } catch {
+      /* never written */
+    }
+  }
+};
+
+/**
+ * True when `path` exists and is older than TAKEOVER_STALE_MS on the filesystem's
+ * own clock, so a skewed file clock can't misjudge a guard (RISA-1213). The clock
+ * probe goes beside `probeAt` (default `path`): an owner file is judged with no
+ * probe landing in its guard.
+ */
+const guardOld = (path: string, probeAt: string = path) => {
+  let mtime;
+  try {
+    mtime = statSync(path).mtimeMs;
+  } catch {
+    return false; // gone: released meanwhile
+  }
+  return fsNow(probeAt) - mtime > TAKEOVER_STALE_MS;
+};
+
+/**
+ * Takes `guard` for PID: its owner file name when this taker now holds it, null when
+ * another's stands. Made whole in a directory of its own (one owner file) and renamed
+ * into place, so a held guard is never empty; the rename lands only where no guard
+ * is or an empty leftover is. A fresh empty guard is an older taker's (made bare by
+ * mkdir) and is waited on.
+ */
+function takeGuard(guard: string, pid: number) {
+  const names = guardNames(guard);
+  if (names && names.length === 0 && !guardOld(guard)) return null;
+  const owner = `${GUARD_OWNER}${pid}.${Math.random().toString(16).slice(2, 14)}`;
+  const tmp = `${guard}.new.${owner}`;
+  mkdirSync(tmp);
+  try {
+    writeFileSync(join(tmp, owner), "");
+    renameSync(tmp, guard);
+    return owner;
+  } catch (e) {
+    try {
+      unlinkSync(join(tmp, owner));
+    } catch {
+      /* never written */
+    }
+    rmdirSync(tmp);
+    if (["EEXIST", "ENOTEMPTY", "EPERM"].includes((e as NodeJS.ErrnoException).code ?? "")) return null;
+    throw e;
+  }
+}
+
+/** Drops `guard`'s OWNER file, then the guard if that left it empty. */
+function dropGuard(guard: string, owner: string) {
+  try {
+    unlinkSync(join(guard, owner));
+  } catch {
+    return; // not ours (any more): leave whatever stands
+  }
+  try {
+    rmdirSync(guard);
+  } catch {
+    /* gone, or a new taker's guard was renamed onto the empty one meanwhile */
+  }
+}
+
+/**
+ * Takes the lock: { ok: true } or { ok: false, pid } (another runs; 0 when a
+ * racing taker's takeover outlasts the wait). A dead holder's lock is taken over
+ * under a guard directory (`<lock>.takeover`, holding one owner file and renamed
+ * into place): only the guard's holder re-reads the lock, removes a still-dead
+ * holder's and writes its own, so of two takers racing over one stale lock exactly
+ * one holds it (B-454). A guard whose owner file is older than TAKEOVER_STALE_MS is
+ * a crashed taker's and is removed by that owner file's name, then rmdir: a fresh
+ * guard made meanwhile holds another owner file and survives (RISA-1212).
+ * `between` (tests only) runs after the stale holder is read, before the takeover;
+ * `onGuardStale` (tests only) after a guard is judged a crashed taker's, before its removal.
+ */
+export function takeLock(
+  lock: string,
+  {
+    pid = process.pid,
+    between,
+    onGuardStale,
+  }: { pid?: number; between?: () => void; onGuardStale?: () => void } = {},
+) {
+  mkdirSync(dirname(lock), { recursive: true });
+  const guard = `${lock}.takeover`;
+  const deadline = Date.now() + TAKEOVER_WAIT_MS;
+  for (;;) {
+    try {
+      writeFileSync(lock, `${pid}\n`, { flag: "wx" });
+      return { ok: true };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    const holder = lockHolder(lock);
+    if (holder && holder !== pid) return { ok: false, pid: holder };
+    between?.();
+    const owner = takeGuard(guard, pid);
+    if (!owner) {
+      // Another taker is mid-takeover: wait for it, or clear a crashed one's guard.
+      for (const name of (guardNames(guard) ?? []).filter((n) => n.startsWith(GUARD_OWNER))) {
+        if (!guardOld(join(guard, name), guard)) continue;
+        onGuardStale?.();
+        dropGuard(guard, name);
+      }
+      if (Date.now() > deadline) return { ok: false, pid: lockHolder(lock) ?? 0 };
+      pause(20);
+      continue;
+    }
+    try {
+      // Re-read under the guard: a racing taker may have taken it since.
+      const now = lockHolder(lock);
+      if (now && now !== pid) return { ok: false, pid: now };
+      try {
+        unlinkSync(lock);
+      } catch {
+        /* already gone */
+      }
+      writeFileSync(lock, `${pid}\n`, { flag: "wx" });
+      return { ok: true };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      return { ok: false, pid: lockHolder(lock) ?? 0 };
+    } finally {
+      dropGuard(guard, owner);
+    }
+  }
+}
+
+/**
+ * Sends HOLDER TERM and waits RISA_DISPATCH_STOP_SECS (10) for it to free the lock:
+ * true once it has. It releases the lock on its way out (a zombie still answers kill 0).
+ * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037).
+ */
+export async function stopHolder(
+  { lock, state }: { lock: string; state: string },
+  holder: number,
+  by: string,
+) {
+  try {
+    updateState(state, (s) => {
+      s.stopRequest = { pid: holder, by };
+    });
+  } catch {
+    /* the TERM still stops it; its mark just won't say who sent it */
+  }
+  process.kill(holder, "SIGTERM");
+  const held = () => lockHolder(lock) === holder;
+  const waits = Math.max(1, Math.round(Number(process.env.RISA_DISPATCH_STOP_SECS || 10) * 10));
+  for (let i = 0; i < waits && held(); i++) await new Promise((r) => setTimeout(r, 100));
+  return !held();
+}
+
+/** The running dispatcher's --every: the one its start wrote, else its command line's, else null. */
+export function everyOf(pid: number, state: DispatchState) {
+  const kept = state.code?.pid === pid ? Number(state.code?.every) : 0;
+  if (kept > 0) return kept;
+  const r = spawnSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" });
+  const m = /(?:^|\s)--every\s+([0-9.]+)(?:\s|$)/.exec(r.stdout ?? "");
+  return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+}
+
+/** An error's first line, for a log line or a stop mark: "Error: boom". */
+export const firstLine = (e: unknown) =>
+  (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).split("\n")[0];
+
+/** Removes the lock when this process holds it. */
+export const releaseLock = (lock: string) => {
+  try {
+    if (Number(readFileSync(lock, "utf8").trim()) === process.pid) unlinkSync(lock);
+  } catch {
+    /* gone */
+  }
+};
+
+/** S as a positive number, else D. */
+export const positive = (s: string | undefined, d: number) => (s && Number(s) > 0 ? Number(s) : d);

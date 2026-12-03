@@ -1,0 +1,286 @@
+// The dispatcher's base (moved from loops/dispatch.mjs): its constants and cadence
+// helpers, the session and helper lines, the main checkout, and code staleness (the
+// code hash, the release a launch runs, the link a dispatcher follows). HERE is the
+// loops folder and OWN_ROOT the tool's root, computed here once for every file of
+// loops/dispatch/.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { REOPEN_OPTIONS } from "../dispatch-pick.mjs";
+import { MACHINE_DIR } from "../machine.mjs";
+import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../host.mjs";
+import { pinTarget } from "../pin.mjs";
+import { toolCmd } from "../config.mjs";
+
+/** The loops folder (this file is one folder deeper, in loops/dispatch/). */
+export const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** How often an idle tick runs `tidy --yes`. */
+export const TIDY_EVERY_MS = 6 * 3600_000;
+/** How often the pickup (`dev-sync`) runs by default, in seconds (RISA_PICKUP_EVERY). */
+export const PICKUP_EVERY_S = 300;
+/** The longest a pickup may take before the tick gives up on it (a hung fetch). */
+export const PICKUP_TIMEOUT_MS = 120_000;
+/**
+ * The longest any other command a tick runs may take (RISA-1094): past it the command is
+ * killed and the call reads as failed, so a hung one ends the tick rather than hold it, and a
+ * stop with it, for good. RISA_DISPATCH_RUN_SECS overrides it (the tests' short limit).
+ */
+export const RUN_TIMEOUT_MS = 120_000;
+/** The worktree command's own limit: it installs, and may start and migrate a stack. */
+export const SETUP_TIMEOUT_MS = 30 * 60_000;
+/** A reopened session live this long has recovered: its reopen count is dropped. */
+export const REOPEN_RESET_MS = 30 * 60_000;
+/** The one-shot helper that pushes the dispatcher's own asks. */
+export const HELPER_SESSION = "dispatch-push";
+/** The marker of the home's reports (home.mjs). */
+export const HOME_SESSION = "dispatch-home";
+/** The marker of the report a lifted `--pause --until` files. */
+export const HOLD_SESSION = "dispatch-hold";
+
+// ---- the pure parts ----------------------------------------------------------------
+
+/** What a reopen ask's answer means: "reset" (reopen again), "hold", or null (unclear). */
+export function answerAction(answer: string | null | undefined) {
+  const a = String(answer ?? "")
+    .trim()
+    .toLowerCase();
+  if (a === REOPEN_OPTIONS[0] || /^(1|reopen|again|yes)\b/.test(a)) return "reset";
+  if (a === REOPEN_OPTIONS[1] || /^(2|hold)\b/.test(a)) return "hold";
+  return null;
+}
+
+/** The unblock pass's period (RISA-1268): landings and drops are minutes apart. */
+export const UNBLOCK_EVERY_MS = 10 * 60_000;
+
+/** Whether this tick runs the unblock pass: none yet, or the last UNBLOCK_EVERY_MS ago or more. */
+export const unblockDue = (state: { lastUnblock?: number }, now: number) =>
+  typeof state.lastUnblock !== "number" || now - state.lastUnblock >= UNBLOCK_EVERY_MS;
+
+/** The pickup's period in ms from RISA_PICKUP_EVERY (seconds), or null when it is off. */
+export function pickupEvery(value: string | undefined) {
+  if (value === "off") return null;
+  const n = Number(value);
+  return (value && Number.isFinite(n) && n > 0 ? n : PICKUP_EVERY_S) * 1000;
+}
+
+/** Whether this tick runs the pickup: not paused, not off, a period since the last (or none yet). */
+export function pickupDue(
+  state: { lastPickup?: number },
+  now: number,
+  { paused, everyMs }: { paused: boolean; everyMs: number | null },
+) {
+  if (paused || everyMs === null) return false;
+  return typeof state.lastPickup !== "number" || now - state.lastPickup >= everyMs;
+}
+
+/** Whether this tick runs tidy: nothing else happened, not paused, six hours since the last. */
+export function tidyDue(
+  state: { lastTidy?: number },
+  now: number,
+  tick: { action: string; paused: boolean },
+) {
+  if (tick.action !== "none" || tick.paused) return false;
+  return typeof state.lastTidy === "number" && now - state.lastTidy >= TIDY_EVERY_MS;
+}
+
+/** A word safe in a shell line as is, else single-quoted. */
+export const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+/** The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless). */
+export function sessionLine(s: {
+  kind: "prd" | "plan";
+  topic: string;
+  dir: string;
+  wrapper: string;
+  model?: string;
+  headless?: boolean;
+}) {
+  const name = `${s.kind}-${s.topic}`;
+  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${s.headless ? " --headless" : ""} -- `;
+  // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
+  const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
+  return s.kind === "plan"
+    ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
+    : `${head}--model opus --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
+}
+
+/** The helper's whole prompt: push LINE, then end. */
+export const helperPrompt = (line: string) =>
+  `You are a one-shot helper for the dispatcher. Do exactly two things and nothing else: ` +
+  `call the PushNotification tool once with this text: ${JSON.stringify(line)}. ` +
+  `Then run \`${toolCmd.prd} end\` in Bash (it ends this session and closes its tab).`;
+
+/**
+ * The helper's claude: claudeBin, after the Claude config folder it gets for MAIN's
+ * repo (host.mjs; its role is `helper`). The sessions the dispatcher starts get theirs
+ * from session.sh.
+ */
+export const helperClaude = (main: string, env: NodeJS.ProcessEnv) => ({
+  claude: claudeBin(env),
+  prefix: claudeEnvPrefix(claudeChoiceFor({ main, role: "helper", env })),
+});
+
+/** The helper's tab command; PREFIX (host.mjs claudeEnvPrefix) sets its claude's config folder. */
+export const helperLine = (h: { main: string; claude: string; line: string; prefix?: string }) =>
+  `cd ${sh(h.main)} && ${h.prefix ?? ""}${sh(h.claude)} --model haiku --remote-control ${HELPER_SESSION} ${sh(helperPrompt(h.line))}`;
+
+// ---- files -----------------------------------------------------------------------
+
+/** The main checkout: the first worktree of the repo this file is in. */
+export function mainCheckout(from?: string) {
+  // The repo lib.sh found for this command (RISA_MAIN), else the one this file is in.
+  if (!from && process.env.RISA_MAIN) return process.env.RISA_MAIN;
+  return execFileSync("git", ["-C", from ?? HERE, "worktree", "list", "--porcelain"], { encoding: "utf8" })
+    .split("\n")[0]
+    .replace(/^worktree /, "");
+}
+
+/** The folders whose code files' hash says which dispatcher runs. */
+const CODE_DIRS = ["loops", "backlog"];
+
+/** A code file for the hash: a module or a TypeScript file, never a test, a fixture or a declaration file. */
+const isCodeFile = (f: string) =>
+  /\.(mjs|ts)$/.test(f) &&
+  !/\.test\.(mjs|ts)$/.test(f) &&
+  !/-fixture\.(mjs|ts)$/.test(f) &&
+  !f.endsWith(".d.ts");
+
+/**
+ * The hash of the dispatcher's code under ROOT (a checkout): every code file (isCodeFile)
+ * directly in each of CODE_DIRS, then those directly in each of its code folders, in name
+ * order: a folder, never node_modules, holding at least one TypeScript code file (the rule
+ * by which test-loops-files.mjs copyLoopsFolders picks one). Each file by its path from
+ * ROOT and its content; with no code folder, the flat files' hash. Null when it can't be read.
+ */
+export function codeHash(root: string) {
+  try {
+    const h = createHash("sha256");
+    const add = (path: string) =>
+      h
+        .update(`${path}\0`)
+        .update(readFileSync(join(root, path)))
+        .update("\0");
+    for (const d of CODE_DIRS) {
+      const entries = readdirSync(join(root, d), { withFileTypes: true });
+      const names = entries
+        .filter((e) => !e.isDirectory() && isCodeFile(e.name))
+        .map((e) => e.name)
+        .sort();
+      for (const f of names) add(`${d}/${f}`);
+      const folders = entries
+        .filter((e) => e.isDirectory() && e.name !== "node_modules")
+        .map((e) => e.name)
+        .sort();
+      for (const sub of folders) {
+        const inner = readdirSync(join(root, d, sub), { withFileTypes: true })
+          .filter((e) => !e.isDirectory() && isCodeFile(e.name))
+          .map((e) => e.name)
+          .sort();
+        if (!inner.some((f) => f.endsWith(".ts"))) continue;
+        for (const f of inner) add(`${d}/${sub}/${f}`);
+      }
+    }
+    return h.digest("hex").slice(0, 12);
+  } catch {
+    return null;
+  }
+}
+
+/** This dispatcher's own tool folder: a checkout or a release install. */
+export const OWN_ROOT = join(HERE, "..");
+
+/**
+ * The loops folder a launch (a start, plan, reopen, resume, keep-alive, requested
+ * session or rotate) runs its scripts from, read at launch time (RISA-1125): the release
+ * the project at MAIN pins now (pin.mjs pinTarget, bin/risa's reading of the pin) when
+ * this dispatcher runs from another release and the pinned one is installed, else its
+ * own (OWN's). The staleness check re-execs only between ticks, and only when the code
+ * hash moved, so a pin moved by this tick's pickup or landing, or a release whose .mjs
+ * files hash the same as the last, would otherwise launch the old release's session.sh.
+ */
+export function launchBin({
+  main,
+  env = process.env,
+  own = OWN_ROOT,
+}: {
+  main: string;
+  env?: NodeJS.ProcessEnv;
+  own?: string;
+}) {
+  const t = pinTarget({ toolRoot: own, env, cwd: main });
+  return t.kind === "run" ? join(t.root, "loops") : join(own, "loops");
+}
+
+/** The hash this dispatcher's code had when it started (read now, before any landing). */
+export const CODE_AT_START = codeHash(OWN_ROOT);
+
+/** A path with its symlinks resolved, when it exists. */
+const real = (p: string) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+
+/**
+ * The tool folder the `risa` on PATH runs from now, asked of bin/risa itself
+ * (`risa --root` prints the folder its own link resolution found), so a moved
+ * install link is seen; null when no `risa` answers with one.
+ */
+export function linkedRoot(env = process.env) {
+  try {
+    const out = execFileSync("risa", ["--root"], {
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 10_000,
+    }).trim();
+    return out && !out.includes("\n") && isAbsolute(out) ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a dispatcher whose code is in OWN follows the `risa` link: it runs from
+ * a release install (a folder of HOME/.risa/releases) or from the folder the link
+ * (LINKED: linkedRoot's) resolves to now. A checkout elsewhere follows its own code.
+ */
+export function followsLink(own: string, linked: string | null, home: string = homedir()) {
+  const o = real(own);
+  return (linked !== null && real(linked) === o) || dirname(o) === real(join(home, MACHINE_DIR, "releases"));
+}
+
+/** The folder a dispatcher compares and re-execs into: the link's when it follows one that answers, else its own. */
+export const codeTarget = (own: string, follows: boolean | undefined, linked: string | null) =>
+  follows && linked ? linked : own;
+
+/**
+ * The staleness check between ticks: the target folder (codeTarget, the link read
+ * now when FOLLOWS), its code's hash, whether that differs from STARTED, and the
+ * dispatch.mjs a re-exec runs.
+ */
+export function staleness({
+  started,
+  own,
+  follows,
+  env = process.env,
+}: {
+  started: string | null;
+  own: string;
+  follows: boolean;
+  env?: NodeJS.ProcessEnv;
+}) {
+  const root = codeTarget(own, follows, follows ? linkedRoot(env) : null);
+  const hash = codeHash(root);
+  return { root, hash, stale: staleCode(started, hash), script: join(root, "loops", "dispatch.mjs") };
+}
+
+/** Stale: both hashes known and different (an unreadable one is never stale). */
+export const staleCode = (started: string | null | undefined, now: string | null) =>
+  Boolean(started && now && started !== now);
