@@ -5,8 +5,10 @@
 // stuck-decision,stuck-tick,drain}.test.mjs.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { relativeImports } from "./test-backlog-files.mjs";
+import { runGroup } from "./test-temp.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import {
   PICKUP_EVERY_S,
@@ -665,5 +667,37 @@ describe("the automatic swap at 99% (account.mjs autoSwapDecision)", () => {
     const out = ok(["--dry-run"], env);
     expect(out).toMatch(/^start a:/);
     expect(out).not.toContain("account swap");
+  });
+});
+
+describe("the door's goldens", () => {
+  const here = import.meta.dirname;
+  const golden = (name) => readFileSync(join(here, "sample-project", name), "utf8");
+
+  it("prints the help text it always has", () => {
+    const r = runGroup("node", ["loops/dispatch.mjs", "--help"], { cwd: join(here, ".."), encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(golden("dispatch-help-golden.txt"));
+  });
+
+  it("exports exactly the names in the golden", async () => {
+    const names = Object.keys(await import("./dispatch.mjs")).sort();
+    expect(
+      names,
+      "a name added or removed on purpose updates loops/sample-project/dispatch-exports-golden.txt in the same commit; a name lost in a move is a fault of the move",
+    ).toEqual(golden("dispatch-exports-golden.txt").trimEnd().split("\n"));
+  });
+
+  it("resolves every relative import of loops/dispatch/", () => {
+    const dir = join(here, "dispatch");
+    if (!existsSync(dir)) return;
+    const missing = [];
+    for (const f of readdirSync(dir, { withFileTypes: true })) {
+      if (!f.isFile()) continue;
+      for (const spec of relativeImports(join(dir, f.name))) {
+        if (!existsSync(resolve(dir, spec))) missing.push(`${f.name} -> ${spec}`);
+      }
+    }
+    expect(missing, `imports that resolve to no file:\n${missing.join("\n")}`).toEqual([]);
   });
 });
