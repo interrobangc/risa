@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { failedKey, finishPick } from "./finish.mjs";
 import { scaledWait } from "./test-limits.mjs";
-import { loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const act = (topic) => ({ kind: "act", topic, why: "idle", end: [`prd-${topic}`], rm: true });
@@ -207,6 +207,7 @@ beforeAll(async () => {
   mkdirSync(join(main, "backlog"), { recursive: true });
   for (const f of readdirSync(HERE).filter(loopsCopyFilter))
     copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoopsFolders(join(main, "loops"));
   cpSync(join(HERE, "prompts"), join(main, "loops", "prompts"), { recursive: true });
   const backlogDir = join(HERE, "../backlog");
   for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.includes(".test.")))

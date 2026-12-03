@@ -29,7 +29,7 @@ import { stubHookConfig } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
 import { displayName } from "./session-names.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 /** The recovery agent's Remote Control name as session.sh shows it (session-names.mjs). */
@@ -196,6 +196,7 @@ function build() {
   mkdirSync(join(main, "loops"), { recursive: true });
   for (const f of readdirSync(HERE).filter(loopsCopyFilter))
     copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoopsFolders(join(main, "loops"));
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
