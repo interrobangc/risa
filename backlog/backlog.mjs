@@ -246,6 +246,12 @@ const unblocking =
         storeNameOf: (await import("../loops/peers.mjs")).storeNameOf,
       }
     : null;
+// Loaded only for the commands that fetch the store for a reason of their own (prd list
+// --fetch, ingest, doctor): on a moved project they check the frozen files.
+const frozen =
+  PLANNING && ["prd", "ingest", "doctor"].includes(process.argv[2])
+    ? { ...(await import("./backlog-frozen.mjs")), send: (await import("../loops/message.mjs")).send }
+    : null;
 // Loaded only for ci-file: every other command works without ci/.
 const filing = process.argv[2] === "ci-file" ? await import("../ci/filing.mjs") : null;
 
@@ -438,6 +444,43 @@ const onHubNow = ({ fetch = false } = {}) => (movedSeen ||= !!home && home.onHub
 let movedSeen = false;
 /** The exit code for a moved project whose hub is down, too old, or not configured here. */
 const HUB_EXIT = 69;
+
+/** frozenDrift's answer, once a command: undefined until asked. @type {import("./backlog-frozen.mjs").Drift | null | undefined} */
+let drift;
+/** The frozen files' drift on a moved project (backlog-frozen.mjs), from the clone as fetched. */
+const driftNow = () =>
+  drift === undefined ? (drift = frozen && onHubNow() ? frozen.frozenDrift(config) : null) : drift;
+/** A frozen-file commit as the doctor and the message name it. @param {import("./backlog-frozen.mjs").FrozenCommit} c */
+const frozenCommit = (c) => `${c.sha.slice(0, 7)} "${c.subject}"`;
+
+/**
+ * After a moved project's command fetched the store for a reason of its own: with the
+ * frozen files changed since the move, one line on stderr, and the project's backlog
+ * session told once per changed hash (the mark in the main checkout's .loops), naming the
+ * commits. Never fails the command.
+ */
+function checkFrozen() {
+  const d = driftNow();
+  if (!d) return;
+  const f = /** @type {NonNullable<typeof frozen>} */ (frozen);
+  console.error(
+    `backlog: the frozen git copy changed after the move (an older release wrote it); see ${toolCmd.backlog} doctor`,
+  );
+  const told = f.toldMark(mainCheckout);
+  const p = /** @type {NonNullable<typeof PLANNING>} */ (PLANNING);
+  for (const which of d.changed) {
+    const mark = `${which}:${d[which] ?? "none"}`;
+    if (told.has(mark)) continue;
+    const commits = d.commits.filter((c) => c.files.includes(which)).map(frozenCommit);
+    const text = `backlog: the frozen git copy of ${p.repo} ${p[which]} changed after the move (an older release wrote it)${commits.length ? `: ${commits.join(", ")}` : ""}; apply it to the hub by hand, then risa backlog to-hub --refreeze`;
+    try {
+      console.error(f.send({ main: mainCheckout, project: storeNameOf(config), text, session: "backlog" }));
+      f.markTold(mainCheckout, mark);
+    } catch (e) {
+      console.error(`backlog: the frozen copy's change not told: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+}
 
 /** Run `fn` under the backlog lock (lock.mjs: a stale one is taken over under its guard, as lib.sh does). */
 const withLock = (fn) => withLockAt(lockDir, fn, { Error: fmt.BacklogError });
@@ -1697,6 +1740,13 @@ function findings() {
   if (registry.format === "new") out.push(...reg.findings(registry.rows, b.items, archivedRows()));
   if (STORE) out.push(...storeFindings());
   if (STORE && !PLANNING) out.push(...strandedFindings());
+  // After storeFindings' fetch: the store commits that wrote the frozen files after the move.
+  for (const c of driftNow()?.commits ?? [])
+    out.push({
+      id: c.sha.slice(0, 7),
+      problem: `is a store commit ("${c.subject}") that changed the frozen ${c.files.map((w) => /** @type {NonNullable<typeof PLANNING>} */ (PLANNING)[w]).join(" and ")} after the move (an older release wrote it); apply it to the hub by hand, then risa backlog to-hub --refreeze`,
+      fixable: false,
+    });
   for (const e of queueing?.refused(QUEUE_DIR) ?? [])
     out.push({
       id: `f${e.n}`,
@@ -1794,7 +1844,10 @@ function prd(pos, opts) {
       // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
       if (!opts.fetch) storeCached = true;
       // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
-      else if (onHubNow()) projectStore().read(/** @type {string} */ (home?.switchPath(config)));
+      else if (onHubNow()) {
+        projectStore().read(/** @type {string} */ (home?.switchPath(config)));
+        checkFrozen();
+      }
       const b = read();
       // An After naming an archived (done) topic is met: the dispatcher reads this list.
       const rows = reg.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows().map((r) => r.topic)));
@@ -1940,6 +1993,7 @@ function prd(pos, opts) {
 
 function doctor(fix) {
   let found = findings();
+  checkFrozen();
   if (fix && found.some((f) => f.fixable)) {
     const n = found.filter((f) => f.fixable).length;
     // With inbox.planning, the store inbox's filed lines go in the same store commit.
@@ -2701,7 +2755,12 @@ function main() {
       );
     }
     case "ingest": {
-      if (PLANNING) return ingestToStore();
+      if (PLANNING) {
+        ingestToStore();
+        // Its write fetched the store's inbox file.
+        if (onHubNow()) checkFrozen();
+        return;
+      }
       pickup(`${toolCmd.backlog} ingest`); // before the lock: dev-sync takes it too
       // A store's file is read before the lock (a fetch); its lines are filed under it.
       const storeText = STORE ? projectStore().read(STORE.file) : undefined;
@@ -2738,7 +2797,17 @@ function main() {
     case "done":
       // On the hub these six go through the filing queue, hub up or down.
       if (PLANNING && onHubNow()) return queueCommand([cmd, ...rest]);
-      return six(cmd, pos, opts, console.log);
+      if (!PLANNING) return six(cmd, pos, opts, console.log);
+      try {
+        return six(cmd, pos, opts, console.log);
+      } catch (e) {
+        // RISA-1900: this clone hadn't fetched the switch; the write found it on the tip and
+        // took the hub's path, which is down. Queued as the queue path would, the hub not
+        // tried again for the quiet period.
+        if (/** @type {any} */ (e)?.name !== "HubDown" || !onHubNow()) throw e;
+        /** @type {NonNullable<typeof queueing>} */ (queueing).downMark(QUEUE_DIR, nowMs());
+        return queueCommand([cmd, ...rest]);
+      }
     case "reopen": {
       const usage = `usage: reopen ${fmt.IDS.prefix}n --why <text>`;
       if (pos.length !== 1 || !opts.why?.trim()) throw new fmt.BacklogError(usage);
