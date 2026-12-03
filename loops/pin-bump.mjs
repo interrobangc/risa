@@ -13,7 +13,7 @@
 //         blocking mark for <project>@<newest> among MARKS (mark records). A mark stops
 //         blocking once its `refusedAt` is over RETRY_MS before NOW (RISA-1607), or, with no
 //         `refusedAt`, once its `at` is over STALE_MS before NOW
-//   refusalsToRecord(marks, requests, machine)   MACHINE's marks with no `refusedAt` whose
+//   refusalsToRecord(marks, requests, machine, project)   PROJECT's marks from MACHINE with no `refusedAt` whose
 //         request settled `refused`, each with `refusedAt` set (the request's doneAt)
 //   newestSafe(project, releases)   PROJECT's newest release with a safe mark, or null
 //   pinBumpBrief(newest, pin)   the requested session's brief
@@ -78,19 +78,21 @@ export function pinBumpDue({ project, pin, newest, marks, self = false, now = Da
 }
 
 /**
- * MACHINE's marks with no `refusedAt` whose request (among REQUESTS, this checkout's) settled
- * `refused`, each returned with `refusedAt` set: request ids are per machine, so another
- * machine's mark is never matched, and a pruned request records nothing.
+ * PROJECT's marks from MACHINE with no `refusedAt` whose request (among REQUESTS, this
+ * checkout's) settled `refused`, each returned with `refusedAt` set: request ids are per
+ * checkout, so another machine's or another project's mark is never matched, and a pruned
+ * request records nothing.
  * @param {PinMark[]} marks
  * @param {{ id: string, state: string, doneAt?: string, requestedAt?: string }[]} requests
  * @param {string} machine
+ * @param {string} project
  * @returns {PinMark[]}
  */
-export function refusalsToRecord(marks, requests, machine) {
+export function refusalsToRecord(marks, requests, machine, project) {
   /** @type {PinMark[]} */
   const out = [];
   for (const m of marks) {
-    if (!m || m.machine !== machine || m.refusedAt || !m.request) continue;
+    if (!m || m.machine !== machine || m.project !== project || m.refusedAt || !m.request) continue;
     const r = requests.find((q) => q.id === m.request && q.state === "refused");
     if (r) out.push({ ...m, refusedAt: r.doneAt ?? r.requestedAt ?? m.at });
   }

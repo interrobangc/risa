@@ -3005,7 +3005,11 @@ function pinRefusalStep(
 ) {
   try {
     const records = marks.list({ env }).map((r) => r.record);
-    for (const mark of refusalsToRecord(records, readRequests(p.requests), machineOf(env))) {
+    const project = projectName(env);
+    const refused = project
+      ? refusalsToRecord(records, readRequests(p.requests), machineOf(env), project)
+      : [];
+    for (const mark of refused) {
       const key = pinMarkKey(String(mark.project), mark.version);
       marks.put({ key, record: mark, at: /** @type {string} */ (mark.refusedAt), env });
       records[records.findIndex((r) => r?.project === mark.project && r?.version === mark.version)] = mark;
