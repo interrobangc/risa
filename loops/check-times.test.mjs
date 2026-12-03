@@ -1,5 +1,17 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkSignals, failureKind, formatSummary, parseLog, prdOf, summarize } from "./check-times.mjs";
+import {
+  checkSignals,
+  failureKind,
+  formatSummary,
+  parseLog,
+  prdOf,
+  signalRun,
+  summarize,
+} from "./check-times.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const line = (start, branch, mode, secs, exit, run = "", all = "") =>
   [start, "wt", branch, mode, "why", secs, "10.0", "12.0", exit, run, all].join("\t");
@@ -269,5 +281,63 @@ describe("check signals", () => {
     expect(
       keys(run({ secs: 500, exit: 1, step: "unit", failed: "loops/a.test.mjs", verdict: "" }), like(5)),
     ).toEqual([]);
+  });
+
+  /** An eighteen-field line with its own start and checkout. */
+  const full = (start, checkout, { secs = 100, exit = 0, flaky = "", breach = "", verdict = "ok" } = {}) =>
+    [start, checkout, "slice/garden/2", "quick", "why", secs, "1.0", "1.0", exit, "", "", "0"]
+      .concat(["", "", flaky, breach, verdict, STEPS])
+      .join("\t");
+  const judged = (text, identity) => {
+    const found = signalRun(parseLog(text).runs, identity);
+    return found ? checkSignals(found.run, found.history, { kindOf }).map((s) => s.key) : null;
+  };
+
+  it("judges its own run by start and checkout when another check's line follows it", () => {
+    const mine = full("2026-11-25T10:00:00Z", "garden-2", { flaky: "loops/a.test.mjs" });
+    const other = full("2026-11-25T10:01:00Z", "garden-3", { exit: 124, breach: "budget", verdict: "" });
+    const log = [mine, other].join("\n");
+    expect(judged(log, { start: "2026-11-25T10:00:00Z", checkout: "garden-2" })).toEqual([
+      "flake:loops/a.test.mjs",
+    ]);
+    expect(judged(log, { start: "2026-11-25T10:01:00Z", checkout: "garden-3" })).toEqual([
+      "check-limit:quick",
+    ]);
+    // With no identity, the last line as before.
+    expect(judged(log, {})).toEqual(["check-limit:quick"]);
+  });
+
+  it("takes as history only the lines before its own", () => {
+    const before = Array.from({ length: 4 }, (_, i) => full(`2026-11-24T0${i}:00:00Z`, "garden-1"));
+    const mine = full("2026-11-25T10:00:00Z", "garden-2", { secs: 500 });
+    const after = full("2026-11-25T10:01:00Z", "garden-3");
+    const id = { start: "2026-11-25T10:00:00Z", checkout: "garden-2" };
+    // Four like runs before it: too few, though a fifth follows it.
+    expect(judged([...before, mine, after].join("\n"), id)).toEqual([]);
+    const found = signalRun(parseLog([...before, mine, after].join("\n")).runs, id);
+    expect(found?.history.map((r) => r.worktree)).toEqual(["garden-1", "garden-1", "garden-1", "garden-1"]);
+    // Five before it: slow.
+    const five = [full("2026-11-23T00:00:00Z", "garden-1"), ...before, mine, after].join("\n");
+    expect(judged(five, id)).toEqual(["check-slow:quick"]);
+    // The same start twice in one checkout: the last such line.
+    const again = full("2026-11-25T10:00:00Z", "garden-2", { flaky: "loops/b.test.mjs" });
+    expect(judged([mine, again, after].join("\n"), id)).toEqual(["flake:loops/b.test.mjs"]);
+  });
+
+  it("reports nothing for an identity matching no line, and exits 0", () => {
+    const log = full("2026-11-25T10:00:00Z", "garden-2", { exit: 124, breach: "budget", verdict: "" });
+    expect(judged(log, { start: "2026-11-25T09:00:00Z", checkout: "garden-2" })).toBeNull();
+    expect(judged(log, { start: "2026-11-25T10:00:00Z", checkout: "garden-9" })).toBeNull();
+    const dir = testTempDir("check-times-signals");
+    const file = join(dir, "check-times.log");
+    writeFileSync(file, `${log}\n`);
+    const script = fileURLToPath(new URL("./check-times.mjs", import.meta.url));
+    const r = runGroup(
+      process.execPath,
+      [script, "signals", "--log", file, "--start", "2026-11-25T09:00:00Z", "--checkout", "garden-2"],
+      { encoding: "utf8", limit: 30, env: { ...process.env, RISA_SIGNAL: "off" } },
+    );
+    expect(r.status).toBe(0);
+    expect(`${r.stdout}${r.stderr}`).toBe("");
   });
 });
