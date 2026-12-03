@@ -39,7 +39,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promote, sameServer, stagedUrl } from "./hub-rotate.mjs";
-import { peerRepairLine } from "./install.mjs";
 
 /** The release's own migration files. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../db/migrations/", import.meta.url));
@@ -123,6 +122,9 @@ async function connectPostgres(url, open, env) {
 
 /** Open a `postgres:` URL with the client; the driver's error as it threw it. */
 async function openPostgres(url) {
+  // Loaded here, not at the top: install.mjs's own run imports modules that reach this one
+  // (release-cycle.mjs, through the asks module), and a static import back would never settle.
+  const { peerRepairLine } = await import("./install.mjs");
   const { default: postgres } = await load("postgres", peerRepairLine(RELEASE_DIR, "postgres"));
   const sql = postgres(url, { max: 1, connect_timeout: CONNECT_SECONDS, onnotice: false, idle_timeout: 0 });
   const face = (s) => ({
