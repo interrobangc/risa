@@ -17,8 +17,12 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   branch; `risa backlog`; an orchestrator's `risa land` on the user's word.
 - **`main` is the trunk and the only long-lived branch.** `prd/`, `slice/`, `plan/` and
   `hotfix/` branches land into `main` by PR; `release/` branches (`risa ship`) merge back into it. There is no `dev` and no `staging`.
-- **Checks:** `pnpm check` (prettier, eslint, the docs budget and headings, the tests) before handing
-  off. A change to Markdown only (a plan, a PRD, a doc) runs just `pnpm format:check`,
+- **Checks:** `pnpm check` (prettier, eslint, the docs budget and headings, the type check,
+  the context check, the tests) before handing off. A new, renamed or removed `loops/` module
+  changes its entry in `docs/context-map.json` in the same change. A type error in a file not
+  on `tsconfig.json`'s `checkJsSkip` is fixed, never added to the list, which only shrinks,
+  except that a topic cut before the type check landed may add its own failing files once,
+  naming them in its landing report. A change to Markdown only (a plan, a PRD, a doc) runs just `pnpm format:check`,
   `pnpm docs:budget` and `pnpm docs:headings`: the tests read no Markdown. GitHub Actions (`.github/workflows/ci.yml`) runs the same `pnpm check` on pushes
   and PRs to `main` and on `risa ci run`'s `ci/` refs; scratch tests (`*.scratch.test.mjs`, never landed) run only in the `scratch` project: `RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>`.
 - **Commit subjects are Conventional Commits:** `<type>(<scope>)!: <description>`, backlog

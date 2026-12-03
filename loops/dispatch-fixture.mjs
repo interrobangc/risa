@@ -64,9 +64,15 @@ console.log("removed 0 safe ones");
 // flags in unblock.calls and prints the file STUB_UNBLOCK names (none: nothing flipped),
 // or fails with STUB_UNBLOCK_FAIL.
 // STUB_BACKLOG_HANG: prd list never answers (its pid in $STUB_STATE/backlog.hang).
+// STUB_BACKLOG_EXIT: every command prints STUB_BACKLOG_ERR and exits with it (69: a moved
+// project's hub down or not configured, backlog.mjs).
 const BACKLOG = `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const file = process.env.STUB_ROWS;
 const [a, b, topic, ...kv] = process.argv.slice(2);
+if (process.env.STUB_BACKLOG_EXIT) {
+  console.error(process.env.STUB_BACKLOG_ERR || "backlog: failed");
+  process.exit(Number(process.env.STUB_BACKLOG_EXIT));
+}
 if (a === "prd" && b === "list" && process.env.STUB_BACKLOG_HANG) {
   writeFileSync(process.env.STUB_STATE + "/backlog.hang", String(process.pid));
   setInterval(() => {}, 1000);

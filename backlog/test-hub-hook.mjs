@@ -1,0 +1,56 @@
+// Tests only: a hub to inject into a backlog command run as a child. Loaded with
+// `NODE_OPTIONS=--import=<this file's URL>` (hubHookEnv), it wraps child_process's
+// execFileSync, through which loops/hub.mjs hubCall runs each hub operation, and reads its
+// orders from the environment:
+//
+//   T_HUB_LOG       a file: one line `<pid> <op>` per hub call
+//   T_HUB_DELAY_MS  each call first waits this long
+//   T_HUB_DOWN      set: each call ends as a timed-out child (HubDown), the hub untouched
+//   T_HUB_OLD       set: each call answers HubOld
+//   T_HUB_STALE     set: each backlog.write answers a stale rev ({ ok: false }), nothing stored
+//   T_HUB_LOSE      a file: the first backlog.write (the file absent) is stored, then its
+//                   answer is lost as a timeout (HubDown); the file marks it done
+//   T_HUB_ON_WRITE  a shell command run before each backlog.write
+//
+// With none set it changes nothing.
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+
+/** The environment that loads this hook into a node child. */
+export const hubHookEnv = () => ({
+  NODE_OPTIONS: `--import=${import.meta.url}`,
+});
+
+const require = createRequire(import.meta.url);
+const cp = require("node:child_process");
+const orig = cp.execFileSync;
+const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const E = process.env;
+const timedOut = () => Object.assign(new Error("timed out"), { signal: "SIGKILL", stdout: "", stderr: "" });
+
+/** @param {string} file @param {any} args @param {any} opts */
+function execFileSync(file, args, opts) {
+  if (!Array.isArray(args) || !String(args[0] ?? "").endsWith("hub-ops.mjs"))
+    return orig.call(cp, file, args, opts);
+  const { op } = JSON.parse(String(opts?.input ?? "{}"));
+  if (E.T_HUB_LOG) appendFileSync(E.T_HUB_LOG, `${process.pid} ${op}\n`);
+  if (E.T_HUB_DELAY_MS) sleep(Number(E.T_HUB_DELAY_MS));
+  if (E.T_HUB_DOWN) throw timedOut();
+  if (E.T_HUB_OLD)
+    return `${JSON.stringify({ ok: false, error: { name: "HubOld", schema: 1, lowest: 99 } })}\n`;
+  if (op === "backlog.write") {
+    if (E.T_HUB_STALE) return `${JSON.stringify({ ok: true, result: { ok: false } })}\n`;
+    if (E.T_HUB_ON_WRITE) orig.call(cp, "bash", ["-c", E.T_HUB_ON_WRITE], { stdio: "ignore" });
+    if (E.T_HUB_LOSE && !existsSync(E.T_HUB_LOSE)) {
+      orig.call(cp, file, args, opts);
+      writeFileSync(E.T_HUB_LOSE, "");
+      throw timedOut();
+    }
+  }
+  return orig.call(cp, file, args, opts);
+}
+
+if (Object.keys(E).some((k) => k.startsWith("T_HUB_"))) {
+  cp.execFileSync = execFileSync;
+  syncBuiltinESMExports();
+}
