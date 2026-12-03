@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
 import {
   git,
   plan,
@@ -14,6 +15,7 @@ import {
   sessions,
   run,
   backlog,
+  env,
   useRotateRepo,
 } from "./rotate-fixture.mjs";
 
@@ -47,6 +49,9 @@ The registry.
 | \`ntc\` | — | — | — | no table, landed, then code |
 | \`gone\` | — | — | — | no worktree, landed, then docs |
 | \`gonec\` | — | — | — | no worktree, landed, then code |
+| \`pheld\` | design, hold (2026-12-03: waits on the user) | — | — | planned, held |
+| \`pbheld\` | design, hold | — | — | planned on a plan branch, held |
+| \`pfree\` | design | — | — | planned, not held |
 
 ## Items
 
@@ -309,6 +314,52 @@ Intro.
       expect(existsSync(join(loops, "itm"))).toBe(false);
       expect(git(main, "branch", "--list", "prd/itm")).toBe("");
       expect(flagsOf("itm")).toEqual([]);
+    });
+  });
+
+  // RISA-1874: a planner's worktree (plan-<topic>) goes with its row as it was: rm owns none of
+  // its flags, so a hold (the user's) survives, and so does the state it gives the row.
+  describe("removing a plan-<topic> worktree keeps its row's flags", () => {
+    const rowOf = (topic) =>
+      JSON.parse(
+        runGroup("node", [join(main, "backlog/backlog.mjs"), "prd", "list", "--json"], {
+          cwd: main,
+          encoding: "utf8",
+          env,
+        }).stdout,
+      ).find((r) => r.topic === topic);
+    const rmPlan = (topic) =>
+      runGroup("bash", [join(main, "loops/rm.sh"), `plan-${topic}`], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, RISA_SESSIONS_DIR: sessions },
+      });
+    beforeAll(() => {
+      const todo = plan(`${MERGED}\n| 3 | 2 | not started | |`);
+      commitOnDev({
+        "plans/backlog.md": REGISTRY,
+        ...Object.fromEntries(["pheld", "pbheld", "pfree"].map((t) => [`plans/${t}-plan.md`, todo])),
+      });
+      // A store topic's planner checkout, detached at the trunk (new.sh plan), and a plan branch's.
+      for (const t of ["pheld", "pfree"])
+        git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${t}`), "dev");
+      const prefix = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8")).branches?.prefixes?.plan ?? "plan/";
+      git(main, "worktree", "add", "-q", "-b", `${prefix}pbheld`, join(loops, "plan-pbheld"), "dev");
+    }, scaledWait(60_000));
+
+    it.each([
+      ["pheld", ["design", "hold"], "hold"],
+      ["pbheld", ["design", "hold"], "hold"],
+      ["pfree", ["design"], "planned"],
+    ])("removing plan-%s leaves its flags %j and state %s", (topic, flags, state) => {
+      const before = rowOf(topic);
+      expect(before).toMatchObject({ flags, state });
+      const head = git(main, "rev-parse", "HEAD");
+      const r = rmPlan(topic);
+      expect(r.status, r.stderr).toBe(0);
+      expect(existsSync(join(loops, `plan-${topic}`))).toBe(false);
+      expect(rowOf(topic)).toEqual(before);
+      expect(git(main, "rev-parse", "HEAD")).toBe(head);
     });
   });
 
