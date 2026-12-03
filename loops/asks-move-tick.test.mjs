@@ -234,7 +234,7 @@ describe("the tick's notices and a down hub", () => {
   );
 
   it(
-    "a marked folder with the hub dead: skipped with one line per outage, gathered once it is back",
+    "a marked folder with the hub dead: the outage tick with one line per outage, gathered once it is back",
     async () => {
       markFixture();
       const { HUB_DOWN_LINE } = await import(scripts("dispatch.mjs"));
@@ -242,10 +242,11 @@ describe("the tick's notices and a down hub", () => {
       store.storeHooks.hub = (/** @type {string} */ op, /** @type {any} */ args) =>
         hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: DEAD } });
       const down = await tick({}, { RISA_HUB_URL: DEAD });
-      expect(down.lines).toEqual([HUB_DOWN_LINE]);
+      expect(said(down, HUB_DOWN_LINE)).toBe(1);
       expect(down.action).toBe("none");
       expect(openCalls()).toEqual([]);
-      expect((await tick({}, { RISA_HUB_URL: DEAD })).lines).toEqual([]);
+      expect(dstate().hubDown).toBe(true);
+      expect(said(await tick({}, { RISA_HUB_URL: DEAD }), HUB_DOWN_LINE)).toBe(0);
       store.storeHooks.hub = call;
       const back = await tick();
       expect(back.lines).not.toContain(HUB_DOWN_LINE);
