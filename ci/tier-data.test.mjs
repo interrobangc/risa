@@ -9,6 +9,8 @@ import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { CONFIG_NAME, configPath, loadConfig } from "../loops/config.mjs";
+import * as timeGate from "../loops/time-gate.mjs";
+import * as tierDataModule from "./tier-data.mjs";
 import { TierDataError, measureForMode, tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -343,5 +345,36 @@ describe("tierData", () => {
     const { measures } = fixture.GATES;
     expect(Object.keys(measures)).toEqual(["unit", "components", "quick"]);
     for (const m of Object.values(measures)) expect(m.aim).toBeLessThanOrEqual(m.cutoff);
+  });
+});
+
+describe("the gates' part (RISA-1915)", () => {
+  it("is the time gate's own, re-exported", () => {
+    for (const name of [
+      "MEASURES",
+      "LOCAL_MEASURE",
+      "DEFAULT_LIMITS",
+      "DEFAULT_QUIET_LOAD_PER_CORE",
+      "DEFAULT_LOCAL_MODES",
+      "gatesProblems",
+      "gatesFrom",
+      "measureForMode",
+    ])
+      expect(tierDataModule[name], name).toBe(timeGate[name]);
+  });
+
+  it("leaves tierData().GATES as it was", () => {
+    const { GATES } = tierData(loadConfig({ path: FIXTURE_PROJECT }));
+    const limits = { aim: 300, cutoff: 360 };
+    expect(GATES).toEqual({
+      quietLoadPerCore: 1,
+      measures: {
+        unit: { ...limits, armed: true },
+        components: { ...limits, armed: false },
+        quick: { ...limits, armed: false },
+      },
+      local: "quick",
+      localModes: ["quick", "slice"],
+    });
   });
 });
