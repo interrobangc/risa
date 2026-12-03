@@ -34,8 +34,8 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   Tests make temp dirs and child processes through `loops/test-temp.mjs` (`testTempDir`,
   `runGroup`), so nothing outlives a killed test; a fixture copies `backlog/` with
   `loops/test-backlog-files.mjs` (`copyBacklog`, with the `loops/` modules it imports) and
-  `loops/` modules with `copyLoops` (`loops/test-loops-files.mjs`, from entry points),
-  never a list of its own.
+  `loops/` modules with `copyLoops` (`loops/test-loops-files.mjs`, from entry points, subfolders
+  kept); a flat copy of `loops/` adds `copyLoopsFolders`; never a list of its own.
 
 ## Ids
 
