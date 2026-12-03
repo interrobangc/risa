@@ -5,9 +5,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ROOT, relativeImports } from "./test-backlog-files.mjs";
-import { copyLoops, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
+import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
+import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
 import { testTempDir } from "./test-temp.mjs";
+
+/** Every file under DIR, as paths from DIR, sorted. */
+const listing = (/** @type {string} */ dir) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => relative(dir, join(e.parentPath, e.name)))
+    .sort();
 
 /** Writes FILES (path from DIR: source) under DIR. */
 const tree = (/** @type {string} */ dir, /** @type {Record<string, string>} */ files) => {
@@ -69,10 +76,64 @@ describe("loopsFiles", () => {
     const repo = testTempDir("loops-files-repo-");
     const copied = copyLoops(repo, { extra: ["prd.sh"] });
     expect(copied).toEqual(loopsFiles({ extra: ["prd.sh"] }));
-    expect(readdirSync(join(repo, "loops")).sort()).toEqual(copied);
+    expect(listing(join(repo, "loops"))).toEqual(copied);
     expect(readFileSync(join(repo, "loops/dispatch.mjs"), "utf8")).toBe(
       readFileSync(join(ROOT, "loops/dispatch.mjs"), "utf8"),
     );
+  });
+});
+
+// The dispatcher moves into loops/dispatch/ (ddd-dispatch-context-2): a copy that kept
+// only loops/'s own files would leave a fixture's dispatch.mjs importing a missing file.
+describe("a loops/ subfolder in the fixture copies", () => {
+  it("loopsFiles follows a subfolder's imports and copyLoops writes its files in place", () => {
+    const root = testTempDir("loops-files-sub-");
+    tree(root, {
+      "loops/dispatch.mjs": 'import { a } from "./sub/a.ts";\n',
+      "loops/sub/a.ts":
+        'import { b } from "./b.ts";\nimport { c } from "../c.mjs";\nexport const a = b + c;\n',
+      "loops/sub/b.ts": "export const b = 1;\n",
+      "loops/c.mjs": "export const c = 2;\n",
+      "loops/sub/unused.ts": "export const u = 3;\n",
+    });
+    const opts = { root, roots: ["loops/dispatch.mjs"] };
+    const want = ["c.mjs", "dispatch.mjs", "sub/a.ts", "sub/b.ts"];
+    expect(loopsFiles(opts)).toEqual(want);
+    const repo = testTempDir("loops-files-sub-repo-");
+    expect(copyLoops(repo, opts)).toEqual(want);
+    expect(listing(join(repo, "loops"))).toEqual(want);
+    expect(readFileSync(join(repo, "loops/sub/b.ts"), "utf8")).toBe("export const b = 1;\n");
+  });
+
+  it("follows a dynamic import of a subfolder file", () => {
+    const root = testTempDir("loops-files-dyn-");
+    tree(root, {
+      "loops/dispatch.mjs": 'const { d } = await import("./sub/d.ts");\n',
+      "loops/sub/d.ts": "export const d = 4;\n",
+    });
+    expect(loopsFiles({ root, roots: ["loops/dispatch.mjs"] })).toEqual(["dispatch.mjs", "sub/d.ts"]);
+  });
+
+  it("never lists a file under the loops folder's node_modules", () => {
+    const root = testTempDir("loops-files-nm-");
+    tree(root, {
+      "loops/dispatch.mjs": 'import { m } from "./node_modules/m/index.mjs";\n',
+      "loops/node_modules/m/index.mjs": "export const m = 5;\n",
+    });
+    expect(loopsFiles({ root, roots: ["loops/dispatch.mjs"] })).toEqual(["dispatch.mjs"]);
+  });
+
+  it("copyBacklog copies a loops/ subfolder file its backlog module reaches into that subfolder", () => {
+    const root = testTempDir("backlog-files-sub-");
+    tree(root, {
+      "backlog/backlog.mjs": 'import { s } from "../loops/sub/s.ts";\n',
+      "loops/sub/s.ts": 'export { t as s } from "../t.mjs";\n',
+      "loops/t.mjs": "export const t = 6;\n",
+    });
+    const repo = testTempDir("backlog-files-sub-repo-");
+    copyBacklog(repo, { root, roots: ["backlog/backlog.mjs"] });
+    expect(existsSync(join(repo, "backlog/backlog.mjs"))).toBe(true);
+    expect(listing(join(repo, "loops"))).toEqual(["sub/s.ts", "t.mjs"]);
   });
 });
 
@@ -109,6 +170,7 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
     // A listing of a folder (not backlog/) feeding a copy in the same statement.
     const site = /readdirSync\(([^()]*)\)[^;]*?copyFileSync\(/g;
     const offenders = [];
+    const folderless = [];
     let sites = 0;
     for (const file of walk(join(ROOT, "loops"))) {
       const rel = relative(ROOT, file);
@@ -118,9 +180,38 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
         sites++;
         if (!m[0].includes("loopsCopyFilter")) offenders.push(rel);
       }
+      // A file whose copy takes the filter brings the code subfolders beside it.
+      const text = readFileSync(file, "utf8");
+      if (text.includes("loopsCopyFilter") && !text.includes("copyLoopsFolders")) folderless.push(rel);
     }
     expect(offenders).toEqual([]);
+    expect(folderless).toEqual([]);
     expect(sites).toBeGreaterThanOrEqual(13);
+  });
+});
+
+describe("copyLoopsFolders", () => {
+  it("copies a code folder's modules, not its tests, a folder with no TypeScript or node_modules", () => {
+    const root = testTempDir("clf-root-");
+    const dest = testTempDir("clf-dest-");
+    tree(root, {
+      "loops/sub/a.ts": "export const a = 1;\n",
+      "loops/sub/helper.mjs": "export const h = 1;\n",
+      "loops/sub/a.test.mjs": "",
+      "loops/plain/x.mjs": "",
+      "loops/node_modules/y.ts": "",
+      "loops/top.mjs": "",
+    });
+    expect(copyLoopsFolders(dest, root)).toEqual(["sub"]);
+    expect(listing(dest)).toEqual(["sub/a.ts", "sub/helper.mjs"]);
+  });
+
+  it("copies nothing and returns an empty list with no code folder", () => {
+    const root = testTempDir("clf-root-");
+    const dest = testTempDir("clf-dest-");
+    tree(root, { "loops/top.mjs": "", "loops/plain/x.mjs": "" });
+    expect(copyLoopsFolders(dest, root)).toEqual([]);
+    expect(listing(dest)).toEqual([]);
   });
 });
 

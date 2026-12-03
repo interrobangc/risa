@@ -11,8 +11,9 @@
 //   `import("./x.mjs")` type counts too: one more file copied, never one missed.
 // - copyBacklog(repo, opts): copies them into REPO/backlog/ (made if missing), and the
 //   loops/ modules the same walk passes through into REPO/loops/ (RISA-1491: a backlog/
-//   module importing loops/hub.mjs failed about 11 fixtures), each only where REPO has
-//   no file of that name, so a loops/ stub a fixture wrote first stays.
+//   module importing loops/hub.mjs failed about 11 fixtures), a subfolder's file into
+//   the same subfolder (loops/dispatch/base.ts), each only where REPO has no file of
+//   that path, so a loops/ stub a fixture wrote first stays.
 //   opts.cli false leaves REPO's backlog/backlog.mjs alone: a fixture that stubs the
 //   command writes its own before or after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -71,6 +72,26 @@ const inDir = (files, dir) =>
     .sort();
 
 /**
+ * The paths (from DIR, sorted) of FILES (absolute paths) in DIR or any subfolder of it,
+ * but never under a node_modules folder.
+ * @param {Iterable<string>} files
+ * @param {string} dir
+ * @returns {string[]}
+ */
+export const underDir = (files, dir) =>
+  [...files]
+    .filter(
+      (f) =>
+        f.startsWith(dir + sep) &&
+        !f
+          .slice(dir.length + 1)
+          .split(sep)
+          .includes("node_modules"),
+    )
+    .map((f) => relative(dir, f))
+    .sort();
+
+/**
  * Copies backlogFiles(opts) into REPO/backlog/; with opts.cli false, all but backlog.mjs.
  * The loops/ modules the walk reaches go into REPO/loops/, each only if REPO lacks it.
  * @param {string} repo
@@ -82,8 +103,10 @@ export function copyBacklog(repo, { cli = true, roots = ENTRY_POINTS, root = ROO
   mkdirSync(join(repo, "backlog"), { recursive: true });
   const files = inDir(reached, join(root, "backlog")).filter((f) => cli || f !== "backlog.mjs");
   for (const f of files) copyFileSync(join(root, "backlog", f), join(repo, "backlog", f));
-  const loops = inDir(reached, join(root, "loops")).filter((f) => !existsSync(join(repo, "loops", f)));
-  if (loops.length) mkdirSync(join(repo, "loops"), { recursive: true });
-  for (const f of loops) copyFileSync(join(root, "loops", f), join(repo, "loops", f));
+  const loops = underDir(reached, join(root, "loops")).filter((f) => !existsSync(join(repo, "loops", f)));
+  for (const f of loops) {
+    mkdirSync(dirname(join(repo, "loops", f)), { recursive: true });
+    copyFileSync(join(root, "loops", f), join(repo, "loops", f));
+  }
   return files;
 }
