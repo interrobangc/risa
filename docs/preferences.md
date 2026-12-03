@@ -26,4 +26,4 @@ What the user has decided about how work runs here, carried over from Caretook w
 ## Where data lives
 
 - **Ephemeral data goes in the hub (Postgres); only data meant to live forever goes in git** (the repo or the inbox store). Hand-off briefs, reports, messages, claims, session state and the like are the hub's; a plan or topic that puts them in git is replanned. (the user, 2026-12-01)
-- **No fallback for a down hub:** a down hub pauses all work until it is back; no git or local-file fallback for the hub's data. (the user, 2026-12-01)
+- **A down hub stops starts and landings, not running work:** while the hub is down, no topic starts and nothing lands, but running work carries on; messages and questions queue on the machine and send when it is back. No git fallback for the hub's data. (the user, 2026-12-02, card a933, replacing 2026-12-01's "a down hub pauses all work")
