@@ -26,8 +26,8 @@
 #      despite its error is reused, never doubled. Any other error stops at once.
 # Before the push it runs the project's docBudget hook as land does (lib.sh,
 # doc_budget_note): a breach prints the hook's lines and a "trim it before land"
-# warning, and the PR still opens. It prints the PR's URL. Codex reviews each push by itself: then
-# `review <topic> --wait`.
+# warning, and the PR still opens. It prints the PR's URL. A new push needs a Codex review:
+# `review <topic> --wait` waits for it, and asks for it when the verdict doesn't carry.
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
 # only) never pushes dev and measures the sync against origin/dev instead, so a
@@ -167,4 +167,4 @@ else
   url=$out
   echo "opened $url"
 fi
-echo "Codex reviews each push by itself (a clean verdict carries over a plain dev merge); then: ${prd_cmd} review ${branch#"$prd_prefix"} --wait (in the background)"
+echo "a new push needs a Codex review (a clean verdict carries over a plain dev merge); ${prd_cmd} review ${branch#"$prd_prefix"} --wait (in the background) waits for it, and asks for it when the verdict doesn't carry"

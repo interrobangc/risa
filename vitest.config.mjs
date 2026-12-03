@@ -4,6 +4,9 @@
 //                    the OS temp dir; each runs dozens of git commands, so 20 s each
 //   tooling:browser  loops/browser.test.mjs alone: the browser gate, which waits on
 //                    checks that hang on purpose
+//   scratch          only under RISA_SCRATCH=1: a slice's throwaway *.scratch.test.mjs files, git-ignored and
+//                    skipped by the three above (loops/scratch-tests.test.mjs guards it):
+//                    RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>
 // Each reads the fixture project's config (loops/test-setup.mjs), never a checkout's.
 // The test (20 s) and hook (10 s) limits grow with the machine's load above 15 (the higher of its 1- and 5-minute loads),
 // twice as steeply as the check budget, up to five times; above that load the workers drop by the check budget's
@@ -34,6 +37,22 @@ const reporting = report
 const load = testLoad();
 const { testTimeout, hookTimeout } = testLimits({ load });
 const workers = testWorkers({ load });
+// A scratch test never runs in a normal project, and lands nowhere (.gitignore).
+const SCRATCH = "**/*.scratch.test.mjs";
+const unit = { testTimeout, hookTimeout, setupFiles, env };
+const scratch =
+  process.env.RISA_SCRATCH === "1"
+    ? [
+        {
+          test: {
+            name: "scratch",
+            include: [SCRATCH],
+            exclude: [...configDefaults.exclude, ".loops/**"],
+            ...unit,
+          },
+        },
+      ]
+    : [];
 
 export default defineConfig({
   test: {
@@ -45,6 +64,7 @@ export default defineConfig({
         test: {
           name: "core:unit",
           include: ["loops/check-times.test.mjs", "loops/check-plan.test.mjs", "ci/**/*.test.mjs"],
+          exclude: [...configDefaults.exclude, SCRATCH],
           testTimeout,
           hookTimeout,
           setupFiles,
@@ -54,23 +74,27 @@ export default defineConfig({
         test: {
           name: "tooling:unit",
           include: ["loops/**/*.test.mjs", "backlog/**/*.test.mjs", "release/**/*.test.mjs"],
-          exclude: ["loops/check-times.test.mjs", "loops/check-plan.test.mjs", "loops/browser.test.mjs"],
-          testTimeout,
-          hookTimeout,
-          setupFiles,
-          env,
+          exclude: [
+            "loops/check-times.test.mjs",
+            "loops/check-plan.test.mjs",
+            "loops/browser.test.mjs",
+            SCRATCH,
+          ],
+          ...unit,
         },
       },
       {
         test: {
           name: "tooling:browser",
           include: ["loops/browser.test.mjs"],
+          exclude: [...configDefaults.exclude, SCRATCH],
           testTimeout,
           hookTimeout,
           setupFiles,
           env,
         },
       },
+      ...scratch,
     ],
   },
 });

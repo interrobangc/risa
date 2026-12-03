@@ -18,9 +18,13 @@
 // below; it needs the repository, so only with --repo and --trunk) when all
 // three hold, even while Codex is reviewing the new head by itself:
 //   1. every commit since the reviewed head is a plain merge of dev: no
-//      conflict resolved, nothing added, no new work by the branch;
-//   2. the PR's own diff against dev is the same as the reviewed one (patch id);
-//   3. the dev changes that came in touch none of the files the PR touches.
+//      conflict resolved (but CHANGELOG.md's Unreleased lines rebuilt as
+//      sync-changelog.mjs does), nothing added, no new work by the branch; with
+//      --docs, or a commit of the branch's own changing only docs files;
+//   2. the PR's own diff against dev is the same as the reviewed one (patch id;
+//      with --docs, over the files that aren't docs);
+//   3. the dev changes that came in touch none of the files the PR touches
+//      (with --docs, none of its files that aren't docs).
 // Incoming code in another file that changes what the PR's code means is left
 // to the check gate. With --docs=<regex> (land.sh passes lib.sh's docs_re:
 // Markdown), it also carries when the head builds on the reviewed commit and
@@ -48,6 +52,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
+import { rebuildChangelog } from "./sync-changelog.mjs";
 
 /** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */
 export const CODEX_LOGIN = "chatgpt-codex-connector";
@@ -279,8 +284,53 @@ const short = (sha) => (sha ? sha.slice(0, 7) : "none");
  * Why a clean verdict on reviewedSha does not carry to headSha, or null when
  * it does (the three rules in the header). repo is a checkout that has both
  * commits; trunk is dev's ref there. Anything git can't answer is a refusal.
+ * With docs (a RegExp source), commits of the branch's own that change only
+ * files matching it pass rule 1 too, and rules 2 and 3 read only the files
+ * that don't match it (carryCheck says which kinds of commit it saw).
  */
-export function carryRefusal(repo, trunk, reviewedSha, headSha) {
+export function carryRefusal(repo, trunk, reviewedSha, headSha, docs) {
+  return carryCheck(repo, trunk, reviewedSha, headSha, docs).why;
+}
+
+/**
+ * A merge's tree as sync-changelog.mjs leaves it: merge-tree's, with
+ * CHANGELOG.md rebuilt (rebuildChangelog) when that is the only file that
+ * differs. True when the merge commit's tree is merge-tree's, or is that.
+ */
+function plainMerge(git, run, sha, ours, theirs) {
+  let tree;
+  try {
+    tree = git("merge-tree", "--write-tree", ours, theirs).split("\n")[0];
+  } catch (e) {
+    // A conflict (exit 1): the tree with conflict markers is still the first line.
+    tree = String(e.stdout ?? "").split("\n")[0];
+    if (!/^[0-9a-f]{40,}$/.test(tree)) return false;
+  }
+  const mine = git("rev-parse", `${sha}^{tree}`);
+  if (tree === mine) return true;
+  const differ = run(["diff", "--name-only", "--no-renames", "-z", tree, mine]).split("\0").filter(Boolean);
+  if (differ.length !== 1 || differ[0] !== CHANGELOG) return false;
+  const show = (rev) => {
+    try {
+      return run(["show", `${rev}:${CHANGELOG}`]);
+    } catch {
+      return "";
+    }
+  };
+  const branch = show(ours);
+  const trunkText = show(theirs);
+  if (!branch || !trunkText) return false;
+  const rebuilt = rebuildChangelog({ branch, trunk: trunkText, base: show(git("merge-base", ours, theirs)) });
+  return rebuilt !== null && rebuilt === show(sha);
+}
+
+const CHANGELOG = "CHANGELOG.md";
+
+/**
+ * carryRefusal's answer, { why, merges, docs }: why is the refusal or null;
+ * merges and docs count the plain trunk merges and docs-only commits since.
+ */
+function carryCheck(repo, trunk, reviewedSha, headSha, docs) {
   const run = (args, input) =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
@@ -297,51 +347,64 @@ export function carryRefusal(repo, trunk, reviewedSha, headSha) {
       return false;
     }
   };
+  const counts = { merges: 0, docs: 0 };
+  const refuse = (why) => ({ why, ...counts });
+  const some = (files) => `${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
   try {
+    const rule = docs ? new RegExp(docs) : null;
+    const code = (file) => !rule?.test(file);
     for (const rev of [reviewedSha, headSha, trunk])
       if (!ok("cat-file", "-e", `${rev}^{commit}`))
-        return `${rev === trunk ? rev : short(rev)} isn't in this checkout`;
+        return refuse(`${rev === trunk ? rev : short(rev)} isn't in this checkout`);
     if (!ok("merge-base", "--is-ancestor", reviewedSha, headSha))
-      return `the head doesn't build on ${short(reviewedSha)}`;
+      return refuse(`the head doesn't build on ${short(reviewedSha)}`);
+    const names = (from, to) =>
+      run(["diff", "--name-only", "--no-renames", "-z", from, to]).split("\0").filter(Boolean);
 
-    // 1. Only plain merges of dev since the review.
+    // 1. Only plain merges of dev since the review (and, with docs, docs commits).
     const since = git("rev-list", "--parents", `${reviewedSha}..${headSha}`, "--not", trunk)
       .split("\n")
       .filter(Boolean)
       .map((line) => line.split(" "));
-    if (!since.length) return "no commits of the branch's own since the review";
+    if (!since.length) return refuse("no commits of the branch's own since the review");
     for (const [sha, ...parents] of since) {
-      if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", parents[1], trunk))
-        return `${short(sha)} isn't a merge of ${trunk}`;
-      let tree = null;
-      try {
-        tree = git("merge-tree", "--write-tree", parents[0], parents[1]).split("\n")[0];
-      } catch {
-        // A conflict (exit 1): the merge commit holds a resolution.
+      if (rule && parents.length === 1) {
+        const other = names(parents[0], sha).filter(code);
+        if (other.length)
+          return refuse(`${short(sha)} isn't a merge of ${trunk}, and changes ${some(other)}, not only docs`);
+        counts.docs++;
+        continue;
       }
-      if (tree !== git("rev-parse", `${sha}^{tree}`))
-        return `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`;
+      if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", parents[1], trunk))
+        return refuse(`${short(sha)} isn't a merge of ${trunk}`);
+      if (!plainMerge(git, run, sha, parents[0], parents[1]))
+        return refuse(
+          `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`,
+        );
+      counts.merges++;
     }
 
-    // 2. The PR's own diff is the reviewed one.
+    // 2. The PR's own diff (with docs, its code files') is the reviewed one.
     const baseWas = git("merge-base", trunk, reviewedSha);
     const baseNow = git("merge-base", trunk, headSha);
+    const ownWas = names(baseWas, reviewedSha).filter(code);
+    const ownNow = names(baseNow, headSha).filter(code);
+    const own = new Set([...ownWas, ...ownNow]);
+    const paths = rule ? ["--", ...[...own].map((f) => `:(literal)${f}`)] : [];
     const patchId = (base, tip) =>
-      run(["patch-id", "--stable"], run(["diff", "--no-ext-diff", "--no-color", base, tip])).split(" ")[0];
-    const idWas = patchId(baseWas, reviewedSha);
-    if (!idWas) return `the PR has no diff against ${trunk}`;
-    if (idWas !== patchId(baseNow, headSha)) return `the PR's diff against ${trunk} changed`;
+      run(["patch-id", "--stable"], run(["diff", "--no-ext-diff", "--no-color", base, tip, ...paths])).split(
+        " ",
+      )[0];
+    const idWas = own.size ? patchId(baseWas, reviewedSha) : "";
+    if (!idWas) return refuse(`the PR has no ${rule ? "code " : ""}diff against ${trunk}`);
+    if (idWas !== patchId(baseNow, headSha)) return refuse(`the PR's diff against ${trunk} changed`);
 
-    // 3. What came in from dev touches none of the PR's files.
-    const names = (from, to) =>
-      run(["diff", "--name-only", "--no-renames", "-z", from, to]).split("\0").filter(Boolean);
-    const own = new Set([...names(baseWas, reviewedSha), ...names(baseNow, headSha)]);
+    // 3. What came in from dev touches none of the PR's (code) files.
     const shared = names(baseWas, baseNow).filter((file) => own.has(file));
-    if (shared.length)
-      return `${trunk} changed ${shared[0]}${shared.length > 1 ? ` and ${shared.length - 1} more` : ""}, which the PR touches`;
-    return null;
+    if (shared.length) return refuse(`${trunk} changed ${some(shared)}, which the PR touches`);
+    return refuse(null);
   } catch {
-    return "git couldn't compare the commits";
+    return refuse("git couldn't compare the commits");
   }
 }
 
@@ -378,9 +441,11 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
 
 /**
  * The verdict, with a clean one carried: when Codex last finished on an older
- * head with none of its threads open, and carryRefusal (plain dev merges) or,
+ * head with none of its threads open, and carryRefusal (plain dev merges and,
+ * with docs, docs commits) or,
  * with docs, docsRefusal (only docs since) finds nothing, the state is "clean"
- * and carriedFrom names the reviewed commit (carriedOver: "merges" or "docs"),
+ * and carriedFrom names the reviewed commit (carriedOver: "merges", "docs" or
+ * "mixed": plain dev merges and docs commits both, the PR's code diff unchanged),
  * even while Codex reviews the new head. A refused stale verdict gets
  * notCarried (why). Without repo and trunk this is verdict().
  */
@@ -391,8 +456,9 @@ export function carried(json, { repo, trunk, docs } = {}) {
   if (openFindings(pullRequestOf(json)).length) return v;
   const unread = unreadPages(pullRequestOf(json));
   if (unread) return { ...v, notCarried: `the review is too long to read whole (${unread})` };
-  let why = carryRefusal(repo, trunk, v.reviewedSha, v.headSha);
-  let over = "merges";
+  const seen = carryCheck(repo, trunk, v.reviewedSha, v.headSha, docs);
+  let why = seen.why;
+  let over = !seen.docs ? "merges" : seen.merges ? "mixed" : "docs";
   if (why && docs) {
     const docsWhy = docsRefusal(repo, docs, v.reviewedSha, v.headSha);
     if (docsWhy) why = `${why}; ${docsWhy}`;
@@ -409,6 +475,8 @@ export function verdictLine(v) {
   switch (v.state) {
     case "clean":
       if (!v.carriedFrom) return `codex: clean on ${short(v.headSha)}`;
+      if (v.carriedOver === "mixed")
+        return `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges and docs commits since, the PR's code diff unchanged)`;
       return v.carriedOver === "docs"
         ? `codex: clean on ${short(v.headSha)} (approved on ${short(v.carriedFrom)}: only docs changed since)`
         : `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges since, the PR's diff unchanged)`;

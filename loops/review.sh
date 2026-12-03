@@ -4,7 +4,9 @@
 # a dev merge that leaves the PR's diff alone (the three rules there), and
 # commits after it that change only Markdown (lib.sh's docs_re, as land.sh),
 # even while Codex reviews the new head by itself, so a sync needs no new wait;
-# --again asks for a review of the head and waits for that one.
+# --again asks for a review of the head and waits for that one, and --wait on a
+# stale verdict that doesn't carry asks once by itself (Codex leaves some
+# pushes unreviewed).
 #
 #   review.sh <topic|branch> [--json] [--wait [min]] [--again] [--resolve <threadId>]…
 #
@@ -20,9 +22,11 @@
 #                      thread with the reason first); repeatable
 #   --wait [min]       poll every 60 s (RISA_REVIEW_POLL) until Codex has
 #                      answered on the head (clean, carried or not, or findings), for up to min
-#                      minutes (default 20); a waiting or stale verdict keeps it
-#                      waiting, and out of credits ends it at once (no review is
-#                      coming). Run it in the background.
+#                      minutes (default 20); a waiting verdict keeps it waiting,
+#                      a stale one (not carried) first asks again once, as
+#                      --again (exit 75 if Codex never takes it up), and out of
+#                      credits ends it at once (no review is coming). Run it in
+#                      the background.
 #
 # With --json, stdout carries only the verdict; progress lines go to stderr.
 # A topic means prd/<topic>; prd/, hotfix/ and other branches are taken as given.
@@ -89,15 +93,20 @@ verdict() {
   state=$(field state)
 }
 
+# ask_again → comment "@codex review" on the PR.
+ask_again() {
+  host_cli gh pr comment -R "$(gh_repo)" "$number" --body "@codex review" >/dev/null || fail "couldn't comment on PR #$number"
+}
+take_up=${REVIEW_TAKE_UP:-300}
+
 if ((again)); then
   [[ -n $wait ]] && { verdict; before=$(field summaryAt); }
-  host_cli gh pr comment -R "$(gh_repo)" "$number" --body "@codex review" >/dev/null || fail "couldn't comment on PR #$number"
+  ask_again
   say "asked Codex to review PR #$number again"
   if [[ -n $wait ]]; then
     # Until Codex takes it up, the last verdict still stands: wait for its
     # summary to change (it turns "running" within seconds). If it never does,
     # the old verdict isn't an answer: time out.
-    take_up=${REVIEW_TAKE_UP:-300}
     taken=$(($(date +%s) + take_up))
     while verdict && [[ $(field summaryAt) == "$before" ]]; do
       if (($(date +%s) >= taken)); then
@@ -113,10 +122,24 @@ verdict
 if [[ -n $wait ]]; then
   poll=${RISA_REVIEW_POLL:-60}
   deadline=$(($(date +%s) + wait * 60))
+  asked=$again
   while [[ $state == waiting || $state == stale ]]; do
+    # Codex leaves some pushes unreviewed (RISA-1766): a stale verdict that
+    # doesn't carry (no review under way, so not waiting) asks again once, as
+    # --again does, and waits for that review; a waiting one waits as it is.
+    if [[ $state == stale ]] && ((!asked)); then
+      before=$(field summaryAt)
+      ask_again
+      asked=1
+      taken=$(($(date +%s) + take_up))
+      say "no review of the head under way and the last verdict doesn't carry: asked Codex to review PR #$number again"
+    elif [[ $state == stale && -n ${taken:-} ]] && [[ $(field summaryAt) == "$before" ]] && (($(date +%s) >= taken)); then
+      echo "Codex didn't take up the re-review of PR #$number within ${take_up}s (its summary never changed)" >&2
+      exit 75
+    fi
     if (($(date +%s) + poll > deadline)); then
       codex_verdict --line <<< "$raw" >&2
-      echo "no review of the head within $wait min$([[ $state == stale ]] && echo " (stale: did you ask again? --again)")" >&2
+      echo "no review of the head within $wait min$([[ $state == stale ]] && echo " (stale though asked again)")" >&2
       exit 75
     fi
     sleep "$poll"

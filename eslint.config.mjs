@@ -2,7 +2,15 @@ import js from "@eslint/js";
 import globals from "globals";
 
 export default [
-  { ignores: ["node_modules/", ".loops/", "loops/codex-review.fixtures/", "ci/verdict.fixtures/"] },
+  {
+    ignores: [
+      "node_modules/",
+      ".loops/",
+      "loops/codex-review.fixtures/",
+      "ci/verdict.fixtures/",
+      "**/*.scratch.test.mjs",
+    ],
+  },
   js.configs.recommended,
   {
     languageOptions: { globals: globals.node },
