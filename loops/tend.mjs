@@ -15,13 +15,15 @@
 //   tend --stop-stuck <pid>           stop a stuck dispatcher (TERM, KILL after the grace:
 //                                     dispatch-tick.mjs stopPid), only while its lock still
 //                                     names PID and its tick is still past the stale limit
-//   tend --watch                      poll every RISA_TEND_POLL seconds (30) and exit 0 printing
+//   tend --watch                      poll every RISA_TEND_POLL seconds (30), on the hub also
+//                                     woken by the asks channel (asks-listen.mjs), and exit 0 printing
 //                                     the keys of items new since it started (a stall that
 //                                     appeared, a nudged stall whose wait has passed, a dead
 //                                     dispatcher, a report, a new ingest count); never on a timer.
-//                                     It fetches the inbox store on its first read and on one
-//                                     poll in every INBOX_FETCH_POLLS (ten minutes at the
-//                                     default poll); plain `tend` always fetches it
+//                                     It fetches the inbox store on its first read and then
+//                                     once every INBOX_FETCH_POLLS polls' time (ten minutes at
+//                                     the default poll), however often it wakes; plain `tend`
+//                                     always fetches it
 //
 // The plan is pure (tendPlan) over facts the CLI gathers from the main checkout's .loops,
 // found from the asks folder (RISA_ASKS_DIR, as asks.mjs factsPaths does): the dispatcher's
@@ -73,6 +75,8 @@
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { awaitsAnswer, factsPaths, listAsks, tenderLive } from "./asks.mjs";
+import { asksWaiter } from "./asks-listen.mjs";
+import { asksProjectOf, storeFor } from "./asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { coordinatorLive } from "./coordinator-live.mjs";
@@ -499,14 +503,36 @@ async function main(/** @type {string[]} */ argv) {
     const poll =
       (Number(process.env.RISA_TEND_POLL) > 0 ? Number(process.env.RISA_TEND_POLL) : POLL_S) * 1000;
     const seen = new Set((await plan(p, { fetch: true })).items.map((i) => `${i.key} ${i.step}`));
-    for (let n = 1; ; n++) {
-      await new Promise((r) => setTimeout(r, poll));
-      const fetch = n % INBOX_FETCH_POLLS === 0;
-      const woke = (await plan(p, { fetch })).items.filter((i) => !seen.has(`${i.key} ${i.step}`));
-      if (woke.length) {
-        console.log(woke.map((i) => i.key).join(" "));
-        return 0;
+    // The inbox fetch is by time (one in INBOX_FETCH_POLLS polls' worth), however often a notification wakes it.
+    let fetchedAt = Date.now();
+    /** @type {ReturnType<typeof asksWaiter> | null} */
+    let waiter = null;
+    try {
+      for (;;) {
+        let hub = false;
+        try {
+          hub = storeFor(p.asks).form === "hub";
+        } catch {
+          // an unreadable config: poll as on files
+        }
+        if (hub) {
+          waiter ??= asksWaiter({ project: asksProjectOf(p.asks, process.env), env: process.env });
+          await waiter.next(poll);
+        } else {
+          await waiter?.close();
+          waiter = null;
+          await new Promise((r) => setTimeout(r, poll));
+        }
+        const fetch = Date.now() - fetchedAt >= INBOX_FETCH_POLLS * poll;
+        if (fetch) fetchedAt = Date.now();
+        const woke = (await plan(p, { fetch })).items.filter((i) => !seen.has(`${i.key} ${i.step}`));
+        if (woke.length) {
+          console.log(woke.map((i) => i.key).join(" "));
+          return 0;
+        }
       }
+    } finally {
+      await waiter?.close();
     }
   }
   const json = argv[0] === "--json";

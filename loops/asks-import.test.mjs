@@ -1,0 +1,594 @@
+// The move (fleet-state-3 slice 4): moveAsks and the store called in process on one `pglite:`
+// hub through hubCall's child (RISA_HUB_URL), a synchronous fake hub for the hub that throws
+// and the hub without the table; the creates and changes racing a move run in child
+// processes, steered by the store's test hooks and files in the test's folder. A child and
+// the move never call the hub at once (a PGlite folder opens in one process at a time). The
+// homes file is a temp bare repo's. All projects, machines and asks are fictional.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { storeFor as inboxStoreFor } from "../backlog/inbox-store.mjs";
+import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.mjs";
+import { IMPORTING, ON_HUB, readMarker } from "./asks-store.mjs";
+import { createAsk, getAsk, listAsks } from "./asks.mjs";
+import { toolCmd } from "./config.mjs";
+import { HOMES_FILE } from "./home.mjs";
+import { HubDown, HubOld, connect, migrate } from "./hub-db.mjs";
+import { hubCall } from "./hub.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
+
+const LOOPS = dirname(fileURLToPath(import.meta.url));
+const ASKS_MODULE = new URL("./asks.mjs", import.meta.url).href;
+const STORE_MODULE = new URL("./asks-store.mjs", import.meta.url).href;
+// Nothing listens on port 1.
+const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+const DAY = 86_400_000;
+// Each hub call is a child opening the PGlite folder (about a second, more under load).
+const CASE_MS = 240_000;
+
+const root = realpathSync(tempDir("asks-import-"));
+const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+const inbox = join(root, "inbox.git");
+const broken = join(root, "broken.git");
+let hub = "";
+
+/** The store REPO's FILE as TEXT, written from a writer clone of its own. */
+const put = (/** @type {string} */ repo, /** @type {string} */ file, /** @type {string} */ text) =>
+  inboxStoreFor(repo, { env: { RISA_INBOX_STORE: join(root, "writer") } }).write(
+    file,
+    () => text,
+    `edit ${file}`,
+    {
+      log: () => {},
+    },
+  );
+
+beforeAll(async () => {
+  const folder = join(root, "hub");
+  const db = await connect(`pglite:${folder}`);
+  try {
+    await migrate(db);
+  } finally {
+    await db.end();
+  }
+  hub = `pglite:${folder}`;
+  for (const repo of [inbox, broken]) execFileSync("git", ["init", "-q", "--bare", "-b", "main", repo]);
+  put(
+    inbox,
+    HOMES_FILE,
+    `${JSON.stringify({ orchard: { machine: "galley" }, pantry: { machine: "galley" } })}\n`,
+  );
+  put(broken, HOMES_FILE, "{ not json\n");
+  mkdirSync(join(root, "home"));
+  vi.stubEnv("HOME", join(root, "home"));
+  vi.stubEnv("RISA_MACHINE_CONFIG", join(root, "home", "machine.json"));
+  vi.stubEnv("RISA_HUB_URL", hub);
+  vi.stubEnv("RISA_MACHINE_NAME", "galley");
+  vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
+  vi.stubEnv("RISA_SESSIONS_DIR", "");
+  vi.stubEnv("RISA_INBOX_STORE", join(root, "clones"));
+}, 120_000);
+afterAll(() => {
+  vi.unstubAllEnvs();
+  removeTemp(root);
+});
+
+/** A hub call of the test's own. */
+const call = (/** @type {string} */ op, /** @type {any} */ args) =>
+  hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: hub } });
+/** PROJECT's rows on the hub, archived too, as [id, text]. */
+const rows = (/** @type {string} */ project) =>
+  call("asks.list", { project, archived: true }).map((/** @type {any} */ r) => [r.ask.id, r.ask.text]);
+/** No watchdog job: restart names no job unless a case asks. */
+const noJob = () => null;
+
+/**
+ * A fixture checkout at root/DIR with a config named NAME, its inbox (a store file, which
+ * names the project) on REPO when FILE is given; returns its unmarked asks folder.
+ */
+function checkout(dir, { name = dir, file = /** @type {string | null} */ (null), repo = inbox } = {}) {
+  const main = join(root, dir);
+  mkdirSync(join(main, ".loops", ".asks"), { recursive: true });
+  const config = { ...sample, name, ...(file ? { inbox: { repo, file } } : {}) };
+  writeFileSync(join(main, "risa.json"), `${JSON.stringify(config, null, 2)}\n`);
+  return join(main, ".loops", ".asks");
+}
+
+/** A question in DIR's files (the folder unmarked). */
+const question = (/** @type {string} */ dir, /** @type {string} */ text, extra = {}) =>
+  createAsk(dir, {
+    kind: "question",
+    topic: "move",
+    session: "prd-move",
+    text,
+    options: ["yes", "no"],
+    ...extra,
+  });
+
+/** The ask files in an asks folder (not its archive). */
+const askFiles = (/** @type {string} */ dir) =>
+  readdirSync(dir)
+    .filter((n) => /^a\d+\.json$/.test(n))
+    .sort();
+/** An ask's file as it is. */
+const fileAsk = (/** @type {string} */ dir, /** @type {string} */ id) =>
+  JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
+
+const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** Wait (blocking) until FILE exists, at most MS. */
+function until(/** @type {() => boolean} */ ok, ms = 120_000) {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error("timed out waiting");
+    pause(20);
+  }
+}
+
+let runs = 0;
+/**
+ * Start BODY (a function body returning a value; `asks`, `store`, `fs`, `until` and `signal`
+ * in scope) in a child; returns a reader of its result (blocking until it is written):
+ * { value } or { error, name }. `signal(name)` writes a file the test waits on (seen(name)).
+ */
+function child(/** @type {string} */ body) {
+  const n = ++runs;
+  const out = join(root, `child-${n}.json`);
+  const script = `
+const asks = await import(${JSON.stringify(ASKS_MODULE)});
+const store = await import(${JSON.stringify(STORE_MODULE)});
+const fs = await import("node:fs");
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const until = (ok, ms = 120000) => { const end = Date.now() + ms; while (!ok()) { if (Date.now() > end) throw new Error("timed out"); pause(20); } };
+const signal = (name) => fs.writeFileSync(${JSON.stringify(join(root, `sig-${n}-`))} + name, "");
+const seen = (name) => fs.existsSync(${JSON.stringify(join(root, `sig-${n}-`))} + name);
+let result;
+try { result = { value: (() => { ${body} })() }; } catch (e) { result = { error: e.message, name: e.name }; }
+fs.writeFileSync(${JSON.stringify(`${out}.tmp`)}, JSON.stringify(result));
+fs.renameSync(${JSON.stringify(`${out}.tmp`)}, ${JSON.stringify(out)});
+`;
+  spawnGroup(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: root,
+    env: { ...process.env },
+    stdio: "ignore",
+    limit: 200,
+  });
+  return {
+    /** Whether the child signalled NAME. */
+    seen: (/** @type {string} */ name) => existsSync(join(root, `sig-${n}-${name}`)),
+    /** Signal NAME to the child. */
+    signal: (/** @type {string} */ name) => writeFileSync(join(root, `sig-${n}-${name}`), ""),
+    done: () => existsSync(out),
+    result: () => {
+      until(() => existsSync(out));
+      return JSON.parse(readFileSync(out, "utf8"));
+    },
+  };
+}
+
+describe("a home folder's move", () => {
+  it(
+    "keeps the ids, numbers the next create above the archive, marks the folder, keeps the files, and does nothing again",
+    () => {
+      const dir = checkout("pantry-galley", { name: "pantry-site", file: "pantry.md" });
+      question(dir, "Rye or spelt?");
+      question(dir, "Which oven?");
+      mkdirSync(join(dir, "archive"));
+      writeFileSync(
+        join(dir, "archive", "a9.json"),
+        `${JSON.stringify({ id: "a9", kind: "report", topic: "move", text: "Old.", doneAt: "2026-11-01T00:00:00.000Z" })}\n`,
+      );
+      const got = moveAsks(dir, { jobRelease: noJob });
+      expect(got).toEqual({ moved: true, imported: 2, renumbered: [], strays: 0, restart: [] });
+      expect(rows("pantry")).toEqual([
+        ["a1", "Rye or spelt?"],
+        ["a2", "Which oven?"],
+      ]);
+      expect(call("asks.get", { project: "pantry", id: "a1" })?.machine).toBe("galley");
+      expect(readMarker(dir)).toMatchObject({ v: 1, project: "pantry", renumbered: [], sent: ["a1", "a2"] });
+      expect(askFiles(dir)).toEqual(["a1.json", "a2.json"]);
+      expect(existsSync(join(dir, IMPORTING))).toBe(false);
+      expect(createAsk(dir, { kind: "report", topic: "move", text: "Bread is up." }).id).toBe("a10");
+      expect(askFiles(dir)).toEqual(["a1.json", "a2.json"]);
+      expect(moveAsks(dir, { jobRelease: noJob })).toEqual({
+        moved: false,
+        imported: 0,
+        renumbered: [],
+        strays: 0,
+        restart: [],
+      });
+      expect(moveNote(dir)).toBeNull();
+
+      // An older release's create, after the move: a file the hub doesn't hold (a10 is taken).
+      writeFileSync(
+        join(dir, "a10.json"),
+        `${JSON.stringify({ id: "a10", kind: "report", topic: "move", text: "Stray.", askedAt: "2026-12-02T00:00:00.000Z" })}\n`,
+      );
+      expect(listAsks(dir).map((a) => a.text)).not.toContain("Stray.");
+      expect(strayAsks(dir)).toEqual(["a10"]);
+      expect(moveNote(dir)).toEqual({ strays: ["a10"] });
+      expect(moveAsks(dir, { jobRelease: noJob })).toEqual({
+        moved: false,
+        imported: 1,
+        renumbered: [{ from: "a10", to: "a11" }],
+        strays: 1,
+        restart: [],
+      });
+      expect(getAsk(dir, "a11").text).toBe("Stray.");
+      expect(moveNote(dir)).toBeNull();
+      expect(moveAsks(dir, { jobRelease: noJob })).toMatchObject({ imported: 0, strays: 0 });
+      expect(rows("pantry")).toHaveLength(4);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "moves a config with no inbox as home under its name, and the next create goes there",
+    () => {
+      const dir = checkout("medlar");
+      question(dir, "Pick now?");
+      expect(moveNote(dir)).toEqual({ unmoved: true });
+      expect(moveAsks(dir, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
+      expect(createAsk(dir, { kind: "report", topic: "move", text: "Picked." }).id).toBe("a2");
+      expect(rows("medlar")).toEqual([
+        ["a1", "Pick now?"],
+        ["a2", "Picked."],
+      ]);
+      expect(askFiles(dir)).toEqual(["a1.json"]);
+    },
+    CASE_MS,
+  );
+});
+
+describe("a move refused", () => {
+  it(
+    "by a hub down, a dead URL, a hub without the table and no hub, storing nothing",
+    () => {
+      const dir = checkout("quince");
+      question(dir, "Frost cover?");
+      const untouched = () => {
+        expect(existsSync(join(dir, ON_HUB))).toBe(false);
+        expect(readdirSync(dir).filter((n) => n.startsWith("."))).toEqual([]);
+      };
+      const down = moveAsks(dir, {
+        hub: () => {
+          throw new HubDown("no answer");
+        },
+        jobRelease: noJob,
+      });
+      expect(down).toEqual({ refused: expect.stringContaining("can't be reached") });
+      untouched();
+      const dead = moveAsks(dir, { env: { ...process.env, RISA_HUB_URL: DEAD }, jobRelease: noJob });
+      expect(dead).toEqual({ refused: expect.stringContaining("can't be reached") });
+      untouched();
+      expect(
+        moveAsks(dir, {
+          hub: () => {
+            throw new HubOld(10, 11);
+          },
+        }),
+      ).toEqual({ refused: `the hub has no asks table yet: run ${toolCmd.prd} db migrate` });
+      expect(moveAsks(dir, { env: { ...process.env, RISA_HUB_URL: "" } })).toEqual({
+        refused: "no hub is configured: the asks stay in files",
+      });
+      expect(moveNote(dir, { env: { ...process.env, RISA_HUB_URL: "" } })).toBeNull();
+      untouched();
+      expect(createAsk(dir, { kind: "report", topic: "move", text: "Covered." }).id).toBe("a2");
+      expect(askFiles(dir)).toEqual(["a1.json", "a2.json"]);
+      expect(rows("quince")).toEqual([]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "lets go when the hub throws after the first import, and the next run moves everything once",
+    () => {
+      const dir = checkout("sorrel");
+      question(dir, "Cut back?");
+      question(dir, "Water?");
+      let calls = 0;
+      const flaky = (/** @type {string} */ op, /** @type {any} */ args) => {
+        const r = call(op, args);
+        if (op === "asks.import" && ++calls === 1) throw new HubDown("the answer was lost");
+        return r;
+      };
+      expect(moveAsks(dir, { hub: flaky, jobRelease: noJob })).toEqual({
+        refused: expect.stringContaining("can't be reached"),
+      });
+      expect(existsSync(join(dir, ON_HUB))).toBe(false);
+      expect(existsSync(join(dir, IMPORTING))).toBe(false);
+      expect(readdirSync(dir).filter((n) => n.endsWith(".lock"))).toEqual([]);
+      expect(moveAsks(dir, { hub: flaky, jobRelease: noJob })).toMatchObject({ moved: true, renumbered: [] });
+      expect(rows("sorrel")).toEqual([
+        ["a1", "Cut back?"],
+        ["a2", "Water?"],
+      ]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "when the home claims can't be read; a store with no claim for the project moves as home",
+    () => {
+      const dir = checkout("fennel", { file: "fennel.md", repo: broken });
+      question(dir, "Seed?");
+      expect(moveAsks(dir, { jobRelease: noJob })).toEqual({
+        refused: expect.stringContaining("the store's home claims can't be read"),
+      });
+      expect(existsSync(join(dir, ON_HUB))).toBe(false);
+      const unclaimed = checkout("chicory", { file: "chicory.md" });
+      question(unclaimed, "Force?");
+      expect(moveAsks(unclaimed, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
+      expect(rows("chicory")).toEqual([["a1", "Force?"]]);
+    },
+    CASE_MS,
+  );
+});
+
+describe("a folder away from home", () => {
+  it(
+    "is refused before home moves, renumbers a taken id after, and names the new id for a day",
+    () => {
+      const away = checkout("orchard-larder", { name: "orchard-site", file: "orchard.md" });
+      const home = checkout("orchard-galley", { name: "orchard-site", file: "orchard.md" });
+      vi.stubEnv("RISA_MACHINE_NAME", "larder");
+      try {
+        question(away, "Ladder east?");
+        expect(moveAsks(away, { jobRelease: noJob })).toEqual({
+          refused: "this machine is not orchard's home: move the asks on galley first",
+        });
+        expect(existsSync(join(away, ON_HUB))).toBe(false);
+      } finally {
+        vi.stubEnv("RISA_MACHINE_NAME", "galley");
+      }
+      question(home, "Prune now?");
+      expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
+      vi.stubEnv("RISA_MACHINE_NAME", "larder");
+      try {
+        const got = moveAsks(away, { jobRelease: noJob });
+        expect(got).toMatchObject({ moved: true, imported: 1, renumbered: [{ from: "a1", to: "a2" }] });
+        expect(readMarker(away).renumbered).toEqual([{ from: "a1", to: "a2" }]);
+        expect(() => getAsk(away, "a1")).toThrow(/a1 is now a2/);
+        expect(getAsk(away, "a2")).toMatchObject({ text: "Ladder east?", machine: "larder" });
+        // A day after the move, a1 through that folder is home's.
+        const marker = readMarker(away);
+        writeFileSync(
+          join(away, ON_HUB),
+          JSON.stringify({ ...marker, at: new Date(Date.parse(marker.at) - DAY - 1).toISOString() }),
+        );
+        expect(getAsk(away, "a1")).toMatchObject({ text: "Prune now?", machine: "galley" });
+      } finally {
+        vi.stubEnv("RISA_MACHINE_NAME", "galley");
+      }
+    },
+    CASE_MS,
+  );
+});
+
+describe("asks filed during a move", () => {
+  it(
+    "a create that waited on the folder lock goes to the hub",
+    () => {
+      const dir = checkout("thyme");
+      question(dir, "Dry it?");
+      /** @type {ReturnType<typeof child> | null} */
+      let c = null;
+      const got = moveAsks(dir, {
+        jobRelease: noJob,
+        hooks: {
+          afterLock: () => {
+            c = child(
+              `signal("start"); return asks.createAsk(${JSON.stringify(dir)}, { kind: "report", topic: "move", text: "Hung." });`,
+            );
+            until(() => /** @type {any} */ (c).seen("start"));
+            pause(300);
+          },
+        },
+      });
+      expect(got).toMatchObject({ moved: true, imported: 1 });
+      const made = /** @type {any} */ (c).result();
+      expect(made.value).toMatchObject({ id: "a2", machine: "galley" });
+      expect(askFiles(dir)).toEqual(["a1.json"]);
+      expect(rows("thyme")).toEqual([
+        ["a1", "Dry it?"],
+        ["a2", "Hung."],
+      ]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "an answer that waited on the folder lock goes to the hub",
+    () => {
+      const dir = checkout("basil");
+      question(dir, "Pinch it?");
+      /** @type {ReturnType<typeof child> | null} */
+      let c = null;
+      moveAsks(dir, {
+        jobRelease: noJob,
+        hooks: {
+          afterLock: () => {
+            c = child(`signal("start"); return asks.answerAsk(${JSON.stringify(dir)}, "a1", "1");`);
+            until(() => /** @type {any} */ (c).seen("start"));
+            pause(300);
+          },
+        },
+      });
+      expect(/** @type {any} */ (c).result().value).toMatchObject({ id: "a1", answer: "yes" });
+      expect(fileAsk(dir, "a1").answer).toBeFalsy();
+      expect(getAsk(dir, "a1")).toMatchObject({ answer: "yes" });
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a create that links after the first listing is sent by the second, under its id",
+    () => {
+      const dir = checkout("chive");
+      question(dir, "Snip?");
+      const c = child(`store.storeHooks.beforeLink = () => { signal("checked"); until(() => seen("go")); };
+        return asks.createAsk(${JSON.stringify(dir)}, { kind: "report", topic: "move", text: "Late." });`);
+      until(() => c.seen("checked"));
+      const got = moveAsks(dir, {
+        jobRelease: noJob,
+        hooks: {
+          afterFirstImport: () => {
+            c.signal("go");
+            until(c.done);
+          },
+        },
+      });
+      expect(c.result().value).toMatchObject({ id: "a2", text: "Late." });
+      expect(got).toMatchObject({ moved: true, imported: 2 });
+      expect(rows("chive")).toEqual([
+        ["a1", "Snip?"],
+        ["a2", "Late."],
+      ]);
+      expect(strayAsks(dir)).toEqual([]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a change past the check that waited on the ask's lock the move held writes to the hub",
+    () => {
+      const dir = checkout("dill");
+      question(dir, "Seed head?");
+      const c =
+        child(`store.storeHooks.changeChecked = (d, id) => { signal("checked"); until(() => fs.existsSync(d + "/." + id + ".lock")); };
+        return asks.answerAsk(${JSON.stringify(dir)}, "a1", "2", { lockWaitMs: 120000 });`);
+      until(() => c.seen("checked"));
+      expect(moveAsks(dir, { jobRelease: noJob })).toMatchObject({ moved: true });
+      expect(c.result().value).toMatchObject({ id: "a1", answer: "no" });
+      expect(fileAsk(dir, "a1").answer).toBeFalsy();
+      expect(getAsk(dir, "a1")).toMatchObject({ answer: "no" });
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a change holding the ask's lock before the move reaches it: the move waits, and the write is on the hub",
+    () => {
+      const dir = checkout("mint");
+      question(dir, "Contain it?");
+      const c =
+        child(`store.storeHooks.changeLocked = (d) => { store.storeHooks.changeLocked = undefined; signal("locked"); until(() => fs.existsSync(d + "/.importing")); };
+        return asks.answerAsk(${JSON.stringify(dir)}, "a1", "1");`);
+      until(() => c.seen("locked"));
+      expect(moveAsks(dir, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
+      expect(c.result()).toEqual({ value: expect.objectContaining({ id: "a1", answer: "yes" }) });
+      expect(fileAsk(dir, "a1").answer).toBeFalsy();
+      expect(getAsk(dir, "a1")).toMatchObject({ answer: "yes" });
+    },
+    CASE_MS,
+  );
+
+  it(
+    "the same change with the move failing: in the file, nothing on the hub, the folder unmarked",
+    () => {
+      const dir = checkout("lovage");
+      question(dir, "Stake it?");
+      const c =
+        child(`store.storeHooks.changeLocked = (d) => { store.storeHooks.changeLocked = undefined; signal("locked"); until(() => fs.existsSync(d + "/.importing")); };
+        return asks.answerAsk(${JSON.stringify(dir)}, "a1", "1");`);
+      until(() => c.seen("locked"));
+      const down = (/** @type {string} */ op) => {
+        if (op === "asks.import") throw new HubDown("no answer");
+      };
+      expect(moveAsks(dir, { hub: down, jobRelease: noJob })).toEqual({
+        refused: expect.stringContaining("can't be reached"),
+      });
+      expect(c.result()).toEqual({ value: expect.objectContaining({ id: "a1", answer: "yes" }) });
+      expect(fileAsk(dir, "a1").answer).toBe("yes");
+      expect(existsSync(join(dir, ON_HUB))).toBe(false);
+      expect(rows("lovage")).toEqual([]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a create that links after the marker and the second listing sends itself, with the folder lock gone or standing",
+    () => {
+      const dir = checkout("borage");
+      question(dir, "Bees?");
+      const after =
+        child(`store.storeHooks.beforeLink = () => { signal("checked"); until(() => seen("go")); };
+        return asks.createAsk(${JSON.stringify(dir)}, { kind: "report", topic: "move", text: "After." });`);
+      until(() => after.seen("checked"));
+      const standing =
+        child(`store.storeHooks.beforeLink = () => { signal("checked"); until(() => seen("go")); };
+        return asks.createAsk(${JSON.stringify(dir)}, { kind: "report", topic: "move", text: "Beside." });`);
+      until(() => standing.seen("checked"));
+      const got = moveAsks(dir, {
+        jobRelease: noJob,
+        hooks: {
+          afterSecondListing: () => {
+            standing.signal("go");
+            until(standing.done);
+          },
+        },
+      });
+      expect(got).toMatchObject({ moved: true, imported: 1 });
+      // Both chose a2 in the files: the one beside the lock linked it, the later one the next.
+      const beside = standing.result().value;
+      expect(beside).toMatchObject({ id: "a2", text: "Beside.", machine: "galley" });
+      after.signal("go");
+      const late = after.result().value;
+      expect(late).toMatchObject({ text: "After.", machine: "galley" });
+      expect(late.id).not.toBe("a2");
+      expect(rows("borage").sort()).toEqual(
+        [
+          ["a1", "Bees?"],
+          ["a2", "Beside."],
+          [late.id, "After."],
+        ].sort(),
+      );
+      expect(strayAsks(dir)).toEqual([]);
+    },
+    CASE_MS,
+  );
+});
+
+describe("what still runs an older release", () => {
+  it(
+    "names an older release's wait under a live session and its watchdog job, and moves all the same",
+    () => {
+      const dir = checkout("sage");
+      question(dir, "Prune?");
+      question(dir, "Feed?");
+      const sessions = join(dirname(dir), ".sessions");
+      mkdirSync(sessions, { recursive: true });
+      const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+      writeFileSync(
+        join(sessions, "prd-sage.json"),
+        JSON.stringify({ pid: process.pid, kind: "prd", started }),
+      );
+      const other = join(root, "release-0.6.9", "loops");
+      const table = new Map([
+        [900001, { ppid: process.pid, args: `node ${join(other, "ask.mjs")} ask --wait a2` }],
+        [900002, { ppid: process.pid, args: `node ${join(LOOPS, "ask.mjs")} ask --wait a1` }],
+        [900003, { ppid: 1, args: `node ${join(other, "tend.mjs")} --watch` }],
+      ]);
+      const got = moveAsks(dir, { table, jobRelease: noJob });
+      expect(got).toMatchObject({ moved: true, imported: 2 });
+      expect(/** @type {any} */ (got).restart).toEqual([
+        expect.objectContaining({ pid: 900001, ask: "a2", what: "ask --wait a2" }),
+      ]);
+      const job = restartList(dir, {
+        env: process.env,
+        table: new Map(),
+        jobRelease: () => join(other, "prd.sh"),
+      });
+      expect(job).toEqual([
+        expect.objectContaining({ line: expect.stringContaining(`${toolCmd.prd} autostart install`) }),
+      ]);
+      expect(
+        restartList(dir, { env: process.env, table: new Map(), jobRelease: () => join(LOOPS, "prd.sh") }),
+      ).toEqual([]);
+      expect(restartList(dir, { env: process.env, table: new Map(), jobRelease: noJob })).toEqual([]);
+    },
+    CASE_MS,
+  );
+});

@@ -23,7 +23,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
-import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "./machine.mjs";
 
@@ -42,11 +42,8 @@ const stem = (/** @type {string} */ file) => file.replace(/\.md$/, "");
  */
 const configOf = (dir, env) => loadConfig({ path: configIn(dir) ?? join(dir, CONFIG_NAME), env }).config;
 
-/** A config's store name: its inbox file's stem, else its name. @param {Record<string, any>} config */
-export const storeNameOf = (config) => {
-  const s = inboxStore(config);
-  return s ? stem(s.file) : config.name;
-};
+/** A config's store name: its inbox file's stem, else its name (config.mjs storeNameOf). */
+export { storeNameOf };
 
 /**
  * The peers of the repo whose main checkout is MAIN: the machine config's, in its
