@@ -66,7 +66,9 @@
 # imports, so a changed file under loops/, ci/ or bin/ that no import reaches (a
 # shell script; RISA-1284) adds the test files that run it (check-plan.mjs
 # --script-tests, one pass over the tests' text; RISA-1440: named for it, or spawning,
-# sourcing or copying it, a mere mention left to CI; loops/prd.sh changed only in its
+# sourcing or copying it, or importing a fixture module that does, or for bin/risa
+# copying it by its parts or faking a risa that calls prd.sh, RISA-1404; a mere
+# mention left to CI; loops/prd.sh changed only in its
 # help lines and case arms, only those of its tests naming the commands they touch,
 # RISA-1570); one that no test runs makes the tooling step run the whole tooling tests,
 # not just the changed test files.

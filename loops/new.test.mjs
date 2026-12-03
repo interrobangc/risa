@@ -36,7 +36,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -118,6 +118,7 @@ describe("new.sh slice and the committed plan", () => {
     mkdirSync(join(main, "loops"), { recursive: true });
     for (const f of readdirSync(HERE).filter(loopsCopyFilter))
       copyFileSync(join(HERE, f), join(main, "loops", f));
+    copyLoopsFolders(join(main, "loops"));
     // The backlog command, for the registry new.sh slice reads (lib.sh's backlog_run).
     copyBacklog(main);
     env.RISA_CONFIG = stubHookConfig(main);
@@ -422,6 +423,7 @@ ${fields(" · Repo: side")}
       mkdirSync(join(dir, "loops"));
       for (const f of readdirSync(HERE).filter(loopsCopyFilter))
         copyFileSync(join(HERE, f), join(dir, "loops", f));
+      copyLoopsFolders(join(dir, "loops"));
       copyBacklog(dir);
     }
     writeFileSync(join(dir, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
@@ -677,6 +679,7 @@ Which PRDs exist.
     mkdirSync(join(main, "loops"), { recursive: true });
     for (const f of readdirSync(HERE).filter(loopsCopyFilter))
       copyFileSync(join(HERE, f), join(main, "loops", f));
+    copyLoopsFolders(join(main, "loops"));
     copyBacklog(main);
     cfg = stubHookConfig(main);
     const raw = JSON.parse(readFileSync(cfg, "utf8"));

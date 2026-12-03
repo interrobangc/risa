@@ -1885,11 +1885,13 @@ if [[ $path == local ]]; then
   skeptic_report
   [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch"
   journal_start merge
+  trunk_before=$(git -C "$main" rev-parse HEAD)
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" || {
     refuse_cause=resume
     die "the merge of $branch stopped: \`${prd_cmd} land --resume $branch\` undoes it"
   }
   landed=true
+  relink_types "$main" "$trunk_before"
   drop_quarantine amend
   kill_seam push
   push_local_landing

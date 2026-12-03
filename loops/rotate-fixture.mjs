@@ -27,7 +27,7 @@ import { namesOf } from "./flavor.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "./session-names.mjs";
 import { scaledWait } from "./test-limits.mjs";
-import { loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 
@@ -186,6 +186,7 @@ export function useRotateRepo() {
     mkdirSync(join(main, "backlog"), { recursive: true });
     // Every script, not a list: standing-close reads the dispatcher's facts (dispatch.mjs and its imports).
     for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), scripts(f));
+    copyLoopsFolders(join(main, "loops"));
     cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
     copyBacklog(main);
     const ciDir = join(HERE, "../ci");

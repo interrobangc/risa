@@ -42,7 +42,7 @@ import {
 import { resumeDecision } from "./resume.mjs";
 import { markStalled, mergeReadings, readReadings } from "./usage.mjs";
 import { stubHookConfig } from "./config-fixture.mjs";
-import { loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -1014,6 +1014,7 @@ describe("new.sh slice while draining", () => {
     mkdirSync(join(main, "loops"), { recursive: true });
     for (const f of readdirSync(HERE).filter(loopsCopyFilter))
       copyFileSync(join(HERE, f), join(main, "loops", f));
+    copyLoopsFolders(join(main, "loops"));
     // The stack and test DB hooks: the sample project's stub.
     env.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
