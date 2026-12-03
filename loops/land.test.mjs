@@ -5,7 +5,18 @@
 // land-unsynced (an unsynced tip), land-force-resume (--force, --no-review and
 // --resume), split so Vitest's workers spread them.
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -965,5 +976,101 @@ describe("land.sh opens the PR itself when none is open", () => {
     expect(r.stderr).toContain("pr.sh couldn't open the PR");
     expect(r.stderr).toContain("no open PR from prd/throwaway-x into dev: open it with");
     expect(r.stdout).not.toContain("Landed prd/throwaway-x");
+  });
+});
+
+// RISA-1981: a landing, sync or dev-sync that moves the project's risaVersion relinks
+// `.risa-types` in that checkout (relink_types, types-link.mjs moved), so a hotfix
+// bumping the pin needs no `risa types link` by hand. Fake releases under a temp HOME.
+describe("a move of risaVersion relinks .risa-types", () => {
+  const home = () => join(root, "home");
+  const release = (/** @type {string} */ v) => join(home(), ".risa", "releases", `v${v}`, "types");
+  // The checkout's own config, which the scripts read too: the test's, with its pin.
+  const pin = (/** @type {string} */ v) => ({
+    "risa.json": `${JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), risaVersion: v }, null, 2)}\n`,
+  });
+  const target = (/** @type {string} */ dir) => realpathSync(join(dir, ".risa-types"));
+  const env = () => ({
+    ...process.env,
+    PATH: `${join(root, "bin")}:${process.env.PATH}`,
+    HOME: home(),
+    RISA_NOTICES_DIR: join(root, "notices"),
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
+    RISA_LEASE_ROOT: join(root, "leases"),
+    RISA_LOAD_GATE: "off",
+  });
+  /** dev pins 0.8.0 (and ignores the link and .loops/ when LINKED), pushed; its link made. */
+  const pinned = ({ linked = true } = {}) => {
+    for (const v of ["0.8.0", "0.8.2", "0.9.0"]) {
+      mkdirSync(release(v), { recursive: true });
+      writeFileSync(join(release(v), "hub-read.d.mts"), "export {};\n");
+    }
+    commit({ ...pin("0.8.0"), ".gitignore": linked ? "/.risa-types\n/.loops/\n" : "/.loops/\n" }, "pin");
+    git("push", "-q", "origin", "dev");
+    if (linked) symlinkSync(release("0.8.0"), join(repo, ".risa-types"));
+  };
+  const landLocal = (/** @type {Record<string, string>} */ files) => {
+    git("checkout", "-qb", "hotfix/throwaway-y");
+    commit(files, "a hotfix");
+    git("checkout", "-q", "dev");
+    return runGroup(
+      "bash",
+      ["loops/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): y"],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: env(),
+      },
+    );
+  };
+
+  it("a landing's main checkout: relinked on the PR path's dev-sync and the local merge", () => {
+    pinned();
+    branch(pin("0.8.2"));
+    let r = runGroup(
+      "bash",
+      ["loops/land.sh", "throwaway-x", "-m", "fix(throwaway-x): t", "--force", "--no-review", "--by-user"],
+      { cwd: repo, encoding: "utf8", env: { ...env(), PR_HEAD: git("rev-parse", "prd/throwaway-x") } },
+    );
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stdout).toContain("relinked .risa-types to v0.8.2");
+    expect(target(repo)).toBe(realpathSync(release("0.8.2")));
+    r = landLocal(pin("0.8.0"));
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stdout).toContain("relinked .risa-types to v0.8.0");
+    expect(target(repo)).toBe(realpathSync(release("0.8.0")));
+  });
+
+  it("a landing in a project with no .risa-types makes none", () => {
+    pinned({ linked: false });
+    const r = landLocal(pin("0.8.2"));
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(lstatSync(join(repo, ".risa-types"), { throwIfNoEntry: false })).toBeUndefined();
+    expect(r.stdout).not.toContain("relinked");
+  });
+
+  it("a sync relinks its worktree when it brings a pin move, and leaves the link otherwise", () => {
+    pinned();
+    branch({ "web/b.ts": "2" });
+    const wt = join(repo, ".loops", "throwaway-x");
+    git("worktree", "add", "-q", wt, "prd/throwaway-x");
+    // A link off the pin: a sync that doesn't move the pin leaves it there.
+    symlinkSync(release("0.8.2"), join(wt, ".risa-types"));
+    const sync = () =>
+      runGroup("bash", [join(wt, "loops/prd.sh"), "sync", "--force"], {
+        cwd: wt,
+        encoding: "utf8",
+        env: env(),
+      });
+    commit({ "web/c.ts": "3" }, "no pin move");
+    let r = sync();
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stdout).not.toContain("relinked");
+    expect(target(wt)).toBe(realpathSync(release("0.8.2")));
+    commit(pin("0.9.0"), "the pin moves");
+    r = sync();
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stdout).toContain("relinked .risa-types to v0.9.0");
+    expect(target(wt)).toBe(realpathSync(release("0.9.0")));
   });
 });

@@ -1002,6 +1002,8 @@ $item_notes}"
     # shellcheck source=unsynced.sh
     source "$bin/unsynced.sh"
     unsynced_clear "$dir"
+    # A sync that changes the pin relinks .risa-types (relink_types, RISA-1981).
+    sync_before=$(git -C "$dir" rev-parse HEAD)
     sync_force=""
     case ${1:-} in
       "") ;;
@@ -1086,6 +1088,7 @@ $item_notes}"
         # store's copy comes back as the worktree's pulled copy (RISA-1846).
         [[ -z $plans_moved ]] || node "$bin/../backlog/plan-sync.mjs" restore "$sync_topic" "$dir"
         echo "$branch had nothing unlanded: fast-forwarded it to $trunk. No recheck needed"
+        relink_types "$dir" "$sync_before"
         exit 0
       fi
       if [[ -n $lists ]]; then
@@ -1105,6 +1108,7 @@ $item_notes}"
       sync_merge "chore(${branch#*/}): merge $trunk into $branch" "$plans_moved"
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
+    relink_types "$dir" "$sync_before"
     ;;
   ask | asks | answer)
     # The asking session and topic default to the worktree's: plan-<t> → plan-<t>, else prd-<topic>.

@@ -77,7 +77,16 @@ export function runningRelease(root, home = homedir()) {
  * @param {string} file @returns {string | null}
  */
 export function pinIn(file) {
-  const raw = JSON.parse(readFileSync(file, "utf8"));
+  return pinInText(readFileSync(file, "utf8"), file);
+}
+
+/**
+ * The pin in TEXT, a config FILE's contents (another commit's copy, say), as pinIn
+ * reads it: null when it has none; throws as pinIn does.
+ * @param {string} text @param {string} file @returns {string | null}
+ */
+export function pinInText(text, file) {
+  const raw = JSON.parse(text);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${file}: not a config object`);
   if (raw.risaVersion === undefined || raw.risaVersion === null) return null;
   if (!isVersion(raw.risaVersion)) throw new Error(`${file}: risaVersion isn't a version`);
