@@ -385,10 +385,10 @@ ${prd_cmd} <command>
     land ${plan_prefix}<topic>         a plan branch: always a local merge
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
                               exit 3 asks (an unknown state, or a merge that isn't its own)
-    review <topic|branch> [--json] [--wait [min]] [--again] [--resolve <threadId>]
+    review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]
                               Codex's verdict on the branch's open PR into dev (clean, findings, waiting,
-                              stale) and its findings; --again asks Codex again, --resolve closes a declined
-                              thread, --wait polls until Codex answers on the head (exit 0/1/2, 4 out of credits, 75 timed out);
+                              stale) and its findings; --again asks Codex again, --reply answers a thread
+                              (before --resolve), --resolve closes a fixed or declined thread, --wait polls until Codex answers on the head (exit 0/1/2, 4 out of credits, 75 timed out);
                               a clean verdict carries over a plain dev merge
     pr <topic|${hotfix_prefix}name> [-m subject] [--tier <t> [--why "<reason>"]]   push dev (fast-forward only) and the branch, then open its PR into
                               dev, or update the open one (title: the landing subject; body: backlog items,
