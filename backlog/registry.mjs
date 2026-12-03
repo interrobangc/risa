@@ -38,11 +38,12 @@ const { config } = loadConfigOrExit(commandName("backlog"));
 
 /**
  * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its planner runs on Fable;
- * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed).
+ * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
+ * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts.
  */
-export const FLAGS = ["hold", "done", "standing", "alone", "design", "replan"];
+export const FLAGS = ["hold", "done", "standing", "alone", "design", "replan", "draft"];
 /** The worked-out states, as `prd list` prints them. */
-export const STATES = ["to-write", "planned", "running", "idle", "hold", "replan", "done"];
+export const STATES = ["to-write", "planned", "running", "idle", "hold", "draft", "replan", "done"];
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
 export const WAITING = ["inbox", "triaged", "in-progress", "blocked"];
 
@@ -316,7 +317,8 @@ export const withoutAfter = (rows, met) =>
 /**
  * A topic's state. `done` first; then `running` (a hand start of a held topic
  * still runs, and a flagged `replan` one is left to its orchestrator); then
- * `hold`; then `replan` for a row flagged so (standing or not, its plan on dev
+ * `hold`; then `draft` for a row being planned (a saved plan that isn't
+ * finished: neither startable nor finished); then `replan` for a row flagged so (standing or not, its plan on dev
  * or not: it waits for its planner); then a standing topic is `planned` while
  * it has triaged items and `idle` without; any other is `planned` once its
  * plan is on dev, else `to-write`.
@@ -326,6 +328,7 @@ export function stateOf(row, facts) {
   if (row.flags.includes("done")) return "done";
   if (facts.worktrees.has(row.topic)) return "running";
   if (row.flags.includes("hold")) return "hold";
+  if (row.flags.includes("draft")) return "draft";
   if (row.flags.includes("replan")) return "replan";
   if (row.flags.includes("standing")) return (facts.waiting.get(row.topic) ?? 0) > 0 ? "planned" : "idle";
   return facts.plans.has(row.topic) ? "planned" : "to-write";
