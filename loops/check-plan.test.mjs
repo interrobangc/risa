@@ -1026,7 +1026,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       file: "loops/recover-fixture.mjs",
       text:
         "// The permission mode session.sh gives claude.\n" +
-        'for (const f of readdirSync(HERE)) copyFileSync(join(HERE, f), join(main, "loops", f));\n' +
+        'for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), join(main, "loops", f));\n' +
         'spawnSync("bash", [join(main, "loops/prd.sh"), "recover"]);\n',
     },
   ];
