@@ -82,3 +82,112 @@ export interface AskRow {
   urgency?: AskBlocks | null;
   reasons?: string[];
 }
+
+/**
+ * A project's digest, as `risa fleet --json <project>` prints it: what the project's home
+ * dispatcher last wrote to the inbox store (loops/fleet-digest.mjs). Each project's own
+ * pinned release writes its digest, so beyond the core (`v`, `project`, `machine`, `at`)
+ * every field is optional, and so is each nested field a later release added or the 64 KB
+ * cut may drop (a cut ask keeps `id`, `kind`, `topic`, `askedAt` and an empty `text`).
+ */
+export interface FleetDigest {
+  v: 1;
+  project: string;
+  machine: string;
+  at: string;
+  account?: string;
+  release?: string | null;
+  running?: string | null;
+  dispatcher?: {
+    paused: boolean;
+    drain: string | null;
+    cap: number | null;
+  };
+  usage?: {
+    fiveHour: number | null;
+    sevenDay: number | null;
+    resetsAt: string | null;
+  } | null;
+  lanes?: {
+    running: string[];
+    cap: number | null;
+  };
+  next?: {
+    action: string;
+    topic: string | null;
+    why: string | null;
+  } | null;
+  offer?: {
+    topic: string;
+    at: string;
+    needs: string[];
+  } | null;
+  rows?: {
+    topic: string;
+    state: string;
+    flags: string[];
+    after: string[];
+    waiting: number;
+    held?: {
+      date: string | null;
+      why: string | null;
+    };
+  }[];
+  asks?: {
+    id: string;
+    kind: "question" | "report";
+    topic: string | null;
+    askedAt: string | null;
+    text: string;
+    textCut?: true;
+    session?: string | null;
+    options?: string[];
+    recommended?: string | null;
+    defaultAt?: string | null;
+    answer?: {
+      text: string | null;
+      at: string;
+      defaulted: boolean;
+    } | null;
+  }[];
+  items?: {
+    prefix?: string | null;
+    max?: number | null;
+    counts: Record<string, number>;
+    list: {
+      id: string;
+      type: string | null;
+      status: string;
+      topic: string | null;
+      title?: string;
+      waits?: string;
+    }[];
+  };
+  charter?: {
+    text: string;
+    cut: boolean;
+  } | null;
+  cut?: ("items" | "asks")[];
+}
+
+/** Every project's digest by project, as `risa fleet --json` prints it with no project. */
+export type Fleet = Record<string, FleetDigest>;
+
+/**
+ * One item, as `risa backlog list --json` prints it (an array of these): the item
+ * (backlog/format.mjs's `Item`) without its notes, `status` worked out from its PRD's
+ * state. `waits` only on a blocked item, `notify` only when set; `archived` (always true)
+ * only on an archived item, which `--all` lists too.
+ */
+export interface BacklogRow {
+  id: string;
+  type: string;
+  title: string;
+  status: string;
+  prd: string;
+  owner: string;
+  commit: string;
+  waits?: string;
+  notify?: string;
+  archived?: true;
+}
