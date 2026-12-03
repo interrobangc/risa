@@ -415,9 +415,17 @@ import {
 } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.mjs";
-import { listReleases, newestRelease } from "./releases.mjs";
+import { listReleases } from "./releases.mjs";
 import { listHubRecords, putHubRecord } from "./hub-kinds.mjs";
-import { PIN_BUMP_KIND, pinBumpBrief, pinBumpDue, pinMarkKey, pinRequestName } from "./pin-bump.mjs";
+import {
+  PIN_BUMP_KIND,
+  newestSafe,
+  pinBumpBrief,
+  pinBumpDue,
+  pinMarkKey,
+  pinRequestName,
+  refusalsToRecord,
+} from "./pin-bump.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
@@ -1685,6 +1693,10 @@ function designFacts(p, rows, env) {
  * @param {{ design?: Record<string, import("./dispatch-pick.mjs").DesignFact> }} facts
  * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number }} opts
  */
+/** This machine's name, as home.mjs machineName has it (not loaded here: see designStep). */
+const machineOf = (/** @type {NodeJS.ProcessEnv} */ env) =>
+  env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
+
 export function designStep(p, choice, facts, { dryRun, env, now }) {
   const sent = readState(p.state).designSent ?? {};
   const notes = designNotes(choice.reasons, facts.design, sent);
@@ -1695,8 +1707,7 @@ export function designStep(p, choice, facts, { dryRun, env, now }) {
   const config = loadConfig({ env }).config;
   const store = inboxStore(config);
   const project = store ? store.file.replace(/\.md$/, "") : config.name;
-  const machine = env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
-  const from = { project, machine, session: DISPATCH_SESSION };
+  const from = { project, machine: machineOf(env), session: DISPATCH_SESSION };
   const lines = [];
   for (const n of notes) {
     createMessage(ownMailbox(p.main, env), { from, to: project, text: n.text, now });
@@ -2982,21 +2993,44 @@ const hubPinMarks = {
 };
 
 /**
- * A project pinning `risaVersion` below the newest Risa release on the hub, with no mark for
- * that version: files a `backlog pin-v<x>-<y>-<z>` session request with the bump's brief, then
- * marks it on the hub. Nothing filed (the work switch off, a refused request): no mark, so a
- * later tick tries again. A down hub (or any failed read) logs one line and skips the step.
+ * The pin bump's first step, on every tick with a hub, whatever the work switch and the home
+ * gate say: this machine's refused pin-bump requests copied onto their hub marks as
+ * `refusedAt` (refusalsToRecord), so the hourly retry reads only the hub. Returns the marks
+ * as they now stand, for pinStep; null when the hub couldn't be read (one line said).
+ * @returns {import("./pin-bump.mjs").PinMark[] | null}
+ */
+function pinRefusalStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {{ env: NodeJS.ProcessEnv, out: (l: string) => void, marks: PinMarks }} */ { env, out, marks },
+) {
+  try {
+    const records = marks.list({ env }).map((r) => r.record);
+    for (const mark of refusalsToRecord(records, readRequests(p.requests), machineOf(env))) {
+      const key = pinMarkKey(String(mark.project), mark.version);
+      marks.put({ key, record: mark, at: /** @type {string} */ (mark.refusedAt), env });
+      records[records.findIndex((r) => r?.project === mark.project && r?.version === mark.version)] = mark;
+      out(`pin bump: request ${mark.request} for v${mark.version} was refused; filed again after an hour`);
+    }
+    return records;
+  } catch (e) {
+    out(`pin bump skipped: couldn't read the hub (${e instanceof Error ? e.message : String(e)})`);
+    return null;
+  }
+}
+
+/**
+ * A project pinning `risaVersion` below the newest safe Risa release on the hub, with no mark
+ * holding that version back (MARKS, from pinRefusalStep): files a `backlog pin-v<x>-<y>-<z>`
+ * session request with the bump's brief, then marks it on the hub, overwriting an older mark.
+ * Run only where the home gate lets work start. Nothing filed (the work switch off, a refused
+ * create): no mark, so a later tick tries again. A down hub logs one line and skips the step.
  */
 function pinStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
   /** @type {{ env: NodeJS.ProcessEnv, out: (l: string) => void,
-   *   list: (opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[], marks: PinMarks }} */ {
-    env,
-    out,
-    list,
-    marks,
-  },
+   *   list: (opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[], marks: PinMarks,
+   *   records: import("./pin-bump.mjs").PinMark[] }} */ { env, out, list, marks, records },
 ) {
   let config;
   try {
@@ -3010,13 +3044,14 @@ function pinStep(
   const project = projectName(env);
   let version;
   try {
-    const newest = newestRelease("risa", list({ env }));
+    const newest = newestSafe("risa", list({ env }));
     version = pinBumpDue({
       project,
       pin,
       newest: newest?.version ?? null,
-      marks: newest ? marks.list({ env }).map((r) => r.key) : [],
+      marks: records,
       self,
+      now: g.facts.now,
     });
   } catch (e) {
     out(`pin bump skipped: couldn't read the hub (${e instanceof Error ? e.message : String(e)})`);
@@ -3044,7 +3079,7 @@ function pinStep(
   try {
     marks.put({
       key: pinMarkKey(project, version),
-      record: { project, version, from: pin, request: request.id, at },
+      record: { project, version, from: pin, machine: machineOf(env), request: request.id, at },
       at,
       env,
     });
@@ -4218,6 +4253,8 @@ export function tick(
 ) {
   const lines = [];
   const out = (/** @type {string} */ l) => lines.push(l);
+  /** The pin-bump marks pinRefusalStep read; null: no hub, or it couldn't be read. */
+  let pinRecords = /** @type {import("./pin-bump.mjs").PinMark[] | null} */ (null);
   // Listed first, so every return hands them back (the wake, runLoop's `woken`).
   const mail = undeliveredIds(p.main, env);
   /** The tick ended early: its lines said, nothing acted. */
@@ -4258,10 +4295,11 @@ export function tick(
       updateState(p.state, (s) => void (s.standing = g.standing));
     // The pause that lifts when its item ships (--pause --until), before the pick.
     if (facts.paused && g.state.paused?.until) holdStep(p, g, { env, out, list: releases });
-    // The pin bump, after the hold step: a pause lifted this tick bumps the same tick. A
-    // machine with no hub (none configured, nothing injected) has no releases to read.
+    // The pin bump's refusals, before the work switch and home gate (pinRefusalStep); its
+    // filing waits for the home gate below. A machine with no hub (none configured, nothing
+    // injected) has no releases to read.
     if (releases !== listReleases || hubConfigured(env))
-      pinStep(p, g, { env, out, list: releases, marks: pinMarks });
+      pinRecords = pinRefusalStep(p, { env, out, marks: pinMarks });
     // Due defaults first, so a question whose session died still settles and
     // its reopened session finds the answer (a dry run writes nothing).
     let settled = [];
@@ -4491,6 +4529,10 @@ export function tick(
       homeLines.push(`home: ${homeBlocked}: nothing starts, plans, reopens or is kept alive here`);
       holds = false;
     }
+  // The pin bump (RISA-1608), once the home gate is known: only where work may start, so its
+  // backlog session can open; a pause lifted this tick (the hold step) bumps the same tick.
+  if (!dryRun && pinRecords && !homeBlocked)
+    pinStep(p, g, { env, out, list: releases, marks: pinMarks, records: pinRecords });
   // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
   // The message watcher (message-pickup.mjs), after the home step and paused or not: a
