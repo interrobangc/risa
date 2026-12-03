@@ -161,6 +161,52 @@ describe("land.sh on the PR path", () => {
   });
 });
 
+// The migration clash check (land-migrations.mjs) in land's last gate: a branch's new
+// migration must number above the trunk's, even under --force --by-user. The project's
+// folder is set (paths.migrations), apart from the template's copied db/migrations.
+describe("land.sh's migration check", () => {
+  const FOLDER = "data/migrations";
+  const migrationBranch = (name) => {
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    raw.paths.migrations = FOLDER;
+    writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
+    commit({ [`${FOLDER}/001-a.sql`]: "a", [`${FOLDER}/002-y.sql`]: "y" }, "trunk migrations");
+    git("push", "-q", "origin", "dev");
+    branch({ [`${FOLDER}/${name}`]: "x" });
+    git("tag", "trunk-before");
+    const tip = git("rev-parse", "prd/throwaway-x");
+    const verdict = {
+      PR_COMMENTS: JSON.stringify([
+        {
+          author: { login: "chatgpt-codex-connector" },
+          body: `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: tip, status: "completed" } })} -->`,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ]),
+    };
+    return landWith(verdict, "--force", "--by-user");
+  };
+
+  it("refuses a branch adding a number the trunk has, names the next, and merges nothing", () => {
+    const r = migrationBranch("002-x.sql");
+    const dev = git("rev-parse", "trunk-before");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`migration clash: ${FOLDER}/002-x.sql: number 002 is already on the trunk`);
+    expect(r.stderr).toContain("next free number: 003");
+    expect(r.stdout).not.toContain("It would push");
+    expect(git("rev-parse", "dev")).toBe(dev);
+    expect(git("rev-parse", "origin/dev")).toBe(dev);
+  });
+
+  it("lands a branch adding the next number", () => {
+    const r = migrationBranch("003-x.sql");
+    expect(r.stderr).not.toContain("migration clash");
+    expect(r.stdout).toContain("It would push");
+    expect(r.status).toBe(0);
+  });
+});
+
 // The real merge: the stubbed `gh pr merge` pushes the branch to origin/dev (or
 // fails), so land.sh runs its whole PR path in the temporary main checkout.
 // The gate, through the real ci.mjs against the stubbed runs: a real merge, so

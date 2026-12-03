@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, dismissAsk, getAsk } from "./asks.mjs";
-import { byeLines, byeVerdict, jobsOf } from "./bye.mjs";
+import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.mjs";
 import { createNotice } from "./notices.mjs";
 import { writeRecord } from "./sessions.mjs";
 import "./config-fixture.mjs";
@@ -178,6 +178,60 @@ describe("the verdict", () => {
     expect(dirty.clean).toBe(false);
     expect(dirty.open.map((o) => o.what)).toEqual(["uncommitted work"]);
     expect(dirty.handed).toEqual(["hotfix/x"]);
+  });
+
+  it("holds an orchestrator's unsaved plan open, naming the save, even with its worktree handed off", () => {
+    const f = facts({ worktree: tree(), planUnsaved: true });
+    const v = byeVerdict(f);
+    expect(v.clean).toBe(false);
+    expect(v.open).toEqual([
+      {
+        what: "the plan unsaved",
+        detail: "w's pulled plan in /r/.loops/w differs from the store's",
+        clear: "pnpm backlog plans save w",
+      },
+    ]);
+    expect(byeLines(f, v)).toContain(
+      "  1. the plan unsaved: w's pulled plan in /r/.loops/w differs from the store's (pnpm backlog plans save w)",
+    );
+
+    const handed = byeVerdict(
+      facts({ worktree: tree({ unpushed: 1 }), planUnsaved: true, handed: ["prd/w"] }),
+    );
+    expect(handed.open.map((o) => o.what)).toEqual(["the plan unsaved"]);
+    expect(handed.handed).toEqual(["prd/w"]);
+
+    // Saved, and nothing else open: clean.
+    expect(byeVerdict(facts({ worktree: tree(), planUnsaved: false })).clean).toBe(true);
+  });
+
+  it("holds an orchestrator open while a slice of its topic is still out", () => {
+    const v = byeVerdict(facts({ worktree: tree(), left: { worktrees: ["/r/.loops/w-2"], branches: [] } }));
+    expect(v.clean).toBe(false);
+    expect(v.open.map((o) => `${o.what}: ${o.detail}`)).toEqual(["a worktree still out: /r/.loops/w-2"]);
+  });
+
+  it("asks for the plan's status only for a prd session with its worktree", () => {
+    const calls = [];
+    const status = (topic, dir) => {
+      calls.push([topic, dir]);
+      return { status: 1, stdout: "unsaved: plan\n" };
+    };
+    for (const role of ["slice", "plan", "hotfix", "backlog", "inbox", "recovery", "session"])
+      expect(planUnsavedOf(role, "w", "/r/.loops/w", status)).toBe(false);
+    expect(planUnsavedOf("prd", "w", null, status)).toBe(false);
+    expect(planUnsavedOf("prd", "", "/r/.loops/w", status)).toBe(false);
+    expect(calls).toEqual([]);
+
+    expect(planUnsavedOf("prd", "w", "/r/.loops/w", status)).toBe(true);
+    expect(calls).toEqual([["w", "/r/.loops/w"]]);
+    for (const r of [
+      { status: 0, stdout: "saved\n" },
+      { status: 0, stdout: "in the repo\n" },
+      { status: 1, stdout: "" },
+      { status: 2, stdout: "unsaved: plan\n" },
+    ])
+      expect(planUnsavedOf("prd", "w", "/r/.loops/w", () => r)).toBe(false);
   });
 
   it("counts no shell running the context hook as a background job", () => {
