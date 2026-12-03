@@ -1,10 +1,14 @@
-// The drain on headless sessions (drain.mjs limitActions and swapActions, resume.mjs
-// resumeDecision), pure: a headless slice or side agent has no managed record, yet the usage
-// kill ends it and the swap holds a slice; the resume only clears a slice's mark. Every
-// session and reading here is made up.
+// The drain on headless sessions and side agents (drain.mjs limitActions and swapActions,
+// resume.mjs resumeDecision), pure: a headless slice or a side agent (headless or in a tab)
+// has no managed record, yet the usage kill ends it and the swap holds a slice; the resume
+// only clears a slice's mark. And a tab side's settings (host.mjs sessionSettings) carry the
+// context watch. Every session and reading here is made up.
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain.mjs";
+import { sessionSettings } from "./host.mjs";
 import { resumeDecision } from "./resume.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 const MIN = 60_000;
 const NOW = Date.parse("2026-11-28T12:00:00Z");
@@ -48,6 +52,33 @@ describe("limitActions on headless sessions", () => {
       { type: "kill", session: "slice-t-1", pid: 101 },
       { type: "wait", session: "side-main-x", why: "sent TERM; waiting for it to end" },
     ]);
+  });
+
+  it("ends a tab side session on a limited account like a headless slice, never a backlog or inbox one", () => {
+    // As session.sh records a tab side (job-agent.mjs tabLine): kind side, not managed, not headless.
+    const tab = live("side-main-y", 106, { kind: "side" });
+    const all = [
+      live("slice-t-1", 101, { kind: "slice", headless: "true" }),
+      tab,
+      live("backlog", 104, { kind: "backlog", managed: true }),
+      live("inbox", 107, { kind: "inbox", managed: true }),
+    ];
+    // Their own (old) account is limited; the dispatcher's is not.
+    const drains = Object.fromEntries(all.map((s) => [s.name, limited]));
+    const normal = { state: /** @type {const} */ ("normal"), why: "under the drain line" };
+    const acts = limitActions({
+      sessions: all,
+      landing: new Set(),
+      stalls: {},
+      drain: normal,
+      drains,
+      now: NOW,
+    });
+    expect(acts.filter((a) => a.type === "end")).toEqual([
+      { type: "end", session: "slice-t-1", pid: 101 },
+      { type: "end", session: "side-main-y", pid: 106 },
+    ]);
+    expect(acts.find((a) => a.type === "report")?.sessions).toEqual(["backlog", "inbox"]);
   });
 
   it("takes a name's prefix as its kind when the record names none", () => {
@@ -152,5 +183,21 @@ describe("resumeDecision on headless sessions", () => {
     expect(d.claim).toEqual([]);
     expect(d.report).toBeNull();
     expect(d.acts).toEqual([]);
+  });
+});
+
+describe("a tab side session's settings", () => {
+  it("carry the context hook beside the job result Stop hook", () => {
+    const dir = testTempDir("risa-side-settings-");
+    // An empty config folder and no project config: nothing of this checkout's own.
+    const env = { CLAUDE_CONFIG_DIR: dir, RISA_CONFIG: join(dir, "risa.json"), HOME: dir };
+    const settings = JSON.parse(sessionSettings("side", env, "side-main-y"));
+    const commands = (/** @type {string} */ event) =>
+      (settings.hooks[event] ?? []).flatMap((/** @type {any} */ m) => m.hooks.map((h) => h.command));
+    for (const event of ["PreToolUse", "PostToolUse"])
+      expect(commands(event).some((c) => c.includes("RISA_CONTEXT_HOOK"))).toBe(true);
+    const stop = commands("Stop");
+    expect(stop.some((c) => c.includes("RISA_CONTEXT_HOOK"))).toBe(true);
+    expect(stop.some((c) => c.includes("job-agent.mjs") && c.includes("stop-hook"))).toBe(true);
   });
 });

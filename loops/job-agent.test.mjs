@@ -363,11 +363,11 @@ describe("risa job agent", () => {
     expect(arg("--remote-control")).toContain(`side-${id}`);
     // Its settings carry the job's result writer as a Stop hook.
     expect(arg("--settings")).toContain('job-agent.mjs\\" stop-hook');
-    // And the usage readers (the status line, the StopFailure hook), not the context watch.
+    // And the usage readers (the status line, the StopFailure hook) and the context watch.
     const settings = JSON.parse(arg("--settings"));
     expect(settings.statusLine.command).toContain("usage.mjs");
     expect(JSON.stringify(settings.hooks.StopFailure)).toContain("usage.mjs");
-    expect(settings.hooks.PreToolUse).toBeUndefined();
+    expect(JSON.stringify(settings.hooks.PostToolUse)).toContain("RISA_CONTEXT_HOOK");
 
     const hookEnv = {
       RISA_JOBS_DIR: c.jobs,

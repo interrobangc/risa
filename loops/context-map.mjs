@@ -1,6 +1,6 @@
 // context-map.mjs: the one reader of docs/context-map.json, the map of Risa's contexts
 // (RISA-1901). Each context has a name, a one-line purpose and its modules: a
-// repo-relative path, or a folder ending in `/` (backlog/, ci/, release/) mapped whole.
+// repo-relative path, or a folder ending in `/` (backlog/, ci/, release/, types/) mapped whole.
 // Every loops/ module (a non-test .mjs or a .sh, loops/prompts/ included, fixture
 // folders and role docs not) sits in exactly one context; a test file follows the
 // module it is named after and is never mapped.
@@ -20,7 +20,7 @@ import { relativeImports } from "./test-backlog-files.mjs";
 export const MAP_PATH = "docs/context-map.json";
 
 /** The folders mapped whole, by folder entry. */
-export const FOLDERS = ["backlog/", "ci/", "release/"];
+export const FOLDERS = ["backlog/", "ci/", "release/", "types/"];
 
 /** loops/ folders that hold no modules: role docs and fixture projects. */
 const NOT_MODULES = [
@@ -197,7 +197,12 @@ export const WORDS = {
 };
 
 /** The draft's seed for the folders mapped whole. */
-export const FOLDER_SEEDS = { "backlog/": "store", "ci/": "checks", "release/": "landing" };
+export const FOLDER_SEEDS = {
+  "backlog/": "store",
+  "ci/": "checks",
+  "release/": "landing",
+  "types/": "store",
+};
 
 /**
  * A map drafted from FILES (module paths) and IMPORTS ([from, to] repo-relative

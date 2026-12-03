@@ -14,9 +14,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ROOT } from "./test-backlog-files.mjs";
+import { ROOT, copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
+import { PGLITE_MISSING } from "./db-cli.mjs";
 import { check, link } from "./types-link.mjs";
 
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
@@ -164,6 +165,36 @@ describe("risa types link", () => {
     expect(resolved(join(dir, ".risa-types"))).toBe(resolved(join(release, "types")));
     expect(readlinkSync(join(dir, ".risa-types"))).toBe(join(release, "types"));
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe("/.risa-types\n");
+  });
+
+  it("sends `db migrate --db` straight to db-cli with no machine config, and `db status` through prd.sh", () => {
+    const home = testTempDir("types-link-home-");
+    const release = join(home, ".risa", "releases", `v${PIN}`);
+    mkdirSync(join(release, "bin"), { recursive: true });
+    copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
+    chmodSync(join(release, "bin", "risa"), 0o755);
+    copyLoops(release, { roots: ["loops/pin.mjs"] });
+    copyBacklog(release, { roots: ["loops/db-cli.mjs"], cli: false });
+    for (const f of ["risa.json", "package.json"]) copyFileSync(join(ROOT, f), join(release, f));
+    // A stand-in prd.sh, so a command it gets says so.
+    writeFileSync(join(release, "loops", "prd.sh"), '#!/usr/bin/env bash\necho "prd.sh $*"\n');
+    chmodSync(join(release, "loops", "prd.sh"), 0o755);
+    const dir = testTempDir("types-link-proj-");
+    expect(runGroup("git", ["init", "-q", dir]).status).toBe(0);
+    const risa = (/** @type {string[]} */ args) =>
+      runGroup(join(release, "bin", "risa"), args, {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? "", HOME: home },
+        encoding: "utf8",
+      });
+    expect(existsSync(join(home, ".risa", "machine.json"))).toBe(false);
+    const m = risa(["db", "migrate", "--db", "pglite:memory", "--dry-run"]);
+    expect(m.stdout).toBe("");
+    expect(m.stderr.trim()).toBe(PGLITE_MISSING);
+    expect(m.status).toBe(1);
+    const s = risa(["db", "status"]);
+    expect(s.stdout).toBe("prd.sh db status\n");
+    expect(s.status).toBe(0);
   });
 });
 
