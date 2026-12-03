@@ -1,7 +1,7 @@
 // `risa job`: the pure parts, then the CLI against a temp RISA_JOBS_DIR with short
 // shell commands as jobs (no Claude session, no real records).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -212,6 +212,20 @@ describe("risa job", () => {
       );
     expect(json([])).toEqual([running]);
     expect(json(["--all"]).sort()).toEqual([done, failed, running].sort());
+  });
+
+  it("list keeps an ended job while its follow-up still runs, until it settles (RISA-1956)", async () => {
+    const job = (/** @type {string[]} */ args) => runGroup("node", [CLI, ...args], { encoding: "utf8", env });
+    const marker = join(dir, "go");
+    const id = String(
+      job(["start", "--then", `while [ ! -f ${marker} ]; do sleep 0.05; done`, "--", "true"]).stdout,
+    ).trim();
+    await until(() => readRecord(dir, id)?.state === "done");
+    expect(String(job(["list"]).stdout)).toContain(id);
+    writeFileSync(marker, "");
+    expect(job(["wait", id]).status).toBe(0);
+    expect(readRecord(dir, id).then.exit).toBe(0);
+    expect(String(job(["list"]).stdout)).toBe("1 ended: risa job list --all lists them\n");
   });
 
   it("list --mine shows only the caller's owner's jobs", () => {
