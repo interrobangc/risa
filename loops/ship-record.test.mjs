@@ -70,7 +70,7 @@ function harness(git, { hub } = {}) {
     hub ??
     ((/** @type {string} */ op, /** @type {any} */ a) => {
       if (op === "records.put") puts.push(a);
-      return { written: true };
+      return op === "records.list" ? [] : { written: true };
     });
   const opts = {
     project: "sample",
