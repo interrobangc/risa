@@ -99,7 +99,13 @@
 // .loops/.asks). `ask` takes --session <name> (default RISA_SESSION, else
 // what prd.sh passes as --here-session) and the topic defaults to --here-topic.
 //
-// Filing one prints its id. A question then prints "Now send a PushNotification:
+// Filing one prints its id. On a folder on the hub with the hub down (fleet-state-3-2,
+// asks-queue.mjs) the ask is queued on this machine instead, but never a question from one
+// of the dispatcher's own sessions (DISPATCHER_SESSIONS): it prints its q<n> id, a line that
+// it is queued, and for a question the wait line; nothing is pushed or notified. `ask --wait
+// q<n>` files it once the hub is back and waits on. `ask`, `asks` and `answer` end a down or
+// old hub they can't queue in one line (exit 1); `asks` adds how many asks are queued here.
+// A question then prints "Now send a PushNotification:
 // …" for the asking session to push to the keeper's phone, led by its label
 // (`Captain Sisko · `, the full rank, session-names.mjs; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
@@ -182,6 +188,7 @@ import {
   tidyFacts,
   validateAsk,
 } from "./asks.mjs";
+import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { waitAsk, watchAsks } from "./asks-listen.mjs";
 import { coordinatorLiveIn } from "./coordinator-live.mjs";
@@ -191,6 +198,10 @@ import { sessionLabel } from "./session-names.mjs";
 import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
 import { lastPrompt } from "./heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
+
+/** What `ask` prints under a queued ask's id (asks-queue.mjs). */
+const QUEUED_LINE =
+  "Queued on this machine: the hub isn't answering. It is filed when the hub is back; the user can't see it until then.";
 
 const fail = (msg, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -391,9 +402,20 @@ async function ask(argv) {
     skeptic,
     push: relayed ? "go-between" : headless ? "dispatcher" : null,
     ...(tender ? { for: "tender" } : {}),
+    // A down hub queues it here (asks-queue.mjs), but never a dispatcher's question: it is
+    // asked again on a later tick, and the dispatcher reads only a<n> ids.
+    queue: !(kind === "question" && DISPATCHER_SESSIONS.includes(session ?? "")),
     now: nowOf(),
   });
   console.log(record.id);
+  if (record.queued) {
+    console.log(QUEUED_LINE);
+    if (opts.decided)
+      console.log(`Decided by the skeptic: "${record.answer}" (${skeptic.why}). Carry on with it.`);
+    else if (kind === "question")
+      console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
+    return;
+  }
   if (opts.decided) {
     console.log(
       `Decided by the skeptic: "${record.answer}" (${skeptic.why}). Carry on with it; the user can veto it under "decided for you". Nothing to push or wait for.`,
@@ -816,5 +838,14 @@ try {
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {
   if (e instanceof AskError || e instanceof SkepticError) fail(e.message);
+  // A hub out of reach or too old ends in one line, not a trace (`asks` adds the asks queued here).
+  if (hubOut(e)) fail(`${e.message}${cmd === "asks" ? queuedHere() : ""}`);
   throw e;
+}
+
+/** `asks`' tail to a hub-out line: how many asks wait in this folder's queue. */
+function queuedHere() {
+  const dir = process.env.RISA_ASKS_DIR;
+  const n = dir ? queueEntries(dir).filter((x) => !x.hubId && x.refused == null).length : 0;
+  return ` (${n} ${n === 1 ? "ask" : "asks"} queued here, filed when it is back)`;
 }

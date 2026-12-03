@@ -20,10 +20,14 @@
 //   hub pass and closes on every way out. A read the hub can't answer (HubDown) is nothing
 //   new: the loop goes on waiting. Both return the exit code (0, or 76 for the asker's own
 //   push); fail ends them (75 at the timeout).
+// - A wait on a queued id (q<n>, asks-queue.mjs, fleet-state-3-2): each look drains the queue
+//   first; while the ask is still queued it is neither due nor overdue (the user can't see
+//   it) and the loop sleeps the poll. Once filed it prints "<q id> is filed as <a id>" once
+//   and waits on the hub id.
 import { connect as connectHub, HubDown } from "./hub-db.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
-import { asksProjectOf, storeFor } from "./asks-store.mjs";
+import { asksProjectOf, drainQueue, storeFor } from "./asks-store.mjs";
 import { toolCmd } from "./config.mjs";
 import {
   AskError,
@@ -195,6 +199,7 @@ const orDown = (/** @type {() => any} */ run, /** @type {any} */ miss) => {
 };
 
 const DOWN = Symbol("down");
+const QUEUED_ID = /^q\d+$/;
 
 /**
  * `ask --wait <id>`: print the answer once there is one (0); a due default applied, then said;
@@ -234,11 +239,24 @@ export async function waitAsk(
   const nap = sleeper(dir, { env, poll, waiter, store });
   try {
     for (;;) {
+      // A queued id (q<n>): file what waits here first (a down hub is no error).
+      if (QUEUED_ID.test(id)) drainQueue(dir, { env });
       /** @type {any} */
       let a = orDown(() => getAsk(dir, id), DOWN);
       if (a !== DOWN) {
         a ??= fail(`no ask ${id}`);
         if (a.kind !== "question") fail(`${id} is a report: there's no answer to wait for`);
+        if (a.queued) {
+          // Unseen by the user until filed: no default, no push; look again after the poll.
+          const t = now();
+          if (t >= end) fail(`no answer to ${id} after ${limit}s`, TIMED_OUT);
+          await new Promise((r) => setTimeout(r, Math.max(0, Math.min(poll, end - t))));
+          continue;
+        }
+        if (a.id !== id) {
+          print(`${id} is filed as ${a.id}`);
+          id = a.id;
+        }
         if (isDue(a, now())) {
           // A waiting session applies its own default once due (a user's answer that got there first stands).
           try {

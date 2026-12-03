@@ -754,7 +754,7 @@ async function main(/** @type {string[]} */ argv) {
       what === "left" ? (parseUntil(opt.until, now) ?? iso(now + settingsFrom(env).leftMin * MIN)) : null;
     if (what === "left" && opt.until && !parseUntil(opt.until, now))
       usage(`--until ${opt.until}: not a time`);
-    if (opt.ask && !/^a\d+$/.test(opt.ask)) usage(`--ask ${opt.ask}: not an ask id`);
+    if (opt.ask && !/^[aq]\d+$/.test(opt.ask)) usage(`--ask ${opt.ask}: not an ask id`);
     const before =
       what === "restarted" && readMarks(watchDir, topic)[String(n)]?.find((m) => m.mark === "restarted");
     if (before) {
