@@ -21,7 +21,7 @@ import { namesOf } from "./flavor.mjs";
 import "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -53,6 +53,8 @@ ${status}
 // line), the AppleScript from stdin in $FAKE_STATE/osascript-script.
 // With $FAKE_STARTS set, its tab starts that session as session.sh would: a live
 // process (its pid also in $FAKE_STATE/started-pids) recorded with its start.
+// With $FAKE_CLAIMS set, its tab's session.sh stalls before claude: $FAKE_CLAIM_PID (a
+// live process the test started) holds that name's start claim, with no record (RISA-1961).
 // With $FAKE_RUN set, it runs the tab's own line in the background instead, as the
 // tab's shell would (session.sh on RISA_CLAUDE_BIN), its output in $FAKE_STATE/tab.log.
 const FAKE_OSASCRIPT = `#!/usr/bin/env bash
@@ -67,6 +69,10 @@ if [[ -n \${FAKE_STARTS:-} ]]; then
   echo $! >> "$FAKE_STATE/started-pids"
   mkdir -p "$FAKE_SESSIONS"
   printf '{"pid":%s,"kind":"hotfix","started":"%s"}' $! "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$FAKE_SESSIONS/$FAKE_STARTS.json"
+fi
+if [[ -n \${FAKE_CLAIMS:-} ]]; then
+  mkdir -p "$FAKE_SESSIONS"
+  printf '{"pid":%s,"started":"%s"}' "$FAKE_CLAIM_PID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$FAKE_SESSIONS/$FAKE_CLAIMS.pending"
 fi
 `;
 
@@ -931,6 +937,32 @@ describe("the opened session's start (RISA-1470)", () => {
       expect(Date.now() - t0).toBeLessThan(10_000);
     } finally {
       killStarted();
+    }
+  });
+
+  it("a tab whose session.sh is still starting (its start claim) gets no second tab, and a reopen meanwhile is refused (RISA-1961)", () => {
+    const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    try {
+      const t0 = Date.now();
+      const r = open(["auto", "--background"], {
+        RISA_OPEN_START_WAIT: "20",
+        FAKE_CLAIMS: "prd-auto",
+        FAKE_CLAIM_PID: String(wrapper.pid),
+        FAKE_SESSIONS: sessions(),
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/Opened prd-auto in a new background iTerm2 tab/);
+      expect(calls().match(/^osascript /gm)).toHaveLength(1);
+      expect(Date.now() - t0).toBeLessThan(10_000);
+      const again = open(["auto", "--background"], { RISA_OPEN_START_WAIT: "20" });
+      expect(again.status).toBe(1);
+      expect(again.stderr).toMatch(
+        /open: prd-auto is already starting \(its session\.sh, pid \d+, hasn't started claude yet\)/,
+      );
+      expect(calls().match(/^osascript /gm)).toHaveLength(1);
+    } finally {
+      wrapper.stopGroup();
+      rmSync(join(sessions(), "prd-auto.pending"), { force: true });
     }
   });
 

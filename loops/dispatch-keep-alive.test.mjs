@@ -15,6 +15,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "./dispatch.mjs";
+import { spawnGroup } from "./test-temp.mjs";
 import { mailboxDir } from "./messages.mjs";
 import {
   root,
@@ -90,6 +91,37 @@ describe("the keep-alive tick", () => {
     setClock(T0 + 360);
     ok(["--once"], on);
     expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: (T0 + 360) * 1000 });
+  });
+
+  it("counts a session whose session.sh is still starting it (its start claim) as live, recorded or not (RISA-1961)", async () => {
+    deadRecord("backlog", { kind: "backlog", model: "opus", bye: "2026-01-01T01:00:00Z" });
+    const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    try {
+      await until(() => {
+        try {
+          return (
+            execFileSync("ps", ["-o", "etime=", "-p", String(wrapper.pid)], { encoding: "utf8" }).trim() !==
+            ""
+          );
+        } catch {
+          return false;
+        }
+      });
+      writeFileSync(
+        join(sessions, "backlog.pending"),
+        JSON.stringify({ pid: wrapper.pid, started: new Date().toISOString() }),
+      );
+      expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
+      expect(keptOpens()).toEqual([]);
+      // A first start, with a claim and no record yet, is live too.
+      rmSync(join(sessions, "backlog.json"));
+      rmSync(join(loops, ".dispatch.json"), { force: true });
+      expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
+      expect(keptOpens()).toEqual([]);
+    } finally {
+      wrapper.stopGroup();
+      rmSync(join(sessions, "backlog.pending"), { force: true });
+    }
   });
 
   it("counts an unrecorded --remote-control backlog process as live", () => {

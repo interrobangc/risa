@@ -21,7 +21,10 @@
 # only while the record's pid is still this session's (sessions.mjs set
 # --if-pid): a second session opened under the same name keeps its record
 # live, and this one says so on stderr. It exits with the session's code. The
-# record stays until rm.sh removes the worktree.
+# record stays until rm.sh removes the worktree. A second start under the name
+# while the first is still starting (its wrapper live, its record not yet
+# written) exits at once, before claude: the start claim (sessions.mjs claim,
+# <name>.pending, RISA-1961), which the opener and the keep-alive also read.
 #
 # --headless (RISA-438; plan, prd, slice and side only, RISA-912, RISA-1202): the same steps up
 # to the launch, then a Claude Code background session (headless.mjs launch: `claude --bg`,
@@ -205,6 +208,22 @@ if $headless; then
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
 fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}
+
+# The start claim (sessions.mjs claim, RISA-1961), taken before every slow step: from here
+# to the record's write just before the exec the wrapper can stall for minutes, and the
+# record alone shows no session, so the opener's tab retry and the keep-alive read the
+# claim (sessions.mjs pending) as a session starting. A second wrapper for the name, while
+# another live one holds the claim or has started its session since this one began, exits
+# here, before it reaches claude. The claim goes as the record is written (the child below,
+# or the headless record), else when this script exits.
+claim_out=$(node "$bin/sessions.mjs" claim "$name" $$ 2>&1) || {
+  rc=$?
+  ((rc == 3)) || die "session.sh: couldn't claim $name's start: $claim_out"
+  die "session.sh: $name is already starting or started (pid $claim_out) since this start began; this second start exits"
+}
+release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions.mjs" release "$name" "$1" 2> /dev/null || true; }
+wrapper_pid=$$
+trap 'release_claim "$wrapper_pid"' EXIT
 
 # The permission mode, always explicit (RISA-1391): the args' own --permission-mode,
 # else the machine config's sessions.permissionMode (machine.mjs, default auto), so a
@@ -434,6 +453,7 @@ if $headless; then
   node "$bin/sessions.mjs" set "$name" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
     dir="$(pwd -P)" rotating= ended= exit= bye= removing= ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
     die "session.sh: $name started headless but its record wasn't written"
+  release_claim "$wrapper_pid"
   exit 0
 fi
 
@@ -454,15 +474,17 @@ esac
 # the session's. In the foreground, so claude keeps the terminal and its input.
 # It also leaves the pid in PIDFILE, so the end is recorded only against it.
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
-trap 'rm -f "$pidfile"' EXIT
+trap 'rm -f "$pidfile"; release_claim "$wrapper_pid"' EXIT
 # The record's write is bounded and traced too (bounded, start_step: exported for the
-# child, and taken back off before claude gets its environment).
+# child, and taken back off before claude gets its environment). The record written,
+# the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
 code=0
 export -f bounded start_now start_line start_step
-start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
+RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
   bash -c 'bounded record "not starting" node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} &&
+  { node "$1" release "$2" "$RISA_CLAIM_PID" 2> /dev/null || true; } &&
   echo $$ > "${12}" && start_step record && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
-  export -nf bounded start_now start_line start_step && unset start_name start_log start_at start_t0 &&
+  export -nf bounded start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
   shift 16 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
   "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$claude_bin" "$@" || code=$?
 

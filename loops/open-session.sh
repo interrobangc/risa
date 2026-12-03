@@ -60,7 +60,9 @@
 # live RISA_OPEN_SETTLE seconds on (default 2; 0: at once). A session that starts and
 # ends before then (a claude that exits at once, its tab closing with it) opens no
 # second tab: it exits 1 saying the tab's session ended at once, with its exit code
-# (RISA-1633). --print and the no-terminal path print as before.
+# (RISA-1633). A new start claim (session.sh's, sessions.mjs pending) counts as started
+# at once: a wrapper slow to reach claude gets no second tab (RISA-1961). --print and
+# the no-terminal path print as before.
 #
 # Env: RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
 # looked for), RISA_TMUX_SESSION (default risa) and the rest of the host
@@ -80,7 +82,7 @@ while (($#)); do
     --command) command=${2:?--command <line>}; shift ;;
     --title) title=${2:?--title <title>}; shift ;;
     --session) wait_for=${2:?--session <name>}; shift ;;
-    -h | --help) sed -n '2,67p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,69p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "open: unknown option $1 (--print, --background, --carry-on)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
@@ -140,10 +142,14 @@ tab_line() {
 # started PRIOR PRIOR_START → 0 when WAIT_FOR's record shows a live pid other than
 # PRIOR within RISA_OPEN_START_WAIT seconds (RISA-1470) that is still live
 # RISA_OPEN_SETTLE seconds on; 2 when the record shows a start other than
-# PRIOR_START that has already ended (RISA-1633); else 1.
+# PRIOR_START that has already ended (RISA-1633); else 1. A start claim (session.sh's,
+# sessions.mjs pending) by a wrapper other than PRIOR_CLAIM counts as started at once: the
+# tab's line ran, and its session.sh is on its way to claude however long it takes (RISA-1961).
 started() {
-  local prior=$1 prior_start=$2 pid seen="" settled=0 end=$((SECONDS + start_wait)) at
+  local prior=$1 prior_start=$2 prior_claim=$3 pid claim seen="" settled=0 end=$((SECONDS + start_wait)) at
   while :; do
+    claim=$(node "$bin/sessions.mjs" pending "$wait_for" 2>/dev/null) || claim=""
+    [[ -z $claim || $claim == "$prior_claim" ]] || return 0
     pid=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || pid=""
     if [[ -n $pid && $pid != "$prior" ]]; then
       [[ $pid == "$seen" ]] || seen=$pid settled=$((SECONDS + settle))
@@ -166,10 +172,11 @@ if ((print == 0)); then
   settle=${RISA_OPEN_SETTLE:-2}
   [[ $settle =~ ^[0-9]+$ ]] || die "open: RISA_OPEN_SETTLE must be a whole number of seconds, not '$settle'"
   ((start_wait > 0)) || wait_for=""
-  prior="" prior_start=""
+  prior="" prior_start="" prior_claim=""
   if [[ -n $wait_for ]]; then
     prior=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || prior=""
     prior_start=$(node "$bin/sessions.mjs" get "$wait_for" started 2>/dev/null) || prior_start=""
+    prior_claim=$(node "$bin/sessions.mjs" pending "$wait_for" 2>/dev/null) || prior_claim=""
   fi
   # The host layer (host.mjs) opens the tab and prints its kind: exit 3 is no tab here
   # (it prints where it looked).
@@ -179,7 +186,7 @@ if ((print == 0)); then
     out=$(node "$bin/host.mjs" tab "$(tab_line "$command")" "${title:-$session}" "$background") || rc=$?
     ((rc == 0)) && [[ -n $wait_for ]] || break
     up=0
-    started "$prior" "$prior_start" || up=$?
+    started "$prior" "$prior_start" "$prior_claim" || up=$?
     ((up != 0)) || break
     if ((up == 2)); then
       # It started and ended: another tab would run it again to the same end (RISA-1633).

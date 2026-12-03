@@ -61,6 +61,15 @@
 //                                             claude's cwd (adoptRecord), set to
 //                                             its pid as target's reopen does,
 //                                             saying so on stderr
+//   node sessions.mjs claim <name> <pid>      the start claim (RISA-1961): wrapper PID
+//                                             (session.sh's own) takes <name>.pending,
+//                                             before its slow steps; exit 3, naming
+//                                             the other pid, when another live wrapper
+//                                             holds it or a live record started since
+//                                             PID did (a second start lost the race)
+//   node sessions.mjs release <name> <pid>    drops the claim while PID holds it
+//   node sessions.mjs pending <name>          the pid of a live wrapper still starting
+//                                             NAME (exit 1: none)
 // The claude name is basename($RISA_CLAUDE_BIN), default claude (host.mjs).
 //
 // Under Vitest (VITEST set, and inherited by every script a test runs), a write
@@ -70,11 +79,13 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -364,6 +375,194 @@ export function readRecord(/** @type {string} */ dir, /** @type {string} */ name
   }
 }
 
+/**
+ * The start claim (RISA-1961): `<name>.pending` beside the record, {pid, started}, written by
+ * session.sh's wrapper as it begins and dropped once its claude's record is written (just
+ * before the exec). Between the two the wrapper may stall for minutes (2026-12-03: ~8), and
+ * the record alone shows no session: the claim is what tells the opener, its tab retry and the
+ * keep-alive that one is starting, and a second wrapper for the name exits on it.
+ */
+const pendingFileOf = (/** @type {string} */ dir, /** @type {string} */ name) => {
+  if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
+  return join(dir, `${name}.pending`);
+};
+
+/** NAME's claim as written, or null. @returns {{ pid: number, started: string } | null} */
+export function readPending(/** @type {string} */ dir, /** @type {string} */ name) {
+  try {
+    const c = JSON.parse(readFileSync(pendingFileOf(dir, name), "utf8"));
+    return Number.isInteger(c?.pid) && typeof c?.started === "string" ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The pid of a live wrapper still starting NAME (its claim's pid, started when the claim says), or null. */
+export function pendingPid(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  procOf = processOf,
+  now = Date.now(),
+) {
+  const c = readPending(dir, name);
+  return c && isLive({ pid: c.pid, started: c.started }, procOf(c.pid, now), now) ? c.pid : null;
+}
+
+/**
+ * Claims NAME's start for wrapper PID: {ok: true}, or {held: pid} when another live wrapper
+ * holds the claim, or when NAME's record is live with a session started since PID began (both
+ * wrappers stalled before the claim, and the other got through first). A dead claim is taken over.
+ * @returns {{ ok: true } | { held: number }}
+ */
+export function claimPending(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {number} */ pid,
+  procOf = processOf,
+  now = Date.now(),
+) {
+  const refusal = liveDirRefusal(dir);
+  if (refusal) throw new Error(refusal);
+  mkdirSync(dir, { recursive: true });
+  const own = procOf(pid, now);
+  const startedMs = own ? own.startedMs : now;
+  const got = takeClaim(dir, name, pid, startedMs, procOf, now);
+  if ("held" in got) return got;
+  // Checked with the claim held: a wrapper that ran ahead writes its record before it drops its
+  // claim, so once this one holds the claim, a session that started meanwhile is on record.
+  const r = readRecord(dir, name);
+  // ps gives PID's start to the second, rounded late (startedMs is never before it), and the
+  // record's `started` is cut to the second (never after it): so a record later than startedMs
+  // surely began after PID, and a session already running when PID began never reads so.
+  if (
+    r?.pid &&
+    r.pid !== pid &&
+    isLive(r, procOf(r.pid, now), now) &&
+    Date.parse(r.started ?? "") > startedMs
+  ) {
+    releasePending(dir, name, pid);
+    return { held: r.pid };
+  }
+  return got;
+}
+
+/**
+ * Drops GUARD when it still holds TEXT (the claim judged dead; a fresh guard names another, live
+ * wrapper): moved aside first (atomic), so of two wrappers dropping one dead guard only one gets
+ * it; a fresh guard taken aside by mistake (another wrapper dropped the dead one and took a new
+ * one in between) is linked back.
+ */
+function dropStaleGuard(/** @type {string} */ guard, /** @type {string} */ text, /** @type {number} */ pid) {
+  const aside = `${guard}.${pid}.stale`;
+  try {
+    renameSync(guard, aside);
+  } catch {
+    return; // gone: another wrapper dropped it
+  }
+  try {
+    if (readFileSync(aside, "utf8") !== text) linkSync(aside, guard);
+  } catch {
+    /* a newer guard is in place already */
+  } finally {
+    unlinkSync(aside);
+  }
+}
+
+/**
+ * Creates FILE holding BODY whole, or throws EEXIST when it exists: written to a temp file and
+ * linked into place, so a reader never sees it empty and takes it for a dead claim.
+ */
+function createWhole(/** @type {string} */ file, /** @type {string} */ body, /** @type {number} */ pid) {
+  const tmp = `${file}.${pid}.new`;
+  writeFileSync(tmp, body);
+  try {
+    linkSync(tmp, file);
+  } finally {
+    unlinkSync(tmp);
+  }
+}
+
+/**
+ * Takes NAME's claim file for PID (claimPending's): {ok: true}, or {held: pid} for another live
+ * wrapper's.
+ * @returns {{ ok: true } | { held: number }}
+ */
+function takeClaim(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {number} */ pid,
+  /** @type {number} */ startedMs,
+  /** @type {typeof processOf} */ procOf,
+  /** @type {number} */ now,
+) {
+  const f = pendingFileOf(dir, name);
+  const body = `${JSON.stringify({ pid, started: new Date(startedMs).toISOString() })}\n`;
+  // A dead claim is replaced only under a guard (`<name>.pending.takeover`, made atomically):
+  // of two wrappers that both found it dead, the guard's holder re-reads and replaces it, and
+  // the other waits and reads the new claim, so neither deletes a claim the other just wrote.
+  const guard = `${f}.takeover`;
+  for (let tries = 0; tries < 100; tries++) {
+    try {
+      createWhole(f, body, pid);
+      return { ok: true };
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+    }
+    const other = pendingPid(dir, name, procOf, now);
+    if (other === pid) return { ok: true };
+    if (other !== null) return { held: other };
+    let guarded = false;
+    try {
+      createWhole(guard, body, pid);
+      guarded = true;
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+    }
+    if (guarded) {
+      try {
+        const again = pendingPid(dir, name, procOf, now);
+        if (again !== null && again !== pid) return { held: again };
+        const tmp = `${f}.${pid}.tmp`;
+        writeFileSync(tmp, body);
+        renameSync(tmp, f);
+        return { ok: true };
+      } finally {
+        unlinkSync(guard);
+      }
+    }
+    // Another wrapper holds the guard: wait for its claim. A guard whose holder is gone is dropped.
+    let holder = null;
+    let text = "";
+    try {
+      text = readFileSync(guard, "utf8");
+      holder = JSON.parse(text);
+    } catch {
+      /* gone, or not yet written */
+    }
+    if (holder && !isLive({ pid: holder.pid, started: holder.started }, procOf(holder.pid, now), now))
+      dropStaleGuard(guard, text, pid);
+    else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+  const other = pendingPid(dir, name, procOf, now);
+  if (other !== null && other !== pid) return { held: other };
+  throw new Error(`couldn't take ${name}'s start claim: ${guard} stays held`);
+}
+
+/** Drops NAME's claim while PID holds it; true when it did. */
+export function releasePending(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {number} */ pid,
+) {
+  if (readPending(dir, name)?.pid !== pid) return false;
+  try {
+    unlinkSync(pendingFileOf(dir, name));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Every record in DIR, by name. */
 export function readRecords(/** @type {string} */ dir) {
   if (!existsSync(dir)) return [];
@@ -581,8 +780,26 @@ if (isMain(import.meta.url)) {
         else console.log([hit.name, hit.record?.kind || "unknown", p, hit.record?.topic ?? ""].join("\t"));
         break;
       }
+      case "claim":
+      case "release": {
+        const [name, p] = args;
+        const pid = Number(p);
+        if (!name || !Number.isInteger(pid) || pid <= 0) fail(`usage: sessions.mjs ${cmd} <name> <pid>`, 2);
+        if (cmd === "release") releasePending(dir, name, pid);
+        else {
+          const c = claimPending(dir, name, pid);
+          if ("held" in c) fail(String(c.held), 3);
+        }
+        break;
+      }
+      case "pending": {
+        const pid = args[0] ? pendingPid(dir, args[0]) : null;
+        if (!pid) fail("");
+        console.log(pid);
+        break;
+      }
       default:
-        fail("usage: sessions.mjs set|get|list|live|ancestor|self|target|caller …", 2);
+        fail("usage: sessions.mjs set|get|list|live|ancestor|self|target|caller|claim|release|pending …", 2);
     }
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e));

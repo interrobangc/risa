@@ -34,6 +34,9 @@
 //     a record from an older default never holds it there:
 //       cd <main> && <this checkout>/loops/prd.sh inbox --dir <dir> [--managed]
 //
+// A session whose session.sh is still starting (its start claim, sessions.mjs pending,
+// RISA-1961) is refused, whatever its kind: its record shows no live pid until the exec.
+//
 // Every command but the inbox's (prd.sh inbox) and a headless resume (its saved
 // options keep it) names its permission mode, --permission-mode <p> after the model:
 // the machine config's sessions.permissionMode, default auto (machine.mjs
@@ -88,7 +91,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
 import { plannerModelFor } from "./planner-model.mjs";
-import { isLive, processOf, readRecord } from "./sessions.mjs";
+import { isLive, pendingPid, processOf, readRecord } from "./sessions.mjs";
 import { branchKinds, configIn, loadConfig, toolCmd } from "./config.mjs";
 import { DEFAULT_PERMISSION_MODE, loadMachineConfig, permissionModeOf } from "./machine.mjs";
 import {
@@ -372,6 +375,22 @@ function refuseLive(
   if (r && isLive(r, processOf(r.pid ?? 0))) throw new Error(`open: ${name} is already live (pid ${r.pid})`);
 }
 
+/**
+ * Refuses a session whose wrapper is still starting (session.sh's start claim, RISA-1961): its
+ * record shows nothing live until claude is exec'd, which a stalled wrapper may take minutes to reach.
+ */
+export function refusePending(
+  /** @type {string} */ name,
+  /** @type {string} */ sessions,
+  pending = pendingPid,
+) {
+  const pid = pending(sessions, name);
+  if (pid)
+    throw new Error(
+      `open: ${name} is already starting (its session.sh, pid ${pid}, hasn't started claude yet)`,
+    );
+}
+
 /** Reads a main-checkout session's record and chooses. */
 export function chooseMainFor(
   /** @type {string} */ name,
@@ -384,6 +403,7 @@ export function chooseMainFor(
       `open: no worktree ${name}, and no recorded backlog, recovery, inbox, tender or coordinator session of that name`,
     );
   refuseLive(name, record);
+  refusePending(name, sessions);
   // The coordinator's Remote Control name carries the project's name (risa.json's, else the folder's).
   const file = record.kind === COORDINATOR ? configIn(main) : null;
   const project = file ? loadConfig({ path: file }).config.name : undefined;
@@ -473,6 +493,7 @@ export function chooseFor(
   const plan = join(dir, "plans", `${topic}-plan.md`);
   const record = ["prd", "plan", "hotfix"].includes(kind) ? readRecord(sessions, `${kind}-${topic}`) : null;
   if (kind === "hotfix") refuseLive(`hotfix-${topic}`, record);
+  if (["prd", "plan", "hotfix"].includes(kind)) refusePending(`${kind}-${topic}`, sessions);
   const main = mainOf(dir);
   return chooseCommand({
     dir,

@@ -771,7 +771,7 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         "src/far.test.mjs": 'import { hub } from "./mid.mjs";\n',
         "src/c.test.mjs": "// the Check file\n",
         "src/z.test.mjs": "// hub.mjs, mentioned only\n",
-        "loops/gc-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "gc"]);\n',
+        "loops/serve-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "serve"]);\n',
         "loops/stack-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack", "up"]);\n',
       },
     });
@@ -791,10 +791,10 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("add", "-A");
     git("commit", "-qm", "the slice");
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
-    // RISA-1570: slice 5 changes prd.sh's gc arm alone, slice 6 a line outside its cases.
+    // RISA-1570: slice 5 changes prd.sh's serve arm alone, slice 6 a line outside its cases.
     const prd = readFileSync(join(cap, "loops/prd.sh"), "utf8");
     for (const [branch, changed] of [
-      ["part/t/5", prd.replace(/^ {2}gc\) (.*)$/m, "  gc) $1 # the arm")],
+      ["part/t/5", prd.replace(/^ {2}serve\) (.*)$/m, "  serve) $1 # the arm")],
       ["part/t/6", prd.replace(/^agent_model=opus$/m, "agent_model=opus # the top")],
     ]) {
       expect(changed, branch).not.toBe(prd);
@@ -854,11 +854,11 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     const one = on("part/t/5", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
     expect(one.status, one.err).toBe(0);
     expect(one.out).toContain(line(6, 1, 1));
-    expect(one.out).toContain("affected: loops/gc-run.test.mjs\n");
+    expect(one.out).toContain("affected: loops/serve-run.test.mjs\n");
     const all = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" });
     expect(all.status, all.err).toBe(0);
     expect(all.out).toContain(line(7, 2, 2));
-    expect(all.out).toContain("affected: loops/gc-run.test.mjs loops/stack-run.test.mjs\n");
+    expect(all.out).toContain("affected: loops/serve-run.test.mjs loops/stack-run.test.mjs\n");
   });
 
   it("drops the tests naming a changed script when they alone pass the cap, and names the count (RISA-1689)", () => {
@@ -877,7 +877,7 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(kept.out).toContain(line(8, 2, 4));
     expect(kept.out).not.toContain("so it drops them");
     expect(kept.out).toContain(
-      "affected: src/c.test.mjs loops/gc-run.test.mjs loops/stack-run.test.mjs src/new.test.mjs\n",
+      "affected: src/c.test.mjs loops/serve-run.test.mjs loops/stack-run.test.mjs src/new.test.mjs\n",
     );
     // No Check field: only the changed tests, none here, so no test runs.
     const bare = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });

@@ -419,6 +419,29 @@ USAGE
 
 cmd=${1:-help}; (($#)) && shift
 
+# The command's route (route.ts over the table in routes.ts, RISA-1902): one line, its
+# fields split on the unit separator, read and never evaluated. An unknown word (exit 3)
+# leaves it empty and falls to the case's default arm, which prints the usage as before;
+# any other failure is the command's: there is no second route.
+route=
+route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
+route_rc=0
+route=$(node "$bin/route.ts" "$cmd" 2>"$route_errf") || route_rc=$?
+route_err=$(cat "$route_errf"); rm -f "$route_errf"
+if ((route_rc == 3)); then
+  route=
+elif ((route_rc != 0)); then
+  [[ -z $route_err ]] || printf '%s\n' "$route_err" >&2
+  route_node=$(node -v 2>/dev/null || true); route_major=${route_node#v}; route_major=${route_major%%.*}
+  if [[ $route_major =~ ^[0-9]+$ ]] && ((route_major < 24)); then
+    echo "risa: the route lookup needs Node 24 or newer (this is $route_node)" >&2
+  fi
+  exit 1
+fi
+IFS=$'\x1f' read -r route_name route_spellings route_kind route_context route_file route_runner \
+  route_defaults route_pass_word route_words route_main route_help route_gone route_notices \
+  route_config <<<"$route" || true
+
 # <command> --help (or -h) as the first argument prints that command's lines
 # from usage(), or the whole text when it has none, and exits 0 before the
 # command runs: nothing made or changed (RISA-1086). The commands whose scripts
@@ -486,8 +509,36 @@ case $cmd in
       RISA_NOTICES_DIR=$notices_dir node "$bin/notice.mjs" gate --self "$(here_session 2>/dev/null)" 1>&2 2>/dev/null || true
     ;;
 esac
+# A pass command (its route's kind) starts its file here, with its route's variable
+# defaults (each set to a folder under .loops when unset), the words its route puts
+# first, the user's, and --main where its route says.
+if [[ $route_kind == pass ]]; then
+  route_list=()
+  [[ -z $route_defaults ]] || IFS=, read -ra route_list <<<"$route_defaults"
+  for route_def in ${route_list[@]+"${route_list[@]}"}; do
+    route_var=${route_def%%=*}
+    route_dir=$loops/${route_def#*=}
+    export "$route_var=${!route_var:-$route_dir}"
+  done
+  route_args=()
+  [[ -z $route_pass_word ]] || route_args+=("$cmd")
+  if [[ -n $route_words ]]; then
+    IFS=, read -ra route_list <<<"$route_words"
+    route_args+=("${route_list[@]}")
+  fi
+  [[ $route_main != before ]] || route_args+=(--main "$main")
+  route_args+=("$@")
+  [[ $route_main != after ]] || route_args+=(--main "$main")
+  case $route_file in
+    loops/*) route_path=$bin/${route_file#loops/} ;;
+    *) route_path=$bin/../$route_file ;;
+  esac
+  if [[ $route_runner == node ]]; then
+    exec node "$route_path" ${route_args[@]+"${route_args[@]}"}
+  fi
+  exec "$route_path" ${route_args[@]+"${route_args[@]}"}
+fi
 case $cmd in
-  status | ls) exec "$bin/ls.sh" "$@" ;;
   status-watch)
     every=${1:-5}
     [[ $every =~ ^[0-9]+$ ]] && ((every > 0)) || die "status-watch takes a whole number of seconds (default 5)"
@@ -501,7 +552,6 @@ case $cmd in
       sleep "$every"
     done
     ;;
-  ready) exec "$bin/ready.sh" "$@" ;;
   watch)
     t=""
     [[ ${1:-} == "" || ${1:-} == -* ]] || { t=$1; shift; }
@@ -512,22 +562,8 @@ case $cmd in
     exec node "$bin/metrics.mjs" --main "$main" --run-log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
       --check-log "${RISA_CHECK_LOG:-$loops/.check-times.log}" \
       --flake-log "${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}" "$@" ;;
-  land) exec "$bin/land.sh" "$@" ;;
   # The project's dev server and test database, through the config's hooks.
   serve) serve_stack "$@"; exit $? ;;
-  browser) exec "$bin/browser.sh" "$@" ;;
-  rm) exec "$bin/rm.sh" "$@" ;;
-  stack) exec "$bin/stack.sh" "$@" ;;
-  gc) exec "$bin/gc.sh" "$@" ;;
-  reclaim) exec "$bin/reclaim.sh" "$@" ;;
-  tidy) exec node "$bin/tidy-cli.mjs" "$@" ;;
-  finish) exec node "$bin/finish.mjs" "$@" ;;
-  ship)
-    RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} RISA_SHIPS_DIR=${RISA_SHIPS_DIR:-$loops/.ships} \
-      exec node "$bin/ship.mjs" "$@" ;;
-  cost) exec node "$bin/cost.mjs" report "$@" ;;
-  ci) exec node "$bin/../ci/ci.mjs" "$@" ;;
-  lease) exec "$bin/lease-run.sh" "$@" ;;
   wait)
     kind=check
     [[ ${1:-} == "" || ${1:-} == -* ]] || { kind=$1; shift; }
@@ -542,12 +578,6 @@ case $cmd in
     fi
     stack_hook testDb "$@"; exit $?
     ;;
-  prompt)
-    # A design brief counts its round from the skeptic records and the asks (RISA-1598).
-    RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-      exec "$bin/prompt.sh" "$@" ;;
-  doc) exec node "$bin/doc.mjs" "$@" ;;
-  project-check) exec node "$bin/project-check.mjs" "$@" ;;
   queue) work_switch queue; exec node "$bin/queue.mjs" "$@" ;;
   status-trim)
     t=""
@@ -561,23 +591,6 @@ case $cmd in
     if [[ -z $t ]]; then h=$(here_name); [[ -n $h ]] || die "anchors: name a topic, or run it inside its worktree"; t=$(topic_of "$h"); fi
     exec node "$bin/anchors.mjs" "$t" --base "$trunk" --plans "$(config_get paths.plans)" "$@"
     ;;
-  dispatch) exec node "$bin/dispatch.mjs" "$@" ;;
-  recover) exec "$bin/recover.sh" "$@" ;;
-  down) exec "$bin/down.sh" "$@" ;;
-  autostart) exec node "$bin/autostart.mjs" "$@" --main "$main" ;;
-  watchdog) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/watchdog.mjs" --main "$main" "$@" ;;
-  open) exec "$bin/open-session.sh" "$@" ;;
-  end) exec "$bin/end-session.sh" "$@" ;;
-  bye) exec node "$bin/bye.mjs" "$@" ;;
-  rotate) exec "$bin/rotate.sh" "$@" ;;
-  context) exec node "$bin/context.mjs" "$@" ;;
-  session)
-    RISA_REQUESTS_DIR=${RISA_REQUESTS_DIR:-$loops/.requests} \
-      RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} \
-      exec node "$bin/session-requests.mjs" "$@"
-    ;;
-  review) exec "$bin/review.sh" "$@" ;;
-  pr) exec "$bin/pr.sh" "$@" ;;
   tier)
     tbase=$trunk
     while (($#)); do
@@ -710,7 +723,6 @@ case $cmd in
     cd "$dir" && RISA_MAIN=$main exec "$wrapper" inbox --kind inbox ${managed[@]+"${managed[@]}"} -- --model "$model" --remote-control inbox "$prompt_text"
     ;;
   slice) work_switch slice; exec "$bin/new.sh" slice "$@" ;;
-  home) exec node "$bin/home.mjs" "$@" ;;
   hotfix)
     name=${1:?"usage: ${prd_cmd} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] [\"<the fix>\"]"}; shift
     open=0 fix="" model=$agent_model by="" item=""
@@ -1087,8 +1099,6 @@ $item_notes}"
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
     ;;
-  tend) RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} exec node "$bin/tend.mjs" "$@" ;;
-  coordinator) exec node "$bin/coordinator.mjs" "$@" --main "$main" ;;
   ask | asks | answer)
     # The asking session and topic default to the worktree's: plan-<t> → plan-<t>, else prd-<topic>.
     export RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks}
@@ -1120,17 +1130,6 @@ $item_notes}"
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
   job) exec node "$bin/job.mjs" "$@" ;;
-  activity) RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} exec node "$bin/activity.mjs" "$@" ;;
-  usage) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/usage.mjs" "$@" ;;
-  account) RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} exec node "$bin/account.mjs" "$@" ;;
-  message | messages) exec node "$bin/message.mjs" "$cmd" "$@" --main "$main" ;;
-  fleet)
-    # A --source fable write reads the skeptic store for its filed Fable decision.
-    export RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
-    exec node "$bin/fleet.mjs" "$@" --main "$main"
-    ;;
-  db) exec node "$bin/db-cli.mjs" "$@" --main "$main" ;;
-  release) exec node "$bin/release-cmd.mjs" "$@" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

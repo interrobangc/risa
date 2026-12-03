@@ -9,7 +9,7 @@
 // moved: a slice that moves commands leaves it byte for byte. After a deliberate route
 // change only, regenerate it with
 // `pnpm exec vitest run --project tooling:unit loops/route-golden.test.mjs -u` and review the diff.
-import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -162,5 +162,74 @@ describe("the route record", () => {
     expect(logs[0][0]).toMatch(/^notice gate --self/);
     expect(logs[0][1]).toBe("ready alpha --beta");
     expect(logs[1]).toEqual(["doc alpha --beta"]);
+  });
+});
+
+describe("prd.sh's route lookup", () => {
+  /** `bash loops/prd.sh ARGS…` run directly in F's repo (no bin/risa): its code, stdout and stderr. */
+  const runPrd = (
+    /** @type {{ root: string, repo: string, home: string }} */ f,
+    /** @type {string[]} */ args,
+    /** @type {Record<string, string>} */ extra = {},
+  ) => {
+    const r = runGroup("bash", [join(f.repo, "loops", "prd.sh"), ...args], {
+      cwd: f.repo,
+      encoding: "utf8",
+      env: { ...envFor(f.home), ...extra },
+      limit: 30,
+    });
+    return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
+  };
+
+  it("prints the usage on stderr and exits 1 for an unknown word, as before", () => {
+    const f = fixture();
+    const r = runPrd(f, ["nosuch"]);
+    expect(r.status).toBe(1);
+    expect(r.out).toBe("");
+    const help = runPrd(f, ["help"]);
+    expect(help.status).toBe(0);
+    expect(r.err).toBe(help.out);
+  });
+
+  it("starts a pass command run directly, with no route handed over", () => {
+    const r = runPrd(fixture(), ["doc", "planner"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toMatch(/^file loops\/doc\.mjs\narg planner\n/);
+  });
+
+  it("exits 1 with the lookup's error when the table can't be read, starting nothing", () => {
+    const f = fixture();
+    chmodSync(join(f.repo, "loops", "routes.ts"), 0o000);
+    const r = runPrd(f, ["doc", "planner"]);
+    expect(r.status).toBe(1);
+    expect(r.out).not.toMatch(/^file /m);
+    expect(r.err).toMatch(/routes\.ts/);
+  });
+
+  it("ends a lookup that fails on an old Node with the Node 24 line", () => {
+    const f = fixture();
+    const stubs = join(f.root, "stub-bin");
+    mkdirSync(stubs);
+    writeFileSync(
+      join(stubs, "node"),
+      `#!/usr/bin/env bash
+case \${1:-} in -v | --version) echo v22.0.0; exit 0 ;; esac
+for a in "$@"; do
+  case $a in
+    *.ts) echo "stub node: can't run $a" >&2; exit 9 ;;
+    node-dir) exit 1 ;;
+  esac
+done
+exec ${quote(process.execPath)} "$@"
+`,
+      { mode: 0o755 },
+    );
+    const r = runPrd(f, ["doc", "planner"], { PATH: `${stubs}:${process.env.PATH}` });
+    expect(r.status).toBe(1);
+    expect(r.out).not.toMatch(/^file /m);
+    expect(r.err).toContain("stub node: can't run");
+    expect(r.err.trimEnd().split("\n").at(-1)).toBe(
+      "risa: the route lookup needs Node 24 or newer (this is v22.0.0)",
+    );
   });
 });
