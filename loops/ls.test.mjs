@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 
@@ -27,6 +27,12 @@ Which PRDs exist.
 | \`alpha\` | standing, hold (2026-11-21: waits on the user) | — | — | standing fixes |
 | \`beta\` | hold | — | — | [plan](beta-plan.md) |
 | \`gamma\` | — | — | — | to write |
+| \`delta\` | hold (2026-11-22: follows alpha: waits for the user's pick at its checkpoint) | — | — | chain |
+| \`epsilon\` | hold (2026-11-23: the user, 2026-11-23: waits for the user's pick at its checkpoint) | — | — | chain |
+| \`zeta\` | hold (2026-11-24: follows beta: waits for the user's pick at its checkpoint) | — | — | chain |
+| \`theta\` | hold (2026-11-25: waiting for API: release approval) | — | — | own |
+| \`iota\` | hold (2026-11-25: waiting for database: release approval) | — | — | own |
+| \`eta\` | hold (2026-11-24: the user, 2026-11-24: a reason of its own, long enough that the short status cuts it before its end) | — | — | own |
 
 ## Items
 
@@ -111,6 +117,40 @@ describe("prd status: holds", () => {
       /^Holds\n {2}alpha: on hold since 2026-11-21: waits on the user\n {2}beta: on hold\n/m,
     );
     expect(r.stdout).not.toMatch(/gamma: on hold/);
+  });
+
+  it("--short groups holds sharing a reason after its date and setter; full status keeps a line a hold (RISA-1956)", () => {
+    const holds = (/** @type {string[]} */ args) => {
+      const r = runGroup("bash", [join(main, "loops", "ls.sh"), ...args], {
+        cwd: main,
+        encoding: "utf8",
+        env,
+        input: "",
+      });
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      return /^Holds\n((?: {2}.*\n)*)/m.exec(String(r.stdout))?.[1].trimEnd().split("\n");
+    };
+    const pick = "waits for the user's pick at its checkpoint";
+    const own =
+      "eta: on hold since 2026-11-24: the user, 2026-11-24: a reason of its own, long enough that the short status cuts it before its end";
+    expect(holds(["--short"])).toEqual([
+      "  alpha: on hold since 2026-11-21: waits on the user",
+      "  beta: on hold",
+      `  ${pick}, 3: delta, epsilon, zeta`,
+      "  theta: on hold since 2026-11-25: waiting for API: release approval",
+      "  iota: on hold since 2026-11-25: waiting for database: release approval",
+      `  ${own.slice(0, 99).trimEnd()}…`,
+    ]);
+    expect(holds([])).toEqual([
+      "  alpha: on hold since 2026-11-21: waits on the user",
+      "  beta: on hold",
+      `  delta: on hold since 2026-11-22: follows alpha: ${pick}`,
+      `  epsilon: on hold since 2026-11-23: the user, 2026-11-23: ${pick}`,
+      `  zeta: on hold since 2026-11-24: follows beta: ${pick}`,
+      "  theta: on hold since 2026-11-25: waiting for API: release approval",
+      "  iota: on hold since 2026-11-25: waiting for database: release approval",
+      `  ${own}`,
+    ]);
   });
 });
 

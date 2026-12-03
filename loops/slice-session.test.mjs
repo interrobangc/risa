@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { loopsCopyFilter } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -177,9 +178,7 @@ describe("new.sh slice and slice-session.mjs", () => {
     ])
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
-    for (const f of readdirSync(HERE).filter(
-      (f) => f.endsWith(".sh") || f.endsWith(".json") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
-    ))
+    for (const f of readdirSync(HERE).filter((f) => loopsCopyFilter(f) || f.endsWith(".json")))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
     // The stub prompt.sh: which prompt it was asked for.

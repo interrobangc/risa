@@ -36,6 +36,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { loopsCopyFilter } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -115,9 +116,7 @@ describe("new.sh slice and the committed plan", () => {
     ])
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
-    for (const f of readdirSync(HERE).filter(
-      (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
-    ))
+    for (const f of readdirSync(HERE).filter(loopsCopyFilter))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     // The backlog command, for the registry new.sh slice reads (lib.sh's backlog_run).
     copyBacklog(main);
@@ -421,9 +420,7 @@ ${fields(" · Repo: side")}
     writeFileSync(path, `${JSON.stringify(raw, null, 2)}\n`);
     if (tool) {
       mkdirSync(join(dir, "loops"));
-      for (const f of readdirSync(HERE).filter(
-        (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
-      ))
+      for (const f of readdirSync(HERE).filter(loopsCopyFilter))
         copyFileSync(join(HERE, f), join(dir, "loops", f));
       copyBacklog(dir);
     }
@@ -678,9 +675,7 @@ Which PRDs exist.
     ])
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
-    for (const f of readdirSync(HERE).filter(
-      (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
-    ))
+    for (const f of readdirSync(HERE).filter(loopsCopyFilter))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     copyBacklog(main);
     cfg = stubHookConfig(main);
