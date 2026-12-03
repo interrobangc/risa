@@ -89,6 +89,7 @@ beforeEach(() => {
     RISA_SESSIONS_DIR: join(root, "sessions"),
     RISA_JOB_POLL_MS: "50",
     RISA_JOB_KILL_GRACE: "2",
+    RISA_SIGNAL: "off",
   };
   for (const k of ["RISA_SESSION_NAME", "RISA_SESSION", "RISA_ASK_NOTIFY"]) delete env[k];
 });
