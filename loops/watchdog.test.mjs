@@ -339,6 +339,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
       RISA_USAGE_DIR: join(loops, ".usage"),
       RISA_LEASE_ROOT: join(loops, ".lease"),
       RISA_LANDING_DIR: join(loops, ".landing"),
+      RISA_HUB_URL: "", // no hub: the outage check never reads or writes this machine's ~/.risa
     };
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));

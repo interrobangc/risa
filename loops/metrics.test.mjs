@@ -2,7 +2,8 @@
 // fixture logs (old flake and check lines included), malformed lines counted and
 // skipped, and --since; the landing refusals by cause, with the permission denials
 // land-denials.mjs reads from fictional transcripts, and land.sh's cause on a fixture
-// landing (land-fixture.mjs). The CLI reads only the temp files it's given.
+// landing (land-fixture.mjs); a logged other read by its why (refusal-cause.mjs). The
+// CLI reads only the temp files it's given.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -28,9 +29,85 @@ import {
   summarize,
   usualTime,
 } from "./metrics.mjs";
+import { causeOfWhy } from "./refusal-cause.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
+// land.sh's refusal whys (fictional branches, PRs and SHAs), by the cause each names.
+const WHY_CAUSES = {
+  "tip-moved": [
+    "prd/garden's tip moved during the gate: nothing landed",
+    "prd/garden's tip moved during the tooling tests: nothing landed",
+    "prd/garden's tip moved during the typecheck: nothing landed",
+    "prd/garden's tip moved after the skeptic's check: nothing landed",
+  ],
+  "stale-head": [
+    "PR #12's head is abc1234, not prd/garden's local tip def5678: push it (`risa pr garden`), let Codex review it (`risa review garden --wait`), then land",
+    "PR #12's head is abc1234 after the push, not prd/garden's local tip def5678: nothing landed; run land again",
+    "land synced prd/garden but couldn't push it (never forced: if origin's copy has moved, find out why first); nothing landed",
+  ],
+  codex: [
+    "Codex's verdict on PR #12 isn't clean (codex: stale (last reviewed abc1234, head def5678)): `risa review garden`; --no-review needs a skeptic's go (--skeptic <id>) or --by-user",
+  ],
+  drift: [
+    "dev has moved since prd/garden last synced: run `risa sync --force` in /tmp/garden, then land again: the CI gate tests the synced tip",
+    "main has moved since prd/garden last synced (merge), and land's sync stopped: finish the merge in /tmp/garden (or `risa sync --force` there), then land again",
+  ],
+  "time-gate": ["the unit gate refused prd/garden (time): nothing landed"],
+  ci: [
+    "the unit gate refused prd/garden (red): nothing landed",
+    "the unit gate refused prd/garden (no verdict): nothing landed",
+    "the cross-repo gate (cross-gate.mjs) failed (exit 2)",
+    "couldn't read prd/garden's changed files for its tooling tests: nothing landed",
+    "check-plan.mjs couldn't read prd/garden's changed files for its tooling tests: nothing landed",
+    "the config sets neither commands.toolingTests nor commands.check, for prd/garden's tooling tests: nothing landed",
+    "the tooling tests (`pnpm test`) failed on abc1234 (exit 1): nothing landed",
+  ],
+  "docs-budget": [
+    "prd/garden grows a doc that is over its budget: trim it, then land",
+    "the doc budget (the config's docBudget hook) failed to run (exit 2): fix it, then land",
+  ],
+  precondition: [
+    "no branch prd/garden",
+    "the main checkout isn't on main",
+    "the main checkout is in the middle of a merge",
+    "garden's pulled plan in /tmp/garden has unsaved edits (plan.md): run `risa backlog plans save garden` in /tmp/garden first, then land",
+    "nothing to land: prd/garden has no commits that main lacks",
+    "uncommitted changes in /tmp/garden",
+  ],
+  resume: [
+    "a landing of prd/garden was cut off midway (its journal: /tmp/j): `risa land --resume prd/garden` finishes or undoes it first",
+    "no step merge to finish from on the pr path",
+    "the merge of prd/garden stopped: `risa land --resume prd/garden` undoes it",
+  ],
+  skeptic: [
+    "--force needs a skeptic's go (--skeptic <id>: `risa prompt skeptic land --evidence <file>`) or the user's word (--by-user)",
+    "--no-review refused: s3 names another tip",
+  ],
+  tier: [
+    "unknown tier huge (none, static, unit, integration, components, full)",
+    "--tier none skips the gate, and this diff proposes unit (code): declare a tier, or --force with a skeptic's go or --by-user",
+    '--tier static is below the proposal, unit (code): add --why "<reason>", or declare unit',
+  ],
+  fence: [
+    "the landing queue got no answer from the hub",
+    "the landing queue couldn't ask the hub for prd/garden's merge",
+  ],
+  queue: [
+    "prd/garden couldn't join the landing queue (land-queue-cli.mjs enter, exit 1): nothing landed",
+    "couldn't fetch origin/main at the landing queue's head: nothing landed",
+    "dev-sync stopped at the landing queue's head: fix what it says, then land again; nothing landed",
+    "prd/garden lost the landing queue's lock before its merge: nothing landed; land again (it lost it 3 times)",
+    "PR #12 is merged on GitHub, but dev-sync stopped: fix what it says, then `risa land --resume prd/garden` (it syncs dev)",
+  ],
+  gh: [
+    "gh couldn't list prd/garden's PRs (gh auth status?)",
+    "gh couldn't read PR #12",
+    "gh couldn't name origin's repository",
+    "gh couldn't merge PR #12 (https://example.test/pull/12): see the PR, then `risa land --resume prd/garden`",
+    "no open PR from prd/garden into main: open it with `risa pr garden`",
+  ],
+};
 const ev = (time, kind, fields = {}) => JSON.stringify({ time, kind, topic: "garden", ...fields });
 const RUN_LOG = [
   // Two finished slices (one resumed: counted from its first start), one running.
@@ -358,7 +435,7 @@ describe("landing refusals", () => {
     expect(landDenials("", { prdBranch })).toEqual([]);
   });
 
-  it("gives the refusal rate and a count per cause; an old event is unknown, a denial permission", () => {
+  it("gives the refusal rate and a count per cause; an old event is before causes, a denial permission", () => {
     const log = [
       ev("2026-03-02T08:00:00Z", "land-end", { branch: "prd/garden", exit: 0, landed: true, seconds: 60 }),
       ev("2026-03-02T08:10:00Z", "land-end", {
@@ -390,16 +467,60 @@ describe("landing refusals", () => {
       attempts: 6,
       refused: 5,
       rate: 5 / 6,
-      byCause: { ci: 1, drift: 1, permission: 2, unknown: 1 },
+      byCause: { "before causes": 1, ci: 1, drift: 1, permission: 2 },
     });
-    expect(Object.keys(r.byCause)).toEqual(["ci", "drift", "permission", "unknown"]);
+    expect(Object.keys(r.byCause)).toEqual(["before causes", "ci", "drift", "permission"]);
     expect(r.byDay["2026-03-02"]).toMatchObject({ attempts: 5, refused: 4, byCause: { permission: 2 } });
-    expect(r.byDay["2026-03-03"]).toMatchObject({ attempts: 1, refused: 1, byCause: { unknown: 1 } });
+    expect(r.byDay["2026-03-03"]).toMatchObject({ attempts: 1, refused: 1, byCause: { "before causes": 1 } });
     expect(summarize(t, { since: "2026-03-03" }).refusals).toMatchObject({ attempts: 1, refused: 1 });
     expect(formatSummary(summarize(t))).toContain(
-      "Refusals: 5 of 6 attempts (83.3%): ci 1, drift 1, permission 2, unknown 1",
+      "Refusals: 5 of 6 attempts (83.3%): before causes 1, ci 1, drift 1, permission 2",
     );
+    expect(formatSummary(summarize(t))).not.toMatch(/unknown/);
     expect(formatSummary(summarize(loadData({})))).toContain("Refusals: no landing attempts yet");
+  });
+
+  it("reads a logged other refusal's cause from its why; an unknown phrase stays other", () => {
+    const whys = Object.values(WHY_CAUSES).flat();
+    const log = [
+      ...whys.map((why, i) =>
+        ev(`2026-03-04T08:${String(i).padStart(2, "0")}:00Z`, "land-end", {
+          branch: "prd/garden",
+          exit: 1,
+          landed: false,
+          seconds: 4,
+          cause: "other",
+          why,
+        }),
+      ),
+      ev("2026-03-04T09:00:00Z", "land-end", {
+        branch: "prd/garden",
+        exit: 1,
+        landed: false,
+        seconds: 4,
+        cause: "other",
+        why: "the greenhouse door is stuck",
+      }),
+      ev("2026-03-04T09:01:00Z", "land-end", {
+        branch: "prd/garden",
+        exit: 1,
+        landed: false,
+        seconds: 4,
+        cause: "other",
+      }),
+      ev("2026-03-04T09:02:00Z", "land-end", { branch: "prd/garden", exit: 1, landed: false, seconds: 4 }),
+    ].join("\n");
+    const r = summarize(loadData({ runLog: log })).refusals;
+    const expected = Object.fromEntries(Object.entries(WHY_CAUSES).map(([c, ws]) => [c, ws.length]));
+    expected.other = 2;
+    expected["before causes"] = 1;
+    expect(r.byCause).toEqual(
+      Object.fromEntries(Object.entries(expected).sort(([a], [b]) => a.localeCompare(b))),
+    );
+    const text = formatSummary(summarize(loadData({ runLog: log })));
+    expect(text).toContain("before causes 1");
+    expect(text).toContain("other 2");
+    expect(text).not.toMatch(/unknown/);
   });
 
   it("readDenials reads the project's folders (subagents too), and --since", () => {
@@ -483,6 +604,20 @@ describe("landing refusals", () => {
     expect(denied("risa land")).toEqual([]);
     const t = loadData({ denials: denied("risa land --queue") });
     expect(summarize(t).refusals).toMatchObject({ attempts: 0, refused: 0 });
+  });
+});
+
+describe("causeOfWhy", () => {
+  it("names each cause by land.sh's phrases", () => {
+    for (const [cause, whys] of Object.entries(WHY_CAUSES))
+      for (const why of whys) expect([why, causeOfWhy(why)]).toEqual([why, cause]);
+  });
+
+  it("is other for an unknown phrase, an empty why or none", () => {
+    expect(causeOfWhy("the greenhouse door is stuck")).toBe("other");
+    expect(causeOfWhy("couldn't fetch origin/main")).toBe("other");
+    expect(causeOfWhy("")).toBe("other");
+    expect(causeOfWhy(undefined)).toBe("other");
   });
 });
 

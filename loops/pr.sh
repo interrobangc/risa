@@ -26,8 +26,8 @@
 #      despite its error is reused, never doubled. Any other error stops at once.
 # Before the push it runs the project's docBudget hook as land does (lib.sh,
 # doc_budget_note): a breach prints the hook's lines and a "trim it before land"
-# warning, and the PR still opens. It prints the PR's URL. Codex reviews each push by itself: then
-# `review <topic> --wait`.
+# warning, and the PR still opens. It prints the PR's URL. A new push needs a Codex review:
+# `review <topic> --wait` waits for it, and asks for it when the verdict doesn't carry.
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
 # only) never pushes dev and measures the sync against origin/dev instead, so a
@@ -81,11 +81,14 @@ fi
 proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || die "unknown tier $tier (none, static, unit, integration, components, full)"
 { read -r proposal; read -r proposal_why; read -r tier_status; } <<< "$proposed"
 tier=${tier:-$proposal}
-[[ $tier_status != refused ]] || die "--tier none skips the gate, and this diff proposes $proposal ($proposal_why)"
+# --tier none, which the diff refuses, opens with --why as a tier below the
+# proposal does: a forced landing at none passes both (RISA-1738).
+[[ $tier_status != refused || -n $why ]] ||
+  die "--tier none skips the gate, and this diff proposes $proposal ($proposal_why): add --why \"<reason>\", or declare $proposal"
 [[ $tier_status != below || -n $why ]] ||
   die "--tier $tier is below the proposal, $proposal ($proposal_why): add --why \"<reason>\", or declare $proposal"
 tierline="$tier (proposed $proposal: $proposal_why)"
-[[ $tier_status != below ]] || tierline+="; below the proposal because: $why"
+[[ $tier_status == ok ]] || tierline+="; below the proposal because: $why"
 # The doc budget land will hold it to (RISA-1575): a breach warns here, not late at land.
 doc_budget_note "$branch"
 
@@ -164,4 +167,4 @@ else
   url=$out
   echo "opened $url"
 fi
-echo "Codex reviews each push by itself (a clean verdict carries over a plain dev merge); then: ${prd_cmd} review ${branch#"$prd_prefix"} --wait (in the background)"
+echo "a new push needs a Codex review (a clean verdict carries over a plain dev merge); ${prd_cmd} review ${branch#"$prd_prefix"} --wait (in the background) waits for it, and asks for it when the verdict doesn't carry"

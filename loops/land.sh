@@ -18,8 +18,8 @@
 #                  the backlog files there refuses: land_push_trunk); then
 #                  dev-sync (lib.sh) brings the main checkout's dev up to origin/dev.
 #   the local path plan/ branches, and hotfix/ ones with --local: one
-#                  `git merge --no-ff` in the main checkout, as before; pushing
-#                  dev stays the dev keeper's.
+#                  `git merge --no-ff` in the main checkout, as before, then
+#                  dev pushed to origin (push_local_landing, fast-forward only).
 # A hotfix must say which: the user chooses ("PR or local?") only for one they
 # started (prd.sh hotfix --by), its own session otherwise; a prd/ branch takes
 # --local only as the fallback when the PR path fails, on the user's word.
@@ -28,6 +28,10 @@
 # the title and the done mark read the store's plan (`plans show`); a prd/ or plan/
 # branch whose worktree's pulled copy is unsaved refuses, naming `plans save`; a
 # plan/ branch with it saved and nothing committed has nothing to land and exits 0.
+# A plan/ landing finishes the plan (plan-finish.mjs): a row flagged draft needs the
+# plan skeptic's go (or a send-back on a held row), a store topic's branch may change
+# no plan file, and the row then loses draft. A store topic with no plan/ branch (its
+# planner's detached checkout) is finished in the store, with nothing to merge.
 # It refuses unless the branch already contains dev's work (`sync`;
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
@@ -100,7 +104,8 @@
 # A local landing pushes the trunk to origin itself, after its merge and
 # before it leaves, fast-forward only under the backlog lock: refused, dev-sync once
 # and one push more; refused again, the merge stays local, the coordinator gets a note
-# and the report says so. With the queue live no `publish it with` line is printed.
+# and the report says so. Not live, it pushes the same way, with no queue note
+# (RISA-1563); a `publish it with` line is printed only when the merge stayed local.
 # The hub can't answer: the landing exits 75 with the fence's line, unless --force
 # --by-user, which lands without the queue and says so in the report. --resume makes
 # no queue call, but for a PR landing's quarantine commit still owed (no `quarantined`
@@ -123,6 +128,7 @@
 # --force skips the check requirement, not the sync, and not the doc budget:
 # it also refuses (the config's docBudget hook) when the branch grows a doc that
 # is already over its budget, for every kind of branch (a plan branch lands docs).
+# On an unsynced tip the hook reads the merge with the trunk, built aside (RISA-1838).
 # The PR path also refuses unless the PR is open, its head is the branch's
 # local tip, and Codex's verdict on it is clean (the review command): a clean
 # verdict on an older head carries over plain dev merges that leave the PR's
@@ -139,6 +145,10 @@
 # checked, the follow-ups. Land writes it
 # itself so it exists even if the session dies after merging; agents only add
 # files there. No file for a plan/ branch, a docs-only landing or a failed merge.
+# With inbox.planning the report goes into the inbox store instead (`landings
+# write`, landings.mjs: to-test-<folder>/<same name>.md), and land prints the
+# command that opens it; a store write that fails falls back to the checkout's
+# file and says why: the landing never fails over its report.
 # The same landings post a notice on the notice board (notice.mjs) for six
 # hours: "landed <branch> in dev as <sha>: sync at your next wave boundary".
 # A landing that changes pnpm-lock.yaml or a package.json runs the install in the
@@ -181,13 +191,26 @@ source "$(dirname "$0")/unsynced.sh"
 use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
-proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
+proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file="" to_test_stem="" to_test_name=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
 queue_cli=$land_here/land-queue-cli.mjs
+# queue_leave → leave the landing queue, once: the holder ends and the entry goes.
+# Called as soon as the merge has succeeded, and from land_log_end on every path out.
+queue_leave() {
+  [[ -n $queue_id && -z $queue_left ]] || return 0
+  queue_left=1
+  if [[ -n $queue_holder ]]; then
+    kill "$queue_holder" 2> /dev/null || true
+    wait "$queue_holder" 2> /dev/null || true
+  fi
+  node "$queue_cli" leave --id "$queue_id" > /dev/null 2>&1 ||
+    echo "warning: couldn't leave the landing queue (entry $queue_id): its lease drops it" >&2
+  return 0
+}
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
 while (($#)); do
@@ -283,8 +306,12 @@ pr_seam "$branch"
 # land_log_end is re-armed after it anyway, should that ever change.
 # A landing that exits non-zero without landing is a refusal: land-end also carries its
 # cause (refuse_cause, set just before each refusal path: drift, ci, brake, time-gate,
-# fence, usage; else other) and why (refuse_why, the refusal's first line, 200
-# characters at most). die keeps its message as the why (lib.sh's, plus that).
+# fence, usage, stale-head, codex, docs-budget, precondition, resume, skeptic, tier,
+# tip-moved, queue, gh) and why (refuse_why, the refusal's first line, 200 characters
+# at most). die keeps its message as the why (lib.sh's, plus that). Every die after the
+# EXIT trap below follows a refuse_cause= (land-causes.test.mjs); a die before it
+# (argument parsing: no land-end is logged), a die inside a lib.sh helper and a set -e
+# exit stay other.
 landed=false refuse_cause="" refuse_why=""
 die() {
   refuse_why=${refuse_why:-$*}
@@ -305,7 +332,7 @@ land_log_end() {
     [[ -z $first ]] || refusal+=("why=${first:0:200}")
   fi
   run_log land-end "branch=$branch" "path=$path" "exit:=$rc" "landed:=$landed" "seconds:=$SECONDS" \
-    ${refusal[@]+"${refusal[@]}"}
+    "step=$journal_at" ${refusal[@]+"${refusal[@]}"}
   exit "$rc"
 }
 # The landing journal (land-journal.mjs; the header says what it holds). Its
@@ -315,7 +342,7 @@ journal=$journal_dir/${branch//\//-}.json
 journal_body=${journal%.json}.to-test.md
 journal_bin="$(dirname "$0")/land-journal.mjs"
 # kill_seam NAME → the tests' cut-off: RISA_LAND_KILL_AT=NAME kills a throwaway
-# branch's landing here (each journal step, and `quarantine`).
+# branch's landing here (each journal step, `quarantine`, and a local landing's `push`).
 kill_seam() {
   if [[ -n ${RISA_LAND_KILL_AT:-} && $RISA_LAND_KILL_AT == "$1" && $branch == *throwaway* ]]; then
     kill -KILL $$
@@ -333,6 +360,13 @@ journal_note() { node "$journal_bin" step "$journal" "$journal_at" "$@" 2>/dev/n
 journal_drop() { rm -f "$journal" "$journal_body"; }
 run_log land-start "branch=$branch" "path=$path"
 trap land_log_end EXIT
+# land_signal ARGS… → land-retry.mjs on this run log (a signal: it never fails or stops
+# a landing). retries: two or more failed attempts since the branch's last landing
+# report land-retry:<step>; rescue land-resume: a third --resume in 7 days reports.
+land_signal() {
+  RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/land-retry.mjs" "$@" </dev/null 2>/dev/null || true
+}
+land_signal retries "$branch"
 # read_queue_live → whether the landing queue is live (land-queue-wait.mjs queueLive;
 # no queue call), in queue_live. A resume reads it only for a quarantine commit still
 # owed (finish_from's dev-sync), and makes no other queue call.
@@ -359,6 +393,23 @@ plan_text() {
   fi
 }
 
+# plan_finish [ARG…] → plan-finish.mjs for this topic (a plan/ landing: the skeptic's
+# verdict on a draft row, a store topic's plans leak; then the row loses draft; with
+# --check it only judges), on the backlog's config as backlog_run reads it. Refuses
+# (dies, cause skeptic) with its reason.
+plan_finish() {
+  local out rc=0
+  out=$(
+    # shellcheck source=backlog-config.sh
+    source "$loops_lib_dir/backlog-config.sh"
+    backlog_config "$loops_lib_dir/.." || exit 2
+    cd "$main" && node "$land_here/plan-finish.mjs" "$topic" --repo "$main" --trunk "$drift_ref" \
+      --skeptic-dir "$skeptic_dir" "$@" 2>&1
+  ) || rc=$?
+  ((rc == 0)) || { refuse_cause=skeptic; die "${out:-plan-finish.mjs failed (exit $rc)}"; }
+  [[ -z $out ]] || echo "$out"
+}
+
 # land_sync WHY → instead of the drift refusal, merge the trunk into the branch in
 # its worktree (`sync --force`) and let CI test the synced tip: no local check runs
 # on it. Only where a CI gate will run (a prd/ or hotfix/ branch, no --force, a tier
@@ -367,6 +418,16 @@ plan_text() {
 # branch goes to origin (never forced), and a
 # landing past its PR check reads the PR again (pr_ready).
 LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
+# land_again → how a sync-and-retry hint ends: on the PR path the synced tip must
+# reach the PR and get its review first, or the next land refuses on a stale PR
+# head (RISA-1600).
+land_again() {
+  if [[ $path == pr ]]; then
+    echo "then \`${prd_cmd} pr $what\` to push the synced tip, \`${prd_cmd} review $what --wait\` for the new head, and land again"
+  else
+    echo "then land again"
+  fi
+}
 land_sync() {
   local why=$1 out
   resync_why=""
@@ -380,15 +441,17 @@ land_sync() {
   out=$(cd "$dir" && bash "$land_here/prd.sh" sync --force 2>&1) || {
     printf '%s\n' "$out" >&2
     refuse_cause=drift
-    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), then land again"
+    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), $(land_again)"
   }
   land_syncs=$((land_syncs + 1))
   unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
   synced_report="land synced \`$trunk\` into the branch ($land_syncs time$( ((land_syncs == 1)) || echo s), last: $why): no local check ran on the synced tip, only CI's $tier tier"
   echo "synced: $(git -C "$main" rev-parse --short "$branch")"
   if [[ $path == pr ]]; then
-    git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
+    git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" || {
+      refuse_cause=stale-head
       die "land synced $branch but couldn't push it (never forced: if origin's copy has moved, find out why first); nothing landed"
+    }
   fi
   [[ -z ${pr_read:-} ]] || pr_ready
 }
@@ -410,6 +473,19 @@ land_fence() {
   fence_skipped=$skip
   echo "$fence_skipped"
 }
+# land_migrations → the migration clash check (land-migrations.mjs) against the trunk
+# as the landing sees it (drift_ref), in the project's paths.migrations (else its
+# default): a migration the branch adds must number above every one there. A clash
+# refuses with its lines and the next free number; --force never skips it. Run beside
+# the last land_fence, so the queue's go comes after it.
+land_migrations() {
+  local rc=0 out dir
+  dir=$(config_get paths.migrations 2>/dev/null || true)
+  out=$(node "$land_here/land-migrations.mjs" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
+  ((rc)) || return 0
+  refuse_cause=precondition
+  die "${out:-the migration check (land-migrations.mjs) failed (exit $rc)}"
+}
 # merge_conflicts → whether merging the trunk (drift_ref) into the branch stops on
 # a conflict (git merge-tree: no worktree touched). Dev-brought's verdict can go
 # ahead over one (Markdown both sides changed isn't shared; a file on one side and
@@ -422,38 +498,131 @@ land_fence() {
 merge_conflicts() {
   merge_conflicts_outside "$drift_ref" "$branch"
 }
+# budget_merge → the sha of a commit merging the trunk (drift_ref) into the branch,
+# for the doc budget to read (RISA-1838), the main checkout untouched: git merge-tree
+# --write-tree and commit-tree on git 2.38 or newer, else a merge in a temporary
+# worktree, removed after. Fails (no sha) when the merge conflicts or can't be built:
+# the tip is read then, and the landing's own merge judges the conflict.
+budget_merge() {
+  local v major minor tree tmp sha rc=0
+  local -x GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa GIT_COMMITTER_EMAIL=risa@localhost
+  v=$(git version) || return 1
+  v=${v#git version }
+  IFS=. read -r major minor _ <<< "$v"
+  if ((major > 2 || (major == 2 && ${minor%%[!0-9]*} >= 38))); then
+    tree=$(git -C "$main" merge-tree --write-tree --no-messages "$branch" "$drift_ref" 2>/dev/null) || return 1
+    git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$branch" -p "$drift_ref" -m "doc budget: merge $drift_ref into $branch"
+    return
+  fi
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/risa-land-budget.XXXXXX") || return 1
+  if git -C "$main" -c core.hooksPath=/dev/null worktree add -q --detach "$tmp/merge" "$branch" 2>/dev/null &&
+    git -C "$tmp/merge" -c core.hooksPath=/dev/null merge -q --no-ff --no-verify \
+      -m "doc budget: merge $drift_ref into $branch" "$drift_ref" >/dev/null 2>&1; then
+    sha=$(git -C "$tmp/merge" rev-parse HEAD) || rc=1
+  else
+    rc=1
+  fi
+  git -C "$main" worktree remove --force "$tmp/merge" 2>/dev/null || git -C "$main" worktree prune 2>/dev/null || true
+  rm -rf "$tmp"
+  ((rc == 0)) && echo "$sha"
+}
+# taken_lists_moved → the CI lists the trunk (drift_ref) changed again since the
+# branch last merged it, where the branch holds an older copy it took
+# (trunk_lists, trunk_list_taken; space-separated). trunk_drift leaves CI lists
+# out, but the landing's merge stops on these (both sides changed them from the
+# merge base), so they are drift a sync fixes (RISA-1631). A list only the trunk
+# changed isn't named: the merge brings it in.
+taken_lists_moved() {
+  local base f out=""
+  base=$(git -C "$main" merge-base "$branch" "$drift_ref") || return 0
+  for f in $(trunk_lists "$branch" "$drift_ref"); do
+    git -C "$main" diff --quiet "$base" "$branch" -- "$f" || out+="${out:+ }$f"
+  done
+  echo "$out"
+}
+# judge_drift → judge_unsynced when the trunk drifted (trunk_drift); with no
+# drift but a CI list the branch took and the trunk changed again
+# (taken_lists_moved), resync_why: only a sync lands it.
+judge_drift() {
+  local taken
+  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
+    judge_unsynced
+    return 0
+  fi
+  taken=$(taken_lists_moved)
+  [[ -z $taken ]] || resync_why="$drift_ref changed CI lists $branch took from it ($taken)"
+}
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
-  [[ ! -e $journal ]] ||
+  [[ ! -e $journal ]] || {
+    refuse_cause=resume
     die "a landing of $branch was cut off midway (its journal: $journal): \`${prd_cmd} land --resume $branch\` finishes or undoes it first"
-  git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || die "no branch $branch"
-  [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || die "the main checkout isn't on $trunk"
-  [[ ! -e $(git -C "$main" rev-parse --absolute-git-dir)/MERGE_HEAD ]] || die "the main checkout is in the middle of a merge"
+  }
+  # A store topic's planner works in a checkout detached at the trunk: with no plan
+  # branch, land finishes the plan in the store (its pulled copy saved) and stops.
+  if ! git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null; then
+    [[ -n $planning && $branch == "$plan_prefix"* ]] || { refuse_cause=precondition; die "no branch $branch"; }
+    if [[ -d $dir ]]; then
+      saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
+      [[ $saved != unsaved:* ]] || {
+        refuse_cause=precondition
+        die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land"
+      }
+    fi
+    plan_finish
+    echo "$topic: plan finished in the store"
+    exit 0
+  fi
+  [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || { refuse_cause=precondition; die "the main checkout isn't on $trunk"; }
+  [[ ! -e $(git -C "$main" rev-parse --absolute-git-dir)/MERGE_HEAD ]] || {
+    refuse_cause=precondition
+    die "the main checkout is in the middle of a merge"
+  }
   # A store topic's pulled copy (plans status in its worktree): unsaved edits refuse,
   # so mark_topic_done never judges a stale store plan; a plan branch whose plan is
   # saved and that has nothing committed has nothing left to land.
   if [[ -n $planning && ($branch == "$plan_prefix"* || $branch == "$prd_prefix"*) && -d $dir ]]; then
     saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
     case $saved in
-      unsaved:*) die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land" ;;
+      unsaved:*) refuse_cause=precondition; die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land" ;;
       saved)
         if [[ $branch == "$plan_prefix"* ]] && (($(git -C "$main" rev-list --count "$drift_ref..$branch") == 0)); then
+          plan_finish --branch "$branch"
           echo "Landed already: $topic's plan is in the store, and $branch has nothing more to land"
           exit 0
         fi
         ;;
     esac
   fi
-  (($(git -C "$main" rev-list --count "$drift_ref..$branch") > 0)) || die "nothing to land: $branch has no commits that $drift_ref lacks"
+  (($(git -C "$main" rev-list --count "$drift_ref..$branch") > 0)) || {
+    refuse_cause=precondition
+    die "nothing to land: $branch has no commits that $drift_ref lacks"
+  }
+  # A plan's finish refuses early; it clears the row's draft just before the merge.
+  [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch" --check > /dev/null
   # The project's doc budget (the config's docBudget hook; none set: no budget).
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
   # hooks key never skips it: lib.sh refuses a config that doesn't load.) First of
   # the refusals that read the branch, so none waits on or asks CI (RISA-1588).
+  # On an unsynced tip it reads the merge with the trunk (budget_merge), not the tip:
+  # each side within a budget can still merge over it (RISA-1838).
   if config_get hooks.docBudget >/dev/null 2>&1; then
-    budget_rc=0
-    run_hook docBudget land "$trunk" --head "$branch" --repo "$main" || budget_rc=$?
-    ((budget_rc != 1)) || die "$branch grows a doc that is over its budget: trim it, then land"
-    ((budget_rc == 0)) || die "the doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then land"
+    budget_rc=0 budget_head=$branch budget_base=$trunk
+    if ! git -C "$main" merge-base --is-ancestor "$drift_ref" "$branch" && budget_head=$(budget_merge); then
+      budget_base=$drift_ref
+    else
+      budget_head=$branch
+    fi
+    run_hook docBudget land "$budget_base" --head "$budget_head" --repo "$main" || budget_rc=$?
+    ((budget_rc != 1)) || [[ $budget_head == "$branch" ]] || {
+      refuse_cause=docs-budget
+      die "the merge of $branch with $drift_ref (${budget_head:0:8}, built only to measure) grows a doc that is over its budget: sync and trim it, then land"
+    }
+    ((budget_rc != 1)) || { refuse_cause=docs-budget; die "$branch grows a doc that is over its budget: trim it, then land"; }
+    ((budget_rc == 0)) || {
+      refuse_cause=docs-budget
+      die "the doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then land"
+    }
   fi
   # authorize ACTION TIP → the skeptic's go or the user's word for --ACTION, noted
   # for the report; anything else refuses, naming both ways.
@@ -464,11 +633,15 @@ if [[ -z $resume ]]; then
       echo "--$action: on the user's word (--by-user)"
       return 0
     fi
-    [[ -n $skeptics ]] ||
+    [[ -n $skeptics ]] || {
+      refuse_cause=skeptic
       die "--$action needs a skeptic's go (--skeptic <id>: \`${prd_cmd} prompt skeptic land --evidence <file>\`, then \`${prd_cmd} skeptic record --kind land --action $action --tip $tip …\`) or the user's word (--by-user)"
+    }
     for id in $skeptics; do args+=(--id "$id"); done
-    out=$(node "$(dirname "$0")/land-skeptic.mjs" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}") ||
+    out=$(node "$(dirname "$0")/land-skeptic.mjs" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}") || {
+      refuse_cause=skeptic
       die "--$action refused: $out"
+    }
     verdict_lines+="- \`--$action\`: skeptic $out"$'\n'
     echo "--$action: skeptic $out"
   }
@@ -507,22 +680,26 @@ if [[ -z $resume ]]; then
   # Markdown past its last landing, `rm`, which lands a docs tail from the branch
   # with no worktree (RISA-1205); else the command that puts the worktree back.
   drift_refusal() {
+    local back tail_kind="" line
+    if [[ -d $dir ]]; then
+      line="$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` in $dir, $(land_again): the CI gate tests the synced tip"
+    else
+      case $branch in
+        "$plan_prefix"*) back="${prd_cmd} plan $topic" ;;
+        "$hotfix_prefix"*) back="${prd_cmd} hotfix $topic" ;;
+        *)
+          back="${prd_cmd} start $topic"
+          read -r tail_kind _ < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
+          ;;
+      esac
+      case $tail_kind in
+        empty | plan | docs)
+          line="$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd $main && ${prd_cmd} rm $topic\`" ;;
+        *) line="$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` in it, $(land_again): the CI gate tests the synced tip" ;;
+      esac
+    fi
     refuse_cause=${refuse_cause:-drift} # a brake's refusal set brake first
-    [[ ! -d $dir ]] || die "$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` in $dir, then land again: the CI gate tests the synced tip"
-    local back tail_kind=""
-    case $branch in
-      "$plan_prefix"*) back="${prd_cmd} plan $topic" ;;
-      "$hotfix_prefix"*) back="${prd_cmd} hotfix $topic" ;;
-      *)
-        back="${prd_cmd} start $topic"
-        read -r tail_kind _ < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
-        ;;
-    esac
-    case $tail_kind in
-      empty | plan | docs)
-        die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd $main && ${prd_cmd} rm $topic\`" ;;
-    esac
-    die "$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` in it, and land again: the CI gate tests the synced tip"
+    die "$line"
   }
   # judge_unsynced → the refusals that need no CI: sets unsynced, sets resync_why
   # when a sync fixes it (land_sync runs once the tier is known), or refuses.
@@ -561,15 +738,14 @@ if [[ -z $resume ]]; then
   # With the queue live the drift check and its sync wait for the head (queue_head).
   # Before the queue's wait, only a drift it can't fix: a merge that conflicts where
   # no sync of land's would run (the verdict goes ahead), as judge_unsynced refuses it.
-  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
-    if [[ -z $queue_live ]]; then
-      judge_unsynced
-    elif [[ -z $fixes && $(unsynced_verdict "$drift_ref" "$branch") == go$'\t'* ]] && merge_conflicts; then
-      drift_refusal "the merge with $drift_ref conflicts"
-    fi
+  if [[ -z $queue_live ]]; then
+    judge_drift
+  elif [[ -n $(trunk_drift "$branch" "$drift_ref") && -z $fixes &&
+    $(unsynced_verdict "$drift_ref" "$branch") == go$'\t'* ]] && merge_conflicts; then
+    drift_refusal "the merge with $drift_ref conflicts"
   fi
   if [[ -d $dir ]]; then
-    [[ -z $(git -C "$dir" status --porcelain) ]] || die "uncommitted changes in $dir"
+    [[ -z $(git -C "$dir" status --porcelain) ]] || { refuse_cause=precondition; die "uncommitted changes in $dir"; }
   fi
   # The cross-repo gates (cross-gate.mjs): the tool's own prd/ branch of a plan
   # with sides lands once each side is synced and fully checked; a side's branch
@@ -579,7 +755,10 @@ if [[ -z $resume ]]; then
   cross_rc=0
   cross_line=$(node "$(dirname "$0")/cross-gate.mjs" check --branch "$branch" --main "$main" 2>&1) || cross_rc=$?
   if ((cross_rc)); then
-    [[ -n $force && -n $byuser ]] || die "${cross_line:-the cross-repo gate (cross-gate.mjs) failed (exit $cross_rc)}"
+    [[ -n $force && -n $byuser ]] || {
+      refuse_cause=ci
+      die "${cross_line:-the cross-repo gate (cross-gate.mjs) failed (exit $cross_rc)}"
+    }
     cross_skipped="the cross-repo gate was skipped (--force --by-user): ${cross_line:-exit $cross_rc}"
     echo "$cross_skipped"
   fi
@@ -588,13 +767,20 @@ if [[ -z $resume ]]; then
   # --force --by-user skips it as it skips the cross-repo gate. Again before the journal.
   land_fence
   if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]]; then
-    proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || die "unknown tier $tier (none, static, unit, integration, components, full)"
+    proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || {
+      refuse_cause=tier
+      die "unknown tier $tier (none, static, unit, integration, components, full)"
+    }
     { read -r proposal; read -r proposal_why; read -r tier_status; } <<< "$proposed"
     tier=${tier:-$proposal}
-    [[ $tier_status != refused ]] ||
+    [[ $tier_status != refused ]] || {
+      refuse_cause=tier
       die "--tier none skips the gate, and this diff proposes $proposal ($proposal_why): declare a tier, or --force with a skeptic's go or --by-user"
-    [[ $tier_status != below || -n $why ]] ||
+    }
+    [[ $tier_status != below || -n $why ]] || {
+      refuse_cause=tier
       die "--tier $tier is below the proposal, $proposal ($proposal_why): add --why \"<reason>\", or declare $proposal"
+    }
     tierline="tier $tier (proposed $proposal: $proposal_why)"
     [[ $tier_status != below ]] || tierline+="; below the proposal because: $why"
     echo "tier: $tierline"
@@ -604,17 +790,37 @@ if [[ -z $resume ]]; then
   # synced tip (land_sync), else today's refusal.
   [[ -n $queue_live || -z $resync_why ]] || land_sync "$resync_why"
 fi
+# fetch_trunk → fetch origin's trunk into the main checkout. Another process fetching
+# the same ref at that moment fails it with git's "cannot lock ref": that tries
+# again, 5 tries 0.5 s apart (RISA-1586); any other failure fails at once. git's
+# stderr passes on.
+fetch_trunk() {
+  local err try
+  for try in 1 2 3 4 5; do
+    err=$(git -C "$main" fetch --quiet origin "$trunk" 2>&1 >/dev/null) && return 0
+    [[ $err == *"cannot lock ref"* ]] && ((try < 5)) || {
+      printf '%s\n' "$err" >&2
+      return 1
+    }
+    sleep 0.5
+  done
+}
 # trunk_needs_sync → whether the trunk has moved, since the last look, in a way only
 # a sync fixes (judge_unsynced's verdict); sets resync_why. A fetch first when the
 # drift is measured against origin.
 watch_seen="" watch_conflict=""
 trunk_needs_sync() {
-  local now go why
-  if [[ $drift_ref == origin/* ]]; then git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null || return 1; fi
+  local now go why taken
+  if [[ $drift_ref == origin/* ]]; then fetch_trunk 2>/dev/null || return 1; fi
   now=$(git -C "$main" rev-parse "$drift_ref")
   [[ $now != "$watch_seen" ]] || return 1
   watch_seen=$now
-  [[ -n $(trunk_drift "$branch" "$drift_ref") ]] || return 1
+  if [[ -z $(trunk_drift "$branch" "$drift_ref") ]]; then
+    taken=$(taken_lists_moved)
+    [[ -n $taken ]] || return 1
+    resync_why="$drift_ref changed CI lists $branch took from it ($taken), while CI ran"
+    return 0
+  fi
   if [[ ${RISA_UNSYNCED:-} == off || -n $fixes ]]; then
     resync_why="$trunk moved while CI ran"
     return 0
@@ -695,6 +901,17 @@ run_gate() {
       rerun_flake "$tip0" "$gate_run"
       return 0
     fi
+    # A red branch verdict on a tip that lacks the trunk's changes (RISA-1691): the
+    # trunk may have fixed what failed (in a file the branch doesn't touch, so no
+    # sync was due), so land syncs once and the gate tests the synced tip
+    # (gate_then_unsynced). One sync per red: synced already, it refuses as before;
+    # --fixes and RISA_UNSYNCED=off never land on a red's sync.
+    if [[ $kind == file && $land_syncs == 0 && -z $fixes && ${RISA_UNSYNCED:-} != off ]] &&
+      [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
+      resync_why="the $tier gate failed on a tip that lacks $drift_ref's changes"
+      echo "the $tier gate refused $branch on a tip that lacks $drift_ref's changes (run $gate_run): syncing once, then the gate on the synced tip"
+      return 0
+    fi
     echo "the $tier gate refused $branch: nothing landed" >&2
     refuse_cause=ci
     ((code != 1)) || refuse_cause=brake
@@ -702,7 +919,10 @@ run_gate() {
     refuse_why="the $tier gate refused $branch (${kind:-no verdict}): nothing landed"
     exit "$((code == 0 ? 5 : code))"
   fi
-  [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || die "$branch's tip moved during the gate: nothing landed"
+  [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || {
+    refuse_cause=tip-moved
+    die "$branch's tip moved during the gate: nothing landed"
+  }
   gate_kind=$kind
   checkline="CI $kind at $ran on ${at:0:7} (run $gate_run)"
   echo "check: $checkline"
@@ -723,17 +943,25 @@ tooling_gate() {
   local tip plan cmd log pid changed_files rc=0 started=$SECONDS
   tip=$(git -C "$main" rev-parse "$branch")
   [[ $tip != "$tooling_tested" ]] || return 0
-  changed_files=$(git -C "$main" diff --name-only "$drift_ref...$branch") ||
+  changed_files=$(git -C "$main" diff --name-only "$drift_ref...$branch") || {
+    refuse_cause=ci
     die "couldn't read $branch's changed files for its tooling tests: nothing landed"
+  }
   changed_files=$(grep -vE "$docs_re" <<< "$changed_files" || true)
   [[ -n $changed_files ]] || return 0
-  plan=$(node "$land_here/check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") ||
+  plan=$(node "$land_here/check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") || {
+    refuse_cause=ci
     die "check-plan.mjs couldn't read $branch's changed files for its tooling tests: nothing landed"
+  }
   [[ $(sed -n 2p <<< "$plan") != 0 ]] || return 0
-  cmd=$(project_command toolingTests 2>/dev/null) || cmd=$(project_command check) ||
+  cmd=$(project_command toolingTests 2>/dev/null) || cmd=$(project_command check) || {
+    refuse_cause=ci
     die "the config sets neither commands.toolingTests nor commands.check, for $branch's tooling tests: nothing landed"
-  [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] ||
+  }
+  [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] || {
+    refuse_cause=ci
     die "$branch changes tooling, whose tests run in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
+  }
   echo "tier none, and $branch changes tooling: running its tooling tests (\`$cmd\`) on ${tip:0:7} at the landing queue's head"
   log=$(mktemp "${TMPDIR:-/tmp}/risa-land-tooling.XXXXXX")
   (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$land_here/lease.sh" run check --label "tooling tests of $branch" -- \
@@ -758,7 +986,10 @@ tooling_gate() {
     exit 5
   fi
   rm -f "$log"
-  [[ $(git -C "$main" rev-parse "$branch") == "$tip" ]] || die "$branch's tip moved during the tooling tests: nothing landed"
+  [[ $(git -C "$main" rev-parse "$branch") == "$tip" ]] || {
+    refuse_cause=tip-moved
+    die "$branch's tip moved during the tooling tests: nothing landed"
+  }
   tooling_tested=$tip
   checkline="tooling tests (\`$cmd\`) passed on ${tip:0:7}"
   echo "check: $checkline"
@@ -829,7 +1060,7 @@ gate_then_unsynced() {
       gate_rerun=""
       continue
     fi
-    if [[ -z $resync_why && -z $unsynced && -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+    if [[ -z $resync_why && -z $unsynced ]]; then judge_drift; fi
     [[ -n $resync_why ]] || land_unsynced
     [[ -n $resync_why ]] || return 0
     land_sync "$resync_why"
@@ -867,7 +1098,7 @@ land_unsynced() {
     [[ -z $unsynced_tc ]] || typecheck_merge "$now" "$lint"
     [[ -z $resync_why ]] || return 0
     if [[ $drift_ref == origin/* ]]; then
-      git -C "$main" fetch --quiet origin "$trunk" || drift_refusal "couldn't read origin/$trunk again"
+      fetch_trunk || drift_refusal "couldn't read origin/$trunk again"
     fi
     [[ $(git -C "$main" rev-parse "$drift_ref") != "$now" ]] && {
       if ((pass > 1)); then resync_why="it moved again during the typecheck"; return 0; fi
@@ -877,7 +1108,10 @@ land_unsynced() {
     [[ -z $unsynced_tc ]] || refuse_dev_brake "$now"
     break
   done
-  [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || die "$branch's tip moved during the typecheck: nothing landed"
+  [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || {
+    refuse_cause=tip-moved
+    die "$branch's tip moved during the typecheck: nothing landed"
+  }
   n=$(unsynced_commits "$base" "$now")
   ran="only the merged result's typecheck ran"
   [[ -z $lint ]] || ran="only the merged result's typecheck and lint ran"
@@ -896,11 +1130,39 @@ land_unsynced() {
   unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, $shared; $ran"
   echo "$unsynced_report"
 }
-# flake_args → the `ci file` arguments for this landing. A local landing outside the
-# landing queue never pushes: publishing dev stays the keeper's.
+# land_pickup_ok SHA → true when the trunk land_push_trunk (lib.sh) just picked up,
+# at SHA, can take the branch as an unsynced landing would (RISA-1519): the same
+# refusals as judge_unsynced and land_unsynced (RISA_UNSYNCED=off, --fixes, a
+# skeptic's --force, a CI brake, dev-brought's verdict, a conflicting merge, dev's
+# brake), then the merge's typecheck, with the lint the verdict asks for, in the
+# worktree. False keeps land_push_trunk's refusal; typecheck_merge's own refusals
+# (a conflict, a held lease, a worktree off its tip) still die with theirs.
+land_pickup_ok() {
+  local verdict lint resync_was=$resync_why ok=0
+  [[ ${RISA_UNSYNCED:-} != off && -z $fixes && $gate_kind != brake ]] || return 1
+  [[ -z $force || -n $byuser ]] || return 1
+  verdict=$(unsynced_verdict "$1" "$branch")
+  [[ $verdict == go$'\t'* ]] || return 1
+  lint=$(cut -f4 <<< "$verdict")
+  ! merge_conflicts_outside "$1" "$branch" || return 1
+  if [[ -z $force ]]; then
+    unsynced_dev_brake "$1"
+    [[ -z $dev_brake ]] || return 1
+  fi
+  docs_only "$1" "$branch" && return 0
+  [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == $(git -C "$main" rev-parse "$branch") ]] || return 1
+  [[ -z $(git -C "$dir" status --porcelain) ]] || return 1
+  resync_why=""
+  typecheck_merge "$1" "$lint"
+  [[ -z $resync_why ]] || ok=1
+  resync_why=$resync_was
+  return "$ok"
+}
+# flake_args → the `ci file` arguments for this landing. A local landing whose merge
+# origin refused (local_only) files without a push, like its trunk.
 flake_args() {
   printf '%s\n' file "$branch" --base "$gate_base" --run "$gate_run"
-  if [[ $path == local && -z $queue_id ]]; then echo --no-push; fi
+  if [[ $path == local && -n $local_only ]]; then echo --no-push; fi
 }
 flake_retry() {
   [[ $gate_flakes == 1 ]] || return 0
@@ -917,7 +1179,11 @@ file_flakes() {
   retry=$(flake_retry)
   (cd "$main" && node "$ci_bin" "${args[@]}") && return 0
   echo "landed, but the flakes weren't all filed. Retry: $retry" >&2
-  if [[ -n $to_test_file ]]; then echo "- The flakes weren't all filed. Retry: \`$retry\`" >> "$to_test_file"; fi
+  local bullet="- The flakes weren't all filed. Retry: \`$retry\`"
+  if [[ -n $to_test_name ]]; then
+    (cd "$main" && node "$land_here/landings.mjs" append "$to_test_name" --text "$bullet") ||
+      echo "couldn't add the retry to the landing report $to_test_name" >&2
+  elif [[ -n $to_test_file ]]; then echo "$bullet" >> "$to_test_file"; fi
   return 5
 }
 
@@ -953,6 +1219,7 @@ queue_join() {
     queue_skipped="the landing queue was skipped (--force --by-user): ${line:-no answer from the hub}"
     echo "$queue_skipped"
   elif ((rc)); then
+    refuse_cause=queue
     die "$branch couldn't join the landing queue (land-queue-cli.mjs enter, exit $rc): nothing landed"
   fi
   # One holder an entry: a re-entry that got its entry back keeps it; a new entry (the
@@ -995,12 +1262,17 @@ queue_reenter() {
 # the gate runs next, on the synced tip.
 queue_head() {
   if [[ $drift_ref == origin/* ]]; then
-    git -C "$main" fetch --quiet origin "$trunk" || die "couldn't fetch origin/$trunk at the landing queue's head: nothing landed"
+    fetch_trunk || {
+      refuse_cause=queue
+      die "couldn't fetch origin/$trunk at the landing queue's head: nothing landed"
+    }
   else
-    (dev_sync "$branch at the landing queue's head") ||
+    (dev_sync "$branch at the landing queue's head") || {
+      refuse_cause=queue
       die "dev-sync stopped at the landing queue's head: fix what it says, then land again; nothing landed"
+    }
   fi
-  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+  judge_drift
   [[ -z $resync_why ]] || land_sync "$resync_why"
 }
 # queue_commit → the queue's go for the merge, after the last land_fence and before
@@ -1017,6 +1289,7 @@ queue_commit() {
     exit 75
   fi
   queue_losses=$((queue_losses + 1))
+  ((queue_losses < QUEUE_LOSS_MAX)) || refuse_cause=queue
   ((queue_losses < QUEUE_LOSS_MAX)) ||
     die "$branch lost the landing queue's lock before its merge: nothing landed; land again (it lost it $queue_losses times)"
   queue_back="$branch lost the landing queue's lock before its merge"
@@ -1028,22 +1301,10 @@ gate_to_commit() {
   while :; do
     gate_then_unsynced
     land_fence
+    land_migrations
     queue_commit && return 0
     queue_reenter
   done
-}
-# queue_leave → leave the landing queue, once: the holder ends and the entry goes.
-# Called as soon as the merge has succeeded, and from land_log_end on every path out.
-queue_leave() {
-  [[ -n $queue_id && -z $queue_left ]] || return 0
-  queue_left=1
-  if [[ -n $queue_holder ]]; then
-    kill "$queue_holder" 2> /dev/null || true
-    wait "$queue_holder" 2> /dev/null || true
-  fi
-  node "$queue_cli" leave --id "$queue_id" > /dev/null 2>&1 ||
-    echo "warning: couldn't leave the landing queue (entry $queue_id): its lease drops it" >&2
-  return 0
 }
 # hot_line → the landing report's line for a landing sent to the front (--hot), naming
 # whose word it was; none outside the queue, where it changed nothing.
@@ -1051,27 +1312,29 @@ hot_line() {
   [[ -n $hot_by && -n $queue_id ]] || return 0
   if [[ $hot_by == user ]]; then echo "hot lane: by the user"; else echo "hot lane: by a coordinator"; fi
 }
-# push_local_landing → in the landing queue, a local landing's push of the trunk to
-# origin after its merge and before it leaves: fast-forward only (never forced), under
-# the backlog lock, never fatal. Refused: dev-sync once and one push more. Refused
-# again: the merge stays local (local_only, for the report) and the coordinator gets a note.
+# push_local_landing → a local landing's push of the trunk to origin after its merge
+# (in the landing queue, before it leaves; RISA-1563: queue or not): fast-forward only
+# (never forced), under the backlog lock, never fatal. Refused: dev-sync once and one
+# push more. Refused again: the merge stays local (local_only, for the report) and, in
+# the queue, the coordinator gets a note.
 push_local_landing() {
   local machine
   if (with_backlog_lock git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk"); then
-    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")), holding the landing queue"
+    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk"))"
     return 0
   fi
   echo "origin refused the push of $trunk: dev-sync, then one push more"
   if (dev_sync "$branch") &&
     (with_backlog_lock git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk"); then
-    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")) after dev-sync, holding the landing queue"
+    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")) after dev-sync"
     return 0
   fi
+  local_only="the merge is in the main checkout's $trunk only: origin refused its push twice, and the next push of $trunk publishes it"
+  echo "$local_only" >&2
+  [[ -n $queue_id ]] || return 0
   machine=$(node --input-type=module -e 'const { thisMachine } = await import(process.argv[1]); console.log(thisMachine())' \
     "$land_here/live-backend.mjs" 2> /dev/null) || machine=""
   [[ -n $machine ]] || machine=$(hostname -s 2> /dev/null || echo "?")
-  local_only="the merge is in the main checkout's $trunk only: origin refused its push twice, and the next push of $trunk publishes it"
-  echo "$local_only" >&2
   node "$queue_cli" note "$branch landed on $machine in the local $trunk only: the local $trunk holds a merge origin has not got (origin refused its push twice); the next push of $trunk publishes it" ||
     echo "warning: couldn't tell the coordinator that the merge is local only (ignored)" >&2
   return 0
@@ -1105,14 +1368,16 @@ try_lines() {
 }
 # render_to_test PR_URL → before the merge, the to-test file's body into the
 # journal ($journal_body), with @@LANDED_AS@@ for the commit the merge makes,
-# and its name (to-test/<date>-<time>-<topic>.md in the main checkout) in
-# $to_test_file. place_to_test writes it after the merge, a resume too.
+# and its name: with the store holding reports ($planning), the stem
+# (<date>-<time>-<topic>) in $to_test_stem; else to-test/<date>-<time>-<topic>.md
+# in the main checkout, in $to_test_file. place_to_test writes it after the merge,
+# a resume too.
 render_to_test() {
   [[ -n $want_to_test ]] || return 0
-  local dir_t="$main/to-test" slug file n=1 items open_items title unchecked=()
+  local slug stem file="" items open_items title unchecked=()
   slug=${topic//\//-}
-  file="$dir_t/$(date +%Y-%m-%d-%H%M)-$slug.md"
-  while [[ -e $file ]]; do n=$((n + 1)); file="$dir_t/$(date +%Y-%m-%d-%H%M)-$slug-$n.md"; done
+  stem="$(date +%Y-%m-%d-%H%M)-$slug"
+  [[ -n $planning ]] || file=$(free_to_test_file "$stem")
   mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp "${TMPDIR:-/tmp}/risa-land-journal.XXXXXX")
   [[ -z $force ]] || unchecked+=("the check was skipped (--force)")
   [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
@@ -1183,20 +1448,52 @@ render_to_test() {
     echo
     next_steps | sed 's/^  /- /'
   } > "$journal_body" || { echo "couldn't write the to-test file's body ($journal_body)"; return 0; }
-  to_test_file=$file
+  if [[ -n $planning ]]; then to_test_stem=$stem; else to_test_file=$file; fi
+}
+# free_to_test_file STEM → the main checkout's to-test/STEM.md, or the first free
+# STEM-2.md, STEM-3.md, ….
+free_to_test_file() {
+  local file="$main/to-test/$1.md" n=1
+  while [[ -e $file ]]; do n=$((n + 1)); file="$main/to-test/$1-$n.md"; done
+  echo "$file"
 }
 # place_to_test → after the merge, the to-test file from its body, naming the
 # commit the landing made; one already there (written before a cut-off) stays.
+# With $to_test_stem (the store holds reports), it goes into the store through
+# `landings write` (idempotent: a resume writes no second one), its name kept in the
+# journal (toTestName); a write that fails falls back to the checkout's file.
 place_to_test() {
-  [[ -n $want_to_test && -n $to_test_file ]] || return 0
-  local commit
-  if [[ -e $to_test_file ]]; then echo "to-test file: $to_test_file (already written)"; return 0; fi
-  [[ -e $journal_body ]] || { echo "couldn't write the to-test file: its body ($journal_body) is gone"; to_test_file=""; return 0; }
+  [[ -n $want_to_test && (-n $to_test_file || -n $to_test_stem) ]] || return 0
+  local commit with_sha why
+  if [[ -n $to_test_name ]]; then
+    echo "landing report: $to_test_name (inbox store) · open: ${prd_cmd} landings show $to_test_name (already written)"
+    return 0
+  fi
+  if [[ -n $to_test_file && -e $to_test_file ]]; then echo "to-test file: $to_test_file (already written)"; return 0; fi
+  [[ -e $journal_body ]] || { echo "couldn't write the to-test file: its body ($journal_body) is gone"; to_test_file=""; to_test_stem=""; return 0; }
   if [[ $path == pr ]]; then
     git -C "$main" fetch -q origin "$trunk" 2>/dev/null || true
     commit=$(git -C "$main" rev-parse --short "origin/$trunk" 2>/dev/null || git -C "$main" rev-parse --short "$trunk")
   else
     commit=$(git -C "$main" rev-parse --short "$trunk")
+  fi
+  if [[ -z $to_test_file ]]; then
+    with_sha="${journal_body%.md}.landed.md"
+    if sed "s/@@LANDED_AS@@/$commit/" "$journal_body" > "$with_sha" &&
+      to_test_name=$( (cd "$main" && node "$land_here/landings.mjs" write --name "$to_test_stem" --from "$with_sha") 2> "$with_sha.err"); then
+      rm -f "$with_sha" "$with_sha.err"
+      journal_note "toTestName=$to_test_name"
+      kill_seam to-test-written
+      echo "landing report: $to_test_name (inbox store) · open: ${prd_cmd} landings show $to_test_name"
+      return 0
+    fi
+    why=$(grep -m1 '^landings: ' "$with_sha.err" 2>/dev/null || grep -m1 . "$with_sha.err" 2>/dev/null || true)
+    why=${why#landings: }
+    rm -f "$with_sha" "$with_sha.err"
+    to_test_name=""
+    echo "couldn't write the landing report to the store: ${why:-landings write failed}"
+    to_test_file=$(free_to_test_file "$to_test_stem")
+    journal_note "toTest=$to_test_file"
   fi
   mkdir -p "$(dirname "$to_test_file")" &&
     sed "s/@@LANDED_AS@@/$commit/" "$journal_body" > "$to_test_file" ||
@@ -1269,8 +1566,10 @@ restart_services() {
 # printed for the run-through report (a Markdown-only landing has no to-test file).
 skeptic_report() {
   local declines
-  [[ -z $skeptic_tip || $(git -C "$main" rev-parse "$branch") == "$skeptic_tip" ]] ||
+  [[ -z $skeptic_tip || $(git -C "$main" rev-parse "$branch") == "$skeptic_tip" ]] || {
+    refuse_cause=tip-moved
     die "$branch's tip moved after the skeptic's check: nothing landed"
+  }
   declines=$(node "$(dirname "$0")/land-skeptic.mjs" declines --dir "$skeptic_dir" --topic "$topic" 2>/dev/null) || declines=""
   [[ -z $declines ]] || verdict_lines+=$(sed 's/^/- /' <<< "$declines")$'\n'
   if [[ -n $verdict_lines ]]; then
@@ -1373,6 +1672,20 @@ quarantine_resume() {
   quarantine_commit "$branch at the landing queue's head" || true
   queue_leave
 }
+# mark_hotfix_items → after a hotfix/ landing, each in-progress item its commit subjects
+# name lands with the commit naming it, its owner cleared (backlog hotfix-landed,
+# RISA-1744): the item may be another topic's, which no sweep of this branch reaches.
+# Never fails the landing; a resume runs it again.
+mark_hotfix_items() {
+  [[ $branch == "$hotfix_prefix"* ]] || return 0
+  local out
+  if out=$(cd "$main" && backlog_run hotfix-landed "$branch" "${tip:-$branch}" 2>&1); then
+    out=${out##*$'\n'}
+    [[ $out == "landed: none" ]] || echo "Hotfix items $out"
+  else
+    echo "warning: couldn't mark the items $branch names landed (${out##*$'\n'}): \`$(tool_command backlog) hotfix-landed $branch ${tip:-$branch}\`" >&2
+  fi
+}
 # mark_topic_done → after a prd/ landing, the topic's done flag when this was its
 # last landing (B-431): its plan (the landed tip's) has no slice left, its row
 # isn't standing or done already, and every one of its items is landed. So a
@@ -1393,17 +1706,36 @@ mark_topic_done() {
   fi
   if (cd "$main" && backlog_run prd set "$topic" "flags=$flags" >/dev/null); then
     echo "Marked $topic done in the PRD registry (its last landing: no slice left, every item landed)"
+    announce_checkpoints
   else
     echo "warning: couldn't mark $topic done ($(tool_command backlog) prd set $topic flags=$flags)" >&2
   fi
+}
+# announce_checkpoints → once mark_topic_done marked $topic done (once per topic, so
+# once per row): the held follow-on rows after it now due their checkpoint
+# (checkpoint-due.mjs, on the backlog's config as backlog_run reads it), echoed and
+# messaged to this project's backlog session. Never fails the landing.
+announce_checkpoints() {
+  local lines
+  lines=$(
+    # shellcheck source=backlog-config.sh
+    source "$loops_lib_dir/backlog-config.sh"
+    backlog_config "$loops_lib_dir/.." || exit 2
+    cd "$main" && node "$loops_lib_dir/checkpoint-due.mjs" --followed "$topic" 2>/dev/null
+  ) || return 0
+  [[ -n $lines ]] || return 0
+  echo "$lines"
+  node "$loops_lib_dir/message.mjs" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
+    echo "warning: couldn't message the backlog session the checkpoints due above" >&2
+  return 0
 }
 # next_steps → what the main checkout needs after the landing.
 next_steps() {
   # Already after the landing: the hook's notes (shared with ready.sh's report) drop their "after landing".
   landing_hook notes <<< "$changed" | sed 's/ after landing$//; s/^/  /'
-  # In the landing queue the landing pushed it (push_local_landing): a push by hand
-  # would be outside the lock.
-  [[ $path == local && -z $queue_id ]] && echo "  publish it with: git -C $main push origin $trunk"
+  # The landing pushed it (push_local_landing): a push by hand only when origin refused
+  # it twice (local_only).
+  [[ $path == local && -n $local_only ]] && echo "  publish it with: git -C $main push origin $trunk"
   [[ -z $local_only ]] || echo "  $local_only"
   if [[ $branch == "$prd_prefix"* ]]; then echo "  when the whole PRD is done: ${prd_cmd} rm $name"; else echo "  then: ${prd_cmd} rm $name"; fi
 }
@@ -1414,7 +1746,7 @@ journal_start() {
   render_to_test "${url:-}"
   closing=$(closing_items)
   journal_step "$1" "branch=$branch" "path=$path" "tip=$(git -C "$main" rev-parse "$branch")" "msg=$msg" \
-    "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" \
+    "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" "toTestStem=$to_test_stem" \
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
     "gateRun=$gate_run" "pid=$$" "closing=$closing" "${@:2}"
 }
@@ -1440,8 +1772,10 @@ finish_from() {
         retry=$(flake_retry)
         # A resume that still owes the quarantine commit makes it in the landing queue.
         [[ -z $resume || -n $quarantined ]] || quarantine_resume
-        (dev_sync "$branch") ||
+        (dev_sync "$branch") || {
+          refuse_cause=queue
           die "PR #$number is merged on GitHub, but dev-sync stopped: fix what it says, then \`${prd_cmd} land --resume $branch\` (it syncs dev${retry:+, then files the flakes: \`$retry\`})"
+        }
         # The closed items' quarantine lines: GitHub made the merge commit, so a trunk
         # commit of its own; made already at the queue's head (quarantined), not again.
         [[ -n $quarantined ]] ||
@@ -1450,7 +1784,8 @@ finish_from() {
       flakes) file_flakes || filed=$? ;;
     esac
   done
-  [[ -n $go ]] || die "no step $1 to finish from on the $path path"
+  [[ -n $go ]] || { refuse_cause=resume; die "no step $1 to finish from on the $path path"; }
+  mark_hotfix_items
   mark_topic_done
   # A landing that changes dependencies brings the main checkout's install up to
   # date when that's safe, else posts a notice (install_main; B-432).
@@ -1461,6 +1796,15 @@ finish_from() {
   next_steps
   exit "$filed"
 }
+# resume_push → a resumed local landing's push of the trunk, when origin's trunk
+# doesn't hold the local one's tip (or can't be fetched).
+resume_push() {
+  if git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null &&
+    git -C "$main" merge-base --is-ancestor "refs/heads/$trunk" "refs/remotes/origin/$trunk" 2>/dev/null; then
+    return 0
+  fi
+  push_local_landing
+}
 # resume_landing → --resume: the journal's record and what git and GitHub say
 # now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
@@ -1469,10 +1813,13 @@ resume_landing() {
     echo "no cut-off landing of $branch: there's no journal ($journal), so nothing to finish or undo"
     exit 0
   fi
+  # Only a resume that finds a journal rescued something (RISA-1821).
+  land_signal rescue land-resume --evidence "land --resume $branch"
   while IFS= read -r -d '' k && IFS= read -r -d '' v; do
     case $k in
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
       wantToTest) want_to_test=$v ;; toTest) to_test_file=$v ;; toTestBody) journal_body=$v ;;
+      toTestStem) to_test_stem=$v ;; toTestName) to_test_name=$v ;;
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
       pid) pid=$v ;; noticed) noticed=$v ;; closing) closing=$v ;; quarantined) quarantined=$v ;;
     esac
@@ -1518,6 +1865,10 @@ resume_landing() {
     finish)
       journal_step "$step" "pid=$$"
       landed=true
+      # A local landing cut off between its merge and its push (RISA-1563): origin's
+      # trunk lacks the local tip, so the push runs now (fast-forward only, safe to
+      # repeat); refused twice, local_only and the publish line say so.
+      [[ $path != local ]] || resume_push
       finish_from "$from"
       ;;
     *)
@@ -1532,12 +1883,16 @@ if [[ $path == local ]]; then
   queue_enter
   gate_to_commit
   skeptic_report
+  [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch"
   journal_start merge
-  git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" ||
+  git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" || {
+    refuse_cause=resume
     die "the merge of $branch stopped: \`${prd_cmd} land --resume $branch\` undoes it"
+  }
   landed=true
   drop_quarantine amend
-  [[ -z $queue_id ]] || push_local_landing
+  kill_seam push
+  push_local_landing
   queue_leave
   echo
   echo "Landed $branch in $trunk as $(git -C "$main" rev-parse --short HEAD): $msg"
@@ -1551,7 +1906,7 @@ if [[ $path == local ]]; then
 fi
 
 # The PR path.
-number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs (gh auth status?)"
+number=$(pr_for "$branch") || { refuse_cause=gh; die "gh couldn't list $branch's PRs (gh auth status?)"; }
 # No open PR: land opens it with pr.sh (RISA-1517), which pushes the trunk and the
 # branch and prints the PR's URL; land has judged the drift already. When pr.sh
 # fails, or there is still none, it stops as before.
@@ -1561,21 +1916,21 @@ if [[ -z $number ]]; then
   [[ -z $tier ]] || pr_args+=(--tier "$tier")
   [[ -z $why ]] || pr_args+=(--why "$why")
   if bash "$land_here/pr.sh" "$branch" "${pr_args[@]}"; then
-    number=$(pr_for "$branch") || die "gh couldn't list $branch's PRs (gh auth status?)"
+    number=$(pr_for "$branch") || { refuse_cause=gh; die "gh couldn't list $branch's PRs (gh auth status?)"; }
   else
     echo "pr.sh couldn't open the PR (above)" >&2
   fi
 fi
-[[ -n $number ]] || die "no open PR from $branch into $trunk: open it with \`${prd_cmd} pr $what\`"
+[[ -n $number ]] || { refuse_cause=gh; die "no open PR from $branch into $trunk: open it with \`${prd_cmd} pr $what\`"; }
 # pr_read_head POLL WHAT → raw, v, head, state and url from PR #number (dying with
-# WHAT when gh can't read it). Just after a push (land_sync's, or the head push
+# WHAT, cause gh, when gh can't read it). Just after a push (land_sync's, or the head push
 # below), GitHub may still name the old head for a moment: with POLL set it reads
 # again, up to 5 more times RISA_LAND_HEAD_SLEEP seconds apart (2; the tests' 0),
 # until the head is the tip (RISA-1530, RISA-1612).
 pr_read_head() {
   local tries=0
   while :; do
-    raw=$(pr_state "$number") || die "$2"
+    raw=$(pr_state "$number") || { refuse_cause=gh; die "$2"; }
     v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
     head=$(field headSha) state=$(field state) url=$(field url)
     [[ $head != "$tip" && -n $1 && $tries -lt 5 ]] || break
@@ -1594,13 +1949,18 @@ pr_ready() {
   # A stale PR head: under --no-review there's no Codex verdict to protect, so land
   # pushes the tip (never forced) and reads the PR again; else it refuses.
   if [[ $head != "$tip" ]]; then
-    [[ -n $noreview ]] ||
+    [[ -n $noreview ]] || {
+      refuse_cause=stale-head
       die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
-    git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" ||
+    }
+    git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" || {
+      refuse_cause=stale-head
       die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: if origin's copy has moved, find out why first)"
+    }
     head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it (--no-review)"
     echo "$head_pushed"
     pr_read_head 1 "gh couldn't read PR #$number after the push"
+    [[ $head == "$tip" ]] || refuse_cause=stale-head
     [[ $head == "$tip" ]] ||
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
@@ -1608,6 +1968,7 @@ pr_ready() {
   if [[ $state != clean && $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
     echo "$line: no Codex verdict needed, the diff against $drift_ref is Markdown only (PR #$number is open with the local tip as its head)"
   elif [[ $state != clean ]]; then
+    [[ -n $noreview ]] || refuse_cause=codex
     [[ -n $noreview ]] ||
       die "Codex's verdict on PR #$number isn't clean ($line): \`${prd_cmd} review $what\`; --no-review needs a skeptic's go (--skeptic <id>) or --by-user"
     # A re-read after land_sync: the user's word holds and is noted once; a
@@ -1621,7 +1982,7 @@ pr_ready() {
   else
     echo "$line"
   fi
-  repo=$(gh_repo) || die "gh couldn't name origin's repository"
+  repo=$(gh_repo) || { refuse_cause=gh; die "gh couldn't name origin's repository"; }
   merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --match-head-commit "$tip" --delete-branch)
   pr_read=1
 }
@@ -1640,8 +2001,10 @@ fi
 journal_start push
 land_push_trunk
 journal_step merge
-"${merge[@]}" ||
+"${merge[@]}" || {
+  refuse_cause=gh
   die "gh couldn't merge PR #$number ($url): see the PR, then \`${prd_cmd} land --resume $branch\` (it finishes the landing if the merge went in, else undoes it)"
+}
 landed=true
 quarantine_at_head
 queue_leave

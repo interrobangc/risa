@@ -8,8 +8,6 @@ source "$(dirname "$0")/lib.sh"
 bin=$(dirname "$0")
 # The model plan, backlog and hotfix sessions run on unless --model names another.
 agent_model=opus
-# The inbox session's: Opus at low effort, for fast, accurate replies (inbox-settings.json sets low effort, fast mode off).
-inbox_model=opus
 # Every command runs on .nvmrc's Node, whatever shell called it.
 use_node || true
 
@@ -22,6 +20,7 @@ ${prd_cmd} <command>
                               the dispatcher (running, paused and why, stopped; its last line) and its code (current or
                               stale); lease holders; the load;
                               the workers (each lease, ${prd_cmd} command and slice agent: age, usual time, state)
+                              the waits (each live job watch: id, condition, role, age; restarting while re-armed)
     status --short            only the counts (PRD worktrees of the cap, slices in flight, sessions live), the
                               holds, the dispatcher's line and anything stuck or dead (a stuck session, a check
                               over its usual time, a RISA: flag)
@@ -103,11 +102,15 @@ ${prd_cmd} <command>
                               (finished-looking live sessions, branches without a worktree, registry rows
                               that look done); --yes removes the safe
                               ones and files the ask list as one report (prompt tidy: the haiku brief)
-    ship <version> [--dry-run] [--from <phase>] [--at <sha>]   ship a version through the project's hooks, one phase each:
+    ship <version> [--dry-run] [--from <phase>] [--at <sha>] [--by user|coordinator] [--for <id>]   ship a version through the project's hooks, one phase each:
                               check (hooks.shipCheck), ship (hooks.ship), smoke (shipSmoke), notify (shipNotify);
                               a failed ship resumes where it stopped (.loops/.ships/<version>.json), --from reruns
                               from a phase; --dry-run runs only the checks; --at sets RISA_SHIP_AT for every hook
-                              (else check's tip= sets it for the later ones); one report when it ends. Only on your word
+                              (else check's tip= sets it for the later ones); one report when it ends. Only on your word;
+                              --by coordinator --for <id> ships an urgent fix's next patch alone (ship-starter.mjs)
+    release safe <version> [--project P] [--by WHO]   mark a shipped release safe on the hub (project risa,
+                              by backlog by default): only a safe release is a project's pin-bump target
+    release list [--project P]   each shipped release: its ship time and safe (when, by whom) or not safe
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
@@ -211,6 +214,11 @@ ${prd_cmd} <command>
                               --at (HH:MM, an ISO time, +<n>m): waiting until then; --rearm: the tick starts
                               it again, once, after its runner was lost
     job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start, then wait
+    job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]   a wait: checks
+                              the condition (commit:<text>, ci:<sha>, review:<topic>, time:<when>, cmd -- <command>)
+                              each minute until met, then tells the role (backlog, orchestrator:<topic>,
+                              planner:<topic>) in its mailbox; restarted whenever its runner is gone; prints the id
+                              and the job wait line to run in the background
     job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
     job list [--mine] [--all] [--json]   running jobs and those ended in the last day (--all: every one); --mine: yours, in this checkout
     job show <id>             its record's fields and its log's last 30 lines
@@ -385,10 +393,10 @@ ${prd_cmd} <command>
     land ${plan_prefix}<topic>         a plan branch: always a local merge
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
                               exit 3 asks (an unknown state, or a merge that isn't its own)
-    review <topic|branch> [--json] [--wait [min]] [--again] [--resolve <threadId>]
+    review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]
                               Codex's verdict on the branch's open PR into dev (clean, findings, waiting,
-                              stale) and its findings; --again asks Codex again, --resolve closes a declined
-                              thread, --wait polls until Codex answers on the head (exit 0/1/2, 4 out of credits, 75 timed out);
+                              stale) and its findings; --again asks Codex again, --reply answers a thread
+                              (before --resolve), --resolve closes a fixed or declined thread, --wait polls until Codex answers on the head (exit 0/1/2, 4 out of credits, 75 timed out);
                               a clean verdict carries over a plain dev merge
     pr <topic|${hotfix_prefix}name> [-m subject] [--tier <t> [--why "<reason>"]]   push dev (fast-forward only) and the branch, then open its PR into
                               dev, or update the open one (title: the landing subject; body: backlog items,
@@ -417,7 +425,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help tend "
 known_cmds+=" message messages fleet job db activity "
-known_cmds+=" coordinator "
+known_cmds+=" coordinator release "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -647,7 +655,9 @@ case $cmd in
     # outside the repository, so neither AGENTS.md nor the project's memory loads.
     # --dir and --managed are the reopen's and rotation's (open-session.mjs,
     # rotate-into.sh): the recorded directory, and the dispatcher's record. They
-    # pass no --model, so a reopen or rotation is always on inbox_model.
+    # pass no --model, so a reopen or rotation is always on the machine config's
+    # sessions.inboxModel (machine.mjs inbox-model: opus without it; low effort,
+    # for fast, accurate replies); a hand start's --model wins.
     # With an inbox store (the config's inbox group) it is one session for every
     # project on this machine: opened from the main checkout of the inbox keeper
     # (home.mjs inbox-repo: the machine config's first repo with inbox whose work
@@ -665,7 +675,8 @@ case $cmd in
       fi
     fi
     unset RISA_INBOX_FROM
-    model=$inbox_model dir=${RISA_INBOX_DIR:-$HOME/.risa/inbox} managed=()
+    model=$(node "$loops_lib_dir/machine.mjs" inbox-model) || die "inbox: the machine config didn't load"
+    dir=${RISA_INBOX_DIR:-$HOME/.risa/inbox} managed=()
     while (($#)); do
       case $1 in
         --model) [[ -n ${2:-} && ${2:-} != -* ]] || die "inbox: --model needs a model name (e.g. opus)"; model=$2; shift ;;
@@ -729,11 +740,47 @@ case $cmd in
     dir=$loops/hotfix-$name
     # --item (RISA-1683): the item read before the worktree; a done one, or one a
     # hotfix with a live worktree claimed, refuses. Its title and notes are the brief
-    # when none is given; the claim waits for the session (claim_item, below).
-    claimed=""
+    # when none is given, and a given brief starts with its id (RISA-1736); the claim
+    # waits for the session (claim_item, below).
+    # The reservation (RISA-1735): from before the check to the claim, the item is this
+    # start's, a symlink in $loops/.hotfix-items naming its pid and hotfix (made in one
+    # step, so two starts can't both take it); a second start refuses while that pid
+    # lives, and takes over one whose start died. Any exit lets it go: a failed open
+    # claims nothing and leaves the item free.
+    claimed="" reserved=""
+    release_item() { [[ -z $reserved ]] || rm -f "$reserved"; reserved=""; }
+    reserve_item() {
+      local res=$loops/.hotfix-items/$1 holder
+      mkdir -p "$loops/.hotfix-items" || die "hotfix: couldn't make $loops/.hotfix-items"
+      if ! ln -s "$$ $name" "$res" 2>/dev/null; then
+        holder=$(readlink "$res" 2>/dev/null) || holder=""
+        if [[ -n $holder ]] && kill -0 "${holder%% *}" 2>/dev/null; then
+          die "hotfix: $1 is being taken by another start (hotfix-${holder#* }, pid ${holder%% *}): nothing made"
+        fi
+        # Its start died before the claim: stale, taken over under a lock (RISA-1742), so
+        # two starts meeting one dead holder can't both remove it and link their own: the
+        # second finds the first's link and refuses. A lock its maker left past 10 s goes.
+        local lock=$res.takeover
+        if ! _mkdir_excl "$lock"; then
+          _lock_older "$lock" 10 && rmdir "$lock" 2>/dev/null && _mkdir_excl "$lock" ||
+            die "hotfix: $1 is being taken by another start: nothing made"
+        fi
+        [[ $(readlink "$res" 2>/dev/null) != "$holder" ]] || rm -f "$res"
+        if ! ln -s "$$ $name" "$res" 2>/dev/null; then
+          rmdir "$lock" 2>/dev/null || true
+          die "hotfix: $1 is being taken by another start: nothing made"
+        fi
+        rmdir "$lock" 2>/dev/null || true
+      fi
+      reserved=$res
+      trap release_item EXIT
+    }
     if [[ -n $item ]]; then
       item_text=$(cd "$main" && backlog_run show "$item") || die "hotfix: couldn't read $item ($backlog_cmd show $item)"
       item_id=$(sed -n '1s/ · .*//p' <<<"$item_text")
+      reserve_item "$item_id"
+      # Read again under the reservation: a start that claimed it meanwhile shows.
+      item_text=$(cd "$main" && backlog_run show "$item_id") || die "hotfix: couldn't read $item_id ($backlog_cmd show $item_id)"
       item_title=$(sed -n '1{s/^[^·]* · [^·]* · //;s/ (archived in [^)]*)$//;p;}' <<<"$item_text")
       item_status=$(sed -n 's/^  status: \([a-z-]*\).*/\1/p' <<<"$item_text")
       item_notes=$(awk 'f; /^$/ { f = 1 }' <<<"$item_text")
@@ -748,12 +795,21 @@ case $cmd in
             die "hotfix: $item_id is claimed by hotfix-$other, whose worktree ($loops/hotfix-$other) still lives"
         done < <(sed -n 's/.*Hotfix hotfix-\([a-z0-9-]*\) opened by .*/\1/p' <<<"$item_notes")
       fi
-      [[ -n $fix ]] || fix="$item_id: $item_title${item_notes:+
+      if [[ -n $fix ]]; then
+        fix="$item_id: $fix"
+      else
+        fix="$item_id: $item_title${item_notes:+
 
 Its notes:
 $item_notes}"
+      fi
     fi
-    if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
+    if [[ -d $dir ]]; then
+      echo "Worktree hotfix-$name already exists at $dir."
+      # A rerun with no fix text starts a fresh session that has no fix in its prompt (RISA-1633).
+      [[ -n $fix ]] || ((!open)) ||
+        echo "hotfix: no fix given, so hotfix-$name's new session starts with none in its prompt: give the fix as the last argument to brief it." >&2
+    else "$bin/new.sh" hotfix "$name"; fi
     # Who started it (RISA-1562), in its session record (sessions.mjs), which its
     # prompt and land.sh read: a user-started hotfix asks "PR or local?", any other
     # runs through. --by sets it; else a first start records user from a terminal
@@ -769,10 +825,11 @@ $item_notes}"
     # starter, once its session opens (a failed open claims nothing); a rerun of the
     # hotfix that claimed it already adds nothing.
     claim_item() {
-      [[ -n $item && -z $claimed ]] || return 0
+      [[ -n $item && -z $claimed ]] || { release_item; return 0; }
       local who=${by:-$(node "$bin/sessions.mjs" get "hotfix-$name" by 2>/dev/null)}
       (cd "$main" && backlog_run set "$item_id" status=in-progress --note "Hotfix hotfix-$name opened by ${who:-agent}") ||
         die "hotfix: hotfix-$name is open, but $item_id wasn't claimed: $backlog_cmd set $item_id status=in-progress"
+      release_item
     }
     # The mode every other session gets (RISA-1422): open-session.mjs's, from one source.
     pmode=$(permission_mode) || die "hotfix: the machine config didn't load"
@@ -974,12 +1031,41 @@ $item_notes}"
       fi
       git -C "$dir" commit -q --no-edit
     }
+    # sync_aside → plans_moved: plan files the trunk moved to the store and this
+    # branch still tracks (backlog/plan-sync.mjs aside), the branch's changed copies
+    # set aside. The merge or fast-forward takes the deletion; restore brings the
+    # copies back as the worktree's pulled copy, saved to the store.
+    sync_aside() {
+      sync_topic=${branch#*/} plans_moved=""
+      local plans
+      plans=$(config_get paths.plans)
+      if [[ -n $(git -C "$dir" diff --name-only --diff-filter=D "HEAD...$trunk" -- \
+        "$plans/$sync_topic-prd.md" "$plans/$sync_topic-plan.md" "$plans/$sync_topic-history.md") ]]; then
+        plans_moved=$(node "$bin/../backlog/plan-sync.mjs" aside "$sync_topic" "$dir" "$trunk")
+      fi
+    }
     if [[ -z $(trunk_drift "$branch") && -z $lists ]]; then
       echo "$branch is up to date with $trunk (only backlog commits are newer, if any)"
     elif [[ -z $(trunk_drift "$branch") ]]; then
       sync_merge "chore(${branch#*/}): merge $trunk into $branch (CI lists)"
       echo "Merged $trunk's CI lists into $branch (nothing else but backlog commits). No recheck needed"
     elif [[ -z $sync_force && -z $unquarantined ]] && unsynced_safe "$branch" "$trunk"; then
+      # A branch whose own commits have all landed has no file of its own, so the
+      # skip would leave it at its stale tip and the next slice would branch from
+      # there: land merges with --no-ff, so its tip is in the trunk's history and a
+      # fast-forward brings it level (RISA-1592).
+      if git -C "$dir" merge-base --is-ancestor "$branch" "$trunk"; then
+        sync_aside
+        if ! git -C "$dir" merge -q --ff-only "$trunk"; then
+          [[ -z $plans_moved ]] || node "$bin/../backlog/plan-sync.mjs" drop "$sync_topic" "$dir"
+          die "the fast-forward of $branch to $trunk failed"
+        fi
+        # The fast-forward took the trunk's deletion of the moved plan files: the
+        # store's copy comes back as the worktree's pulled copy (RISA-1846).
+        [[ -z $plans_moved ]] || node "$bin/../backlog/plan-sync.mjs" restore "$sync_topic" "$dir"
+        echo "$branch had nothing unlanded: fast-forwarded it to $trunk. No recheck needed"
+        exit 0
+      fi
       if [[ -n $lists ]]; then
         # shellcheck disable=SC2086
         git -C "$dir" checkout "$trunk" -- $lists
@@ -993,14 +1079,7 @@ $item_notes}"
         # shellcheck disable=SC2086
         echo "$trunk took $(echo $unquarantined | tr ' ' ',') out of quarantine and changed it since $branch last merged: merging"
       fi
-      # Plan files the trunk moved to the store and this branch still tracks
-      # (backlog/plan-sync.mjs): the merge takes the deletion, the branch's copies
-      # stay as the worktree's pulled copy and are saved to the store.
-      sync_topic=${branch#*/} sync_plans=$(config_get paths.plans) plans_moved=""
-      if [[ -n $(git -C "$dir" diff --name-only --diff-filter=D "HEAD...$trunk" -- \
-        "$sync_plans/$sync_topic-prd.md" "$sync_plans/$sync_topic-plan.md" "$sync_plans/$sync_topic-history.md") ]]; then
-        plans_moved=$(node "$bin/../backlog/plan-sync.mjs" aside "$sync_topic" "$dir" "$trunk")
-      fi
+      sync_aside
       sync_merge "chore(${branch#*/}): merge $trunk into $branch" "$plans_moved"
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
@@ -1048,6 +1127,7 @@ $item_notes}"
     exec node "$bin/fleet.mjs" "$@" --main "$main"
     ;;
   db) exec node "$bin/db-cli.mjs" "$@" --main "$main" ;;
+  release) exec node "$bin/release-cmd.mjs" "$@" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();
 // The open PR is $PR_NUMBER (none when empty); create and edit log their call to
@@ -40,7 +41,7 @@ beforeEach(() => {
 const ghLog = () => join(root, "gh.log");
 const read = (suffix = "") => (existsSync(ghLog() + suffix) ? readFileSync(ghLog() + suffix, "utf8") : "");
 const pr = (env, ...args) =>
-  spawnSync("bash", ["loops/pr.sh", ...args], {
+  runGroup("bash", ["loops/pr.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: {
@@ -64,6 +65,11 @@ describe("pr.sh", () => {
     expect(onOrigin("prd/throwaway-x")).toBe(git("rev-parse", "prd/throwaway-x"));
     expect(r.stdout).toContain("opened https://example.test/pr/8");
     expect(read()).toBe("pr create\n");
+    // What comes next: the push needs a review, which review --wait asks for (RISA-1766).
+    expect(r.stdout).toMatch(
+      /^a new push needs a Codex review \(a clean verdict carries over a plain dev merge\); .+ review throwaway-x --wait \(in the background\) waits for it, and asks for it when the verdict doesn't carry$/m,
+    );
+    expect(r.stdout).not.toContain("reviews each push by itself");
     // The stub backlog ignores --status, so every item is named.
     expect(read(".title")).toMatch(/^feat\(throwaway-x\): land prd\/throwaway-x \(B-1\b/);
     const body = read(".body");
@@ -165,6 +171,28 @@ describe("pr.sh", () => {
     expect(failed.status).not.toBe(0);
     expect(failed.stderr).toContain("pull request create failed: a gh failure");
     expect(failed.stderr).not.toMatch(/Event subscriptions/);
+  });
+
+  // RISA-1738: a forced landing at --tier none passes --why, and pr.sh opens its PR.
+  it("opens the PR at --tier none with --why, its Tier line naming none, the proposal and the reason", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({}, "throwaway-x", "--tier", "none", "--why", "a forced landing");
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    expect(read()).toBe("pr create\n");
+    expect(read(".body")).toMatch(
+      /\*\*Tier:\*\* none \(proposed (?!none)\w+: .+\); below the proposal because: a forced landing\n/,
+    );
+  });
+
+  it("refuses --tier none without --why, naming --why, and pushes nothing", () => {
+    branch({ "web/b.ts": "2" });
+    const r = pr({}, "throwaway-x", "--tier", "none");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/--tier none skips the gate, and this diff proposes \w+ .*add --why/);
+    expect(onOrigin("prd/throwaway-x")).toBe("");
+    expect(read()).toBe("");
   });
 
   it("refuses a plan/ branch: it lands locally", () => {

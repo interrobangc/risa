@@ -11,6 +11,10 @@
 // Records, in .heartbeat beside the sessions folder (the main checkout's .loops):
 //   <session>/session.json     the session itself (no agent_id): worktree from its cwd
 //   <session>/<agent id>.json  one subagent of that session
+// A subagent the session's TaskStop kills fires no SubagentStop (RISA-1788): the
+// session's own successful PostToolUse of TaskStop (its tool_input.task_id, or
+// shell_id: an agent's task id is its agent id) stops that agent's record, when one
+// of the session's pid is there.
 // each { session, pid, agent, agentType, worktree, seen, firstAt, lastStart,
 // lastEnd, stoppedAt, running, transcript, promptAt, busyAt, waitingAt, background,
 // subagents }:
@@ -61,10 +65,22 @@
 // environment carries no pid of its own), the record's pid when the input's
 // session_id equals both RISA_SESSION_ID and the record's sessionId (a copy of the
 // conversation, or the daemon's other session, has another id); else none.
+//
+// Standing sessions' Claude ids (tagClaude, on every hook call of the live session,
+// before its heartbeat): a backlog, inbox, coordinator or tender record whose hook
+// input carries a session_id other than the record's `claudeTagged` appends run-log
+// event `session-claude` { sessionKind, name, id, transcript } (once per id) to
+// RISA_RUN_LOG, else .run-log.jsonl beside the sessions folder, then stores the id
+// as `claudeTagged`. A fresh start, a rotation, --continue and /clear each meet a hook
+// under their new id. The event's own `kind` is the event's, so the session's kind is
+// `sessionKind` (a tender or coordinator recorded as kind backlog: its name). A
+// subagent's call tags nothing; a failed append leaves the record, so the next retries.
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "./context.mjs";
 import { claudeInput } from "./host.mjs";
+import { appendEvent, holds, makeEvent, runLogPath } from "./run-log.mjs";
+import { writeRecord } from "./sessions.mjs";
 
 /** The most unfinished calls a record keeps (an end the hook missed must not pile up). */
 const MAX_RUNNING = 20;
@@ -168,7 +184,7 @@ function pathsOf(/** @type {any} */ toolInput) {
  *   tool: string | null, id: string | null, command: string | null, worktrees: string[],
  *   cwdWorktree: string | null, transcript: string | null, prompted: boolean, background: boolean,
  *   failed: boolean, taskId: string | null, launched: boolean, agentCall: { label: string | null, type: string | null, model: string | null } | null,
- *   closes: { toolUseIds: string[], taskIds: string[] } } | null}
+ *   closes: { toolUseIds: string[], taskIds: string[] }, stopTask: string | null } | null}
  */
 export function heartbeatEvent(input, loops) {
   if (!input || typeof input !== "object") return null;
@@ -233,7 +249,16 @@ export function heartbeatEvent(input, loops) {
             taskIds: tagsIn(/** @type {string} */ (c.prompt), "task-id"),
           }
         : { toolUseIds: [], taskIds: [] },
+    // The session's own TaskStop: the agent (or task) it stopped, by id.
+    stopTask: stopTaskOf(c, rawAgent, toolInput),
   };
+}
+
+/** The id a session's own successful TaskStop names (task_id, else shell_id), or null. */
+function stopTaskOf(/** @type {any} */ c, /** @type {string} */ rawAgent, /** @type {any} */ toolInput) {
+  if (rawAgent || c.tool !== "TaskStop" || c.event !== "PostToolUse") return null;
+  const id = toolInput?.task_id ?? toolInput?.shell_id;
+  return typeof id === "string" && /^[\w-]+$/.test(id) ? id : null;
 }
 
 /** MAP with only its newest MAX_RUNNING entries (by `at`). Mutates and returns it. */
@@ -363,6 +388,56 @@ export function sessionPidFor(env, record, input) {
   return id && id === env.RISA_SESSION_ID && id === record.sessionId ? pid : null;
 }
 
+/** The record kinds whose Claude ids are tagged: the standing sessions. */
+const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
+
+/**
+ * The `session-claude` event's fields for a hook INPUT of RECORD (named NAME), or
+ * null when it tags nothing: not a standing kind, a subagent's call, no session id or
+ * transcript, or the id the record has already tagged. Pure.
+ * @param {any} record @param {string} name @param {unknown} input
+ * @returns {{ sessionKind: string, name: string, id: string, transcript: string } | null}
+ */
+export function claudeTag(record, name, input) {
+  if (!record || typeof record !== "object" || !STANDING.has(record.kind)) return null;
+  const c = claudeInput(input);
+  if (!c || c.agent || !c.sessionId || !c.transcript) return null;
+  if (c.sessionId === record.claudeTagged) return null;
+  const sessionKind =
+    record.kind === "backlog" && (name === "tender" || name === "coordinator") ? name : record.kind;
+  return { sessionKind, name, id: c.sessionId, transcript: c.transcript };
+}
+
+/**
+ * Tags the live session's Claude id (claudeTag), for a hook whose pid sessionPidFor
+ * gave: appends the event, then stores `claudeTagged` while the record is still PID's.
+ * Returns whether it stored. Never throws.
+ * @param {unknown} input @param {NodeJS.ProcessEnv} env @param {any} record @param {number} pid
+ */
+export function tagClaude(input, env, record, pid) {
+  try {
+    const name = env.RISA_SESSION_NAME;
+    const sessions = env.RISA_SESSIONS_DIR;
+    if (!name || !sessions) return false;
+    const fields = claudeTag(record, name, input);
+    if (!fields) return false;
+    const log = runLogPath(env);
+    if (!appendEvent(log, "session-claude", fields, { once: ["id"] })) {
+      // Not written: already there (another hook's), else a failed write that stores nothing.
+      let text = "";
+      try {
+        text = readFileSync(log, "utf8");
+      } catch {
+        return false;
+      }
+      if (!holds(text, makeEvent("session-claude", fields), ["id"])) return false;
+    }
+    return !!writeRecord(sessions, name, { claudeTagged: fields.id }, { ifPid: pid });
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The hook's heartbeat write for one input. Returns whether it wrote. Throws on
  * anything unreadable (the caller swallows it).
@@ -374,6 +449,7 @@ export function recordHeartbeat(input, env, now, session) {
   const pid = sessionPidFor(env, session, input);
   const sessions = env.RISA_SESSIONS_DIR;
   if (!name || !pid || !sessions || !nameOk(name)) return false;
+  tagClaude(input, env, session, pid);
   const event = heartbeatEvent(input, dirname(sessions));
   if (!event) return false;
   const dir = join(heartbeatDirOf(sessions), name);
@@ -388,7 +464,30 @@ export function recordHeartbeat(input, env, now, session) {
     return applyHeartbeat(current, event, { session: name, pid, now });
   });
   if (event.agent) sessionWaiting(join(dir, "session.json"), pid, event.type === "notify", now);
+  if (event.stopTask && event.stopTask !== "session")
+    stopAgent(join(dir, `${event.stopTask}.json`), pid, now);
   return true;
+}
+
+/**
+ * A TaskStop's agent (FILE, while it is PID's) stopped: stoppedAt now, nothing running,
+ * not waiting. A missing or unreadable record writes nothing.
+ * @param {string} file @param {number} pid @param {number} now
+ */
+function stopAgent(file, pid, now) {
+  /** @type {any} */
+  let peek;
+  try {
+    peek = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+  if (peek?.pid !== pid) return;
+  updateRecord(file, (current) =>
+    current?.pid === pid
+      ? { ...current, stoppedAt: new Date(now).toISOString(), running: {}, waitingAt: null }
+      : current,
+  );
 }
 
 /**

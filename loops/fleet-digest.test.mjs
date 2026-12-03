@@ -24,6 +24,8 @@ import {
   parseDigest,
   statusFileFor,
 } from "./fleet-digest.mjs";
+import { basisOf } from "./fleet-brief.mjs";
+import { formatFleet } from "./fleet.mjs";
 import { env as fixtureEnv, main, rowsFile, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
@@ -243,6 +245,87 @@ describe("digestOf", () => {
     expect(d.cut).toEqual([]);
     expect(d.asks.every((a) => !("textCut" in a))).toBe(true);
     expect(d.asks[0].text).toBe("Which shelf takes the jars?");
+  });
+});
+
+describe("a blocked item in the digest (RISA-1268)", () => {
+  const blocked = [
+    ...items,
+    {
+      id: "SAMPLE-7",
+      type: "feature",
+      title: "Pickles once the jars ship",
+      status: "blocked",
+      prd: "pantry",
+      waits: "OTHER-11",
+    },
+  ];
+
+  it("carries the prefix, the highest id and the row's wait", () => {
+    const d = digestOf(input({ items: blocked, prefix: "SAMPLE" }));
+    expect(d.items.prefix).toBe("SAMPLE");
+    expect(d.items.max).toBe(7);
+    expect(d.items.counts).toEqual({ triaged: 2, "in-progress": 1, blocked: 1 });
+    expect(d.items.list.at(-1)).toEqual({
+      id: "SAMPLE-7",
+      type: "feature",
+      status: "blocked",
+      topic: "pantry",
+      title: "Pickles once the jars ship",
+      waits: "OTHER-11",
+    });
+    expect(d.items.list.slice(0, -1).every((i) => !("waits" in i))).toBe(true);
+    expect(parseDigest(digestText(d), "sample.status.json")).toEqual(d);
+  });
+
+  it("reads the highest id from every item given, closed ones too, and only the prefix's", () => {
+    const mixed = [...blocked, { id: "SAMPLE-40", status: "done" }, { id: "OTHER-90", status: "triaged" }];
+    expect(digestOf(input({ items: mixed, prefix: "SAMPLE" })).items.max).toBe(40);
+    expect(digestOf(input({ items: [], prefix: "SAMPLE" })).items).toMatchObject({
+      prefix: "SAMPLE",
+      max: null,
+    });
+    expect(digestOf(input()).items.prefix).toBeNull();
+  });
+
+  it("a digest cut for size keeps the prefix and the highest id", () => {
+    const many = Array.from({ length: 2000 }, (_, i) => ({
+      id: `SAMPLE-${i + 10}`,
+      type: "chore",
+      title: `A long fictional chore about the pantry shelves, number ${i}, ${"y".repeat(60)}`,
+      status: "blocked",
+      prd: "pantry",
+      waits: "OTHER-11",
+    }));
+    const d = digestOf(input({ items: many, prefix: "SAMPLE" }));
+    expect(Buffer.byteLength(digestText(d))).toBeLessThanOrEqual(DIGEST_MAX_BYTES);
+    expect(d.cut).toContain("items");
+    expect(d.items.list).toEqual([]);
+    expect(d.items).toMatchObject({ prefix: "SAMPLE", max: 2009, counts: { blocked: 2000 } });
+  });
+
+  it("the brief's basis weighs a row's wait", () => {
+    const d = digestOf(input({ items: blocked, prefix: "SAMPLE" }));
+    const moved = digestOf(
+      input({ items: blocked.map((i) => (i.waits ? { ...i, waits: "OTHER-12" } : i)), prefix: "SAMPLE" }),
+    );
+    expect(basisOf({ sample: d })).not.toBe(basisOf({ sample: moved }));
+    // A digest with no blocked row hashes as before the field.
+    const plain = digestOf(input());
+    const { prefix: _p, max: _m, ...older } = plain.items;
+    expect(basisOf({ sample: plain })).toBe(basisOf({ sample: { ...plain, items: older } }));
+  });
+
+  it("the fleet's text names what a blocked item waits on", () => {
+    const d = digestOf(input({ items: blocked, prefix: "SAMPLE" }));
+    const text = formatFleet(
+      { store: "x", projects: { sample: d }, problems: [], outside: [] },
+      { now: NOW, project: "sample" },
+    );
+    expect(text).toContain(
+      "    SAMPLE-7 blocked, waits on OTHER-11  feature  pantry  Pickles once the jars ship",
+    );
+    expect(text).toContain("    SAMPLE-1  feature  triaged  pantry  Jars on the top shelf");
   });
 });
 

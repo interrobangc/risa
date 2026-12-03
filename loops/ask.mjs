@@ -47,7 +47,20 @@
 //                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
 //                                     the archive (read-only, still found by id). Prints one line
 //                                     (--json: { expired, archived } as id lists); exit 0
+//   asks --full                       the review (RISA-1703): the listed asks, ranked, each
+//                                     report's text in full, leaving out the reports the state
+//                                     has moved past (asks.mjs movedPastWhy: the tidy's isExpired,
+//                                     isLandedReport and supersededLanding, nothing written) and
+//                                     saying how many; grouped under NEEDS YOU (open questions,
+//                                     each option and the recommendation), TO TRY BY HAND (a
+//                                     to-test file or hand checks), RISKS (a risk, a skipped
+//                                     review or a forced landing) and ROUTINE (one line each).
+//                                     Records the ids it showed for --done --shown
+//   asks --show <id>                  one ask in full (or, moved past, the one line saying so)
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
+//   asks --done a1,a2,…               dismiss each (under its lock), one line per id: a missing or
+//                                     already-dismissed one says so and the rest go on
+//   asks --done --shown               dismiss the batch --full last showed, as a list
 //   asks --go-between                 `live` while the main backlog session's record (`backlog`,
 //                                     kind backlog) is live, else `none`: whether to file or ask
 //                                     in the tab
@@ -74,7 +87,8 @@
 //                                     --to-user <id>` and when it reaches the user by itself.
 //                                     One line either way. No coordinator live: exit 1, nothing
 //                                     changed, naming `asks --to-user <id>`
-//   asks --watch                      wait (polling every RISA_ASK_POLL seconds) and exit 0
+//   asks --watch                      wait (polling every RISA_ASK_POLL seconds; on the hub,
+//                                     woken by the asks channel, asks-listen.mjs) and exit 0
 //                                     printing the ids of awaiting, unrelayed questions filed since
 //                                     it started (one held for the tender or the coordinator counts
 //                                     once it no longer is), or whose relay turned overdue; never
@@ -85,7 +99,13 @@
 // .loops/.asks). `ask` takes --session <name> (default RISA_SESSION, else
 // what prd.sh passes as --here-session) and the topic defaults to --here-topic.
 //
-// Filing one prints its id. A question then prints "Now send a PushNotification:
+// Filing one prints its id. On a folder on the hub with the hub down (fleet-state-3-2,
+// asks-queue.mjs) the ask is queued on this machine instead, but never a question from one
+// of the dispatcher's own sessions (DISPATCHER_SESSIONS): it prints its q<n> id, a line that
+// it is queued, and for a question the wait line; nothing is pushed or notified. `ask --wait
+// q<n>` files it once the hub is back and waits on. `ask`, `asks` and `answer` end a down or
+// old hub they can't queue in one line (exit 1); `asks` adds how many asks are queued here.
+// A question then prints "Now send a PushNotification:
 // …" for the asking session to push to the keeper's phone, led by its label
 // (`Captain Sisko · `, the full rank, session-names.mjs; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
@@ -112,7 +132,9 @@
 // (the host layer, host.mjs, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
-// a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2).
+// a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2); with the folder on the
+// hub it wakes on the asks channel instead, checking at least every SAFETY_SEC (60) seconds
+// (asks-listen.mjs, which holds both loops).
 //
 // RISA_CLOCK_FILE (tests, and the dispatcher's own under test): a file
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
@@ -133,38 +155,42 @@ import {
   TENDER_ASKER,
   TENDER_LINE,
   TENDER_MIN,
+  age,
   answerAsk,
+  clearShown,
   clock,
   createAsk,
   dismissAsk,
+  dismissAsks,
   factsPaths,
+  formatAsk,
   formatAsks,
   formatAsksShort,
   formatRelay,
+  formatReview,
   getAsk,
   goBetweenLive,
   handToCoordinator,
   handToUser,
-  heldFor,
-  isDue,
+  lastShown,
   listAsks,
   awaitsAnswer,
-  markAskerPush,
   markRelayed,
+  movedPastWhy,
   pushText,
   rankAsks,
+  recordShown,
   relayFrom,
-  relayOverdue,
   relayPlan,
-  settleAsk,
   shorten,
-  span,
   tenderLive,
   tidyAsks,
   tidyFacts,
   validateAsk,
 } from "./asks.mjs";
+import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
+import { waitAsk, watchAsks } from "./asks-listen.mjs";
 import { coordinatorLiveIn } from "./coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
@@ -173,9 +199,9 @@ import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } 
 import { lastPrompt } from "./heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
-const TIMED_OUT = 75;
-/** `ask --wait`'s exit when the relay is overdue: push it yourself, then wait again. */
-const PUSH_YOURSELF = 76;
+/** What `ask` prints under a queued ask's id (asks-queue.mjs). */
+const QUEUED_LINE =
+  "Queued on this machine: the hub isn't answering. It is filed when the hub is back; the user can't see it until then.";
 
 const fail = (msg, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -203,6 +229,11 @@ function parse(argv, valued, flags = []) {
     const a = argv[i];
     const name = a.startsWith("--") ? a.slice(2) : null;
     if (name && valued.includes(name)) {
+      // One that is a flag too (`asks --done`, then `--shown`) takes no value when none follows.
+      if (flags.includes(name) && (argv[i + 1] == null || argv[i + 1].startsWith("--"))) {
+        opts[name] = true;
+        continue;
+      }
       const v = argv[++i];
       if (v == null) fail(`--${name} needs a value`);
       if (name === "option") opts.option.push(v);
@@ -371,9 +402,20 @@ async function ask(argv) {
     skeptic,
     push: relayed ? "go-between" : headless ? "dispatcher" : null,
     ...(tender ? { for: "tender" } : {}),
+    // A down hub queues it here (asks-queue.mjs), but never a dispatcher's question: it is
+    // asked again on a later tick, and the dispatcher reads only a<n> ids.
+    queue: !(kind === "question" && DISPATCHER_SESSIONS.includes(session ?? "")),
     now: nowOf(),
   });
   console.log(record.id);
+  if (record.queued) {
+    console.log(QUEUED_LINE);
+    if (opts.decided)
+      console.log(`Decided by the skeptic: "${record.answer}" (${skeptic.why}). Carry on with it.`);
+    else if (kind === "question")
+      console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
+    return;
+  }
   if (opts.decided) {
     console.log(
       `Decided by the skeptic: "${record.answer}" (${skeptic.why}). Carry on with it; the user can veto it under "decided for you". Nothing to push or wait for.`,
@@ -427,59 +469,18 @@ function spendVerdict(opts, input, chose) {
   return kind === "hard" ? { id, kind, trigger, verdict, why } : { id, verdict, why };
 }
 
+/** `ask --wait`: asks-listen.mjs waitAsk with this command's own helpers. */
 async function wait(dir, id, timeout) {
-  const limit = timeout == null ? Infinity : Number(timeout);
-  if (!(limit >= 0)) fail("--timeout takes a number of seconds");
-  const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
-  const end = Date.now() + limit * 1000;
-  const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
-  const tenderMin = tenderMinutes();
-  const coordinatorMin = coordinatorMinutes();
-  /** @type {boolean | null} whether the asker's record is headless (read once, on the first overdue look) */
-  let headless = null;
-  for (;;) {
-    let a = getAsk(dir, id) ?? fail(`no ask ${id}`);
-    if (a.kind !== "question") fail(`${id} is a report: there's no answer to wait for`);
-    if (isDue(a)) {
-      // A waiting session applies its own default once due (a user's answer that got there first stands).
-      try {
-        a = settleAsk(dir, id).ask;
-      } catch (e) {
-        if (!(e instanceof AskError)) throw e;
-      }
-    }
-    if (a.answeredAt) {
-      console.log(a.answer);
-      if (a.defaulted && a.skeptic?.verdict === "decide")
-        console.log(`(decided by skeptic ${a.skeptic.id}: ${a.skeptic.why}; listed under "decided for you")`);
-      else if (a.defaulted)
-        console.log(
-          `(defaulted: no answer in ${span(Date.parse(a.defaultAt) - Date.parse(a.askedAt))}, so it took the recommendation at ${clock(a.answeredAt)}; the user sees it under "decided for you")`,
-        );
-      return;
-    }
-    if (a.doneAt) fail(`${id} was dismissed without an answer`);
-    if (
-      relayOverdue(a, Date.now(), relayMin, tenderMin, coordinatorMin) &&
-      !(headless ??= askerHeadless(dir, a.session))
-    ) {
-      let mine = null;
-      try {
-        mine = markAskerPush(dir, id, { relayMin, tenderMin, coordinatorMin });
-      } catch (e) {
-        if (!(e instanceof AskError)) throw e; // busy: the next poll looks again
-      }
-      if (mine?.pushed) {
-        console.log(`Now send a PushNotification: ${pushText(mine.ask, pushLabel(mine.ask.session))}`);
-        console.log(`Then run --wait ${id} again: ${toolCmd.prd} ask --wait ${id}`);
-        process.exitCode = PUSH_YOURSELF;
-        return;
-      }
-      continue;
-    }
-    if (Date.now() >= end) fail(`no answer to ${id} after ${limit}s`, TIMED_OUT);
-    await new Promise((r) => setTimeout(r, Math.min(poll, Math.max(0, end - Date.now()))));
-  }
+  process.exitCode = await waitAsk(dir, id, {
+    timeout,
+    fail,
+    print: console.log,
+    headless: askerHeadless,
+    label: pushLabel,
+    relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
+    tenderMin: tenderMinutes(),
+    coordinatorMin: coordinatorMinutes(),
+  });
 }
 
 /**
@@ -550,18 +551,55 @@ async function openRows(main) {
 async function asks(argv) {
   const { opts, rest } = parse(
     argv,
-    ["done", "relayed", "to-user", "to-coordinator"],
-    ["json", "short", "relay", "reports", "pushed", "go-between", "watch", "tidy"],
+    ["done", "relayed", "to-user", "to-coordinator", "show"],
+    [
+      "json",
+      "short",
+      "relay",
+      "reports",
+      "pushed",
+      "go-between",
+      "watch",
+      "tidy",
+      "full",
+      "done",
+      "shown",
+      "move",
+    ],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
+  if (opts.move) {
+    const others = Object.keys(opts).filter((k) => k !== "move" && k !== "option");
+    if (others.length || opts.option.length) fail("--move takes no other option");
+    return move(dir);
+  }
   if (opts.pushed && opts.relayed == null) fail("--pushed goes with --relayed <id>");
   if (opts.reports && !opts.relay) fail("--reports goes with --relay");
+  if (opts.shown && opts.done !== true) fail("--shown goes with --done");
+  if (opts.done === true && !opts.shown) fail("--done needs an id, a list a1,a2,… or --shown");
+  if (opts.done === true) {
+    const ids = lastShown(dir);
+    if (!ids) fail("asks --done --shown: no batch shown (asks --full records one)");
+    const { lines } = dismissAsks(dir, ids, { now: nowOf() });
+    clearShown(dir);
+    console.log(lines.length ? lines.join("\n") : "The batch shown was empty: nothing to dismiss.");
+    return;
+  }
+  if (opts.done != null && opts.done.includes(",")) {
+    const ids = opts.done
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    console.log(dismissAsks(dir, ids, { now: nowOf() }).lines.join("\n"));
+    return;
+  }
   if (opts.done != null) {
     const a = dismissAsk(dir, opts.done, { now: nowOf() });
     console.log(`${a.id} dismissed`);
     return;
   }
+  if (opts.full || opts.show != null) return review(dir, opts.show);
   if (opts.relayed != null) {
     const a = markRelayed(dir, opts.relayed, { pushed: Boolean(opts.pushed) });
     console.log(`${a.id} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
@@ -637,39 +675,55 @@ async function asks(argv) {
 }
 
 /**
- * `asks --watch`: poll until an awaiting, unrelayed question appears that wasn't there at
- * the start, or one there turns overdue; print their ids and return (exit 0).
+ * `asks --full` and `asks --show <id>` (RISA-1703): leave out the reports the state has moved
+ * past (asks.mjs movedPastWhy, the tidy's own judgment over its facts, writing nothing) and
+ * say how many; --full shows the rest grouped (formatReview) and records their ids for
+ * `asks --done --shown`, --show prints the one ask in full.
+ * @param {string} dir @param {string | undefined} id
+ */
+async function review(dir, id) {
+  const now = nowOf();
+  const all = listAsks(dir, { all: true });
+  const past = {
+    now,
+    days: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
+    ...(await tidyFacts(factsPaths(dir).main)),
+  };
+  if (id != null) {
+    const a = getAsk(dir, id);
+    if (!a) fail(`no ask ${id}`);
+    const why = movedPastWhy(a, all, past);
+    console.log(
+      why
+        ? `${a.id} left out (1 left out): the state has moved past it (${why}).`
+        : `${formatAsk(a, now)}${a.doneAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}`,
+    );
+    return;
+  }
+  const open = listAsks(dir);
+  const kept = open.filter((a) => !movedPastWhy(a, all, past));
+  const ranked = rankAsks(kept, await gatherFacts(dir));
+  recordShown(
+    dir,
+    ranked.map((a) => a.id),
+    { now },
+  );
+  console.log(formatReview(ranked, now, { left: open.length - kept.length }));
+}
+
+/**
+ * `asks --watch`: asks-listen.mjs watchAsks with this command's own helpers (exit 0 once it
+ * prints).
  * @param {string} dir
  */
 async function watch(dir) {
-  const poll = (Number(process.env.RISA_ASK_POLL) || 2) * 1000;
-  const relayMin = minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN);
-  const tenderMin = tenderMinutes();
-  const coordinatorMin = coordinatorMinutes();
-  // A held question (the tender's or the coordinator's) isn't the go-between's yet: it counts as new once it isn't.
-  const open = (/** @type {number} */ now) => {
-    const asks = listAsks(dir);
-    // The records only when one is for someone: most polls read no process.
-    const facts = { sessions: asks.some((a) => a.for) ? gatherSessions(dir) : [] };
-    return asks.filter(
-      (a) => awaitsAnswer(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }),
-    );
-  };
-  const due = (/** @type {any} */ a, /** @type {number} */ at) =>
-    relayOverdue(a, at, relayMin, tenderMin, coordinatorMin);
-  const t0 = Date.now();
-  const start = open(t0);
-  const seen = new Set(start.map((a) => a.id));
-  const overdue = new Set(start.filter((a) => due(a, t0)).map((a) => a.id));
-  for (;;) {
-    await new Promise((r) => setTimeout(r, poll));
-    const now = Date.now();
-    const woke = open(now).filter((a) => !seen.has(a.id) || (!overdue.has(a.id) && due(a, now)));
-    if (woke.length) {
-      console.log(woke.map((a) => a.id).join(" "));
-      return;
-    }
-  }
+  process.exitCode = await watchAsks(dir, {
+    print: console.log,
+    sessions: gatherSessions,
+    relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
+    tenderMin: tenderMinutes(),
+    coordinatorMin: coordinatorMinutes(),
+  });
 }
 
 /**
@@ -749,6 +803,26 @@ function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ sess
   return lab ? `${lab} · ` : "";
 }
 
+/**
+ * `asks --move` (fleet-state-3): the folder's asks to the hub, or a moved folder's strays
+ * (asks-import.mjs moveAsks); one line, then one per thing to restart. Refused: exit 1.
+ * @param {string} dir
+ */
+async function move(dir) {
+  const { moveAsks } = await import("./asks-import.mjs");
+  const r = moveAsks(dir, { env: process.env });
+  if ("refused" in r) {
+    console.log(`asks: not moved: ${r.refused}`);
+    process.exit(1);
+  }
+  const ids = r.renumbered.map((x) => `${x.from} now ${x.to}`);
+  const tail = ids.length ? ` (${ids.join(", ")})` : "";
+  if (r.moved) console.log(`asks: moved to the hub (${[`${r.imported} open`, ...ids].join(", ")})`);
+  else if (r.strays) console.log(`asks: moved ${r.strays} stray file(s) to the hub${tail}`);
+  else console.log("asks: already on the hub");
+  for (const x of r.restart) console.log(x.line);
+}
+
 function answer(argv) {
   const [id, ...words] = argv;
   if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text>`);
@@ -764,5 +838,14 @@ try {
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {
   if (e instanceof AskError || e instanceof SkepticError) fail(e.message);
+  // A hub out of reach or too old ends in one line, not a trace (`asks` adds the asks queued here).
+  if (hubOut(e)) fail(`${e.message}${cmd === "asks" ? queuedHere() : ""}`);
   throw e;
+}
+
+/** `asks`' tail to a hub-out line: how many asks wait in this folder's queue. */
+function queuedHere() {
+  const dir = process.env.RISA_ASKS_DIR;
+  const n = dir ? queueEntries(dir).filter((x) => !x.hubId && x.refused == null).length : 0;
+  return ` (${n} ${n === 1 ? "ask" : "asks"} queued here, filed when it is back)`;
 }

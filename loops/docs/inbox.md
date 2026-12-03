@@ -6,6 +6,8 @@ Not read by the session; its rules are in `{{prd}} prompt inbox`.
 
 Edits only the inbox's lines (`plans/inbox.md`), from a terminal or phone; the rest is the backlog's.
 
+**Landing reports:** with `inbox.planning`, land writes each to the store's `to-test-<folder>/` (one root folder per project), not `to-test/`; `{{prd}} landings list|show` reads them.
+
 ## Starting it
 
 `{{prd}} inbox [--model <m>]` opens a session named `inbox` on Remote Control, Opus, low effort.

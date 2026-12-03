@@ -60,18 +60,37 @@ appendFileSync(process.env.STUB_STATE + "/tidy.calls", process.argv.slice(2).joi
 console.log("removed 0 safe ones");
 `;
 // The backlog: prd list --json prints the rows file; prd set writes flags into it; list
-// --json prints the items file STUB_ITEMS names (none: no items).
+// --json prints the items file STUB_ITEMS names (none: no items); unblock records its
+// flags in unblock.calls and prints the file STUB_UNBLOCK names (none: nothing flipped),
+// or fails with STUB_UNBLOCK_FAIL.
 // STUB_BACKLOG_HANG: prd list never answers (its pid in $STUB_STATE/backlog.hang).
+// STUB_BACKLOG_EXIT: every command prints STUB_BACKLOG_ERR and exits with it (69: a moved
+// project's hub down or not configured, backlog.mjs).
 const BACKLOG = `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const file = process.env.STUB_ROWS;
 const [a, b, topic, ...kv] = process.argv.slice(2);
+if (process.env.STUB_BACKLOG_EXIT) {
+  console.error(process.env.STUB_BACKLOG_ERR || "backlog: failed");
+  process.exit(Number(process.env.STUB_BACKLOG_EXIT));
+}
 if (a === "prd" && b === "list" && process.env.STUB_BACKLOG_HANG) {
   writeFileSync(process.env.STUB_STATE + "/backlog.hang", String(process.pid));
   setInterval(() => {}, 1000);
 } else if (a === "prd" && b === "list") console.log(readFileSync(file, "utf8"));
 else if (a === "list" && b === "--json")
   console.log(process.env.STUB_ITEMS ? readFileSync(process.env.STUB_ITEMS, "utf8") : "[]");
-else if (a === "prd" && b === "set") {
+else if (a === "unblock") {
+  appendFileSync(process.env.STUB_STATE + "/unblock.calls", process.argv.slice(3).join(" ") + "\\n");
+  if (process.env.STUB_UNBLOCK_FAIL) {
+    console.error("the backlog is locked");
+    process.exit(1);
+  }
+  console.log(
+    process.env.STUB_UNBLOCK
+      ? readFileSync(process.env.STUB_UNBLOCK, "utf8")
+      : JSON.stringify({ dryRun: false, items: [], warning: null, told: null }),
+  );
+} else if (a === "prd" && b === "set") {
   appendFileSync(process.env.STUB_STATE + "/backlog.calls", ["prd set", topic, ...kv].join(" ") + "\\n");
   if (process.env.STUB_BACKLOG_FAIL) {
     console.error("registry locked");
@@ -238,6 +257,9 @@ export function useDispatchRepo() {
     claudeConfig = join(root, "claude.json");
     env = {
       ...process.env,
+      // The fixture's own home, never the caller's: a tick's hub outage check writes
+      // ~/.risa/hub-outage.json there (a test may pass its own HOME over it).
+      HOME: join(root, "home"),
       PATH: `${bin}:${process.env.PATH}`,
       RISA_CLAUDE_BIN: join(bin, CLAUDE),
       RISA_ITERM_APP: join(root, "iTerm.app"),

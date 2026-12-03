@@ -30,7 +30,11 @@
 //   - background jobs: shells the session's claude started that are still
 //     running (not this command's own, nor its context hook's: context-link.sh,
 //     context.mjs, which restart under a new pid on each tool call);
-//   - questions it filed that still await an answer.
+//   - questions it filed that still await an answer;
+//   - a prd session's plan unsaved: a store topic whose pulled copy in its worktree
+//     `backlog plans status` reads as `unsaved:` (a plan in the repo is the dirty
+//     check's); open even with the worktree handed off. A slice still working is
+//     already open as its worktree still out.
 // A worktree or branch the user chose to hand off (--handed, repeatable: a path,
 // a worktree folder's name or a branch) is kept in the session's record
 // (handedOff), so later runs leave it out of the open list too; the clean line
@@ -57,7 +61,8 @@ import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "nod
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { awaitsAnswer, listAsks } from "./asks.mjs";
+import { awaitsAnswer, fromHere, listAsks } from "./asks.mjs";
+import { thisMachine } from "./live-backend.mjs";
 import { listNotices } from "./notices.mjs";
 import {
   ancestorClaude,
@@ -92,6 +97,7 @@ export const OPEN = 3;
  *     server: boolean } | null,
  *   left: { worktrees: string[], branches: string[] }, handed?: string[],
  *   landing?: { branch: string, kind: string, commits: number, row: "done" | "open" | "none" } | null,
+ *   planUnsaved?: boolean,
  *   leases: Lease[], jobs: { pid: number, args: string }[],
  *   asks: { id: string, text: string }[], notices: { id: string, session: string | null, text: string }[],
  * }} Facts
@@ -148,6 +154,13 @@ export function byeVerdict(f) {
     if (w.server)
       open.push({ what: "a dev server running", detail: w.path, clear: `${toolCmd.prd} serve --stop` });
   }
+  // Like uncommitted work, an unsaved plan stays open with the worktree handed off.
+  if (f.planUnsaved)
+    open.push({
+      what: "the plan unsaved",
+      detail: `${f.topic}'s pulled plan in ${w?.path ?? "its worktree"} differs from the store's`,
+      clear: `${toolCmd.backlog} plans save ${f.topic}`,
+    });
   for (const t of worktreesOut)
     open.push({
       what: "a worktree still out",
@@ -356,6 +369,21 @@ export function jobsOf(
     .map(([pid, row]) => ({ pid, args: row.args }));
 }
 
+/**
+ * Whether a prd session's plan is unsaved: `backlog plans status TOPIC --dir DIR` (STATUS runs
+ * it) exits 1 with `unsaved:`. Never asked for another role, nor without a topic and worktree.
+ */
+export function planUnsavedOf(
+  /** @type {string} */ role,
+  /** @type {string} */ topic,
+  /** @type {string | null} */ dir,
+  /** @type {(topic: string, dir: string) => { status: number | null, stdout: string }} */ status,
+) {
+  if (role !== "prd" || !topic || !dir) return false;
+  const r = status(topic, dir);
+  return r.status === 1 && /^unsaved:/m.test(r.stdout);
+}
+
 /** The files a backlog session may leave uncommitted in the main checkout. */
 export const BACKLOG_FILES = ["plans/backlog.md", "plans/backlog-archive.md", "plans/inbox.md"];
 
@@ -367,10 +395,17 @@ export function backlogDirty(/** @type {string} */ main) {
     .map((l) => l.slice(3));
 }
 
-/** The questions session NAME filed that still await an answer. The dispatcher's idle close reads it too. */
-export function openAsksOf(/** @type {string} */ asksDir, /** @type {string} */ name) {
+/**
+ * The questions session NAME filed on MACHINE (fromHere: another machine's session of the same
+ * name is not this one, RISA-1798) that still await an answer. The dispatcher's idle close reads it too.
+ */
+export function openAsksOf(
+  /** @type {string} */ asksDir,
+  /** @type {string} */ name,
+  machine = thisMachine(),
+) {
   return listAsks(asksDir)
-    .filter((a) => a.session === name && awaitsAnswer(a))
+    .filter((a) => a.session === name && awaitsAnswer(a) && fromHere(a, machine))
     .map((a) => ({ id: a.id, text: a.text }));
 }
 
@@ -536,6 +571,15 @@ export async function gather({
       .split("\n")
       .filter((b) => b && !out.has(b));
   }
+  // A store topic's plan unsaved in the prd session's own worktree (best effort: no store, no answer).
+  const planUnsaved = planUnsavedOf(role, topic, worktree ? (own ?? null) : null, (t, dir) =>
+    spawnSync(process.execPath, [join(here, "../backlog/backlog.mjs"), "plans", "status", t, "--dir", dir], {
+      cwd: main,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }),
+  );
   // A prd session's own worktree gone: its branch is read past its last landing, with its row.
   /** @type {Facts["landing"]} */
   let landing = null;
@@ -563,7 +607,7 @@ export async function gather({
   const handedOff = [...new Set([...recorded.map(String), ...handed])];
 
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
-  const asks = role === "slice" || !rec ? [] : openAsksOf(asksDir, name);
+  const asks = role === "slice" || !rec ? [] : openAsksOf(asksDir, name, thisMachine(env));
   const notices =
     topic && role !== "slice"
       ? listNotices(env.RISA_NOTICES_DIR || join(loops, ".notices"))
@@ -581,6 +625,7 @@ export async function gather({
     left,
     handed: handedOff,
     landing,
+    planUnsaved,
     leases,
     jobs,
     asks,

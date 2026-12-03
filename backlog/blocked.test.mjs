@@ -1,0 +1,224 @@
+// The blocked status and `set note=` (backlog-blocked slice 1), through the CLI on a
+// throwaway repo: `waits=<id>` blocks an item, list/show/claim/prd list/doctor read it,
+// and the file's `waits:` line round-trips (an older release's rewrites too).
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as fmt from "./format.mjs";
+
+const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
+/** A child in its own process group (loops/test-temp.mjs), so nothing outlives a killed test. */
+const run = (cmd, args, cwd) => runGroup(cmd, args, { cwd, encoding: "utf8", env });
+const git = (cwd, ...a) => {
+  const r = run("git", ["-C", cwd, ...a]);
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
+const cli = (cwd, ...a) => {
+  const r = run("node", [CLI, ...a], cwd);
+  if (r.status !== 0) throw new Error(`backlog ${a.join(" ")}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
+const cliFails = (cwd, ...a) => {
+  const r = run("node", [CLI, ...a], cwd);
+  if (r.status === 0) throw new Error("expected the command to fail");
+  return `${r.stdout}${r.stderr}`;
+};
+
+const BACKLOG = `# Backlog
+
+## PRDs
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`alpha\` | — | — | — | the alpha topic |
+
+## Items
+
+### B-1 · bug · Waits on another project
+
+- status: triaged
+- prd: alpha
+- owner:
+- commit:
+
+### B-2 · feature · Another alpha item
+
+- status: triaged
+- prd: alpha
+- owner:
+- commit:
+
+### B-3 · chore · Notes go here
+
+- status: triaged
+- prd:
+- owner:
+- commit:
+`;
+
+let root, main;
+beforeAll(() => {
+  root = realpathSync(tempDir("blocked-test-"));
+  main = join(root, "repo");
+  git(root, "init", "-q", "-b", "dev", main);
+  git(main, "config", "user.email", "test@example.com");
+  git(main, "config", "user.name", "Test");
+  git(main, "config", "commit.gpgsign", "false");
+  mkdirSync(join(main, "plans"));
+  writeFileSync(join(main, "plans/backlog.md"), BACKLOG);
+  git(main, "add", ".");
+  git(main, "commit", "-q", "-m", "init");
+});
+afterAll(() => removeTemp(root));
+
+const file = () => readFileSync(join(main, "plans/backlog.md"), "utf8");
+const item = (id) => fmt.parse(file()).items.find((i) => i.id === id);
+const commits = () => Number(git(main, "rev-list", "--count", "HEAD"));
+/** A commit that isn't the backlog's, so the next write adds one instead of amending HEAD (amend.mjs). */
+const handCommit = () => git(main, "commit", "-q", "--allow-empty", "-m", "hand commit");
+const prdRow = (topic) => JSON.parse(cli(main, "prd", "list", "--json")).find((r) => r.topic === topic);
+
+describe("the blocked status", () => {
+  it("set waits=<id> blocks the item, keeps its topic, and writes waits last", () => {
+    cli(main, "set", "B-1", "waits=rc-11");
+    expect(item("B-1")).toMatchObject({ status: "blocked", waits: "RC-11", prd: "alpha" });
+    expect(file()).toContain("- status: blocked\n- prd: alpha\n- owner:\n- commit:\n- waits: RC-11\n");
+  });
+
+  it("refuses status=blocked with no waits, junk waits, and waits beside another status", () => {
+    expect(cliFails(main, "set", "B-2", "status=blocked")).toMatch(/needs what it waits on/);
+    expect(cliFails(main, "set", "B-2", "waits=rc 11")).toMatch(/waits must be an item's id/);
+    expect(cliFails(main, "set", "B-2", "waits=RC-11", "status=triaged")).toMatch(
+      /can't go with status=triaged/,
+    );
+    expect(item("B-2")).toMatchObject({ status: "triaged" });
+    expect(item("B-2").waits).toBeUndefined();
+  });
+
+  it("an own-project wait must exist and isn't the item itself", () => {
+    expect(cliFails(main, "set", "B-2", "waits=B-99")).toMatch(/no item B-99 to wait on/);
+    expect(cliFails(main, "set", "B-2", "waits=2")).toMatch(/waits must be an item's id/);
+    expect(cliFails(main, "set", "B-2", "waits=b-2")).toMatch(/can't wait on itself/);
+    expect(item("B-2").status).toBe("triaged");
+  });
+
+  it("list shows it with its wait, --json carries waits, --status filters, show prints it", () => {
+    const line = cli(main, "list")
+      .split("\n")
+      .find((l) => l.startsWith("B-1"));
+    expect(line).toMatch(/ blocked /);
+    expect(line).toMatch(/waits on RC-11 · Waits on another project$/);
+    const json = JSON.parse(cli(main, "list", "--json"));
+    expect(json.find((r) => r.id === "B-1")).toMatchObject({ status: "blocked", waits: "RC-11" });
+    expect(json.find((r) => r.id === "B-2").waits).toBeUndefined();
+    expect(JSON.parse(cli(main, "list", "--status", "blocked", "--json")).map((r) => r.id)).toEqual(["B-1"]);
+    expect(cli(main, "show", "B-1")).toContain("  waits: RC-11");
+    expect(cli(main, "show", "B-2")).not.toContain("waits:");
+  });
+
+  it("add refuses --status blocked: it has no wait to give", () => {
+    expect(cliFails(main, "add", "bug", "No", "wait", "--status", "blocked")).toMatch(
+      /status blocked needs what it waits on/,
+    );
+    expect(file()).not.toContain("No wait");
+  });
+
+  it("claim refuses a blocked item", () => {
+    expect(cliFails(main, "claim", "B-1", "--as", "prd/alpha")).toMatch(/B-1 is blocked on RC-11/);
+    expect(item("B-1").owner).toBe("");
+  });
+
+  it("prd list --json counts the topic's blocked items, and waiting leaves them out", () => {
+    expect(prdRow("alpha")).toMatchObject({ blocked: 1, waiting: 1, waitingIds: ["B-2"], open: 1 });
+  });
+
+  it("doctor flags a blocked item whose topic has no row", () => {
+    cli(main, "set", "B-3", "waits=RC-12");
+    // Its topic set by hand (set prd= would refuse the topic with no row).
+    writeFileSync(
+      join(main, "plans/backlog.md"),
+      file().replace(
+        "- prd:\n- owner:\n- commit:\n- waits: RC-12",
+        "- prd: ghost\n- owner:\n- commit:\n- waits: RC-12",
+      ),
+    );
+    git(main, "commit", "-qam", "ghost topic");
+    expect(cliFails(main, "doctor")).toMatch(/ghost {2}has 1 waiting item \(B-3\) but no row/);
+    git(main, "reset", "-q", "--hard", "HEAD~1");
+  });
+
+  it("another status clears waits, and waits= unblocks", () => {
+    cli(main, "set", "B-1", "status=triaged");
+    expect(item("B-1")).toMatchObject({ status: "triaged", prd: "alpha" });
+    expect(item("B-1").waits).toBeUndefined();
+    expect(file()).not.toContain("waits: RC-11");
+    cli(main, "set", "B-3", "waits=");
+    expect(item("B-3").status).toBe("triaged");
+    expect(item("B-3").waits).toBeUndefined();
+  });
+
+  it("waits on an own item, by any of its id forms, and status=blocked goes beside waits", () => {
+    cli(main, "set", "B-2", "waits=b-1");
+    expect(item("B-2")).toMatchObject({ status: "blocked", waits: "B-1" });
+    cli(main, "set", "B-2", "status=blocked", "waits=B-3");
+    expect(item("B-2")).toMatchObject({ status: "blocked", waits: "B-3" });
+    cli(main, "set", "B-2", "status=triaged");
+  });
+});
+
+describe("set note=", () => {
+  it("adds the note with no other pair", () => {
+    handCommit();
+    const before = commits();
+    cli(main, "set", "B-3", "note=hello");
+    expect(item("B-3").notes).toMatch(/: hello$/);
+    expect(commits()).toBe(before + 1);
+  });
+
+  it("sets a field and the note in one commit", () => {
+    handCommit();
+    const before = commits();
+    cli(main, "set", "B-3", "prd=alpha", "note=hi");
+    expect(item("B-3").prd).toBe("alpha");
+    expect(item("B-3").notes).toMatch(/: hi$/);
+    expect(commits()).toBe(before + 1);
+    expect(git(main, "log", "-1", "--format=%s")).toBe("chore(backlog): B-3: set prd=alpha, with a note");
+  });
+
+  it("refuses an empty note, and two notes", () => {
+    expect(cliFails(main, "set", "B-3", "note=")).toMatch(/needs text/);
+    expect(cliFails(main, "set", "B-3", "note=a", "--note", "b")).toMatch(/one note/);
+  });
+});
+
+describe("the waits line in the file", () => {
+  const head = "# Backlog\n\n## Items\n\n### B-5 · bug · Waiting\n\n";
+
+  it("round-trips through render", () => {
+    const text = `${head}- status: blocked\n- prd: alpha\n- owner:\n- commit:\n- waits: RC-11\n\nA note.\n`;
+    const b = fmt.parse(text);
+    expect(b.items[0]).toMatchObject({ status: "blocked", waits: "RC-11", notes: "A note." });
+    expect(fmt.parse(fmt.render(b)).items[0]).toEqual(b.items[0]);
+    expect(fmt.render(b)).toContain("- commit:\n- waits: RC-11\n\nA note.");
+  });
+
+  it("reads a waits line after a blank line (an older release's rewrite) as the field", () => {
+    const text = `${head}- status: blocked\n- prd: alpha\n- owner:\n- commit:\n\n- waits: RC-11\n- 2026-12-01 (x): a note\n`;
+    expect(fmt.parse(text).items[0]).toMatchObject({
+      status: "blocked",
+      waits: "RC-11",
+      notes: "- 2026-12-01 (x): a note",
+    });
+  });
+
+  it("drops a waits line on an item that isn't blocked, and the next write leaves it out", () => {
+    const text = `${head}- status: triaged\n- prd: alpha\n- owner:\n- commit:\n\n- waits: RC-11\n- 2026-12-01 (x): a note\n`;
+    const b = fmt.parse(text);
+    expect(b.items[0].status).toBe("triaged");
+    expect(b.items[0].waits).toBeUndefined();
+    expect(fmt.render(b)).not.toContain("waits");
+  });
+});

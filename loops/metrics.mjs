@@ -11,8 +11,9 @@
 // times by mode (and their failures by kind, overall, by mode and by PRD: test
 // failures, budget stops, silence stops, time breaches), the flake rate by check and overall, and how many reviewed
 // heads Codex had findings on (out-of-credits answers apart), and the landings
-// refused: the rate and a count per cause (land-end's cause, unknown on an older
-// event; a landing call Claude Code's permission layer denied, read from the
+// refused: the rate and a count per cause (land-end's cause; one logged other with a
+// why is read again from it by refusal-cause.mjs; an older event with no cause counts
+// as before causes; a landing call Claude Code's permission layer denied, read from the
 // project's transcripts by land-denials.mjs, counts as an attempt refused for
 // permission). Malformed lines
 // are counted and skipped. usualTime answers "how long does this kind of work
@@ -20,7 +21,8 @@
 //
 // metrics escapes [--since <date>] [--json]: the bugs filed within seven days of each
 // of the trunk's landings, by item and by file overlap (escapes.mjs), a line per
-// landing with escapes, then landings, escapes and the rate.
+// landing with escapes, then landings, escapes and the rate, and the common files the
+// files rule set aside (--json: common).
 //
 // Pure functions over the logs' text; readData and the CLI at the bottom read files.
 import { existsSync, readFileSync } from "node:fs";
@@ -31,6 +33,7 @@ import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings }
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 import { projectFolders, readDenials } from "./land-denials.mjs";
+import { causeOfWhy } from "./refusal-cause.mjs";
 
 const median = (xs) => {
   if (!xs.length) return null;
@@ -270,7 +273,8 @@ export function summarize(data, { since } = {}) {
   const sortedFlakes = Object.fromEntries(Object.entries(flakes).sort(([a], [b]) => a.localeCompare(b)));
 
   // Refusals: a landing that didn't land and exited non-zero (an older event with
-  // no exit counts too), by its cause; each denied call is an attempt refused for
+  // no exit counts too), by its cause (an other with a why read from the why, none
+  // before causes); each denied call is an attempt refused for
   // permission. Counted overall and by UTC day.
   const day = (t) => new Date(ms(t)).toISOString().slice(0, 10);
   const refusalRow = () => ({ attempts: 0, refused: 0, rate: null, byCause: {} });
@@ -285,7 +289,8 @@ export function summarize(data, { since } = {}) {
       row.byCause[cause] = (row.byCause[cause] ?? 0) + 1;
     }
   };
-  for (const l of lands) attempt(l.end, l.landed || l.exit === 0 ? null : (l.cause ?? "unknown"));
+  const causeOf = (l) => (l.cause === "other" && l.why ? causeOfWhy(l.why) : (l.cause ?? "before causes"));
+  for (const l of lands) attempt(l.end, l.landed || l.exit === 0 ? null : causeOf(l));
   for (const d of data.denials ?? [])
     if (!Number.isNaN(ms(d.time)) && after(d.time)) attempt(d.time, "permission");
   const sortCauses = (row) => {
@@ -483,7 +488,8 @@ if (isMain(import.meta.url)) {
                 since: since ?? null,
                 days: 7,
                 ...escapeTotals(result),
-                byLanding: result.filter((l) => l.escapes.length),
+                byLanding: result.landings.filter((l) => l.escapes.length),
+                common: result.common,
               },
               null,
               2,

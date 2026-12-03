@@ -349,7 +349,9 @@ export const needsOf = (/** @type {string} */ planText) =>
 
 /**
  * The home's start. CHOICE: the start the pick chose (or would have, but for the load
- * gate); anything else is no start and no offer. OFFERED: the last tick's offer. GATE: the
+ * gate), or a lone urgent item's hotfix (RISA-1743): the gate and the lane cap hold it as a
+ * start, but it is never offered (it waits for a lane here) and claims nothing (the topic's
+ * claim is its orchestrator's); anything else is no start and no offer. OFFERED: the last tick's offer. GATE: the
  * load gate (`busy`). LANEROOM: the machine's lane cap (null: none) and its running lanes.
  * PUBLISHED: a topic's plan text on origin's trunk, or null. CLAIM: claims the topic in the
  * store, returning the holder after the write; it throws when the store can't be reached.
@@ -363,7 +365,9 @@ export const needsOf = (/** @type {string} */ planText) =>
  * @returns {{ start: boolean, offer: Offer | null, why: string | null, lines: string[] }}
  */
 export function homeStep({ project, machine, choice, offered, gate, laneRoom, published, claim, now }) {
-  if (choice?.action !== "start" || !choice.topic) return { start: false, offer: null, why: null, lines: [] };
+  const hotfix = choice?.action === "hotfix";
+  if ((choice?.action !== "start" && !hotfix) || !choice?.topic)
+    return { start: false, offer: null, why: null, lines: [] };
   const topic = choice.topic;
   const name = claimName({ project, topic });
   const full = laneRoom && laneRoom.cap !== null && laneRoom.running >= laneRoom.cap;
@@ -372,6 +376,10 @@ export function homeStep({ project, machine, choice, offered, gate, laneRoom, pu
     : full
       ? `the machine's lane cap is full (${laneRoom?.running} of ${laneRoom?.cap})`
       : null;
+  if (hotfix)
+    return cant
+      ? { start: false, offer: null, why: `${cant}: its hotfix waits for a lane here`, lines: [] }
+      : { start: true, offer: null, why: null, lines: [] };
   const was = offered?.topic === topic ? offered : null;
   if (cant) {
     const plan = published(topic);

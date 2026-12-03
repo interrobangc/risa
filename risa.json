@@ -50,10 +50,10 @@
   "commands": {
     "install": "pnpm install",
     "check": "pnpm check",
-    "staticCheck": "pnpm format:check && pnpm lint && pnpm docs:budget",
+    "staticCheck": "pnpm typecheck && pnpm contexts && pnpm format:check && pnpm lint",
     "testFile": "pnpm exec vitest run",
     "affectedTests": "pnpm exec vitest related --run",
-    "typecheck": "true",
+    "typecheck": "pnpm typecheck && pnpm contexts",
     "typegen": "true",
     "toolingTests": "pnpm test",
     "log": "git log --oneline",

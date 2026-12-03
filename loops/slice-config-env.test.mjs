@@ -63,9 +63,13 @@ describe("a found config from the PRD worktree, in a slice worktree", () => {
     git(main, "worktree", "add", "-q", "-b", "topic/x", prd);
     git(main, "worktree", "add", "-q", "-b", "part/x/1", slice, "topic/x");
     // The slice's config differs: its own check hook.
-    writeFileSync(join(slice, "slice-check.sh"), '#!/usr/bin/env bash\necho "the slice\'s check: $*"\n', {
-      mode: 0o755,
-    });
+    writeFileSync(
+      join(slice, "slice-check.sh"),
+      '#!/usr/bin/env bash\necho "the slice\'s check: $*" | tee -a "${HOOK_MARK:-/dev/null}"\n',
+      {
+        mode: 0o755,
+      },
+    );
     const config = JSON.parse(readFileSync(join(slice, "risa.json"), "utf8"));
     config.hooks.check = "./slice-check.sh";
     writeFileSync(join(slice, "risa.json"), `${JSON.stringify(config, null, 2)}\n`);
@@ -85,8 +89,13 @@ describe("a found config from the PRD worktree, in a slice worktree", () => {
   });
 
   it("the slice check runs the slice config's check hook, not the PRD's", () => {
-    const r = run(slice, ["bash", join(main, "loops/prd.sh"), "check", "--quick", "t"]);
-    expect(r.out).toContain("the slice's check: slice");
+    // The slice check is quiet (check-run.sh): the hook's line goes to a mark file too.
+    const mark = join(root, "hook-mark");
+    const r = run(slice, ["bash", join(main, "loops/prd.sh"), "check", "--quick", "t"], {
+      ...found(),
+      HOOK_MARK: mark,
+    });
+    expect(readFileSync(mark, "utf8")).toContain("the slice's check: slice");
     expect(r.out).not.toContain("sample check");
     expect(r.status).toBe(0);
   });

@@ -1,6 +1,6 @@
 {
   "name": "risa",
-  "version": "0.6.10",
+  "version": "0.7.1",
   "private": true,
   "description": "Runs Claude sessions (orchestrators, slices, planners, a backlog) in the repos a machine config names.",
   "license": "MIT",
@@ -28,7 +28,9 @@
     "format:check": "node loops/format-check.mjs --check",
     "docs:budget": "node loops/docs-budget.mjs",
     "docs:headings": "node loops/docs-headings.mjs",
-    "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm test"
+    "typecheck": "node loops/typecheck.mjs",
+    "contexts": "node loops/context-report.mjs",
+    "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm typecheck && pnpm contexts && pnpm test"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",
@@ -37,6 +39,7 @@
     "globals": "17.14.0",
     "postgres": "4.1.1",
     "prettier": "3.10.1",
+    "typescript": "7.0.2",
     "vitest": "5.1.0"
   },
   "peerDependencies": {

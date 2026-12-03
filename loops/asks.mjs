@@ -1,7 +1,8 @@
 // The asks store: questions and reports for the dev keeper, one JSON file per
 // ask in a directory (`.loops/.asks/<id>.json` in the main checkout; machine
 // local, untracked). `ask.mjs` is its command line (`ask`, `asks`,
-// `answer`); this module only reads and writes the files it is handed.
+// `answer`); this module keeps the rules and reads and writes asks only through the
+// store (asks-store.mjs storeFor), the one code that touches their storage.
 //
 // An ask: { id, kind: "question" | "report", session, topic, text, options,
 // recommended, defaults, defaultAt, askedAt, answer, answeredAt, defaulted,
@@ -97,25 +98,21 @@
 // with the questions (its push line whenever the user isn't there, whatever its urgency),
 // fallbackPushes and handToDispatcher hand it to the dispatcher, and toPush sends it. Once
 // pushed (markPushed) or relayed (markRelayed) it is dismissed (`doneAt`): told, done.
+//
+// One queue per project across machines (fleet-state-3): an ask read from a folder on the
+// hub carries the `machine` that filed it. One from another machine (fromHere false) is never
+// judged by this machine's session records: rankAsks (so relayPlan) and fallbackPushes treat
+// its asker as a live, attended one, and toPush leaves it to the filing machine's dispatcher,
+// so two dispatchers on one queue never push it twice. Everything else covers it alike.
 import { loadConfig, toolCmd } from "./config.mjs";
 import { execFileSync } from "node:child_process";
 import { coordinatorLive } from "./coordinator-live.mjs";
-import {
-  closeSync,
-  fstatSync,
-  linkSync,
-  openSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
+import { thisMachine } from "./live-backend.mjs";
 
-const ID_FILE = /^a(\d+)\.json$/;
+export { AskError, ARCHIVE, LOCK_WAIT_MS, withAskLock };
 
 /** How long a defaulting question waits for an answer, in minutes (RISA_ASK_DEFAULT_MIN). */
 export const DEFAULT_WAIT_MIN = 30;
@@ -124,48 +121,22 @@ export const FOR = ["tender", "coordinator"];
 /** The questions that never default: they take --waits. */
 export const NEVER_DEFAULT =
   "money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency (AGENTS.md: the user's approval), and compliance";
-/** How long answering, settling or dismissing waits for another one's lock on the same ask. */
-export const LOCK_WAIT_MS = 5000;
 /** The dispatcher's own sessions: code, so their questions need no skeptic (the honor system). */
 export const DISPATCHER_SESSIONS = ["dispatch", "dispatch-context", "dispatch-keep", "dispatch-stuck"];
 /** How blocking a question is, most first: what `ask --blocks` takes. */
 export const BLOCKS = ["now", "soon", "no"];
-/** A lock this old is taken over even if its holder looks alive (a reused pid). */
-const LOCK_STALE_MS = 60_000;
 /** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
 export const REPORT_DAYS = 3;
 /** How many days after its answer or dismissal an unlisted ask moves to the archive (RISA_ASK_ARCHIVE_DAYS). */
 export const ARCHIVE_DAYS = 1;
-/** The archive folder's name, inside the asks folder. */
-export const ARCHIVE = "archive";
 /** How old a report is before the relay marks it stale. */
 export const STALE_MS = 86_400_000;
 /** How long the tidy waits for an ask's lock before leaving it for the next tidy. */
 const TIDY_LOCK_WAIT_MS = 500;
 const DAY_MS = 86_400_000;
 
-export class AskError extends Error {}
-
 const nowIso = (now) => new Date(now ?? Date.now()).toISOString();
 const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
-
-/** @param {string} dir @returns {number[]} the numbers of the ids in dir (the folder only) */
-const folderIds = (dir) => {
-  let names;
-  try {
-    names = readdirSync(dir);
-  } catch (e) {
-    if (e.code === "ENOENT") return [];
-    throw e;
-  }
-  return names.flatMap((n) => {
-    const m = ID_FILE.exec(n);
-    return m ? [Number(m[1])] : [];
-  });
-};
-
-/** @param {string} dir @returns {number[]} the ids in dir, then its archive (folder first: a move is seen in one) */
-const idNumbers = (dir) => [...folderIds(dir), ...folderIds(join(dir, ARCHIVE))];
 
 // An option given by its text or its 1-based number.
 const pickOption = (options, value) =>
@@ -234,12 +205,14 @@ export function validateAsk({
  * for: "tender" for a stall question held for a live tender, "coordinator" for one the tender
  * handed on (heldFor; handToCoordinator sets it with `handedAt`).
  * notice: a report that is pushed, then dismissed (openNotice).
+ * queue: on a folder on the hub that can't reach it (HubDown), queue the ask on this machine
+ * (asks-queue.mjs) and return it with its q<n> id and `queued: true`; off by default.
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
  *   chose?: string | null, push?: "dispatcher" | "go-between" | null,
  *   blocks?: "now" | "soon" | "no" | null, for?: "tender" | "coordinator" | null, notice?: boolean,
- *   now?: number }} ask
+ *   queue?: boolean, now?: number }} ask
  */
 export function createAsk(
   dir,
@@ -258,6 +231,7 @@ export function createAsk(
     blocks = null,
     for: forWhom = null,
     notice = false,
+    queue = false,
     now,
   },
 ) {
@@ -277,7 +251,6 @@ export function createAsk(
   const rec = valid.recommended;
   if (valid.chose != null && skeptic?.verdict !== "decide")
     throw new AskError("only a skeptic's decide files a decided question");
-  mkdirSync(dir, { recursive: true });
   const at = now ?? Date.now();
   const base = {
     kind,
@@ -299,34 +272,8 @@ export function createAsk(
     valid.chose != null
       ? { answer: valid.chose, answeredAt: nowIso(at), defaulted: true }
       : { answer: null, answeredAt: null, defaulted: false };
-  let n = Math.max(0, ...idNumbers(dir)) + 1;
-  for (;;) {
-    const id = `a${n}`;
-    const record = { id, ...base, ...settled, doneAt: null };
-    const tmp = tmpName(dir);
-    writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
-    try {
-      linkSync(tmp, join(dir, `${id}.json`));
-      return record;
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-      n++;
-    } finally {
-      unlinkSync(tmp);
-    }
-  }
+  return storeFor(dir).create({ ...base, ...settled, doneAt: null }, { queue });
 }
-
-/** The ask in one folder, or null when it has none. */
-const readIn = (folder, id) => {
-  if (!/^a\d+$/.test(id)) return null;
-  try {
-    return JSON.parse(readFileSync(join(folder, `${id}.json`), "utf8"));
-  } catch (e) {
-    if (e.code === "ENOENT") return null;
-    throw e;
-  }
-};
 
 /**
  * The ask from the folder, else from its archive (returned with `archived: true`); null when
@@ -334,11 +281,18 @@ const readIn = (folder, id) => {
  * @param {string} dir @param {string} id @returns {any}
  */
 export function getAsk(dir, id) {
-  const ask = readIn(dir, id);
-  if (ask) return ask;
-  const old = readIn(join(dir, ARCHIVE), id);
-  return old ? { ...old, archived: true } : null;
+  const got = storeFor(dir).read(id);
+  return got ? asRead(got) : null;
 }
+
+/** A stored ask as getAsk returns it: an archived one marked `archived: true` (not stored). */
+const asRead = ({ ask, archived }) => (archived ? { ...ask, archived: true } : ask);
+
+/**
+ * Whether this machine judges ASK by its own session records and pushes it: an ask with no
+ * `machine` (the files form) or this machine's. @param {any} ask @param {string} [machine]
+ */
+export const fromHere = (ask, machine = thisMachine()) => ask.machine == null || ask.machine === machine;
 
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
 export const awaitsAnswer = (ask) => ask.kind === "question" && !ask.doneAt && !ask.answeredAt;
@@ -413,16 +367,17 @@ export function waitsUnder(
  * The listed asks, ranked, each with { urgency, reasons } (a report's and a decided
  * question's: null and none). Pure. Questions first, by urgency (BLOCKS' order), then by
  * how many reasons raised them, then oldest first; then reports, oldest first; then the
- * ones decided for you.
- * @param {any[]} asks @param {AskFacts} [facts]
+ * ones decided for you. Another machine's ask (fromHere) reads no session record here: its
+ * asker counts as live and attended.
+ * @param {any[]} asks @param {AskFacts} [facts] @param {{ machine?: string }} [opts]
  */
-export function rankAsks(asks, facts = {}) {
+export function rankAsks(asks, facts = {}, { machine = thisMachine() } = {}) {
   const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
   const rows = facts.rows ?? [];
   const table = facts.table ?? new Map();
   const ranked = asks.map((a) => {
     if (!awaitsAnswer(a)) return { ...a, urgency: null, reasons: [], raised: 0 };
-    const s = a.session ? sessions.get(a.session) : undefined;
+    const s = a.session && fromHere(a, machine) ? sessions.get(a.session) : undefined;
     const raising = [];
     /** @type {string[]} */
     const context = [];
@@ -454,131 +409,10 @@ export function rankAsks(asks, facts = {}) {
  * @param {string} dir @param {{ all?: boolean }} [opts]
  */
 export function listAsks(dir, { all = false } = {}) {
-  return [...new Set(all ? idNumbers(dir) : folderIds(dir))]
-    .sort((a, b) => a - b)
-    .map((n) => getAsk(dir, `a${n}`))
-    .filter((a) => a && (all || isListed(a)));
-}
-
-const save = (dir, ask) => {
-  const tmp = tmpName(dir);
-  writeFileSync(tmp, JSON.stringify(ask, null, 2) + "\n");
-  renameSync(tmp, join(dir, `${ask.id}.json`));
-  return ask;
-};
-
-/** The writers' read: the folder only; an id found only in the archive is refused. */
-const mustGet = (dir, id) => {
-  const ask = readIn(dir, id);
-  if (ask) return ask;
-  if (readIn(join(dir, ARCHIVE), id))
-    throw new AskError(`${id} is archived (answered or dismissed): read-only`);
-  throw new AskError(`no ask ${id}`);
-};
-
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/** A lock file's text and mtime, read from one open file, or null when it's gone. */
-const readLock = (path) => {
-  let fd;
-  try {
-    fd = openSync(path, "r");
-  } catch (e) {
-    if (e.code === "ENOENT") return null;
-    throw e;
-  }
-  try {
-    return { mtimeMs: fstatSync(fd).mtimeMs, text: readFileSync(fd, "utf8") };
-  } finally {
-    closeSync(fd);
-  }
-};
-
-/** Whether a read lock's holder is gone: its pid is dead, or it is older than LOCK_STALE_MS. */
-const holderGone = ({ text, mtimeMs }) => {
-  if (Date.now() - mtimeMs > LOCK_STALE_MS) return true;
-  const pid = Number(text.split(" ")[0]);
-  if (!Number.isInteger(pid) || pid <= 0) return false; // being written
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (e) {
-    return e.code === "ESRCH";
-  }
-};
-
-const lockIsStale = (lock) => {
-  const read = readLock(lock);
-  return read !== null && holderGone(read);
-};
-
-/** A takeover mutex this old belongs to a taker that died inside it (it holds one for a read and an unlink). */
-const TAKEOVER_STALE_MS = 5000;
-
-/**
- * Remove a stale lock under the ask's takeover mutex (`.<id>.takeover`, created
- * exclusively), judging it again inside: two takers that both saw it stale can't
- * both remove it, so neither deletes the lock the other took fresh after. Only
- * takers remove another's lock, and only here, so a lock judged inside the mutex
- * stays the one removed. Returns false when another taker holds the mutex.
- * @returns {boolean}
- */
-const takeOver = (lock, mutex) => {
-  try {
-    writeFileSync(mutex, String(process.pid), { flag: "wx" });
-  } catch (e) {
-    if (e.code !== "EEXIST") throw e;
-    const held = readLock(mutex);
-    if (held && Date.now() - held.mtimeMs > TAKEOVER_STALE_MS) rmSync(mutex, { force: true });
-    return false;
-  }
-  try {
-    if (lockIsStale(lock)) rmSync(lock, { force: true });
-    return true;
-  } finally {
-    rmSync(mutex, { force: true });
-  }
-};
-
-/**
- * Run fn with the ask's lock held: the one exclusive step answering, settling
- * and dismissing share. Waits up to waitMs for another holder (a dead one is
- * taken over, atomically: see takeOver), then throws. `afterStaleCheck` is a
- * test hook, called between judging a lock stale and taking it over.
- * @template T @param {string} dir @param {string} id @param {() => T} fn
- * @param {{ waitMs?: number, afterStaleCheck?: () => void }} [opts] @returns {T}
- */
-export function withAskLock(dir, id, fn, { waitMs = LOCK_WAIT_MS, afterStaleCheck } = {}) {
-  if (!/^a\d+$/.test(id)) throw new AskError(`no ask ${id}`);
-  mkdirSync(dir, { recursive: true });
-  const lock = join(dir, `.${id}.lock`);
-  const mutex = join(dir, `.${id}.takeover`);
-  const token = `${process.pid} ${Math.random().toString(36).slice(2)}`;
-  const end = Date.now() + waitMs;
-  for (;;) {
-    try {
-      writeFileSync(lock, token, { flag: "wx" });
-      break;
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-    }
-    if (lockIsStale(lock)) {
-      afterStaleCheck?.();
-      if (takeOver(lock, mutex)) continue;
-    }
-    if (Date.now() >= end)
-      throw new AskError(`${id} is busy: another answer or default holds it (try again)`);
-    pause(20);
-  }
-  try {
-    return fn();
-  } finally {
-    try {
-      if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
-    } catch {
-      /* already gone */
-    }
-  }
+  return storeFor(dir)
+    .list({ archived: all })
+    .map(asRead)
+    .filter((a) => all || isListed(a));
 }
 
 /**
@@ -587,11 +421,9 @@ export function withAskLock(dir, id, fn, { waitMs = LOCK_WAIT_MS, afterStaleChec
  */
 export function answerAsk(dir, id, reply, { now, lockWaitMs } = {}) {
   const text = String(reply ?? "").trim();
-  return withAskLock(
-    dir,
+  return storeFor(dir).change(
     id,
-    () => {
-      const ask = mustGet(dir, id);
+    (ask) => {
       if (ask.kind !== "question")
         throw new AskError(`${id} is a report: it can't be answered (dismiss it with --done)`);
       if (ask.defaulted && ask.skeptic?.verdict === "decide")
@@ -607,9 +439,9 @@ export function answerAsk(dir, id, reply, { now, lockWaitMs } = {}) {
       if (!text) throw new AskError("an answer needs a number or some text");
       const answer =
         /^\d+$/.test(text) && ask.options[Number(text) - 1] != null ? ask.options[Number(text) - 1] : text;
-      return save(dir, { ...ask, answer, answeredAt: nowIso(now) });
+      return { ...ask, answer, answeredAt: nowIso(now) };
     },
-    { waitMs: lockWaitMs },
+    { lockWaitMs },
   );
 }
 
@@ -621,32 +453,26 @@ export function answerAsk(dir, id, reply, { now, lockWaitMs } = {}) {
  */
 export function settleAsk(dir, id, { now, lockWaitMs } = {}) {
   const at = now ?? Date.now();
-  return withAskLock(
+  const { written, ask } = changeAsk(
     dir,
     id,
-    () => {
-      const ask = mustGet(dir, id);
-      if (isDue(ask, at))
-        return {
-          settled: true,
-          ask: save(dir, { ...ask, answer: ask.recommended, answeredAt: nowIso(at), defaulted: true }),
-        };
-      const why =
-        ask.kind !== "question"
-          ? "a report"
-          : ask.defaulted
-            ? "already defaulted"
-            : ask.answeredAt
-              ? "answered"
-              : ask.doneAt
-                ? "dismissed"
-                : ask.defaults !== true
-                  ? "waits for an answer"
-                  : `not due until ${clock(ask.defaultAt)}`;
-      return { settled: false, ask, why };
-    },
-    { waitMs: lockWaitMs },
+    (a) => (isDue(a, at) ? { ...a, answer: a.recommended, answeredAt: nowIso(at), defaulted: true } : null),
+    lockWaitMs,
   );
+  if (written) return { settled: true, ask };
+  const why =
+    ask.kind !== "question"
+      ? "a report"
+      : ask.defaulted
+        ? "already defaulted"
+        : ask.answeredAt
+          ? "answered"
+          : ask.doneAt
+            ? "dismissed"
+            : ask.defaults !== true
+              ? "waits for an answer"
+              : `not due until ${clock(ask.defaultAt)}`;
+  return { settled: false, ask, why };
 }
 
 /** Settle every due ask in dir; returns the asks it defaulted. A busy one is left for next time. */
@@ -724,6 +550,27 @@ export function supersededLanding(ask, asks) {
   );
 }
 
+/**
+ * Why the state has moved past a report (RISA-1703), as the tidy judges it (expireReports: isExpired,
+ * isLandedReport, supersededLanding over ASKS), or null when it hasn't (and for a question). No
+ * rule of its own: the review (`asks --full`, `--show`) leaves these out. Pure (but for `landed`).
+ * @param {any} ask @param {any[]} asks
+ * @param {{ now?: number, days?: number, doneTopics?: Set<string>,
+ *   landed?: (sha: string) => boolean, settledTopics?: Set<string> }} [opts]
+ * @returns {string | null}
+ */
+export function movedPastWhy(
+  ask,
+  asks,
+  { now = Date.now(), days = REPORT_DAYS, doneTopics = new Set(), landed, settledTopics } = {},
+) {
+  if (ask.kind !== "report" || ask.doneAt) return null;
+  if (isExpired(ask, now, days, doneTopics)) return "expired (old, or on a done topic)";
+  if (isLandedReport(ask, now, { landed, settledTopics })) return "its wave is in the trunk";
+  if (supersededLanding(ask, asks)) return "a later landing report on its topic supersedes it";
+  return null;
+}
+
 /** The topic of a report about an upstream fault: no registry row, so it retires by age only. */
 export const UPSTREAM_TOPIC = "upstream";
 
@@ -755,29 +602,40 @@ export const isArchivable = (ask, now = Date.now(), days = ARCHIVE_DAYS) => {
 
 /**
  * Under each ask's lock (a short wait), re-read it from the folder and, when `due` still
- * holds, apply `write`; a busy or gone one is left for the next tidy. Returns what each write returned.
+ * holds, write what `write` returns (the store's change); a busy or gone one is left for the
+ * next tidy. ASKS are the folder's asks, read once. Returns what each write wrote.
  */
-const tidyEach = (dir, due, write, lockWaitMs) => {
+const tidyEach = (dir, asks, due, write, lockWaitMs) => {
+  const store = storeFor(dir);
   const done = [];
-  for (const n of folderIds(dir).sort((x, y) => x - y)) {
-    const a = readIn(dir, `a${n}`);
-    if (!a || !due(a)) continue;
+  for (const a of asks) {
+    if (!due(a)) continue;
     try {
-      const r = withAskLock(
-        dir,
-        a.id,
-        () => {
-          const fresh = readIn(dir, a.id);
-          return fresh && due(fresh) ? write(fresh) : null;
-        },
-        { waitMs: lockWaitMs },
-      );
+      const r = store.change(a.id, (fresh) => (due(fresh) ? write(fresh) : null), { lockWaitMs });
       if (r) done.push(r);
     } catch (e) {
       if (!(e instanceof AskError)) throw e;
     }
   }
   return done;
+};
+
+/** The asks in DIR's folder (not its archive), by number: one list from the store. */
+const folderAsks = (dir) =>
+  storeFor(dir)
+    .list()
+    .filter((s) => !s.archived)
+    .map((s) => s.ask);
+
+/**
+ * Under the ask's lock (the store's change), WRITE(ask) gives the ask to write, or null to
+ * leave it. Returns { written, ask }: the ask written, else the one read.
+ * @param {string} dir @param {string} id @param {(ask: any) => any} write @param {number} [lockWaitMs]
+ */
+const changeAsk = (dir, id, write, lockWaitMs) => {
+  let read;
+  const written = storeFor(dir).change(id, (a) => ((read = a), write(a)), { lockWaitMs });
+  return { written: written != null, ask: written ?? read };
 };
 
 /**
@@ -802,20 +660,18 @@ export function expireReports(
   } = {},
 ) {
   const at = now ?? Date.now();
-  const folder = folderIds(dir)
-    .map((n) => readIn(dir, `a${n}`))
-    .filter(Boolean);
+  const folder = folderAsks(dir);
   const inTrunk = (a) => isLandedReport(a, at, { landed, settledTopics }) || supersededLanding(a, folder);
   return tidyEach(
     dir,
+    folder,
     (a) => isExpired(a, at, days, doneTopics) || inTrunk(a),
-    (a) =>
-      save(dir, {
-        ...a,
-        doneAt: nowIso(at),
-        expired: true,
-        ...(!isExpired(a, at, days, doneTopics) ? { landed: true } : {}),
-      }),
+    (a) => ({
+      ...a,
+      doneAt: nowIso(at),
+      expired: true,
+      ...(!isExpired(a, at, days, doneTopics) ? { landed: true } : {}),
+    }),
     lockWaitMs,
   );
 }
@@ -827,17 +683,11 @@ export function expireReports(
  */
 export function archiveAsks(dir, { now, days = ARCHIVE_DAYS, lockWaitMs = TIDY_LOCK_WAIT_MS } = {}) {
   const at = now ?? Date.now();
-  const archive = join(dir, ARCHIVE);
-  return tidyEach(
-    dir,
-    (a) => isArchivable(a, at, days),
-    (a) => {
-      mkdirSync(archive, { recursive: true });
-      renameSync(join(dir, `${a.id}.json`), join(archive, `${a.id}.json`));
-      return a;
-    },
-    lockWaitMs,
-  );
+  const due = (a) => isArchivable(a, at, days);
+  const ids = folderAsks(dir)
+    .filter(due)
+    .map((a) => a.id);
+  return storeFor(dir).archive(ids, at, { lockWaitMs, still: due });
 }
 
 /**
@@ -943,10 +793,15 @@ export async function tidyFacts(main, { config = loadConfig().config } = {}) {
   }
 }
 
-/** The asks the dispatcher pushes now: open questions and notices with `push: "dispatcher"` and no `pushedAt`, oldest first. */
-export const toPush = (/** @type {any[]} */ asks) =>
+/**
+ * The asks the dispatcher pushes now: open questions and notices with `push: "dispatcher"` and
+ * no `pushedAt`, filed on this machine (fromHere: the filing machine's dispatcher pushes it),
+ * oldest first.
+ * @param {any[]} asks @param {{ machine?: string }} [opts]
+ */
+export const toPush = (asks, { machine = thisMachine() } = {}) =>
   asks
-    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsUser(a))
+    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsUser(a) && fromHere(a, machine))
     .sort(
       (x, y) =>
         Date.parse(x.askedAt) - Date.parse(y.askedAt) || Number(x.id.slice(1)) - Number(y.id.slice(1)),
@@ -954,15 +809,13 @@ export const toPush = (/** @type {any[]} */ asks) =>
 
 /** Record that an ask was pushed (`pushedAt`), under its lock, a notice dismissed with it (`doneAt`); returns the ask. */
 export function markPushed(dir, id, at, { lockWaitMs } = {}) {
-  return withAskLock(
-    dir,
+  return storeFor(dir).change(
     id,
-    () => {
-      const a = mustGet(dir, id);
+    (a) => {
       const told = a.kind === "report" && a.notice === true && !a.doneAt ? { doneAt: nowIso(at) } : {};
-      return save(dir, { ...a, pushedAt: nowIso(at), ...told });
+      return { ...a, pushedAt: nowIso(at), ...told };
     },
-    { waitMs: lockWaitMs },
+    { lockWaitMs },
   );
 }
 
@@ -1056,18 +909,26 @@ export const relayOverdue = (
  * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
  * on a pushable one; else null); then the listed reports, oldest first, as a digest. Pure.
  * @param {any[]} asks @param {AskFacts & { promptAt?: string | null }} facts @param {number} now
- * @param {{ idleMin?: number, tenderMin?: number, coordinatorMin?: number, label?: (ask: any) => string }} [opts]
+ * Another machine's ask is ranked as a live, attended asker's (rankAsks).
+ * @param {{ idleMin?: number, tenderMin?: number, coordinatorMin?: number, label?: (ask: any) => string,
+ *   machine?: string }} [opts]
  * @returns {{ questions: any[], reports: any[] }}
  */
 export function relayPlan(
   asks,
   facts = {},
   now = Date.now(),
-  { idleMin = IDLE_MIN, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN, label = () => "" } = {},
+  {
+    idleMin = IDLE_MIN,
+    tenderMin = TENDER_MIN,
+    coordinatorMin = COORDINATOR_MIN,
+    label = () => "",
+    machine = thisMachine(),
+  } = {},
 ) {
   const prompt = Date.parse(facts.promptAt ?? "");
   const active = !Number.isNaN(prompt) && now - prompt < idleMin * 60_000;
-  const ranked = rankAsks(asks, facts);
+  const ranked = rankAsks(asks, facts, { machine });
   const questions = ranked
     .filter((a) => awaitsUser(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }))
     .map((a) => {
@@ -1131,17 +992,15 @@ export function formatRelay({ questions, reports }, now = Date.now(), { reports:
  */
 export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
   const at = now ?? Date.now();
-  let ask = withAskLock(
-    dir,
+  let ask = storeFor(dir).change(
     id,
-    () => {
-      const a = mustGet(dir, id);
+    (a) => {
       if (a.kind !== "question" && a.notice !== true)
         throw new AskError(`${id} is a report: there's nothing to relay`);
       const told = a.kind === "report" && !a.doneAt ? { doneAt: nowIso(at) } : {};
-      return save(dir, { ...a, relayedAt: a.relayedAt ?? nowIso(at), ...told });
+      return { ...a, relayedAt: a.relayedAt ?? nowIso(at), ...told };
     },
-    { waitMs: lockWaitMs },
+    { lockWaitMs },
   );
   if (pushed && !ask.pushedAt) ask = markPushed(dir, id, at, { lockWaitMs });
   return ask;
@@ -1160,16 +1019,16 @@ export function markAskerPush(
   { now, relayMin = RELAY_MIN, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN, lockWaitMs } = {},
 ) {
   const at = now ?? Date.now();
-  return withAskLock(
+  const { written, ask } = changeAsk(
     dir,
     id,
-    () => {
-      const a = mustGet(dir, id);
-      if (!relayOverdue(a, at, relayMin, tenderMin, coordinatorMin)) return { pushed: false, ask: a };
-      return { pushed: true, ask: save(dir, { ...a, push: "asker", pushedAt: nowIso(at) }) };
-    },
-    { waitMs: lockWaitMs },
+    (a) =>
+      relayOverdue(a, at, relayMin, tenderMin, coordinatorMin)
+        ? { ...a, push: "asker", pushedAt: nowIso(at) }
+        : null,
+    lockWaitMs,
   );
+  return { pushed: written, ask };
 }
 
 /**
@@ -1179,20 +1038,28 @@ export function markAskerPush(
  * whose asker can't push it: the dispatcher's own (DISPATCHER_SESSIONS), a headless
  * session's, or an ended one's (its record not live, or no record). A live tab asker
  * pushes its own (`ask --wait`'s exit 76). A held question (heldFor: for the tender or the
- * coordinator) is left out. Pure; oldest first, as the asks come.
+ * coordinator) is left out, and so is another machine's ask (fromHere): its asker counts as a
+ * live, attended one, and the filing machine's dispatcher hands it on. Pure; oldest first, as
+ * the asks come.
  * @param {any[]} asks @param {AskFacts} [facts] @param {number} [now]
- * @param {{ relayMin?: number, tenderMin?: number, coordinatorMin?: number }} [opts]
+ * @param {{ relayMin?: number, tenderMin?: number, coordinatorMin?: number, machine?: string }} [opts]
  */
 export function fallbackPushes(
   asks,
   facts = {},
   now = Date.now(),
-  { relayMin = RELAY_MIN, tenderMin = TENDER_MIN, coordinatorMin = COORDINATOR_MIN } = {},
+  {
+    relayMin = RELAY_MIN,
+    tenderMin = TENDER_MIN,
+    coordinatorMin = COORDINATOR_MIN,
+    machine = thisMachine(),
+  } = {},
 ) {
   const live = goBetweenLive(facts);
   const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
   return asks.filter((a) => {
     if (!awaitsUser(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt) return false;
+    if (!fromHere(a, machine)) return false;
     if (heldFor(a, facts, now, { tenderMin, coordinatorMin })) return false;
     if (live && !relayOverdue(a, now, relayMin, tenderMin, coordinatorMin)) return false;
     if (DISPATCHER_SESSIONS.includes(a.session)) return true;
@@ -1208,17 +1075,16 @@ export function fallbackPushes(
  * @param {string} dir @param {string} id @param {{ lockWaitMs?: number }} [opts]
  */
 export function handToDispatcher(dir, id, { lockWaitMs } = {}) {
-  return withAskLock(
+  const { written, ask } = changeAsk(
     dir,
     id,
-    () => {
-      const a = mustGet(dir, id);
-      if (!awaitsUser(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt)
-        return { handed: false, ask: a };
-      return { handed: true, ask: save(dir, { ...a, push: "dispatcher" }) };
-    },
-    { waitMs: lockWaitMs },
+    (a) =>
+      !awaitsUser(a) || a.push !== "go-between" || a.relayedAt || a.pushedAt
+        ? null
+        : { ...a, push: "dispatcher" },
+    lockWaitMs,
   );
+  return { handed: written, ask };
 }
 
 /**
@@ -1230,16 +1096,14 @@ export function handToDispatcher(dir, id, { lockWaitMs } = {}) {
  */
 export function handToCoordinator(dir, id, { now, lockWaitMs } = {}) {
   const at = now ?? Date.now();
-  return withAskLock(
+  const { written, ask } = changeAsk(
     dir,
     id,
-    () => {
-      const a = mustGet(dir, id);
-      if (!awaitsAnswer(a) || a.for !== "tender") return { handed: false, ask: a };
-      return { handed: true, ask: save(dir, { ...a, for: "coordinator", handedAt: nowIso(at) }) };
-    },
-    { waitMs: lockWaitMs },
+    (a) =>
+      !awaitsAnswer(a) || a.for !== "tender" ? null : { ...a, for: "coordinator", handedAt: nowIso(at) },
+    lockWaitMs,
   );
+  return { handed: written, ask };
 }
 
 /**
@@ -1249,17 +1113,17 @@ export function handToCoordinator(dir, id, { now, lockWaitMs } = {}) {
  * @param {string} dir @param {string} id @param {{ lockWaitMs?: number }} [opts]
  */
 export function handToUser(dir, id, { lockWaitMs } = {}) {
-  return withAskLock(
+  const { written, ask } = changeAsk(
     dir,
     id,
-    () => {
-      const a = mustGet(dir, id);
-      if (!awaitsAnswer(a) || a.for == null) return { handed: false, ask: a };
+    (a) => {
+      if (!awaitsAnswer(a) || a.for == null) return null;
       const { for: _gone, ...rest } = a;
-      return { handed: true, ask: save(dir, rest) };
+      return rest;
     },
-    { waitMs: lockWaitMs },
+    lockWaitMs,
   );
+  return { handed: written, ask };
 }
 
 /** The push line `ask` prints for a question (after the session's LABEL): topic, text and any default's time. */
@@ -1271,15 +1135,13 @@ export const pushText = (ask, label = "") =>
 
 /** Dismiss an ask (a read report, a question no longer needed); returns the ask. */
 export function dismissAsk(dir, id, { now, lockWaitMs } = {}) {
-  return withAskLock(
-    dir,
+  return storeFor(dir).change(
     id,
-    () => {
-      const ask = mustGet(dir, id);
+    (ask) => {
       if (ask.doneAt) throw new AskError(`${id} was already dismissed`);
-      return save(dir, { ...ask, doneAt: nowIso(now) });
+      return { ...ask, doneAt: nowIso(now) };
     },
-    { waitMs: lockWaitMs },
+    { lockWaitMs },
   );
 }
 
@@ -1338,37 +1200,144 @@ export function formatAsksShort(asks, now = Date.now()) {
 }
 
 /**
+ * One ask in full, as the `asks` listing shows it: its header line, its whole text, each option
+ * (the recommendation marked) and, for a defaulted one, who chose what.
+ */
+export function formatAsk(a, now = Date.now()) {
+  const who = a.session ? `, ${a.session}` : "";
+  const lines = [`${a.id}  ${a.kind}  ${a.topic}  ${age(a.askedAt, now)} ago${who}`];
+  // A plain `now` (the default, nothing said of it) reads as before.
+  if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
+    lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
+  if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
+  for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
+  (a.options ?? []).forEach((o, i) =>
+    lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
+  );
+  if (a.defaulted && a.skeptic?.verdict === "decide" && a.skeptic.kind === "hard")
+    lines.push(
+      `    → Fable chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago (HARD ${a.skeptic.trigger}, ${a.skeptic.id}): ${a.skeptic.why}`,
+    );
+  else if (a.defaulted && a.skeptic?.verdict === "decide")
+    lines.push(
+      `    → a skeptic chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago: ${a.skeptic.why}`,
+    );
+  else if (a.defaulted)
+    lines.push(
+      `    → took "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago, unanswered`,
+    );
+  return lines.join("\n");
+}
+
+/** A report asking for a hand check: one naming a to-test file or checks to run by hand. */
+const TRY_BY_HAND =
+  /\bto-test\b|\bto test by hand\b|\bby hand\b|\bhand[- ]checks?\b|\bmanual(ly)? (check|test)/i;
+/** A report naming a risk, a skipped review or a forced landing. */
+const RISKY =
+  /\brisk(s|y)?\b|\bskipped (the |its |a |any )?(\w+ )?reviews?\b|\breview(s)? (was |were )?skipped\b|\bwithout (a |the )?review\b|\bforced?\b.{0,20}\bland|\bland\w*\b.{0,20}\b(by force|forced)\b|\bforce-land/i;
+
+/** The review groups `asks --full` shows, in order: [key, heading]. */
+export const REVIEW_GROUPS = [
+  ["needs", "NEEDS YOU"],
+  ["try", "TO TRY BY HAND"],
+  ["risks", "RISKS"],
+  ["routine", "ROUTINE"],
+];
+
+/** Which review group an ask goes under (REVIEW_GROUPS): an open question, a hand check, a risk, else routine. Pure. */
+export function reviewGroup(ask) {
+  if (awaitsAnswer(ask)) return "needs";
+  const text = ask.text ?? "";
+  if (ask.kind === "report" && TRY_BY_HAND.test(text)) return "try";
+  if (ask.kind === "report" && RISKY.test(text)) return "risks";
+  return "routine";
+}
+
+/**
+ * `asks --full` (RISA-1703): the listed asks (rankAsks's order) under REVIEW_GROUPS's headings.
+ * Needs you, to try by hand and risks in full (formatAsk); routine ones one line each, their
+ * whole text folded onto it. LEFT is how many reports the state has moved past (left out).
+ * @param {any[]} asks @param {number} [now] @param {{ left?: number }} [opts]
+ */
+export function formatReview(asks, now = Date.now(), { left = 0 } = {}) {
+  const leftLine = left
+    ? `${left} report${left === 1 ? "" : "s"} left out: the state has moved past ${left === 1 ? "it" : "them"}.`
+    : "None left out.";
+  if (!asks.length) return `No open asks. ${leftLine}`;
+  const parts = [`${asks.length} ask${asks.length === 1 ? "" : "s"} to review. ${leftLine}`];
+  for (const [key, heading] of REVIEW_GROUPS) {
+    const these = asks.filter((a) => reviewGroup(a) === key);
+    if (!these.length) continue;
+    const body =
+      key === "routine"
+        ? these
+            .map(
+              (a) => `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago: ${a.text.replace(/\s+/g, " ").trim()}`,
+            )
+            .join("\n")
+        : these.map((a) => formatAsk(a, now)).join("\n\n");
+    parts.push(`${heading} (${these.length})\n${body}`);
+  }
+  parts.push(
+    `Dismiss this batch: ${toolCmd.prd} asks --done --shown (or a list: ${toolCmd.prd} asks --done a1,a2)`,
+  );
+  return parts.join("\n\n");
+}
+
+/** Where `asks --full` records the ids it showed (`asks --done --shown` reads it). */
+const shownFile = (dir) => join(dir, ".shown.json");
+
+/** Record IDS as the batch last shown. @param {string} dir @param {string[]} ids */
+export function recordShown(dir, ids, { now } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const tmp = tmpName(dir);
+  writeFileSync(tmp, JSON.stringify({ at: nowIso(now), ids }, null, 2) + "\n");
+  renameSync(tmp, shownFile(dir));
+}
+
+/** The ids of the batch last shown, or null when none is recorded. @param {string} dir @returns {string[] | null} */
+export function lastShown(dir) {
+  try {
+    const ids = JSON.parse(readFileSync(shownFile(dir), "utf8")).ids;
+    return Array.isArray(ids) ? ids : null;
+  } catch (e) {
+    if (e.code === "ENOENT" || e instanceof SyntaxError) return null;
+    throw e;
+  }
+}
+
+/** Forget the batch last shown. @param {string} dir */
+export const clearShown = (dir) => rmSync(shownFile(dir), { force: true });
+
+/**
+ * Dismiss each of IDS (dismissAsk, under its lock), one line each: `<id> dismissed`, or
+ * `<id> not dismissed: <why>` for a missing or already-dismissed one, and the rest go on.
+ * @param {string} dir @param {string[]} ids @returns {{ lines: string[], dismissed: string[] }}
+ */
+export function dismissAsks(dir, ids, { now, lockWaitMs } = {}) {
+  const lines = [];
+  const dismissed = [];
+  for (const id of ids) {
+    try {
+      dismissAsk(dir, id, { now, lockWaitMs });
+      dismissed.push(id);
+      lines.push(`${id} dismissed`);
+    } catch (e) {
+      if (!(e instanceof AskError)) throw e;
+      lines.push(`${id} not dismissed: ${e.message}`);
+    }
+  }
+  return { lines, dismissed };
+}
+
+/**
  * The `asks` listing of asks (as listAsks or rankAsks returns them): open ones, then the
  * defaulted; a ranked question shows its urgency and reasons on its first line (a
  * plain `now` with no reasons, the default, says nothing).
  */
 export function formatAsks(asks, now = Date.now()) {
   if (!asks.length) return "No open asks.";
-  const one = (a) => {
-    const who = a.session ? `, ${a.session}` : "";
-    const lines = [`${a.id}  ${a.kind}  ${a.topic}  ${age(a.askedAt, now)} ago${who}`];
-    // A plain `now` (the default, nothing said of it) reads as before.
-    if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
-      lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
-    if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
-    for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
-    a.options.forEach((o, i) =>
-      lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
-    );
-    if (a.defaulted && a.skeptic?.verdict === "decide" && a.skeptic.kind === "hard")
-      lines.push(
-        `    → Fable chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago (HARD ${a.skeptic.trigger}, ${a.skeptic.id}): ${a.skeptic.why}`,
-      );
-    else if (a.defaulted && a.skeptic?.verdict === "decide")
-      lines.push(
-        `    → a skeptic chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago: ${a.skeptic.why}`,
-      );
-    else if (a.defaulted)
-      lines.push(
-        `    → took "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago, unanswered`,
-      );
-    return lines.join("\n");
-  };
+  const one = (a) => formatAsk(a, now);
   const open = asks.filter((a) => !a.defaulted).map(one);
   const decided = asks.filter((a) => a.defaulted).map(one);
   const parts = [...open];

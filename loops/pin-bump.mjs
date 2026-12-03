@@ -1,21 +1,41 @@
 // The pin bump (chore-automation, US 4, RISA-1500): a project that pins `risaVersion` has
-// its dispatcher open a backlog session to move the pin when a newer Risa release is out.
-// Each tick (loops/dispatch.mjs, after the hold step) reads the pin, the newest `risa`
-// release on the hub (loops/releases.mjs) and the hub's `pin-bump` marks; when pinBumpDue
-// names a version it files a `backlog pin-v<major>-<minor>-<patch>` session request with
-// pinBumpBrief as its brief, and only once that is filed writes the mark, so a refused
-// request is tried again the next tick and a filed one never twice.
+// its dispatcher open a backlog session to move the pin when a newer safe Risa release is out
+// (risa-upgrade, RISA-1671: R's backlog marks a release safe, loops/releases.mjs).
+// Each tick (loops/dispatch.mjs) first copies this machine's refused requests onto their hub
+// marks as `refusedAt` (refusalsToRecord), whatever the work switch and home gate say; then,
+// past the home gate, it reads the pin, the newest safe `risa` release and the marks; when
+// pinBumpDue names a version it files a `backlog pin-v<major>-<minor>-<patch>` session request
+// with pinBumpBrief as its brief, and only once that is filed writes the mark (overwriting an
+// older one for the same version), so a request not filed is tried again the next tick.
 //
-//   pinBumpDue({ project, pin, newest, marks, self })   the version to bump to, or null:
+//   pinBumpDue({ project, pin, newest, marks, self, now })   the version to bump to, or null:
 //         null for Risa's own repo (SELF), no PIN, no NEWEST, a pin at or above it, or a
-//         mark <project>@<newest> among MARKS (hub keys)
+//         blocking mark for <project>@<newest> among MARKS (mark records). A mark stops
+//         blocking once its `refusedAt` is over RETRY_MS before NOW (RISA-1607), or, with no
+//         `refusedAt`, once its `at` is over STALE_MS before NOW
+//   refusalsToRecord(marks, requests, machine, project)   PROJECT's marks from MACHINE with no `refusedAt` whose
+//         request settled `refused`, each with `refusedAt` set (the request's doneAt)
+//   newestSafe(project, releases)   PROJECT's newest release with a safe mark, or null
 //   pinBumpBrief(newest, pin)   the requested session's brief
 //   pinRequestName(version)     `pin-v0-2-0`: the request's name (dashes only)
 //   pinMarkKey(project, version)   the mark's hub key, <project>@<version>
 //
 // All pure; the marks are hub records of kind PIN_BUMP_KIND (loops/hub-kinds.mjs), kept:
-// session requests are deleted a day after they settle.
+// session requests are deleted a day after they settle, so the retry reads only the mark.
+//
+//   mark: { project, version, from, machine, request, at, refusedAt? }
 import { compareVersions } from "./link-check.mjs";
+import { newestRelease, safeReleases } from "./releases.mjs";
+
+/**
+ * @typedef {{ project?: string, version: string, from?: string, machine?: string, request?: string,
+ *   at?: string, refusedAt?: string }} PinMark
+ */
+
+/** A refused request's version is filed again after this long. */
+export const RETRY_MS = 3600_000;
+/** A mark with no refusal is filed again after this long (its request lost or pruned). */
+export const STALE_MS = 7 * 24 * 3600_000;
 
 /** The hub record kind of the marks. */
 export const PIN_BUMP_KIND = "pin-bump";
@@ -33,13 +53,19 @@ export const pinRequestName = (/** @type {string} */ version) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")}`;
 
+/** Whether MARK still holds its version back at NOW. @param {PinMark} mark @param {number} now */
+const blocking = (mark, now) => {
+  const since = (/** @type {string | undefined} */ t) => now - Date.parse(t ?? "");
+  return mark.refusedAt ? !(since(mark.refusedAt) > RETRY_MS) : !(since(mark.at) > STALE_MS);
+};
+
 /**
  * The version PROJECT's pin should move to, or null.
  * @param {{ project: string | null | undefined, pin: string | null | undefined,
- *   newest: string | null | undefined, marks: string[], self?: boolean }} facts
+ *   newest: string | null | undefined, marks: PinMark[], self?: boolean, now?: number }} facts
  * @returns {string | null}
  */
-export function pinBumpDue({ project, pin, newest, marks, self = false }) {
+export function pinBumpDue({ project, pin, newest, marks, self = false, now = Date.now() }) {
   if (self || !project || !pin || !newest) return null;
   const to = bare(newest);
   try {
@@ -47,8 +73,38 @@ export function pinBumpDue({ project, pin, newest, marks, self = false }) {
   } catch {
     return null;
   }
-  return marks.includes(pinMarkKey(project, to)) ? null : to;
+  const held = marks.some((m) => m?.project === project && bare(m.version) === to && blocking(m, now));
+  return held ? null : to;
 }
+
+/**
+ * PROJECT's marks from MACHINE with no `refusedAt` whose request (among REQUESTS, this
+ * checkout's) settled `refused`, each returned with `refusedAt` set: request ids are per
+ * checkout, so another machine's or another project's mark is never matched, and a pruned
+ * request records nothing.
+ * @param {PinMark[]} marks
+ * @param {{ id: string, state: string, doneAt?: string, requestedAt?: string }[]} requests
+ * @param {string} machine
+ * @param {string} project
+ * @returns {PinMark[]}
+ */
+export function refusalsToRecord(marks, requests, machine, project) {
+  /** @type {PinMark[]} */
+  const out = [];
+  for (const m of marks) {
+    if (!m || m.machine !== machine || m.project !== project || m.refusedAt || !m.request) continue;
+    const r = requests.find((q) => q.id === m.request && q.state === "refused");
+    if (r) out.push({ ...m, refusedAt: r.doneAt ?? r.requestedAt ?? m.at });
+  }
+  return out;
+}
+
+/**
+ * PROJECT's newest release with a safe mark, or null: a newer unmarked one is skipped.
+ * @param {string} project
+ * @param {import("./releases.mjs").Release[]} releases
+ */
+export const newestSafe = (project, releases) => newestRelease(project, safeReleases(project, releases));
 
 /**
  * The brief of the session that moves the pin from PIN to NEWEST.

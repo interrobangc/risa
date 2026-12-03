@@ -1,0 +1,732 @@
+// The asks store's storage (fleet-state-3): the only code that reads or writes an ask's
+// storage. `asks.mjs` keeps every rule and calls `storeFor(dir)` for each read and write.
+//
+// The files form: one JSON file per ask in the asks folder (`<dir>/<id>.json`), an archived
+// ask in `<dir>/archive/<id>.json` (one rename, so a reader sees it in one folder or the
+// other). A create takes the next free id exclusively (link(2) of a fully written temp file,
+// so a reader never sees half a file and two creates never share an id), retrying the next
+// id when another create won; the id count reads the folder, then the archive, so no id is
+// reused. A change takes the ask's lock (`.<id>.lock`, created exclusively; a dead holder's is
+// taken over under `.<id>.takeover`, so two takers never both remove it and a fresh lock is
+// never removed), re-reads the ask inside it and writes before letting go. A change reads
+// the folder only: an id found only in the archive is refused (read-only).
+//
+// The hub form (a folder holding the marker file ON_HUB): the asks are rows of the hub's
+// `asks` table (loops/hub-ops.mjs asks.*), called directly (defaultHub, never viaHub: no
+// quiet period, no cache); no file is read or written, and HubDown and HubOld pass through.
+// The project is the store name (config.mjs storeNameOf, which peers.mjs re-exports) of the folder's own checkout's
+// config, wherever the caller runs; the machine is thisMachine(env). An ask read from the
+// hub carries the `machine` that filed it. A change reads the row and its revision, applies
+// its function and writes at that revision, again from the read while another write moved
+// it, until lockWaitMs, then "is busy" as the files form says.
+//
+// The move (asks-import.mjs) holds the folder lock IMPORTING while it sends a folder's asks
+// and writes the marker (`{ v: 1, project, at, renumbered, sent }`, updateMarker). The files
+// form's create and change wait while it stands (up to MOVE_WAIT_MS, then "is busy") and
+// choose the form again; each checks again once its write is its own: a change once it holds
+// the ask's lock (finding the lock or the marker, it lets go, waits and chooses again), a
+// create right after its link (finding the marker, it sends its own ask and returns the hub's
+// id; finding only the lock, it leaves its file to the move's second listing). For a day
+// after the move, the hub form refuses an id the marker lists renumbered, naming the new one.
+//
+// The queue (fleet-state-3-2, asks-queue.mjs, the hub form only): a create asked to queue
+// (`queue: true`) that finds the hub down (HubDown) puts the ask in the folder's `.queue` and
+// returns it with its local id q<n> and `queued: true`. Every create first drains the queue
+// when it holds an unfiled entry (so order is kept), each hub create of the drain limited to
+// DRAIN_CALL_MS; a drain that found the hub out makes the create queue at once (or throw that
+// error, without `queue` or on HubOld), with no second try. Read and change accept q<n>: a
+// filed one acts on its hub ask; an unfiled one reads as its queued document and refuses a
+// change; a refused one fails with the hub's message.
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  linkSync,
+  openSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.mjs";
+import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "./config.mjs";
+import { hubCall } from "./hub.mjs";
+import { defaultHub, hubEnv, thisMachine } from "./live-backend.mjs";
+
+export class AskError extends Error {}
+
+const ID_FILE = /^a(\d+)\.json$/;
+
+/** How long answering, settling or dismissing waits for another one's lock on the same ask. */
+export const LOCK_WAIT_MS = 5000;
+/** The marker file that puts an asks folder on the hub. */
+export const ON_HUB = ".on-hub";
+/** The archive folder's name, inside the asks folder. */
+export const ARCHIVE = "archive";
+/** A lock this old is taken over even if its holder looks alive (a reused pid). */
+const LOCK_STALE_MS = 60_000;
+
+const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+
+/** @param {string} dir @returns {number[]} the numbers of the ids in dir (the folder only) */
+const folderIds = (dir) => {
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch (e) {
+    if (e.code === "ENOENT") return [];
+    throw e;
+  }
+  return names.flatMap((n) => {
+    const m = ID_FILE.exec(n);
+    return m ? [Number(m[1])] : [];
+  });
+};
+
+/** @param {string} dir @returns {number[]} the ids in dir, then its archive (folder first: a move is seen in one) */
+const idNumbers = (dir) => [...folderIds(dir), ...folderIds(join(dir, ARCHIVE))];
+
+/** The ask in one folder, or null when it has none. */
+const readIn = (folder, id) => {
+  if (!/^a\d+$/.test(id)) return null;
+  try {
+    return JSON.parse(readFileSync(join(folder, `${id}.json`), "utf8"));
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+};
+
+const save = (dir, ask) => {
+  const tmp = tmpName(dir);
+  writeFileSync(tmp, JSON.stringify(ask, null, 2) + "\n");
+  renameSync(tmp, join(dir, `${ask.id}.json`));
+  return ask;
+};
+
+/** The writers' read: the folder only; an id found only in the archive is refused. */
+const mustGet = (dir, id) => {
+  const ask = readIn(dir, id);
+  if (ask) return ask;
+  if (readIn(join(dir, ARCHIVE), id))
+    throw new AskError(`${id} is archived (answered or dismissed): read-only`);
+  throw new AskError(`no ask ${id}`);
+};
+
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** A lock file's text and mtime, read from one open file, or null when it's gone. */
+const readLock = (path) => {
+  let fd;
+  try {
+    fd = openSync(path, "r");
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+  try {
+    return { mtimeMs: fstatSync(fd).mtimeMs, text: readFileSync(fd, "utf8") };
+  } finally {
+    closeSync(fd);
+  }
+};
+
+/** Whether a read lock's holder is gone: its pid is dead, or it is older than LOCK_STALE_MS. */
+const holderGone = ({ text, mtimeMs }) => {
+  if (Date.now() - mtimeMs > LOCK_STALE_MS) return true;
+  const pid = Number(text.split(" ")[0]);
+  if (!Number.isInteger(pid) || pid <= 0) return false; // being written
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return e.code === "ESRCH";
+  }
+};
+
+const lockIsStale = (lock) => {
+  const read = readLock(lock);
+  return read !== null && holderGone(read);
+};
+
+/** A takeover mutex this old belongs to a taker that died inside it (it holds one for a read and an unlink). */
+const TAKEOVER_STALE_MS = 5000;
+
+/**
+ * Remove a stale lock under the ask's takeover mutex (`.<id>.takeover`, created
+ * exclusively), judging it again inside: two takers that both saw it stale can't
+ * both remove it, so neither deletes the lock the other took fresh after. Only
+ * takers remove another's lock, and only here, so a lock judged inside the mutex
+ * stays the one removed. Returns false when another taker holds the mutex.
+ * @returns {boolean}
+ */
+const takeOver = (lock, mutex) => {
+  try {
+    writeFileSync(mutex, String(process.pid), { flag: "wx" });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    const held = readLock(mutex);
+    if (held && Date.now() - held.mtimeMs > TAKEOVER_STALE_MS) rmSync(mutex, { force: true });
+    return false;
+  }
+  try {
+    if (lockIsStale(lock)) rmSync(lock, { force: true });
+    return true;
+  } finally {
+    rmSync(mutex, { force: true });
+  }
+};
+
+/**
+ * Take the lock file LOCK (created exclusively; a dead or stale holder's is taken over under
+ * MUTEX, atomically: see takeOver), waiting up to waitMs for another holder, then throwing
+ * an AskError saying BUSY. Returns the release, which removes LOCK only while it is still
+ * this taker's. `afterStaleCheck` is a test hook, called between judging a lock stale and
+ * taking it over.
+ * @param {string} lock @param {string} mutex
+ * @param {{ waitMs?: number, busy: string, afterStaleCheck?: () => void }} opts
+ * @returns {() => void}
+ */
+export function takeLock(lock, mutex, { waitMs = LOCK_WAIT_MS, busy, afterStaleCheck }) {
+  const token = `${process.pid} ${Math.random().toString(36).slice(2)}`;
+  const end = Date.now() + waitMs;
+  for (;;) {
+    try {
+      writeFileSync(lock, token, { flag: "wx" });
+      break;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+    if (lockIsStale(lock)) {
+      afterStaleCheck?.();
+      if (takeOver(lock, mutex)) continue;
+    }
+    if (Date.now() >= end) throw new AskError(busy);
+    pause(20);
+  }
+  return () => {
+    try {
+      if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
+    } catch {
+      /* already gone */
+    }
+  };
+}
+
+const askBusy = (/** @type {string} */ id) => `${id} is busy: another answer or default holds it (try again)`;
+
+/**
+ * Run fn with the ask's lock held: the one exclusive step answering, settling
+ * and dismissing share. Waits up to waitMs for another holder (a dead one is
+ * taken over, atomically: see takeOver), then throws. `afterStaleCheck` is a
+ * test hook, called between judging a lock stale and taking it over.
+ * @template T @param {string} dir @param {string} id @param {() => T} fn
+ * @param {{ waitMs?: number, afterStaleCheck?: () => void }} [opts] @returns {T}
+ */
+export function withAskLock(dir, id, fn, { waitMs = LOCK_WAIT_MS, afterStaleCheck } = {}) {
+  const release = takeAskLock(dir, id, { waitMs, afterStaleCheck });
+  try {
+    return fn();
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Take the ask's lock (withAskLock's) and hold it: the release. The move holds each ask's
+ * until it lets go of the folder.
+ * @param {string} dir @param {string} id
+ * @param {{ waitMs?: number, afterStaleCheck?: () => void }} [opts] @returns {() => void}
+ */
+export function takeAskLock(dir, id, { waitMs = LOCK_WAIT_MS, afterStaleCheck } = {}) {
+  if (!/^a\d+$/.test(id)) throw new AskError(`no ask ${id}`);
+  mkdirSync(dir, { recursive: true });
+  return takeLock(join(dir, `.${id}.lock`), join(dir, `.${id}.takeover`), {
+    waitMs,
+    busy: askBusy(id),
+    afterStaleCheck,
+  });
+}
+
+// ---- the move (asks-import.mjs) ----------------------------------------------
+
+/** The folder lock a move to the hub holds (asks-import.mjs moveAsks); the files form's create and change wait on it. */
+export const IMPORTING = ".importing";
+/** How long a create or change waits for a move: as long as a live holder's lock stands before it is stale. */
+export const MOVE_WAIT_MS = LOCK_STALE_MS;
+/** A renumbered id is refused by name through its folder this long after the move. */
+export const RENUMBERED_MS = 86_400_000;
+
+/** Whether a move holds DIR's folder lock. @param {string} dir */
+export const moving = (dir) => existsSync(join(dir, IMPORTING));
+
+/** Take DIR's folder lock (the move's): the release, or an AskError saying busy after waitMs. */
+export function takeMoveLock(/** @type {string} */ dir, { waitMs = LOCK_WAIT_MS } = {}) {
+  // A checkout that never filed an ask has no folder yet (RISA-1807).
+  mkdirSync(dir, { recursive: true });
+  return takeLock(join(dir, IMPORTING), join(dir, `${IMPORTING}.takeover`), {
+    waitMs,
+    busy: "the asks folder is busy: another move to the hub holds it (try again)",
+  });
+}
+
+/**
+ * Wait while DIR's folder lock stands (a dead or stale holder's is taken over and removed),
+ * up to waitMs, then an AskError saying BUSY.
+ * @param {string} dir @param {string} busy @param {number} [waitMs]
+ */
+function waitWhileMoving(dir, busy, waitMs = MOVE_WAIT_MS) {
+  const lock = join(dir, IMPORTING);
+  const end = Date.now() + waitMs;
+  for (;;) {
+    const read = readLock(lock);
+    if (read === null) return;
+    if (holderGone(read)) {
+      takeOver(lock, join(dir, `${IMPORTING}.takeover`));
+      continue;
+    }
+    if (Date.now() >= end) throw new AskError(busy);
+    pause(20);
+  }
+}
+
+/**
+ * The marker's content: `{ v: 1, project, at, renumbered: [{ from, to }], sent: [ids] }`;
+ * {} for one written empty (or unreadable); null when DIR is not on the hub.
+ * @param {string} dir @returns {any}
+ */
+export function readMarker(dir) {
+  let text;
+  try {
+    text = readFileSync(join(dir, ON_HUB), "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+  try {
+    const m = JSON.parse(text);
+    return typeof m === "object" && m !== null && !Array.isArray(m) ? m : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Write DIR's marker as fn(the marker now, {} when none) gives it, under the marker's own
+ * short lock (`.on-hub.lock`), so the move and a create after it never lose each other's
+ * sent ids. A whole file renamed in: a reader never sees half a marker.
+ * @param {string} dir @param {(m: any) => any} fn
+ */
+export function updateMarker(dir, fn) {
+  const release = takeLock(join(dir, `${ON_HUB}.lock`), join(dir, `${ON_HUB}.takeover`), {
+    busy: "the asks folder's marker is busy (try again)",
+  });
+  try {
+    const next = fn(readMarker(dir) ?? {});
+    const tmp = tmpName(dir);
+    writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+    renameSync(tmp, join(dir, ON_HUB));
+    return next;
+  } finally {
+    release();
+  }
+}
+
+/** The marker with SENT ids and RENUMBERED pairs added (each once). */
+export const withSent = (/** @type {any} */ m, /** @type {string[]} */ sent, renumbered = []) => ({
+  ...m,
+  renumbered: [
+    ...(m.renumbered ?? []),
+    ...renumbered.filter((r) => !(m.renumbered ?? []).some((/** @type {any} */ x) => x.from === r.from)),
+  ],
+  sent: [...new Set([...(m.sent ?? []), ...sent])],
+});
+
+/** The new id DIR's marker names for ID, while within RENUMBERED_MS of its `at`; else null. */
+function renumberedTo(/** @type {string} */ dir, /** @type {string} */ id, now = Date.now()) {
+  const m = readMarker(dir);
+  const at = Date.parse(m?.at ?? "");
+  if (!Array.isArray(m?.renumbered) || Number.isNaN(at) || now - at >= RENUMBERED_MS) return null;
+  return m.renumbered.find((/** @type {any} */ r) => r?.from === id)?.to ?? null;
+}
+
+/**
+ * Test hooks: `beforeLink(dir, record)` in a files create between its check and its link;
+ * `changeChecked(dir, id)` in a files change between its check and taking the ask's lock;
+ * `changeLocked(dir, id)` once it holds the lock, before it checks again; `hub`, the hub form's
+ * call when none is passed (in place of defaultHub), called by a queue drain with a third
+ * argument, `{ timeoutMs }`.
+ * @type {{ beforeLink?: (dir: string, record: any) => void,
+ *   changeChecked?: (dir: string, id: string) => void,
+ *   changeLocked?: (dir: string, id: string) => void,
+ *   hub?: (op: string, args?: any, opts?: { timeoutMs?: number }) => any }}
+ */
+export const storeHooks = {};
+
+/**
+ * @typedef {{ ask: any, archived: boolean }} Stored
+ * @typedef {{
+ *   form: "files" | "hub",
+ *   list: (opts?: { archived?: boolean }) => Stored[],
+ *   read: (id: string) => Stored | null,
+ *   create: (ask: any, opts?: { queue?: boolean }) => any,
+ *   change: (id: string, fn: (ask: any) => any, opts?: { lockWaitMs?: number }) => any,
+ *   archive: (ids: string[], at?: number, opts?: { lockWaitMs?: number, still?: (ask: any) => boolean }) => any[],
+ * }} AsksStore
+ */
+
+/**
+ * The files form of the store for the asks folder DIR. A create or change waits while a move
+ * to the hub holds the folder (IMPORTING), then chooses the form again; each checks again once
+ * its write is its own (see create and change).
+ * @param {string} dir
+ * @param {{ env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any }} opts
+ * @returns {AsksStore}
+ */
+function filesStore(dir, { env, hub }) {
+  const again = () => storeFor(dir, { env, hub });
+  return {
+    form: "files",
+    // Every ask, by number: the folder's, then (archived) the archive's not in the folder.
+    list({ archived = false } = {}) {
+      const inFolder = new Set(folderIds(dir));
+      const old = archived ? folderIds(join(dir, ARCHIVE)).filter((n) => !inFolder.has(n)) : [];
+      return [...[...inFolder].map((n) => [n, false]), ...old.map((n) => [n, true])]
+        .sort((x, y) => Number(x[0]) - Number(y[0]))
+        .flatMap(([n, old]) => {
+          const id = `a${n}`;
+          // A folder ask moved to the archive meanwhile is read there.
+          const ask = old ? readIn(join(dir, ARCHIVE), id) : readIn(dir, id);
+          if (ask) return [{ ask, archived: Boolean(old) }];
+          const moved = old ? null : readIn(join(dir, ARCHIVE), id);
+          return moved ? [{ ask: moved, archived: true }] : [];
+        });
+    },
+    read(id) {
+      const ask = readIn(dir, id);
+      if (ask) return { ask, archived: false };
+      const old = readIn(join(dir, ARCHIVE), id);
+      return old ? { ask: old, archived: true } : null;
+    },
+    // Takes the next free id: `{ id, ...ask }`, returned as written. After a move to the hub
+    // started: linked once the marker stands, it sends itself (asks.import skips one the move's
+    // second listing sent too) and returns the hub's id; linked while the move holds the folder
+    // and has no marker yet, its file is left to the move's second listing.
+    create(ask) {
+      waitWhileMoving(dir, "the asks folder is busy: a move to the hub holds it (try again)");
+      if (onHub(dir)) return again().create(ask);
+      mkdirSync(dir, { recursive: true });
+      let n = Math.max(0, ...idNumbers(dir)) + 1;
+      for (;;) {
+        const id = `a${n}`;
+        const record = { id, ...ask };
+        const tmp = tmpName(dir);
+        writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
+        storeHooks.beforeLink?.(dir, record);
+        try {
+          linkSync(tmp, join(dir, `${id}.json`));
+        } catch (e) {
+          if (e.code !== "EEXIST") throw e;
+          n++;
+          continue;
+        } finally {
+          unlinkSync(tmp);
+        }
+        return onHub(dir) ? sendOwn(dir, record, { env, hub }) : record;
+      }
+    },
+    // Under the ask's lock: fn(ask) returns the ask to write, or null to write nothing.
+    // Returns what was written, or null. A missing or archived id is refused (AskError).
+    // A move found once the lock is held: the lock dropped, the move waited for, the form
+    // chosen again (the hub when the folder is now marked, files when the move failed).
+    change(id, fn, opts = {}) {
+      waitWhileMoving(dir, askBusy(id));
+      if (onHub(dir)) return again().change(id, fn, opts);
+      storeHooks.changeChecked?.(dir, id);
+      const MOVED = Symbol("moved");
+      const written = withAskLock(
+        dir,
+        id,
+        () => {
+          storeHooks.changeLocked?.(dir, id);
+          if (moving(dir) || onHub(dir)) return MOVED;
+          const next = fn(mustGet(dir, id));
+          return next == null ? null : save(dir, next);
+        },
+        { waitMs: opts.lockWaitMs },
+      );
+      return written === MOVED ? again().change(id, fn, opts) : written;
+    },
+    // Each id moved to the archive under its lock, while `still` holds for it re-read there;
+    // a busy, gone or no-longer-due one is left. Returns the archived asks (as they were).
+    archive(ids, _at, { lockWaitMs, still = () => true } = {}) {
+      const archive = join(dir, ARCHIVE);
+      const done = [];
+      for (const id of ids) {
+        try {
+          const a = withAskLock(
+            dir,
+            id,
+            () => {
+              const fresh = readIn(dir, id);
+              if (!fresh || !still(fresh)) return null;
+              mkdirSync(archive, { recursive: true });
+              renameSync(join(dir, `${id}.json`), join(archive, `${id}.json`));
+              return fresh;
+            },
+            { waitMs: lockWaitMs },
+          );
+          if (a) done.push(a);
+        } catch (e) {
+          if (!(e instanceof AskError)) throw e;
+        }
+      }
+      return done;
+    },
+  };
+}
+
+/** The ids of DIR's unarchived ask files, by number (the move's listing). @param {string} dir */
+export const askFileIds = (dir) =>
+  folderIds(dir)
+    .sort((x, y) => x - y)
+    .map((n) => `a${n}`);
+
+/** The highest ask number in DIR and its archive (0: none). @param {string} dir */
+export const highestNumber = (dir) => Math.max(0, ...idNumbers(dir));
+
+/**
+ * DIR's ask file ID as its text, parsed, and its mtime; null when it is gone.
+ * @param {string} dir @param {string} id @returns {{ ask: any, text: string, mtimeMs: number } | null}
+ */
+export function readAskFile(dir, id) {
+  const read = readLock(join(dir, `${id}.json`));
+  return read ? { ask: JSON.parse(read.text), text: read.text, mtimeMs: read.mtimeMs } : null;
+}
+
+/** Whether the asks folder DIR is on the hub: it holds the marker file ON_HUB. @param {string} dir */
+export const onHub = (dir) => existsSync(join(dir, ON_HUB));
+
+/**
+ * The config of the asks folder DIR's own checkout (the main checkout, factsPaths' rule: the
+ * folder's grandparent), wherever the caller runs.
+ * @param {string} dir @param {Record<string, string | undefined>} env
+ */
+export function asksConfigOf(dir, env) {
+  const main = dirname(dirname(dir));
+  return loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env }).config;
+}
+
+/**
+ * The project the asks folder DIR's asks are kept under on the hub: the store name of its
+ * own checkout's config.
+ * @param {string} dir @param {Record<string, string | undefined>} env
+ */
+export const asksProjectOf = (dir, env) => storeNameOf(asksConfigOf(dir, env));
+
+/**
+ * Send RECORD, a files create's ask linked in a marked folder, to the hub (asks.import, which
+ * skips one it holds); its id added to the marker's sent ones. Its file stays. Returns it as
+ * the hub keeps it: the hub's id and the filing machine.
+ * @param {string} dir @param {any} record
+ * @param {{ env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any }} opts
+ */
+function sendOwn(dir, record, { env, hub }) {
+  const call = hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (env));
+  const project = asksProjectOf(dir, env);
+  const machine = thisMachine(/** @type {NodeJS.ProcessEnv} */ (env));
+  const r = call("asks.import", { project, machine, home: true, asks: [record], highest: 0 });
+  const renumbered = (r?.renumbered ?? []).filter((/** @type {any} */ x) => x.from === record.id);
+  updateMarker(dir, (m) => withSent(m, [record.id], renumbered));
+  return { ...record, id: renumbered[0]?.to ?? record.id, machine };
+}
+
+const toIso = (/** @type {number | undefined} */ at) =>
+  at === undefined ? undefined : new Date(at).toISOString();
+
+/**
+ * The hub form of the store for the asks folder DIR. LIMITED is the hub call a queue drain
+ * makes, with a time limit.
+ * @param {string} dir
+ * @param {{ env: Record<string, string | undefined>, hub: (op: string, args?: any) => any,
+ *   limited: (op: string, args: any, opts: { timeoutMs: number }) => any }} opts
+ * @returns {AsksStore}
+ */
+function hubStore(dir, { env, hub, limited }) {
+  const project = asksProjectOf(dir, env);
+  const machine = thisMachine(env);
+  /** Drain DIR's queue now (drain's result). */
+  const drainNow = () => drainOn(dir, project, machine, limited);
+  /** A queue entry for a q<n> id: refused ones fail with the hub's message. */
+  const entryOf = (/** @type {string} */ id) => {
+    const entry = find(dir, id);
+    if (entry?.refused != null) throw new AskError(`${id} was refused by the hub: ${entry.refused}`);
+    return entry;
+  };
+  /** A row as the store hands it: the ask with its filing machine. */
+  const stored = (/** @type {any} */ row) => ({
+    ask: { ...row.ask, machine: row.machine },
+    archived: Boolean(row.archived),
+  });
+  /** The document a row keeps: the ask without the machine (its own column). */
+  const docOf = (/** @type {any} */ ask) => {
+    const { machine: _m, archived: _a, ...doc } = ask;
+    return doc;
+  };
+  /** Refuse ID when the marker names it renumbered, for a day after the move. */
+  const notRenumbered = (/** @type {string} */ id) => {
+    const to = renumberedTo(dir, id);
+    if (to)
+      throw new AskError(`${id} is now ${to}: it was renumbered when this folder's asks moved to the hub`);
+  };
+  /** @type {AsksStore} */
+  const store = {
+    form: "hub",
+    list({ archived = false } = {}) {
+      return hub("asks.list", { project, archived }).map(stored);
+    },
+    read(id) {
+      if (/^q\d+$/.test(id)) {
+        const entry = entryOf(id);
+        if (!entry) return null;
+        if (entry.hubId) return store.read(entry.hubId);
+        return {
+          ask: { ...entry.doc, id, machine, queued: true, queuedAt: entry.queuedAt },
+          archived: false,
+        };
+      }
+      if (!/^a\d+$/.test(id)) return null;
+      notRenumbered(id);
+      const row = hub("asks.get", { project, id });
+      return row ? stored(row) : null;
+    },
+    create(ask, { queue = false } = {}) {
+      // A create that may queue carries its queue key from the first try, so one the hub
+      // committed but whose answer was lost files once (RISA-1864).
+      const key = queue ? newKey(machine) : null;
+      const doc = key ? { ...docOf(ask), queueKey: key } : docOf(ask);
+      const queued = () => {
+        try {
+          const entry = put(dir, doc, {
+            machine,
+            ...(key ? { key } : {}),
+            now: Date.parse(doc.askedAt) || Date.now(),
+          });
+          return { ...doc, id: entry.id, machine, queued: true };
+        } catch (e) {
+          if (e instanceof QueueFull) throw new AskError(e.message);
+          throw e;
+        }
+      };
+      const out = hasUnfiled(dir) ? drainNow().out : null;
+      if (out) {
+        if (queue && out.name === "HubDown") return queued();
+        throw out;
+      }
+      try {
+        const { id } = hub("asks.create", { project, machine, ask: doc, ...(key ? { key } : {}) });
+        return { id, ...doc, machine };
+      } catch (e) {
+        if (queue && /** @type {any} */ (e)?.name === "HubDown") return queued();
+        throw e;
+      }
+    },
+    change(id, fn, opts = {}) {
+      if (/^q\d+$/.test(id)) {
+        const entry = entryOf(id);
+        if (!entry) throw new AskError(`no ask ${id}`);
+        if (!entry.hubId) throw new AskError(`${id} is queued here, not filed yet`);
+        return store.change(entry.hubId, fn, opts);
+      }
+      const { lockWaitMs = LOCK_WAIT_MS } = opts;
+      if (!/^a\d+$/.test(id)) throw new AskError(`no ask ${id}`);
+      notRenumbered(id);
+      const end = Date.now() + lockWaitMs;
+      for (;;) {
+        const row = hub("asks.get", { project, id });
+        if (!row) throw new AskError(`no ask ${id}`);
+        if (row.archived) throw new AskError(`${id} is archived (answered or dismissed): read-only`);
+        const next = fn(stored(row).ask);
+        if (next == null) return null;
+        const doc = { ...docOf(next), id };
+        if (hub("asks.update", { project, id, rev: row.rev, ask: doc })?.ok)
+          return { ...doc, machine: row.machine };
+        if (Date.now() >= end)
+          throw new AskError(`${id} is busy: another answer or default holds it (try again)`);
+        pause(20);
+      }
+    },
+    // The ids still unarchived and `still` due, read in one list, archived in one call.
+    archive(ids, at, { still = () => true } = {}) {
+      if (!ids.length) return [];
+      const wanted = new Set(ids);
+      const due = hub("asks.list", { project })
+        .map(stored)
+        .map((s) => s.ask)
+        .filter((a) => wanted.has(a.id) && still(a));
+      if (!due.length) return [];
+      hub("asks.archive", { project, ids: due.map((a) => a.id), at: toIso(at) });
+      return due;
+    },
+  };
+  return store;
+}
+
+/**
+ * The store for the asks folder DIR: the hub form when DIR holds ON_HUB (hub: the hub call,
+ * by default defaultHub(env)), never chosen by whether the hub answers; files otherwise.
+ * @param {string} dir
+ * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any }} [opts]
+ * @returns {AsksStore}
+ */
+export function storeFor(dir, { env = process.env, hub } = {}) {
+  if (!onHub(dir)) return filesStore(dir, { env, hub });
+  return hubStore(dir, {
+    env,
+    hub: hub ?? storeHooks.hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (env)),
+    limited: limitedCall(env, hub),
+  });
+}
+
+/**
+ * The hub call a queue drain makes, with a time limit: HUB's or the hook's (given the limit
+ * as a third argument), else hubCall's own, direct (never viaHub).
+ * @param {Record<string, string | undefined>} env
+ * @param {((op: string, args?: any, opts?: any) => any) | undefined} hub
+ * @returns {(op: string, args: any, opts: { timeoutMs: number }) => any}
+ */
+function limitedCall(env, hub) {
+  const given = hub ?? storeHooks.hub;
+  if (given) return (op, args, opts) => given(op, args, opts);
+  return (op, args, { timeoutMs }) =>
+    hubCall(op, args, { env: hubEnv(/** @type {NodeJS.ProcessEnv} */ (env)), timeoutMs });
+}
+
+/**
+ * Drain DIR's queue into PROJECT's hub asks, each create through LIMITED with DRAIN_CALL_MS.
+ * @param {string} dir @param {string} project @param {string} machine
+ * @param {(op: string, args: any, opts: { timeoutMs: number }) => any} limited
+ * @param {number} [now] the drain's now; the real clock, read per entry, when not given
+ */
+const drainOn = (dir, project, machine, limited, now) =>
+  drain(dir, {
+    now,
+    create: (doc, key) =>
+      limited("asks.create", { project, machine, ask: doc, key }, { timeoutMs: DRAIN_CALL_MS }).id,
+  });
+
+/**
+ * File the queued asks of DIR, an asks folder on the hub (asks-queue.mjs drain's result:
+ * { filed: [{ from, to }], refused, out }); nothing for a folder not on the hub or with no
+ * unfiled entry. For a wait on a queued id and the dispatcher's tick.
+ * @param {string} dir
+ * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any, opts?: any) => any, now?: number }} [opts]
+ */
+export function drainQueue(dir, { env = process.env, hub, now } = {}) {
+  if (!onHub(dir) || !hasUnfiled(dir)) return { filed: [], refused: [], out: null };
+  return drainOn(dir, asksProjectOf(dir, env), thisMachine(env), limitedCall(env, hub), now);
+}

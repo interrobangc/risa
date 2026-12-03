@@ -2,7 +2,7 @@
 
 Risa runs Claude sessions in the repos a machine config names (README.md). This repo is
 Risa's own code, and a configured repo of its own (`risa.json`): its sessions read the
-generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the planner's _What to ask_ (`docs/planner.md`), which the skeptic brief reads, and the backlog's _Fix topics_ (`docs/backlog.md`).
+generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the planner's _What to ask_ (`docs/planner.md`; the card is the generic doc's, `risa doc planner "The card"`), which the skeptic brief reads, and the backlog's _Fix topics_ and _Follow-on topics_ (`docs/backlog.md`).
 
 ## Working rules
 
@@ -10,16 +10,21 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   item only when the user says so. Work here is off by default on every machine
   (`tool.self`): `"work": true` for this repo in `~/.risa/machine.json`, or
   `RISA_WORK_SELF=1` for one shell, turns it on.
+- **Follow-on checkpoints:** at each landing and each catch-up the backlog session checks held rows for a checkpoint (`risa doc backlog "Follow-on topics"`).
 - **No new dependencies without the user's approval**, and no runtime dependencies at
   all: projects install Risa from a git tag. Pin dev dependencies exactly.
 - **Commit only when the user explicitly asks.** Exceptions: loops on their `slice/`
   branch; `risa backlog`; an orchestrator's `risa land` on the user's word.
 - **`main` is the trunk and the only long-lived branch.** `prd/`, `slice/`, `plan/` and
   `hotfix/` branches land into `main` by PR; `release/` branches (`risa ship`) merge back into it. There is no `dev` and no `staging`.
-- **Checks:** `pnpm check` (prettier, eslint, the docs budget and headings, the tests) before handing
-  off. A change to Markdown only (a plan, a PRD, a doc) runs just `pnpm format:check`,
+- **Checks:** `pnpm check` (prettier, eslint, the docs budget and headings, the type check,
+  the context check, the tests) before handing off. A new, renamed or removed `loops/` module
+  changes its entry in `docs/context-map.json` in the same change. A type error in a file not
+  on `tsconfig.json`'s `checkJsSkip` is fixed, never added to the list, which only shrinks,
+  except that a topic cut before the type check landed may add its own failing files once,
+  naming them in its landing report. A change to Markdown only (a plan, a PRD, a doc) runs just `pnpm format:check`,
   `pnpm docs:budget` and `pnpm docs:headings`: the tests read no Markdown. GitHub Actions (`.github/workflows/ci.yml`) runs the same `pnpm check` on pushes
-  and PRs to `main` and on `risa ci run`'s `ci/` refs.
+  and PRs to `main` and on `risa ci run`'s `ci/` refs; scratch tests (`*.scratch.test.mjs`, never landed) run only in the `scratch` project: `RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>`.
 - **Commit subjects are Conventional Commits:** `<type>(<scope>)!: <description>`, backlog
   ids in parentheses at the end (`RISA-n`).
 - **Releases are tags** (`v0.1.0`), cut with `risa ship <version>`, which bumps

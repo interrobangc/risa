@@ -77,7 +77,7 @@ describe("prompt.sh coordinator", () => {
       "`pnpm prd coordinator done <id>`",
       "`pnpm prd job list --mine`",
       "`pnpm prd hotfix <name> --open`",
-      "`pnpm prd ship <version>`",
+      "`pnpm prd ship <version> --by user`",
       '`pnpm prd ask --topic coordinator --report "',
       "`pnpm prd bye`",
       "`pnpm backlog prd list`",
@@ -89,6 +89,17 @@ describe("prompt.sh coordinator", () => {
     ])
       expect(t, name).toContain(name);
     expect(t).toContain("start it again each time it exits");
+  });
+
+  it("ships alone only an urgent fix's patch, passing --by coordinator, and tells the backlog session", () => {
+    const t = text();
+    for (const name of [
+      "`pnpm prd ship <the next patch> --by coordinator --for <id>`",
+      "a patch only, never a minor or major",
+      "only where the project's ship hooks deploy to no staging or production",
+      "message the backlog session when your ship starts and when it ends",
+    ])
+      expect(t, name).toContain(name);
   });
 
   it("passes --by user to a hotfix only on the user's own ask (RISA-1599)", () => {
@@ -185,9 +196,11 @@ describe("prompt.sh backlog's hotfix line", () => {
     const out = renderPrompts(SAMPLE_CONFIG, { cases: [["backlog"]] });
     expect(out).toMatch(/^===== backlog \(exit 0\)\n/);
     const line = out.split("\n").find((l) => l.startsWith("- You're in the main checkout")) ?? "";
-    expect(line).toContain("A code fix is a hotfix session (`risa hotfix <name> --open`)");
     expect(line).toContain(
-      "on the user's own ask, add `--by user` (`risa hotfix <name> --open --by user`), so it works to their word; with no ask of theirs, leave it.",
+      "A code fix is a hotfix session: while a coordinator is live, the coordinator opens it (_The coordinator_, below); with none, `risa hotfix <name> --open`",
+    );
+    expect(line).toContain(
+      "adding `--by user` on the user's own ask (`risa hotfix <name> --open --by user`), so it works to their word; with no ask of theirs, leave it.",
     );
   }, 60_000);
 });

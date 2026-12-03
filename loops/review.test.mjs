@@ -1,7 +1,8 @@
 // review.sh's run log: Codex's answer on a head is recorded once per PR and
 // head, however often it's polled, and out of credits apart; --json's stdout is
-// only the verdict; --again --wait times out when Codex never takes it up; a
-// clean verdict carries over docs-only commits after it. A throwaway repo
+// only the verdict; --again --wait times out when Codex never takes it up;
+// --wait on a stale verdict asks again once itself; a clean verdict carries
+// over docs-only commits after it. A throwaway repo
 // with these scripts copied in and a stubbed `gh` serving a fixture PR state
 // (codex-review.fixtures/); the run log is a temp file.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -19,7 +20,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { listAsks } from "./asks.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const fixture = (name) => join(HERE, "codex-review.fixtures", `${name}.json`);
@@ -27,8 +28,24 @@ const GH = `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") echo "\${PR_NUMBER:-7}" ;;
-  "pr comment") ;;
-  "api graphql") cat "$PR_FIXTURE" ;;
+  "pr comment") [[ -z \${GH_LOG:-} ]] || echo "pr comment $*" >> "$GH_LOG" ;;
+  "api graphql")
+    # A mutation (--reply, --resolve): log it as one line, answer as gh -q would.
+    m="" id="" body=""
+    for a in "$@"; do
+      case $a in
+        query=*addPullRequestReviewThreadReply*) m=reply ;;
+        query=*resolveReviewThread*) m=resolve ;;
+        id=*) id=\${a#id=} ;;
+        body=*) body=\${a#body=} ;;
+      esac
+    done
+    if [[ -n $m ]]; then
+      echo "$m id=$id body=$body" >> "$GH_LOG"
+      [[ $m != resolve ]] || echo "resolved $id"
+      exit 0
+    fi
+    if [[ -n \${PR_FIXTURE_ASKED:-} ]] && grep -qs '^pr comment' "\${GH_LOG:-/dev/null}"; then cat "$PR_FIXTURE_ASKED"; else cat "$PR_FIXTURE"; fi ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 `;
@@ -132,6 +149,49 @@ describe("review.sh's output and waits", () => {
   });
 });
 
+describe("review.sh --wait on a stale head (RISA-1766)", () => {
+  const ghLog = () => join(root, "gh.log");
+  const comments = () =>
+    existsSync(ghLog())
+      ? readFileSync(ghLog(), "utf8")
+          .split("\n")
+          .filter((l) => l.startsWith("pr comment"))
+      : [];
+  const waitOn = (extra, name, ...args) =>
+    reviewWith({ GH_LOG: ghLog(), RISA_REVIEW_POLL: "0", ...extra }, name, "--wait", "1", ...args);
+
+  it("a stale verdict that doesn't carry asks again once and waits for that review", () => {
+    const r = waitOn({ PR_FIXTURE_ASKED: fixture("clean") }, "stale");
+    expect(r.status).toBe(0);
+    expect(comments()).toEqual([expect.stringContaining("--body @codex review")]);
+    expect(r.stdout).toContain(
+      "no review of the head under way and the last verdict doesn't carry: asked Codex to review PR #7 again",
+    );
+    expect(r.stdout).toContain("codex: clean");
+  });
+
+  it("a second stale read after it doesn't ask again; Codex never taking it up ends it with 75", () => {
+    const r = waitOn({ REVIEW_TAKE_UP: "2", RISA_REVIEW_POLL: "1" }, "stale");
+    expect(r.status).toBe(75);
+    expect(comments()).toHaveLength(1);
+    expect(r.stderr).toContain("didn't take up the re-review of PR #7 within 2s");
+  });
+
+  it("--again --wait asks once, never a second time on a stale read", () => {
+    const r = waitOn({ REVIEW_TAKE_UP: "0" }, "stale", "--again");
+    expect(r.status).toBe(75);
+    expect(comments()).toHaveLength(1);
+  });
+
+  it("a clean or waiting verdict asks nothing; a waiting one waits as before", () => {
+    expect(waitOn({}, "clean").status).toBe(0);
+    const waiting = waitOn({ RISA_REVIEW_POLL: "61" }, "waiting");
+    expect(waiting.status).toBe(75);
+    expect(waiting.stderr).toContain("no review of the head within 1 min");
+    expect(comments()).toEqual([]);
+  });
+});
+
 describe("review.sh over commits after Codex's approval", () => {
   const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const commit = (files, msg) => {
@@ -196,6 +256,18 @@ describe("review.sh over commits after Codex's approval", () => {
       carriedFrom: reviewed,
       carriedOver: "docs",
     });
+  });
+
+  it("--wait asks nothing when a clean verdict carries over a .md commit", () => {
+    const head = commit({ "notes.md": "## Status\n\nwave 1 landed\n" }, "status");
+    const gh = join(root, "gh.log");
+    const r = spawnSync("bash", ["loops/review.sh", "throwaway-x", "--wait", "1"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
+    });
+    expect(r.status).toBe(0);
+    expect(existsSync(gh) ? readFileSync(gh, "utf8") : "").not.toContain("pr comment");
   });
 
   it("still reads stale when a code commit came after it", () => {
@@ -264,5 +336,43 @@ describe("review.sh's out-of-credits mark (RISA-1458)", () => {
     expect(onPr(7, "waiting").status).toBe(2);
     expect(existsSync(mark())).toBe(true);
     expect(reports()).toEqual([]);
+  });
+});
+
+describe("review.sh --reply (RISA-1596)", () => {
+  const ghLog = () => join(root, "gh.log");
+  const mutations = () =>
+    existsSync(ghLog())
+      ? readFileSync(ghLog(), "utf8")
+          .split("\n")
+          .filter((l) => /^(reply|resolve) /.test(l))
+      : [];
+  const run = (...args) =>
+    runGroup("bash", ["loops/review.sh", "throwaway-x", ...args], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: fixture("clean"), GH_LOG: ghLog() },
+    });
+
+  it("sends the reply mutation with the thread id and body, and prints replied <id>", () => {
+    const r = run("--reply", "PRRT_a1", "declined: out of scope");
+    expect(r.status).toBe(0);
+    expect(mutations()).toEqual(["reply id=PRRT_a1 body=declined: out of scope"]);
+    expect(r.stdout).toMatch(/^replied PRRT_a1$/m);
+  });
+
+  it("--reply X text --resolve X replies first, then resolves; a reply with no text exits 3", () => {
+    const r = run("--resolve", "PRRT_b2", "--reply", "PRRT_b2", "fixed in the next commit");
+    expect(r.status).toBe(0);
+    expect(mutations()).toEqual([
+      "reply id=PRRT_b2 body=fixed in the next commit",
+      "resolve id=PRRT_b2 body=",
+    ]);
+
+    const bare = run("--reply", "PRRT_c3");
+    expect(bare.status).toBe(3);
+    const dashed = run("--reply", "PRRT_c3", "--json");
+    expect(dashed.status).toBe(3);
+    expect(mutations()).toHaveLength(2);
   });
 });

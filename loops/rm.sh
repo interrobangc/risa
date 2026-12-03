@@ -4,12 +4,15 @@
 # and its integration workers' copies), remove the worktree, its session record
 # (.loops/.sessions/) and release its slot. Then delete its branch if it's
 # fully merged into its parent (slice/<topic>/<n> → prd/<topic>; prd/* and
-# plan/* and hotfix/* → the trunk); an unmerged branch is kept. A merged branch's
+# plan/* and hotfix/* → the trunk); an unmerged branch is kept (a store topic's
+# detached plan-<topic> checkout has none to delete). A merged branch's
 # leftover branch on origin (a PR's head) is deleted too, when origin's tip is
 # in the parent as well; an unmerged one stays. Refuses uncommitted changes, and a
 # PRD worktree whose slices still have worktrees, unless --force. Just before the
 # worktree goes (or when it is already gone) its service copies are released
-# (service-release.mjs: units removed, ports freed, a line each; never fails).
+# (service-release.mjs: units removed, ports freed, a line each; never fails), and its
+# waits are stopped (job watch --stop-for its prd-/plan- session, --stop-from a slice's
+# worktree; never fails).
 #
 # A PRD worktree whose branch is merged into the trunk (or landed there, with only
 # docs past its last landing: landed.mjs), whose plan's _Status_ has no slice
@@ -21,7 +24,9 @@
 # says so. With no slice left, the topic's in-progress items are landed first (backlog
 # prd sweep, the close-out: RISA-1293). A topic it won't mark done because work is left
 # (a slice still to run, an inbox or triaged item: RISA-1248) refuses, removing nothing, unless --force (which
-# removes it without marking it done) or --replan; a standing topic never does.
+# removes it without marking it done) or --replan; a standing topic never does. With no slice
+# left and only blocked items left (RISA-1268), it removes it without --force, marking nothing
+# done (`Not marking <topic> done: <ids> blocked`): the row parks until the item unblocks.
 # Not marking done for another reason (a code tail, an unreadable registry or item
 # list, no slice table) removes it as before. Such a docs tail is landed in the trunk (a local merge), or
 # dropped with the branch when it changes only the topic's own plan.
@@ -106,6 +111,11 @@ else
   release_services
   echo "no worktree at $dir" >&2; exit 1
 fi
+# A store topic's planner checkout, detached at the trunk (new.sh plan, RISA-1280): no
+# branch to land or delete, but its topic's plan copy, session record and cost ledger
+# are a plan/ worktree's.
+detached_plan=""
+[[ -n $gone || -n $branch || $name != plan-* ]] || detached_plan=${name#plan-}
 # With inbox.planning (the plan's home, backlog/plan-home.mjs), the worktree's topic and
 # its pulled copy's state (`plans status`: saved, unsaved: <kinds>, or in the repo).
 planning="" plan_topic="" plan_status=""
@@ -115,6 +125,7 @@ case $branch in
   "$plan_prefix"*) plan_topic=${branch#"$plan_prefix"} ;;
   "$slice_prefix"*) plan_topic=${branch#"$slice_prefix"} plan_topic=${plan_topic%/*} ;;
 esac
+[[ -z $detached_plan ]] || plan_topic=$detached_plan
 if [[ -n $planning && -z $gone && -n $plan_topic ]]; then
   plan_status=$(cd "$main" && backlog_run plans status "$plan_topic" --dir "$dir" 2>/dev/null) || true
 fi
@@ -163,6 +174,7 @@ case $branch in
   "$hotfix_prefix"*) record=hotfix-${branch#"$hotfix_prefix"} ;;
   *) record="" ;;
 esac
+[[ -z $detached_plan ]] || record=plan-$detached_plan
 end_self=""
 here=$(pwd -P 2>/dev/null || true) real_dir=""
 [[ -n $gone ]] || real_dir=$(cd "$dir" && pwd -P)
@@ -227,6 +239,7 @@ case $branch in
   "$plan_prefix"*) cost_topic=${branch#"$plan_prefix"} ;;
   *) cost_topic="" ;;
 esac
+[[ -z $detached_plan ]] || cost_topic=$detached_plan
 if [[ -z $gone && -n $cost_topic ]]; then
   hub_rc=0
   hub_out=$(node "$(dirname "$0")/cost.mjs" hub-check 2>&1) || hub_rc=$?
@@ -271,15 +284,25 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     else
       # The close-out (RISA-1293): no slice left, so the topic's in-progress items land first; inbox
       # and triaged ones are still work left. A sweep that fails leaves them in-progress, so left.
+      swept_ok=""
       if ! swept=$(cd "$main" && backlog_run prd sweep "$topic" 2>&1); then
         echo "The close-out sweep of $topic failed: ${swept##*$'\n'}"
-      elif swept=${swept##*$'\n'} && [[ $swept == "swept: "* && $swept != "swept: none" ]]; then
-        echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
+      else
+        swept_ok=1
+        swept=${swept##*$'\n'}
+        [[ $swept != "swept: "* || $swept == "swept: none" ]] ||
+          echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
       fi
-      if ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
-        node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
-        echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
-        [[ -z $items ]] || work_left="$items aren't landed yet"
+      item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || item_json=""
+      if ! items=$(node "$(dirname "$0")/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
+        # Only blocked items left (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
+        # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
+        if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
+          echo "Not marking $topic done: $items blocked"
+        else
+          echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
+          [[ -z $items ]] || work_left="$items aren't landed yet"
+        fi
       else
         mark_done=$topic
       fi
@@ -420,6 +443,20 @@ if [[ -n ${RISA_CONFIG:-} ]]; then
     fi
   fi
 fi
+# Its waits (job-watch, RISA-1708): a topic's or planner's worktree stops the live waits
+# that would tell its session, a slice's those declared from it, so none ends into a
+# mailbox nobody reads or keeps a stall check quiet for a slice that is gone. Each
+# prints what it stopped; a failure prints one line and never stops the removal.
+stop_waits() {
+  local said
+  if said=$(cd "$main" && node "$loops_lib_dir/job.mjs" watch "$@" 2>&1); then
+    [[ -z $said ]] || printf '%s\n' "$said"
+  else
+    echo "rm: couldn't stop $name's waits ($(tail -n1 <<<"$said"))" >&2
+  fi
+}
+case $record in prd-* | plan-*) stop_waits --stop-for "$record" ;; esac
+[[ $branch != "$slice_prefix"* ]] || stop_waits --stop-from "${real_dir:-$dir}"
 release_services
 if [[ -z $gone ]]; then
   git -C "$main" worktree remove ${force:+--force} "$dir"
@@ -436,6 +473,7 @@ case $branch in
   "$plan_prefix"*) rm -f "$loops/.sessions/plan-${branch#"$plan_prefix"}.json" ;;
   "$hotfix_prefix"*) rm -f "$loops/.sessions/hotfix-${branch#"$hotfix_prefix"}.json" ;;
 esac
+[[ -z $detached_plan ]] || rm -f "$loops/.sessions/plan-$detached_plan.json"
 
 # A finished topic's docs past its last landing: landed in the trunk with a local
 # merge, as a plan/ branch lands (only in a main checkout on the trunk; a merge that
@@ -479,7 +517,9 @@ fi
 parent=$(parent_of "$branch")
 done_what="Removed $name"
 [[ -z $gone ]] || done_what="Removed $name (its worktree was already gone)"
-if [[ -n $keep || -z $branch ]]; then
+if [[ -n $detached_plan ]]; then
+  echo "$done_what (a detached plan checkout: no branch to delete)"
+elif [[ -n $keep || -z $branch ]]; then
   echo "$done_what (branch ${branch:-?} kept)"
 elif [[ -n $drop_tail ]]; then
   git -C "$main" branch -D "$branch" >/dev/null

@@ -444,6 +444,19 @@ function headlessFacts(
   return { live, configDir: claudeHome(env), transcript, attachLine };
 }
 
+/**
+ * The branch a worktree's session reads as: BRANCH (`git branch --show-current`), or for a
+ * detached `.loops/plan-<topic>` checkout (a store topic's planner, no branch) plan/<topic>,
+ * as dispatch-pick.mjs worktreeOf reads it. Anything else detached stays "" (no session).
+ * @param {string} dir @param {string} branch
+ */
+export function sessionBranch(dir, branch) {
+  if (branch) return branch;
+  const name = basename(dir);
+  const topic = basename(dirname(dir)) === ".loops" && name.startsWith("plan-") ? name.slice(5) : "";
+  return topic ? branchKinds().branch("plan", topic) : "";
+}
+
 /** Reads the worktree's facts (branch, transcript, plan, session record) and chooses. */
 export function chooseFor(
   /** @type {string} */ dir,
@@ -451,7 +464,10 @@ export function chooseFor(
   sessions = process.env.RISA_SESSIONS_DIR || join(dirname(dir), ".sessions"),
   { carryOn = false } = {},
 ) {
-  const branch = execFileSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8" }).trim();
+  const branch = sessionBranch(
+    dir,
+    execFileSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8" }).trim(),
+  );
   const kind = branch.split("/")[0];
   const topic = branch.replace(/^(prd|plan|hotfix)\//, "");
   const plan = join(dir, "plans", `${topic}-plan.md`);

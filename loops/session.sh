@@ -322,6 +322,19 @@ if $headless; then
   exit 0
 fi
 
+# A standing session's start runs the standing sweep (cost-standing.mjs, RISA-1546):
+# the last sessions' tagged transcripts into the hub's cost rows. In the background,
+# in this session's own process group (no setsid or nohup), from the main checkout,
+# its output to the session's log (<sessions>/<name>.log); it never stops the session.
+case $kind in
+  backlog | inbox | coordinator | tender)
+    sweep_main=${main:-$(pwd -P)}
+    mkdir -p "$RISA_SESSIONS_DIR" 2> /dev/null || true
+    (cd "$sweep_main" && RISA_MAIN=$sweep_main exec node "$bin/cost.mjs" ledger --standing) \
+      < /dev/null >> "$RISA_SESSIONS_DIR/$name.log" 2>&1 &
+    ;;
+esac
+
 # The child records its own pid, then becomes claude, so the recorded pid is
 # the session's. In the foreground, so claude keeps the terminal and its input.
 # It also leaves the pid in PIDFILE, so the end is recorded only against it.

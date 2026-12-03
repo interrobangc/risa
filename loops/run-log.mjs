@@ -9,6 +9,9 @@
 //   land-end     land.sh, on every exit: branch, path, exit, landed, seconds;
 //                a refusal (not landed, exit non-zero) adds cause (drift, ci,
 //                brake, time-gate, fence, usage, other) and why (its first line)
+//                and step (the landing journal's step at exit; empty before it)
+//   rescue       land-retry.mjs, each land --resume and acting finish: command
+//                (land-resume, finish), evidence
 //   browser      browser.sh, each check's result: check, result (pass, ended,
 //                flaky, fail, timeout), seconds, retried, worktree, mode
 //   codex        review.sh, Codex's verdict once per PR and head: pr, head,
@@ -33,13 +36,26 @@
 // same values for those fields (a verdict polled again on the same head).
 // A branch gives the topic when none is passed (slice/<t>/<n>, prd/<t>, …).
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { branchKinds } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 
 /** A rotate event's outcomes; the ones that leave the session as it was are not a rotation (RISA-1168). */
 export const rotateOutcomes = ["opened", "failed", "closed", "replan", "refused"];
 export const noRotation = new Set(["failed", "refused"]);
+
+/**
+ * Where the run log is for ENV and the main checkout MAIN: RISA_RUN_LOG, else
+ * .run-log.jsonl beside the sessions folder (RISA_SESSIONS_DIR: the inbox runs outside a
+ * repo), else <main>/.loops/.run-log.jsonl. The hook's tag writer (heartbeat.mjs) and the
+ * standing sweep (cost-standing.mjs) both find it here.
+ * @param {NodeJS.ProcessEnv} env @param {string} [main]
+ */
+export function runLogPath(env, main) {
+  if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
+  if (env.RISA_SESSIONS_DIR) return join(dirname(env.RISA_SESSIONS_DIR), ".run-log.jsonl");
+  return join(main ?? ".", ".loops/.run-log.jsonl");
+}
 
 /** The topic of a branch: slice/<t>/<n>, prd/<t>, plan/<t> and hotfix/<t> give <t>; others none. */
 export function topicOfBranch(branch) {

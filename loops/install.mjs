@@ -24,6 +24,18 @@
 // pointed at the new folder (a pinned project runs its pin whatever the link says); a
 // newer one or a dev checkout's link is left, and the line says why. `--no-link` skips
 // it and prints the line that links it instead. Nothing else in ~/.local/bin is touched.
+// Right before the relink's write, the machine is checked for running work
+// (machine-busy.mjs machineBusy: a check lease holder, a landing process; RISA-1489):
+// busy, the link is left, `link=waits: <why>` printed and the install exits 75, the
+// folder kept, so running it again links (RISA_BUSY_CHECK=off skips the check: a
+// test's, or a relink the user forces). A relink then reinstalls an installed
+// autostart job from the new release for the job's own project dir (the ship's notify
+// steps: autostart.mjs's otherRelease and jobMainOf, `install --main <dir>` run there),
+// which restarts the watchdog on the new release (RISA-1672). The dispatcher is never
+// stopped: one started from a release follows the link and re-execs on the new release
+// at its next tick (dispatch.mjs followsLink, staleness; RISA-981). `--no-link` skips
+// every one of these machine steps; the ship's smoke install passes it, so only a hand
+// install and the machine move wait for a busy machine.
 // A relink then names each managed tender and coordinator on an older release in each
 // machine repo that runs the link with its work switch on, which that repo's dispatcher
 // cycles on its next tick (RISA-1559; release-cycle.mjs cycleAfterRelink), a line each.
@@ -33,14 +45,16 @@
 //   node install.mjs install <version> [--from <url>] [--no-link]
 //     install=<folder> (or reused=<folder>), then link=relinked ~/.local/bin/risa: v<x> → v<version>
 //     (or link=left …: <why>; with --no-link, link=ln -sf <folder>/bin/risa ~/.local/bin/risa)
-//     then release-cycle <kind> (<repo>): … for each session the dispatcher will cycle
-//     exit 2 with one line on a refusal; 3 when the machine check finds only account
+//     then, relinked, autostart=reinstalled <dir> (or autostart=none, =current <dir>,
+//     =failed …), then release-cycle <kind> (<repo>): … for each session the dispatcher
+//     will cycle
+//     exit 75 with link=waits: <why> on a busy machine; 2 with one line on a refusal; 3 when the machine check finds only account
 //     link problems (machine.mjs's ACCOUNT_LINKS_EXIT: the machine's, not the release's)
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** A release version: 1.2.3, with an optional pre-release or build part. */
 const VERSION = /^\d+\.\d+\.\d+([-+][\w.-]+)?$/;
@@ -243,12 +257,103 @@ export function installDeps(dir, { run = runDeps, log = (l) => console.error(l) 
   return "failed";
 }
 
+/** The exit code of an install that left the link for a busy machine (EX_TEMPFAIL). */
+export const BUSY_EXIT = 75;
+
+/**
+ * @typedef {{ main: string | null, was?: string | null, current?: boolean }} AutostartJob
+ * @typedef {(cmd: string, args: string[], opts: { cwd?: string, env: Record<string, string | undefined> }) => { status: number | null, stdout?: string, stderr?: string, error?: Error }} StepRunner
+ */
+
+/**
+ * The installed autostart job as FOLDER's release sees it (its loops/autostart.mjs:
+ * where, runsRelease, jobMainOf), or null when none is installed, the host has no
+ * autostart or FOLDER has no autostart.mjs.
+ * @param {string} folder @param {Record<string, string | undefined>} env
+ * @returns {Promise<AutostartJob | null>}
+ */
+async function autostartJob(folder, env) {
+  const script = join(folder, "loops", "autostart.mjs");
+  if (!existsSync(script)) return null;
+  /** @type {any} */
+  const a = await import(pathToFileURL(script).href);
+  let w, text;
+  try {
+    w = a.where(env);
+    text = readFileSync(w.file, "utf8");
+  } catch {
+    return null;
+  }
+  const main = a.jobMainOf(w.kind, text);
+  if (a.runsRelease(w.kind, text, join(folder, "loops"))) return { main, current: true };
+  return { main, was: a.jobToolOf(w.kind, text) ?? w.file };
+}
+
+/** @type {StepRunner} */
+const runStep = (cmd, args, { cwd, env }) =>
+  spawnSync(cmd, args, {
+    cwd,
+    env: /** @type {NodeJS.ProcessEnv} */ (env),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120_000,
+  });
+
+/**
+ * After a relink to FOLDER (RISA-1672): an installed autostart job (JOB, default
+ * autostartJob) on another release is reinstalled from FOLDER's autostart.mjs with
+ * `install --main <its project dir>`, run there (RUN), which restarts the watchdog on
+ * the new release. Its line: `autostart=reinstalled <dir>`, `autostart=none` (no job),
+ * `autostart=current <dir>` (it runs FOLDER's already) or `autostart=failed …`; never
+ * throws: the install stands whatever the job does.
+ * @param {string} folder
+ * @param {{ env: Record<string, string | undefined>, job?: (folder: string, env: Record<string, string | undefined>) => Promise<AutostartJob | null> | AutostartJob | null, run?: StepRunner }} opts
+ * @returns {Promise<string>}
+ */
+export async function reinstallAutostart(folder, { env, job = autostartJob, run = runStep }) {
+  let j;
+  try {
+    j = await job(folder, env);
+  } catch (e) {
+    return `autostart=failed: can't read the autostart job: ${/** @type {Error} */ (e).message}`;
+  }
+  if (!j) return "autostart=none";
+  if (!j.main)
+    return `autostart=failed: the job (${j.was ?? "another release's"}) names no project dir: run risa autostart install in it`;
+  if (j.current) return `autostart=current ${j.main}`;
+  let r;
+  try {
+    r = run(process.execPath, [join(folder, "loops", "autostart.mjs"), "install", "--main", j.main], {
+      cwd: existsSync(j.main) ? j.main : undefined,
+      env,
+    });
+  } catch (e) {
+    r = { status: null, error: /** @type {Error} */ (e) };
+  }
+  if (r.status === 0 && !r.error) return `autostart=reinstalled ${j.main}`;
+  const tail =
+    r.error?.message ??
+    `${r.stderr ?? ""}\n${r.stdout ?? ""}`
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .at(-1) ??
+    `exit ${r.status ?? "on a signal"}`;
+  return `autostart=failed ${j.main}: it still runs ${j.was ?? "another release"}: ${tail}`;
+}
+
 /**
  * The install verb: ARGV are `<version> [--from <url>] [--no-link]`; TOOL is the running tool's
- * folder. HOME, RUN (installDeps' runner) and ENV (the link's and the machine config's,
- * HOME in it) are injected for tests.
+ * folder. HOME, RUN (installDeps' runner), ENV (the link's and the machine config's,
+ * HOME in it), BUSY (machineBusy's answer), JOB and STEP (reinstallAutostart's job
+ * reader and runner) are injected for tests. Resolves to the exit code: 0, or
+ * BUSY_EXIT when a busy machine left the link (a refusal exits on its own).
  * @param {string[]} argv @param {string} tool
- * @param {{ home?: string, run?: DepsRunner, env?: Record<string, string | undefined> }} [opts]
+ * @param {{ home?: string, run?: DepsRunner, env?: Record<string, string | undefined>,
+ *   busy?: (env: Record<string, string | undefined>) => string | null,
+ *   job?: (folder: string, env: Record<string, string | undefined>) => Promise<AutostartJob | null> | AutostartJob | null,
+ *   step?: StepRunner }} [opts]
+ * @returns {Promise<number>}
  */
 export async function install(argv, tool, opts = {}) {
   const { home = process.env.HOME || homedir(), run } = opts;
@@ -341,18 +446,27 @@ export async function install(argv, tool, opts = {}) {
   // holding only the two (install-deps.test.mjs) must still load.
   const { binLink, relink } = await import("./link-check.mjs");
   const link = noLink ? null : binLink(env);
-  const linked = link ? relink(link, folder, env) : null;
+  const { machineBusy } = await import("./machine-busy.mjs");
+  const busyOff = env.RISA_BUSY_CHECK === "off";
+  const linked = link
+    ? relink(link, folder, env, {
+        before: () => (opts.busy ? opts.busy(env) : busyOff ? null : machineBusy({ env })),
+      })
+    : null;
   console.log(`link=${linked ? linked.line : `ln -sf ${folder}/bin/risa ~/.local/bin/risa`}`);
-  // Relinked: each machine repo's managed tender and coordinator on an older release is
-  // named; its dispatcher cycles it, pause and usage respected (RISA-1559; release-cycle.mjs).
-  if (linked?.relinked) {
-    const { cycleAfterRelink } = await import("./release-cycle.mjs");
-    cycleAfterRelink(folder, env, (l) => console.log(l));
-  }
+  if (linked?.waits) return BUSY_EXIT;
+  if (!linked?.relinked) return 0;
+  // Relinked: the autostart job follows (RISA-1672); then each machine repo's managed
+  // tender and coordinator on an older release is named; its dispatcher cycles it, pause
+  // and usage respected (RISA-1559; release-cycle.mjs).
+  console.log(await reinstallAutostart(folder, { env, job: opts.job, run: opts.step }));
+  const { cycleAfterRelink } = await import("./release-cycle.mjs");
+  cycleAfterRelink(folder, env, (l) => console.log(l));
+  return 0;
 }
 
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const [verb, ...args] = process.argv.slice(2);
   if (verb !== "install") refuse("usage: install.mjs install <version> [--from <url>] [--no-link]");
-  await install(args, join(dirname(fileURLToPath(import.meta.url)), ".."));
+  process.exitCode = await install(args, join(dirname(fileURLToPath(import.meta.url)), ".."));
 }

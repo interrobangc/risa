@@ -27,6 +27,18 @@ plans_dir=$(config_get paths.plans)
 docs_dir=$(config_get paths.docs)
 inbox_file=$(config_get paths.inbox)
 prefs_doc=$(config_get paths.preferences 2>/dev/null || true)
+# prefs_read → how a prompt names the preferences (the user's standing orders): the
+# doc, or with inbox.planning on the command that prints them (the store may hold
+# them, backlog/prefs-home.mjs). The tender, the coordinator, the hotfix and the
+# orchestrator use it; the planner and the backlog word theirs their own way.
+prefs_read="the preferences"
+[[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
+# prefs_line → the bullet pointing the hotfix and the orchestrator at them (RISA-1679),
+# with a newline before it; none with no preferences doc configured.
+prefs_line=""
+[[ -z $prefs_doc ]] || prefs_line="
+- Read $prefs_read for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it."
 # role_doc ROLE [SECTION] → the doc command that prints a role's doc (doc.mjs: the
 # generic doc and the project's additions, or its replacement), or one section of it.
 # A prompt names a role's doc only this way, never by its path.
@@ -64,6 +76,10 @@ in_main() {
 default_rule="**Every question with a recommendation says what silence means.** Pass \`--defaults\` on it: if no one answers within 30 minutes, the tool takes your recommendation, and \`--wait\` prints it like any answer, with a second line saying it was defaulted; carry on with it as with any answer. Pass \`--waits\` instead for the questions that never default: money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency ($agents_doc: the user's approval), and compliance; those wait however long it takes. When unsure which, \`--waits\`. The tool, never you, puts the recommendation in place of an answer: never decide that silence means yes yourself. **State how blocking each question is** with \`--blocks now|soon|no\` (now: you stop until it is answered, the default; soon: a later step stops on it; no: you carry on either way). **When \`--wait\` exits 76** (the backlog session hasn't relayed it in time), send the PushNotification line it printed, then run \`--wait <id>\` again as it says."
 # The skeptic every unattended question goes past first.
 skeptic_rule="**A fresh skeptic reads every question first.** Write the question, its options, your recommendation and the evidence to a file outside the worktree, print the brief with \`$prd_cmd prompt skeptic ask --evidence <file>\`, and give it to one fresh agent on Opus (\`model: \"opus\"\`). Record its answer: \`$prd_cmd skeptic record --kind ask --verdict <decide|ask> --why \"<its line>\" --question \"<text>\" --offer \"<a>\" --offer \"<b>\" --defaults\` (or \`--waits\`; add \`--option \"<a>\"\` for a decide), which prints its id. On **ask**, file the question with \`--skeptic <id>\`: the same text, the same options in the same order, the same \`--defaults\` or \`--waits\` (if it tightened the wording, record and file the tightened one). On **decide**, ask nothing: \`$prd_cmd ask --decided --skeptic <id> --topic ${2:-<topic>} --question \"<text>\" --option \"<a>\" --option \"<b>\" --chose \"<a>\"\` files it for the user to veto under \"decided for you\", with no PushNotification and no wait, and you carry on with that option. A \`--waits\` question is never decided. Each verdict is used once; a land \`no\` or a plan \`send-back\` already counts as this skeptic, so pass its id."
+# A headless session's EnterWorktree call can hang with no output (a 0-byte job log
+# for over an hour), and so can a bare cd (RISA-1830); the plan, slice and orchestrator
+# prompts, which name a worktree, forbid both.
+no_enter_worktree="Never call the EnterWorktree tool (headless it can hang, never returning) and never run a bare \`cd\` (it moves the session's own folder, which can hang it too): start every Bash command with \`cd <worktree> && \`, and give Read, Edit and Write absolute paths."
 # A SendMessage to a project session can fail upstream (HTTP 409 "session is not
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
 # prd message (message.mjs), whose mailbox keeps it until that session reads it.
@@ -80,4 +96,17 @@ report_rule() {
   local c=${1:-$prd_cmd} more=" $(role_doc recovery) says more."
   (($#)) && more=""
   echo "- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): \`$c report \"<what>\" [--kind inefficiency] --evidence \"<text>\" --workaround \"<text>\"\`. A fault in Risa itself, outside Risa's own repository, adds \`--risa\`; one whose fix lies upstream adds \`--upstream\` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.$more"
+}
+# watches_line SESSION → the live waits that will tell SESSION (job-watch.mjs told,
+# RISA-1708): one bullet naming each, with the `job wait` to run in the background for
+# it; nothing with none, or when they can't be read. prompt.sh prints it at its exit.
+watches_line() {
+  local waits id cond note
+  waits=$(node "$loops_lib_dir/job-watch.mjs" told "$1" 2>/dev/null) || return 0
+  [[ -n $waits ]] || return 0
+  echo "- **Waits that will tell this session** (you or an earlier session declared them): run each one's \`job wait\` in the background (\`run_in_background\`), so its end wakes you; its message comes to you too."
+  while IFS=$'\t' read -r id cond note; do
+    [[ -n $id ]] || continue
+    echo "  - \`$cond\`${note:+ ($note)}: \`$prd_cmd job wait $id\`"
+  done <<<"$waits"
 }

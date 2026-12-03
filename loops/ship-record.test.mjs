@@ -70,7 +70,7 @@ function harness(git, { hub } = {}) {
     hub ??
     ((/** @type {string} */ op, /** @type {any} */ a) => {
       if (op === "records.put") puts.push(a);
-      return { written: true };
+      return op === "records.list" ? [] : { written: true };
     });
   const opts = {
     project: "sample",
@@ -121,7 +121,7 @@ describe("recordPhase", () => {
       record: { project: "sample", version: "0.2.0", items: [`${P}2`, `${P}3`] },
     });
     expect(puts[0].record.commit).toMatch(/^[0-9a-f]{40}$/);
-    const text = `sample v0.2.0 carries ${P}2 (Warm the oven), which you wait on`;
+    const text = `sample v0.2.0 carries ${P}2 (Warm the oven), which you wait on or reported`;
     expect(sent).toEqual([
       { main: "/fictional/sample", project: "risa-sample", text, session: "ship" },
       { main: "/fictional/sample", project: "risa-other", text, session: "ship" },
@@ -194,7 +194,7 @@ describe("recordPhase", () => {
 
   it("noticeText names every item, a missing title left out", () => {
     expect(noticeText("sample", "1.0.0", [{ id: `${P}2`, title: "Warm the oven" }, { id: `${P}9` }])).toBe(
-      `sample v1.0.0 carries ${P}2 (Warm the oven), ${P}9, which you wait on`,
+      `sample v1.0.0 carries ${P}2 (Warm the oven), ${P}9, which you wait on or reported`,
     );
   });
 });

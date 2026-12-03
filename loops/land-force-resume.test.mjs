@@ -1,13 +1,14 @@
 // land.sh's --force, --no-review and --resume (land.test.mjs has the rest): the throwaway repo is
 // land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { declinesSince, markLanded } from "./land-skeptic.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();
 
@@ -397,6 +398,41 @@ describe("land.sh --resume", () => {
       expect(r.stdout).toContain("no cut-off landing");
     });
 
+    // RISA-1821: a resume with no journal rescued nothing, so it isn't counted
+    // toward rescueDue; one that finds a cut-off landing's journal is.
+    it("records a rescue only for a resume that finds a journal", () => {
+      const log = process.env.RISA_RUN_LOG;
+      const rescues = () =>
+        existsSync(log)
+          ? readFileSync(log, "utf8")
+              .split("\n")
+              .filter((l) => l.trim() && JSON.parse(l).kind === "rescue")
+          : [];
+      const grouped = (args, extra = {}) =>
+        runGroup("bash", ["loops/land.sh", ...args], {
+          cwd: repo,
+          encoding: "utf8",
+          limit: 90,
+          env: {
+            ...process.env,
+            PATH: `${join(root, "bin")}:${process.env.PATH}`,
+            PR_HEAD: tip,
+            RISA_NOTICES_DIR: board(),
+            GH_MERGE_LOG: mergeLog(),
+            ...extra,
+          },
+        });
+      const none = grouped(["--resume", "prd/throwaway-x"]);
+      expect(none.status, none.stderr + none.stdout).toBe(0);
+      expect(none.stdout).toContain("no cut-off landing");
+      expect(rescues()).toEqual([]);
+      const killed = grouped(PRD, { RISA_LAND_KILL_AT: "merge" });
+      expect(killed.signal, killed.stderr + killed.stdout).toBe("SIGKILL");
+      const r = grouped(["--resume", "prd/throwaway-x"]);
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      expect(rescues()).toHaveLength(1);
+    });
+
     it("asks, and keeps the journal, when GitHub's state is unknown and origin/dev lacks the tip", () => {
       killedAt(PRD, "merge");
       const r = resume("prd/throwaway-x", { GH_PR_STATE: "WEIRD" });
@@ -407,13 +443,15 @@ describe("land.sh --resume", () => {
     });
 
     it("a refusal at the push drops the journal: nothing landed", () => {
+      // A move onto the branch's own file: one an unsynced landing can't take
+      // either, so the push still refuses (RISA-1519).
       git("checkout", "-q", "dev");
-      commit({ "web/other.ts": "o" }, "elsewhere");
+      commit({ "web/b.ts": "o" }, "elsewhere");
       git("push", "-q", "origin", "dev");
       git("reset", "-q", "--hard", "HEAD^");
       const r = run(PRD);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("nothing landed");
+      expect(r.stderr).toContain("checks didn't see (web/b.ts…): nothing landed");
       expect(existsSync(journal())).toBe(false);
     });
   });
@@ -436,10 +474,59 @@ describe("land.sh --resume", () => {
         expect(existsSync(journal("hotfix-throwaway-y"))).toBe(false);
       });
 
+    // RISA-1563: cut off between its merge and its push, a local landing's resume pushes
+    // the trunk; with origin refusing, it says the merge is local and how to publish it.
+    describe("cut off before its push", () => {
+      const inGroup = (args, extra = {}) =>
+        runGroup("bash", ["loops/land.sh", ...args], {
+          cwd: repo,
+          encoding: "utf8",
+          limit: 90,
+          env: {
+            ...process.env,
+            PATH: `${join(root, "bin")}:${process.env.PATH}`,
+            RISA_NOTICES_DIR: board(),
+            ...extra,
+          },
+        });
+      const originDev = () => git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0];
+      const cutOff = () => {
+        const before = originDev();
+        const r = inGroup(HOTFIX, { RISA_LAND_KILL_AT: "push" });
+        expect(r.signal, r.stderr + r.stdout).toBe("SIGKILL");
+        expect(has("dev", tip)).toBe(true);
+        expect(originDev()).toBe(before);
+      };
+
+      it("its resume pushes the trunk to origin", () => {
+        cutOff();
+        const r = inGroup(["--resume", "hotfix/throwaway-y"]);
+        expect(r.status, r.stderr + r.stdout).toBe(0);
+        expect(originDev()).toBe(git("rev-parse", "dev"));
+        expect(r.stdout + r.stderr).not.toContain("publish it with");
+        expect(existsSync(journal("hotfix-throwaway-y"))).toBe(false);
+      });
+
+      it("with origin refusing, its resume keeps the merge local and prints the publish line", () => {
+        cutOff();
+        const hook = join(root, "origin.git", "hooks", "pre-receive");
+        writeFileSync(hook, "#!/usr/bin/env bash\nexit 1\n");
+        chmodSync(hook, 0o755);
+        const before = originDev();
+        const r = inGroup(["--resume", "hotfix/throwaway-y"]);
+        expect(r.status, r.stderr + r.stdout).toBe(0);
+        expect(originDev()).toBe(before);
+        expect(r.stdout).toContain("publish it with");
+        expect(r.stdout).toContain("the merge is in the main checkout's dev only");
+      });
+    });
+
     // A landing cut off inside `git merge`: the journal at merge, MERGE_HEAD the tip.
     const midMerge = () => {
       killedAt(HOTFIX, "mark");
       git("reset", "-q", "--hard", "HEAD^");
+      // A kill mid-merge comes before the landing's push: origin goes back too.
+      git("push", "-qf", "origin", "dev");
       git("merge", "-q", "--no-ff", "--no-commit", "hotfix/throwaway-y");
     };
     const mergeHead = () => join(git("rev-parse", "--absolute-git-dir"), "MERGE_HEAD");

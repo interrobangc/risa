@@ -138,6 +138,8 @@ export const SHAPE = [
   ["paths.quarantine", "path?"],
   ["paths.tierData", "path?"],
   ["paths.checkPlanRules", "path?"],
+  // The migrations folder (default db/migrations): land refuses a clashing number there.
+  ["paths.migrations", "path?"],
   // The project's tooling files and folders: a change only to these, Markdown and the tool's own
   // folders needs no check.
   ["paths.tooling", "path[]"],
@@ -685,6 +687,17 @@ export function inboxStore(config) {
   if (!config.inbox) return null;
   return { repo: config.inbox.repo, file: config.inbox.file ?? `${config.name}.md` };
 }
+
+/**
+ * A config's store name: its inbox file's stem, else its name (the name `message` takes,
+ * homes.json keys and the hub keys a project's rows by). Here, not in peers.mjs (which
+ * re-exports it), so the asks store reads it without the inbox store's modules.
+ * @param {Record<string, any>} config
+ */
+export const storeNameOf = (config) => {
+  const s = inboxStore(config);
+  return s ? s.file.replace(/\.md$/, "") : config.name;
+};
 
 /**
  * The project's planning store, or null without `inbox.planning`: the inbox store's

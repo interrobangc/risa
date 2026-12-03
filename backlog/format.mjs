@@ -12,6 +12,7 @@
 //      - prd: quick-fixes
 //      - owner: prd/quick-fixes
 //      - commit: 1a2b3c4
+//      - waits: RC-11             (only on a blocked item: the id it waits on)
 //
 //      Free notes (any Markdown) until the next item.
 import { createHash } from "node:crypto";
@@ -24,8 +25,19 @@ const { config } = loadConfigOrExit(commandName("backlog"));
 export const IDS = backlogIds(config);
 
 export const TYPES = ["bug", "change", "feature", "plan", "question", "chore"];
-export const STATUSES = ["inbox", "triaged", "in-progress", "ready", "landed", "staging", "live", "dropped"];
-export const FIELDS = ["status", "prd", "owner", "commit"];
+export const STATUSES = [
+  "inbox",
+  "triaged",
+  "in-progress",
+  "ready",
+  "landed",
+  "staging",
+  "live",
+  "dropped",
+  "blocked",
+];
+/** The item's fields, in the order `render` writes them; `waits` only when set (a blocked item's). */
+export const FIELDS = ["status", "prd", "owner", "commit", "waits"];
 /** Fields written only when set (chore-automation): `notify` names the projects told when a release carries the item. */
 export const OPTIONAL_FIELDS = ["notify"];
 /** Statuses worked out from git once an item has a commit. */
@@ -51,7 +63,7 @@ const FIELD = new RegExp(`^- (${[...FIELDS, ...OPTIONAL_FIELDS].join("|")}):[ \\
 
 export class BacklogError extends Error {}
 
-/** @typedef {{ id: string, type: string, title: string, status: string, prd: string, owner: string, commit: string, notify?: string, notes: string }} Item */
+/** @typedef {{ id: string, type: string, title: string, status: string, prd: string, owner: string, commit: string, waits?: string, notify?: string, notes: string }} Item */
 /** @typedef {{ preamble: string, items: Item[], reserved?: string[], archived?: string[] }} Backlog */
 
 /**
@@ -77,6 +89,8 @@ export function parse(text, opts = {}) {
   let notes = [];
   const finish = () => {
     if (!cur) return;
+    // A `waits` line on an item that isn't blocked (an older release's `set status=…`) is dropped.
+    if (cur.status !== "blocked" || !cur.waits) delete cur.waits;
     cur.notes = notes.join("\n").trim();
     items.push(cur);
   };
@@ -160,7 +174,7 @@ export function render(b) {
     [
       `### ${i.id} · ${i.type} · ${i.title}`,
       "",
-      ...FIELDS.map((f) => `- ${f}: ${i[f]}`.trimEnd()),
+      ...FIELDS.filter((f) => f !== "waits" || i.waits).map((f) => `- ${f}: ${i[f]}`.trimEnd()),
       ...OPTIONAL_FIELDS.filter((f) => i[f]).map((f) => `- ${f}: ${i[f]}`),
       ...(i.notes ? ["", i.notes] : []),
     ].join("\n"),
@@ -225,12 +239,17 @@ export function checkStatus(status) {
   if (!STATUSES.includes(status)) throw new BacklogError(`status must be one of ${STATUSES.join(", ")}`);
 }
 
+/** The refusal of status blocked with no wait. @param {string} what */
+const blockedNeedsWaits = (what) => `${what}: status blocked needs what it waits on (set waits=<id> instead)`;
+
 /** @param {Backlog} b @param {{ type: string, title: string, prd?: string, status?: string, note?: string, by: string, date: string }} a */
 export function add(b, a) {
   checkType(a.type);
   if (!a.title.trim()) throw new BacklogError("an item needs a title");
   const status = a.status ?? (a.prd ? "triaged" : "inbox");
   checkStatus(status);
+  // A blocked item needs its wait, which add can't take: block it with set waits=<id>.
+  if (status === "blocked") throw new BacklogError(blockedNeedsWaits("an item"));
   /** @type {Item} */
   const item = {
     id: nextId(b),
@@ -254,11 +273,59 @@ export function addNote(it, a) {
   it.notes = [it.notes, noteLine(a.date, a.by, a.text)].filter(Boolean).join("\n");
 }
 
-/** @param {Item} it @param {string} key @param {string} value */
+/** Any project's id, `PREFIX-n`. */
+const ANY_ID = /^[A-Z][A-Z0-9]*-\d+$/i;
+
+/**
+ * A `waits` value: any project's id (`PREFIX-n`, upper-cased), this project's (a former
+ * id too) normalized; anything else refused.
+ * @param {string} value
+ */
+export function checkWaits(value) {
+  const v = value.trim();
+  if (IDS.is(v)) return normId(v);
+  if (!ANY_ID.test(v))
+    throw new BacklogError(`waits must be an item's id (PREFIX-n, e.g. ${IDS.prefix}12), not "${v}"`);
+  return v.toUpperCase();
+}
+
+/**
+ * Set one field. `waits=<id>` blocks the item (status `blocked`); `waits=` empty unblocks a
+ * blocked one (status `triaged`); any status but `blocked` clears `waits`, and `blocked`
+ * needs one.
+ * @param {Item} it @param {string} key @param {string} value
+ */
 export function setField(it, key, value) {
+  // `notify+=<p>` adds a project to the comma list once, keeping the others; `notify-=<p>`
+  // removes it, dropping the field when none are left.
+  if (key === "notify+" || key === "notify-") {
+    const p = value.trim();
+    if (!p || p.includes(",")) throw new BacklogError(`${key}= takes one project, not "${value}"`);
+    const list = (it.notify ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const next = key === "notify-" ? list.filter((s) => s !== p) : list.includes(p) ? list : [...list, p];
+    if (next.length) it.notify = next.join(",");
+    else delete it.notify;
+    return;
+  }
+  if (key === "waits") {
+    if (value.trim()) {
+      it.waits = checkWaits(value);
+      it.status = "blocked";
+    } else {
+      delete it.waits;
+      if (it.status === "blocked") it.status = "triaged";
+    }
+    return;
+  }
   if (key === "type") checkType(value);
-  else if (key === "status") checkStatus(value);
-  else if (key === "title") {
+  else if (key === "status") {
+    checkStatus(value);
+    if (value.trim() === "blocked" && !it.waits) throw new BacklogError(blockedNeedsWaits(it.id));
+    if (value.trim() !== "blocked") delete it.waits;
+  } else if (key === "title") {
     if (!value.trim()) throw new BacklogError("an item needs a title");
   } else if (OPTIONAL_FIELDS.includes(key)) {
     // An optional field: an empty value removes it, so the item renders as if never set.
@@ -266,7 +333,9 @@ export function setField(it, key, value) {
     else delete it[key];
     return;
   } else if (!FIELDS.includes(key)) {
-    throw new BacklogError(`can't set "${key}" (use status, type, title, prd, owner, commit or notify)`);
+    throw new BacklogError(
+      `can't set "${key}" (use status, type, title, prd, owner, waits, commit or notify)`,
+    );
   }
   it[key] = value.trim();
 }
@@ -276,6 +345,7 @@ export function claim(it, owner, force) {
   if (it.owner && it.owner !== owner && !force)
     throw new BacklogError(`${it.id} is already claimed by ${it.owner} (pass --force to take it)`);
   if (["live", "dropped"].includes(it.status)) throw new BacklogError(`${it.id} is ${it.status}`);
+  if (it.status === "blocked") throw new BacklogError(`${it.id} is blocked on ${it.waits}`);
   it.owner = owner;
   if (["inbox", "triaged"].includes(it.status)) it.status = "in-progress";
 }
@@ -320,6 +390,36 @@ export function sweepDone(b, topic, a) {
     it.notes = [it.notes, `- Close-out (${a.date}, ${a.by}): its topic is done.`].filter(Boolean).join("\n");
   }
   return swept.map((it) => it.id);
+}
+
+/**
+ * The ids a commit subject names (`(B-1396)`, `RISA-12`; a former prefix's too), normalized.
+ * @param {string} subject @returns {string[]}
+ */
+export function subjectIds(subject) {
+  const re = new RegExp(`\\b${IDS.lookupPattern}\\b`, "g");
+  return [...new Set([...subject.matchAll(re)].map((m) => IDS.normalize(m[0])))];
+}
+
+/**
+ * A landed hotfix's close-out (RISA-1744): each `in-progress` item one of its commits names
+ * gets that commit, status `ready` (git derives landed and on), its owner cleared and a note,
+ * whatever topic owns it. Items in other states are left alone.
+ * @param {Backlog} b @param {Map<string, string>} named id → the short sha of the commit naming it
+ * @param {string} branch @param {{ date: string, by: string }} a @returns {string[]} the ids changed
+ */
+export function landNamed(b, named, branch, a) {
+  const hit = b.items.filter((it) => it.status === "in-progress" && named.has(it.id));
+  for (const it of hit) {
+    const sha = /** @type {string} */ (named.get(it.id));
+    it.commit = sha;
+    it.status = "ready";
+    it.owner = "";
+    it.notes = [it.notes, `- Hotfix landing (${a.date}, ${a.by}): ${branch} landed it at ${sha}.`]
+      .filter(Boolean)
+      .join("\n");
+  }
+  return hit.map((it) => it.id);
 }
 
 /**
@@ -567,12 +667,19 @@ const lookAlikeWords = (s) =>
   );
 
 /**
+ * A signal's tag, `[signal <key>]`: the link from a machine signal's report to
+ * its item (a local copy of the signal module's pattern).
+ */
+const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
+
+/**
  * The items most like `text`, best first: the same words, or at least two
  * shared content words making up SIMILAR_THRESHOLD of both, paths counted by
  * their base names. A long bullet is also compared by the title it would be
- * filed under.
+ * filed under. Text carrying a `[signal <key>]` tag matches an item whose
+ * title or notes carry the same tag exactly (score 1).
  * @param {string} text
- * @param {(Pick<Item, "id" | "status" | "prd" | "title"> & { archived?: boolean })[]} items
+ * @param {(Pick<Item, "id" | "status" | "prd" | "title"> & { notes?: string, archived?: boolean })[]} items
  * @returns {{ id: string, status: string, topic: string, title: string, archived: boolean, score: number }[]}
  */
 export function similarItems(text, items) {
@@ -580,11 +687,15 @@ export function similarItems(text, items) {
   if (!exact) return [];
   const words = lookAlikeWords(text);
   const titleWords = lookAlikeWords(titleFromBullet(text));
+  const key = SIGNAL_TAG.exec(text)?.[1];
+  const tag = key && `[signal ${key}]`;
   return items
     .map((it) => {
       const other = lookAlikeWords(it.title);
       const score =
-        foldedText(it.title) === exact ? 1 : Math.max(likeness(words, other), likeness(titleWords, other));
+        foldedText(it.title) === exact || (tag && (it.title.includes(tag) || (it.notes ?? "").includes(tag)))
+          ? 1
+          : Math.max(likeness(words, other), likeness(titleWords, other));
       return {
         id: it.id,
         status: it.status,

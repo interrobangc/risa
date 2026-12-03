@@ -101,17 +101,22 @@ describe("land.sh's CI gate", () => {
     expect(r.stderr).toContain("pnpm prd ci file prd/throwaway-x --base");
   });
 
-  it("a local landing files its flakes without pushing, and its retry says so", () => {
+  it("a local landing pushes the trunk and files its flakes with a push", () => {
     const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
     const r = land(on(verdict("flake", { flaky })), ["--local"]);
     expect(r.status, out(r)).toBe(0);
-    expect(filed()).toEqual([expect.objectContaining({ merged: true, push: false })]);
-    expect(git("ls-remote", "origin", "refs/heads/dev").split("\t")[0]).not.toBe(git("rev-parse", "dev"));
+    expect(filed()).toEqual([expect.objectContaining({ merged: true, push: true })]);
+    expect(git("ls-remote", "origin", "refs/heads/dev").split("\t")[0]).toBe(git("rev-parse", "dev"));
+  });
 
-    git("reset", "-q", "--hard", "HEAD^1");
-    const again = land(on(verdict("flake", { flaky })), ["--local"], { CI_FILE_FAIL: "1" });
-    expect(again.status).toBe(5);
-    expect(again.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --base \w+ --run 11 --no-push/);
+  it("a local landing whose push origin refuses files its flakes without pushing, and its retry says so", () => {
+    const hook = join(root, "origin.git", "hooks", "pre-receive");
+    writeFileSync(hook, "#!/usr/bin/env bash\nexit 1\n");
+    chmodSync(hook, 0o755);
+    const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
+    const r = land(on(verdict("flake", { flaky })), ["--local"], { CI_FILE_FAIL: "1" });
+    expect(r.status, out(r)).toBe(5);
+    expect(r.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --base \w+ --run 11 --no-push/);
   });
 
   it("a quarantine push refused after the merge finishes the landing, prints the retry and exits 5", () => {
@@ -405,6 +410,8 @@ describe("land.sh's CI gate", () => {
       });
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("grows a doc that is over its budget");
+      // The exit trap's queue_leave is defined before this early refusal (RISA-1682).
+      expect(r.stderr).not.toContain("command not found");
       expect(asked()).toBe("");
       expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
       expect(merged()).toBe(false);
@@ -417,6 +424,11 @@ describe("land.sh's CI gate", () => {
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(
         /has moved since prd\/throwaway-x last synced \(the merge with (origin\/)?dev conflicts\): run `.+ sync --force`/,
+      );
+      // On the PR path a synced tip must reach the PR and its review, or the next
+      // land refuses on a stale PR head (RISA-1600).
+      expect(r.stderr).toMatch(
+        /sync --force` in .+, then `.+ pr throwaway-x` .+`.+ review throwaway-x --wait`/,
       );
       expect(asked()).toBe("");
       expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
@@ -470,7 +482,7 @@ describe("land.sh's CI gate", () => {
     // then edits it again. merge-tree stops on it, but sync takes dev's copy there, so
     // land, as sync and pr, calls it no conflict: it syncs, and CI tests the synced tip.
     const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
-    const takenList = (more = {}) => {
+    const takenList = (more = {}, devMore = { "web/dev.ts": "d" }) => {
       const list = `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`;
       commit({ "quarantine.txt": list }, "quarantine on dev");
       git("checkout", "-q", "prd/throwaway-x");
@@ -480,7 +492,7 @@ describe("land.sh's CI gate", () => {
       git("push", "-q", "origin", "prd/throwaway-x");
       git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
       const edited = `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\n`;
-      commit({ "quarantine.txt": edited, "web/dev.ts": "d" }, "dev edits the list");
+      commit({ "quarantine.txt": edited, ...devMore }, "dev edits the list");
       git("push", "-q", "origin", "dev");
     };
 
@@ -498,6 +510,36 @@ describe("land.sh's CI gate", () => {
       expect(r.stdout).toContain("dev changed CI lists prd/throwaway-x took from it (quarantine.txt)");
       expect(r.stdout).toContain("land syncs prd/throwaway-x");
       expect(git("show", "prd/throwaway-x:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+    });
+
+    // RISA-1631: dev's only change since the branch last merged it is the list the
+    // branch took. trunk_drift leaves CI lists out, so land saw no drift and the
+    // landing's own merge stopped on the list; it syncs first now.
+    it("a trunk whose only change is a CI list the branch took syncs before the merge", () => {
+      takenList({}, {});
+      expect(
+        spawnSync("git", ["-C", repo, "merge-tree", "--write-tree", "dev", "prd/throwaway-x"]).status,
+      ).toBe(1);
+      const r = land({ requested: verdict("green", { commit: "" }) }, [], {
+        ...logged(),
+        PR_HEAD_REMOTE: "1",
+      });
+      expect(r.status, out(r)).toBe(0);
+      expect(r.stdout).toContain("dev changed CI lists prd/throwaway-x took from it (quarantine.txt)");
+      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      expect(git("show", "prd/throwaway-x:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+      expect(r.stdout).toContain("Landed prd/throwaway-x");
+    });
+
+    it("a trunk whose only change is a CI list the branch never touched lands with no sync", () => {
+      git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
+      commit({ "quarantine.txt": QUARANTINED }, "quarantine on dev");
+      git("push", "-q", "origin", "dev");
+      const r = land({ requested: verdict("green") }, [], logged());
+      expect(r.status, out(r)).toBe(0);
+      expect(r.stdout).not.toContain("land syncs");
+      expect(git("rev-parse", "prd/throwaway-x")).toBe(tip);
+      expect(r.stdout).toContain("Landed prd/throwaway-x");
     });
 
     it("a taken CI list and another conflicting file still refuses", () => {

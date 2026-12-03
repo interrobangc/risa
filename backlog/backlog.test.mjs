@@ -334,6 +334,27 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(doctor().out).toBe("backlog ok\n");
   });
 
+  it("notify+= adds a project once, keeping the others; notify-= removes one, the last dropping the field", () => {
+    const notify = (rel, id) =>
+      new RegExp(`### ${id} [^\\n]*\\n\\n(?:- [^\\n]*\\n)*?- notify: ([^\\n]*)`).exec(committed(rel))?.[1];
+    cli(m2, "set", "B-2", "notify=a");
+    cli(m2, "set", "B-2", "notify+=b");
+    expect(notify("plans/backlog.md", "B-2")).toBe("a,b");
+    cli(m2, "set", "B-2", "notify+=b");
+    expect(notify("plans/backlog.md", "B-2")).toBe("a,b");
+    cli(m2, "set", "B-2", "notify-=a");
+    expect(notify("plans/backlog.md", "B-2")).toBe("b");
+    cli(m2, "set", "B-2", "notify-=b");
+    expect(committed("plans/backlog.md")).not.toMatch(/- notify:/);
+    cli(m2, "set", "B-2", "notify+=b");
+    expect(notify("plans/backlog.md", "B-2")).toBe("b");
+    // An archived item, with --archived.
+    cli(m2, "set", "B-4", "notify+=c", "--archived");
+    cli(m2, "set", "B-4", "notify+=d", "--archived");
+    expect(notify("plans/backlog-archive.md", "B-4")).toBe("c,d");
+    expect(doctor().out).toBe("backlog ok\n");
+  });
+
   it("done --archived sets an archived item's commit and status in place (RISA-1359)", () => {
     const sha = git(p2, "rev-parse", "--short", "HEAD");
     const backlogBefore = committed("plans/backlog.md");
@@ -1154,5 +1175,104 @@ describe("filing into a topic", () => {
     const ok = backlog5("set", "B-1", "prd=fixes-bug", "status=triaged");
     expect(ok.status).toBe(0);
     expect(text5()).toMatch(/### B-1 · bug · Something\n\n- status: triaged\n- prd: fixes-bug/);
+  });
+});
+
+// RISA-1744: a hotfix that fixed another topic's in-progress item (owner prd/fixes-tooling) left
+// it in-progress with no commit: nothing that lands a hotfix set them. hotfix-landed (land.sh
+// runs it after a hotfix/ merge) gives each in-progress item the hotfix's commits name its commit.
+describe("backlog CLI: hotfix-landed", () => {
+  let r6, m6, cfg, trunk;
+  const sh = (cmd, args, cwd = m6) => {
+    const r = runGroup(cmd, args, { cwd, encoding: "utf8", env: { ...env, RISA_CONFIG: cfg } });
+    expect(r.status, `${cmd} ${args.join(" ")}: ${r.stderr}`).toBe(0);
+    return r.stdout.trim();
+  };
+  const g = (...a) => sh("git", ["-C", m6, ...a]);
+  const run6 = (...a) => sh("node", [CLI, ...a]);
+  const block = (id) =>
+    new RegExp(`### ${id} · [^\\n]*\\n([\\s\\S]*?)(?=\\n### |$)`).exec(
+      readFileSync(join(m6, "plans/backlog.md"), "utf8"),
+    )[1];
+  beforeAll(() => {
+    r6 = realpathSync(tempDir("backlog-hotfix-"));
+    m6 = join(r6, "repo");
+    const sample = loadConfig().config;
+    trunk = sample.branches.trunk;
+    cfg = join(r6, "risa.json");
+    writeFileSync(
+      cfg,
+      JSON.stringify({ ...sample, backlog: { ...sample.backlog, idPrefix: "RISA", formerIdPrefix: "B" } }),
+    );
+    sh("git", ["init", "-q", "-b", trunk, m6], r6);
+    g("config", "user.email", "test@example.com");
+    g("config", "user.name", "Test");
+    g("config", "commit.gpgsign", "false");
+    mkdirSync(join(m6, "plans"));
+    const item = (id, status, owner) =>
+      `\n### ${id} · bug · Item ${id}\n- status: ${status}\n- prd: fixes-tooling\n- owner: ${owner}\n- commit: \n`;
+    writeFileSync(
+      join(m6, "plans/backlog.md"),
+      "# Backlog\n\n## Items\n" +
+        item("RISA-1396", "in-progress", "prd/fixes-tooling") +
+        item("RISA-1397", "triaged", "") +
+        item("RISA-1398", "in-progress", "prd/fixes-tooling"),
+    );
+    g("add", ".");
+    g("commit", "-q", "-m", "init");
+  });
+  afterAll(() => removeTemp(r6));
+
+  it("lands the in-progress items a merged hotfix's subjects name, by either prefix, and leaves the rest", () => {
+    g("checkout", "-q", "-b", "hotfix/dose-timeout");
+    writeFileSync(join(m6, "fix.txt"), "fixed\n");
+    g("add", "fix.txt");
+    g("commit", "-q", "-m", "fix(dose): the record times out (B-1396, RISA-1397)");
+    const fix = g("rev-parse", "--short", "HEAD");
+    const tip = g("rev-parse", "HEAD");
+    g("checkout", "-q", trunk);
+    // Not merged yet: nothing it names lands.
+    expect(run6("hotfix-landed", "hotfix/dose-timeout", tip)).toBe("landed: none");
+    g("merge", "-q", "--no-ff", "-m", "fix(dose): the record times out", "hotfix/dose-timeout");
+
+    expect(run6("hotfix-landed", "hotfix/dose-timeout", tip)).toBe("landed: RISA-1396");
+    expect(block("RISA-1396")).toMatch(
+      new RegExp(`- status: landed\\n- prd: fixes-tooling\\n- owner:\\s*\\n- commit: ${fix}\\n`),
+    );
+    expect(block("RISA-1396")).toContain(`hotfix/dose-timeout landed it at ${fix}.`);
+    expect(block("RISA-1397")).toMatch(/- status: triaged\n[\s\S]*- commit:\s*\n/);
+    expect(block("RISA-1398")).toMatch(
+      /- status: in-progress\n- prd: fixes-tooling\n- owner: prd\/fixes-tooling\n/,
+    );
+  });
+
+  // RISA-1828: after a PR landing, dev_sync merges the remote trunk into the local one, so the
+  // hotfix's merge sits on that reconciliation merge's second parent, off the first-parent line.
+  it("finds a hotfix merge behind a reconciliation merge's second parent", () => {
+    g("checkout", "-q", "-b", "remote-trunk");
+    g("checkout", "-q", "-b", "hotfix/refill-race");
+    writeFileSync(join(m6, "race.txt"), "fixed\n");
+    g("add", "race.txt");
+    g("commit", "-q", "-m", "fix(refill): the reorder races (RISA-1398)");
+    const fix = g("rev-parse", "--short", "HEAD");
+    const tip = g("rev-parse", "HEAD");
+    g("checkout", "-q", "-b", "hotfix/never-merged", trunk);
+    writeFileSync(join(m6, "stray.txt"), "stray\n");
+    g("add", "stray.txt");
+    g("commit", "-q", "-m", "fix(refill): a stray fix (RISA-1398)");
+    const stray = g("rev-parse", "HEAD");
+    g("checkout", "-q", "remote-trunk");
+    g("merge", "-q", "--no-ff", "-m", "fix(refill): the reorder races", "hotfix/refill-race");
+    g("checkout", "-q", trunk);
+    writeFileSync(join(m6, "local.txt"), "local\n");
+    g("add", "local.txt");
+    g("commit", "-q", "-m", "chore: a local commit");
+    g("merge", "-q", "--no-ff", "-m", "chore: reconcile with the remote trunk", "remote-trunk");
+
+    expect(run6("hotfix-landed", "hotfix/never-merged", stray)).toBe("landed: none");
+    expect(run6("hotfix-landed", "hotfix/refill-race", tip)).toBe("landed: RISA-1398");
+    expect(block("RISA-1398")).toMatch(
+      new RegExp(`- status: landed\\n- prd: fixes-tooling\\n- owner:\\s*\\n- commit: ${fix}\\n`),
+    );
   });
 });

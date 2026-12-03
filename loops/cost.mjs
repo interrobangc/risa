@@ -14,6 +14,12 @@
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature) and
 //     a total (cost-items.mjs): the same rows, the trunk's landings and the registry's kinds
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
+//   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
+//                                                   tagged backlog, inbox, coordinator and tender
+//                                                   transcripts changed since its last run; quiet
+//                                                   with nothing to put or no hub configured;
+//                                                   --backfill first tags the named backlog
+//                                                   sessions' older transcripts (backfillNamed)
 //   node loops/cost.mjs hub-check                   0: the hub serves the cost rows; 3: no hub
 //                                                   configured; 1: the hub-down line
 //   node loops/cost.mjs report import               put every ledger file's rows on the hub
@@ -55,6 +61,7 @@ import { parse as parseBacklog } from "../backlog/format.mjs";
 import { backlogIds, branchKinds, loadConfig, loadConfigOrExit } from "./config.mjs";
 import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds } from "./cost-items.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
+import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
 import { costRows, costTopics, putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
@@ -183,7 +190,8 @@ const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
  * already has a line (the ledger's) keeps it. With PLANTOPIC (plan-<topic> is a
  * topic of its own: planTopic), a plan-<topic> worktree's rows are that topic's,
  * not this one's planning, and are left out. Each row out is the ledger's shape:
- * id, model, the four counts, line, and cacheWrite1h, ci, runs and at when set.
+ * id, model, the four counts, line, subagent (true for a subagents/agent-*.jsonl
+ * transcript's row, else false), and cacheWrite1h, ci, runs and at when set.
  * @param {Row[]} rows
  * @param {string} topic
  * @param {{ planTopic?: boolean }} [opts]
@@ -213,6 +221,7 @@ export function attribute(rows, topic, { planTopic = false } = {}) {
       cacheWrite,
       ...(r.cacheWrite1h ? { cacheWrite1h: r.cacheWrite1h } : {}),
       line,
+      subagent: !!r.subagent,
       ...(r.ci ? { ci: true } : {}),
       ...(r.runs ? { runs: r.runs } : {}),
       ...(r.at ? { at: r.at } : {}),
@@ -670,8 +679,9 @@ export function byDay(rows) {
 export const hubConfigured = (env = process.env) => !!hubEnv(env)[HUB_VAR];
 
 /**
- * Puts TOPIC's transcript rows on the hub as PROJECT's (a message put again replaces
- * its row; one with no time keeps the stored time); the row count. Writes no file.
+ * Puts TOPIC's transcript rows on the hub as PROJECT's, each with its subagent mark (a
+ * message put again replaces its row; one with no time keeps the stored time; a hub below
+ * cost-kinds drops the mark); the row count. Writes no file.
  * Throws HubDown or HubOld from the put.
  * @param {string} main @param {string} project @param {string} topic
  * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
@@ -745,7 +755,7 @@ const mainCheckout = (env = process.env) =>
     .replace(/^worktree /, "");
 
 const USAGE =
-  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs hub-check";
+  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs ledger --standing [--backfill] | cost.mjs hub-check";
 
 const NO_HUB = "risa cost needs a hub (hub.url)";
 
@@ -864,9 +874,41 @@ function report(
   out(all.length ? all.map((t) => one(t.topic, t)) : ["cost: no topics with cost rows or transcripts"]);
 }
 
+/** The standing sweep: quiet unless it put rows, a fresh run held the lock, or the hub failed it. */
+function standing(/** @type {string} */ mainDir, backfill = false) {
+  if (backfill) {
+    const got = backfillNamed(mainDir);
+    if (got.status === "running") {
+      console.error("cost: a standing sweep is running and held its lock; rerun the backfill once it ends");
+      process.exit(1);
+    }
+    console.log(`cost: tagged ${got.tagged} of ${got.found} named backlog transcripts`);
+  }
+  if (!hubConfigured()) return;
+  const project = loadConfigOrExit("cost").config.name;
+  let got;
+  try {
+    got = sweepStanding({ main: mainDir, project });
+  } catch (e) {
+    if (!hubFault(e)) throw e;
+    console.error(hubDownLine(e, "the standing rows weren't put (the next sweep retries)"));
+    process.exit(1);
+  }
+  if (got.status === "running") console.log("cost: sweep running");
+  else if (got.status === "put")
+    console.log(
+      `cost: ${got.rows} standing messages from ${got.files} transcripts on the hub for ${project}`,
+    );
+}
+
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === "-h" || cmd === "--help") return console.log(USAGE);
+  if (cmd === "ledger" && rest.includes("--standing")) {
+    const backfill = rest.includes("--backfill");
+    if (rest.length > (backfill ? 2 : 1)) usage("ledger --standing takes only --backfill");
+    return standing(mainCheckout(), backfill);
+  }
   if (!["report", "ledger", "hub-check"].includes(cmd)) usage();
   const { flags, words, report: reportOnly } = parseArgs(rest);
   if (words.length > 1 || (cmd !== "report" && (reportOnly || flags.json || flags.ci))) usage();

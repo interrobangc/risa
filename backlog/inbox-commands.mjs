@@ -3,7 +3,9 @@
 // `inbox` group and as the store CLI runs them with `--project`. Same arguments, same
 // refusals and the same look-alike stop (exit 3 at the caller) as the trunk writer's;
 // each write is one store commit, its line naming it: `on <repo> <file> as <sha>`.
-// This runs no git: it asks the store it is given.
+// This runs no git: it asks the store it is given. A pool that finds a moved backlog's
+// hub down (HubDown, HubOld, NoHub) is empty: the line is filed in git all the same, and
+// HUB_DOWN_LINE is added to what the command prints.
 import * as fmt from "./format.mjs";
 import * as edits from "./inbox-edit.mjs";
 import { LookAlikeStop } from "./inbox-edit.mjs";
@@ -36,6 +38,27 @@ const unfiledPool = (text) =>
  * @returns {string[]}
  */
 export function storeInbox(at, sub, args, opts) {
+  const lines = storeInboxLines({ ...at, pool: () => poolOf(at) }, sub, args, opts);
+  return downAt.has(at) ? [...lines, HUB_DOWN_LINE] : lines;
+}
+
+/** Said when the look-alike pool couldn't be read: the line is filed all the same. */
+export const HUB_DOWN_LINE = "inbox: the hub is down; filed without the look-alike check";
+/** The calls whose pool found the hub down, unreachable or not configured. */
+const downAt = new WeakSet();
+/** AT's pool; a moved backlog's hub down, too old or not configured is an empty one. @param {StoreAt} at */
+function poolOf(at) {
+  try {
+    return at.pool();
+  } catch (e) {
+    if (!["HubDown", "HubOld", "NoHub"].includes(/** @type {any} */ (e)?.name)) throw e;
+    downAt.add(at);
+    return [];
+  }
+}
+
+/** storeInbox's lines, AT's pool already guarded. @param {StoreAt} at @param {string | undefined} sub @param {string[]} args @param {Record<string, string | boolean | undefined>} opts */
+function storeInboxLines(at, sub, args, opts) {
   const { store, file } = at;
   /** @type {Map<string, string> | null} */
   let keys = null;

@@ -6,8 +6,18 @@
 //
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
-//   { v: 1, project, machine, account, release, at, dispatcher: { paused, drain, cap },
+//   { v: 1, project, machine, account, release, running, at, dispatcher: { paused, drain, cap },
 //     usage, lanes: { running, cap }, next, offer, rows, asks, items, charter, cut }
+//
+// `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
+// (`SAMPLE`, no dash; null when unknown) and `max` the highest id number among the items
+// the tick gave, archived ones included (`all`, RISA-1763; null with none), which another project's unblock pass reads to tell a
+// finished item from an unknown one; a blocked row keeps its `waits`. The cut keeps both.
+//
+// `release` is the project's pin, or for a project with no pin (Risa) only its checkout's
+// version; `running` (fleet-backlog) is the release the dispatcher itself runs (pin.mjs
+// runningRelease of its own folder; null from a checkout), which `backlog to-hub` reads.
+// An older reader ignores the key: parseDigest checks `v` alone.
 //
 // `offer` (RISA-1194): the start the home's pick chose but couldn't run (the load gate
 // busy, or the machine's lane cap full), `{ topic, at, needs }`, or null; an urgent part.
@@ -89,30 +99,48 @@ const iso = (/** @type {number | string | null | undefined} */ t) => {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 };
 
+/**
+ * The highest id number among ITEMS (those with PREFIX's ids when one is given), or null.
+ * Pure. @param {Record<string, any>[]} items @param {string | null | undefined} prefix
+ */
+export function maxIdOf(items, prefix) {
+  const re = prefix ? new RegExp(`^${prefix}-(\\d+)$`, "i") : /-(\d+)$/;
+  /** @type {number | null} */
+  let max = null;
+  for (const i of items) {
+    const m = re.exec(String(i.id ?? ""));
+    if (m && (max === null || Number(m[1]) > max)) max = Number(m[1]);
+  }
+  return max;
+}
+
 /** Item statuses that aren't open. */
 const CLOSED = new Set(["done", "live", "dropped"]);
 
 /**
  * @typedef {{ v: 1, project: string, machine: string, account: string, release: string | null,
- *   at: string, dispatcher: { paused: boolean, drain: string | null, cap: number | null },
+ *   running: string | null, at: string, dispatcher: { paused: boolean, drain: string | null, cap: number | null },
  *   usage: { fiveHour: number | null, sevenDay: number | null, resetsAt: string | null } | null,
  *   lanes: { running: string[], cap: number | null },
  *   next: { action: string, topic: string | null, why: string | null } | null,
  *   offer: { topic: string, at: string, needs: string[] } | null,
  *   rows: Record<string, any>[], asks: Record<string, any>[],
- *   items: { counts: Record<string, number>, list: Record<string, any>[] },
+ *   items: { prefix: string | null, max: number | null, counts: Record<string, number>,
+ *     list: Record<string, any>[] },
  *   charter: { text: string, cut: boolean } | null, cut: string[] }} Digest
  */
 
 /**
  * The digest from the tick's facts. Pure.
  * @param {{ project: string, machine: string, account?: string | null, release?: string | null,
- *   now: number, facts: Record<string, any>, choice?: Record<string, any> | null,
+ *   running?: string | null, now: number, facts: Record<string, any>, choice?: Record<string, any> | null,
  *   usage?: Record<string, any> | null, items?: Record<string, any>[] | null,
- *   charter?: string | null, offer?: { topic: string, at: string, needs?: string[] } | null }} input
+ *   charter?: string | null, offer?: { topic: string, at: string, needs?: string[] } | null,
+ *   prefix?: string | null, all?: Record<string, any>[] | null }} input
  *   facts: the pick's facts (rows, asks, paused, drain, caps); choice: the pick; usage: the
  *   merged reading (usage.mjs mergeReadings); items: `backlog list --json`'s rows; charter:
- *   charter.md's text; offer: the home's offer (homeStep)
+ *   charter.md's text; offer: the home's offer (homeStep); prefix: the id prefix, no dash;
+ *   all: every item, archived included (`list --all --json`), for `max` (else ITEMS)
  * @returns {Digest}
  */
 export function digestOf({
@@ -120,6 +148,7 @@ export function digestOf({
   machine,
   account,
   release,
+  running = null,
   now,
   facts,
   choice,
@@ -127,6 +156,8 @@ export function digestOf({
   items,
   charter,
   offer,
+  prefix = null,
+  all = null,
 }) {
   const rows = (facts.rows ?? [])
     .filter((/** @type {any} */ r) => r.state !== "done")
@@ -168,6 +199,7 @@ export function digestOf({
     machine,
     account: account || "default",
     release: release ?? null,
+    running: running ?? null,
     at: /** @type {string} */ (iso(now)),
     dispatcher: { paused: Boolean(facts.paused), drain: facts.drain?.state ?? null, cap: prds },
     usage: usage?.known
@@ -188,6 +220,8 @@ export function digestOf({
     rows,
     asks,
     items: {
+      prefix: prefix || null,
+      max: maxIdOf(all ?? items ?? [], prefix),
       counts,
       list: open.map((i) => ({
         id: i.id,
@@ -195,6 +229,7 @@ export function digestOf({
         status: i.status,
         topic: i.prd || null,
         title: cap(i.title, ITEM_TITLE_CAP),
+        ...(i.waits ? { waits: i.waits } : {}),
       })),
     },
     charter:

@@ -161,6 +161,52 @@ describe("land.sh on the PR path", () => {
   });
 });
 
+// The migration clash check (land-migrations.mjs) in land's last gate: a branch's new
+// migration must number above the trunk's, even under --force --by-user. The project's
+// folder is set (paths.migrations), apart from the template's copied db/migrations.
+describe("land.sh's migration check", () => {
+  const FOLDER = "data/migrations";
+  const migrationBranch = (name) => {
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    raw.paths.migrations = FOLDER;
+    writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
+    commit({ [`${FOLDER}/001-a.sql`]: "a", [`${FOLDER}/002-y.sql`]: "y" }, "trunk migrations");
+    git("push", "-q", "origin", "dev");
+    branch({ [`${FOLDER}/${name}`]: "x" });
+    git("tag", "trunk-before");
+    const tip = git("rev-parse", "prd/throwaway-x");
+    const verdict = {
+      PR_COMMENTS: JSON.stringify([
+        {
+          author: { login: "chatgpt-codex-connector" },
+          body: `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: tip, status: "completed" } })} -->`,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ]),
+    };
+    return landWith(verdict, "--force", "--by-user");
+  };
+
+  it("refuses a branch adding a number the trunk has, names the next, and merges nothing", () => {
+    const r = migrationBranch("002-x.sql");
+    const dev = git("rev-parse", "trunk-before");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`migration clash: ${FOLDER}/002-x.sql: number 002 is already on the trunk`);
+    expect(r.stderr).toContain("next free number: 003");
+    expect(r.stdout).not.toContain("It would push");
+    expect(git("rev-parse", "dev")).toBe(dev);
+    expect(git("rev-parse", "origin/dev")).toBe(dev);
+  });
+
+  it("lands a branch adding the next number", () => {
+    const r = migrationBranch("003-x.sql");
+    expect(r.stderr).not.toContain("migration clash");
+    expect(r.stdout).toContain("It would push");
+    expect(r.status).toBe(0);
+  });
+});
+
 // The real merge: the stubbed `gh pr merge` pushes the branch to origin/dev (or
 // fails), so land.sh runs its whole PR path in the temporary main checkout.
 // The gate, through the real ci.mjs against the stubbed runs: a real merge, so
@@ -201,6 +247,84 @@ describe("land.sh's doc budget", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/hooks\.docBuget: unknown key/);
     expect(r.stdout).not.toContain("It would push");
+  });
+
+  // RISA-1838: a budget of BUDGET bytes over docs/a.md and docs/b.md together, read
+  // at the hook's --head; each call logs its base and head. The branch grows a.md,
+  // dev (unsynced, on a file the branch doesn't touch) grows b.md.
+  const budgetHook = () => {
+    const hook = join(root, "budget.sh");
+    writeFileSync(
+      hook,
+      [
+        'echo "$2 $4" >> "$BUDGET_LOG"',
+        "n=0",
+        'for f in docs/a.md docs/b.md; do s=$(git -C "$6" cat-file -s "$4:$f" 2>/dev/null || echo 0); n=$((n + s)); done',
+        '[ "$n" -le "$BUDGET" ] || { echo "docs: $n B, over $BUDGET B"; exit 1; }',
+        "",
+      ].join("\n"),
+    );
+    commit({ "docs/a.md": "a\n", "docs/b.md": "b\n" }, "docs");
+    git("push", "-q", "origin", "dev");
+    branch({ "docs/a.md": "a\n".repeat(5) });
+  };
+  const landBudget = (budget) => {
+    const env = {
+      ...process.env,
+      ...withConfig((c) => (c.hooks.docBudget = `sh ${join(root, "budget.sh")}`)),
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
+      RISA_PR_THROWAWAY: "1",
+      PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+      BUDGET_LOG: join(root, "budget.log"),
+      BUDGET: String(budget),
+    };
+    const r = runGroup("bash", ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t"], {
+      cwd: repo,
+      encoding: "utf8",
+      env,
+      limit: 60,
+    });
+    const calls = readFileSync(join(root, "budget.log"), "utf8").trim().split("\n");
+    return { r, calls };
+  };
+  const devGrows = () => {
+    commit({ "docs/b.md": "b\n".repeat(5) }, "dev work");
+    git("push", "-q", "origin", "dev");
+  };
+
+  it("refuses an unsynced tip whose merge with the trunk is over the budget, though each side is within it", () => {
+    budgetHook();
+    devGrows();
+    const dev = git("rev-parse", "dev");
+    const { r, calls } = landBudget(14);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("the merge of prd/throwaway-x with origin/dev");
+    expect(r.stdout).toContain("docs: 20 B, over 14 B");
+    expect(r.stdout).not.toContain("It would push");
+    const [base, head] = calls[0].split(" ");
+    expect(base).toBe("origin/dev");
+    expect(git("rev-parse", `${head}^1`)).toBe(git("rev-parse", "prd/throwaway-x"));
+    expect(git("rev-parse", `${head}^2`)).toBe(dev);
+    expect(git("rev-parse", "dev")).toBe(dev);
+    expect(git("rev-parse", "origin/dev")).toBe(dev);
+    expect(git("status", "--porcelain")).toBe("");
+    expect(git("worktree", "list").split("\n")).toHaveLength(1);
+  });
+
+  it("lands an unsynced tip whose merge is within the budget", () => {
+    budgetHook();
+    devGrows();
+    const { r, calls } = landBudget(20);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("It would push");
+    expect(calls[0]).not.toContain("prd/throwaway-x");
+  });
+
+  it("runs the hook on a synced tip as before", () => {
+    budgetHook();
+    const { r, calls } = landBudget(12);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(calls).toEqual(["dev prd/throwaway-x"]);
   });
 });
 

@@ -2,12 +2,23 @@
 // RISA_JOBS_DIR (and RISA_ASKS_DIR, with stub notifiers) with short shell commands as
 // jobs (no Claude session).
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readRecord, readRecords } from "./job.mjs";
-import { due, parseAt, tickActions } from "./job-tick.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { readRecord, readRecords, writeRecord } from "./job.mjs";
+import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.mjs";
+import { readRunLog } from "./report.mjs";
+import { foldLabel } from "./signal.mjs";
 import { processOf } from "./sessions.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
@@ -61,6 +72,7 @@ beforeEach(() => {
     RISA_SESSIONS_DIR: sessions,
     RISA_JOB_POLL_MS: "50",
     RISA_JOB_KILL_GRACE: "2",
+    RISA_SIGNAL: "off",
   };
   for (const k of ["RISA_SESSION_NAME", "RISA_SESSION", "RISA_ASK_NOTIFY"]) delete env[k];
 });
@@ -105,7 +117,7 @@ describe("tickActions", () => {
     expect(tickActions([rec({ rearm: true })], dead).map((a) => a.type)).toEqual(["rearm"]);
     expect(tickActions([rec({ rearm: true, rearmed: true })], dead).map((a) => a.type)).toEqual(["report"]);
     expect(tickActions([rec({ rearm: true })], { ...dead, groupAlive: () => true })).toEqual([
-      { type: "report", id: "j", why: expect.stringMatching(/still runs/) },
+      { type: "report", id: "j", why: expect.stringMatching(/still runs/), signal: "lost" },
     ]);
     expect(tickActions([rec({ rearm: true, rearmed: true, reported: true })], dead)).toEqual([]);
   });
@@ -120,6 +132,160 @@ describe("tickActions", () => {
     expect(tickActions([rec({ reported: true })], dead)).toEqual([]);
     for (const state of ["done", "failed", "stopped"])
       expect(tickActions([rec({ state })], dead)).toEqual([]);
+  });
+});
+
+describe("tickActions: signals (self-healing)", () => {
+  const ended = Date.parse("2026-11-30T12:00:00Z");
+  const since = ended - 60_000;
+  const dead = { now: ended, alive: () => false, groupAlive: () => false, since, bootAt: ended - 86_400_000 };
+  const failed = (/** @type {object} */ o) => ({
+    id: "f",
+    kind: "command",
+    label: "nightly build",
+    state: "failed",
+    exit: null,
+    signal: null,
+    ended: new Date(ended).toISOString(),
+    ...o,
+  });
+  it("signals a failed record with exit 127 and one killed by a signal, once", () => {
+    expect(tickActions([failed({ exit: 127 })], dead)).toEqual([
+      { type: "signal", id: "f", why: expect.stringMatching(/exit 127/), signal: "failed" },
+    ]);
+    expect(tickActions([failed({ signal: "SIGKILL" })], dead)).toEqual([
+      { type: "signal", id: "f", why: expect.stringMatching(/SIGKILL/), signal: "failed" },
+    ]);
+    expect(tickActions([failed({ exit: 127, reported: true })], dead)).toEqual([]);
+  });
+  it("yields nothing for a command's own exit, a stopped job, or one ended before the cut-off", () => {
+    expect(tickActions([failed({ exit: 1 })], dead)).toEqual([]);
+    expect(tickActions([failed({ state: "stopped", signal: "SIGKILL" })], dead)).toEqual([]);
+    expect(tickActions([failed({ exit: 127, ended: new Date(since - 1).toISOString() })], dead)).toEqual([]);
+    expect(tickActions([failed({ exit: 127 })], { ...dead, since: null })).toEqual([]);
+  });
+  it("a lost record signals beside its report, unless it started before the last boot", () => {
+    const lost = { id: "l", kind: "command", state: "running", pid: 42 };
+    expect(tickActions([{ ...lost, started: new Date(ended - 1000).toISOString() }], dead)).toEqual([
+      { type: "report", id: "l", why: expect.any(String), signal: "lost" },
+    ]);
+    expect(tickActions([{ ...lost, started: new Date(dead.bootAt - 1000).toISOString() }], dead)).toEqual([
+      { type: "report", id: "l", why: expect.any(String) },
+    ]);
+  });
+  it("a lost record re-armed after the last boot signals though it started before it (RISA-1794)", () => {
+    const lost = { id: "l", kind: "command", state: "running", pid: 42, rearm: true, rearmed: true };
+    const before = new Date(dead.bootAt - 1000).toISOString();
+    expect(
+      tickActions([{ ...lost, started: before, rearmedAt: new Date(ended - 1000).toISOString() }], dead),
+    ).toEqual([{ type: "report", id: "l", why: expect.stringMatching(/lost again/), signal: "lost" }]);
+    expect(tickActions([{ ...lost, started: before, rearmedAt: before }], dead)).toEqual([
+      { type: "report", id: "l", why: expect.any(String) },
+    ]);
+    expect(tickActions([{ ...lost, started: before }], dead)).toEqual([
+      { type: "report", id: "l", why: expect.any(String) },
+    ]);
+  });
+  it("folds two labels differing only in an id to one key, else keys on the command's first word", () => {
+    expect(jobKey("failed", { label: "deploy a3f9c2e to widgets" }, foldLabel)).toBe(
+      jobKey("failed", { label: "deploy 00be11f to widgets" }, foldLabel),
+    );
+    expect(jobKey("lost", { label: "watch ci 41" }, foldLabel)).toBe("job-lost:watch-ci-#");
+    expect(jobKey("failed", { label: "", cmd: ["gizmo", "--fast"] }, foldLabel)).toBe("job-failed:gizmo");
+  });
+});
+
+describe("tick: signals (self-healing)", () => {
+  /** @type {string} */ let lonely;
+  /** @type {string} */ let runLog;
+  /** A fictional project with no backlog session, so a signal can't reach its target. */
+  const signalEnv = () => {
+    lonely = join(realpathSync(root), "lonely");
+    mkdirSync(join(lonely, ".git"), { recursive: true });
+    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(join(lonely, "risa.json"), JSON.stringify({ ...fixture, name: "lonely" }));
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: lonely }] }));
+    runLog = join(root, "run-log.jsonl");
+    return {
+      ...env,
+      HOME: join(root, "home"),
+      RISA_SIGNAL: "",
+      RISA_CONFIG: join(lonely, "risa.json"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_MACHINE_NAME: "mac-a",
+      RISA_INBOX_STORE: join(root, "clones"),
+      RISA_MESSAGES_DIR: join(root, "box"),
+      RISA_RUN_LOG: runLog,
+    };
+  };
+  const runTick = (/** @type {Record<string, string | undefined>} */ e) => {
+    let text = "";
+    expect(
+      tick([], e, lonely, (s) => (text += s), { alive: () => false, groupAlive: () => false, bootAt: 0 }),
+    ).toBe(0);
+    return text;
+  };
+  const signals = () => (existsSync(runLog) ? readRunLog(runLog).filter((e) => e.kind === "signal") : []);
+
+  it("writes the cut-off once, on the first tick", () => {
+    const e = signalEnv();
+    const stamp = join(dir, SIGNALS_SINCE);
+    expect(existsSync(stamp)).toBe(false);
+    let text = "";
+    tick(["--dry-run"], e, lonely, (s) => (text += s), { alive: () => false, groupAlive: () => false });
+    expect(existsSync(stamp)).toBe(false);
+    runTick(e);
+    const first = readFileSync(stamp, "utf8");
+    expect(Number.isFinite(Date.parse(first.trim()))).toBe(true);
+    settle();
+    runTick(e);
+    expect(readFileSync(stamp, "utf8")).toBe(first);
+  });
+
+  it("a lost and a failed job each leave one signal event against an unreachable target, a second tick none", () => {
+    const e = signalEnv();
+    runTick(e); // writes the cut-off
+    settle();
+    const base = { kind: "command", owner: "test", cwd: root, runnerPid: 999999, runnerCmd: null };
+    writeRecord(dir, {
+      ...base,
+      id: "lost-1",
+      label: "watch ci 41",
+      cmd: ["sleep", "30"],
+      state: "running",
+      started: new Date(Date.now() - 60_000).toISOString(),
+      pid: 999998,
+    });
+    writeFileSync(join(dir, "lost-1.log"), "waiting on ci\n");
+    writeRecord(dir, {
+      ...base,
+      id: "failed-1",
+      label: "",
+      cmd: ["no-such-gizmo", "--run"],
+      state: "failed",
+      started: new Date(Date.now() - 1000).toISOString(),
+      ended: new Date().toISOString(),
+      exit: 127,
+      signal: null,
+      pid: null,
+    });
+    writeFileSync(join(dir, "failed-1.log"), "no-such-gizmo: command not found\n");
+    const out = runTick(e);
+    expect(out).toMatch(/reported lost-1: .*\(signal refused\)/);
+    expect(out).toMatch(/signalled failed-1: .*exit 127\) \(refused\)/);
+    expect(
+      signals()
+        .map((s) => s.key)
+        .sort(),
+    ).toEqual(["job-failed:no-such-gizmo", "job-lost:watch-ci-#"]);
+    for (const s of signals())
+      expect(s).toMatchObject({ source: "jobs", why: expect.stringContaining("can't be reached") });
+    expect(readRecord(dir, "lost-1")).toMatchObject({ reported: true });
+    expect(readRecord(dir, "failed-1")).toMatchObject({ reported: true });
+    expect(reports()).toHaveLength(1);
+    expect(runTick(e)).toBe("");
+    expect(signals()).toHaveLength(2);
   });
 });
 
@@ -179,6 +345,7 @@ describe("risa job --at and tick", () => {
     expect(t.out).toMatch(new RegExp(`^job tick: re-armed ${id}: `));
     expect(cli(["wait", id]).status).toBe(0);
     expect(readRecord(dir, id)).toMatchObject({ state: "done", rearmed: true });
+    expect(Date.parse(readRecord(dir, id).rearmedAt)).toBeGreaterThan(Date.parse(JSON.parse(before).started));
     expect(readFileSync(join(dir, `${id}.log`), "utf8")).toMatch(/--- re-armed: .*\nsecond\n$/);
     expect(cli(["tick"]).out).toBe("");
   });

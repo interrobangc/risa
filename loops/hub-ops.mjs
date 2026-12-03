@@ -63,6 +63,56 @@
 //   Both answer HubOld on a hub below the landing-queue migration, as the notes do.
 // - cost.put, cost.rows, cost.topics: the cost ledger (loops/hub-cost.mjs COST_OPS), each
 //   answering HubOld on a hub below the cost-rows migration.
+// - asks.create({ project, machine, ask, key? }): in one transaction raises PROJECT's ask_seq row
+//   (which locks it) and stores ASK (an ask's document) under the new id a<n>, its id set to
+//   it, rev 1, MACHINE the filer, kind, asked_at and done_at from its kind, askedAt and
+//   doneAt; returns { id }. With KEY (asks-queue.mjs: a queued ask's key, kept as the
+//   document's queueKey), once that row is locked and before a number is taken, a row of
+//   PROJECT whose document's queueKey is KEY returns its id and nothing is created.
+// - asks.get({ project, id }): { ask, rev, machine, archived }, or null.
+// - asks.list({ project, archived? }): PROJECT's asks by number, each as asks.get gives it;
+//   archived ones only with ARCHIVED.
+// - asks.update({ project, id, rev, ask }): writes ASK and raises rev when the row's rev is
+//   REV and it is not archived: { ok: true, rev }; { ok: false } otherwise.
+// - asks.archive({ project, ids, at? }): sets archived_at (AT, else the clock) on the
+//   unarchived rows of IDS; returns how many.
+// - asks.state({ project }): { home }: whether PROJECT's first import has happened.
+// - asks.import({ project, machine, home, asks, highest }): in one transaction, holding
+//   PROJECT's ask_seq row. With HOME false before the first import: { wait: "home" },
+//   nothing stored. Else each of ASKS (documents with their id; `archived: true` stores one
+//   archived, the flag dropped) is stored under its id when that is free, skipped when it is
+//   held by the same ask (same askedAt and session), and stored under the next number when
+//   held by another ask, unless a row of the project already holds the same ask (an
+//   earlier run renumbered it: skipped): never overwritten. ask_seq ends at least at HIGHEST and every
+//   number stored; the first import sets its home_at. Returns { imported, skipped,
+//   renumbered: [{ from, to }] }.
+//   Each refuses a missing project and answers HubOld on a hub below the asks migration;
+//   create, update, archive and import notify the channel `asks` with the project.
+// - backlog.state({ project }): { rows, live, rev }: whether PROJECT has a backlog_projects
+//   row, whether its live_at is set, its rev (null without a row).
+// - backlog.read({ project, archived?, queue? }): { rev, preamble, archivePreamble, items, topics }:
+//   the items ({ n, id, type, title, status, prd, owner, commit, waits, notify, notes,
+//   archived }) by n, the topics ({ topic, pos, flags, held, after, hot, notes, review,
+//   archived }) by pos, unarchived only; the archived ones too with ARCHIVED. Null without a
+//   row. One state: the project's row is read first, held for share. ARCHIVEPREAMBLE null:
+//   no archive file (import and write store a null as null, "" as ""). With QUEUE (a
+//   queue's key) also `applied`: the highest number backlog.write applied for it (0: none).
+// - backlog.write({ project, rev, put?, drop?, topics?, preamble?, archivePreamble?, queue? }):
+//   in one transaction holding PROJECT's row (REV 0 creates a missing one). With QUEUE
+//   ({ key, n }) and queues[key] >= n: { ok: true, already: true }, nothing stored, whatever
+//   REV. REV not the row's: { ok: false }, nothing stored. Else upserts each of PUT (items,
+//   their n given or the id's number) by n, deletes each n of DROP, replaces all PROJECT's
+//   topic rows (archived ones included) with TOPICS when given, sets the texts when given
+//   (ARCHIVEPREAMBLE given as null: no archive file),
+//   raises rev by one, sets live_at when null and queues[key] to n: { ok: true, rev }.
+// - backlog.import({ project, items, topics, preamble, archivePreamble }): { ok: false,
+//   live: true } for a live project; else in one transaction replaces PROJECT's items,
+//   topics and texts with these, rev 1, live_at left null: { ok: true, items, topics }
+//   (counts).
+// - backlog.confirm({ project }): sets live_at when null: { ok: true }; { ok: false }
+//   without a row.
+//   Each refuses a missing project and answers HubOld on a hub below the backlog migration.
+//   No history is kept: rev is a counter, a write stores no message.
 // - store.moved({ store }): notifies the channel `store` with STORE (the inbox store's
 //   identity), so the watchers fetch it.
 //
@@ -515,6 +565,411 @@ async function importAnswers(db, a) {
   });
 }
 
+/** The asks migration's number, from the release's files (renumbered at landing). */
+export const asksSchema = () => migrationFiles().find((f) => f.name === "asks")?.n ?? Infinity;
+
+/** NAME's project, the hub checked to hold the asks tables first. */
+async function asksProject(db, name, a) {
+  const project = a?.project;
+  if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
+  const schema = await schemaOf(db);
+  const needed = asksSchema();
+  if (schema < needed) throw new HubOld(schema, needed);
+  return project;
+}
+
+const ASK_ID = /^a([1-9]\d*)$/;
+/** An ask id's number, null for one not a<n>. */
+const askNumber = (/** @type {unknown} */ id) => {
+  const m = typeof id === "string" ? id.match(ASK_ID) : null;
+  return m ? Number(m[1]) : null;
+};
+/** A time column's value from a document's field, null when it holds none. */
+const timeOrNull = (/** @type {unknown} */ v) =>
+  typeof v === "string" && !Number.isNaN(Date.parse(v)) ? iso(v) : null;
+/** An ask's document checked as one: a plain object. */
+function askDoc(/** @type {string} */ name, /** @type {any} */ ask) {
+  if (typeof ask !== "object" || ask === null || Array.isArray(ask))
+    throw new Error(`${name}: an ask must be a JSON object`);
+  return ask;
+}
+const ASK_COLUMNS = "id, machine, rev, archived_at, ask";
+/** A row as asks.get gives it. */
+const askRow = (/** @type {any} */ r) => ({
+  ask: typeof r.ask === "string" ? JSON.parse(r.ask) : r.ask,
+  rev: Number(r.rev),
+  machine: r.machine,
+  archived: r.archived_at != null,
+});
+const INSERT_ASK = `insert into asks (project, id, machine, kind, asked_at, done_at, archived_at, rev, ask)
+  values ($1, $2, $3, $4, $5, $6, $7, 1, $8::text::jsonb)`;
+/** INSERT_ASK's values for DOC under ID (DOC's id set to it). */
+const askValues = (project, id, machine, doc, archivedAt = null) => {
+  const ask = { ...doc, id };
+  return [
+    project,
+    id,
+    machine,
+    String(ask.kind ?? "question"),
+    timeOrNull(ask.askedAt),
+    timeOrNull(ask.doneAt),
+    archivedAt,
+    JSON.stringify(ask),
+  ];
+};
+const notifyAsks = (t, project) => t.query("select pg_notify('asks', $1)", [project]);
+
+async function createAsk(db, a) {
+  const project = await asksProject(db, "asks.create", a);
+  if (typeof a?.machine !== "string" || !a.machine) throw new Error("asks.create: no machine");
+  const doc = askDoc("asks.create", a.ask);
+  const key = a.key ?? null;
+  if (key !== null && (typeof key !== "string" || !key)) throw new Error("asks.create: a key is a string");
+  return db.tx(async (t) => {
+    if (key !== null) {
+      await t.query("insert into ask_seq (project, n) values ($1, 0) on conflict (project) do nothing", [
+        project,
+      ]);
+      await t.query("select n from ask_seq where project = $1 for update", [project]);
+      const [had] = await t.query(
+        "select id from asks where project = $1 and ask->>'queueKey' = $2 limit 1",
+        [project, key],
+      );
+      if (had) return { id: had.id };
+    }
+    const [s] = await t.query(
+      `insert into ask_seq (project, n) values ($1, 1)
+         on conflict (project) do update set n = ask_seq.n + 1 returning n`,
+      [project],
+    );
+    const id = `a${Number(s.n)}`;
+    await t.query(INSERT_ASK, askValues(project, id, a.machine, doc));
+    await notifyAsks(t, project);
+    return { id };
+  });
+}
+
+async function getAskRow(db, a) {
+  const project = await asksProject(db, "asks.get", a);
+  const [r] = await db.query(`select ${ASK_COLUMNS} from asks where project = $1 and id = $2`, [
+    project,
+    String(a.id ?? ""),
+  ]);
+  return r ? askRow(r) : null;
+}
+
+async function listAskRows(db, a) {
+  const project = await asksProject(db, "asks.list", a);
+  const rows = await db.query(
+    `select ${ASK_COLUMNS} from asks where project = $1 and ($2 or archived_at is null)
+       order by length(id), id`,
+    [project, Boolean(a.archived)],
+  );
+  return rows.map(askRow);
+}
+
+async function updateAsk(db, a) {
+  const project = await asksProject(db, "asks.update", a);
+  const id = String(a.id ?? "");
+  const doc = askDoc("asks.update", a.ask);
+  if (!Number.isSafeInteger(a.rev)) throw new Error("asks.update: no rev");
+  return db.tx(async (t) => {
+    const [, , , kind, askedAt, doneAt, , ask] = askValues(project, id, "", doc);
+    const rows = await t.query(
+      `update asks set ask = $4::text::jsonb, kind = $5, asked_at = $6, done_at = $7, rev = rev + 1
+         where project = $1 and id = $2 and rev = $3 and archived_at is null returning rev`,
+      [project, id, a.rev, ask, kind, askedAt, doneAt],
+    );
+    if (!rows.length) return { ok: false };
+    await notifyAsks(t, project);
+    return { ok: true, rev: Number(rows[0].rev) };
+  });
+}
+
+async function archiveAsks(db, a) {
+  const project = await asksProject(db, "asks.archive", a);
+  const ids = (Array.isArray(a?.ids) ? a.ids : []).map(String);
+  if (!ids.length) return 0;
+  const at = a.at === undefined ? new Date().toISOString() : timeOrNull(a.at);
+  if (!at) throw new Error(`asks.archive: no time: ${a.at}`);
+  return db.tx(async (t) => {
+    const rows = await t.query(
+      `update asks set archived_at = $3 where project = $1 and archived_at is null
+         and id in (select jsonb_array_elements_text($2::text::jsonb)) returning id`,
+      [project, JSON.stringify(ids), at],
+    );
+    await notifyAsks(t, project);
+    return rows.length;
+  });
+}
+
+async function askState(db, a) {
+  const project = await asksProject(db, "asks.state", a);
+  const [r] = await db.query("select home_at from ask_seq where project = $1", [project]);
+  return { home: r?.home_at != null };
+}
+
+async function importAsks(db, a) {
+  const project = await asksProject(db, "asks.import", a);
+  if (typeof a?.machine !== "string" || !a.machine) throw new Error("asks.import: no machine");
+  const asks = (Array.isArray(a.asks) ? a.asks : []).map((x) => askDoc("asks.import", x));
+  for (const x of asks)
+    if (askNumber(x.id) === null) throw new Error(`asks.import: an ask needs an id a<n>, not ${x.id}`);
+  const highest = Number(a.highest) || 0;
+  return db.tx(async (t) => {
+    if (!a.home) {
+      const [r] = await t.query("select home_at from ask_seq where project = $1 for update", [project]);
+      if (r?.home_at == null) return { wait: "home" };
+    }
+    await t.query("insert into ask_seq (project, n) values ($1, 0) on conflict (project) do nothing", [
+      project,
+    ]);
+    const [seq] = await t.query("select n, home_at from ask_seq where project = $1 for update", [project]);
+    let n = Math.max(Number(seq.n), highest, ...asks.map((x) => askNumber(x.id) ?? 0));
+    let imported = 0;
+    let skipped = 0;
+    const renumbered = [];
+    for (const x of asks) {
+      const { archived, ...doc } = x;
+      const archivedAt = archived
+        ? (timeOrNull(doc.doneAt) ?? timeOrNull(doc.answeredAt) ?? iso(Date.now()))
+        : null;
+      const [held] = await t.query("select ask from asks where project = $1 and id = $2", [project, doc.id]);
+      if (!held) {
+        await t.query(INSERT_ASK, askValues(project, doc.id, a.machine, doc, archivedAt));
+        imported++;
+        continue;
+      }
+      const h = typeof held.ask === "string" ? JSON.parse(held.ask) : held.ask;
+      if ((h.askedAt ?? null) === (doc.askedAt ?? null) && (h.session ?? null) === (doc.session ?? null)) {
+        skipped++;
+        continue;
+      }
+      // Renumbered by an earlier run: the same ask already under another id, its mapping
+      // returned again (a retry after a lost answer must still mark it, RISA-1805).
+      const [same] = await t.query(
+        `select id from asks where project = $1 and id <> $4 and (ask->>'askedAt') is not distinct from $2
+           and (ask->>'session') is not distinct from $3 order by length(id), id limit 1`,
+        [project, doc.askedAt ?? null, doc.session ?? null, doc.id],
+      );
+      if (same) {
+        renumbered.push({ from: doc.id, to: same.id });
+        skipped++;
+        continue;
+      }
+      const to = `a${++n}`;
+      await t.query(INSERT_ASK, askValues(project, to, a.machine, doc, archivedAt));
+      renumbered.push({ from: doc.id, to });
+      imported++;
+    }
+    await t.query("update ask_seq set n = $2, home_at = coalesce(home_at, now()) where project = $1", [
+      project,
+      n,
+    ]);
+    await notifyAsks(t, project);
+    return { imported, skipped, renumbered };
+  });
+}
+
+// ----- The backlog (fleet-backlog slice 1) -----
+
+/** The newest backlog migration's number (`backlog`, `backlog-…`), from the release's files (renumbered at landing). */
+export const backlogSchema = () => {
+  const ns = migrationFiles()
+    .filter((f) => f.name === "backlog" || f.name.startsWith("backlog-"))
+    .map((f) => f.n);
+  return ns.length ? Math.max(...ns) : Infinity;
+};
+
+/** NAME's project, the hub checked to hold the backlog tables first. */
+async function backlogProject(db, name, a) {
+  const project = a?.project;
+  if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
+  const schema = await schemaOf(db);
+  const needed = backlogSchema();
+  if (schema < needed) throw new HubOld(schema, needed);
+  return project;
+}
+
+const ITEM_TEXTS = ["id", "type", "title", "status", "prd", "owner", "commit", "waits", "notify", "notes"];
+const TOPIC_JSON = ["flags", "held", "after", "hot", "review"];
+const q = (/** @type {string} */ c) => (c === "commit" || c === "after" ? `"${c}"` : c);
+const ITEM_COLS = ["n", ...ITEM_TEXTS, "archived"];
+const TOPIC_COLS = ["topic", "archived", "pos", ...TOPIC_JSON, "notes"];
+const ITEM_RECORD = `n integer, ${ITEM_TEXTS.map((c) => `${q(c)} text`).join(", ")}, archived boolean`;
+const TOPIC_RECORD = `topic text, archived boolean, pos integer, ${TOPIC_JSON.map((c) => `${q(c)} jsonb`).join(", ")}, notes text`;
+const INSERT_ITEMS = `insert into backlog_items (project, ${ITEM_COLS.map(q).join(", ")})
+  select $1, ${ITEM_COLS.map((c) => `x.${q(c)}`).join(", ")} from jsonb_to_recordset($2::text::jsonb) as x(${ITEM_RECORD})`;
+const UPSERT_ITEMS = `${INSERT_ITEMS}
+  on conflict (project, n) do update set ${ITEM_COLS.slice(1)
+    .map((c) => `${q(c)} = excluded.${q(c)}`)
+    .join(", ")}`;
+const INSERT_TOPICS = `insert into backlog_topics (project, ${TOPIC_COLS.map(q).join(", ")})
+  select $1, ${TOPIC_COLS.map((c) => `x.${q(c)}`).join(", ")} from jsonb_to_recordset($2::text::jsonb) as x(${TOPIC_RECORD})`;
+
+const ITEM_N = /(\d+)$/;
+/** An item as stored: N (given, else the id's number), its text fields or null, archived. */
+function itemValue(/** @type {string} */ name, /** @type {any} */ x) {
+  if (typeof x !== "object" || x === null) throw new Error(`${name}: an item must be a JSON object`);
+  const n = x.n ?? Number(String(x.id ?? "").match(ITEM_N)?.[1] ?? NaN);
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error(`${name}: an item needs a number: ${x.id}`);
+  if (typeof x.id !== "string" || !x.id) throw new Error(`${name}: an item needs an id`);
+  /** @type {any} */
+  const v = { n, archived: Boolean(x.archived) };
+  for (const c of ITEM_TEXTS) v[c] = x[c] == null ? null : String(x[c]);
+  return v;
+}
+/** A topic as stored: its fields or null, POS when it has none. */
+function topicValue(/** @type {string} */ name, /** @type {any} */ x, /** @type {number} */ pos) {
+  if (typeof x !== "object" || x === null || typeof x.topic !== "string" || !x.topic)
+    throw new Error(`${name}: a topic needs its name`);
+  /** @type {any} */
+  const v = { topic: x.topic, archived: Boolean(x.archived), pos: Number.isSafeInteger(x.pos) ? x.pos : pos };
+  for (const c of TOPIC_JSON) v[c] = x[c] ?? null;
+  v.notes = x.notes == null ? null : String(x.notes);
+  return v;
+}
+const jsonOf = (/** @type {unknown} */ v) => (typeof v === "string" ? JSON.parse(v) : v);
+const itemRow = (/** @type {any} */ r) => ({
+  n: Number(r.n),
+  ...Object.fromEntries(ITEM_TEXTS.map((c) => [c, r[c] ?? null])),
+  archived: Boolean(r.archived),
+});
+const topicRow = (/** @type {any} */ r) => ({
+  topic: r.topic,
+  pos: Number(r.pos),
+  ...Object.fromEntries(TOPIC_JSON.map((c) => [c, r[c] == null ? null : jsonOf(r[c])])),
+  notes: r.notes ?? null,
+  archived: Boolean(r.archived),
+});
+const listOf = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : []);
+
+async function backlogState(db, a) {
+  const project = await backlogProject(db, "backlog.state", a);
+  const [r] = await db.query("select rev, live_at from backlog_projects where project = $1", [project]);
+  return r
+    ? { rows: true, live: r.live_at != null, rev: Number(r.rev) }
+    : { rows: false, live: false, rev: null };
+}
+
+async function backlogRead(db, a) {
+  const project = await backlogProject(db, "backlog.read", a);
+  const all = Boolean(a.archived);
+  return db.tx(async (t) => {
+    // Shared lock on the project's row first: a write (which holds it for update) is
+    // either wholly before the item and topic reads or wholly after them.
+    const [p] = await t.query(
+      "select rev, preamble, archive_preamble, queues from backlog_projects where project = $1 for share",
+      [project],
+    );
+    if (!p) return null;
+    const items = await t.query(
+      `select ${ITEM_COLS.map(q).join(", ")} from backlog_items where project = $1 and ($2 or not archived)
+         order by n`,
+      [project, all],
+    );
+    const topics = await t.query(
+      `select ${TOPIC_COLS.map(q).join(", ")} from backlog_topics where project = $1 and ($2 or not archived)
+         order by archived, pos, topic`,
+      [project, all],
+    );
+    return {
+      rev: Number(p.rev),
+      preamble: p.preamble,
+      archivePreamble: p.archive_preamble ?? null,
+      items: items.map(itemRow),
+      topics: topics.map(topicRow),
+      ...(typeof a.queue === "string" ? { applied: Number(jsonOf(p.queues)?.[a.queue] ?? 0) } : {}),
+    };
+  });
+}
+
+async function backlogWrite(db, a) {
+  const project = await backlogProject(db, "backlog.write", a);
+  if (!Number.isSafeInteger(a.rev)) throw new Error("backlog.write: no rev");
+  const put = listOf(a.put).map((x) => itemValue("backlog.write", x));
+  const drop = listOf(a.drop).map(Number);
+  if (drop.some((n) => !Number.isSafeInteger(n))) throw new Error("backlog.write: drop takes item numbers");
+  const topics = a.topics == null ? null : listOf(a.topics).map((x, i) => topicValue("backlog.write", x, i));
+  const queue = a.queue ?? null;
+  if (queue && (typeof queue.key !== "string" || !queue.key || !Number.isSafeInteger(queue.n)))
+    throw new Error("backlog.write: a queue is { key, n }");
+  return db.tx(async (t) => {
+    let [p] = await t.query("select rev, queues from backlog_projects where project = $1 for update", [
+      project,
+    ]);
+    if (!p && a.rev === 0)
+      [p] = await t.query(
+        "insert into backlog_projects (project) values ($1) on conflict do nothing returning rev, queues",
+        [project],
+      );
+    if (!p) return { ok: false };
+    // A replay is answered before the rev: a write the hub stored but never answered comes
+    // back read at the rev it raised, or at the old one.
+    const applied = queue ? Number(jsonOf(p.queues)?.[queue.key] ?? 0) : 0;
+    if (queue && applied >= queue.n) return { ok: true, already: true };
+    if (Number(p.rev) !== a.rev) return { ok: false };
+    if (put.length) await t.query(UPSERT_ITEMS, [project, JSON.stringify(put)]);
+    if (drop.length)
+      await t.query(
+        "delete from backlog_items where project = $1 and n in (select (jsonb_array_elements_text($2::text::jsonb))::int)",
+        [project, JSON.stringify(drop)],
+      );
+    if (topics) {
+      await t.query("delete from backlog_topics where project = $1", [project]);
+      if (topics.length) await t.query(INSERT_TOPICS, [project, JSON.stringify(topics)]);
+    }
+    const [r] = await t.query(
+      `update backlog_projects set rev = rev + 1, live_at = coalesce(live_at, now()),
+         preamble = coalesce($2, preamble),
+         archive_preamble = case when $6::boolean then $3 else archive_preamble end,
+         queues = case when $4::text is null then queues else jsonb_set(queues, array[$4::text], to_jsonb($5::int)) end
+       where project = $1 returning rev`,
+      [
+        project,
+        a.preamble ?? null,
+        a.archivePreamble == null ? null : String(a.archivePreamble),
+        queue?.key ?? null,
+        queue?.n ?? null,
+        Object.hasOwn(a, "archivePreamble"),
+      ],
+    );
+    return { ok: true, rev: Number(r.rev) };
+  });
+}
+
+async function backlogImport(db, a) {
+  const project = await backlogProject(db, "backlog.import", a);
+  const items = listOf(a.items).map((x) => itemValue("backlog.import", x));
+  const topics = listOf(a.topics).map((x, i) => topicValue("backlog.import", x, i));
+  return db.tx(async (t) => {
+    await t.query("insert into backlog_projects (project) values ($1) on conflict do nothing", [project]);
+    const [p] = await t.query("select live_at from backlog_projects where project = $1 for update", [
+      project,
+    ]);
+    if (p.live_at != null) return { ok: false, live: true };
+    await t.query("delete from backlog_items where project = $1", [project]);
+    await t.query("delete from backlog_topics where project = $1", [project]);
+    if (items.length) await t.query(INSERT_ITEMS, [project, JSON.stringify(items)]);
+    if (topics.length) await t.query(INSERT_TOPICS, [project, JSON.stringify(topics)]);
+    await t.query(
+      `update backlog_projects set rev = 1, preamble = $2, archive_preamble = $3, queues = '{}'
+         where project = $1`,
+      [project, String(a.preamble ?? ""), a.archivePreamble == null ? null : String(a.archivePreamble)],
+    );
+    return { ok: true, items: items.length, topics: topics.length };
+  });
+}
+
+async function backlogConfirm(db, a) {
+  const project = await backlogProject(db, "backlog.confirm", a);
+  const rows = await db.query(
+    "update backlog_projects set live_at = coalesce(live_at, now()) where project = $1 returning project",
+    [project],
+  );
+  return { ok: rows.length > 0 };
+}
+
 /** The landing-queue migration's number, from the release's files (renumbered at landing). */
 export const landingSchema = () => migrationFiles().find((f) => f.name === "landing-queue")?.n ?? Infinity;
 
@@ -654,6 +1109,18 @@ export const OPS = {
   "store.moved": storeMoved,
   "landing.edit": editLanding,
   "landing.list": listLanding,
+  "asks.create": createAsk,
+  "asks.get": getAskRow,
+  "asks.list": listAskRows,
+  "asks.update": updateAsk,
+  "asks.archive": archiveAsks,
+  "asks.state": askState,
+  "asks.import": importAsks,
+  "backlog.state": backlogState,
+  "backlog.read": backlogRead,
+  "backlog.write": backlogWrite,
+  "backlog.import": backlogImport,
+  "backlog.confirm": backlogConfirm,
   ...COST_OPS,
 };
 
