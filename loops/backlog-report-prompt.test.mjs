@@ -6,6 +6,7 @@
 // project and on a copy of its config that sets tool.self, in a temp dir. The watch
 // (self-healing-2): a report's `[signal <key>]` tag is kept word for word, and a finished
 // item a tagged report matches is reopened only when its commit is in the named release.
+// In Risa's own repo a report from another project also adds it to the item's notify.
 // The coordinator's and the tender's copies of the rule (prompts/coordinator.sh,
 // prompts/tender.sh) carry the same signal rules word for word.
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -97,6 +98,12 @@ describe("the backlog prompt's receiver rule", () => {
     expect(reportsLine(out())).toContain(
       "Keep a report's `[signal <key>]` tag word for word in a new item's title and its note, in the note on a matched open item and in the reopen's `--why`",
     );
+  });
+
+  it("adds the reporting project to the item's notify only in Risa's own repo", () => {
+    const notify = "`risa backlog set <id> notify+=<project>` on the item it notes, reopens or adds";
+    expect(reportsLine(selfOut)).toContain(notify);
+    expect(reportsLine(sampleOut)).not.toContain("notify+=");
   });
 
   it("keeps the tag in a --risa forward's what only where it forwards (not in Risa's own repo)", () => {
