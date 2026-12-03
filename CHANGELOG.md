@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **Asks on the hub** (loops/docs/hub.md, _Asks_): the asks store's hub form, the move of a checkout's asks (its module; `risa asks --move` comes later in fleet-state-3) and waits that wake on hub notifications.
+
 ## v0.6.11
 
 ### Changes a project may need to act on
