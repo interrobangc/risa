@@ -110,8 +110,9 @@
 // - backlog.import({ project, items, topics, preamble, archivePreamble, snapshot? }):
 //   { ok: false, live: true } for a live project; else in one transaction replaces
 //   PROJECT's items, topics and texts with these and records SNAPSHOT (the copied files'
-//   hashes, as the switch file holds them), rev 1, live_at left null: { ok: true, items,
-//   topics } (counts).
+//   hashes, as the switch file holds them), rev raised by one (never reset: a write read
+//   on an earlier import fails its rev check and edits again), live_at left null:
+//   { ok: true, items, topics } (counts).
 // - backlog.confirm({ project, snapshot? }): in one transaction, sets live_at when null:
 //   { ok: true }; with SNAPSHOT not the stored one on a project not live, { ok: false,
 //   stale: true }, not live (the mover imports again); { ok: false } without a row.
@@ -961,7 +962,7 @@ async function backlogImport(db, a) {
     if (items.length) await t.query(INSERT_ITEMS, [project, JSON.stringify(items)]);
     if (topics.length) await t.query(INSERT_TOPICS, [project, JSON.stringify(topics)]);
     await t.query(
-      `update backlog_projects set rev = 1, preamble = $2, archive_preamble = $3, queues = '{}', snapshot = $4
+      `update backlog_projects set rev = rev + 1, preamble = $2, archive_preamble = $3, queues = '{}', snapshot = $4
          where project = $1`,
       [
         project,
