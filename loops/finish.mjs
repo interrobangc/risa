@@ -49,7 +49,8 @@
 //   --dry-run prints the decision and changes nothing; --json prints JSON. Its
 //   report keys are the dispatcher's (.loops/.dispatch.json `finish.reported`):
 //   it reads them and adds each report's it files, so an unchanged reason is
-//   reported once whichever of the two files it.
+//   reported once whichever of the two files it. An act appends a `rescue` event
+//   (land-retry.mjs recordRescue; the dispatcher's own finish isn't one).
 // Env: TRUNK, RISA_MAIN, RISA_SESSIONS_DIR (the heartbeat folder beside it),
 // RISA_LANDING_DIR, RISA_ASKS_DIR, RISA_FINISH_IDLE_MIN (10).
 import { execFileSync, spawnSync } from "node:child_process";
@@ -607,7 +608,7 @@ export function addReported(/** @type {string} */ main, /** @type {string} */ ke
   renameSync(tmp, file);
 }
 
-function main() {
+async function main() {
   const argv = process.argv.slice(2);
   let dry = false;
   let json = false;
@@ -637,6 +638,15 @@ function main() {
     else console.log(formatDecision(d, topic).join("\n"));
     return;
   }
+  // A finish by hand is a rescue (land-retry.mjs): the third in 7 days reports itself.
+  // Loaded only here (it reaches backlog/ through report.mjs); a rescue record never breaks finish.
+  if (d.kind === "act")
+    try {
+      const { recordRescue } = await import("./land-retry.mjs");
+      recordRescue("finish", { evidence: `finish ${topic}`, cwd: mainDir });
+    } catch {
+      // a signal never fails its caller
+    }
   const did = applyFinish(d, { main: mainDir, name: facts.worktree?.name ?? topic });
   if (d.kind === "report" && did.filed) addReported(mainDir, d.key);
   if (json) console.log(JSON.stringify({ decision: d, ...did }, null, 2));
@@ -644,4 +654,4 @@ function main() {
   if (!did.ok) process.exit(1);
 }
 
-if (isMain(import.meta.url)) main();
+if (isMain(import.meta.url)) await main();
