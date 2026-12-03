@@ -1456,4 +1456,15 @@ _move_trunk() {
   fi
   git -C "$main" update-ref -m "dev-sync: $why" "refs/heads/$trunk" "$new" "$old" ||
     die "dev-sync: $trunk moved meanwhile; rerun ${prd_cmd} dev-sync"
+  relink_types "$main" "$old"
+}
+# relink_types DIR BEFORE → after a landing, sync or dev-sync moved the checkout at
+# DIR from commit BEFORE: relinks .risa-types when the move changed the project's
+# risaVersion (types-link.mjs moved, RISA-1981), in a project that uses the link (one
+# there, or its .gitignore line; else node never starts). One line or none, never a
+# failure: one that can't relink names the hand command.
+relink_types() {
+  [[ -n ${2:-} && $(git -C "$1" rev-parse HEAD 2>/dev/null) != "$2" ]] || return 0
+  [[ -L $1/.risa-types ]] || grep -qsE '^[[:space:]]*/?\.risa-types/?[[:space:]]*$' "$1/.gitignore" || return 0
+  node "$loops_lib_dir/types-link.mjs" moved "$1" "$2" || true
 }
