@@ -11,13 +11,8 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": [
-    "loops/**/*.mjs",
-    "backlog/**/*.mjs",
-    "ci/**/*.mjs",
-    "release/**/*.mjs",
-    "types/node-shim.d.ts"
-  ],
+  "files": ["types/hub-read.mjs"],
+  "include": ["loops/**/*.mjs", "backlog/**/*.mjs", "ci/**/*.mjs", "release/**/*.mjs", "types/**/*"],
   "exclude": [
     "**/*.test.mjs",
     "loops/sample-project",
