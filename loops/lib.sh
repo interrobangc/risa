@@ -1281,7 +1281,9 @@ push_trunk() {
 }
 # land_push_trunk → push_trunk for a landing, just before its merge. The landing's
 # checks saw dev as it was, so a pickup that brings anything but the backlog files
-# and CI's two lists refuses: nothing has landed, and a sync and rerun judge it.
+# and CI's two lists refuses (nothing has landed; a sync and rerun judge it) unless
+# sync would call it no merge: unsynced_safe, with the pickup now in the local dev,
+# finds it shares no file with $branch and brings nothing risky (RISA-1519).
 land_push_trunk() {
   local before after moved
   before=$(git -C "$main" rev-parse "refs/heads/$trunk")
@@ -1289,7 +1291,12 @@ land_push_trunk() {
   after=$(git -C "$main" rev-parse "refs/heads/$trunk")
   [[ $before != "$after" ]] || return 0
   moved=$(git -C "$main" diff --name-only "$before" "$after" | not_files "${backlog_files[@]}" ${ci_lists[@]+"${ci_lists[@]}"})
-  [[ -z $moved ]] || die "origin/$trunk brought changes this landing's checks didn't see (${moved%%$'\n'*}…): nothing landed; run \`${prd_cmd} sync\`, then land again"
+  [[ -n $moved ]] || return 0
+  if [[ -n ${branch:-} ]] && declare -F unsynced_safe >/dev/null && unsynced_safe "$branch" "$trunk"; then
+    echo "origin/$trunk brought changes this landing's checks didn't see (${moved%%$'\n'*}…), sharing no file with $branch: landing on (as \`${prd_cmd} sync\` would need no merge)"
+    return 0
+  fi
+  die "origin/$trunk brought changes this landing's checks didn't see (${moved%%$'\n'*}…): nothing landed; run \`${prd_cmd} sync\`, then land again"
 }
 _push_trunk() {
   local here there
