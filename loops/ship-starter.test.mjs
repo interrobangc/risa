@@ -3,7 +3,7 @@
 // throwaway repo (a machine config listing it alone): fictional items, stub hooks that only
 // log, temp ships, asks and sessions folders, and no hub (no v<version> tag: the record
 // phase records none).
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -19,7 +19,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { lastShip } from "./ship.mjs";
 import { starterProblem } from "./ship-starter.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RULE = /`--by user`.*`--by coordinator --for <id>`/;
@@ -124,7 +124,7 @@ describe("prd ship --by", () => {
 - prd: fixes-bug
 `;
   const ship = (/** @type {string[]} */ args) =>
-    spawnSync("bash", [join(HERE, "prd.sh"), "ship", ...args], {
+    runGroup("bash", [join(HERE, "prd.sh"), "ship", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: {
@@ -201,7 +201,7 @@ describe("prd ship --by", () => {
     const [report] = reports();
     expect(report.text).toContain("coordinator");
     expect(report.text).toContain("B-7");
-    expect(report.push).toBe("dispatcher");
+    expect(report).toMatchObject({ push: "dispatcher", notice: true });
     // Its rerun from a phase passes as its own ship.
     expect(ship(["0.4.2", "--by", "coordinator", "--for", "B-7", "--from", "notify"]).status).toBe(0);
   });

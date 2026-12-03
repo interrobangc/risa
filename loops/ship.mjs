@@ -60,9 +60,10 @@
 //                                breakingSince), the item (backlog and archive) and whether
 //                                its id is among the subjects since v<last> (itemsBetween);
 //                                a refusal exits 2. The record keeps `by` and `for`; a
-//                                coordinator's report names them and is filed with `push`
-//                                as a headless asker's question is ("go-between" while one
-//                                is live, else "dispatcher"), so the user is told after.
+//                                coordinator's report names them and is filed a notice
+//                                (`notice: true`) with `push` as a headless asker's question
+//                                is ("go-between" while one is live, else "dispatcher"), so
+//                                the user is told after.
 //                                The CI wait (RISA-1499, ship-ci-wait.mjs): a hook phase
 //                                failing with ciVerdict's "CI is still running on <sha>" or
 //                                "no CI run on <sha>" waits for that commit's run (at most
@@ -658,7 +659,7 @@ export async function runShip(
           topic: "ship",
           session: "ship",
           text: reportText(rec, project),
-          ...(push ? { push } : {}),
+          ...(push ? { push, notice: true } : {}),
         });
         say(`ship ${version}: ${name} failed; resume with ${toolCmd.prd} ship ${version} (report ${ask.id})`);
         return 1;
@@ -671,7 +672,7 @@ export async function runShip(
       topic: "ship",
       session: "ship",
       text: reportText(rec, project),
-      ...(push ? { push } : {}),
+      ...(push ? { push, notice: true } : {}),
     });
     say(`ship ${version}: shipped (report ${ask.id})`);
     for (const step of stepsOf(rec)) say(step);
