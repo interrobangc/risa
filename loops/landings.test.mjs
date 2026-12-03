@@ -1,7 +1,6 @@
 // `risa landings`: the CLI against a temp bare remote standing in for the private store;
 // the clones (RISA_INBOX_STORE), the machine config and the projects' configs are the
 // test's own, never ~/.risa or this checkout's config.
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,7 +8,7 @@ import { storeFor, storeProjectList } from "../backlog/inbox-store.mjs";
 import { storeTopics } from "../backlog/plan-home.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./landings.mjs", import.meta.url).pathname;
 const RISA = new URL("../bin/risa", import.meta.url).pathname;
@@ -27,12 +26,16 @@ const saved = { ...process.env };
 /** @type {string} */ let elsewhere;
 /** @type {Record<string, string | undefined>} */ let env;
 
-const onStore = (...a) => execFileSync("git", ["-C", remote, ...a], { encoding: "utf8" }).trim();
+/** git ARGS (in a process group, test-temp.mjs); throws on a non-zero exit. */
+const git = (...a) => {
+  const r = runGroup("git", a, { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
+const onStore = (...a) => git("-C", remote, ...a);
 const commits = () => {
   try {
-    return Number(
-      execFileSync("git", ["-C", remote, "rev-list", "--count", "main"], { encoding: "utf8", stdio: "pipe" }),
-    );
+    return Number(onStore("rev-list", "--count", "main"));
   } catch {
     return 0;
   }
@@ -41,15 +44,15 @@ const commits = () => {
 /** The CLI from CWD (sample-app's checkout by default). */
 const cli = (args, { cwd = projects["sample-app"], bin = false } = {}) => {
   const r = bin
-    ? spawnSync(RISA, ["landings", ...args], { cwd, encoding: "utf8", env })
-    : spawnSync("node", [CLI, ...args], { cwd, encoding: "utf8", env });
+    ? runGroup(RISA, ["landings", ...args], { cwd, encoding: "utf8", env })
+    : runGroup("node", [CLI, ...args], { cwd, encoding: "utf8", env });
   return { status: r.status, out: r.stdout, err: r.stderr.trim() };
 };
 
 /** A checkout for project NAME whose config has INBOX as its `inbox` group. */
 const project = (name, inbox) => {
   const dir = join(root, name);
-  execFileSync("git", ["init", "-q", "-b", "main", dir]);
+  git("init", "-q", "-b", "main", dir);
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...fixture, name, inbox }, null, 2));
   return dir;
@@ -65,7 +68,7 @@ beforeEach(() => {
   Object.assign(process.env, IDENTITY);
   root = realpathSync(testTempDir("landings-"));
   remote = join(root, "store.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+  git("init", "-q", "--bare", "-b", "main", remote);
   elsewhere = join(root, "elsewhere");
   mkdirSync(elsewhere);
   projects = {
