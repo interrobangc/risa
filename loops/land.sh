@@ -472,6 +472,32 @@ land_migrations() {
 merge_conflicts() {
   merge_conflicts_outside "$drift_ref" "$branch"
 }
+# taken_lists_moved → the CI lists the trunk (drift_ref) changed again since the
+# branch last merged it, where the branch holds an older copy it took
+# (trunk_lists, trunk_list_taken; space-separated). trunk_drift leaves CI lists
+# out, but the landing's merge stops on these (both sides changed them from the
+# merge base), so they are drift a sync fixes (RISA-1631). A list only the trunk
+# changed isn't named: the merge brings it in.
+taken_lists_moved() {
+  local base f out=""
+  base=$(git -C "$main" merge-base "$branch" "$drift_ref") || return 0
+  for f in $(trunk_lists "$branch" "$drift_ref"); do
+    git -C "$main" diff --quiet "$base" "$branch" -- "$f" || out+="${out:+ }$f"
+  done
+  echo "$out"
+}
+# judge_drift → judge_unsynced when the trunk drifted (trunk_drift); with no
+# drift but a CI list the branch took and the trunk changed again
+# (taken_lists_moved), resync_why: only a sync lands it.
+judge_drift() {
+  local taken
+  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
+    judge_unsynced
+    return 0
+  fi
+  taken=$(taken_lists_moved)
+  [[ -z $taken ]] || resync_why="$drift_ref changed CI lists $branch took from it ($taken)"
+}
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
   [[ ! -e $journal ]] || {
@@ -630,12 +656,11 @@ if [[ -z $resume ]]; then
   # With the queue live the drift check and its sync wait for the head (queue_head).
   # Before the queue's wait, only a drift it can't fix: a merge that conflicts where
   # no sync of land's would run (the verdict goes ahead), as judge_unsynced refuses it.
-  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
-    if [[ -z $queue_live ]]; then
-      judge_unsynced
-    elif [[ -z $fixes && $(unsynced_verdict "$drift_ref" "$branch") == go$'\t'* ]] && merge_conflicts; then
-      drift_refusal "the merge with $drift_ref conflicts"
-    fi
+  if [[ -z $queue_live ]]; then
+    judge_drift
+  elif [[ -n $(trunk_drift "$branch" "$drift_ref") && -z $fixes &&
+    $(unsynced_verdict "$drift_ref" "$branch") == go$'\t'* ]] && merge_conflicts; then
+    drift_refusal "the merge with $drift_ref conflicts"
   fi
   if [[ -d $dir ]]; then
     [[ -z $(git -C "$dir" status --porcelain) ]] || { refuse_cause=precondition; die "uncommitted changes in $dir"; }
@@ -703,12 +728,17 @@ fetch_trunk() {
 # drift is measured against origin.
 watch_seen="" watch_conflict=""
 trunk_needs_sync() {
-  local now go why
+  local now go why taken
   if [[ $drift_ref == origin/* ]]; then fetch_trunk 2>/dev/null || return 1; fi
   now=$(git -C "$main" rev-parse "$drift_ref")
   [[ $now != "$watch_seen" ]] || return 1
   watch_seen=$now
-  [[ -n $(trunk_drift "$branch" "$drift_ref") ]] || return 1
+  if [[ -z $(trunk_drift "$branch" "$drift_ref") ]]; then
+    taken=$(taken_lists_moved)
+    [[ -n $taken ]] || return 1
+    resync_why="$drift_ref changed CI lists $branch took from it ($taken), while CI ran"
+    return 0
+  fi
   if [[ ${RISA_UNSYNCED:-} == off || -n $fixes ]]; then
     resync_why="$trunk moved while CI ran"
     return 0
@@ -937,7 +967,7 @@ gate_then_unsynced() {
       gate_rerun=""
       continue
     fi
-    if [[ -z $resync_why && -z $unsynced && -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+    if [[ -z $resync_why && -z $unsynced ]]; then judge_drift; fi
     [[ -n $resync_why ]] || land_unsynced
     [[ -n $resync_why ]] || return 0
     land_sync "$resync_why"
@@ -1145,7 +1175,7 @@ queue_head() {
       die "dev-sync stopped at the landing queue's head: fix what it says, then land again; nothing landed"
     }
   fi
-  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+  judge_drift
   [[ -z $resync_why ]] || land_sync "$resync_why"
 }
 # queue_commit → the queue's go for the merge, after the last land_fence and before

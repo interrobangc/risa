@@ -482,7 +482,7 @@ describe("land.sh's CI gate", () => {
     // then edits it again. merge-tree stops on it, but sync takes dev's copy there, so
     // land, as sync and pr, calls it no conflict: it syncs, and CI tests the synced tip.
     const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
-    const takenList = (more = {}) => {
+    const takenList = (more = {}, devMore = { "web/dev.ts": "d" }) => {
       const list = `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`;
       commit({ "quarantine.txt": list }, "quarantine on dev");
       git("checkout", "-q", "prd/throwaway-x");
@@ -492,7 +492,7 @@ describe("land.sh's CI gate", () => {
       git("push", "-q", "origin", "prd/throwaway-x");
       git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
       const edited = `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\n`;
-      commit({ "quarantine.txt": edited, "web/dev.ts": "d" }, "dev edits the list");
+      commit({ "quarantine.txt": edited, ...devMore }, "dev edits the list");
       git("push", "-q", "origin", "dev");
     };
 
@@ -510,6 +510,36 @@ describe("land.sh's CI gate", () => {
       expect(r.stdout).toContain("dev changed CI lists prd/throwaway-x took from it (quarantine.txt)");
       expect(r.stdout).toContain("land syncs prd/throwaway-x");
       expect(git("show", "prd/throwaway-x:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+    });
+
+    // RISA-1631: dev's only change since the branch last merged it is the list the
+    // branch took. trunk_drift leaves CI lists out, so land saw no drift and the
+    // landing's own merge stopped on the list; it syncs first now.
+    it("a trunk whose only change is a CI list the branch took syncs before the merge", () => {
+      takenList({}, {});
+      expect(
+        spawnSync("git", ["-C", repo, "merge-tree", "--write-tree", "dev", "prd/throwaway-x"]).status,
+      ).toBe(1);
+      const r = land({ requested: verdict("green", { commit: "" }) }, [], {
+        ...logged(),
+        PR_HEAD_REMOTE: "1",
+      });
+      expect(r.status, out(r)).toBe(0);
+      expect(r.stdout).toContain("dev changed CI lists prd/throwaway-x took from it (quarantine.txt)");
+      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      expect(git("show", "prd/throwaway-x:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
+      expect(r.stdout).toContain("Landed prd/throwaway-x");
+    });
+
+    it("a trunk whose only change is a CI list the branch never touched lands with no sync", () => {
+      git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
+      commit({ "quarantine.txt": QUARANTINED }, "quarantine on dev");
+      git("push", "-q", "origin", "dev");
+      const r = land({ requested: verdict("green") }, [], logged());
+      expect(r.status, out(r)).toBe(0);
+      expect(r.stdout).not.toContain("land syncs");
+      expect(git("rev-parse", "prd/throwaway-x")).toBe(tip);
+      expect(r.stdout).toContain("Landed prd/throwaway-x");
     });
 
     it("a taken CI list and another conflicting file still refuses", () => {
