@@ -3,7 +3,16 @@
 // land-unsynced-sync, CI verdicts and dev brakes in land-unsynced-brake, and the
 // worktree's state (restored, left over, missing) in land-unsynced-worktree.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -229,7 +238,7 @@ describe("land.sh on an unsynced tip", () => {
   // RISA-1519: origin's dev moves after land judged the drift (here, as gh reads
   // the PR), so land_push_trunk's pickup brings it. The real merge: gh's merge
   // merges the branch into origin's dev from a second clone.
-  const moveAtPrRead = (file) => {
+  const moveAtPrRead = (file, extra = {}) => {
     const other = join(root, "other");
     runGroup("git", ["clone", "-q", "-b", "dev", join(root, "origin.git"), other]);
     mkdirSync(dirname(join(other, file)), { recursive: true });
@@ -252,7 +261,7 @@ exec ${gh}-stub "$@"
 `,
     );
     chmodSync(gh, 0o755);
-    return go({ RISA_PR_THROWAWAY: "", GH_MERGE_LOG: join(root, "merge.log") });
+    return go({ RISA_PR_THROWAWAY: "", GH_MERGE_LOG: join(root, "merge.log"), ...extra });
   };
 
   it("lands on when dev moves just before the push onto a file the branch doesn't touch", () => {
@@ -261,6 +270,26 @@ exec ${gh}-stub "$@"
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stderr).not.toContain("checks didn't see (web/later.ts…): nothing landed");
     expect(readFileSync(join(root, "merge.log"), "utf8")).toContain("merged");
+    // The picked-up dev's merge was typechecked, as an unsynced landing's is.
+    expect(steps()).toEqual(["typegen", "typecheck"]);
+  });
+
+  it("refuses a move onto other files when the merge with it doesn't typecheck", () => {
+    started();
+    const r = moveAtPrRead("web/later.ts", { PNPM_FAIL: "1" });
+    expect(r.status).not.toBe(0);
+    expect(steps()).toEqual(["typegen", "typecheck"]);
+    expect(r.stderr).toContain("checks didn't see (web/later.ts…): nothing landed");
+    expect(existsSync(join(root, "merge.log"))).toBe(false);
+    atTip();
+  });
+
+  it("lints the merge when the move brings a lint rule's file, refusing when it fails", () => {
+    started();
+    const r = moveAtPrRead("eslint.config.js", { ...lintRule(), PNPM_LINT_FAIL: "1" });
+    expect(r.status).not.toBe(0);
+    expect(steps()).toEqual(["typegen", "typecheck", "lint"]);
+    expect(r.stderr).toContain("checks didn't see (eslint.config.js…): nothing landed");
   });
 
   it("refuses when dev moves just before the push onto a file the branch changed", () => {
