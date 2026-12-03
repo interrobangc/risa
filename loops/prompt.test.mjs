@@ -1071,17 +1071,17 @@ describe("plan and backlog", () => {
     expect(filed).toContain("**When `--wait` exits 76**");
     expect(filed).toContain("Land nothing before `--wait` prints an answer.");
     expect(filed.split("use no AskUserQuestion:")[1]).not.toContain("AskUserQuestion");
-    // The second send-back: held and filed on live, AskUserQuestion on none.
+    // The second send-back: held first, attended or not (land takes a send-back only
+    // on a held row), then filed on live, AskUserQuestion on none.
     const send = plan.slice(plan.indexOf("A second **send-back** is the user's."));
+    const hold = send.indexOf("`pnpm backlog prd set T flags+=hold`");
     const sendLive = send.indexOf(
-      "Run `pnpm prd asks --go-between` again: on `live`, hold the plan for them:",
+      "run `pnpm prd asks --go-between` again: on `live`, file it as a `--waits` question",
     );
-    expect(sendLive).toBe(send.indexOf("Run"));
-    expect(send).toContain("`pnpm backlog prd set T flags+=hold`");
+    expect(hold).toBeGreaterThan(0);
+    expect(sendLive).toBeGreaterThan(hold);
     expect(send).toContain("`--waits` question with `--skeptic <that record's id>`");
-    expect(send.indexOf("flags+=hold")).toBeLessThan(
-      send.indexOf("On `none`, put it to them with AskUserQuestion"),
-    );
+    expect(send.indexOf("On `none`, put it to them with AskUserQuestion")).toBeGreaterThan(sendLive);
   });
 
   it("plan --auto: questions and the report through pnpm prd ask with a push, never AskUserQuestion", () => {
