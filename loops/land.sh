@@ -1648,11 +1648,12 @@ resume_push() {
 # now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
-  land_signal rescue land-resume --evidence "land --resume $branch"
   if [[ ! -e $journal ]]; then
     echo "no cut-off landing of $branch: there's no journal ($journal), so nothing to finish or undo"
     exit 0
   fi
+  # Only a resume that finds a journal rescued something (RISA-1821).
+  land_signal rescue land-resume --evidence "land --resume $branch"
   while IFS= read -r -d '' k && IFS= read -r -d '' v; do
     case $k in
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
