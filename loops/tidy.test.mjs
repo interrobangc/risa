@@ -112,6 +112,34 @@ describe("worktrees", () => {
     expect([...safe, ...kept]).toEqual([]);
   });
 
+  it("a detached plan checkout, clean and saved with no live session, is safe landed or not; else kept with why (RISA-1280)", () => {
+    const detached = { name: "plan-d", branch: "", detached: true, plans: "saved", dirty: false };
+    expect(one({ worktrees: [detached] }).safe).toEqual([
+      { kind: "worktree", target: "plan-d", why: "a detached plan checkout", how: "pnpm prd rm plan-d" },
+    ]);
+    const { safe, kept } = one({
+      worktrees: [
+        detached,
+        { ...detached, name: "plan-e", plans: "unsaved: plan" },
+        { ...detached, name: "plan-f", plans: null },
+        { ...detached, name: "plan-g", dirty: true },
+        { ...detached, name: "plan-h" },
+      ],
+      sessions: [
+        { name: "plan-d", live: true, worktree: "plan-d", worktreeExists: true },
+        { name: "plan-h", live: false, rotating: true, worktree: "plan-h", worktreeExists: true },
+      ],
+    });
+    expect(safe).toEqual([]);
+    expect(kept.map((k) => [k.target, k.why])).toEqual([
+      ["plan-d", "a detached plan checkout, but its session plan-d is live"],
+      ["plan-e", "a detached plan checkout, but its plans are unsaved: plan"],
+      ["plan-f", "a detached plan checkout, but its plans' state can't be read"],
+      ["plan-g", "a detached plan checkout, but it has uncommitted changes"],
+      ["plan-h", "a detached plan checkout, but its session plan-h is rotating"],
+    ]);
+  });
+
   it("never lists a PRD, hotfix or main-checkout branch's worktree, even merged", () => {
     const { safe, kept } = one({
       worktrees: [
@@ -345,6 +373,14 @@ describe("the backlog and the registry", () => {
     expect(ask.map((a) => a.target)).toEqual(["said-done", "all-in"]);
     expect(ask[0].why).toMatch(/its notes say done.*pnpm backlog prd set said-done flags=done\)$/);
     expect(ask[1].why).toMatch(/^planned, with no waiting items/);
+  });
+
+  it("a draft row is never asked to finish, even with no waiting items or notes saying done (RISA-1280)", () => {
+    const row = { topic: "d", flags: ["draft"], state: "draft", waiting: 0, notes: "" };
+    expect(one({ registry: [row, { ...row, topic: "e", notes: "**done**" }] }).ask).toEqual([]);
+    expect(one({ registry: [{ ...row, flags: [], state: "planned" }] }).ask.map((a) => a.target)).toEqual([
+      "d",
+    ]);
   });
 });
 

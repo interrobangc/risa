@@ -7,6 +7,9 @@
 //           running in it (rm.sh);
 //         - a plan/<topic> worktree landed in dev and level with it, clean, with
 //           no live session and nothing running in it (rm.sh);
+//         - a detached plan-<topic> checkout (a store topic's planner), landed or
+//           not: clean, its plans saved, with no live or rotating session and
+//           nothing running in it (rm.sh);
 //         - lease and slot tickets whose holder is gone (older than a minute,
 //           so one being taken isn't), removed;
 //         - test databases no worktree owns (the testDb hook's orphans; its drop-db);
@@ -28,7 +31,8 @@
 //           (it looks finished: ask it, then the user closes it);
 //         - a local branch with no worktree: merged ones are named for
 //           deletion, unmerged ones are never deleted;
-//         - PRD registry rows that look done (not on hold, standing or running);
+//         - PRD registry rows that look done (not on hold, standing, running or
+//           draft: a draft is being planned, never finished);
 //         - a landed topic (landedTopics, or landedWithCode: code past its
 //           landing) with a worktree or a row not done while no dispatcher
 //           runs: `finish <topic>` is the fix; never a standing topic;
@@ -38,7 +42,8 @@
 //           carries planning files under plans/ (pushing it leaks them): its
 //           delete command, never run by tidy.
 //   kept  a safe candidate held back, with why: a dirty worktree, one with
-//         something running, a plan worktree with a live session, a ticket
+//         something running, a plan worktree with a live session, a detached
+//         plan checkout whose plans aren't saved (or can't be read), a ticket
 //         just taken, finished items of a topic with a prd/ worktree.
 //
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
@@ -60,7 +65,9 @@ export const protectedBranches = () => branchKinds().kept;
 /**
  * @typedef {object} TidyWorktree
  * @property {string} name              its directory in .loops
- * @property {string} branch
+ * @property {string} branch          "" for a detached checkout
+ * @property {boolean} [detached]       a store topic's planner checkout (plan-<topic>), detached at the trunk
+ * @property {string|null} [plans]      a detached one's `plans status`: saved, unsaved: <kinds>; null when unread
  * @property {boolean} [merged]         a slice whose tip is merged into its prd/ branch
  * @property {boolean} [landed]         its tip is a merged parent of a merge commit in dev
  * @property {string} [held]             a merged slice its wave still needs, and why
@@ -132,19 +139,32 @@ export function tidy(facts) {
   const liveSession = new Map(sessions.filter((s) => s.live || s.rotating).map((s) => [s.worktree, s]));
 
   for (const w of facts.worktrees ?? []) {
-    const slice = branchKinds().sliceOf(w.branch) && w.merged;
-    const plan = branchKinds().is(w.branch, "plan") && w.landed && w.level;
+    const detached = !!w.detached && !w.branch;
+    const slice = !detached && branchKinds().sliceOf(w.branch) && w.merged;
+    const plan = detached || (branchKinds().is(w.branch, "plan") && w.landed && w.level);
     if (!slice && !plan) continue;
     const what = slice
       ? `${w.branch} is merged into ${branchKinds().parentOf(w.branch)}`
-      : `${w.branch} landed in dev and is level with it`;
+      : detached
+        ? "a detached plan checkout"
+        : `${w.branch} landed in dev and is level with it`;
     const s = liveSession.get(w.name);
     if (w.dirty)
       kept.push({ kind: "worktree", target: w.name, why: `${what}, but it has uncommitted changes` });
     else if (w.busy) kept.push({ kind: "worktree", target: w.name, why: `${what}, but ${w.busy}` });
     else if (slice && w.held) kept.push({ kind: "worktree", target: w.name, why: `${what}, but ${w.held}` });
     else if (plan && s)
-      kept.push({ kind: "worktree", target: w.name, why: `${what}, but its session ${s.name} is live` });
+      kept.push({
+        kind: "worktree",
+        target: w.name,
+        why: `${what}, but its session ${s.name} is ${s.live ? "live" : "rotating"}`,
+      });
+    else if (detached && w.plans !== "saved")
+      kept.push({
+        kind: "worktree",
+        target: w.name,
+        why: `${what}, but ${w.plans ? `its plans are ${w.plans}` : "its plans' state can't be read"}`,
+      });
     else safe.push({ kind: "worktree", target: w.name, why: what, how: `${toolCmd.prd} rm ${w.name}` });
   }
 
@@ -292,7 +312,9 @@ export function tidy(facts) {
 
   for (const r of facts.registry ?? []) {
     // done is done; standing never finishes; hold waits on the user; running has a worktree.
-    if (["done", "standing", "hold"].some((f) => r.flags.includes(f)) || r.state === "running") continue;
+    // draft is being planned: never finished-looking, whatever its notes say (RISA-1280).
+    if (["done", "standing", "hold", "draft"].some((f) => r.flags.includes(f))) continue;
+    if (r.state === "running" || r.state === "draft") continue;
     const saysDone = /\*\*done\b/i.test(r.notes ?? "");
     const allIn = r.state === "planned" && r.waiting === 0;
     if (!saysDone && !allIn) continue;
