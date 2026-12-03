@@ -138,6 +138,8 @@ export const SHAPE = [
   ["paths.quarantine", "path?"],
   ["paths.tierData", "path?"],
   ["paths.checkPlanRules", "path?"],
+  // The migrations folder (default db/migrations): land refuses a clashing number there.
+  ["paths.migrations", "path?"],
   // The project's tooling files and folders: a change only to these, Markdown and the tool's own
   // folders needs no check.
   ["paths.tooling", "path[]"],
