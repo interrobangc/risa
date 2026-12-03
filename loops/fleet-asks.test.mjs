@@ -77,6 +77,30 @@ describe("who wrote a record (RISA-1840)", () => {
     expect(here("Adm Morrow · backlog (bakery)").role).toBe("backlog");
   });
 
+  it("reads the role of the session Risa started (RISA_SESSION_NAME) from its record", () => {
+    const dir = tempDir("fleet-by-");
+    try {
+      writeFileSync(join(dir, "coordinator.json"), JSON.stringify({ kind: "coordinator" }));
+      writeFileSync(join(dir, "backlog.json"), JSON.stringify({ kind: "backlog" }));
+      const env = (/** @type {string} */ name) => ({
+        RISA_MACHINE_NAME: "mac-b",
+        RISA_SESSION_NAME: name,
+        RISA_SESSIONS_DIR: dir,
+      });
+      const coordinator = byHere(env("coordinator"), "bakery");
+      expect(coordinator).toEqual({
+        machine: "mac-b",
+        project: "bakery",
+        session: "coordinator",
+        role: "coordinator",
+      });
+      expect(byText(coordinator)).toBe("mac-b (bakery, coordinator)");
+      expect(byHere(env("backlog"), "bakery").role).toBe("backlog");
+    } finally {
+      removeTemp(dir);
+    }
+  });
+
   it("gives no role without a session, and reads an old record as before", () => {
     expect(here(undefined)).toEqual({ machine: "mac-b", project: "bakery", session: null, role: null });
     expect(byText(BY)).toBe("mac-b (orchard, backlog)");
