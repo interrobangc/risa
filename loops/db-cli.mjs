@@ -8,6 +8,10 @@
 //       digests name (fleet-budget.mjs digestsNow, the last fetched copy), none with no store;
 //       once the marker lists `digests`, the hub's rows, and a hub that can't serve them is
 //       one line, exit 1, nothing migrated.
+//   node db-cli.mjs migrate --db <url> [--dry-run]   the same against URL, with no pins
+//       (RISA-1912: a project's test database): the machine config, RISA_HUB_URL and the
+//       staged hub URL are never read. A `pglite:` URL without the PGlite package is one
+//       line (PGLITE_MISSING), exit 1.
 //   node db-cli.mjs status [--main <main>]   the URL (its password masked), reachable or
 //       not, the schema, the lowest this release needs and the pending files; with an
 //       inbox store, the kinds its marker (fleet-live.json) puts on the hub; last, the
@@ -73,10 +77,14 @@ import { rotate } from "./db-rotate.mjs";
 import { readerState } from "./hub-reader.mjs";
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]…";
+  "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]…";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
+
+/** `migrate --db`'s line for a `pglite:` URL in a release without the PGlite package. */
+export const PGLITE_MISSING =
+  "db migrate: pglite: URLs need @electric-sql/pglite, which a release doesn't install: use a postgres: URL";
 
 /** A migration's file-like name: 001-schema-migrations. @param {{ n: number, name: string }} m */
 const fileOf = (m) => `${String(m.n).padStart(3, "0")}-${m.name}`;
@@ -267,10 +275,14 @@ export async function dbMain(
   let dryRun = false;
   let back = false;
   let json = false;
+  /** @type {string | undefined} */
+  let given;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--main" && i + 1 < rest.length) main = rest[++i];
     else if (rest[i] === "--dry-run" && !["status", "state", "dump", "drill"].includes(verb)) dryRun = true;
     else if (rest[i] === "--json" && verb === "state") json = true;
+    else if (rest[i] === "--db" && verb === "migrate" && rest[i + 1])
+      given = rest[++i]; // a URL, never empty
     else if (rest[i] === "--back" && verb === "cutover") back = true;
     else if (verb === "cutover" && kind === undefined && !rest[i].startsWith("-")) kind = rest[i];
     else {
@@ -284,7 +296,8 @@ export async function dbMain(
   }
   let hub;
   try {
-    hub = hubUrl(env);
+    // --db: that URL alone; the machine config and RISA_HUB_URL are never read.
+    hub = given === undefined ? hubUrl(env) : { url: given };
   } catch (e) {
     if (!(e instanceof MachineConfigError)) throw e;
     err(`db ${verb}: the machine config doesn't load: ${e.problems.join("; ")}`);
@@ -330,7 +343,7 @@ export async function dbMain(
   /** @type {string[]} */
   let pins = [];
   // Read before connecting: the pins may be a hub call of their own.
-  if (verb === "migrate") {
+  if (verb === "migrate" && given === undefined) {
     /** @type {string[]} */
     const said = [];
     try {
@@ -354,9 +367,14 @@ export async function dbMain(
       : [];
   let db;
   try {
-    db = await open(hub.url);
+    // --db: an empty env, so a refused password never tries this machine's staged hub URL.
+    db = given === undefined ? await open(hub.url) : await open(hub.url, { env: {} });
   } catch (e) {
     if (!(e instanceof HubDown)) throw e;
+    if (given !== undefined && hub.url.startsWith("pglite:") && e.message.includes("@electric-sql/pglite")) {
+      err(PGLITE_MISSING);
+      return 1;
+    }
     if (verb === "status") {
       out(`hub: ${shown}\nreachable: no (${maskUrl(e.message)})`);
       for (const l of hubLines) out(l);

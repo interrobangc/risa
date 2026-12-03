@@ -4,14 +4,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { dbMain, maskUrl, pinsOf } from "./db-cli.mjs";
+import { PGLITE_MISSING, dbMain, maskUrl, pinsOf } from "./db-cli.mjs";
 import { URL_FILE } from "./db-setup.mjs";
-import { LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
+import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "./machine.mjs";
 import { hermeticEnv } from "./test-env.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const DB_CLI = fileURLToPath(new URL("./db-cli.mjs", import.meta.url));
+const RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:hunter2-secret@127.0.0.1:1/fleet";
 const FILES = migrationFiles().map((f) => `${String(f.n).padStart(3, "0")}-${f.name}`);
@@ -64,6 +65,83 @@ describe("risa db migrate", () => {
     expect(status.out).toContain(`pending: ${FILES.length} (${FILES.join(", ")})`);
     // Still pending: a real run applies them all.
     expect(db(["migrate"], env).out.trim().split("\n")).toEqual(FILES.map((f) => `applied ${f}`));
+  });
+});
+
+describe("risa db migrate --db <url> (RISA-1912)", () => {
+  // HOME empty (no machine config, no staged URL) and RISA_HUB_URL at a dead server: only
+  // the given URL may be used.
+  const bare = () => envWith({ RISA_HUB_URL: DEAD });
+
+  it("applies every migration to the given database, and a second run says nothing is pending", () => {
+    const env = bare();
+    const url = pglite();
+    const first = db(["migrate", "--db", url], env);
+    expect(first.err).toBe("");
+    expect(first.status).toBe(0);
+    expect(first.out.trim().split("\n")).toEqual(FILES.map((f) => `applied ${f}`));
+    const again = db(["migrate", "--db", url], env);
+    expect(again.status).toBe(0);
+    expect(again.out.trim()).toBe(`nothing pending: schema ${TOP}`);
+  });
+
+  it("--dry-run lists the pending files and applies none", () => {
+    const env = bare();
+    const url = pglite();
+    const dry = db(["migrate", "--dry-run", "--db", url], env);
+    expect(dry.status).toBe(0);
+    expect(dry.out.trim().split("\n")).toEqual(FILES.map((f) => `would apply ${f}`));
+    expect(db(["migrate", "--db", url], env).out.trim().split("\n")).toEqual(
+      FILES.map((f) => `applied ${f}`),
+    );
+  });
+
+  /** dbMain(ARGV) with CONNECT; its code, stderr lines and the opts connect saw. */
+  async function run(/** @type {string[]} */ argv, /** @type {any} */ connect) {
+    /** @type {string[]} */
+    const errs = [];
+    /** @type {unknown[]} */
+    const seen = [];
+    const code = await dbMain(argv, {
+      env: { ...bare(), RISA_HUB_URL: DEAD },
+      out: () => {},
+      err: (l) => errs.push(l),
+      connect: /** @type {any} */ (
+        async (/** @type {string} */ url, /** @type {unknown} */ opts) => (seen.push(opts), connect(url))
+      ),
+    });
+    return { code, errs, seen };
+  }
+
+  it("a pglite: URL without the PGlite package is one line, exit 1, and connect gets an empty env", async () => {
+    const r = await run(["migrate", "--db", "pglite:/nowhere"], () => {
+      throw new HubDown("the @electric-sql/pglite package isn't installed: run risa install 0.0.0");
+    });
+    expect(r).toEqual({ code: 1, errs: [PGLITE_MISSING], seen: [{ env: {} }] });
+  });
+
+  it("a postgres: URL that doesn't answer prints as the plain command does, its password masked", async () => {
+    const r = await run(["migrate", "--db", DEAD], () => {
+      throw new HubDown("the hub at postgres://fleet:***@127.0.0.1:1/fleet doesn't answer: refused");
+    });
+    expect(r.code).toBe(1);
+    expect(r.errs).toEqual([
+      "db migrate: the hub at postgres://fleet:***@127.0.0.1:1/fleet doesn't answer: refused",
+    ]);
+  });
+
+  it("runs through bin/risa in a project with no machine config", () => {
+    const project = testTempDir("db-cli-project-");
+    runGroup("git", ["init", "-q"], { cwd: project, limit: 30 });
+    const r = runGroup(RISA, ["db", "migrate", "--db", pglite()], {
+      cwd: project,
+      encoding: "utf8",
+      env: bare(),
+      limit: 60,
+    });
+    expect(String(r.stderr)).toBe("");
+    expect(r.status).toBe(0);
+    expect(String(r.stdout).trim().split("\n")).toEqual(FILES.map((f) => `applied ${f}`));
   });
 });
 
@@ -133,7 +211,7 @@ describe("no hub configured", () => {
   it("refuses an unknown argument with the usage, exit 2", () => {
     const r = db(["status", "--dry-run"], envWith({ RISA_HUB_URL: pglite() }));
     expect(r.status).toBe(2);
-    expect(r.err).toContain("usage: risa db migrate [--dry-run] | risa db status");
+    expect(r.err).toContain("usage: risa db migrate [--dry-run] [--db <url>] | risa db status");
   });
 });
 
