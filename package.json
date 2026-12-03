@@ -28,6 +28,7 @@
     "format:check": "node loops/format-check.mjs --check",
     "docs:budget": "node loops/docs-budget.mjs",
     "docs:headings": "node loops/docs-headings.mjs",
+    "typecheck": "node loops/typecheck.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm test"
   },
   "devDependencies": {
@@ -37,6 +38,7 @@
     "globals": "17.14.0",
     "postgres": "4.1.1",
     "prettier": "3.10.1",
+    "typescript": "7.0.2",
     "vitest": "5.1.0"
   },
   "peerDependencies": {
