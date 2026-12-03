@@ -793,7 +793,12 @@ Its notes:
 $item_notes}"
       fi
     fi
-    if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
+    if [[ -d $dir ]]; then
+      echo "Worktree hotfix-$name already exists at $dir."
+      # A rerun with no fix text starts a fresh session that has no fix in its prompt (RISA-1633).
+      [[ -n $fix ]] || ((!open)) ||
+        echo "hotfix: no fix given, so hotfix-$name's new session starts with none in its prompt: give the fix as the last argument to brief it." >&2
+    else "$bin/new.sh" hotfix "$name"; fi
     # Who started it (RISA-1562), in its session record (sessions.mjs), which its
     # prompt and land.sh read: a user-started hotfix asks "PR or local?", any other
     # runs through. --by sets it; else a first start records user from a terminal
