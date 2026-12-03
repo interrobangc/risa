@@ -65,7 +65,7 @@ describe("the route table", () => {
     const problems = [];
     const labels = caseLabels();
     const chain = chainWords();
-    expect(labels).toContain("doc");
+    expect(labels).toContain("plan");
     expect(chain.map((c) => c.word)).toContain("backlog");
     for (const w of labels)
       if (!findRoute(w)) problems.push(`routes: no entry for prd.sh's "${w}" (add it to loops/routes.ts)`);
@@ -92,6 +92,10 @@ describe("the route table", () => {
       if (r.kind === "bash" && !labels.includes(r.name))
         problems.push(
           `routes: ${r.name} is bash but prd.sh has no arm for it (add the arm, or change its kind)`,
+        );
+      if (r.kind === "pass" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
+        problems.push(
+          `routes: ${r.name} is pass but prd.sh still has an arm for it (remove the arm: the table starts it)`,
         );
       if (r.kind === "front" && !chain.some((c) => c.word === r.name && !c.args))
         problems.push(
