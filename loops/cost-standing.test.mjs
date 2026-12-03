@@ -19,7 +19,15 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
-import { STALE_LOCK_MS, standingTranscripts, sweepPaths, sweepStanding } from "./cost-standing.mjs";
+import {
+  STALE_LOCK_MS,
+  backfillNamed,
+  standingTranscripts,
+  sweepPaths,
+  sweepStanding,
+} from "./cost-standing.mjs";
+import { claudeTag } from "./heartbeat.mjs";
+import { projectFolder } from "./host.mjs";
 import { costKindsSchema, costRows } from "./hub-cost.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
@@ -367,6 +375,56 @@ describe("sweepStanding", () => {
       ["sb-t1", "tender", false],
       ["sb-x1", "tender", true],
     ]);
+  });
+});
+
+describe("backfillNamed (RISA-1813)", () => {
+  it("tags a named backlog transcript once, leaves the others out and removes the stamp", () => {
+    const root = testTempDir("cost-standing-backfill-");
+    const main = join(root, "main");
+    const projects = join(root, "projects");
+    const folder = join(projects, projectFolder(main));
+    const log = join(main, ".loops", ".run-log.jsonl");
+    const env = { ...process.env, RISA_CLAUDE_PROJECTS: projects, RISA_RUN_LOG: log };
+    const title = (/** @type {string} */ t) => JSON.stringify({ type: "custom-title", customTitle: t });
+    const named = join(folder, "n1.jsonl");
+    put(named, jsonl(user("shape"), title("backlog - shape-up (risa)"), reply("bf-n1")));
+    put(join(folder, "p1.jsonl"), jsonl(title("backlog"), reply("bf-p1")));
+    put(join(folder, "o1.jsonl"), jsonl(title("velocity"), reply("bf-o1")));
+    const { stamp } = sweepPaths(main, env);
+    put(stamp, JSON.stringify({ since: "2026-12-01T00:00:00.000Z" }));
+
+    expect(backfillNamed(main, { env })).toEqual({ tagged: 1, found: 1 });
+    const events = () =>
+      readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l));
+    expect(
+      events().map(({ kind, sessionKind, name, id, transcript }) => ({
+        kind,
+        sessionKind,
+        name,
+        id,
+        transcript,
+      })),
+    ).toEqual([
+      {
+        kind: "session-claude",
+        sessionKind: "backlog",
+        name: "backlog-shape-up",
+        id: "n1",
+        transcript: named,
+      },
+    ]);
+    expect(existsSync(stamp)).toBe(false);
+    expect(backfillNamed(main, { env })).toEqual({ tagged: 0, found: 1 });
+    expect(events()).toHaveLength(1);
+  });
+
+  it("claudeTag tags a named backlog session as backlog", () => {
+    const input = { session_id: "c1", transcript_path: "/fixture/projects/-fixture-main/c1.jsonl" };
+    expect(claudeTag({ kind: "backlog" }, "backlog-shape-up", input)?.sessionKind).toBe("backlog");
   });
 });
 

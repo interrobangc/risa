@@ -600,6 +600,20 @@ export const SKEPTIC_CHECKLIST = `Most send-backs are one of these; check the PR
 7. **Asked, not assumed:** a decision _What to ask_ says to ask (scope, existing data, a new default-on behaviour).
 8. **One story:** PRD, plan and role docs agree; a slice names the tests and goldens pinning a shape it changes.`;
 
+/**
+ * The plan skeptic's checklist: the handbook's _The skeptic pass_, the eight reasons and
+ * the slice-size rule. The plan brief carries it, and the planner's prompt carries the
+ * same text before it writes (`skeptic.mjs checklist plan`, RISA-1661), so the two
+ * can't drift.
+ */
+export const planChecklist = (r) => `What to look for:
+
+${r.skepticPass}
+
+${SKEPTIC_CHECKLIST}
+
+${SLICE_SIZE_RULE}`;
+
 const JOB = {
   ask: (r) =>
     `A session wants to ask the user the question in the evidence. Decide whether it is really the user's.
@@ -618,13 +632,7 @@ Answer **go** when it does: the failure is unrelated or already covered, or the 
 
 Answer **go** when they hold up. Answer **send-back** when they don't. The planner reworks a send-back and runs you once more; a second send-back becomes a question for the user.
 
-What to look for:
-
-${r.skepticPass}
-
-${SKEPTIC_CHECKLIST}
-
-${SLICE_SIZE_RULE}
+${planChecklist(r)}
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
   stall: (r) =>

@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import {
@@ -16,6 +16,7 @@ import {
   claudeConfigDirOf,
   configFor,
   gitTooOld,
+  inboxModelOf,
   loadMachineConfig,
   machineConfigPath,
   machineProblems,
@@ -199,6 +200,29 @@ describe("the sessions' permission mode (RISA-1391)", () => {
     expect(machineProblems({ repos: [], sessions: "auto" })).toEqual([
       expect.stringMatching(/^sessions: must be an object/),
     ]);
+  });
+});
+
+describe("the inbox session's model (RISA-1823)", () => {
+  it("is sessions.inboxModel, a model name, else opus; machine.mjs inbox-model prints it", () => {
+    const sonnet = { repos: [], sessions: { inboxModel: "sonnet" } };
+    expect(machineProblems(sonnet)).toEqual([]);
+    expect(
+      machineProblems({ repos: [], sessions: { permissionMode: "auto", inboxModel: "claude-sonnet-5-5" } }),
+    ).toEqual([]);
+    for (const inboxModel of ["", 5, "claude sonnet"])
+      expect(machineProblems({ repos: [], sessions: { inboxModel } })).toEqual([
+        "sessions.inboxModel: must be a model name (letters, digits, . _ : -)",
+      ]);
+    expect(inboxModelOf(loadMachineConfig({ path: machineFile(sonnet) }))).toBe("sonnet");
+    expect(inboxModelOf(null)).toBe("opus");
+    expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [] }) }))).toBe("opus");
+    expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [], sessions: {} }) }))).toBe("opus");
+    const r = runGroup(process.execPath, [join(HERE, "machine.mjs"), "inbox-model"], {
+      env: { ...process.env, RISA_MACHINE_CONFIG: machineFile(sonnet) },
+      encoding: "utf8",
+    });
+    expect([r.status, r.stdout]).toEqual([0, "sonnet\n"]);
   });
 });
 

@@ -272,6 +272,19 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(forced.stdout).toContain("Merged dev into prd/throwaway-x");
   });
 
+  // RISA-1592: a fully landed branch has no file of its own, so the skip left it at
+  // its stale tip and the next slice branched from there.
+  it("sync fast-forwards a fully landed branch to dev, with no merge commit", () => {
+    started();
+    git("merge", "-q", "--no-ff", "-m", "land", "prd/throwaway-x");
+    toDev({ "web/dev.ts": "d" });
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("fast-forwarded it to dev");
+    expect(r.stdout).not.toContain("needs no merge");
+    expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "dev"));
+  });
+
   it("sync merges when dev brings something risky", () => {
     started();
     toDev({ "eslint.config.js": "export default [];" });
@@ -412,5 +425,139 @@ exec ${JSON.stringify(realGit)} "$@"
     const r = syncIt();
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("up to date");
+  });
+});
+
+// RISA-1691: a red gate on a tip that lacks the trunk's changes, where no sync was due
+// (the trunk's files are none of the branch's): the trunk may have fixed the failure,
+// so land syncs once and the gate tests the synced tip. A stub around gh-ci.mjs moves
+// origin/dev when the gate downloads one of the runs named in $GH_MOVE_ON.
+describe("land.sh on a red gate over an unsynced tip", () => {
+  const TEST = "web/x.test.ts";
+  const red = (tip = "", runId = "11") => ({
+    version: 1,
+    commit: tip,
+    runId,
+    tier: "components",
+    ranTier: "components",
+    kind: "file",
+    flaky: [],
+    brake: { jobs: [], tests: [], files: [] },
+    failed: {
+      tests: [{ job: "unit", file: TEST, name: "fails" }],
+      files: [TEST],
+      jobs: ["unit"],
+      unnamedJobs: [],
+    },
+  });
+  const green = {
+    ...red(),
+    runId: "902",
+    kind: "green",
+    failed: { tests: [], files: [], jobs: [], unnamedJobs: [] },
+  };
+  const ci = (requested) => {
+    const tip = git("rev-parse", "prd/throwaway-x");
+    writeFileSync(
+      join(root, "fixture.json"),
+      JSON.stringify({ byCommit: { [tip]: [{ id: 11, tier: "components", verdict: red(tip) }] }, requested }),
+    );
+    return tip;
+  };
+  const hook = () => {
+    const other = join(root, "mover");
+    const moves = join(root, "moves");
+    writeFileSync(
+      join(root, "gh-move.mjs"),
+      `import { execFileSync } from "node:child_process";
+if (process.argv[3] === "download" && (process.env.GH_MOVE_ON ?? "").split(",").includes(process.argv[4])) {
+  const sh = (...a) => execFileSync("bash", ["-c", a.join(" && ")], { stdio: "ignore" });
+  sh(
+    ${JSON.stringify(`[[ -d ${other} ]] || git clone -q -b dev ${join(root, "origin.git")} ${other}`)},
+    ${JSON.stringify(`cd ${other} && git pull -q origin dev && echo "$RANDOM$$" > web/moved-$$.ts && git add -A`)},
+    ${JSON.stringify(`cd ${other} && git -c user.email=t@example.com -c user.name=T commit -qm moved && git push -q origin dev`)},
+    ${JSON.stringify(`git -C ${repo} fetch -q origin dev && echo moved >> ${moves}`)},
+  );
+}
+await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
+`,
+    );
+    return () => (existsSync(moves) ? readFileSync(moves, "utf8").trim().split("\n").length : 0);
+  };
+  const land = (extra = {}, ...args) =>
+    runGroup(
+      "bash",
+      ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user", ...args],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        limit: 300,
+        env: {
+          ...process.env,
+          ...env(),
+          GH_CI: join(root, "gh-move.mjs"),
+          PATH: `${join(root, "bin")}:${process.env.PATH}`,
+          RISA_PR_THROWAWAY: "1",
+          PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+          PR_HEAD_REMOTE: "1",
+          ...extra,
+        },
+      },
+    );
+  const refusedRed = (r) => {
+    expect(r.status, r.stdout + r.stderr).not.toBe(0);
+    expect(r.stderr).toContain("the components gate refused prd/throwaway-x");
+  };
+
+  it("syncs once, has CI test the synced tip, and lands when that is green", () => {
+    started({ "web/b.ts": "2", [OWN]: "own" });
+    toDev({ "web/dev.ts": "d" });
+    hook();
+    const first = ci(green);
+    const r = land();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain(
+      "the components gate failed on a tip that lacks origin/dev's changes): land syncs",
+    );
+    expect(r.stdout).toContain("check: CI green at components");
+    const synced = git("rev-parse", "prd/throwaway-x");
+    expect(synced).not.toBe(first);
+    expect(readFileSync(join(root, "fixture.json.902"), "utf8")).toBe(synced);
+    expect(
+      execFileSync("git", ["-C", repo, "merge-base", "--is-ancestor", "origin/dev", "prd/throwaway-x"])
+        .length,
+    ).toBe(0);
+  });
+
+  it("refuses a red gate with no trunk drift, with no sync", () => {
+    started({ "web/b.ts": "2", [OWN]: "own" });
+    hook();
+    const first = ci(green);
+    refusedRed(land());
+    expect(git("rev-parse", "prd/throwaway-x")).toBe(first);
+    atTip();
+  });
+
+  it("refuses a red gate over a drifted trunk once land has synced", () => {
+    started({ "web/b.ts": "2", [OWN]: "own" });
+    toDev({ "web/dev.ts": "d" });
+    const moves = hook();
+    ci(red("", "902"));
+    const r = land({ GH_MOVE_ON: "902" });
+    refusedRed(r);
+    expect(r.stdout.match(/land syncs prd\/throwaway-x/g)).toHaveLength(1);
+    expect(moves()).toBeGreaterThan(0);
+  });
+
+  it("refuses a red gate over a drifted trunk with --fixes, with no sync", () => {
+    started({ "web/b.ts": "2", [OWN]: "own" });
+    const moves = hook();
+    const first = ci(green);
+    const r = land({ GH_MOVE_ON: "11" }, "--fixes", "B-9");
+    refusedRed(r);
+    expect(moves()).toBeGreaterThan(0);
+    expect(r.stdout).not.toContain("land syncs");
+    expect(git("rev-parse", "prd/throwaway-x")).toBe(first);
+    atTip();
   });
 });

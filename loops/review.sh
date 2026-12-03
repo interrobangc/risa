@@ -8,7 +8,7 @@
 # stale verdict that doesn't carry asks once by itself (Codex leaves some
 # pushes unreviewed).
 #
-#   review.sh <topic|branch> [--json] [--wait [min]] [--again] [--resolve <threadId>]…
+#   review.sh <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>]… [--resolve <threadId>]…
 #
 #   (no option)        print the verdict and the findings (priority, file:line,
 #                      title, thread link and id)
@@ -17,6 +17,9 @@
 #                      push by itself; this asks again on the same head); with
 #                      --wait, it first waits (up to 5 min, REVIEW_TAKE_UP
 #                      seconds) for Codex to take it up, and exits 75 if it never does
+#   --reply <id> <text>  reply on a thread first (before any --resolve, so
+#                      --reply X "why" --resolve X answers and closes it in one
+#                      call); repeatable
 #   --resolve <id>     resolve a thread first: a fixed finding (Codex leaves its
 #                      threads open, outdated) or a declined one (reply on the
 #                      thread with the reason first); repeatable
@@ -46,18 +49,24 @@ fail() { echo "$*" >&2; exit 3; }
 # say LINE… → a progress line: stdout, or stderr with --json (stdout is the verdict).
 say() { if ((json)); then echo "$*" >&2; else echo "$*"; fi; }
 
-what="" json=0 wait="" again=0 resolve=()
+what="" json=0 wait="" again=0 resolve=() reply=()
 while (($#)); do
   case $1 in
     --json) json=1 ;;
     --again) again=1 ;;
+    --reply)
+      [[ -n ${2:-} && $2 != -* ]] || fail "--reply needs a thread id and a text"
+      [[ -n ${3:-} && $3 != -* ]] || fail "--reply $2 needs a text (not starting with -)"
+      reply+=("$2" "$3")
+      shift 2
+      ;;
     --resolve) [[ -n ${2:-} && $2 != -* ]] || fail "--resolve needs a thread id"; resolve+=("$2"); shift ;;
     --wait)
       wait=20
       if [[ ${2:-} =~ ^[0-9]+$ ]]; then wait=$2; shift; fi
       ((wait > 0)) || fail "--wait takes whole minutes over 0"
       ;;
-    -*) fail "review: unknown option $1 (--json, --wait [min], --again, --resolve <threadId>)" ;;
+    -*) fail "review: unknown option $1 (--json, --wait [min], --again, --reply <threadId> <text>, --resolve <threadId>)" ;;
     *) [[ -z $what ]] || fail "review: one branch or topic"; what=$1 ;;
   esac
   shift
@@ -69,6 +78,15 @@ branch=$(pr_branch "$what")
 number=$(pr_for "$branch") || fail "gh couldn't list $branch's PRs (gh auth status?)"
 [[ -n $number ]] || fail "no open PR from $branch into $trunk (${prd_cmd} pr ${branch#"$prd_prefix"})"
 
+# Replies first: a declined finding gets its reason before its thread closes.
+for ((i = 0; i < ${#reply[@]}; i += 2)); do
+  id=${reply[i]}
+  # shellcheck disable=SC2016
+  host_cli gh api graphql -f id="$id" -f body="${reply[i + 1]}" \
+    -f query='mutation($id: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $id, body: $body }) { comment { id } } }' \
+    >/dev/null || fail "couldn't reply on thread $id"
+  say "replied $id"
+done
 for id in ${resolve[@]+"${resolve[@]}"}; do
   # shellcheck disable=SC2016
   out=$(host_cli gh api graphql -f id="$id" -f query='mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id isResolved } } }' \

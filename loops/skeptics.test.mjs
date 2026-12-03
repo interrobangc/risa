@@ -23,6 +23,7 @@ import {
   questionHash,
   readRules,
   recordVerdict,
+  planChecklist,
   skepticBrief,
   useRecord,
 } from "./skeptics.mjs";
@@ -493,6 +494,17 @@ describe("the brief", () => {
     expect(pass).toContain("**A second send-back**");
     expect(pass).not.toMatch(/^\d\. /m);
     for (const title of titles) expect(pass).not.toContain(`**${title}:**`);
+  });
+
+  it("the plan checklist is the plan brief's own text, and only the plan brief's (RISA-1661)", () => {
+    const list = planChecklist(rules());
+    for (const part of [rules().skepticPass, SKEPTIC_CHECKLIST, SLICE_SIZE_RULE])
+      expect(list).toContain(part);
+    expect(skepticBrief("plan", { evidence: "x", rules: rules() })).toContain(list);
+    for (const kind of ["ask", "land"])
+      expect(skepticBrief(kind, { evidence: "x", rules: rules() })).not.toContain(list);
+    const plan = { topic: "d", text: "# d plan\n", prd: null };
+    expect(skepticBrief("design", { evidence: "x", rules: rules(), plan })).not.toContain(list);
   });
 
   it("the design brief carries the plan, its hash, the preferences, all seven checks and the Fable rerun", () => {
