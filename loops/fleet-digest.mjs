@@ -6,13 +6,18 @@
 //
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
-//   { v: 1, project, machine, account, release, at, dispatcher: { paused, drain, cap },
+//   { v: 1, project, machine, account, release, running, at, dispatcher: { paused, drain, cap },
 //     usage, lanes: { running, cap }, next, offer, rows, asks, items, charter, cut }
 //
 // `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
 // (`SAMPLE`, no dash; null when unknown) and `max` the highest id number among the items
 // the tick gave, archived ones included (`all`, RISA-1763; null with none), which another project's unblock pass reads to tell a
 // finished item from an unknown one; a blocked row keeps its `waits`. The cut keeps both.
+//
+// `release` is the project's pin, or for a project with no pin (Risa) only its checkout's
+// version; `running` (fleet-backlog) is the release the dispatcher itself runs (pin.mjs
+// runningRelease of its own folder; null from a checkout), which `backlog to-hub` reads.
+// An older reader ignores the key: parseDigest checks `v` alone.
 //
 // `offer` (RISA-1194): the start the home's pick chose but couldn't run (the load gate
 // busy, or the machine's lane cap full), `{ topic, at, needs }`, or null; an urgent part.
@@ -114,7 +119,7 @@ const CLOSED = new Set(["done", "live", "dropped"]);
 
 /**
  * @typedef {{ v: 1, project: string, machine: string, account: string, release: string | null,
- *   at: string, dispatcher: { paused: boolean, drain: string | null, cap: number | null },
+ *   running: string | null, at: string, dispatcher: { paused: boolean, drain: string | null, cap: number | null },
  *   usage: { fiveHour: number | null, sevenDay: number | null, resetsAt: string | null } | null,
  *   lanes: { running: string[], cap: number | null },
  *   next: { action: string, topic: string | null, why: string | null } | null,
@@ -128,7 +133,7 @@ const CLOSED = new Set(["done", "live", "dropped"]);
 /**
  * The digest from the tick's facts. Pure.
  * @param {{ project: string, machine: string, account?: string | null, release?: string | null,
- *   now: number, facts: Record<string, any>, choice?: Record<string, any> | null,
+ *   running?: string | null, now: number, facts: Record<string, any>, choice?: Record<string, any> | null,
  *   usage?: Record<string, any> | null, items?: Record<string, any>[] | null,
  *   charter?: string | null, offer?: { topic: string, at: string, needs?: string[] } | null,
  *   prefix?: string | null, all?: Record<string, any>[] | null }} input
@@ -143,6 +148,7 @@ export function digestOf({
   machine,
   account,
   release,
+  running = null,
   now,
   facts,
   choice,
@@ -193,6 +199,7 @@ export function digestOf({
     machine,
     account: account || "default",
     release: release ?? null,
+    running: running ?? null,
     at: /** @type {string} */ (iso(now)),
     dispatcher: { paused: Boolean(facts.paused), drain: facts.drain?.state ?? null, cap: prds },
     usage: usage?.known
