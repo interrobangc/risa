@@ -71,6 +71,8 @@
         "loops/recover-lib.mjs",
         "loops/recover.sh",
         "loops/rm.sh",
+        "loops/route.ts",
+        "loops/routes.ts",
         "loops/stack-lib.sh",
         "loops/stack.sh",
         "loops/status-extra.mjs",
