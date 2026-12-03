@@ -687,6 +687,17 @@ export function inboxStore(config) {
 }
 
 /**
+ * A config's store name: its inbox file's stem, else its name (the name `message` takes,
+ * homes.json keys and the hub keys a project's rows by). Here, not in peers.mjs (which
+ * re-exports it), so the asks store reads it without the inbox store's modules.
+ * @param {Record<string, any>} config
+ */
+export const storeNameOf = (config) => {
+  const s = inboxStore(config);
+  return s ? s.file.replace(/\.md$/, "") : config.name;
+};
+
+/**
  * The project's planning store, or null without `inbox.planning`: the inbox store's
  * repo, the project's planning folder there (`folder`, named for the project's store
  * name: its inbox file's stem, as peers.mjs's storeNameOf has it) and the backlog's
