@@ -425,6 +425,10 @@ export function claimPending(
   mkdirSync(dir, { recursive: true });
   const own = procOf(pid, now);
   const startedMs = own ? own.startedMs : now;
+  const got = takeClaim(dir, name, pid, startedMs, procOf, now);
+  if ("held" in got) return got;
+  // Checked with the claim held: a wrapper that ran ahead writes its record before it drops its
+  // claim, so once this one holds the claim, a session that started meanwhile is on record.
   const r = readRecord(dir, name);
   // ps gives PID's start to the second, rounded late (startedMs is never before it), and the
   // record's `started` is cut to the second (never after it): so a record later than startedMs
@@ -434,8 +438,26 @@ export function claimPending(
     r.pid !== pid &&
     isLive(r, procOf(r.pid, now), now) &&
     Date.parse(r.started ?? "") > startedMs
-  )
+  ) {
+    releasePending(dir, name, pid);
     return { held: r.pid };
+  }
+  return got;
+}
+
+/**
+ * Takes NAME's claim file for PID (claimPending's): {ok: true}, or {held: pid} for another live
+ * wrapper's.
+ * @returns {{ ok: true } | { held: number }}
+ */
+function takeClaim(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {number} */ pid,
+  /** @type {number} */ startedMs,
+  /** @type {typeof processOf} */ procOf,
+  /** @type {number} */ now,
+) {
   const f = pendingFileOf(dir, name);
   const body = `${JSON.stringify({ pid, started: new Date(startedMs).toISOString() })}\n`;
   // A dead claim is replaced only under a guard (`<name>.pending.takeover`, made atomically):

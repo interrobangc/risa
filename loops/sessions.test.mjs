@@ -51,7 +51,7 @@ const INBOX_SETTINGS = expect.stringMatching(
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -464,6 +464,8 @@ describe("the start claim (RISA-1961)", () => {
     expect(claimPending(dir, "coordinator", 200, ps, Date.parse("2026-12-03T19:15:29Z"))).toEqual({
       held: 300,
     });
+    // Refused with the claim taken: the claim goes again.
+    expect(readPending(dir, "coordinator")).toBeNull();
     // A session that was already running when this wrapper began (a second start by hand) isn't refused.
     const later = procs({ 400: "2026-12-03T19:16:00Z", 300: "2026-12-03T19:15:28Z" });
     expect(claimPending(dir, "coordinator", 400, later, Date.parse("2026-12-03T19:16:01Z"))).toEqual({
@@ -475,29 +477,34 @@ describe("the start claim (RISA-1961)", () => {
 describe("session.sh", () => {
   it("exits before claude while another live wrapper is still starting the name, and leaves no claim of its own (RISA-1961)", async () => {
     // A live process stands in for the first wrapper, stalled before its exec.
-    const other = start("sleep", ["30"]);
-    const proc = processOf(/** @type {number} */ (other.child.pid));
+    const other = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    const proc = processOf(/** @type {number} */ (other.pid));
     expect(proc).not.toBeNull();
     mkdirSync(sessions, { recursive: true });
-    const claim = { pid: other.child.pid, started: new Date(proc?.startedMs ?? 0).toISOString() };
+    const claim = { pid: other.pid, started: new Date(proc?.startedMs ?? 0).toISOString() };
     writeFileSync(join(sessions, "coordinator.pending"), JSON.stringify(claim));
     const r = run("session.sh", ["coordinator", "--", "x"], { STUB_NAME: "coordinator" });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(
-      new RegExp(`coordinator is already starting or started \\(pid ${other.child.pid}\\)`),
-    );
+    expect(r.stderr).toMatch(new RegExp(`coordinator is already starting or started \\(pid ${other.pid}\\)`));
     expect(existsSync(join(state, "pid"))).toBe(false);
     expect(existsSync(join(sessions, "coordinator.json"))).toBe(false);
     expect(JSON.parse(readFileSync(join(sessions, "coordinator.pending"), "utf8"))).toEqual(claim);
     // Once that wrapper is gone, its claim is stale: the next start takes it, and drops it at the exec.
-    process.kill(/** @type {number} */ (other.child.pid), "SIGKILL");
-    await other.done;
-    const first = start("bash", [scripts("session.sh"), "coordinator", "--", "x"], { STUB_MODE: "wait" });
+    other.stopGroup();
+    await until(() => processOf(/** @type {number} */ (other.pid)) === null);
+    const ticks = String(Math.round(scaledWait(10_000) / 100));
+    const first = spawnGroup("bash", [scripts("session.sh"), "coordinator", "--", "x"], {
+      cwd: main,
+      env: { ...env, STUB_MODE: "wait", STUB_TICKS: ticks },
+      stdio: "ignore",
+      limit: 60,
+    });
+    const ended = new Promise((resolve) => first.on("close", resolve));
     await until(() => existsSync(join(state, "ready")));
     expect(existsSync(join(sessions, "coordinator.pending"))).toBe(false);
     expect(record("coordinator")).toMatchObject({ pid: stubPid() });
     process.kill(stubPid(), "SIGTERM");
-    await first.done;
+    await ended;
   });
 
   it("records the session at start and after it exits, passing its exit code on", () => {
