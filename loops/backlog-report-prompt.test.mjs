@@ -6,6 +6,8 @@
 // project and on a copy of its config that sets tool.self, in a temp dir. The watch
 // (self-healing-2): a report's `[signal <key>]` tag is kept word for word, and a finished
 // item a tagged report matches is reopened only when its commit is in the named release.
+// The coordinator's and the tender's copies of the rule (prompts/coordinator.sh,
+// prompts/tender.sh) carry the same signal rules word for word.
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -17,9 +19,17 @@ import { tempDir } from "./test-temp.mjs";
 const reportsLine = (/** @type {string} */ out) =>
   out.split("\n").find((l) => l.startsWith("- **Reports**")) ?? "";
 
+/** The line that files a report in a rendered prompt: the backlog's and the coordinator's
+ * `- **Reports**`, the tender's `- **Filing a report**`. */
+const filingLine = (/** @type {string} */ out) =>
+  out.split("\n").find((l) => l.startsWith("- **Reports**") || l.startsWith("- **Filing a report**")) ?? "";
+
+const COPIES = [["coordinator"], ["tender"]];
+
 /** @type {string} */ let root;
 /** @type {string} */ let sampleOut;
 /** @type {string} */ let selfOut;
+/** @type {Record<string, string>} */ const copiesOut = {};
 
 beforeAll(() => {
   root = realpathSync(tempDir("backlog-report-prompt-"));
@@ -28,6 +38,16 @@ beforeAll(() => {
   const selfConfig = join(root, "risa.json");
   writeFileSync(selfConfig, JSON.stringify({ ...sample, tool: { ...sample.tool, self: true } }, null, 2));
   selfOut = renderPrompts(selfConfig, { cases: [["backlog"]] });
+  for (const [where, config] of [
+    ["sample", SAMPLE_CONFIG],
+    ["self", selfConfig],
+  ]) {
+    const out = renderPrompts(config, { cases: COPIES });
+    for (const part of out.split(/^(?====== )/m)) {
+      const kind = part.match(/^===== (\w+) \(exit 0\)\n/)?.[1];
+      if (kind) copiesOut[`${kind} ${where}`] = part;
+    }
+  }
 }, 60_000);
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -82,5 +102,37 @@ describe("the backlog prompt's receiver rule", () => {
   it("keeps the tag in a --risa forward's what only where it forwards (not in Risa's own repo)", () => {
     expect(reportsLine(sampleOut)).toContain("and in the what of a `--risa` forward.");
     expect(reportsLine(selfOut)).not.toContain("`--risa` forward");
+  });
+});
+
+describe("the coordinator's and the tender's copies of the rule", () => {
+  const SIGNAL_KEEP =
+    "Keep a report's `[signal <key>]` tag word for word in a new item's title and its note, in the note on a matched open item and in the reopen's `--why`";
+  const cases = COPIES.flatMap(([kind]) => [
+    [kind, "in a project other than Risa", "sample"],
+    [kind, "in Risa's own repo (tool.self)", "self"],
+  ]);
+
+  it.each(cases)("%s, %s: keeps the signal tag and reopens on a shipped release only", (kind, _, where) => {
+    const line = filingLine(copiesOut[`${kind} ${where}`] ?? "");
+    expect(line).toContain("`risa backlog similar <what>`");
+    expect(line).toContain(SIGNAL_KEEP);
+    expect(line).toContain(
+      "on a report tagged `[signal <key>]` only when the item's commit is in the release its evidence names",
+    );
+    expect(line).toContain("`git merge-base --is-ancestor <commit> v<version>`");
+    expect(line).toContain("else it gets a note: the fix hasn't reached that machine yet");
+    if (where === "sample") expect(line).toContain("and in the what of a `--risa` forward.");
+    else expect(line).not.toContain("`--risa` forward");
+  });
+
+  it.each(cases)("%s, %s: the same signal rules as the backlog prompt, word for word", (kind, _, where) => {
+    const line = filingLine(copiesOut[`${kind} ${where}`] ?? "");
+    const backlog = reportsLine(where === "sample" ? sampleOut : selfOut);
+    // From the match to the upstream sentence; the tender's line goes on with its own rules.
+    const end = "file it the same.";
+    const tail = (/** @type {string} */ l) =>
+      l.slice(l.indexOf("match it with"), l.indexOf(end) + end.length);
+    expect(tail(line)).toBe(tail(backlog));
   });
 });
