@@ -83,6 +83,11 @@
 // lock (but ci-file's trunk commit) and fetches nothing; only ingest and doctor --fix read
 // the store inbox. `path` names the hub, `commit` has nothing to commit. A hub down, too
 // old, or not configured here ends the command in one line, exit 69, nothing read or written.
+// The six queueing commands (add, note, set, done, claim, release) there always go through
+// the filing queue (backlog/backlog-queue.mjs, `<main>/.loops/.backlog-queue`): the entry
+// is written first, then the queue filed in number order, this entry last (drainQueue).
+// Filed: the usual output. Not filed: `queued f<n>: <the command> (…)`, exit 0. Every other
+// command there files the queue first when it holds an entry, waiting for no one.
 //   backlog to-store                   move the trunk's backlog, archive and plans to the inbox store
 //                                            (gh must say private; the store holds neither yet):
 //                                            one store commit, then one commit on origin/dev sets
@@ -275,12 +280,41 @@ const lockDir = join(
   `${NAME}-backlog.lock`,
 );
 
+/** The filing queue (backlog-queue.mjs) and its folder, with the setting. */
+const queueing = PLANNING ? await import("./backlog-queue.mjs") : null;
+const QUEUE_DIR = queueing ? queueing.queueDir(mainCheckout) : "";
+/** The message sender, to tell refused entries: loaded only when the queue holds an entry. */
+const sender =
+  queueing && queueing.hasEntries(QUEUE_DIR) ? (await import("../loops/message.mjs")).send : null;
+
+/**
+ * The queued entry being run (drainQueue), or null: its name, date, branch and commit stand
+ * in for this session's, so a note filed later carries the ones it was queued with.
+ * @type {{ n: number, by: string, date: string, branch: string, head: string,
+ *   commit: string | null, own: boolean, queue: { key: string, n: number, already?: boolean } } | null}
+ */
+let replaying = null;
+/** A queueing command's first run, which only checks its arguments: write() throws Checked. */
+let checking = false;
+class Checked extends Error {}
+
+/** Now, ms: RISA_CLOCK_FILE's epoch seconds when set (tests), else the clock. */
+const nowMs = () => {
+  const f = process.env.RISA_CLOCK_FILE;
+  if (f) {
+    const n = Number(readText(f)?.trim());
+    if (Number.isFinite(n)) return n * 1000;
+  }
+  return Date.now();
+};
 const today = () => {
-  const d = new Date();
+  if (replaying) return replaying.date;
+  const d = new Date(nowMs());
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const myBranch = () => tryGit(here, "branch", "--show-current") || "";
+const myBranch = () => (replaying ? replaying.branch : tryGit(here, "branch", "--show-current") || "");
 const who = () => {
+  if (replaying) return replaying.by;
   if (process.env.BACKLOG_BY) return process.env.BACKLOG_BY;
   const b = myBranch();
   return b && b !== TRUNK ? b : tryGit(here, "config", "user.name") || "unknown";
@@ -346,9 +380,20 @@ let storeFetched = false;
 // A read-only command (prd list, RISA-1250) sets this: its first read takes the last
 // fetched copy, and fetches only when there is none (no clone yet).
 let storeCached = false;
+/**
+ * On the hub: the backlog's and archive's texts from one hub read (one state for a paired
+ * read, list --all and the like), kept for the command; a write's edit sets it to the state
+ * it edits, and the write's end clears it.
+ * @type {{ backlog: string | null, archive: string | null } | null}
+ */
+let hubTexts = null;
 /** @param {"backlog" | "archive"} which */
 const storeText = (which) => {
   const h = /** @type {NonNullable<typeof home>} */ (home);
+  if (onHubNow()) {
+    hubTexts ??= h.backlogTexts(config, mainCheckout, { fetch: false });
+    return hubTexts[which];
+  }
   const textAt = (/** @type {boolean} */ fetch) =>
     (which === "backlog" ? h.backlogText : h.archiveText)(config, mainCheckout, { fetch });
   let text = textAt(!storeFetched && !storeCached);
@@ -388,7 +433,9 @@ const readArchive = (opts) => {
  * onHub). With FETCH a clone without it fetches once to look; one holding it never does.
  * @param {{ fetch?: boolean }} [opts]
  */
-const onHubNow = ({ fetch = false } = {}) => !!home && home.onHub(config, { fetch }) !== null;
+const onHubNow = ({ fetch = false } = {}) => (movedSeen ||= !!home && home.onHub(config, { fetch }) !== null);
+/** Once seen, a moved project stays moved for the command (it never moves back). */
+let movedSeen = false;
 /** The exit code for a moved project whose hub is down, too old, or not configured here. */
 const HUB_EXIT = 69;
 
@@ -559,9 +606,12 @@ function commitContents(contents, w, readHead, commits) {
  * @param {Describe | ((result: any) => Describe)} describe
  * @param {(b: import("./format.mjs").Backlog, ctx: WriteContext) => any} change
  * With `inbox.planning` it is storeWrite's.
- * @param {{ lenient?: boolean, afterCommit?: (committed: boolean) => void, trunk?: boolean }} [opts]
+ * @param {{ lenient?: boolean, afterCommit?: (committed: boolean) => void, trunk?: boolean,
+ *   requarantine?: (b: import("./format.mjs").Backlog) => string | null }} [opts]
  */
 function write(tool, describe, change, opts = {}) {
+  // A queueing command's first run only checks its arguments (queueCommand).
+  if (checking) throw new Checked();
   if (PLANNING) return storeWrite(tool, describe, change, opts);
   guardMoved();
   return withLock(() => {
@@ -715,14 +765,17 @@ function checkTrunk() {
  * @param {string} tool
  * @param {Describe | ((result: any) => Describe)} describe
  * @param {(b: import("./format.mjs").Backlog, ctx: WriteContext) => any} change
- * @param {{ lenient?: boolean, afterCommit?: (committed: boolean) => void, trunk?: boolean }} opts
+ * `requarantine` (ci-file) works the list out again from the edited backlog, inside the lock.
+ * A queued entry's replay (`replaying`) passes its queue number to the hub's write.
+ * @param {{ lenient?: boolean, afterCommit?: (committed: boolean) => void, trunk?: boolean,
+ *   requarantine?: (b: import("./format.mjs").Backlog) => string | null }} opts
  */
 function storeWrite(tool, describe, change, opts) {
   const h = /** @type {NonNullable<typeof home>} */ (home);
   const moved = onHubNow();
   return (moved ? (/** @type {() => any} */ fn) => fn() : withLock)(() => {
     const readHead = opts.trunk ? checkTrunk() : "";
-    /** @type {{ result: any, refreshed: string[], quarantine?: string | null } | null} */
+    /** @type {{ result: any, refreshed: string[], quarantine?: string | null, b: import("./format.mjs").Backlog } | null} */
     let last = null;
     const described = () => {
       const r = /** @type {NonNullable<typeof last>} */ (last);
@@ -736,39 +789,47 @@ function storeWrite(tool, describe, change, opts) {
       ];
       return amend.writeMessage({ tool, ...described(), lines });
     };
-    h.writeBacklog(
-      config,
-      (texts) => {
-        storeFetched = true; // reads inside CHANGE see this tip: writeFiles has just fetched it
-        if (texts.backlog === null) throw noStoreBacklog();
-        const b = fmt.parse(texts.backlog, opts);
-        /** @type {import("./format.mjs").Backlog | null} */
-        let archive = null;
-        const loadArchive = () =>
-          (archive ??=
-            texts.archive === null
-              ? { preamble: fmt.ARCHIVE_PREAMBLE, items: [] }
-              : fmt.parse(texts.archive, opts));
-        b.archived =
-          texts.archive === null ? [] : fmt.parse(texts.archive, { lenient: true }).items.map((i) => i.id);
-        b.reserved = [...b.archived];
-        /** @type {WriteContext} */
-        const ctx = {
-          inbox: { text: null },
-          archive: loadArchive,
-          storeInbox: { text: texts.inbox ?? null },
-        };
-        const result = change(b, ctx);
-        last = { result, refreshed: refreshStatuses(b), quarantine: ctx.quarantine };
-        return {
-          backlog: fmt.render(b),
-          archive: archive ? fmt.render(archive) : null,
-          inbox: /** @type {{ text: string | null }} */ (ctx.storeInbox).text,
-        };
-      },
-      message,
-      { inbox: tool === "ingest" || tool === "doctor" },
-    );
+    try {
+      h.writeBacklog(
+        config,
+        (texts) => {
+          storeFetched = true; // reads inside CHANGE see this tip: writeFiles has just fetched it
+          // On the hub, reads inside CHANGE see the state it edits.
+          if (moved) hubTexts = { backlog: texts.backlog, archive: texts.archive };
+          if (texts.backlog === null) throw noStoreBacklog();
+          const b = fmt.parse(texts.backlog, opts);
+          /** @type {import("./format.mjs").Backlog | null} */
+          let archive = null;
+          const loadArchive = () =>
+            (archive ??=
+              texts.archive === null
+                ? { preamble: fmt.ARCHIVE_PREAMBLE, items: [] }
+                : fmt.parse(texts.archive, opts));
+          b.archived =
+            texts.archive === null ? [] : fmt.parse(texts.archive, { lenient: true }).items.map((i) => i.id);
+          b.reserved = [...b.archived];
+          /** @type {WriteContext} */
+          const ctx = {
+            inbox: { text: null },
+            archive: loadArchive,
+            storeInbox: { text: texts.inbox ?? null },
+          };
+          const result = change(b, ctx);
+          last = { result, refreshed: refreshStatuses(b), quarantine: ctx.quarantine, b };
+          return {
+            backlog: fmt.render(b),
+            archive: archive ? fmt.render(archive) : null,
+            inbox: /** @type {{ text: string | null }} */ (ctx.storeInbox).text,
+          };
+        },
+        message,
+        { inbox: tool === "ingest" || tool === "doctor", queue: replaying?.queue },
+      );
+    } finally {
+      hubTexts = null;
+    }
+    // A replay the hub had applied before: the edit never ran, nothing after it does.
+    if (last === null && replaying?.queue?.already) throw new FiledEarlier();
     const r = /** @type {NonNullable<typeof last>} */ (last);
     /** The quarantine list's trunk commit, at the main checkout's HEAD AT. */
     const quarantine = (/** @type {string} */ at) => {
@@ -779,9 +840,15 @@ function storeWrite(tool, describe, change, opts) {
         writeFileSync(join(mainCheckout, QUARANTINE_REL), r.quarantine);
       return commitContents({ [QUARANTINE_REL]: r.quarantine }, { tool, ...described(), lines }, at, []);
     };
+    // On the hub the edit ran outside the lock: the list is worked out again inside it, on
+    // the HEAD it commits onto (RISA-1887).
     const committed = moved
       ? typeof r.quarantine === "string"
-        ? withLock(() => quarantine(checkTrunk()))
+        ? withLock(() => {
+            const at = checkTrunk();
+            if (opts.requarantine) r.quarantine = opts.requarantine(r.b);
+            return quarantine(at);
+          })
         : false
       : quarantine(readHead);
     opts.afterCommit?.(committed);
@@ -803,6 +870,10 @@ function similarPool(items) {
     ...archived.map((i) => ({ ...i, status: status(i), archived: true })),
   ];
 }
+
+/** The note naming a filed line's look-alikes. @param {ReturnType<typeof fmt.similarItems>} similar */
+const looksLikeNote = (similar) =>
+  `Looks like: ${similar.map((m) => `${m.id} (${m.status}${m.archived ? ", archived" : ""}) ${m.title}`).join("; ")}`;
 
 /**
  * File every new inbox bullet as a tracker item (status inbox) and tag it with
@@ -837,11 +908,7 @@ function ingest(b, inbox, storeText) {
     const it = fmt.add(b, { type: e.type, title, status: "inbox", ...ctx });
     const from = asked ? `From the inbox: ${asked.replace(/\n/g, " / ")}` : key ? "From the inbox" : "";
     if (from) fmt.addNote(it, { text: key ? `${from} ${fmt.keyNote(key)}` : from, ...ctx });
-    if (similar.length)
-      fmt.addNote(it, {
-        text: `Looks like: ${similar.map((m) => `${m.id} (${m.status}${m.archived ? ", archived" : ""}) ${m.title}`).join("; ")}`,
-        ...ctx,
-      });
+    if (similar.length) fmt.addNote(it, { text: looksLikeNote(similar), ...ctx });
     if (key) known?.set(key, it.id);
     else inbox.text = fmt.tagInboxLine(/** @type {string} */ (inbox.text), e.line, it.id);
     pool.push({ ...it });
@@ -1630,6 +1697,12 @@ function findings() {
   if (registry.format === "new") out.push(...reg.findings(registry.rows, b.items, archivedRows()));
   if (STORE) out.push(...storeFindings());
   if (STORE && !PLANNING) out.push(...strandedFindings());
+  for (const e of queueing?.refused(QUEUE_DIR) ?? [])
+    out.push({
+      id: `f${e.n}`,
+      problem: `was queued while the hub was down, then refused on ${String(e.refusedAt).slice(0, 10)}: ${e.argv.join(" ")} (${e.refused}); it goes 7 days after`,
+      fixable: false,
+    });
   return out;
 }
 
@@ -1913,6 +1986,12 @@ const target = (b, ctx, id, archived) =>
     ? fmt.find(ctx.archive(), id)
     : fmt.find(b, id, { archivedFlag: true });
 
+/** Whether the queue holds an entry: one to file, or a refused one to tell or let expire. */
+const queueWaiting = () => /** @type {NonNullable<typeof queueing>} */ (queueing).hasEntries(QUEUE_DIR);
+
+/** Who writes, and the day: a queued entry's when one is run. */
+const ctx = () => ({ by: who(), date: today() });
+
 const about = (list, what) => ({ ids: list, text: `${amend.idList(list)}: ${what}` });
 
 /**
@@ -2166,6 +2245,391 @@ function unblock(opts) {
   if (told) console.log(told);
 }
 
+/**
+ * One of the six queueing commands (add, set, note, claim, release, done): its write, each
+ * line it prints through SAY. Returns what the summary of a drain names (an add's id).
+ * @param {string} cmd @param {string[]} pos @param {Record<string, any>} opts
+ * @param {(line: string) => void} say
+ * @returns {string | undefined}
+ */
+function six(cmd, pos, opts, say) {
+  switch (cmd) {
+    case "add": {
+      const [type, ...words] = pos;
+      if (!type) throw new fmt.BacklogError("usage: add <type> <title…>");
+      if (opts.note !== undefined && opts.details !== undefined)
+        throw new UsageError("add: --note and --details are one flag; give one");
+      const note = opts.note ?? opts.details;
+      const it = write(
+        "add",
+        (item) => ({ ids: [item.id], text: `add ${item.id} (${item.type}) ${item.title}` }),
+        (b) => {
+          // Under the lock, before anything is written: a stop leaves the backlog as it was.
+          // A queued add filed by another command's drain is filed anyway, its look-alikes
+          // named in a note, as ingest names them.
+          const later = !!replaying && !replaying.own;
+          const matches =
+            opts.anyway && !later ? [] : fmt.similarItems(words.join(" "), similarPool(b.items));
+          if (matches.length && !later) throw new LookAlikeStop(matches);
+          const item = fmt.add(b, {
+            type,
+            title: words.join(" "),
+            prd: opts.prd,
+            status: opts.status,
+            note,
+            ...ctx(),
+          });
+          if (matches.length) fmt.addNote(item, { text: looksLikeNote(matches), ...ctx() });
+          refuseFiling(b.preamble, [item]);
+          return item;
+        },
+      );
+      say(`added ${it.id}`);
+      return it.id;
+    }
+    case "set": {
+      const at = pos.findIndex((p) => p.includes("="));
+      const list = ids(at < 0 ? pos : pos.slice(0, at));
+      const given = at < 0 ? [] : pos.slice(at);
+      const usage = `usage: set ${fmt.IDS.prefix}n… key=value… [--note TEXT] (or note=TEXT)`;
+      // A `note=<text>` pair is `--note` (alone too).
+      const notePairs = given.filter((p) => p.startsWith("note="));
+      if (notePairs.length > 1 || (notePairs.length && opts.note !== undefined))
+        throw new fmt.BacklogError(`${usage} (one note)`);
+      const note = notePairs.length ? notePairs[0].slice("note=".length) : opts.note;
+      // `waits=` goes first, so `status=blocked` beside it finds it set.
+      const pairs = given
+        .filter((p) => !p.startsWith("note="))
+        .sort((x, y) => Number(!x.startsWith("waits=")) - Number(!y.startsWith("waits=")));
+      // `--note` alone is `note`'s job; a `note=` pair alone is a set.
+      if (!pairs.length && !notePairs.length) throw new fmt.BacklogError(usage);
+      if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
+      const waits = pairs
+        .find((p) => p.startsWith("waits="))
+        ?.slice("waits=".length)
+        .trim();
+      const otherStatus = pairs.find((p) => p.startsWith("status=") && p !== "status=blocked");
+      if (waits && otherStatus)
+        throw new fmt.BacklogError(`waits=${waits} blocks the item: it can't go with ${otherStatus}`);
+      const what = pairs.length
+        ? `set ${pairs.join(", ")}${note === undefined ? "" : ", with a note"}`
+        : "note";
+      // A waiting item into a topic with no PRD row (it would wait unseen, RISA-1291) or a
+      // done one (a retired standing topic restarts with it, RISA-1623): refused.
+      const filing = pairs.some((p) => p.startsWith("prd="));
+      write("set", about(list, what), (b, c) => {
+        const changed = [];
+        for (const id of list) {
+          const it = target(b, c, id, opts.archived);
+          for (const p of pairs) {
+            const eq = p.indexOf("=");
+            if (eq < 1) throw new fmt.BacklogError(`"${p}" isn't key=value`);
+            fmt.setField(it, p.slice(0, eq), p.slice(eq + 1));
+          }
+          // An own-project wait must be an item (archived counts), and not this one.
+          if (waits && it.waits && fmt.IDS.is(it.waits)) {
+            if (it.waits === it.id) throw new fmt.BacklogError(`${it.id} can't wait on itself`);
+            if (!b.items.some((i) => i.id === it.waits) && !b.archived?.includes(it.waits))
+              throw new fmt.BacklogError(`${it.id}: no item ${it.waits} to wait on`);
+          }
+          // A commit-derived status with no commit is counted by nothing, so its topic never
+          // starts (RISA-1473). Checked only when this set touches status or commit: an old
+          // item's other fields still set.
+          const touches = pairs.some((p) => /^(status|commit)=/.test(p));
+          if (touches && fmt.DERIVED.includes(it.status) && !it.commit)
+            throw new fmt.BacklogError(
+              `${id}: status ${it.status} follows from a commit; use ${toolCmd.backlog} done ${id}, or set commit= too, or leave it triaged`,
+            );
+          if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
+          changed.push(it);
+        }
+        if (filing) refuseFiling(b.preamble, changed);
+      });
+      return say(`updated ${list.join(", ")}`);
+    }
+    case "note": {
+      // The first word is the id; more ids follow only in the B-n form, so a note can start with a number.
+      let n = 1;
+      while (n < pos.length && fmt.IDS.is(pos[n])) n++;
+      const list = ids(pos.slice(0, n));
+      const text = pos.slice(n).join(" ");
+      if (!text.trim())
+        throw new fmt.BacklogError(`usage: note ${fmt.IDS.prefix}n [${fmt.IDS.prefix}n…] <text…>`);
+      write("note", about(list, "note"), (b, c) => {
+        for (const id of list) fmt.addNote(target(b, c, id, opts.archived), { text, ...ctx() });
+      });
+      return say(`noted ${list.join(", ")}`);
+    }
+    case "claim": {
+      const owner = opts.as ?? myBranch();
+      if (!owner || owner === TRUNK)
+        throw new fmt.BacklogError(
+          `claim from your ${PREFIX.prd} or ${PREFIX.plan} branch, or pass --as OWNER`,
+        );
+      const list = ids(pos);
+      write("claim", about(list, `claimed by ${owner}`), (b) => {
+        const items = list.map((id) => fmt.find(b, id));
+        // All or nothing: name every conflict before changing anything.
+        const taken = items.filter((it) => it.owner && it.owner !== owner && !opts.force);
+        if (taken.length)
+          throw new fmt.BacklogError(
+            `${taken.map((it) => `${it.id} is already claimed by ${it.owner}`).join(", ")}; ` +
+              `nothing claimed (pass --force to take ${taken.length === 1 ? "it" : "them"})`,
+          );
+        for (const it of items) fmt.claim(it, owner, !!opts.force);
+      });
+      for (const id of list) say(`${id} claimed by ${owner}`);
+      return;
+    }
+    case "release": {
+      const list = ids(pos);
+      write("release", about(list, "released"), (b) => {
+        for (const id of list) fmt.release(fmt.find(b, id));
+      });
+      return;
+    }
+    case "done": {
+      // A queued done carries the commit resolved when it was queued (run in another folder later).
+      const full = replaying?.commit ?? git(here, "rev-parse", `${opts.commit ?? "HEAD"}^{commit}`);
+      doneCommit = full;
+      const sha = git(here, "rev-parse", "--short", full);
+      const list = ids(pos);
+      write("done", about(list, `ready at ${sha}`), (b, c) => {
+        for (const id of list) {
+          const it = target(b, c, id, opts.archived);
+          it.commit = sha;
+          it.status = "ready";
+        }
+      });
+      return say(`${list.join(", ")} ready at ${sha}`);
+    }
+  }
+  throw new fmt.BacklogError(`unknown command "${cmd}"`);
+}
+
+// ---- the filing queue (a moved project's six) --------------------------------
+
+/** The commands that queue on a moved project. */
+const SIX = new Set(["add", "set", "note", "claim", "release", "done"]);
+/** A drain stops after this long, leaving the rest to the next command. */
+const DRAIN_BUDGET_MS = 20_000;
+/** One of the six waits this long for another command's drain. */
+const SIX_LOCK_WAIT_MS = 10_000;
+/** The commit a `done` resolved (its first run, which only checks its arguments). @type {string | null} */
+let doneCommit = null;
+
+/** Whether E is the backlog's own rules refusing a command (not the hub failing). */
+const isRefusal = (/** @type {any} */ e) =>
+  e instanceof fmt.BacklogError || e?.constructor?.name === "BacklogError" || e instanceof LookAlikeStop;
+
+/**
+ * Run queued ENTRY through its command's write, its name, date, branch and commit standing
+ * in, its queue number sent with the write; its lines into LINES. Returns an add's id.
+ * @param {NonNullable<typeof replaying> & { argv: string[] }} entry @param {string[]} lines
+ */
+function replay(entry, lines) {
+  const [cmd, ...rest] = entry.argv;
+  const { pos, opts } = parseArgs(rest);
+  replaying = entry;
+  hubTexts = null;
+  try {
+    const id = six(cmd, pos, opts, (l) => void lines.push(l));
+    return cmd === "add" ? id : undefined;
+  } catch (e) {
+    if (e instanceof FiledEarlier) return undefined;
+    throw e;
+  } finally {
+    replaying = null;
+    hubTexts = null;
+  }
+}
+
+/** A replayed entry the hub had applied before (its answer lost): its edit was not run again. */
+class FiledEarlier extends Error {}
+
+/**
+ * Tell the project's backlog session, in one message, of the refused entries not told yet
+ * (as unblock --tell tells it). Without the sender loaded (the queue was empty as this
+ * command began) a later command tells them.
+ */
+function tellRefused() {
+  const q = /** @type {NonNullable<typeof queueing>} */ (queueing);
+  // One whose command still runs is its to report (it takes the outcome); told once it's gone.
+  const untold = q
+    .refused(QUEUE_DIR)
+    .filter(
+      (e) => e.told === false && !(Number.isSafeInteger(e.pid) && e.pid !== process.pid && q.alive(e.pid)),
+    );
+  if (!untold.length || !sender) return;
+  const text = `backlog: queued while the hub was down, then refused: ${untold
+    .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
+    .join("; ")}`;
+  try {
+    console.error(sender({ main: mainCheckout, project: storeNameOf(config), text, session: "backlog" }));
+    q.markTold(
+      QUEUE_DIR,
+      untold.map((e) => e.n),
+    );
+  } catch (e) {
+    console.error(`backlog: refused filings not told: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+/**
+ * File the queue: each unfiled entry, by number, through its command's write (replay),
+ * only by the holder of the drain lock (one of the six waits SIX_LOCK_WAIT_MS for it, any
+ * other command not at all) and no backlog lock. Stored or answered `already`: removed. The
+ * hub down: marked down (backlog-queue.mjs downMark), the drain stops, the entries stay. The
+ * backlog's rules refusing an entry not OWN: marked refused (its command still running: the
+ * outcome left for it, which removes the entry), and the drain goes on (OWN's refusal:
+ * removed, its error returned). Any other failure (a StoreError, HubOld, a hub
+ * child with no result) or an entry it can't read stops it, the entry kept: a later number
+ * stored first would put it out of reach. It stops after BUDGETMS too. While the hub was
+ * just found down (before the lock and again once held) it tries nothing.
+ * @param {{ own?: number | null, budgetMs?: number }} [opts]
+ * @returns {{ down: boolean, held: boolean, stop: any,
+ *   own: { stored: true, already: boolean, lines: string[] } | { error: any } | null }}
+ */
+function drainQueue({ own = null, budgetMs = DRAIN_BUDGET_MS } = {}) {
+  const q = /** @type {NonNullable<typeof queueing>} */ (queueing);
+  /** @type {ReturnType<typeof drainQueue>} */
+  const result = { down: false, held: false, stop: null, own: null };
+  if (q.recentlyDown(QUEUE_DIR, nowMs())) return { ...result, down: true };
+  const lock = q.drainLock(QUEUE_DIR, { waitMs: own === null ? 0 : SIX_LOCK_WAIT_MS });
+  if (!lock) return { ...result, held: true };
+  /** @type {string[]} */
+  const filed = [];
+  try {
+    // Waited behind a drain that found the hub dead: its timeout isn't paid again.
+    if (q.recentlyDown(QUEUE_DIR, nowMs())) return { ...result, down: true };
+    q.expire(QUEUE_DIR, nowMs());
+    const key = q.queueOf(QUEUE_DIR, { now: nowMs() }).id;
+    const start = Date.now();
+    for (const e of q.unfiled(QUEUE_DIR)) {
+      if (Date.now() - start >= budgetMs) {
+        result.stop = "budget";
+        break;
+      }
+      if (e.unreadable) {
+        console.error(
+          `backlog: the filing queue's f${e.n}.json can't be read (${e.unreadable}); filing stops there (${QUEUE_DIR})`,
+        );
+        result.stop = "unreadable";
+        break;
+      }
+      const mine = e.n === own;
+      // Its own command still waits for the lock: run as its own, the outcome left for it.
+      const waiting = !mine && Number.isSafeInteger(e.pid) && e.pid !== process.pid && q.alive(e.pid);
+      /** @type {string[]} */
+      const lines = [];
+      const entry = { ...e, own: mine || waiting, queue: { key, n: e.n } };
+      try {
+        const id = replay(entry, lines);
+        const already = !!entry.queue.already;
+        if (waiting) q.putResult(QUEUE_DIR, e.n, { lines, already });
+        q.remove(QUEUE_DIR, e.n);
+        if (mine) result.own = { stored: true, already, lines };
+        else filed.push(`f${e.n}${already ? " earlier" : id ? ` as ${id}` : ""}`);
+      } catch (err) {
+        if (/** @type {any} */ (err)?.name === "HubDown") {
+          q.downMark(QUEUE_DIR, nowMs());
+          result.down = true;
+          result.stop = err;
+          break;
+        }
+        if (isRefusal(err)) {
+          if (mine) {
+            q.remove(QUEUE_DIR, e.n);
+            result.own = { error: err };
+          } else {
+            // Never removed here: its command may have stopped waiting (printed `queued`)
+            // during the replay. Marked first, the outcome left after: a command that takes
+            // it removes the entry and prints the error; one gone leaves it refused, told
+            // once and listed by doctor.
+            const { message, matches } = /** @type {any} */ (err);
+            q.markRefused(QUEUE_DIR, e.n, message, nowMs());
+            if (waiting && q.alive(e.pid))
+              q.putResult(QUEUE_DIR, e.n, {
+                error: message,
+                lookAlike: err instanceof LookAlikeStop,
+                matches,
+              });
+          }
+          continue;
+        }
+        if (/** @type {any} */ (err)?.name !== "HubOld")
+          console.error(
+            `backlog: filing the queue stopped at f${e.n}: ${err instanceof Error ? err.message : err}`,
+          );
+        result.stop = err;
+        break;
+      }
+    }
+  } finally {
+    lock.release();
+  }
+  if (filed.length) console.error(`backlog: filed ${filed.length} queued (${filed.join(", ")})`);
+  tellRefused();
+  return result;
+}
+
+/**
+ * One of the six on a moved project: the arguments checked as today (nothing written), no
+ * hub configured refused (NoHub), then the entry queued and the queue filed, this entry
+ * last. Stored: what the command prints. Refused by the backlog's rules: the entry removed,
+ * the command's error. HubOld: the entry removed, the error. Else `queued f<n>: …`, exit 0.
+ * @param {string[]} argv the command and its arguments
+ */
+function queueCommand(argv) {
+  const q = /** @type {NonNullable<typeof queueing>} */ (queueing);
+  /** @type {NonNullable<typeof home>} */ (home).checkHub(config);
+  const [cmd, ...rest] = argv;
+  const { pos, opts } = parseArgs(rest);
+  checking = true;
+  doneCommit = null;
+  try {
+    six(cmd, pos, opts, () => {});
+  } catch (e) {
+    if (!(e instanceof Checked)) throw e;
+  } finally {
+    checking = false;
+  }
+  let n;
+  try {
+    n = q.put(QUEUE_DIR, {
+      argv,
+      pid: process.pid,
+      by: who(),
+      date: today(),
+      branch: myBranch(),
+      head: tryGit(here, "rev-parse", "HEAD") ?? "",
+      commit: cmd === "done" ? doneCommit : null,
+      at: new Date(nowMs()).toISOString(),
+    });
+  } catch (e) {
+    if (e instanceof q.QueueFull) throw new fmt.BacklogError(e.message);
+    throw e;
+  }
+  const d = drainQueue({ own: n });
+  // Run by another command's drain while this one waited: its outcome.
+  const left = d.own ? null : q.takeResult(QUEUE_DIR, n);
+  if (left?.error) q.remove(QUEUE_DIR, n);
+  if (left?.error) throw left.lookAlike ? new LookAlikeStop(left.matches) : new fmt.BacklogError(left.error);
+  if (left) d.own = { stored: true, already: !!left.already, lines: left.lines ?? [] };
+  if (d.own && "error" in d.own) throw d.own.error;
+  if (d.own?.stored) {
+    if (d.own.already) console.log(`filed f${n} earlier`);
+    else for (const line of d.own.lines) console.log(line);
+    return;
+  }
+  if (d.stop?.name === "HubOld") {
+    q.remove(QUEUE_DIR, n);
+    throw d.stop;
+  }
+  const why = d.down ? "filed when the hub is back" : "another filing is running; filed with the next";
+  console.log(`queued f${n}: ${argv.join(" ")} (${why})`);
+}
+
 /** Prints the usage (one command's, when it has lines) on stdout. */
 function printUsage(cmd) {
   const lines = (cmd && usageLines(cmd).length && usageLines(cmd)) || usageLines();
@@ -2197,7 +2661,9 @@ function main() {
   if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd);
   if (FLAGS[cmd]) refuseUnknownFlags(cmd, rest);
   const { pos, opts } = parseArgs(rest);
-  const ctx = () => ({ by: who(), date: today() });
+  // On the hub every other command files the queue first, waiting for no one; a drain that
+  // was skipped or stopped changes nothing for it.
+  if (queueing && !SIX.has(cmd) && queueWaiting() && onHubNow() && home?.hubConfigured(config)) drainQueue();
   switch (cmd) {
     case "list":
       return list(opts);
@@ -2264,108 +2730,15 @@ function main() {
       if (!matches.length) console.log("no look-alikes");
       return;
     }
-    case "add": {
-      const [type, ...words] = pos;
-      if (!type) throw new fmt.BacklogError("usage: add <type> <title…>");
-      if (opts.note !== undefined && opts.details !== undefined)
-        throw new UsageError("add: --note and --details are one flag; give one");
-      const note = opts.note ?? opts.details;
-      const it = write(
-        "add",
-        (item) => ({ ids: [item.id], text: `add ${item.id} (${item.type}) ${item.title}` }),
-        (b) => {
-          // Under the lock, before anything is written: a stop leaves the backlog as it was.
-          if (!opts.anyway) {
-            const matches = fmt.similarItems(words.join(" "), similarPool(b.items));
-            if (matches.length) throw new LookAlikeStop(matches);
-          }
-          const item = fmt.add(b, {
-            type,
-            title: words.join(" "),
-            prd: opts.prd,
-            status: opts.status,
-            note,
-            ...ctx(),
-          });
-          refuseFiling(b.preamble, [item]);
-          return item;
-        },
-      );
-      return console.log(`added ${it.id}`);
-    }
-    case "set": {
-      const at = pos.findIndex((p) => p.includes("="));
-      const list = ids(at < 0 ? pos : pos.slice(0, at));
-      const given = at < 0 ? [] : pos.slice(at);
-      const usage = `usage: set ${fmt.IDS.prefix}n… key=value… [--note TEXT] (or note=TEXT)`;
-      // A `note=<text>` pair is `--note` (alone too).
-      const notePairs = given.filter((p) => p.startsWith("note="));
-      if (notePairs.length > 1 || (notePairs.length && opts.note !== undefined))
-        throw new fmt.BacklogError(`${usage} (one note)`);
-      const note = notePairs.length ? notePairs[0].slice("note=".length) : opts.note;
-      // `waits=` goes first, so `status=blocked` beside it finds it set.
-      const pairs = given
-        .filter((p) => !p.startsWith("note="))
-        .sort((x, y) => Number(!x.startsWith("waits=")) - Number(!y.startsWith("waits=")));
-      // `--note` alone is `note`'s job; a `note=` pair alone is a set.
-      if (!pairs.length && !notePairs.length) throw new fmt.BacklogError(usage);
-      if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
-      const waits = pairs
-        .find((p) => p.startsWith("waits="))
-        ?.slice("waits=".length)
-        .trim();
-      const otherStatus = pairs.find((p) => p.startsWith("status=") && p !== "status=blocked");
-      if (waits && otherStatus)
-        throw new fmt.BacklogError(`waits=${waits} blocks the item: it can't go with ${otherStatus}`);
-      const what = pairs.length
-        ? `set ${pairs.join(", ")}${note === undefined ? "" : ", with a note"}`
-        : "note";
-      // A waiting item into a topic with no PRD row (it would wait unseen, RISA-1291) or a
-      // done one (a retired standing topic restarts with it, RISA-1623): refused.
-      const filing = pairs.some((p) => p.startsWith("prd="));
-      write("set", about(list, what), (b, c) => {
-        const changed = [];
-        for (const id of list) {
-          const it = target(b, c, id, opts.archived);
-          for (const p of pairs) {
-            const eq = p.indexOf("=");
-            if (eq < 1) throw new fmt.BacklogError(`"${p}" isn't key=value`);
-            fmt.setField(it, p.slice(0, eq), p.slice(eq + 1));
-          }
-          // An own-project wait must be an item (archived counts), and not this one.
-          if (waits && it.waits && fmt.IDS.is(it.waits)) {
-            if (it.waits === it.id) throw new fmt.BacklogError(`${it.id} can't wait on itself`);
-            if (!b.items.some((i) => i.id === it.waits) && !b.archived?.includes(it.waits))
-              throw new fmt.BacklogError(`${it.id}: no item ${it.waits} to wait on`);
-          }
-          // A commit-derived status with no commit is counted by nothing, so its topic never
-          // starts (RISA-1473). Checked only when this set touches status or commit: an old
-          // item's other fields still set.
-          const touches = pairs.some((p) => /^(status|commit)=/.test(p));
-          if (touches && fmt.DERIVED.includes(it.status) && !it.commit)
-            throw new fmt.BacklogError(
-              `${id}: status ${it.status} follows from a commit; use ${toolCmd.backlog} done ${id}, or set commit= too, or leave it triaged`,
-            );
-          if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
-          changed.push(it);
-        }
-        if (filing) refuseFiling(b.preamble, changed);
-      });
-      return console.log(`updated ${list.join(", ")}`);
-    }
-    case "note": {
-      // The first word is the id; more ids follow only in the B-n form, so a note can start with a number.
-      let n = 1;
-      while (n < pos.length && fmt.IDS.is(pos[n])) n++;
-      const list = ids(pos.slice(0, n));
-      const text = pos.slice(n).join(" ");
-      if (!text.trim())
-        throw new fmt.BacklogError(`usage: note ${fmt.IDS.prefix}n [${fmt.IDS.prefix}n…] <text…>`);
-      write("note", about(list, "note"), (b, c) => {
-        for (const id of list) fmt.addNote(target(b, c, id, opts.archived), { text, ...ctx() });
-      });
-      return console.log(`noted ${list.join(", ")}`);
-    }
+    case "add":
+    case "set":
+    case "note":
+    case "claim":
+    case "release":
+    case "done":
+      // On the hub these six go through the filing queue, hub up or down.
+      if (PLANNING && onHubNow()) return queueCommand([cmd, ...rest]);
+      return six(cmd, pos, opts, console.log);
     case "reopen": {
       const usage = `usage: reopen ${fmt.IDS.prefix}n --why <text>`;
       if (pos.length !== 1 || !opts.why?.trim()) throw new fmt.BacklogError(usage);
@@ -2375,46 +2748,6 @@ function main() {
         fmt.reopen(b, id, { why: opts.why, ...ctx() });
       });
       return console.log(`reopened ${id}`);
-    }
-    case "claim": {
-      const owner = opts.as ?? myBranch();
-      if (!owner || owner === TRUNK)
-        throw new fmt.BacklogError(
-          `claim from your ${PREFIX.prd} or ${PREFIX.plan} branch, or pass --as OWNER`,
-        );
-      const list = ids(pos);
-      write("claim", about(list, `claimed by ${owner}`), (b) => {
-        const items = list.map((id) => fmt.find(b, id));
-        // All or nothing: name every conflict before changing anything.
-        const taken = items.filter((it) => it.owner && it.owner !== owner && !opts.force);
-        if (taken.length)
-          throw new fmt.BacklogError(
-            `${taken.map((it) => `${it.id} is already claimed by ${it.owner}`).join(", ")}; ` +
-              `nothing claimed (pass --force to take ${taken.length === 1 ? "it" : "them"})`,
-          );
-        for (const it of items) fmt.claim(it, owner, !!opts.force);
-      });
-      for (const id of list) console.log(`${id} claimed by ${owner}`);
-      return;
-    }
-    case "release": {
-      const list = ids(pos);
-      write("release", about(list, "released"), (b) => {
-        for (const id of list) fmt.release(fmt.find(b, id));
-      });
-      return;
-    }
-    case "done": {
-      const sha = git(here, "rev-parse", "--short", `${opts.commit ?? "HEAD"}^{commit}`);
-      const list = ids(pos);
-      write("done", about(list, `ready at ${sha}`), (b, c) => {
-        for (const id of list) {
-          const it = target(b, c, id, opts.archived);
-          it.commit = sha;
-          it.status = "ready";
-        }
-      });
-      return console.log(`${list.join(", ")} ready at ${sha}`);
     }
     case "hotfix-landed": {
       // RISA-1744: a landed hotfix's named in-progress items, whatever topic owns them.
@@ -2449,21 +2782,13 @@ function main() {
     case "ci-file": {
       const { findings = [] } = JSON.parse(readFileSync(0, "utf8") || "{}");
       let pushed = null;
-      const out = write(
-        "ci-file",
-        (r) => {
-          const list = r.filed.map((f) => f.id);
-          return {
-            ids: list,
-            text: list.length ? `${amend.idList(list)}: filed from CI` : "tidy the quarantine",
-          };
-        },
-        (b, c) => {
-          refreshStatuses(b);
-          const apply = /** @type {NonNullable<typeof filing>} */ (filing).applyFindings;
-          if (!QUARANTINE_REL)
-            throw new fmt.BacklogError("ci-file: the project config names no quarantine list");
-          const r = apply(b, headText(QUARANTINE_REL), findings, {
+      /** The findings applied to B and the trunk HEAD's quarantine list. @param {import("./format.mjs").Backlog} b */
+      const applyCi = (b) =>
+        /** @type {NonNullable<typeof filing>} */ (filing).applyFindings(
+          b,
+          headText(/** @type {string} */ (QUARANTINE_REL)),
+          findings,
+          {
             add: (f) =>
               fmt.add(b, {
                 type: "bug",
@@ -2482,11 +2807,29 @@ function main() {
                 `${it.commit}^{commit}`,
                 `${commit}^{commit}`,
               ) !== null,
-          });
+          },
+        );
+      const out = write(
+        "ci-file",
+        (r) => {
+          const list = r.filed.map((f) => f.id);
+          return {
+            ids: list,
+            text: list.length ? `${amend.idList(list)}: filed from CI` : "tidy the quarantine",
+          };
+        },
+        (b, c) => {
+          refreshStatuses(b);
+          if (!QUARANTINE_REL)
+            throw new fmt.BacklogError("ci-file: the project config names no quarantine list");
+          const r = applyCi(b);
           c.quarantine = r.quarantine;
           return r;
         },
         {
+          // On the hub: the list again inside the trunk lock, on its HEAD's copy, from the
+          // stored backlog (a copy: the items the first pass filed are found, not added).
+          requarantine: (b) => applyCi(structuredClone(b)).quarantine,
           // Under the lock: never forced, so a diverged origin only leaves it for the next landing.
           trunk: true,
           afterCommit: (committed) => {
