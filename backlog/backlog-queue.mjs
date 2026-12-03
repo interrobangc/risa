@@ -7,11 +7,15 @@
 //   temp file), so two first users agree on one. The hub counts each queue's entries under
 //   it: a folder lost and made again has a new id and starts at f1.
 // - `f<n>.json`: one entry ({ n, argv, by, date, branch, head, commit, at }), written whole
-//   to a temporary name and claimed with link(2), so it is complete the moment it appears
-//   and two puts never share a number. The number is above every entry's and above the
-//   high-water mark (`.seq.d/<n>`, one empty file per number), which only rises: a number
-//   is never used twice, even after its entry is removed. A refused entry is rewritten
-//   (renamed over) with { refused, refusedAt, told }.
+//   to a temporary name and claimed with link(2), so it is complete the moment it appears.
+//   The number is above every entry's and above the high-water mark (`.seq.d/<n>`, one
+//   empty file per number), which only rises: a number is never used twice, even after its
+//   entry is removed. A refused entry is rewritten (renamed over) with { refused,
+//   refusedAt, told }.
+// - `.publishing`: the publication lock, held for milliseconds by a put while it picks its
+//   number and links its entry and by a remove while it raises the mark and unlinks; made
+//   and taken over as the drain lock is. Under it no put picks a number a remove has
+//   covered, and no entry is removed mid-publication.
 // - `f<n>.result.json`: entry n's outcome, when another command's drain ran it while its
 //   own command (the entry's `pid`, alive) waited for the lock.
 // - `.draining`: the drain lock, made exclusively with its holder's pid, taken over only
@@ -46,6 +50,10 @@ const ID_FILE = "id.json";
 const SEQ_DIR = ".seq.d";
 const LOCK = ".draining";
 const GUARD = ".draining.guard";
+const PUBLISH = ".publishing";
+const PUBLISH_GUARD = ".publishing.guard";
+/** A live holder of the publication lock this long is stuck (stopped): the waiter fails. */
+const PUBLISH_WAIT_MS = 30_000;
 const DOWN = ".down";
 const ENTRY_FILE = /^f(\d+)\.json$/;
 const GUARD_STALE_MS = 10_000;
@@ -154,40 +162,38 @@ export const refused = (dir) => entries(dir).filter((e) => e.refused != null);
 /**
  * Queue ENTRY ({ argv, by, date, branch, head, commit, at }) as f<n>, its number above the
  * highest entry's and the high-water mark; returns n. Past QUEUE_MAX unfiled, QueueFull.
- * `beforeLink` (tests) runs once the temp file is written.
+ * The number is picked and the entry linked under the publication lock: no remove raises
+ * the mark meanwhile, so the number was never sent. Tests: `beforeLink` runs once the temp
+ * file is written (the lock held), `afterLink` once the entry is linked and the lock let go.
  * @param {string} dir @param {Record<string, any>} entry
- * @param {{ beforeLink?: () => void }} [opts]
+ * @param {{ beforeLink?: () => void, afterLink?: (n: number) => void }} [opts]
  */
-export function put(dir, entry, { beforeLink } = {}) {
+export function put(dir, entry, { beforeLink, afterLink } = {}) {
   const waiting = unfiled(dir).length;
   if (waiting >= QUEUE_MAX) throw new QueueFull(waiting);
-  mkdirSync(dir, { recursive: true });
-  let n = Math.max(highWater(dir), ...numbersIn(dir, ENTRY_FILE)) + 1;
-  for (;;) {
-    const tmp = tmpName(dir);
-    writeFileSync(tmp, `${JSON.stringify({ ...entry, n }, null, 2)}\n`);
-    try {
-      beforeLink?.();
-      linkSync(tmp, entryPath(dir, n));
-    } catch (e) {
-      if (/** @type {any} */ (e).code !== "EEXIST") throw e;
-      n = Math.max(n + 1, highWater(dir) + 1);
-      continue;
-    } finally {
-      gone(tmp);
+  const lock = publishLock(dir);
+  let n;
+  try {
+    n = Math.max(highWater(dir), ...numbersIn(dir, ENTRY_FILE)) + 1;
+    for (; ; n++) {
+      const tmp = tmpName(dir);
+      writeFileSync(tmp, `${JSON.stringify({ ...entry, n }, null, 2)}\n`);
+      try {
+        beforeLink?.();
+        linkSync(tmp, entryPath(dir, n));
+        break;
+      } catch (e) {
+        // Only a put from an older release, outside the lock, can have taken n.
+        if (/** @type {any} */ (e).code !== "EEXIST") throw e;
+      } finally {
+        gone(tmp);
+      }
     }
-    // Another put took n, was filed and removed while this one paused (remove raises the
-    // mark before the entry goes): n may already be applied, so it is given up and the next
-    // number above the mark taken. A number published here is above every one sent: a sent
-    // entry stays until the mark covers it.
-    const mark = highWater(dir);
-    if (mark >= n) {
-      gone(entryPath(dir, n));
-      n = Math.max(n + 1, mark + 1);
-      continue;
-    }
-    return n;
+  } finally {
+    lock.release();
   }
+  afterLink?.(n);
+  return n;
 }
 
 /**
@@ -218,8 +224,13 @@ export function markTold(dir, ns) {
 
 /** Remove entry N, the high-water mark raised to it first. @param {string} dir @param {number} n */
 export function remove(dir, n) {
-  if (highWater(dir) < n) raise(dir, n);
-  gone(entryPath(dir, n));
+  const lock = publishLock(dir);
+  try {
+    if (highWater(dir) < n) raise(dir, n);
+    gone(entryPath(dir, n));
+  } finally {
+    lock.release();
+  }
 }
 
 const resultPath = (/** @type {string} */ dir, /** @type {number} */ n) => join(dir, `f${n}.result.json`);
@@ -276,9 +287,14 @@ const lockPid = (/** @type {string} */ path) => {
   }
 };
 
-/** Take a dead holder's lock away under the guard; true when it was removed. */
-function takeOver(/** @type {string} */ dir, /** @type {number} */ dead) {
-  const guard = join(dir, GUARD);
+/** Take a dead holder's lock NAME away under its guard GUARDNAME; true when it was removed. */
+function takeOver(
+  /** @type {string} */ dir,
+  /** @type {number} */ dead,
+  /** @type {string} */ name,
+  /** @type {string} */ guardName,
+) {
+  const guard = join(dir, guardName);
   try {
     mkdirSync(guard);
   } catch (e) {
@@ -292,9 +308,9 @@ function takeOver(/** @type {string} */ dir, /** @type {number} */ dead) {
     return false;
   }
   try {
-    const pid = lockPid(join(dir, LOCK));
+    const pid = lockPid(join(dir, name));
     if (pid !== dead) return false;
-    gone(join(dir, LOCK));
+    gone(join(dir, name));
     return true;
   } finally {
     rmdirSync(guard);
@@ -302,14 +318,16 @@ function takeOver(/** @type {string} */ dir, /** @type {number} */ dead) {
 }
 
 /**
- * The drain lock: `.draining` with this process's pid, made exclusively; a dead holder's is
- * taken over, a live one's never (whatever its age). Waits up to WAITMS; then null.
- * @param {string} dir @param {{ waitMs?: number }} [opts]
+ * Lock NAME in DIR: the file with this process's pid, made exclusively; a dead holder's is
+ * taken over (under GUARDNAME), a live one's never (whatever its age). Waits up to WAITMS;
+ * then null.
+ * @param {string} dir @param {string} name @param {string} guardName @param {number} waitMs
+ * @param {number} pollMs
  * @returns {{ release: () => void } | null}
  */
-export function drainLock(dir, { waitMs = 0 } = {}) {
+function pidLock(dir, name, guardName, waitMs, pollMs) {
   mkdirSync(dir, { recursive: true });
-  const path = join(dir, LOCK);
+  const path = join(dir, name);
   const until = Date.now() + waitMs;
   for (;;) {
     const tmp = tmpName(dir);
@@ -331,11 +349,29 @@ export function drainLock(dir, { waitMs = 0 } = {}) {
       };
     const pid = lockPid(path);
     if (pid !== null && (!Number.isSafeInteger(pid) || pid <= 0 || !alive(pid))) {
-      if (takeOver(dir, pid)) continue;
+      if (takeOver(dir, pid, name, guardName)) continue;
     } else if (pid === null) continue;
     if (Date.now() >= until) return null;
-    sleep(Math.min(200, Math.max(1, until - Date.now())));
+    sleep(Math.min(pollMs, Math.max(1, until - Date.now())));
   }
+}
+
+/**
+ * The drain lock (`.draining`): a dead holder's is taken over, a live one's never. Waits up
+ * to WAITMS; then null.
+ * @param {string} dir @param {{ waitMs?: number }} [opts]
+ * @returns {{ release: () => void } | null}
+ */
+export const drainLock = (dir, { waitMs = 0 } = {}) => pidLock(dir, LOCK, GUARD, waitMs, 200);
+
+/** The publication lock (`.publishing`), held for milliseconds; a holder stuck past PUBLISH_WAIT_MS fails the waiter. */
+function publishLock(/** @type {string} */ dir) {
+  const lock = pidLock(dir, PUBLISH, PUBLISH_GUARD, PUBLISH_WAIT_MS, 5);
+  if (!lock)
+    throw new Error(
+      `the filing queue's publication lock (${join(dir, PUBLISH)}) is held by a live process that hasn't let go in ${PUBLISH_WAIT_MS / 1000}s`,
+    );
+  return lock;
 }
 
 /** Mark the hub found down at NOW (ms). @param {string} dir @param {number} now */

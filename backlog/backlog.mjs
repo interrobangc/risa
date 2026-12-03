@@ -828,6 +828,8 @@ function storeWrite(tool, describe, change, opts) {
     } finally {
       hubTexts = null;
     }
+    // A replay the hub had applied before: the edit never ran, nothing after it does.
+    if (last === null && replaying?.queue?.already) throw new FiledEarlier();
     const r = /** @type {NonNullable<typeof last>} */ (last);
     /** The quarantine list's trunk commit, at the main checkout's HEAD AT. */
     const quarantine = (/** @type {string} */ at) => {
@@ -2433,11 +2435,17 @@ function replay(entry, lines) {
   try {
     const id = six(cmd, pos, opts, (l) => void lines.push(l));
     return cmd === "add" ? id : undefined;
+  } catch (e) {
+    if (e instanceof FiledEarlier) return undefined;
+    throw e;
   } finally {
     replaying = null;
     hubTexts = null;
   }
 }
+
+/** A replayed entry the hub had applied before (its answer lost): its edit was not run again. */
+class FiledEarlier extends Error {}
 
 /**
  * Tell the project's backlog session, in one message, of the refused entries not told yet

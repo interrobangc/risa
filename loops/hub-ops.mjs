@@ -90,12 +90,13 @@
 //   create, update, archive and import notify the channel `asks` with the project.
 // - backlog.state({ project }): { rows, live, rev }: whether PROJECT has a backlog_projects
 //   row, whether its live_at is set, its rev (null without a row).
-// - backlog.read({ project, archived? }): { rev, preamble, archivePreamble, items, topics }:
+// - backlog.read({ project, archived?, queue? }): { rev, preamble, archivePreamble, items, topics }:
 //   the items ({ n, id, type, title, status, prd, owner, commit, waits, notify, notes,
 //   archived }) by n, the topics ({ topic, pos, flags, held, after, hot, notes, review,
 //   archived }) by pos, unarchived only; the archived ones too with ARCHIVED. Null without a
 //   row. One state: the project's row is read first, held for share. ARCHIVEPREAMBLE null:
-//   no archive file (import and write store a null as null, "" as "").
+//   no archive file (import and write store a null as null, "" as ""). With QUEUE (a
+//   queue's key) also `applied`: the highest number backlog.write applied for it (0: none).
 // - backlog.write({ project, rev, put?, drop?, topics?, preamble?, archivePreamble?, queue? }):
 //   in one transaction holding PROJECT's row (REV 0 creates a missing one). With QUEUE
 //   ({ key, n }) and queues[key] >= n: { ok: true, already: true }, nothing stored, whatever
@@ -858,7 +859,7 @@ async function backlogRead(db, a) {
     // Shared lock on the project's row first: a write (which holds it for update) is
     // either wholly before the item and topic reads or wholly after them.
     const [p] = await t.query(
-      "select rev, preamble, archive_preamble from backlog_projects where project = $1 for share",
+      "select rev, preamble, archive_preamble, queues from backlog_projects where project = $1 for share",
       [project],
     );
     if (!p) return null;
@@ -878,6 +879,7 @@ async function backlogRead(db, a) {
       archivePreamble: p.archive_preamble ?? null,
       items: items.map(itemRow),
       topics: topics.map(topicRow),
+      ...(typeof a.queue === "string" ? { applied: Number(jsonOf(p.queues)?.[a.queue] ?? 0) } : {}),
     };
   });
 }

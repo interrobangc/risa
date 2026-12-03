@@ -152,8 +152,13 @@ const rowsOf = (r) => ({
 });
 
 /** One hub read of PROJECT's rows; a project the hub holds none of is refused. */
-function hubRead(/** @type {Hub} */ call, /** @type {string} */ project, /** @type {boolean} */ archived) {
-  const r = call("backlog.read", { project, archived });
+function hubRead(
+  /** @type {Hub} */ call,
+  /** @type {string} */ project,
+  /** @type {boolean} */ archived,
+  /** @type {string | undefined} */ queue = undefined,
+) {
+  const r = call("backlog.read", { project, archived, ...(queue ? { queue } : {}) });
   if (!r)
     throw new (fmtModule().BacklogError)(
       `the hub holds no backlog for ${project}, though its switch file says it moved`,
@@ -336,9 +341,14 @@ function takenKeys(before, after) {
 function dropKeys(text, keys) {
   if (text === null) return text;
   const fmt = fmtModule();
-  const drop = fmt.newInboxEntries(text).filter((e) => keys.has(fmt.lineKey(e)));
-  // Bottom up: a removal never moves the lines above it.
-  return drop.reduceRight((acc, e) => editsModule().removeEntry(acc, e.line), text);
+  // Parsed again after each removal: removeEntry also collapses blank lines anywhere in the
+  // text, so an entry's saved line can move even above the one removed.
+  for (let acc = text; ;) {
+    const e = fmt.newInboxEntries(acc).find((x) => keys.has(fmt.lineKey(x)));
+    const next = e ? editsModule().removeEntry(acc, e.line) : acc;
+    if (next === acc) return acc;
+    acc = next;
+  }
 }
 
 /**
@@ -361,7 +371,13 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
   let inboxAfter;
   let stored = false;
   for (let tries = 1; tries <= TRIES && !stored; tries++) {
-    const read = hubRead(call, project, true);
+    const read = hubRead(call, project, true, queue?.key);
+    // A replay the hub applied before (its answer lost): not run again, so a change since
+    // (the claim reassigned, the item archived) can't refuse what was filed.
+    if (queue && Number.isSafeInteger(read.applied) && read.applied >= queue.n) {
+      queue.already = true;
+      break;
+    }
     const rows = rowsOf(read);
     const texts = toTexts(rows);
     const next = edit({ ...texts, ...(inboxFile ? { inbox: inboxText } : {}) }) ?? {};
