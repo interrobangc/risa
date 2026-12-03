@@ -25,10 +25,11 @@
 //                                          the job ends (and its follow-up, if any); exits with
 //                                          its code (a signal: 128 + its number), 1 on a lost
 //                                          job, 75 on the timeout
-//   risa job list [--mine] [--all] [--json] id, state, age, checkout, label: running jobs
-//                                          and those ended in the last day (--all: every
-//                                          one); --mine: the caller's owner's, started in
-//                                          the caller's checkout
+//   risa job list [--mine] [--all] [--json] id, state, age, checkout, label: running,
+//                                          waiting and lost jobs, then a count of the ended
+//                                          ones hidden (--all: every one, ended included);
+//                                          --mine: the caller's owner's, started in the
+//                                          caller's checkout; --json the same records
 //   risa job show <id>                     the record's fields (the follow-up and its exit
 //                                          too) and the log's last 30 lines
 //   risa job stop <id>                     TERM the job's process group, KILL after
@@ -111,7 +112,6 @@ import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mj
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
   'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
-const DAY = 24 * 60 * 60 * 1000;
 /** The states a record can read. */
 export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
 /** The states a job hasn't ended in (its runner lives, or is lost). */
@@ -245,14 +245,14 @@ export function ageOf(ms) {
 }
 
 /**
- * Whether `list` shows a job: every one with ALL, else running ones and those ended
- * (or, lost, started) in the last day.
- * @param {{ state: string, started: string, ended?: string }} job @param {number} now @param {boolean} all
+ * Whether `list` shows a job: every one with ALL, else running, waiting and lost ones
+ * (a lost one needs attention) and an ended one whose follow-up still runs (unsettled,
+ * its runner alive: `wait` still blocks on it); a settled one is history (RISA-1956).
+ * @param {Parameters<typeof settledOf>[0] & Parameters<typeof runnerAlive>[0] & { state: string }} job @param {boolean} all
  */
-export function listed(job, now, all) {
-  if (all || LIVE_STATES.includes(job.state)) return true;
-  const at = Date.parse(job.ended ?? job.started);
-  return now - at < DAY;
+export function listed(job, all) {
+  if (all || [...LIVE_STATES, "lost"].includes(job.state)) return true;
+  return !settledOf(job) && runnerAlive(job);
 }
 
 // ---- the folder and its records ----------------------------------------------------
@@ -811,11 +811,10 @@ export function list(args, env, cwd, out) {
   const owner = mine ? callerOwner(env, cwd) : null;
   const checkout = mine ? checkoutOf(cwd) : null;
   const now = Date.now();
-  const jobs = readRecords(dir)
+  const theirs = readRecords(dir)
     .map(withState)
-    .filter(
-      (j) => (!mine || (j.owner === owner && inCheckout(j, checkout))) && listed(j, now, flags.has("--all")),
-    );
+    .filter((j) => !mine || (j.owner === owner && inCheckout(j, checkout)));
+  const jobs = theirs.filter((j) => listed(j, flags.has("--all")));
   if (flags.has("--json")) return out(`${JSON.stringify(jobs, null, 2)}\n`);
   const main = mainCheckout(cwd);
   const mainReal = main ? realpathSync(main) : null;
@@ -826,6 +825,8 @@ export function list(args, env, cwd, out) {
     const wait = j.watch ? `  (for ${j.watch.condition}, tell ${j.watch.tell})` : "";
     out(`${j.id}  ${state}  ${ageOf(now - Date.parse(j.started))}  ${name}  ${j.label}${wait}\n`);
   }
+  const hidden = theirs.length - jobs.length;
+  if (hidden) out(`${hidden} ended: risa job list${mine ? " --mine" : ""} --all lists them\n`);
 }
 
 /**
