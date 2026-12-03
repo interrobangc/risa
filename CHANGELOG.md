@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.7.1
+
 - **Risa's ship relinks only in its notify step:** the smoke step's install of the new release passes `--no-link`, so it installs and checks the folder and leaves the `risa` link and the autostart job to notify. `loops/fleet-brief.mjs`'s `runClaude` takes a `model` option (opus by default), and `release/ship.mjs` gains the changelog draft's pure parts (`draftPrompt`, `placeDraft`), not yet called. A project does nothing (RISA-1800).
 - **A hub outage notice:** each dispatcher tick and the watchdog's run probe the hub (at most once per 45 s per machine); two failures in a row write `~/.risa/hub-outage.json`, and `risa status`, `risa notices` and the session gate (once per session per outage) show `HUB DOWN since <time>: starts and landings wait; what is sent to the hub queues on this machine until it is back (risa db status)`. It is no notices-store entry, and nothing reads it to decide. A project does nothing (RISA-1460).
 - **`risa ask` queues through a hub outage:** in a checkout whose asks are on the hub, a down hub makes `risa ask` print a local `q<n>` id and queue the ask on the machine; it is filed on the hub's return (by the dispatcher's tick, `risa ask --wait q<n>` or the next ask), its clock starting then. A question from one of the dispatcher's own sessions never queues and fails as before. A script reading `risa ask`'s first line there may see `q<n>`; a project does nothing else (RISA-1826).
