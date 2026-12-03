@@ -93,6 +93,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
@@ -466,13 +467,14 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
  */
 export function hookDecision(
   current,
-  /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string } | null }} */ facts,
+  /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string | (() => string) } | null }} */ facts,
 ) {
   const d = sizeDecision(current, facts);
   const swap = facts.loop ? null : facts.swap;
   if (!swap || d.record.swapToldAt === swap.at) return d;
   d.record.swapToldAt = swap.at;
-  return { record: d.record, message: [swap.line, d.message].filter(Boolean).join("\n\n") };
+  const line = typeof swap.line === "function" ? swap.line() : swap.line;
+  return { record: d.record, message: [line, d.message].filter(Boolean).join("\n\n") };
 }
 
 /**
@@ -965,18 +967,36 @@ function sizeReminder(
 
 /**
  * Whether TOPIC's plans are the planning store's (plan-home.mjs planHome, from the store
- * clone's last fetched copy: a hook never fetches). False on any failure, as for a repo
- * topic: the words then are today's.
+ * clone's last fetched copy: a hook never fetches). Asked of a child node only when a
+ * message is due: the store module's graph has a top-level await, so this sync hook can't
+ * load it, and loading it on every tool call would cost each one. False on any failure
+ * (no setting, no backlog scripts beside these, no fetched copy), as for a repo topic:
+ * the words then are today's.
  * @param {string} topic @param {NodeJS.ProcessEnv} env
  */
 export function storeTopic(topic, env = process.env) {
   try {
     const config = configOrNull(env);
     if (!config || config.inbox?.planning !== true) return false;
-    // Loaded when first used: a copy of the scripts without the backlog (a test's) has none.
-    /** @type {typeof import("../backlog/plan-home.mjs")} */
-    const { planHome } = require("../backlog/plan-home.mjs");
-    return planHome(config, topic, { env, fetch: false }) === "store";
+    const here = dirname(fileURLToPath(import.meta.url));
+    const code = `const [topic, configMod, homeMod] = process.argv.slice(1);
+      const { loadConfig } = await import(configMod);
+      const { planHome } = await import(homeMod);
+      process.stdout.write(planHome(loadConfig().config, topic, { fetch: false }));`;
+    const home = execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        code,
+        // The topic first: a module path there would run config.mjs's own command (isMain).
+        topic,
+        join(here, "config.mjs"),
+        join(here, "..", "backlog", "plan-home.mjs"),
+      ],
+      { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },
+    );
+    return home === "store";
   } catch {
     return false;
   }
@@ -999,7 +1019,7 @@ export function planCarryOnLine(
  * RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap. Never throws.
  * @param {any} session @param {string} name @param {string} sessions
  * @param {NodeJS.ProcessEnv} env @param {string} inbox the inbox session's rotate command
- * @returns {{ at: string, line: string } | null}
+ * @returns {{ at: string, line: string | (() => string) } | null} a planner's line is made when told
  */
 export function swapNotice(session, name, sessions, env, inbox = "") {
   try {
@@ -1032,15 +1052,20 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
     const at = lane ? String(session.accountAt ?? "") : (readAccountState(accountStatePath(env))?.at ?? "");
     const topic = session.topic || name.replace(/^(prd|plan)-/, "");
-    // A hand-opened planner (no managed record) is never ended with no replacement.
-    const line =
-      session.kind === "plan" && !session.managed
-        ? planCarryOnLine(topic, of(own), current.name, storeTopic(topic, env))
-        : handOffLine(session.kind, topic, of(own), current.name, {
-            inbox,
-            lane: Boolean(lane),
-            store: session.kind === "plan" && storeTopic(topic, env),
-          });
+    // A hand-opened planner (no managed record) is never ended with no replacement. A
+    // planner's line is made only when it is told (storeTopic runs a child node).
+    if (session.kind === "plan") {
+      const from = of(own);
+      const line = () =>
+        session.managed
+          ? (handOffLine("plan", topic, from, current.name, {
+              lane: Boolean(lane),
+              store: storeTopic(topic, env),
+            }) ?? "")
+          : planCarryOnLine(topic, from, current.name, storeTopic(topic, env));
+      return { at, line };
+    }
+    const line = handOffLine(session.kind, topic, of(own), current.name, { inbox, lane: Boolean(lane) });
     return line ? { at, line } : null;
   } catch {
     return null;
