@@ -9,12 +9,26 @@
     "moduleResolution": "nodenext",
     "target": "esnext",
     "skipLibCheck": true,
-    "types": []
+    "types": [],
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
   },
   "files": ["types/hub-read.mjs"],
-  "include": ["loops/**/*.mjs", "backlog/**/*.mjs", "ci/**/*.mjs", "release/**/*.mjs", "types/**/*"],
+  "include": [
+    "loops/**/*.mjs",
+    "loops/**/*.ts",
+    "backlog/**/*.mjs",
+    "backlog/**/*.ts",
+    "ci/**/*.mjs",
+    "ci/**/*.ts",
+    "release/**/*.mjs",
+    "release/**/*.ts",
+    "types/**/*"
+  ],
   "exclude": [
     "**/*.test.mjs",
+    "**/*.test.ts",
     "loops/sample-project",
     "loops/fixture-project",
     "loops/codex-review.fixtures",

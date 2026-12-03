@@ -1,9 +1,9 @@
 // context-map.mjs: the one reader of docs/context-map.json, the map of Risa's contexts
 // (RISA-1901). Each context has a name, a one-line purpose and its modules: a
 // repo-relative path, or a folder ending in `/` (backlog/, ci/, release/, types/) mapped whole.
-// Every loops/ module (a non-test .mjs or a .sh, loops/prompts/ included, fixture
-// folders and role docs not) sits in exactly one context; a test file follows the
-// module it is named after and is never mapped.
+// Every loops/ module (a non-test .mjs, .ts or .sh, loops/prompts/ included, fixture
+// folders, role docs and declaration files not) sits in exactly one context; a test
+// file follows the module it is named after and is never mapped.
 //
 // Run as a script:
 //   node loops/context-map.mjs --draft   prints a map drafted from names and imports
@@ -77,12 +77,22 @@ export function loadMap(root) {
 }
 
 /** True for a test file (never a module). @param {string} path */
-const isTest = (path) => /\.test\.mjs$/.test(path);
+const isTest = (path) => /\.test\.(mjs|ts)$/.test(path);
+
+/** True for a declaration file, `.d.ts` or `.d.mts` (never a module). @param {string} path */
+const isDeclaration = (path) => /\.d\.m?ts$/.test(path);
 
 /**
- * The module files of the checkout at ROOT, repo-relative and sorted: non-test .mjs
- * and .sh files under loops/ (loops/prompts/ too), not the role docs or a fixture
- * folder; tracked, or new and not ignored; a tracked file deleted from the working
+ * True for a module whose imports are read: a .mjs or .ts file that is neither a test
+ * nor a declaration file.
+ * @param {string} path
+ */
+export const isCodeModule = (path) => /\.(mjs|ts)$/.test(path) && !isTest(path) && !isDeclaration(path);
+
+/**
+ * The module files of the checkout at ROOT, repo-relative and sorted: non-test .mjs,
+ * .ts and .sh files under loops/ (loops/prompts/ too), not a declaration file, the
+ * role docs or a fixture folder; tracked, or new and not ignored; a tracked file deleted from the working
  * tree is not one.
  * @param {string} root
  * @returns {string[]}
@@ -99,7 +109,7 @@ export function moduleFiles(root) {
   const files = new Set(
     out
       .split("\n")
-      .filter((f) => /\.(mjs|sh)$/.test(f) && !isTest(f) && !NOT_MODULES.some((d) => f.startsWith(d)))
+      .filter((f) => (isCodeModule(f) || /\.sh$/.test(f)) && !NOT_MODULES.some((d) => f.startsWith(d)))
       .filter((f) => existsSync(join(root, f))),
   );
   return [...files].sort();
@@ -262,7 +272,7 @@ export function draftMap(files, imports, { words = WORDS, folders = FOLDER_SEEDS
 }
 
 /**
- * The [from, to] relative imports among ROOT's .mjs FILES (repo-relative), each
+ * The [from, to] relative imports among ROOT's .mjs and .ts FILES (repo-relative), each
  * resolved to a repo-relative path.
  * @param {string} root
  * @param {string[]} files
@@ -271,16 +281,16 @@ export function draftMap(files, imports, { words = WORDS, folders = FOLDER_SEEDS
 export function importEdges(root, files) {
   /** @type {[string, string][]} */
   const edges = [];
-  for (const f of files.filter((x) => x.endsWith(".mjs") && existsSync(join(root, x))))
+  for (const f of files.filter((x) => /\.(mjs|ts)$/.test(x) && existsSync(join(root, x))))
     for (const spec of relativeImports(join(root, f))) edges.push([f, posix.join(posix.dirname(f), spec)]);
   return edges;
 }
 
-/** The non-test .mjs files in the folders mapped whole, for the draft's imports. @param {string} root */
+/** The .mjs and .ts modules in the folders mapped whole, for the draft's imports. @param {string} root */
 const folderFiles = (root) =>
   execFileSync("git", ["-C", root, "ls-files", ...FOLDERS], { encoding: "utf8" })
     .split("\n")
-    .filter((f) => f.endsWith(".mjs") && !isTest(f));
+    .filter(isCodeModule);
 
 /** @param {string[]} argv @param {string} root */
 function main(argv, root) {

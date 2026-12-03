@@ -14,6 +14,7 @@ import {
   repoDiffTests,
   toolingStep,
 } from "./check-tooling.mjs";
+import { scriptTests } from "./check-plan.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
@@ -334,6 +335,15 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
         guards: GUARDS,
       }).tests,
     ).toEqual(["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"]);
+  });
+
+  it("selects every test running prd.sh for the route table or its lookup, as for prd.sh changed outside any arm", () => {
+    const runs = ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"];
+    for (const f of ["loops/routes.ts", "loops/route.ts"]) {
+      expect(diffTests([f], TESTS, { guards: GUARDS })).toEqual({ mode: "narrow", tests: runs });
+      expect(scriptTests([f], TESTS, GUARDS).tests).toEqual(runs);
+    }
+    expect(scriptTests(["loops/widget.ts"], TESTS, GUARDS).tests).toEqual([]);
   });
 
   it("selects a changed module's importers' tests, and the guard tests listing its folder", () => {
