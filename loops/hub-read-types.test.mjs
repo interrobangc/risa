@@ -1,0 +1,237 @@
+// The view row types and the typed reader (types/hub-read.mjs, types/hub-read.d.mts): on a
+// PGlite database migrated from the release's own migrations, each reader function returns
+// its view's seeded row, through PGlite's own `query` ({ rows }) and through a wrapper
+// returning a plain array; and each row type declares exactly its view's columns.
+import { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createReader } from "../types/hub-read.mjs";
+import { migrate } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { publishFacts } from "./state-facts.mjs";
+import { declaredFields, fieldDrift } from "./test-type-fields.mjs";
+
+const HUB_READ_TYPES = new URL("../types/hub-read.d.mts", import.meta.url).pathname;
+const T0 = "2026-12-01T09:00:00.000Z";
+const T1 = "2026-12-01T09:05:00.000Z";
+
+/** Each view's row type in hub-read.d.mts. */
+const ROW_TYPES = {
+  claims: "ClaimRow",
+  messages: "MessageRow",
+  digests: "DigestRow",
+  machines: "MachineRow",
+  answers: "AnswerRow",
+  sessions: "SessionRow",
+  accounts: "AccountRow",
+};
+
+const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
+const machine = { v: 1, machine: "galley", release: "0.6.8" };
+const session = {
+  pid: 4242,
+  startedAt: T0,
+  account: "crew",
+  project: "bakery",
+  name: "bakery-backlog",
+  kind: "backlog",
+  topic: "ovens",
+  dir: "/fictional/bakery",
+  state: "busy",
+  since: T1,
+};
+const account = {
+  name: "crew",
+  fingerprint: "0123456789abcdef",
+  loggedIn: true,
+  plan: "max",
+  headroom: 42.5,
+  stalledUntil: T1,
+  readAt: T0,
+  sessions: 1,
+};
+
+/** Each view's seeded row, its timestamps as instants (`at`) compared after parsing. */
+const EXPECTED = {
+  claims: [
+    {
+      project: "bakery",
+      topic: "ovens",
+      machine: "galley",
+      account: "crew",
+      state: "running",
+      at: T0,
+      renewed_at: T0,
+    },
+  ],
+  messages: [
+    {
+      id: "m-bakery-1",
+      to_project: "bakery",
+      from_project: "cellar",
+      from_machine: "pantry",
+      from_session: "cellar-backlog",
+      to_address: "bakery",
+      text: "the flour is in",
+      sent_at: T0,
+      taken_at: null,
+    },
+  ],
+  digests: [
+    { project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0, record: digest },
+  ],
+  machines: [{ machine: "galley", at: T1, record: machine }],
+  answers: [
+    {
+      project: "bakery",
+      n: 1,
+      id: "ask-3",
+      kind: "answer",
+      reply: "yes, bake it",
+      by_machine: "galley",
+      by_project: "bakery",
+      by_session: "bakery-backlog",
+      asked_at: T0,
+      applied: { at: T1, ok: true, line: "applied" },
+      at: T1,
+    },
+  ],
+  sessions: [
+    {
+      machine: "galley",
+      pid: 4242,
+      account: "crew",
+      project: "bakery",
+      name: "bakery-backlog",
+      kind: "backlog",
+      topic: "ovens",
+      dir: "/fictional/bakery",
+      state: "busy",
+      since: T1,
+      started_at: T0,
+      seen_at: "seen",
+      fact: session,
+    },
+  ],
+  accounts: [
+    {
+      machine: "galley",
+      name: "crew",
+      fingerprint: "0123456789abcdef",
+      logged_in: true,
+      plan: "max",
+      headroom: 42.5,
+      stalled_until: T1,
+      read_at: T0,
+      sessions: 1,
+      seen_at: "seen",
+      fact: account,
+    },
+  ],
+};
+
+/** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
+const TIMES = ["at", "renewed_at", "sent_at", "taken_at"];
+const normal = (/** @type {any} */ row) => {
+  const out = { ...row };
+  for (const k of TIMES) if (typeof out[k] === "string") out[k] = new Date(out[k]).toISOString();
+  if ("seen_at" in out) out.seen_at = Number.isNaN(Date.parse(out.seen_at)) ? out.seen_at : "seen";
+  return out;
+};
+
+describe("the hub read types and reader", () => {
+  /** @type {any} */
+  let pg;
+  beforeAll(async () => {
+    pg = await PGlite.create();
+    const face = (/** @type {any} */ s) => ({
+      query: async (/** @type {string} */ text, params = []) => (await s.query(text, params)).rows,
+      exec: async (/** @type {string} */ script) => void (await s.exec(script)),
+    });
+    const db = {
+      ...face(pg),
+      tx: (/** @type {any} */ fn) => pg.transaction((/** @type {any} */ t) => fn(face(t))),
+    };
+    await migrate(db);
+    await OPS["claims.edit"](db, {
+      project: "bakery",
+      edit: "claim",
+      args: { topic: "ovens", machine: "galley", account: "crew", at: T0 },
+    });
+    await OPS["messages.sync"](db, {
+      entries: [
+        {
+          id: "m-bakery-1",
+          from: { project: "cellar", machine: "pantry", session: "cellar-backlog" },
+          to: "bakery",
+          text: "the flour is in",
+          sentAt: T0,
+        },
+      ],
+    });
+    await OPS["records.put"](db, { kind: "digest", key: "bakery", record: digest, at: T0 });
+    await OPS["records.put"](db, { kind: "machine", key: "galley", record: machine, at: T1 });
+    const { n } = await OPS["answers.add"](db, {
+      project: "bakery",
+      entry: {
+        id: "ask-3",
+        askedAt: T0,
+        kind: "answer",
+        reply: "yes, bake it",
+        by: { machine: "galley", project: "bakery", session: "bakery-backlog" },
+      },
+      now: T1,
+    });
+    await OPS["answers.applied"](db, {
+      project: "bakery",
+      marks: [{ n, at: T1, ok: true, line: "applied" }],
+    });
+    await publishFacts(db, {
+      machine: "galley",
+      facts: [
+        { kind: "session", key: "4242", fact: session },
+        { kind: "account", key: "crew", fact: account },
+      ],
+      ttlSec: 3600,
+    });
+  });
+  afterAll(async () => {
+    await pg?.close();
+  });
+
+  const queries = {
+    "PGlite's query ({ rows })": () => (/** @type {string} */ text) => pg.query(text),
+    "a wrapper returning an array": () => async (/** @type {string} */ text) => (await pg.query(text)).rows,
+  };
+
+  for (const [how, make] of Object.entries(queries))
+    it(`each reader function returns its view's rows, through ${how}`, async () => {
+      const reader = createReader(make());
+      expect(Object.keys(reader).sort()).toEqual(Object.keys(ROW_TYPES).sort());
+      for (const view of Object.keys(ROW_TYPES)) {
+        const rows = await reader[view]();
+        expect(rows.map(normal), view).toEqual(EXPECTED[view]);
+      }
+    });
+
+  it("each row type declares exactly its view's columns", async () => {
+    const types = declaredFields(HUB_READ_TYPES);
+    const { rows } = await pg.query(
+      `select table_name, column_name from information_schema.columns
+       where table_schema = 'fleet_read' order by table_name, ordinal_position`,
+    );
+    /** @type {Record<string, string[]>} */
+    const columns = {};
+    for (const r of rows) (columns[r.table_name] ??= []).push(r.column_name);
+    expect(Object.keys(columns).sort()).toEqual(Object.keys(ROW_TYPES).sort());
+    const drift = Object.entries(ROW_TYPES).flatMap(([view, type]) =>
+      types[type]
+        ? fieldDrift(
+            `${view} (${type})`,
+            types[type],
+            Object.fromEntries(columns[view].map((c) => [c, null])),
+          )
+        : [`${view}: no type ${type}`],
+    );
+    expect(drift).toEqual([]);
+  });
+});

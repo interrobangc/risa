@@ -1,0 +1,118 @@
+// The hub's read views (RISA-1912), for a project's code that reads the hub as `fleet_read`:
+// `import { createReader } from "<the link>/hub-read.mjs"`. One row type per view in the
+// `fleet_read` schema (db/migrations/007-read-views.sql), each field typed as the column
+// arrives through JSON (`row_to_json`): text and timestamps as strings, numerics and integers
+// as numbers, booleans, the record columns (`record`, `fact`, `applied`) as objects whose
+// inside isn't promised. A field is nullable where the column is. A view's columns only grow,
+// at the end; a name or type never changes (loops/docs/hub.md, "Reading the hub").
+//
+// Style (loops/test-type-fields.mjs reads this file as text for the drift tests): exported
+// interfaces and object type aliases only, one field per line, `}` alone on its line closing
+// each, each `export function` on one line.
+
+/** A JSON object written by a Risa release, its inside not part of the contract. */
+export type JsonRecord = Record<string, unknown>;
+
+/** A claim on a topic (`fleet_read.claims`). */
+export interface ClaimRow {
+  project: string;
+  topic: string;
+  machine: string;
+  account: string | null;
+  state: string; // "running" or "landed"
+  at: string;
+  renewed_at: string;
+}
+
+/** A message between projects (`fleet_read.messages`). */
+export interface MessageRow {
+  id: string;
+  to_project: string;
+  from_project: string | null;
+  from_machine: string | null;
+  from_session: string | null;
+  to_address: string | null;
+  text: string | null;
+  sent_at: string;
+  taken_at: string | null;
+}
+
+/** A project's latest digest (`fleet_read.digests`). */
+export interface DigestRow {
+  project: string;
+  machine: string | null;
+  account: string | null;
+  release: string | null;
+  at: string;
+  record: JsonRecord;
+}
+
+/** A machine's latest record (`fleet_read.machines`). */
+export interface MachineRow {
+  machine: string;
+  at: string;
+  record: JsonRecord;
+}
+
+/** An answer to an ask (`fleet_read.answers`). */
+export interface AnswerRow {
+  project: string;
+  n: number;
+  id: string | null;
+  kind: string | null;
+  reply: string | null;
+  by_machine: string | null;
+  by_project: string | null;
+  by_session: string | null;
+  asked_at: string | null;
+  applied: JsonRecord | null;
+  at: string;
+}
+
+/** A live session a machine's state tender published (`fleet_read.sessions`, unexpired). */
+export interface SessionRow {
+  machine: string;
+  pid: number | null;
+  account: string | null;
+  project: string | null;
+  name: string | null;
+  kind: string | null;
+  topic: string | null;
+  dir: string | null;
+  state: string | null;
+  since: string | null;
+  started_at: string | null;
+  seen_at: string;
+  fact: JsonRecord;
+}
+
+/** An account a machine's state tender published (`fleet_read.accounts`, unexpired). */
+export interface AccountRow {
+  machine: string;
+  name: string | null;
+  fingerprint: string | null;
+  logged_in: boolean | null;
+  plan: string | null;
+  headroom: number | null;
+  stalled_until: string | null;
+  read_at: string | null;
+  sessions: number | null;
+  seen_at: string;
+  fact: JsonRecord;
+}
+
+/** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
+export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
+
+/** One function per view, each resolving to its rows in the view's key order. */
+export interface HubReader {
+  claims(): Promise<ClaimRow[]>;
+  messages(): Promise<MessageRow[]>;
+  digests(): Promise<DigestRow[]>;
+  machines(): Promise<MachineRow[]>;
+  answers(): Promise<AnswerRow[]>;
+  sessions(): Promise<SessionRow[]>;
+  accounts(): Promise<AccountRow[]>;
+}
+
+export function createReader(query: HubQuery): HubReader;
