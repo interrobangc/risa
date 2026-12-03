@@ -2996,13 +2996,22 @@ const hubPinMarks = {
  * The pin bump's first step, on every tick with a hub, whatever the work switch and the home
  * gate say: this machine's refused pin-bump requests copied onto their hub marks as
  * `refusedAt` (refusalsToRecord), so the hourly retry reads only the hub. Returns the marks
- * as they now stand, for pinStep; null when the hub couldn't be read (one line said).
+ * as they now stand, for pinStep; null with no pin, Risa's own repo, or when the hub couldn't
+ * be read (one line said).
  * @returns {import("./pin-bump.mjs").PinMark[] | null}
  */
 function pinRefusalStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {{ env: NodeJS.ProcessEnv, out: (l: string) => void, marks: PinMarks }} */ { env, out, marks },
 ) {
+  // A project with no pin (or Risa's own) has no pin bump: the hub isn't read for it.
+  let config;
+  try {
+    config = loadConfig({ env }).config;
+  } catch {
+    return null;
+  }
+  if (!config.risaVersion || config.tool?.self === true) return null;
   try {
     const records = marks.list({ env }).map((r) => r.record);
     const project = projectName(env);
