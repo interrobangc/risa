@@ -274,7 +274,6 @@
 // failure after the claim, the start case's included, drops it (dropIn). A dry run prints
 // `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -284,13 +283,12 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  rmdirSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -325,7 +323,6 @@ import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from 
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
-  REOPEN_OPTIONS,
   designFindings,
   designNotes,
   formatPick,
@@ -363,15 +360,7 @@ import {
 } from "./drain.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
-import {
-  MACHINE_DIR,
-  accountsOf,
-  headlessKinds,
-  laneCapOf,
-  loadMachineConfig,
-  tagsOf,
-  workSwitch,
-} from "./machine.mjs";
+import { accountsOf, headlessKinds, laneCapOf, loadMachineConfig, tagsOf, workSwitch } from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
 import {
   applyFinish,
@@ -430,23 +419,20 @@ import {
   pinRequestName,
   refusalsToRecord,
 } from "./pin-bump.mjs";
-import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
-import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
+import { createMessage, ownMailbox } from "./messages.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
   canOpenTabs,
   claudeAccount,
-  claudeBin,
   claudeChoiceFor,
-  claudeEnvPrefix,
   claudeName,
   roleOfKind,
   tabsHost,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
-import { pinTarget, pinWarningAt, runningRelease } from "./pin.mjs";
+import { pinWarningAt, runningRelease } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
 import { archivedRowsOf, heldText } from "../backlog/registry.mjs";
 import { archiveText, onHub as backlogOnHub } from "../backlog/backlog-home.mjs";
@@ -475,871 +461,119 @@ import {
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "./release-cycle.mjs";
 import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { backlogIds, branchKinds, configPath, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { backlogIds, branchKinds, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import {
+  CODE_AT_START,
+  HELPER_SESSION,
+  HERE,
+  HOLD_SESSION,
+  HOME_SESSION,
+  OWN_ROOT,
+  PICKUP_TIMEOUT_MS,
+  REOPEN_RESET_MS,
+  SETUP_TIMEOUT_MS,
+  answerAction,
+  followsLink,
+  helperClaude,
+  helperLine,
+  launchBin,
+  linkedRoot,
+  mainCheckout,
+  pickupDue,
+  pickupEvery,
+  sessionLine,
+  sh,
+  staleness,
+  tidyDue,
+  unblockDue,
+} from "./dispatch/base.ts";
+import {
+  MAX_CAP,
+  alive,
+  countRestart,
+  everyOf,
+  firstLine,
+  lockHolder,
+  newMail,
+  pathsOf,
+  pause,
+  positive,
+  prdCapOf,
+  projectName,
+  readState,
+  releaseLock,
+  runLoop,
+  stopHolder,
+  takeLock,
+  undeliveredIds,
+  updateState,
+} from "./dispatch/state.ts";
+import {
+  backlog,
+  endHook,
+  endSession,
+  fleetModule,
+  headlessNames,
+  homeModule,
+  loadHome,
+  nowOf,
+  refreshHome,
+  run,
+  runLimit,
+  setOnEnd,
+} from "./dispatch/run.ts";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+export {
+  HELPER_SESSION,
+  HOLD_SESSION,
+  HOME_SESSION,
+  PICKUP_EVERY_S,
+  PICKUP_TIMEOUT_MS,
+  REOPEN_RESET_MS,
+  RUN_TIMEOUT_MS,
+  SETUP_TIMEOUT_MS,
+  TIDY_EVERY_MS,
+  UNBLOCK_EVERY_MS,
+  answerAction,
+  codeHash,
+  codeTarget,
+  followsLink,
+  helperLine,
+  helperPrompt,
+  launchBin,
+  linkedRoot,
+  mainCheckout,
+  pickupDue,
+  pickupEvery,
+  sessionLine,
+  sh,
+  staleCode,
+  staleness,
+  tidyDue,
+  unblockDue,
+} from "./dispatch/base.ts";
+export {
+  MAX_CAP,
+  TAKEOVER_STALE_MS,
+  everyOf,
+  firstLine,
+  lockHolder,
+  newMail,
+  pathsOf,
+  prdCapOf,
+  readState,
+  runLoop,
+  storedCap,
+  takeLock,
+  undeliveredIds,
+  updateState,
+} from "./dispatch/state.ts";
+export { RUN_OUTPUT_CAP, configStamp, loadHome, refreshHome, run } from "./dispatch/run.ts";
 
-/** How often an idle tick runs `tidy --yes`. */
-export const TIDY_EVERY_MS = 6 * 3600_000;
-/** How often the pickup (`dev-sync`) runs by default, in seconds (RISA_PICKUP_EVERY). */
-export const PICKUP_EVERY_S = 300;
-/** The longest a pickup may take before the tick gives up on it (a hung fetch). */
-export const PICKUP_TIMEOUT_MS = 120_000;
-/**
- * The longest any other command a tick runs may take (RISA-1094): past it the command is
- * killed and the call reads as failed, so a hung one ends the tick rather than hold it, and a
- * stop with it, for good. RISA_DISPATCH_RUN_SECS overrides it (the tests' short limit).
- */
-export const RUN_TIMEOUT_MS = 120_000;
-/** The worktree command's own limit: it installs, and may start and migrate a stack. */
-export const SETUP_TIMEOUT_MS = 30 * 60_000;
-/** A reopened session live this long has recovered: its reopen count is dropped. */
-export const REOPEN_RESET_MS = 30 * 60_000;
-/** The one-shot helper that pushes the dispatcher's own asks. */
-export const HELPER_SESSION = "dispatch-push";
-/** The marker of the home's reports (home.mjs). */
-export const HOME_SESSION = "dispatch-home";
-/** The marker of the report a lifted `--pause --until` files. */
-export const HOLD_SESSION = "dispatch-hold";
-
-// ---- the pure parts ----------------------------------------------------------------
-
-/** What a reopen ask's answer means: "reset" (reopen again), "hold", or null (unclear). */
-export function answerAction(/** @type {string | null | undefined} */ answer) {
-  const a = String(answer ?? "")
-    .trim()
-    .toLowerCase();
-  if (a === REOPEN_OPTIONS[0] || /^(1|reopen|again|yes)\b/.test(a)) return "reset";
-  if (a === REOPEN_OPTIONS[1] || /^(2|hold)\b/.test(a)) return "hold";
-  return null;
-}
-
-/** The unblock pass's period (RISA-1268): landings and drops are minutes apart. */
-export const UNBLOCK_EVERY_MS = 10 * 60_000;
-
-/** Whether this tick runs the unblock pass: none yet, or the last UNBLOCK_EVERY_MS ago or more. */
-export const unblockDue = (/** @type {{ lastUnblock?: number }} */ state, /** @type {number} */ now) =>
-  typeof state.lastUnblock !== "number" || now - state.lastUnblock >= UNBLOCK_EVERY_MS;
-
-/** The pickup's period in ms from RISA_PICKUP_EVERY (seconds), or null when it is off. */
-export function pickupEvery(/** @type {string | undefined} */ value) {
-  if (value === "off") return null;
-  const n = Number(value);
-  return (value && Number.isFinite(n) && n > 0 ? n : PICKUP_EVERY_S) * 1000;
-}
-
-/** Whether this tick runs the pickup: not paused, not off, a period since the last (or none yet). */
-export function pickupDue(
-  /** @type {{ lastPickup?: number }} */ state,
-  /** @type {number} */ now,
-  /** @type {{ paused: boolean, everyMs: number | null }} */ { paused, everyMs },
-) {
-  if (paused || everyMs === null) return false;
-  return typeof state.lastPickup !== "number" || now - state.lastPickup >= everyMs;
-}
-
-/** Whether this tick runs tidy: nothing else happened, not paused, six hours since the last. */
-export function tidyDue(
-  /** @type {{ lastTidy?: number }} */ state,
-  /** @type {number} */ now,
-  /** @type {{ action: string, paused: boolean }} */ tick,
-) {
-  if (tick.action !== "none" || tick.paused) return false;
-  return typeof state.lastTidy === "number" && now - state.lastTidy >= TIDY_EVERY_MS;
-}
-
-/** A word safe in a shell line as is, else single-quoted. */
-export const sh = (/** @type {string} */ s) =>
-  /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-
-/** The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless). */
-export function sessionLine(
-  /** @type {{ kind: "prd" | "plan", topic: string, dir: string, wrapper: string, model?: string,
-   *   headless?: boolean }} */ s,
-) {
-  const name = `${s.kind}-${s.topic}`;
-  const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${s.headless ? " --headless" : ""} -- `;
-  // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
-  const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
-  return s.kind === "plan"
-    ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
-    : `${head}--model opus --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
-}
-
-/** The helper's whole prompt: push LINE, then end. */
-export const helperPrompt = (/** @type {string} */ line) =>
-  `You are a one-shot helper for the dispatcher. Do exactly two things and nothing else: ` +
-  `call the PushNotification tool once with this text: ${JSON.stringify(line)}. ` +
-  `Then run \`${toolCmd.prd} end\` in Bash (it ends this session and closes its tab).`;
-
-/**
- * The helper's claude: claudeBin, after the Claude config folder it gets for MAIN's
- * repo (host.mjs; its role is `helper`). The sessions the dispatcher starts get theirs
- * from session.sh.
- */
-const helperClaude = (/** @type {string} */ main, /** @type {NodeJS.ProcessEnv} */ env) => ({
-  claude: claudeBin(env),
-  prefix: claudeEnvPrefix(claudeChoiceFor({ main, role: "helper", env })),
-});
-
-/** The helper's tab command; PREFIX (host.mjs claudeEnvPrefix) sets its claude's config folder. */
-export const helperLine = (
-  /** @type {{ main: string, claude: string, line: string, prefix?: string }} */ h,
-) =>
-  `cd ${sh(h.main)} && ${h.prefix ?? ""}${sh(h.claude)} --model haiku --remote-control ${HELPER_SESSION} ${sh(helperPrompt(h.line))}`;
-
-// ---- files -----------------------------------------------------------------------
-
-/** The main checkout: the first worktree of the repo this file is in. */
-export function mainCheckout(/** @type {string | undefined} */ from) {
-  // The repo lib.sh found for this command (RISA_MAIN), else the one this file is in.
-  if (!from && process.env.RISA_MAIN) return process.env.RISA_MAIN;
-  return execFileSync("git", ["-C", from ?? HERE, "worktree", "list", "--porcelain"], { encoding: "utf8" })
-    .split("\n")[0]
-    .replace(/^worktree /, "");
-}
-
-/** The code files whose hash says which dispatcher runs: non-test, non-fixture .mjs files. */
-const CODE_DIRS = ["loops", "backlog"];
-
-/**
- * The hash of the dispatcher's code under ROOT (a checkout): every non-test .mjs
- * file in CODE_DIRS, by name and content; null when it can't be read.
- */
-export function codeHash(/** @type {string} */ root) {
-  try {
-    const h = createHash("sha256");
-    for (const d of CODE_DIRS) {
-      const names = readdirSync(join(root, d))
-        .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs") && !f.endsWith("-fixture.mjs"))
-        .sort();
-      for (const f of names)
-        h.update(`${d}/${f}\0`)
-          .update(readFileSync(join(root, d, f)))
-          .update("\0");
-    }
-    return h.digest("hex").slice(0, 12);
-  } catch {
-    return null;
-  }
-}
-
-/** This dispatcher's own tool folder: a checkout or a release install. */
-const OWN_ROOT = join(HERE, "..");
-
-/**
- * The loops folder a launch (a start, plan, reopen, resume, keep-alive, requested
- * session or rotate) runs its scripts from, read at launch time (RISA-1125): the release
- * the project at MAIN pins now (pin.mjs pinTarget, bin/risa's reading of the pin) when
- * this dispatcher runs from another release and the pinned one is installed, else its
- * own (OWN's). The staleness check re-execs only between ticks, and only when the code
- * hash moved, so a pin moved by this tick's pickup or landing, or a release whose .mjs
- * files hash the same as the last, would otherwise launch the old release's session.sh.
- * @param {{ main: string, env?: NodeJS.ProcessEnv, own?: string }} o
- */
-export function launchBin({ main, env = process.env, own = OWN_ROOT }) {
-  const t = pinTarget({ toolRoot: own, env, cwd: main });
-  return t.kind === "run" ? join(t.root, "loops") : join(own, "loops");
-}
-
-/** The hash this dispatcher's code had when it started (read now, before any landing). */
-const CODE_AT_START = codeHash(OWN_ROOT);
-
-/** A path with its symlinks resolved, when it exists. @param {string} p */
-const real = (p) => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve(p);
-  }
-};
-
-/**
- * The tool folder the `risa` on PATH runs from now, asked of bin/risa itself
- * (`risa --root` prints the folder its own link resolution found), so a moved
- * install link is seen; null when no `risa` answers with one.
- */
-export function linkedRoot(env = process.env) {
-  try {
-    const out = execFileSync("risa", ["--root"], {
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 10_000,
-    }).trim();
-    return out && !out.includes("\n") && isAbsolute(out) ? out : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether a dispatcher whose code is in OWN follows the `risa` link: it runs from
- * a release install (a folder of HOME/.risa/releases) or from the folder the link
- * (LINKED: linkedRoot's) resolves to now. A checkout elsewhere follows its own code.
- * @param {string} own @param {string | null} linked @param {string} [home]
- */
-export function followsLink(own, linked, home = homedir()) {
-  const o = real(own);
-  return (linked !== null && real(linked) === o) || dirname(o) === real(join(home, MACHINE_DIR, "releases"));
-}
-
-/** The folder a dispatcher compares and re-execs into: the link's when it follows one that answers, else its own. */
-export const codeTarget = (
-  /** @type {string} */ own,
-  /** @type {boolean | undefined} */ follows,
-  /** @type {string | null} */ linked,
-) => (follows && linked ? linked : own);
-
-/**
- * The staleness check between ticks: the target folder (codeTarget, the link read
- * now when FOLLOWS), its code's hash, whether that differs from STARTED, and the
- * dispatch.mjs a re-exec runs.
- * @param {{ started: string | null, own: string, follows: boolean, env?: NodeJS.ProcessEnv }} o
- */
-export function staleness({ started, own, follows, env = process.env }) {
-  const root = codeTarget(own, follows, follows ? linkedRoot(env) : null);
-  const hash = codeHash(root);
-  return { root, hash, stale: staleCode(started, hash), script: join(root, "loops", "dispatch.mjs") };
-}
-
-/** Stale: both hashes known and different (an unreadable one is never stale). */
-export const staleCode = (
-  /** @type {string | null | undefined} */ started,
-  /** @type {string | null} */ now,
-) => Boolean(started && now && started !== now);
-
-/**
- * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
- * stopped. Before each tick but the first, CURRENT (the tool's own code
- * hash) is compared with STARTED: changed, it returns { stale: true } without
- * ticking, so the caller re-execs between ticks. --once ticks once. With WOKEN the
- * sleep runs in steps of at most a second and ends early once WOKEN() is true (a new
- * message in the mailbox); without it the sleep is one call.
- */
-export async function runLoop(
-  /** @type {{ every: number, once?: boolean, step: () => unknown, started: string | null,
-   *   current: () => string | null, sleep?: (ms: number) => Promise<unknown>,
-   *   woken?: () => boolean }} */ {
-    every,
-    once = false,
-    step,
-    started,
-    current,
-    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
-    woken,
-  },
-) {
-  for (let n = 0; ; n++) {
-    if (n > 0) {
-      const now = current();
-      if (staleCode(started, now)) return { stale: true, from: started, to: now };
-    }
-    await step();
-    if (once) return { stale: false };
-    if (!woken) {
-      await sleep(every * 1000);
-      continue;
-    }
-    for (let left = every * 1000; left > 0; left -= 1000) {
-      await sleep(Math.min(1000, left));
-      if (left > 1000 && woken()) break;
-    }
-  }
-}
-
-/**
- * Whether the mailbox holds a message the last tick didn't see: any id in UNDELIVERED
- * not in SEEN. @param {Iterable<string>} seen @param {Iterable<string>} undelivered
- */
-export function newMail(seen, undelivered) {
-  const known = new Set(seen);
-  for (const id of undelivered) if (!known.has(id)) return true;
-  return false;
-}
-
-/**
- * The ids of the undelivered messages in MAIN's own mailbox (messages.mjs ownMailbox),
- * oldest first; null when it can't be read. Each tick lists them (its `mail`), and the
- * loop's sleep wakes on one the tick didn't see.
- */
-export function undeliveredIds(/** @type {string} */ main, env = process.env) {
-  try {
-    return listMessages(ownMailbox(main, env))
-      .filter((m) => !m.deliveredAt)
-      .map((m) => String(m.id));
-  } catch {
-    return null;
-  }
-}
-
-/**
- * This project's name (its config's `name`), the suffix session.sh qualifies a Remote Control name
- * with (session-names.mjs), so keep-alive doesn't take another project's session for this one's
- * (RISA-1230); null when the config can't be read.
- */
-function projectName(env = process.env) {
-  try {
-    return loadConfig({ env }).config.name ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export function pathsOf(/** @type {string} */ main, env = process.env) {
-  const loops = join(main, ".loops");
-  return {
-    main,
-    loops,
-    lock: join(loops, ".dispatch.lock"),
-    state: join(loops, ".dispatch.json"),
-    log: join(loops, ".dispatch.log"),
-    sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
-    asks: env.RISA_ASKS_DIR || join(loops, ".asks"),
-    requests: env.RISA_REQUESTS_DIR || join(loops, ".requests"),
-    notices: env.RISA_NOTICES_DIR || join(loops, ".notices"),
-    cap: join(loops, ".prd-cap"),
-    allow: join(loops, ".drain-allow"),
-    waveMin: join(loops, ".wave-min"),
-    waveGo: join(loops, ".wave-go"),
-    watch: env.RISA_WATCH_DIR || join(loops, ".watch"),
-    usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
-    landing: env.RISA_LANDING_DIR || join(loops, ".landing"),
-  };
-}
-
-/** The highest --cap: the slots (lib.sh, 1-19). */
-export const MAX_CAP = 19;
-
-/** The stored --cap (.loops/.prd-cap, lib.sh reads it too), or null when none or not 1-MAX_CAP. */
-export function storedCap(/** @type {string} */ file) {
-  let text;
-  try {
-    text = readFileSync(file, "utf8").trim();
-  } catch {
-    return null;
-  }
-  const n = /^[1-9][0-9]?$/.test(text) ? Number(text) : 0;
-  return n >= 1 && n <= MAX_CAP ? n : null;
-}
-
-/** The PRD cap and what set it: the stored --cap, else RISA_MAX_PRDS, else 4. */
-export function prdCapOf(/** @type {string} */ file, env = process.env) {
-  const stored = storedCap(file);
-  if (stored !== null) return { cap: stored, from: `${toolCmd.prd} dispatch --cap` };
-  const fromEnv = positive(env.RISA_MAX_PRDS, 0);
-  return fromEnv ? { cap: fromEnv, from: "RISA_MAX_PRDS" } : { cap: 4, from: "default" };
-}
-
-/** @typedef {{ paused?: { at: string, why: string, until?: string } | null, lastTickAt?: number,
- *   reopens?: Record<string, number>, planRestarts?: Record<string, number>,
- *   asked?: Record<string, { id: string, topic: string }>, lastTidy?: number,
- *   context?: Record<string, import("./dispatch-context.mjs").ContextEntry>,
- *   stuck?: { lastTickAt?: number, clockFrom?: number | null,
- *     sessions?: Record<string, import("./dispatch-stuck.mjs").StuckEntry>, reported?: string[] },
- *   keepAlive?: import("./keep-alive.mjs").KeepState,
- *   drain?: { state?: string, unknownReported?: boolean, reported?: string[], allow?: string | null },
- *   inboxReported?: boolean,
- *   home?: import("./home.mjs").HomeState,
- *   fleet?: import("./fleet-digest.mjs").DigestState,
- *   machine?: import("./fleet-machine.mjs").MachineState,
- *   resume?: { claimed?: Record<string, import("./resume.mjs").Claim> },
- *   finish?: { reported?: string[] },
- *   landIdle?: import("./land-idle.mjs").LandIdleState,
- *   code?: { hash: string | null, pid: number, at: string, root?: string, follows?: boolean,
- *     every?: number },
- *   stopped?: { pid: number, stoppedAt: string, why: string } | null,
- *   stopRequest?: { pid: number, by: string } | null,
- *   designSent?: Record<string, string>,
- *   standing?: Record<string, import("./dispatch-pick.mjs").StandingRun> }} DispatchState */
-
-/** @returns {DispatchState} */
-export function readState(/** @type {string} */ file) {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return {};
-  }
-}
-
-/** Re-reads the state, applies FN, writes it atomically: a --pause written mid-tick survives. */
-export function updateState(/** @type {string} */ file, /** @type {(s: DispatchState) => void} */ fn) {
-  const s = readState(file);
-  fn(s);
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`);
-  renameSync(tmp, file);
-  return s;
-}
-
-/** Counts one restart of TOPIC's planner in S (dispatch-pick.mjs rules 2 and 6). @param {DispatchState} s @param {string} topic */
-const countRestart = (s, topic) => {
-  s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
-};
-
-const alive = (/** @type {number} */ pid) => {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
-  }
-};
-
-/** The running dispatcher's pid, or null (no lock, or its pid is gone). */
-export function lockHolder(/** @type {string} */ lock) {
-  try {
-    const pid = Number(readFileSync(lock, "utf8").trim());
-    return alive(pid) ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
-/** How long a takeover guard's owner file may stand before it counts as a crashed taker's and is removed. */
-export const TAKEOVER_STALE_MS = 10_000;
-/** How long a taker waits for another's takeover guard before it gives up. */
-const TAKEOVER_WAIT_MS = 2_000;
-/** A takeover guard's owner file name starts so: `owner.<pid>.<random>`, unique to one taker. */
-const GUARD_OWNER = "owner.";
-
-const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/** `guard`'s entries, or null when it is gone. */
-const guardNames = (/** @type {string} */ guard) => {
-  try {
-    return readdirSync(guard);
-  } catch {
-    return null;
-  }
-};
-
-/**
- * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
- * process clock when it can't be written (mirrors backlog/lock.mjs's, RISA-1213).
- */
-const fsNow = (/** @type {string} */ path) => {
-  const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard
-  try {
-    writeFileSync(probe, "");
-    return statSync(probe).mtimeMs;
-  } catch {
-    return Date.now();
-  } finally {
-    try {
-      unlinkSync(probe);
-    } catch {
-      /* never written */
-    }
-  }
-};
-
-/**
- * True when `path` exists and is older than TAKEOVER_STALE_MS on the filesystem's
- * own clock, so a skewed file clock can't misjudge a guard (RISA-1213). The clock
- * probe goes beside `probeAt` (default `path`): an owner file is judged with no
- * probe landing in its guard.
- */
-const guardOld = (/** @type {string} */ path, /** @type {string} */ probeAt = path) => {
-  let mtime;
-  try {
-    mtime = statSync(path).mtimeMs;
-  } catch {
-    return false; // gone: released meanwhile
-  }
-  return fsNow(probeAt) - mtime > TAKEOVER_STALE_MS;
-};
-
-/**
- * Takes `guard` for PID: its owner file name when this taker now holds it, null when
- * another's stands. Made whole in a directory of its own (one owner file) and renamed
- * into place, so a held guard is never empty; the rename lands only where no guard
- * is or an empty leftover is. A fresh empty guard is an older taker's (made bare by
- * mkdir) and is waited on.
- */
-function takeGuard(/** @type {string} */ guard, /** @type {number} */ pid) {
-  const names = guardNames(guard);
-  if (names && names.length === 0 && !guardOld(guard)) return null;
-  const owner = `${GUARD_OWNER}${pid}.${Math.random().toString(16).slice(2, 14)}`;
-  const tmp = `${guard}.new.${owner}`;
-  mkdirSync(tmp);
-  try {
-    writeFileSync(join(tmp, owner), "");
-    renameSync(tmp, guard);
-    return owner;
-  } catch (e) {
-    try {
-      unlinkSync(join(tmp, owner));
-    } catch {
-      /* never written */
-    }
-    rmdirSync(tmp);
-    if (["EEXIST", "ENOTEMPTY", "EPERM"].includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? ""))
-      return null;
-    throw e;
-  }
-}
-
-/** Drops `guard`'s OWNER file, then the guard if that left it empty. */
-function dropGuard(/** @type {string} */ guard, /** @type {string} */ owner) {
-  try {
-    unlinkSync(join(guard, owner));
-  } catch {
-    return; // not ours (any more): leave whatever stands
-  }
-  try {
-    rmdirSync(guard);
-  } catch {
-    /* gone, or a new taker's guard was renamed onto the empty one meanwhile */
-  }
-}
-
-/**
- * Takes the lock: { ok: true } or { ok: false, pid } (another runs; 0 when a
- * racing taker's takeover outlasts the wait). A dead holder's lock is taken over
- * under a guard directory (`<lock>.takeover`, holding one owner file and renamed
- * into place): only the guard's holder re-reads the lock, removes a still-dead
- * holder's and writes its own, so of two takers racing over one stale lock exactly
- * one holds it (B-454). A guard whose owner file is older than TAKEOVER_STALE_MS is
- * a crashed taker's and is removed by that owner file's name, then rmdir: a fresh
- * guard made meanwhile holds another owner file and survives (RISA-1212).
- * `between` (tests only) runs after the stale holder is read, before the takeover;
- * `onGuardStale` (tests only) after a guard is judged a crashed taker's, before its removal.
- */
-export function takeLock(
-  /** @type {string} */ lock,
-  /** @type {{ pid?: number, between?: () => void, onGuardStale?: () => void }} */ {
-    pid = process.pid,
-    between,
-    onGuardStale,
-  } = {},
-) {
-  mkdirSync(dirname(lock), { recursive: true });
-  const guard = `${lock}.takeover`;
-  const deadline = Date.now() + TAKEOVER_WAIT_MS;
-  for (;;) {
-    try {
-      writeFileSync(lock, `${pid}\n`, { flag: "wx" });
-      return { ok: true };
-    } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
-    }
-    const holder = lockHolder(lock);
-    if (holder && holder !== pid) return { ok: false, pid: holder };
-    between?.();
-    const owner = takeGuard(guard, pid);
-    if (!owner) {
-      // Another taker is mid-takeover: wait for it, or clear a crashed one's guard.
-      for (const name of (guardNames(guard) ?? []).filter((n) => n.startsWith(GUARD_OWNER))) {
-        if (!guardOld(join(guard, name), guard)) continue;
-        onGuardStale?.();
-        dropGuard(guard, name);
-      }
-      if (Date.now() > deadline) return { ok: false, pid: lockHolder(lock) ?? 0 };
-      pause(20);
-      continue;
-    }
-    try {
-      // Re-read under the guard: a racing taker may have taken it since.
-      const now = lockHolder(lock);
-      if (now && now !== pid) return { ok: false, pid: now };
-      try {
-        unlinkSync(lock);
-      } catch {
-        /* already gone */
-      }
-      writeFileSync(lock, `${pid}\n`, { flag: "wx" });
-      return { ok: true };
-    } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
-      return { ok: false, pid: lockHolder(lock) ?? 0 };
-    } finally {
-      dropGuard(guard, owner);
-    }
-  }
-}
-
-/**
- * Sends HOLDER TERM and waits RISA_DISPATCH_STOP_SECS (10) for it to free the lock:
- * true once it has. It releases the lock on its way out (a zombie still answers kill 0).
- * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037).
- */
-async function stopHolder(
-  /** @type {{ lock: string, state: string }} */ { lock, state },
-  /** @type {number} */ holder,
-  /** @type {string} */ by,
-) {
-  try {
-    updateState(state, (s) => {
-      s.stopRequest = { pid: holder, by };
-    });
-  } catch {
-    /* the TERM still stops it; its mark just won't say who sent it */
-  }
-  process.kill(holder, "SIGTERM");
-  const held = () => lockHolder(lock) === holder;
-  const waits = Math.max(1, Math.round(Number(process.env.RISA_DISPATCH_STOP_SECS || 10) * 10));
-  for (let i = 0; i < waits && held(); i++) await new Promise((r) => setTimeout(r, 100));
-  return !held();
-}
-
-/** The running dispatcher's --every: the one its start wrote, else its command line's, else null. */
-export function everyOf(/** @type {number} */ pid, /** @type {DispatchState} */ state) {
-  const kept = state.code?.pid === pid ? Number(state.code?.every) : 0;
-  if (kept > 0) return kept;
-  const r = spawnSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" });
-  const m = /(?:^|\s)--every\s+([0-9.]+)(?:\s|$)/.exec(r.stdout ?? "");
-  return m && Number(m[1]) > 0 ? Number(m[1]) : null;
-}
-
-/** An error's first line, for a log line or a stop mark: "Error: boom". */
-export const firstLine = (/** @type {unknown} */ e) =>
-  (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).split("\n")[0];
-
-/** The end hook a running dispatcher sets (RISA-1037): main's own rejection reaches it too. */
-let onEnd = /** @type {((why: string) => void) | null} */ (null);
-
-/** home.mjs, when the project has `inbox` (main loads it); null: no homes. */
-let homeModule = /** @type {typeof import("./home.mjs") | null} */ (null);
-
-/** fleet-digest.mjs, loaded with home.mjs; null: no digest. */
-let fleetModule = /** @type {FleetDigest | null} */ (null);
-
-/**
- * @typedef {Pick<typeof import("./fleet-digest.mjs"), "digestOf" | "digestStep" | "charterOf" | "targetOf"> &
- *   { answersStep?: typeof import("./fleet-asks.mjs").answersStep } &
- *   Partial<Pick<typeof import("./fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
- *   Partial<Pick<typeof import("./fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
- *   Partial<Pick<typeof import("./fleet-machine.mjs"), "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow">> &
- *   Partial<Pick<typeof import("./ready.mjs"), "readyAll" | "readinessOf">> &
- *   Partial<Pick<typeof import("./fleet-claims.mjs"), "applyClaims" | "claimsNow" | "claimIn" | "renewIn" |
- *     "landIn" | "dropIn" | "homeStep" | "laneStep" | "runningHere">> &
- *   Partial<Pick<typeof import("./live-backend.mjs"), "liveBackend">> &
- *   Partial<Pick<typeof import("./fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>} FleetDigest
- */
-
-/** The config file's stat when loadHome last read it ("" before any read, null: none there). */
-let homeSeen = /** @type {string | null} */ ("");
-
-/** The config file's inode, size and mtime: what refreshHome compares (RISA-1083); null: no file. */
-export function configStamp(env = process.env) {
-  try {
-    const st = statSync(configPath(env));
-    return `${st.ino}:${st.size}:${st.mtimeMs}`;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Loads home.mjs for a project whose config has `inbox`; else null, loading nothing new
- * and dropping a module an earlier read loaded. A config that doesn't load keeps what
- * was there (a write in progress is no move) and is read again next time.
- */
-export async function loadHome(env = process.env) {
-  const seen = configStamp(env);
-  let gated;
-  try {
-    gated = Boolean(inboxStore(loadConfig({ env }).config));
-  } catch {
-    homeSeen = "";
-    return homeModule;
-  }
-  homeSeen = seen;
-  homeModule = gated ? await import("./home.mjs") : null;
-  // A copy of loops/ without the digest's module runs without the digest (and without
-  // the answers' module, without the answers step).
-  fleetModule = gated ? await loadFleet() : null;
-  return homeModule;
-}
-
-/** The digest's module with the answers step beside it; null without the digest's. */
-async function loadFleet() {
-  const digest = await import("./fleet-digest.mjs").catch(() => null);
-  if (!digest) return null;
-  const answers = await import("./fleet-asks.mjs").catch(() => null);
-  const overlay = await import("./fleet-overlay.mjs").catch(() => null);
-  const budget = await import("./fleet-budget.mjs").catch(() => null);
-  const machine = await import("./fleet-machine.mjs").catch(() => null);
-  const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
-  const claims = await import("./fleet-claims.mjs").catch(() => null);
-  const live = claims ? await import("./live-backend.mjs").catch(() => null) : null;
-  const queue = await import("./fleet-queue.mjs").catch(() => null);
-  return {
-    ...digest,
-    ...(answers ? { answersStep: answers.answersStep } : {}),
-    ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
-    ...(budget
-      ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
-      : {}),
-    ...(machine && ready
-      ? {
-          readyAll: ready.readyAll,
-          readinessOf: ready.readinessOf,
-          machineStep: machine.machineStep,
-          machineRecordOf: machine.machineRecordOf,
-          runningLanes: machine.runningLanes,
-          machinesNow: machine.machinesNow,
-        }
-      : {}),
-    ...(claims
-      ? {
-          applyClaims: claims.applyClaims,
-          claimsNow: claims.claimsNow,
-          claimIn: claims.claimIn,
-          renewIn: claims.renewIn,
-          landIn: claims.landIn,
-          dropIn: claims.dropIn,
-          homeStep: claims.homeStep,
-          laneStep: claims.laneStep,
-          runningHere: claims.runningHere,
-        }
-      : {}),
-    ...(live ? { liveBackend: live.liveBackend } : {}),
-    ...(queue
-      ? {
-          awayFacts: queue.awayFacts,
-          placeTick: queue.placeTick,
-          queueNow: queue.queueNow,
-          hereOf: queue.hereOf,
-        }
-      : {}),
-  };
-}
-
-/**
- * Between ticks (RISA-1083): the home module for the config as it is now. A config
- * file whose stat is unchanged since loadHome's read is not read again (one stat, no
- * fetch); a changed one is loaded again (LOAD: loadHome), so a project moved to an
- * inbox store (`backlog inbox to-repo`, then the pickup) is home-gated from the next
- * tick, and one whose `inbox` group went is no longer, with no restart.
- */
-export async function refreshHome(env = process.env, load = loadHome) {
-  if (homeSeen !== "" && configStamp(env) === homeSeen) return homeModule;
-  return load(env);
-}
-
-const releaseLock = (/** @type {string} */ lock) => {
-  try {
-    if (Number(readFileSync(lock, "utf8").trim()) === process.pid) unlinkSync(lock);
-  } catch {
-    /* gone */
-  }
-};
+/** @typedef {import("./dispatch/state.ts").DispatchState} DispatchState */
+/** @typedef {import("./dispatch/run.ts").FleetDigest} FleetDigest */
 
 // ---- facts -----------------------------------------------------------------------
-
-const nowOf = (env = process.env) => {
-  if (env.RISA_CLOCK_FILE) {
-    const s = Number(readFileSync(env.RISA_CLOCK_FILE, "utf8").trim());
-    if (Number.isFinite(s)) return s * 1000;
-  }
-  return Date.now();
-};
-
-/** A tick's limit for a command: RISA_DISPATCH_RUN_SECS, else RUN_TIMEOUT_MS. */
-const runLimit = (env = process.env) =>
-  Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
-
-/** The wrapper run() starts each command under: its own process group, its limit kept. */
-const RUN_GROUP = join(HERE, "run-group.mjs");
-/** How long past a command's limit the wrapper itself may take before it is killed too. */
-const RUN_GROUP_GRACE_MS = 10_000;
-/** The most a command may print on stdout or on stderr (spawnSync's old default buffer). */
-export const RUN_OUTPUT_CAP = 1024 * 1024;
-
-/** Kills group PGID and waits (at most 2 s) until none of it is left. */
-const killGroupSync = (/** @type {number} */ pgid) => {
-  killGroupNow(pgid);
-  const nap = new Int32Array(new SharedArrayBuffer(4));
-  for (const until = Date.now() + 2000; groupAlive(pgid) && Date.now() < until;) Atomics.wait(nap, 0, 0, 10);
-};
-
-/**
- * CMD ARGS, bounded (RISA-1094): one past its limit (opts.timeout, else runLimit) is killed
- * (SIGKILL, so one that ignores TERM goes too) and reads as failed, code null, its err the
- * limit; a caller's failure path handles it as any other failure, never as empty output.
- * It runs under run-group.mjs (RISA-1098), in a process group of its own, so the kill takes
- * the shells and installs under it too, and they are gone before this returns; one that ends
- * in time comes back as before, its output and exit code (or signal) its own. Output past
- * RUN_OUTPUT_CAP on either stream is killed the same way and reads as failed, never as
- * complete. A wrapper that died without ending the group (killed from outside, or past the
- * grace) has the group killed here, by the pgid its first stderr line names.
- */
-export const run = (
-  /** @type {string} */ cmd,
-  /** @type {string[]} */ args,
-  /** @type {Omit<import("node:child_process").SpawnSyncOptions, "stdio">} */ opts = {},
-) => {
-  const timeout = opts.timeout ?? runLimit();
-  const r = spawnSync(process.execPath, [RUN_GROUP, String(timeout), String(RUN_OUTPUT_CAP), cmd, ...args], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    killSignal: "SIGKILL",
-    // Room past the cap for the wrapper's own lines: the wrapper's cap is always reached first.
-    maxBuffer: RUN_OUTPUT_CAP + 64 * 1024,
-    ...opts,
-    timeout: timeout + RUN_GROUP_GRACE_MS,
-  });
-  const out = String(r.stdout ?? "").trim();
-  const raw = String(r.stderr ?? "");
-  const pgid = Number(PGID_LINE.exec(raw)?.[1] ?? 0);
-  const err = raw.replace(PGID_LINE, "").trim();
-  // The wrapper didn't end on its own terms: whatever is left of the group goes now.
-  if (pgid && r.status === null) killGroupSync(pgid);
-  const code = /** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code;
-  if (code === "ETIMEDOUT" || (r.status === 124 && err.endsWith(TIMED_OUT)))
-    return { ok: false, code: null, out, err: `timed out after ${timeout / 1000}s (killed)`, timedOut: true };
-  if (code === "ENOBUFS" || (r.status === 125 && err.endsWith(OVERFLOW)))
-    return {
-      ok: false,
-      code: null,
-      out,
-      err: `output passed ${RUN_OUTPUT_CAP / 1024 / 1024} MiB (killed)`,
-      timedOut: false,
-    };
-  if (r.error) return { ok: false, code: null, out, err: `${r.error.message} (killed)`, timedOut: false };
-  return { ok: r.status === 0, code: r.status, out, err, timedOut: false };
-};
-
-const backlog = (/** @type {string} */ main, /** @type {string[]} */ args) =>
-  run("node", [join(HERE, "../backlog/backlog.mjs"), ...args], { cwd: main });
-
-/** The names of G's headless records (session.sh --headless writes `headless`, RISA-438). */
-const headlessNames = (/** @type {{ records: { name: string, record: Record<string, any> }[] }} */ g) =>
-  new Set(
-    g.records.filter((r) => r.record.headless === true || r.record.headless === "true").map((r) => r.name),
-  );
-
-/**
- * Ends session NAME and says how, for the log line: a headless one (RISA-438) through
- * `headless.mjs stop <name>` (its daemon's `claude stop <bgId>`; it writes `ended`), never
- * a signal to its pid; any other one's PID gets SIGNAL.
- */
-function endSession(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {NodeJS.ProcessEnv} */ env,
-  /** @type {{ name: string, pid: number, headless: boolean, signal: "SIGTERM" | "SIGKILL" }} */ s,
-) {
-  if (s.headless) {
-    const r = run("node", [join(HERE, "headless.mjs"), "stop", s.name], {
-      cwd: p.main,
-      env: { ...env, RISA_SESSIONS_DIR: p.sessions },
-    });
-    return r.ok
-      ? "headless stop"
-      : `headless stop failed (${(r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`})`;
-  }
-  const word = s.signal === "SIGTERM" ? "TERM" : "KILL";
-  try {
-    process.kill(s.pid, s.signal);
-    return word;
-  } catch (e) {
-    return `${word} failed (${/** @type {NodeJS.ErrnoException} */ (e).code ?? e})`;
-  }
-}
 
 /**
  * The earlier sessions a launch of SESSION supersedes (RISA-1249): its record's pid while
@@ -1489,9 +723,6 @@ export function worktreesOf(/** @type {string} */ main) {
     main,
   );
 }
-
-const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) =>
-  s && Number(s) > 0 ? Number(s) : d;
 
 /**
  * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
@@ -6288,7 +5519,7 @@ async function main() {
     }
     if (release) releaseLock(p.lock);
   };
-  onEnd = markEnd;
+  setOnEnd(markEnd);
   const stop = (/** @type {string} */ sig) => {
     if (ended) return;
     const req = readState(p.state).stopRequest;
@@ -6419,7 +5650,7 @@ async function main() {
 if (isMain(import.meta.url)) {
   main().catch((e) => {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}`);
-    onEnd?.(`error: ${firstLine(e)}`);
+    endHook()?.(`error: ${firstLine(e)}`);
     process.exit(1);
   });
 }

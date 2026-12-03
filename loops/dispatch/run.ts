@@ -1,0 +1,265 @@
+// The dispatcher's runs (moved from loops/dispatch.mjs): the end hook, the home and
+// fleet loaders, the subprocess wrapper every command a tick runs goes through, the
+// backlog call, and ending a session.
+import { spawnSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../run-group.mjs";
+import { configPath, inboxStore, loadConfig } from "../config.mjs";
+import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
+import type { pathsOf } from "./state.ts";
+
+/** The end hook a running dispatcher sets (RISA-1037): main's own rejection reaches it too. */
+let onEnd: ((why: string) => void) | null = null;
+
+/** Sets the end hook (main, once its stop mark is ready). */
+export const setOnEnd = (fn: ((why: string) => void) | null) => {
+  onEnd = fn;
+};
+
+/** The end hook main set, or null before it did. */
+export const endHook = () => onEnd;
+
+/** home.mjs, when the project has `inbox` (main loads it); null: no homes. */
+export let homeModule: typeof import("../home.mjs") | null = null;
+
+/** fleet-digest.mjs, loaded with home.mjs; null: no digest. */
+export let fleetModule: FleetDigest | null = null;
+
+export type FleetDigest = Pick<
+  typeof import("../fleet-digest.mjs"),
+  "digestOf" | "digestStep" | "charterOf" | "targetOf"
+> & { answersStep?: typeof import("../fleet-asks.mjs").answersStep } & Partial<
+    Pick<typeof import("../fleet-overlay.mjs"), "applyRanks" | "ranksNow">
+  > &
+  Partial<Pick<typeof import("../fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
+  Partial<
+    Pick<
+      typeof import("../fleet-machine.mjs"),
+      "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow"
+    >
+  > &
+  Partial<Pick<typeof import("../ready.mjs"), "readyAll" | "readinessOf">> &
+  Partial<
+    Pick<
+      typeof import("../fleet-claims.mjs"),
+      | "applyClaims"
+      | "claimsNow"
+      | "claimIn"
+      | "renewIn"
+      | "landIn"
+      | "dropIn"
+      | "homeStep"
+      | "laneStep"
+      | "runningHere"
+    >
+  > &
+  Partial<Pick<typeof import("../live-backend.mjs"), "liveBackend">> &
+  Partial<Pick<typeof import("../fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
+
+/** The config file's stat when loadHome last read it ("" before any read, null: none there). */
+let homeSeen: string | null = "";
+
+/** The config file's inode, size and mtime: what refreshHome compares (RISA-1083); null: no file. */
+export function configStamp(env = process.env) {
+  try {
+    const st = statSync(configPath(env));
+    return `${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads home.mjs for a project whose config has `inbox`; else null, loading nothing new
+ * and dropping a module an earlier read loaded. A config that doesn't load keeps what
+ * was there (a write in progress is no move) and is read again next time.
+ */
+export async function loadHome(env = process.env) {
+  const seen = configStamp(env);
+  let gated;
+  try {
+    gated = Boolean(inboxStore(loadConfig({ env }).config));
+  } catch {
+    homeSeen = "";
+    return homeModule;
+  }
+  homeSeen = seen;
+  homeModule = gated ? await import("../home.mjs") : null;
+  // A copy of loops/ without the digest's module runs without the digest (and without
+  // the answers' module, without the answers step).
+  fleetModule = gated ? await loadFleet() : null;
+  return homeModule;
+}
+
+/** The digest's module with the answers step beside it; null without the digest's. */
+async function loadFleet() {
+  const digest = await import("../fleet-digest.mjs").catch(() => null);
+  if (!digest) return null;
+  const answers = await import("../fleet-asks.mjs").catch(() => null);
+  const overlay = await import("../fleet-overlay.mjs").catch(() => null);
+  const budget = await import("../fleet-budget.mjs").catch(() => null);
+  const machine = await import("../fleet-machine.mjs").catch(() => null);
+  const ready = machine ? await import("../ready.mjs").catch(() => null) : null;
+  const claims = await import("../fleet-claims.mjs").catch(() => null);
+  const live = claims ? await import("../live-backend.mjs").catch(() => null) : null;
+  const queue = await import("../fleet-queue.mjs").catch(() => null);
+  return {
+    ...digest,
+    ...(answers ? { answersStep: answers.answersStep } : {}),
+    ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
+    ...(budget
+      ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
+      : {}),
+    ...(machine && ready
+      ? {
+          readyAll: ready.readyAll,
+          readinessOf: ready.readinessOf,
+          machineStep: machine.machineStep,
+          machineRecordOf: machine.machineRecordOf,
+          runningLanes: machine.runningLanes,
+          machinesNow: machine.machinesNow,
+        }
+      : {}),
+    ...(claims
+      ? {
+          applyClaims: claims.applyClaims,
+          claimsNow: claims.claimsNow,
+          claimIn: claims.claimIn,
+          renewIn: claims.renewIn,
+          landIn: claims.landIn,
+          dropIn: claims.dropIn,
+          homeStep: claims.homeStep,
+          laneStep: claims.laneStep,
+          runningHere: claims.runningHere,
+        }
+      : {}),
+    ...(live ? { liveBackend: live.liveBackend } : {}),
+    ...(queue
+      ? {
+          awayFacts: queue.awayFacts,
+          placeTick: queue.placeTick,
+          queueNow: queue.queueNow,
+          hereOf: queue.hereOf,
+        }
+      : {}),
+  };
+}
+
+/**
+ * Between ticks (RISA-1083): the home module for the config as it is now. A config
+ * file whose stat is unchanged since loadHome's read is not read again (one stat, no
+ * fetch); a changed one is loaded again (LOAD: loadHome), so a project moved to an
+ * inbox store (`backlog inbox to-repo`, then the pickup) is home-gated from the next
+ * tick, and one whose `inbox` group went is no longer, with no restart.
+ */
+export async function refreshHome(env = process.env, load = loadHome) {
+  if (homeSeen !== "" && configStamp(env) === homeSeen) return homeModule;
+  return load(env);
+}
+
+export const nowOf = (env = process.env) => {
+  if (env.RISA_CLOCK_FILE) {
+    const s = Number(readFileSync(env.RISA_CLOCK_FILE, "utf8").trim());
+    if (Number.isFinite(s)) return s * 1000;
+  }
+  return Date.now();
+};
+
+/** A tick's limit for a command: RISA_DISPATCH_RUN_SECS, else RUN_TIMEOUT_MS. */
+export const runLimit = (env = process.env) =>
+  Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
+
+/** The wrapper run() starts each command under: its own process group, its limit kept. */
+const RUN_GROUP = join(HERE, "run-group.mjs");
+/** How long past a command's limit the wrapper itself may take before it is killed too. */
+const RUN_GROUP_GRACE_MS = 10_000;
+/** The most a command may print on stdout or on stderr (spawnSync's old default buffer). */
+export const RUN_OUTPUT_CAP = 1024 * 1024;
+
+/** Kills group PGID and waits (at most 2 s) until none of it is left. */
+const killGroupSync = (pgid: number) => {
+  killGroupNow(pgid);
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (const until = Date.now() + 2000; groupAlive(pgid) && Date.now() < until;) Atomics.wait(nap, 0, 0, 10);
+};
+
+/**
+ * CMD ARGS, bounded (RISA-1094): one past its limit (opts.timeout, else runLimit) is killed
+ * (SIGKILL, so one that ignores TERM goes too) and reads as failed, code null, its err the
+ * limit; a caller's failure path handles it as any other failure, never as empty output.
+ * It runs under run-group.mjs (RISA-1098), in a process group of its own, so the kill takes
+ * the shells and installs under it too, and they are gone before this returns; one that ends
+ * in time comes back as before, its output and exit code (or signal) its own. Output past
+ * RUN_OUTPUT_CAP on either stream is killed the same way and reads as failed, never as
+ * complete. A wrapper that died without ending the group (killed from outside, or past the
+ * grace) has the group killed here, by the pgid its first stderr line names.
+ */
+export const run = (cmd: string, args: string[], opts: Record<string, any> = {}) => {
+  const timeout = opts.timeout ?? runLimit();
+  const r = spawnSync(process.execPath, [RUN_GROUP, String(timeout), String(RUN_OUTPUT_CAP), cmd, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    killSignal: "SIGKILL",
+    // Room past the cap for the wrapper's own lines: the wrapper's cap is always reached first.
+    maxBuffer: RUN_OUTPUT_CAP + 64 * 1024,
+    ...opts,
+    timeout: timeout + RUN_GROUP_GRACE_MS,
+  });
+  const out = String(r.stdout ?? "").trim();
+  const raw = String(r.stderr ?? "");
+  const pgid = Number(PGID_LINE.exec(raw)?.[1] ?? 0);
+  const err = raw.replace(PGID_LINE, "").trim();
+  // The wrapper didn't end on its own terms: whatever is left of the group goes now.
+  if (pgid && r.status === null) killGroupSync(pgid);
+  const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "ETIMEDOUT" || (r.status === 124 && err.endsWith(TIMED_OUT)))
+    return { ok: false, code: null, out, err: `timed out after ${timeout / 1000}s (killed)`, timedOut: true };
+  if (code === "ENOBUFS" || (r.status === 125 && err.endsWith(OVERFLOW)))
+    return {
+      ok: false,
+      code: null,
+      out,
+      err: `output passed ${RUN_OUTPUT_CAP / 1024 / 1024} MiB (killed)`,
+      timedOut: false,
+    };
+  if (r.error) return { ok: false, code: null, out, err: `${r.error.message} (killed)`, timedOut: false };
+  return { ok: r.status === 0, code: r.status, out, err, timedOut: false };
+};
+
+export const backlog = (main: string, args: string[]) =>
+  run("node", [join(HERE, "../backlog/backlog.mjs"), ...args], { cwd: main });
+
+/** The names of G's headless records (session.sh --headless writes `headless`, RISA-438). */
+export const headlessNames = (g: { records: { name: string; record: Record<string, any> }[] }) =>
+  new Set(
+    g.records.filter((r) => r.record.headless === true || r.record.headless === "true").map((r) => r.name),
+  );
+
+/**
+ * Ends session NAME and says how, for the log line: a headless one (RISA-438) through
+ * `headless.mjs stop <name>` (its daemon's `claude stop <bgId>`; it writes `ended`), never
+ * a signal to its pid; any other one's PID gets SIGNAL.
+ */
+export function endSession(
+  p: ReturnType<typeof pathsOf>,
+  env: NodeJS.ProcessEnv,
+  s: { name: string; pid: number; headless: boolean; signal: "SIGTERM" | "SIGKILL" },
+) {
+  if (s.headless) {
+    const r = run("node", [join(HERE, "headless.mjs"), "stop", s.name], {
+      cwd: p.main,
+      env: { ...env, RISA_SESSIONS_DIR: p.sessions },
+    });
+    return r.ok
+      ? "headless stop"
+      : `headless stop failed (${(r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`})`;
+  }
+  const word = s.signal === "SIGTERM" ? "TERM" : "KILL";
+  try {
+    process.kill(s.pid, s.signal);
+    return word;
+  } catch (e) {
+    return `${word} failed (${(e as NodeJS.ErrnoException).code ?? e})`;
+  }
+}
