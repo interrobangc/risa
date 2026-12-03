@@ -12,6 +12,8 @@
 
 **Risky rules:** dev bringing only files of `"unsynced": "lint"` rules, a branch lands unsynced after `commands.lint`.
 
+**Migrations:** in `paths.migrations` (`db/migrations`); land refuses a clashing number.
+
 **Stale stacks:** `hooks.migrationsBehind <dir>` fails when its stack trails the migrations; `serve`, browser checks, `recover` refuse, naming `commands.datastoreReset`.
 
 **Services:** `services.<name>`, machines opting in: `risa doc services`.
