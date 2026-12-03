@@ -2,20 +2,29 @@
 // machine's dispatcher knows what each release carries (pin bumps, holds that lift when an
 // item ships), whichever machine ran the ship.
 //
-//   { project, version, commit, items: ["RISA-n", …], at }   kind `releases`, key <project>@<version>
+//   { project, version, commit, items: ["RISA-n", …], at, safe? }   kind `releases`, key <project>@<version>
+//
+// `safe: { at, by }` (risa-upgrade, RISA-1671) is R's backlog's word that the release runs
+// clean: only a safe release is a project's pin-bump target. It is set by markSafe
+// (`risa release safe`) and kept by putRelease, so re-running the ship's record phase never
+// drops it.
 //
 // The records live only on the hub (loops/hub-kinds.mjs): a down hub throws HubDown.
 //
 //   itemsBetween(prevTag, tag, { git, ids })  the backlog ids in the commit subjects of
 //                         prevTag..tag (no prevTag: the whole history to TAG), oldest first,
 //                         once each; a former-prefix id (B-772) read as its own (RISA-772)
-//   putRelease(release, opts) / listReleases(opts)   the hub record, written and listed
+//   putRelease(release, opts) / listReleases(opts)   the hub record, written (an existing
+//                         record's `safe` kept) and listed
+//   markSafe({ project, version, by, at }, opts)   re-puts that record with `safe`; throws
+//                         when the hub has no record of it
+//   safeReleases(project, releases)   PROJECT's releases with a safe mark
 //   releaseCarrying(id, releases)   the lowest-versioned release carrying ID, or null
 //   newestRelease(project, releases)   PROJECT's highest-versioned release, or null
 //   notices(release, items)   [{ project, ids }]: each project named by the `notify` field of
 //                         an item the release carries, once, with those items' ids
 //
-// The last three are pure; `git` (args → stdout) and the hub call are injected in tests.
+// releaseCarrying, newestRelease, safeReleases and notices are pure; `git` (args → stdout) and the hub call are injected in tests.
 import { execFileSync } from "node:child_process";
 import { backlogIds } from "./config.mjs";
 import { listHubRecords, putHubRecord } from "./hub-kinds.mjs";
@@ -25,7 +34,9 @@ import { compareVersions } from "./link-check.mjs";
 export const RELEASES_KIND = "releases";
 
 /**
- * @typedef {{ project: string, version: string, commit: string, items: string[], at?: string }} Release
+ * @typedef {{ at: string, by: string }} SafeMark
+ * @typedef {{ project: string, version: string, commit: string, items: string[], at?: string,
+ *   safe?: SafeMark }} Release
  * @typedef {import("./hub-kinds.mjs").HubKindOpts} HubKindOpts
  */
 
@@ -54,12 +65,16 @@ export function itemsBetween(prevTag, tag, { git = runGit, ids = backlogIds() } 
 export const releaseKey = (r) => `${r.project}@${r.version}`;
 
 /**
- * Write RELEASE's hub record (kind `releases`, key <project>@<version>). Throws HubDown.
+ * Write RELEASE's hub record (kind `releases`, key <project>@<version>), keeping the `safe`
+ * mark of the record it replaces: it lists the records first. Throws HubDown.
  * @param {Release & HubKindOpts} args
  */
-export function putRelease({ project, version, commit, items, at, ...opts }) {
+export function putRelease({ project, version, commit, items, at, safe: _safe, ...opts }) {
   const when = at ?? new Date(opts.now ?? Date.now()).toISOString();
+  const prior = findRelease(project, version, listReleases(opts));
+  /** @type {Release} */
   const record = { project, version, commit, items: [...items], at: when };
+  if (prior?.safe) record.safe = prior.safe;
   return putHubRecord({ kind: RELEASES_KIND, key: releaseKey(record), record, at: when, ...opts });
 }
 
@@ -70,6 +85,36 @@ export function putRelease({ project, version, commit, items, at, ...opts }) {
  */
 export const listReleases = (opts = {}) =>
   listHubRecords({ kind: RELEASES_KIND, ...opts }).map((row) => row.record);
+
+/** PROJECT's release VERSION among RELEASES, or null. */
+const findRelease = (
+  /** @type {string} */ project,
+  /** @type {string} */ version,
+  /** @type {Release[]} */ releases,
+) => releases.find((r) => r.project === project && r.version === version) ?? null;
+
+/**
+ * Mark PROJECT's release VERSION safe: its whole hub record re-put (the hub's put replaces
+ * it) with `safe: { at, by }`. Throws when the hub has no record of it, HubDown when down.
+ * @param {{ project: string, version: string, by: string, at?: string } & HubKindOpts} args
+ * @returns {Release} the record written
+ */
+export function markSafe({ project, version, by, at, ...opts }) {
+  const found = findRelease(project, version, listReleases(opts));
+  if (!found) throw new Error(`no release record for ${project}@${version}`);
+  const when = at ?? new Date(opts.now ?? Date.now()).toISOString();
+  const record = { ...found, safe: { at: when, by } };
+  putHubRecord({ kind: RELEASES_KIND, key: releaseKey(record), record, at: when, ...opts });
+  return record;
+}
+
+/**
+ * PROJECT's releases with a safe mark, in RELEASES' order.
+ * @param {string} project
+ * @param {Release[]} releases
+ * @returns {Release[]}
+ */
+export const safeReleases = (project, releases) => releases.filter((r) => r.project === project && r.safe);
 
 /** Whether A's version is below B's. @param {Release} a @param {Release} b */
 const below = (a, b) => compareVersions(a.version, b.version) < 0;

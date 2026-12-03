@@ -130,6 +130,7 @@ describe("the release records on the hub", () => {
     expect([...rows.keys()]).toEqual(["releases\0bakery@0.4.0"]);
     expect(listReleases(opts)).toEqual([release]);
     expect(calls).toEqual([
+      { op: "records.list", kind: "releases" },
       { op: "records.put", kind: "releases" },
       { op: "records.list", kind: "releases" },
     ]);

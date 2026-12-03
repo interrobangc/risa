@@ -106,6 +106,9 @@ ${prd_cmd} <command>
                               a failed ship resumes where it stopped (.loops/.ships/<version>.json), --from reruns
                               from a phase; --dry-run runs only the checks; --at sets RISA_SHIP_AT for every hook
                               (else check's tip= sets it for the later ones); one report when it ends. Only on your word
+    release safe <version> [--project P] [--by WHO]   mark a shipped release safe on the hub (project risa,
+                              by backlog by default): only a safe release is a project's pin-bump target
+    release list [--project P]   each shipped release: its ship time and safe (when, by whom) or not safe
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
@@ -415,7 +418,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help tend "
 known_cmds+=" message messages fleet job db activity "
-known_cmds+=" coordinator "
+known_cmds+=" coordinator release "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -1117,6 +1120,7 @@ $item_notes}"
     exec node "$bin/fleet.mjs" "$@" --main "$main"
     ;;
   db) exec node "$bin/db-cli.mjs" "$@" --main "$main" ;;
+  release) exec node "$bin/release-cmd.mjs" "$@" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac
