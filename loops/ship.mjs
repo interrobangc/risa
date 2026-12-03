@@ -336,11 +336,11 @@ export function previousTag(tags, version) {
 
 /**
  * The message a project waiting on ITEMS gets: "<name> v<version> carries RISA-n (<title>), …,
- * which you wait on".
+ * which you wait on or reported".
  * @param {string} name @param {string} version @param {{ id: string, title?: string }[]} items
  */
 export const noticeText = (name, version, items) =>
-  `${name} v${version} carries ${items.map((i) => (i.title ? `${i.id} (${i.title})` : i.id)).join(", ")}, which you wait on`;
+  `${name} v${version} carries ${items.map((i) => (i.title ? `${i.id} (${i.title})` : i.id)).join(", ")}, which you wait on or reported`;
 
 /** The default git: ARGS run in the current folder, stdout returned. @param {string[]} args */
 const runGit = (args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
