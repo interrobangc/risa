@@ -314,7 +314,9 @@ import {
   toPush,
 } from "./asks.mjs";
 import { moveNote } from "./asks-import.mjs";
-import { asksProjectOf, onHub as asksOnHub } from "./asks-store.mjs";
+import { asksProjectOf, drainQueue, onHub as asksOnHub } from "./asks-store.mjs";
+import { entries as queueEntries } from "./asks-queue.mjs";
+import { check as outageCheck } from "./hub-outage.mjs";
 import { defaultHub, thisMachine } from "./live-backend.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
@@ -4233,6 +4235,50 @@ export function moveNoticeStep(p, { dryRun, env, now, away, hub, out }) {
   save();
 }
 
+// ---- the hub outage check and the asks queue (fleet-state-3-2) ----------------------
+
+/**
+ * The hub outage check (hub-outage.mjs check): a raise or a clear is one line, as the
+ * watchdog says it; an error is one line and the tick goes on.
+ * @param {typeof outageCheck} check
+ * @param {{ env: NodeJS.ProcessEnv, out: (l: string) => void }} opts
+ */
+function outageStep(check, { env, out }) {
+  try {
+    const o = check({ env, now: nowOf(env) });
+    if (o.raised)
+      out(`hub: down since ${o.state?.since}, ${o.state?.failures} checks failed: starts and landings wait`);
+    if (o.cleared) out("hub: back");
+  } catch (e) {
+    out(`hub: couldn't check (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
+/**
+ * File a marked checkout's queued asks (asks-store.mjs drainQueue, through HUB or the store's
+ * own hub), one line naming each q<n> and its a<n>, one per refusal. Nothing queued: no hub
+ * call. A down or old hub: no line. A dry run files nothing and says what it would.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
+ *   hub: ((op: string, args?: any) => any) | null }} opts
+ */
+function queueStep(p, { dryRun, env, hub, out }) {
+  try {
+    if (dryRun) {
+      const waiting = queueEntries(p.asks).filter((q) => !q.hubId && q.refused == null);
+      if (waiting.length)
+        out(`asks: would file ${waiting.length} queued (${waiting.map((q) => q.id).join(", ")})`);
+      return;
+    }
+    const r = drainQueue(p.asks, { env, hub: hub ?? undefined, now: nowOf(env) });
+    if (r.filed.length)
+      out(`asks: filed ${r.filed.length} queued (${r.filed.map((f) => `${f.from} as ${f.to}`).join(", ")})`);
+    for (const x of r.refused) out(`asks: ${x.id} refused by the hub (${x.message})`);
+  } catch (e) {
+    out(`asks: couldn't file the queued asks (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
 // ---- one tick --------------------------------------------------------------------
 
 /** A number knob from the environment: unset, not a number or negative, the default. */
@@ -4262,6 +4308,7 @@ export function tick(
     ),
     pinMarks = hubPinMarks,
     hub = /** @type {((op: string, args?: any) => any) | null} */ (null),
+    outage = /** @type {typeof outageCheck | null} */ (outageCheck),
   } = {},
 ) {
   const lines = [];
@@ -4281,6 +4328,12 @@ export function tick(
     out(`asks: the hub went down mid-tick (${/** @type {Error} */ (e).message}); this tick ends here`);
     return ended();
   };
+  // The hub outage check (hub-outage.mjs, RISA-1460), first, in every checkout: a notice
+  // only, its result read for nothing but these lines. A dry run probes nothing.
+  if (!dryRun && outage) outageStep(outage, { env, out });
+  // The asks queue (RISA-1826): a marked checkout's queued asks filed before the gather, so
+  // this tick's pick sees them. A down hub is no line; the gather below says it.
+  if (asksOnHub(p.asks)) queueStep(p, { dryRun, env, hub, out });
   let g;
   try {
     g = gather(p, env);
