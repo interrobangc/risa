@@ -124,10 +124,13 @@ ${prd_cmd} <command>
                               orchestration and slices, and a total
     cost import               put each old .loops/.cost/<topic>.json on the hub (dated from transcripts still on
                               disk), the files left as they are; safe twice
+    types link [--check]      in a project: link .risa-types to the pinned release's console types; --check: exit 1
+                              unless it does
     test-db status|up|down|list|use   the shared test Postgres (a database per worktree), on the testDb hook's
                               port (Risa's :5438, Caretook's :5436)
-    db migrate [--dry-run]    bring the fleet hub's schema up to date (safe twice, and from two machines at
-                              once; a contract file waits for every project's pin); --dry-run lists what's pending
+    db migrate [--db <url>] [--dry-run]   bring the fleet hub's schema up to date (safe twice, and from two machines at
+                              once; a contract file waits for every project's pin); --db <url>: that database, no pins,
+                              no machine config; --dry-run lists what's pending
     db status                 the hub's URL (no password), reachable or not, its schema, the lowest this release
                               needs and the pending files; with no hub (machine.json hub.url, RISA_HUB_URL): exit 1
     db state [--json]         the fleet's machines from the hub's facts: each tender's release and age, its sessions

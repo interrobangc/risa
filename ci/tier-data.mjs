@@ -22,26 +22,23 @@
 //                   higher than it; the last proposes the PRD's whole diff
 //   toolingTier     optional: the tier a tooling file proposes (one of tiers), given as
 //                   TOOLING_TIER (null when absent: tooling proposes none)
-//   gates           optional: the time gates' data (time-gate.mjs judges with it),
-//                   given as GATES with every default filled in; every field optional:
-//     quietLoadPerCore           a quiet machine's 5-minute load per core (1)
-//     measures.<measure>.aim     seconds (gates.defaults, else 300); the built-in
-//                                measures (unit, components, quick) are always there,
-//                                and any other name (letters, digits, `-`, `_`) is a
-//                                measure of the project's
-//     measures.<measure>.cutoff  seconds, at least the aim (gates.defaults, else 360)
-//     measures.<measure>.armed   whether a fail past the cutoff fails (gates.defaults,
-//                                else false)
-//     measures.<local>.modes     the check modes the local measure covers (quick, slice);
-//                                only the local measure has them
-//     defaults                   { aim, cutoff, armed }, each optional: what a measure
-//                                leaves out, before the core's own (aim at most cutoff)
-//     local                      the local measure's name (quick): a measure the data
-//                                knows, built-in or named; judged on load, with modes
+//   gates           optional: the time gates' data, given as GATES with every
+//                   default filled in; its shape, defaults and checks are
+//                   loops/time-gate.mjs's (its header), re-exported here
 // A pattern's `*` matches anything, `/` and a newline too.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../loops/config.mjs";
+import {
+  DEFAULT_LIMITS,
+  DEFAULT_LOCAL_MODES,
+  DEFAULT_QUIET_LOAD_PER_CORE,
+  LOCAL_MEASURE,
+  MEASURES,
+  gatesFrom,
+  gatesProblems,
+  measureForMode,
+} from "../loops/time-gate.mjs";
 
 const KEYS = [
   "tiers",
@@ -56,150 +53,20 @@ const KEYS = [
 /** The keys a tier data file may leave out. */
 const OPTIONAL = ["gates", "trunkTier", "waveTier", "toolingTier"];
 
-// The time gates' data.
-/** The built-in measures, and which is local (judged on load) when gates.local names none. */
-export const MEASURES = Object.freeze(["unit", "components", "quick"]);
-export const LOCAL_MEASURE = "quick";
-
-export const DEFAULT_LIMITS = Object.freeze({ aim: 300, cutoff: 360, armed: false });
-export const DEFAULT_QUIET_LOAD_PER_CORE = 1;
-export const DEFAULT_LOCAL_MODES = Object.freeze(["quick", "slice"]);
-const MEASURE_KEYS = ["aim", "cutoff", "armed", "modes"];
-const LIMIT_KEYS = ["aim", "cutoff", "armed"];
-const GATES_KEYS = ["quietLoadPerCore", "measures", "defaults", "local"];
-const isMeasureName = (/** @type {string} */ v) => /^[\w-]+$/.test(v);
-
-const isGroup = (/** @type {unknown} */ v) => !!v && typeof v === "object" && !Array.isArray(v);
-const isSeconds = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v > 0;
-
-/**
- * What is wrong with the gates' data (the tier data's `gates`): one line per
- * problem, each naming its field; none when it loads. Undefined is the defaults.
- * @param {unknown} gates
- * @returns {string[]}
- */
-export function gatesProblems(gates) {
-  if (gates === undefined) return [];
-  if (!isGroup(gates)) return ["gates: must be a group of keys (quietLoadPerCore, measures)"];
-  const g = /** @type {Record<string, any>} */ (gates);
-  const problems = Object.keys(g)
-    .filter((k) => !GATES_KEYS.includes(k))
-    .map((k) => `gates.${k}: unknown key`);
-  if ("quietLoadPerCore" in g && !isSeconds(g.quietLoadPerCore))
-    problems.push("gates.quietLoadPerCore: must be a number above 0");
-  /** The limits a measure leaves out: gates.defaults' (when they read), else the core's. */
-  const fallback = { aim: DEFAULT_LIMITS.aim, cutoff: DEFAULT_LIMITS.cutoff };
-  if ("defaults" in g) {
-    const d = g.defaults;
-    if (!isGroup(d)) problems.push("gates.defaults: must be { aim, cutoff, armed }");
-    else {
-      problems.push(...limitsProblems("gates.defaults", d, LIMIT_KEYS, DEFAULT_LIMITS));
-      if (isSeconds(d.aim)) fallback.aim = d.aim;
-      if (isSeconds(d.cutoff)) fallback.cutoff = d.cutoff;
-    }
-  }
-  const measures = isGroup(g.measures) ? /** @type {Record<string, any>} */ (g.measures) : {};
-  if ("measures" in g && !isGroup(g.measures))
-    problems.push("gates.measures: must be a group of keys, one per measure");
-  const known = [
-    ...MEASURES,
-    ...Object.keys(measures).filter((n) => !MEASURES.includes(n) && isMeasureName(n)),
-  ];
-  let local = LOCAL_MEASURE;
-  if ("local" in g) {
-    if (typeof g.local === "string" && known.includes(g.local)) local = g.local;
-    else problems.push(`gates.local: must name a measure (${known.join(", ")})`);
-  }
-  for (const [name, m] of Object.entries(measures)) {
-    const at = `gates.measures.${name}`;
-    if (!isMeasureName(name)) {
-      problems.push(`${at}: not a measure name (letters, digits, - and _)`);
-      continue;
-    }
-    if (!isGroup(m)) {
-      problems.push(`${at}: must be { aim, cutoff, armed }`);
-      continue;
-    }
-    problems.push(...limitsProblems(at, m, MEASURE_KEYS, fallback));
-    if ("modes" in m) {
-      if (name !== local) problems.push(`${at}.modes: only the local measure (${local}) has modes`);
-      else if (
-        !Array.isArray(m.modes) ||
-        m.modes.length === 0 ||
-        !m.modes.every((/** @type {unknown} */ x) => typeof x === "string" && /^[\w-]+$/.test(x)) ||
-        new Set(m.modes).size !== m.modes.length
-      )
-        problems.push(`${at}.modes: must be a list of check modes, not empty, no repeats`);
-    }
-  }
-  return problems;
-}
-
-/**
- * What is wrong with one group of limits (a measure, or gates.defaults): its keys,
- * their types, and its aim against its cutoff, each it leaves out taken from fallback.
- * @param {string} at @param {Record<string, any>} m @param {string[]} keys
- * @param {{ aim: number, cutoff: number }} fallback
- */
-function limitsProblems(at, m, keys, fallback) {
-  const problems = Object.keys(m)
-    .filter((k) => !keys.includes(k))
-    .map((k) => `${at}.${k}: unknown key`);
-  if ("aim" in m && !isSeconds(m.aim)) problems.push(`${at}.aim: must be seconds above 0`);
-  if ("cutoff" in m && !isSeconds(m.cutoff)) problems.push(`${at}.cutoff: must be seconds above 0`);
-  if ("armed" in m && typeof m.armed !== "boolean") problems.push(`${at}.armed: must be true or false`);
-  const aim = "aim" in m ? m.aim : fallback.aim;
-  const cutoff = "cutoff" in m ? m.cutoff : fallback.cutoff;
-  if (isSeconds(aim) && isSeconds(cutoff) && aim > cutoff)
-    problems.push(`${at}.aim: ${aim} s is above its cutoff (${cutoff} s)`);
-  return problems;
-}
-
-/** @typedef {{ aim: number, cutoff: number, armed: boolean }} Limits */
-/** @typedef {{ quietLoadPerCore: number, measures: Readonly<Record<string, Readonly<Limits>>>,
- *   local: string, localModes: readonly string[] }} Gates
- *   measures: every built-in and named measure; local: the local measure's name */
-
-/**
- * The gates from their data, every default filled in. Throws naming every problem.
- * @param {unknown} gates the tier data's `gates` (undefined: all defaults)
- * @returns {Readonly<Gates>}
- */
-export function gatesFrom(gates) {
-  const problems = gatesProblems(gates);
-  if (problems.length) throw new Error(problems.join("\n"));
-  const g = /** @type {Record<string, any>} */ (gates ?? {});
-  const given = /** @type {Record<string, any>} */ (g.measures ?? {});
-  const defaults = /** @type {Record<string, any>} */ (g.defaults ?? {});
-  const names = [...MEASURES, ...Object.keys(given).filter((n) => !MEASURES.includes(n))];
-  const measures = Object.fromEntries(
-    names.map((name) => {
-      const m = given[name] ?? {};
-      return [
-        name,
-        Object.freeze({
-          aim: m.aim ?? defaults.aim ?? DEFAULT_LIMITS.aim,
-          cutoff: m.cutoff ?? defaults.cutoff ?? DEFAULT_LIMITS.cutoff,
-          armed: m.armed ?? defaults.armed ?? DEFAULT_LIMITS.armed,
-        }),
-      ];
-    }),
-  );
-  /** @type {string} */
-  const local = g.local ?? LOCAL_MEASURE;
-  return Object.freeze({
-    quietLoadPerCore: g.quietLoadPerCore ?? DEFAULT_QUIET_LOAD_PER_CORE,
-    measures: Object.freeze(measures),
-    local,
-    localModes: Object.freeze([...(given[local]?.modes ?? DEFAULT_LOCAL_MODES)]),
-  });
-}
-
-/**
- * The measure a local check mode counts toward, or null (a full check: none).
- * @param {Readonly<Gates>} gates @param {string} mode
- */
-export const measureForMode = (gates, mode) => (gates.localModes.includes(mode) ? gates.local : null);
+// The time gates' data: the time gate's own (it imports nothing of Risa's, so a
+// project can vendor it), re-exported for the core's importers.
+export {
+  DEFAULT_LIMITS,
+  DEFAULT_LOCAL_MODES,
+  DEFAULT_QUIET_LOAD_PER_CORE,
+  LOCAL_MEASURE,
+  MEASURES,
+  gatesFrom,
+  gatesProblems,
+  measureForMode,
+};
+/** @typedef {import("../loops/time-gate.mjs").Limits} Limits */
+/** @typedef {import("../loops/time-gate.mjs").Gates} Gates */
 
 /** A tier data file that doesn't load: every problem, each naming its field. */
 export class TierDataError extends Error {

@@ -32,7 +32,12 @@
 // one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
 // `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main
 // checkout's .loops/.sessions) prints YIELD_LINE and exits 0, marking nothing delivered,
-// at its start and again before it takes each batch (agent-roles).
+// at its start and again before it takes each batch (agent-roles). The other side of that
+// rule: `messages --wait` run as the coordinator (RISA_SESSION_NAME `coordinator`) takes a
+// batch only while coordinatorLiveIn holds; else it keeps waiting, marking nothing, so the
+// backlog session, the reader then, gets each message. Without it, a coordinator whose
+// record didn't read live took one part of a split message and the backlog the other
+// (RISA-1731).
 //
 // While a coordinator and a tender are both live (coordinatorLiveIn, and asks.mjs
 // tenderLive over the `tender` record, both from the records folder yieldTest reads), a
@@ -543,16 +548,29 @@ function yieldTest(main, env) {
 }
 
 /**
+ * The caller's reader test: for the coordinator, a check of whether it is the mailbox's
+ * reader now (its record live: coordinatorLiveIn, the hook's rule); for any other caller
+ * null (it reads whenever it doesn't yield).
+ * @param {string} main @param {NodeJS.ProcessEnv} env
+ */
+export function readerTest(main, env) {
+  if (env.RISA_SESSION_NAME !== "coordinator") return null;
+  const sessions = sessionsDirOf(main, env);
+  return () => coordinatorLiveIn(sessions);
+}
+
+/**
  * Blocks until DIR holds an undelivered message, then prints them and marks them
- * delivered; with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing. Reads on each change in the folder (one watch, closed on return) and
+ * delivered; with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing;
+ * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
  * RISA_MESSAGES_POLL_MS sets the interval either way. A report left to the tender
  * (heldReports, over MAIN's records) is not taken: while only such reports wait, the
  * wait's timer is set to the earliest window's end, so it takes each then.
  * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
- * @param {string} [main]
+ * @param {string} [main] @param {(() => boolean) | null} [reads]
  */
-async function waitForMessages(dir, env, yields = null, main = "") {
+export async function waitForMessages(dir, env, yields = null, main = "", reads = null) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
   /** @type {(() => void) | null} */
@@ -583,7 +601,7 @@ async function waitForMessages(dir, env, yields = null, main = "") {
         env,
         now,
       );
-      if (waiting.length) {
+      if (waiting.length && (!reads || reads())) {
         if (yields?.()) {
           console.log(YIELD_LINE);
           return;
@@ -631,7 +649,7 @@ async function messages(argv, main) {
       console.log(YIELD_LINE);
       return;
     }
-    await waitForMessages(dir, process.env, yields, main);
+    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env));
     return;
   }
   const now = Date.now();

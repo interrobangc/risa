@@ -1,10 +1,11 @@
 // The time gate: did a measured run of the tests take too long? Pure functions
 // over one measure's seconds and limits, plus a small CLI that the check runner
 // (check-run.sh, for a finished quick or slice check) and CI's test-job wrapper
-// call.
+// call. It imports only Node's built-ins, so a project whose CI has no Risa install
+// can vendor this one file and arm its per-job gate (RISA-1915).
 //
 // The measures, each with an aim, a cutoff and an armed switch (the gates' data,
-// `gates` in the tier data, read and checked by tier-data.mjs):
+// `gates` in the tier data, checked here and read by tier-data.mjs):
 //   unit        each unit shard's test step, on its own
 //   components  each component shard's test step, on its own
 //   quick       a local quick or slice check, its tooling step included (the
@@ -19,26 +20,185 @@
 // against the aim and the cutoff, the steps it was given and its slowest files
 // (ten at most).
 //
-// The gates' data's shape and defaults are in tier-data.mjs's header.
+// The gates' data (the tier data's `gates`, optional; tierData() gives it as GATES
+// with every default filled in; every field optional):
+//   quietLoadPerCore           a quiet machine's 5-minute load per core (1)
+//   measures.<measure>.aim     seconds (gates.defaults, else 300); the built-in
+//                              measures (unit, components, quick) are always there,
+//                              and any other name (letters, digits, `-`, `_`) is a
+//                              measure of the project's
+//   measures.<measure>.cutoff  seconds, at least the aim (gates.defaults, else 360)
+//   measures.<measure>.armed   whether a fail past the cutoff fails (gates.defaults,
+//                              else false)
+//   measures.<local>.modes     the check modes the local measure covers (quick, slice);
+//                              only the local measure has them
+//   defaults                   { aim, cutoff, armed }, each optional: what a measure
+//                              leaves out, before the core's own (aim at most cutoff)
+//   local                      the local measure's name (quick): a measure the data
+//                              knows, built-in or named; judged on load, with modes
 //
-//   node time-gate.mjs (--measure M | --mode CHECK_MODE) --seconds S
+//   node time-gate.mjs (--measure M | --mode CHECK_MODE) --seconds S [--tiers FILE]
 //     [--load-start L --load-end L] [--cores N] [--slowest FILE] [--steps FILE] [--json]
-//   FILE: one `<seconds> <name>` per line (a file, or a step). --mode: the measure
-//   that check mode counts toward (the local one for its modes); a mode none
-//   covers (full) prints nothing. Out: the verdict on the first line, then the
-//   lines to print (or one JSON object with --json); exit 0 for every verdict, 2
-//   for a bad call or broken gates' data.
-import { readFileSync } from "node:fs";
+//   FILE: one `<seconds> <name>` per line (a file, or a step). --tiers: the tier data
+//   file (JSON), its `gates` read directly with no project config; without it, the
+//   project's tier data (tier-data.mjs, beside this file in Risa). A project's CI
+//   without Risa copies this file and runs `node time-gate.mjs --tiers <its tier
+//   data> --measure unit --seconds <the step's seconds>`. --mode: the measure that
+//   check mode counts toward (the local one for its modes); a mode none covers
+//   (full) prints nothing. Out: the verdict on the first line, then the lines to
+//   print (or one JSON object with --json); exit 0 for every verdict, 2 for a bad
+//   call or broken gates' data.
+import { readFileSync, realpathSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { isMain } from "./is-main.mjs";
+import { fileURLToPath } from "node:url";
 
-import { DEFAULT_QUIET_LOAD_PER_CORE, LOCAL_MEASURE, measureForMode, tierData } from "../ci/tier-data.mjs";
+// The time gates' data.
+/** The built-in measures, and which is local (judged on load) when gates.local names none. */
+export const MEASURES = Object.freeze(["unit", "components", "quick"]);
+export const LOCAL_MEASURE = "quick";
+
+export const DEFAULT_LIMITS = Object.freeze({ aim: 300, cutoff: 360, armed: false });
+export const DEFAULT_QUIET_LOAD_PER_CORE = 1;
+export const DEFAULT_LOCAL_MODES = Object.freeze(["quick", "slice"]);
+const MEASURE_KEYS = ["aim", "cutoff", "armed", "modes"];
+const LIMIT_KEYS = ["aim", "cutoff", "armed"];
+const GATES_KEYS = ["quietLoadPerCore", "measures", "defaults", "local"];
+const isMeasureName = (/** @type {string} */ v) => /^[\w-]+$/.test(v);
+
+const isGroup = (/** @type {unknown} */ v) => !!v && typeof v === "object" && !Array.isArray(v);
+const isSeconds = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+
+/**
+ * What is wrong with the gates' data (the tier data's `gates`): one line per
+ * problem, each naming its field; none when it loads. Undefined is the defaults.
+ * @param {unknown} gates
+ * @returns {string[]}
+ */
+export function gatesProblems(gates) {
+  if (gates === undefined) return [];
+  if (!isGroup(gates)) return ["gates: must be a group of keys (quietLoadPerCore, measures)"];
+  const g = /** @type {Record<string, any>} */ (gates);
+  const problems = Object.keys(g)
+    .filter((k) => !GATES_KEYS.includes(k))
+    .map((k) => `gates.${k}: unknown key`);
+  if ("quietLoadPerCore" in g && !isSeconds(g.quietLoadPerCore))
+    problems.push("gates.quietLoadPerCore: must be a number above 0");
+  /** The limits a measure leaves out: gates.defaults' (when they read), else the core's. */
+  const fallback = { aim: DEFAULT_LIMITS.aim, cutoff: DEFAULT_LIMITS.cutoff };
+  if ("defaults" in g) {
+    const d = g.defaults;
+    if (!isGroup(d)) problems.push("gates.defaults: must be { aim, cutoff, armed }");
+    else {
+      problems.push(...limitsProblems("gates.defaults", d, LIMIT_KEYS, DEFAULT_LIMITS));
+      if (isSeconds(d.aim)) fallback.aim = d.aim;
+      if (isSeconds(d.cutoff)) fallback.cutoff = d.cutoff;
+    }
+  }
+  const measures = isGroup(g.measures) ? /** @type {Record<string, any>} */ (g.measures) : {};
+  if ("measures" in g && !isGroup(g.measures))
+    problems.push("gates.measures: must be a group of keys, one per measure");
+  const known = [
+    ...MEASURES,
+    ...Object.keys(measures).filter((n) => !MEASURES.includes(n) && isMeasureName(n)),
+  ];
+  let local = LOCAL_MEASURE;
+  if ("local" in g) {
+    if (typeof g.local === "string" && known.includes(g.local)) local = g.local;
+    else problems.push(`gates.local: must name a measure (${known.join(", ")})`);
+  }
+  for (const [name, m] of Object.entries(measures)) {
+    const at = `gates.measures.${name}`;
+    if (!isMeasureName(name)) {
+      problems.push(`${at}: not a measure name (letters, digits, - and _)`);
+      continue;
+    }
+    if (!isGroup(m)) {
+      problems.push(`${at}: must be { aim, cutoff, armed }`);
+      continue;
+    }
+    problems.push(...limitsProblems(at, m, MEASURE_KEYS, fallback));
+    if ("modes" in m) {
+      if (name !== local) problems.push(`${at}.modes: only the local measure (${local}) has modes`);
+      else if (
+        !Array.isArray(m.modes) ||
+        m.modes.length === 0 ||
+        !m.modes.every((/** @type {unknown} */ x) => typeof x === "string" && /^[\w-]+$/.test(x)) ||
+        new Set(m.modes).size !== m.modes.length
+      )
+        problems.push(`${at}.modes: must be a list of check modes, not empty, no repeats`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * What is wrong with one group of limits (a measure, or gates.defaults): its keys,
+ * their types, and its aim against its cutoff, each it leaves out taken from fallback.
+ * @param {string} at @param {Record<string, any>} m @param {string[]} keys
+ * @param {{ aim: number, cutoff: number }} fallback
+ */
+function limitsProblems(at, m, keys, fallback) {
+  const problems = Object.keys(m)
+    .filter((k) => !keys.includes(k))
+    .map((k) => `${at}.${k}: unknown key`);
+  if ("aim" in m && !isSeconds(m.aim)) problems.push(`${at}.aim: must be seconds above 0`);
+  if ("cutoff" in m && !isSeconds(m.cutoff)) problems.push(`${at}.cutoff: must be seconds above 0`);
+  if ("armed" in m && typeof m.armed !== "boolean") problems.push(`${at}.armed: must be true or false`);
+  const aim = "aim" in m ? m.aim : fallback.aim;
+  const cutoff = "cutoff" in m ? m.cutoff : fallback.cutoff;
+  if (isSeconds(aim) && isSeconds(cutoff) && aim > cutoff)
+    problems.push(`${at}.aim: ${aim} s is above its cutoff (${cutoff} s)`);
+  return problems;
+}
+
+/** @typedef {{ aim: number, cutoff: number, armed: boolean }} Limits */
+/** @typedef {{ quietLoadPerCore: number, measures: Readonly<Record<string, Readonly<Limits>>>,
+ *   local: string, localModes: readonly string[] }} Gates
+ *   measures: every built-in and named measure; local: the local measure's name */
+
+/**
+ * The gates from their data, every default filled in. Throws naming every problem.
+ * @param {unknown} gates the tier data's `gates` (undefined: all defaults)
+ * @returns {Readonly<Gates>}
+ */
+export function gatesFrom(gates) {
+  const problems = gatesProblems(gates);
+  if (problems.length) throw new Error(problems.join("\n"));
+  const g = /** @type {Record<string, any>} */ (gates ?? {});
+  const given = /** @type {Record<string, any>} */ (g.measures ?? {});
+  const defaults = /** @type {Record<string, any>} */ (g.defaults ?? {});
+  const names = [...MEASURES, ...Object.keys(given).filter((n) => !MEASURES.includes(n))];
+  const measures = Object.fromEntries(
+    names.map((name) => {
+      const m = given[name] ?? {};
+      return [
+        name,
+        Object.freeze({
+          aim: m.aim ?? defaults.aim ?? DEFAULT_LIMITS.aim,
+          cutoff: m.cutoff ?? defaults.cutoff ?? DEFAULT_LIMITS.cutoff,
+          armed: m.armed ?? defaults.armed ?? DEFAULT_LIMITS.armed,
+        }),
+      ];
+    }),
+  );
+  /** @type {string} */
+  const local = g.local ?? LOCAL_MEASURE;
+  return Object.freeze({
+    quietLoadPerCore: g.quietLoadPerCore ?? DEFAULT_QUIET_LOAD_PER_CORE,
+    measures: Object.freeze(measures),
+    local,
+    localModes: Object.freeze([...(given[local]?.modes ?? DEFAULT_LOCAL_MODES)]),
+  });
+}
+
+/**
+ * The measure a local check mode counts toward, or null (a full check: none).
+ * @param {Readonly<Gates>} gates @param {string} mode
+ */
+export const measureForMode = (gates, mode) => (gates.localModes.includes(mode) ? gates.local : null);
 
 /** How many slowest files a breach names. */
 export const SLOWEST = 10;
-
-/** @typedef {import("../ci/tier-data.mjs").Limits} Limits */
-/** @typedef {import("../ci/tier-data.mjs").Gates} Gates */
 
 /** @typedef {{ name: string, seconds: number }} Timed */
 /** @typedef {"ok" | "warn" | "fail" | "unjudged"} Verdict */
@@ -127,9 +287,27 @@ export function parseTimed(text) {
 }
 
 /**
+ * The gates from a tier data file's text (--tiers): its `gates`, checked and filled
+ * in. Throws naming every problem.
+ * @param {string} text @param {string} file
+ */
+function gatesFromTiers(text, file) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`--tiers ${file}: not JSON (${e instanceof Error ? e.message : e})`, { cause: e });
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new Error(`--tiers ${file}: must hold one JSON object`);
+  return gatesFrom(data.gates);
+}
+
+/**
  * The CLI's work, its reads given: the exit code and what it prints.
  * @param {string[]} argv
  * @param {{ gates: () => Readonly<Gates>, read: (file: string) => string, cores: () => number }} io
+ *   gates: the project's gates, asked only without --tiers
  * @returns {{ code: number, out: string, err: string }}
  */
 export function runCli(argv, io) {
@@ -141,7 +319,7 @@ export function runCli(argv, io) {
     const a = /** @type {string} */ (argv[i]);
     if (a === "--json") json = true;
     else if (
-      /^--(measure|mode|seconds|load-start|load-end|cores|slowest|steps)$/.test(a) &&
+      /^--(measure|mode|seconds|tiers|load-start|load-end|cores|slowest|steps)$/.test(a) &&
       i + 1 < argv.length
     )
       opt[a.slice(2)] = /** @type {string} */ (argv[++i]);
@@ -150,7 +328,7 @@ export function runCli(argv, io) {
   if (opt.mode !== undefined && opt.measure !== undefined) return fail("--measure or --mode, not both");
   let gates;
   try {
-    gates = io.gates();
+    gates = opt.tiers === undefined ? io.gates() : gatesFromTiers(io.read(opt.tiers), opt.tiers);
   } catch (e) {
     return fail(e instanceof Error ? e.message.replaceAll("\n", "; ") : String(e));
   }
@@ -195,13 +373,41 @@ export function runCli(argv, io) {
   return { code: 0, out, err: "" };
 }
 
-if (isMain(import.meta.url)) {
-  const r = runCli(process.argv.slice(2), {
-    gates: () => tierData().GATES,
-    read: (file) => readFileSync(file === "-" ? 0 : file, "utf8"),
-    cores: () => availableParallelism(),
-  });
-  process.stdout.write(r.out);
-  process.stderr.write(r.err);
-  process.exit(r.code);
+/** Whether node was started with this file, through any symlink (is-main.mjs's test, inlined). */
+const isMain = () => {
+  const script = process.argv[1];
+  if (!script) return false;
+  try {
+    return realpathSync(script) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+
+if (isMain()) {
+  const argv = process.argv.slice(2);
+  /** @param {(() => Readonly<Gates>) | undefined} projectGates @param {unknown} [why] */
+  const main = (projectGates, why) => {
+    const r = runCli(argv, {
+      gates: () => {
+        if (projectGates) return projectGates();
+        const because = why instanceof Error ? ` (${why.message})` : "";
+        throw new Error(`can't load ../ci/tier-data.mjs beside this file${because}: pass --tiers <file>`);
+      },
+      read: (file) => readFileSync(file === "-" ? 0 : file, "utf8"),
+      cores: () => availableParallelism(),
+    });
+    process.stdout.write(r.out);
+    process.stderr.write(r.err);
+    process.exit(r.code);
+  };
+  // Without --tiers, the project's tier data through Risa's reader, imported only
+  // then (a vendored copy given --tiers imports nothing else), and not awaited at
+  // the top: tier-data.mjs imports this module back.
+  if (argv.includes("--tiers")) main(undefined);
+  else
+    import("../ci/tier-data.mjs").then(
+      ({ tierData }) => main(() => tierData().GATES),
+      (e) => main(undefined, e),
+    );
 }

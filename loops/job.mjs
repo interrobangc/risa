@@ -38,11 +38,11 @@
 //                                          `watch.stopAsked` first, and stamped and signalled
 //                                          again while a re-arm slipped in under the stop
 //   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
-//                                          (job-agent.mjs) side work as a headless side
-//                                          session (side-<id>, model default opus) under a
-//                                          runner; prints the id: wait for its result with
-//                                          `risa job wait <id>` (its final message, in the log).
-//                                          Only where the machine config's headless lists side
+//                                          (job-agent.mjs) side work as a side session
+//                                          (side-<id>, model default opus) in a terminal tab
+//                                          with Remote Control, under a runner; prints the id:
+//                                          wait for its result with `risa job wait <id>` (its
+//                                          final message, in the log). Refused where no tab opens
 //   risa job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]
 //                                          a wait (RISA-1708, job-watch.mjs declares it): a
 //                                          re-arm job whose command polls the condition and
