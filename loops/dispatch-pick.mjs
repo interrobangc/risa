@@ -88,7 +88,7 @@
 // other, as plain text (`loops/session` and
 // `loops/session.sh`); a topic with no hot files collides with nothing.
 
-import { awaitsAnswer } from "./asks.mjs";
+import { awaitsAnswer, fromHere } from "./asks.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { WORK_VAR } from "./machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
@@ -131,15 +131,17 @@ export const SHARE_WHY = "fixes topics hold";
  *   resuming: the resume after a limit has claimed it (resume.mjs); stalled: its stall mark's
  *   reset is still ahead (drain.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
- *   answeredAt?: string | null, doneAt?: string | null, defaulted?: boolean }} PickAsk
+ *   answeredAt?: string | null, doneAt?: string | null, defaulted?: boolean,
+ *   machine?: string | null }} PickAsk
  * @typedef {{ rows: PickRow[], worktrees?: PickWorktree[], sessions?: PickSession[],
  *   asks?: PickAsk[], reopens?: Record<string, number>, busy?: boolean, paused?: boolean,
- *   caps?: Partial<typeof DEFAULT_CAPS>, now?: number,
+ *   caps?: Partial<typeof DEFAULT_CAPS>, now?: number, machine?: string,
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
  *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun>,
  *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
  *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[] }} PickFacts
+ *   machine: this machine's name: only its asks are the dispatcher's own (asks.mjs fromHere, RISA-1798);
  *   design: each planned `design` row's plan hash and whether its latest design review found findings;
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
  *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
@@ -383,7 +385,7 @@ export function pick(facts) {
   const asks = openQuestions(facts.asks ?? []);
   const questionOf = (/** @type {string} */ topic) => asks.find((a) => a.topic === topic);
   const reopenAskOf = (/** @type {string} */ topic) =>
-    asks.find((a) => a.topic === topic && a.session === DISPATCH_SESSION);
+    asks.find((a) => a.topic === topic && a.session === DISPATCH_SESSION && fromHere(a, facts.machine));
 
   const worktrees = (facts.worktrees ?? [])
     .flatMap((w) => {

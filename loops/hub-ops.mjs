@@ -705,13 +705,15 @@ async function importAsks(db, a) {
         skipped++;
         continue;
       }
-      // Renumbered by an earlier run: the same ask already under another id.
+      // Renumbered by an earlier run: the same ask already under another id, its mapping
+      // returned again (a retry after a lost answer must still mark it, RISA-1805).
       const [same] = await t.query(
-        `select 1 from asks where project = $1 and (ask->>'askedAt') is not distinct from $2
-           and (ask->>'session') is not distinct from $3 limit 1`,
-        [project, doc.askedAt ?? null, doc.session ?? null],
+        `select id from asks where project = $1 and id <> $4 and (ask->>'askedAt') is not distinct from $2
+           and (ask->>'session') is not distinct from $3 order by length(id), id limit 1`,
+        [project, doc.askedAt ?? null, doc.session ?? null, doc.id],
       );
       if (same) {
+        renumbered.push({ from: doc.id, to: same.id });
         skipped++;
         continue;
       }

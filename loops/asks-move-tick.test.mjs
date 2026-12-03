@@ -1,0 +1,422 @@
+// The move's command and the dispatcher's side of it (fleet-state-3 slice 7): `risa asks
+// --move` as a child process, the tick's still-in-files and stray notices (lines and
+// reports), a down hub in the tick, and the move's and the ownership checks' fixes
+// (RISA-1798, RISA-1805, RISA-1806, RISA-1807). One `pglite:` hub, migrated and closed in
+// beforeAll, reached through hubCall's child (RISA_HUB_URL); the tick runs in this process
+// over dispatch-fixture.mjs's repo, whose copy of the store calls the hub through this
+// file's hubCall (storeHooks.hub: the copy has no hub child of its own). Projects, machines
+// and asks are fictional.
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { moveAsks, strayAsks } from "./asks-import.mjs";
+import { ON_HUB, readMarker } from "./asks-store.mjs";
+import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.mjs";
+import { openAsksOf } from "./bye.mjs";
+import { toolCmd } from "./config.mjs";
+import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.mjs";
+import {
+  T0,
+  asks,
+  dstate,
+  env,
+  loops,
+  main,
+  openCalls,
+  scripts,
+  setClock,
+  useDispatchRepo,
+} from "./dispatch-fixture.mjs";
+import { connect, migrate } from "./hub-db.mjs";
+import { hubCall } from "./hub.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+
+// Nothing listens on port 1.
+const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+const DAY = 86_400_000;
+// Each hub call is a child opening the PGlite folder (about a second, more under load).
+const CASE_MS = 240_000;
+const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;
+
+const root = realpathSync(tempDir("asks-move-tick-"));
+const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+let hub = "";
+
+beforeAll(async () => {
+  const folder = join(root, "hub");
+  const db = await connect(`pglite:${folder}`);
+  try {
+    await migrate(db);
+  } finally {
+    await db.end();
+  }
+  hub = `pglite:${folder}`;
+  mkdirSync(join(root, "home"));
+}, 120_000);
+afterAll(() => removeTemp(root));
+
+/** The environment every case runs in: the test's hub, machine and home, never the real ones. */
+const caseEnv = (/** @type {Record<string, string>} */ extra = {}) => ({
+  HOME: join(root, "home"),
+  RISA_MACHINE_CONFIG: join(root, "home", "machine.json"),
+  RISA_HUB_URL: hub,
+  RISA_MACHINE_NAME: "galley",
+  RISA_MESSAGES_WATCH: "off",
+  ...extra,
+});
+/** A hub call of the test's own. */
+const call = (/** @type {string} */ op, /** @type {any} */ args) =>
+  hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: hub } });
+const noJob = () => null;
+
+let projects = 0;
+/** A fresh project name, so cases on the one hub never share asks. */
+const project = () => `orchard${++projects}`;
+/** A checkout at root/NAME whose config is named PROJECT; its asks folder (not made). */
+function checkout(/** @type {string} */ name, /** @type {string} */ proj) {
+  const dir = join(root, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "risa.json"), `${JSON.stringify({ ...sample, name: proj }, null, 2)}\n`);
+  return join(dir, ".loops", ".asks");
+}
+const question = (/** @type {string} */ dir, /** @type {string} */ text, extra = {}) =>
+  createAsk(dir, {
+    kind: "question",
+    topic: "move",
+    session: "prd-move",
+    text,
+    options: ["yes", "no"],
+    ...extra,
+  });
+
+describe("the tick's notices and a down hub", () => {
+  useDispatchRepo();
+
+  /** @type {NodeJS.ProcessEnv} */
+  let saved = {};
+  let cwd = "";
+  let name = "";
+  beforeEach(async () => {
+    (await import(scripts("asks-store.mjs"))).storeHooks.hub = call;
+    saved = { ...process.env };
+    Object.assign(process.env, env, caseEnv());
+    cwd = process.cwd();
+    process.chdir(main);
+    name = project();
+    writeFileSync(join(main, "risa.json"), `${JSON.stringify({ ...sample, name }, null, 2)}\n`);
+  });
+  afterEach(async () => {
+    (await import(scripts("asks-store.mjs"))).storeHooks.hub = undefined;
+    process.chdir(cwd);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+
+  /** One tick in this process; its result. EXTRA: the tick's environment's additions. */
+  const tick = async (/** @type {any} */ opts = {}, /** @type {Record<string, string>} */ extra = {}) => {
+    const { pathsOf, tick: run } = await import(scripts("dispatch.mjs"));
+    const e = { ...env, ...caseEnv(extra), RISA_CONFIG: process.env.RISA_CONFIG };
+    return run(pathsOf(main, e), { env: e, say: () => {}, releases: () => [], ...opts });
+  };
+  const STILL = `asks: still in files; run ${toolCmd.prd} asks --move in this checkout`;
+  const said = (/** @type {{ lines: string[] }} */ r, /** @type {string} */ line) =>
+    r.lines.filter((l) => l === line).length;
+  /** The dispatcher's reports in DIR (listed ones). */
+  const reports = (dir = asks) => listAsks(dir).filter((a) => a.kind === "report" && a.topic === "dispatch");
+  /** The marked fixture folder: its asks moved to the hub from galley. */
+  const markFixture = () => {
+    const r = moveAsks(asks, { env: { ...process.env }, home: true, jobRelease: noJob });
+    expect(r).toMatchObject({ moved: true });
+  };
+
+  it(
+    "an unmarked folder with a hub: the line and one report once, nothing moved; no hub, nothing",
+    async () => {
+      const first = await tick();
+      expect(said(first, STILL)).toBe(1);
+      expect(existsSync(join(asks, ON_HUB))).toBe(false);
+      const [r] = reports();
+      expect(reports()).toHaveLength(1);
+      expect(r.text).toContain(main);
+      expect(r.text).toContain(`${toolCmd.prd} asks --move`);
+      const second = await tick();
+      expect(said(second, STILL)).toBe(0);
+      expect(reports()).toHaveLength(1);
+      writeFileSync(join(loops, ".dispatch.json"), "{}");
+      const none = await tick({}, { RISA_HUB_URL: "" });
+      expect(none.lines.filter((l) => l.startsWith("asks: still"))).toEqual([]);
+      expect(reports()).toHaveLength(1);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "away from home: the line once, nothing in the folder; on the hub only after home's move, once",
+    async () => {
+      const away = { homeTick: () => ({ lines: [], away: { range: "galley" }, name: "range", state: {} }) };
+      const hubFn = (/** @type {string} */ op, /** @type {any} */ args) => call(op, args);
+      const opts = { home: away, hub: hubFn };
+      const extra = { RISA_MACHINE_NAME: "range" };
+      const first = await tick(opts, extra);
+      expect(said(first, STILL)).toBe(1);
+      const files = () => (existsSync(asks) ? readdirSync(asks).filter((f) => /^a\d+\.json$/.test(f)) : []);
+      expect(files()).toEqual([]);
+      expect(call("asks.list", { project: name })).toEqual([]);
+
+      const homeDir = checkout(`home-${name}`, name);
+      question(homeDir, "Home's own?");
+      expect(moveAsks(homeDir, { env: { ...process.env }, home: true, jobRelease: noJob })).toMatchObject({
+        moved: true,
+      });
+      const second = await tick(opts, extra);
+      expect(said(second, STILL)).toBe(0);
+      const filed = reports(homeDir);
+      expect(filed).toHaveLength(1);
+      expect(filed[0]).toMatchObject({ machine: "range", session: DISPATCH_SESSION });
+      expect(filed[0].text).toContain(main);
+      await tick(opts, extra);
+      expect(reports(homeDir)).toHaveLength(1);
+      expect(files()).toEqual([]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a marked folder's stray file: named once, one report on the hub",
+    async () => {
+      markFixture();
+      const stray = { id: "a7", kind: "question", topic: "move", session: "prd-old", text: "Old release's?" };
+      writeFileSync(join(asks, "a7.json"), JSON.stringify(stray));
+      const line = `asks: a7 filed as files after the move, unseen; run ${toolCmd.prd} asks --move`;
+      expect(said(await tick(), line)).toBe(1);
+      const filed = reports();
+      expect(filed).toHaveLength(1);
+      expect(filed[0].text).toContain("a7");
+      expect(said(await tick(), line)).toBe(0);
+      expect(reports()).toHaveLength(1);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a dismissed report is filed again only after REPORT_DAYS, and never once the folder is marked",
+    async () => {
+      await tick();
+      const [r] = reports();
+      dismissAsk(asks, r.id);
+      setClock(T0 + DAY / 1000);
+      await tick();
+      expect(reports()).toHaveLength(0);
+      setClock(T0 + (REPORT_DAYS * DAY) / 1000 + 1);
+      const again = await tick();
+      expect(said(again, STILL)).toBe(0);
+      expect(reports()).toHaveLength(1);
+      markFixture();
+      const before = listAsks(asks, { all: true }).length;
+      setClock(T0 + (3 * REPORT_DAYS * DAY) / 1000);
+      const marked = await tick();
+      expect(marked.lines.filter((l) => /^asks: (still in files|.* filed as files)/.test(l))).toEqual([]);
+      expect(listAsks(asks, { all: true })).toHaveLength(before);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "--dry-run prints the line, records nothing and files nothing",
+    async () => {
+      const r = await tick({ dryRun: true });
+      expect(said(r, STILL)).toBe(1);
+      expect(existsSync(join(loops, ".dispatch.json"))).toBe(false);
+      expect(reports()).toEqual([]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a marked folder with the hub dead: skipped with one line per outage, gathered once it is back",
+    async () => {
+      markFixture();
+      const { HUB_DOWN_LINE } = await import(scripts("dispatch.mjs"));
+      const store = await import(scripts("asks-store.mjs"));
+      store.storeHooks.hub = (/** @type {string} */ op, /** @type {any} */ args) =>
+        hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: DEAD } });
+      const down = await tick({}, { RISA_HUB_URL: DEAD });
+      expect(down.lines).toEqual([HUB_DOWN_LINE]);
+      expect(down.action).toBe("none");
+      expect(openCalls()).toEqual([]);
+      expect((await tick({}, { RISA_HUB_URL: DEAD })).lines).toEqual([]);
+      store.storeHooks.hub = call;
+      const back = await tick();
+      expect(back.lines).not.toContain(HUB_DOWN_LINE);
+      expect(dstate().hubDown).toBeUndefined();
+      expect(dstate().lastTickAt).toBe(T0 * 1000);
+    },
+    CASE_MS,
+  );
+
+  for (const [where, state] of [
+    ["the loop over the dispatcher's own asks", { asked: { "prd-x": { id: "a1", topic: "x" } } }],
+    ["settleKeepAnswers", { keepAlive: { tender: { asked: { id: "a1" } } } }],
+  ])
+    it(
+      `a hub lost after the gather, before ${where}: the tick returns with one line`,
+      async () => {
+        markFixture();
+        writeFileSync(join(loops, ".dispatch.json"), JSON.stringify(state));
+        const store = await import(scripts("asks-store.mjs"));
+        store.storeHooks.hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+          if (op === "asks.get") throw Object.assign(new Error("the hub went away"), { name: "HubDown" });
+          return call(op, args);
+        };
+        const r = await tick();
+        expect(r.lines.filter((l) => l.startsWith("asks: the hub went down mid-tick"))).toHaveLength(1);
+        expect(r.lines.filter((l) => /couldn't|hub/.test(l))).toHaveLength(1);
+        expect(r.action).toBe("none");
+      },
+      CASE_MS,
+    );
+});
+
+describe("risa asks --move", () => {
+  const run = (/** @type {string} */ dir, /** @type {string} */ url) =>
+    runGroup("node", [ASK_MJS, "asks", "--move"], {
+      encoding: "utf8",
+      env: { ...process.env, ...caseEnv({ RISA_HUB_URL: url }), RISA_ASKS_DIR: dir },
+    });
+
+  it(
+    "moves, then is already on the hub; a dead hub refuses with exit 1",
+    () => {
+      const dir = checkout("cli", project());
+      question(dir, "Moved by the command?");
+      const moved = run(dir, hub);
+      expect(moved.stdout).toBe("asks: moved to the hub (1 open)\n");
+      expect(moved.status).toBe(0);
+      const again = run(dir, hub);
+      expect(again.stdout).toBe("asks: already on the hub\n");
+      expect(again.status).toBe(0);
+      const fresh = checkout("cli-dead", project());
+      question(fresh, "Not moved?");
+      const dead = run(fresh, DEAD);
+      expect(dead.stdout).toMatch(/^asks: not moved: /);
+      expect(dead.status).toBe(1);
+      expect(existsSync(join(fresh, ON_HUB))).toBe(false);
+    },
+    CASE_MS,
+  );
+});
+
+describe("the move's fixes", () => {
+  /** @type {NodeJS.ProcessEnv} */
+  let saved = {};
+  beforeEach(() => {
+    saved = { ...process.env };
+    Object.assign(process.env, caseEnv());
+  });
+  afterEach(() => {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+
+  it(
+    "a checkout with no asks folder yet moves, the folder made (RISA-1807)",
+    () => {
+      const dir = checkout("no-folder", project());
+      expect(existsSync(dir)).toBe(false);
+      expect(moveAsks(dir, { home: true, jobRelease: noJob })).toMatchObject({ moved: true, imported: 0 });
+      expect(existsSync(join(dir, ON_HUB))).toBe(true);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a retried move away from home recovers the renumbering an earlier import made (RISA-1805)",
+    () => {
+      const proj = project();
+      const home = checkout(`home-${proj}`, proj);
+      question(home, "Home's a1?");
+      moveAsks(home, { home: true, jobRelease: noJob });
+      const away = checkout(`away-${proj}`, proj);
+      const mine = question(away, "Away's a1?", { now: Date.parse("2026-12-01T07:00:00Z") });
+      // The first move's import landed, its answer lost: the folder unmarked.
+      const first = call("asks.import", {
+        project: proj,
+        machine: "range",
+        home: false,
+        asks: [mine],
+        highest: 1,
+      });
+      expect(first.renumbered).toEqual([{ from: "a1", to: "a2" }]);
+      const env = { ...process.env, RISA_MACHINE_NAME: "range" };
+      const r = moveAsks(away, { env, home: false, jobRelease: noJob });
+      expect(r).toMatchObject({ moved: true, imported: 0, renumbered: [{ from: "a1", to: "a2" }] });
+      expect(readMarker(away).renumbered).toEqual([{ from: "a1", to: "a2" }]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a file an interrupted move left unsent is a stray, whenever it was written (RISA-1806)",
+    () => {
+      const dir = checkout("interrupted", project());
+      question(dir, "Sent?");
+      const left = question(dir, "Left?");
+      moveAsks(dir, { home: true, jobRelease: noJob });
+      // As if the second listing's import failed: the marker never named a2, sent before `at`.
+      writeFileSync(
+        join(dir, ON_HUB),
+        JSON.stringify({ ...readMarker(dir), at: new Date(Date.now() + DAY).toISOString(), sent: ["a1"] }),
+      );
+      expect(strayAsks(dir)).toEqual([left.id]);
+    },
+    CASE_MS,
+  );
+});
+
+describe("ownership checks read only this machine's asks (RISA-1798)", () => {
+  it(
+    "two machines' asks under one session name: each counts only its own",
+    () => {
+      const proj = project();
+      const dir = checkout(`own-${proj}`, proj);
+      moveAsks(dir, { env: { ...process.env, ...caseEnv() }, home: true, jobRelease: noJob });
+      const ask = (/** @type {string} */ machine, /** @type {string} */ text) =>
+        call("asks.create", {
+          project: proj,
+          machine,
+          ask: {
+            kind: "question",
+            topic: "a",
+            session: DISPATCH_SESSION,
+            text,
+            options: ["yes"],
+            doneAt: null,
+          },
+        });
+      const ours = ask("galley", "Galley's?");
+      const theirs = ask("range", "Range's?");
+      const saved = { ...process.env };
+      Object.assign(process.env, caseEnv());
+      try {
+        expect(openAsksOf(dir, DISPATCH_SESSION, "galley").map((a) => a.id)).toEqual([ours.id]);
+        expect(openAsksOf(dir, DISPATCH_SESSION, "range").map((a) => a.id)).toEqual([theirs.id]);
+      } finally {
+        for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+        Object.assign(process.env, saved);
+      }
+      // The pick: a dead orchestrator past its reopens waits only on this machine's ask.
+      const facts = {
+        now: Date.parse("2026-11-21T12:00:00Z"),
+        rows: [{ topic: "a", state: "running", flags: [], after: [], hot: [], waiting: 0 }],
+        worktrees: [{ name: "a", branch: "prd/a" }],
+        sessions: [{ name: "prd-a", live: false, managed: true }],
+        reopens: { "prd-a": MAX_REOPENS },
+      };
+      const remote = { id: "a9", kind: "question", topic: "a", session: DISPATCH_SESSION, machine: "range" };
+      expect(pick({ ...facts, machine: "galley", asks: [remote] }).action).toBe("ask");
+      expect(pick({ ...facts, machine: "range", asks: [remote] }).action).not.toBe("ask");
+    },
+    CASE_MS,
+  );
+});

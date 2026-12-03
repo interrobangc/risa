@@ -57,7 +57,8 @@ import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "nod
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { awaitsAnswer, listAsks } from "./asks.mjs";
+import { awaitsAnswer, fromHere, listAsks } from "./asks.mjs";
+import { thisMachine } from "./live-backend.mjs";
 import { listNotices } from "./notices.mjs";
 import {
   ancestorClaude,
@@ -367,10 +368,17 @@ export function backlogDirty(/** @type {string} */ main) {
     .map((l) => l.slice(3));
 }
 
-/** The questions session NAME filed that still await an answer. The dispatcher's idle close reads it too. */
-export function openAsksOf(/** @type {string} */ asksDir, /** @type {string} */ name) {
+/**
+ * The questions session NAME filed on MACHINE (fromHere: another machine's session of the same
+ * name is not this one, RISA-1798) that still await an answer. The dispatcher's idle close reads it too.
+ */
+export function openAsksOf(
+  /** @type {string} */ asksDir,
+  /** @type {string} */ name,
+  machine = thisMachine(),
+) {
   return listAsks(asksDir)
-    .filter((a) => a.session === name && awaitsAnswer(a))
+    .filter((a) => a.session === name && awaitsAnswer(a) && fromHere(a, machine))
     .map((a) => ({ id: a.id, text: a.text }));
 }
 
@@ -563,7 +571,7 @@ export async function gather({
   const handedOff = [...new Set([...recorded.map(String), ...handed])];
 
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
-  const asks = role === "slice" || !rec ? [] : openAsksOf(asksDir, name);
+  const asks = role === "slice" || !rec ? [] : openAsksOf(asksDir, name, thisMachine(env));
   const notices =
     topic && role !== "slice"
       ? listNotices(env.RISA_NOTICES_DIR || join(loops, ".notices"))

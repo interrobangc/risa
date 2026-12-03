@@ -299,6 +299,7 @@ import {
   RELAY_MIN,
   REPORT_DAYS,
   TENDER_LINE,
+  createAsk,
   dismissAsk,
   doneTopicsOf,
   fallbackPushes,
@@ -312,6 +313,9 @@ import {
   tidyAsks,
   toPush,
 } from "./asks.mjs";
+import { moveNote } from "./asks-import.mjs";
+import { asksProjectOf, onHub as asksOnHub } from "./asks-store.mjs";
+import { defaultHub, thisMachine } from "./live-backend.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
@@ -1595,6 +1599,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
         ...(psFailed ? { unknown: true } : {}),
       })),
       asks: listAsks(p.asks),
+      machine: thisMachine(env),
       reopens: state.reopens ?? {},
       busy: gate.busy,
       paused: Boolean(state.paused),
@@ -4036,6 +4041,126 @@ export function laneTick(
   return dryRun ? r.lines.map((l) => l.replace(/^fleet: /, "fleet: would have ")) : r.lines;
 }
 
+// ---- the move's notices and a down hub (fleet-state-3) ----------------------------
+
+/** Whether E is the hub down or too old (hub-db.mjs HubDown, HubOld; by name across the bridge). */
+const hubOut = (/** @type {unknown} */ e) => {
+  const name = /** @type {any} */ (e)?.name;
+  return name === "HubDown" || name === "HubOld";
+};
+
+/** What a marked checkout's tick says, once per outage, when its hub is down. */
+export const HUB_DOWN_LINE = "asks: the hub is down; this tick is skipped";
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The move's notices (asks-import.mjs moveNote): a checkout with a hub whose asks are still in
+ * files, or a moved one holding ask files nobody sends (strays). Each condition's line is said
+ * once (`moveNotice` in the state: its kind, its key, the report filed) and filed as a report
+ * (topic `dispatch`) through the store; one done (expired or dismissed) while the condition
+ * holds is filed again, at most once per REPORT_DAYS. Away from home an unmarked folder's files
+ * reach nobody: its report goes to the hub directly (HUB, default defaultHub), once home has
+ * moved (`asks.state`), under this machine's name; before that, or with the hub down, nothing
+ * is filed and the next tick tries again. A dry run prints the line and records nothing. It
+ * moves nothing.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number, away: boolean,
+ *   hub: ((op: string, args?: any) => any) | null, out: (l: string) => void }} opts
+ */
+export function moveNoticeStep(p, { dryRun, env, now, away, hub, out }) {
+  let note;
+  try {
+    note = moveNote(p.asks, { env });
+  } catch (e) {
+    out(`asks: couldn't read the asks folder (${e instanceof Error ? e.message : String(e)})`);
+    return;
+  }
+  const prev = readState(p.state).moveNotice ?? null;
+  if (!note) {
+    if (prev && !dryRun) updateState(p.state, (s) => void delete s.moveNotice);
+    return;
+  }
+  const kind = "strays" in note ? "strays" : "unmoved";
+  const key = "strays" in note ? note.strays.join(", ") : "unmoved";
+  const line =
+    kind === "unmoved"
+      ? `asks: still in files; run ${toolCmd.prd} asks --move in this checkout`
+      : `asks: ${key} filed as files after the move, unseen; run ${toolCmd.prd} asks --move`;
+  if (dryRun) {
+    out(line);
+    return;
+  }
+  const same = prev?.kind === kind && prev?.key === key;
+  if (!same) out(line);
+  /** @type {{ kind: string, key: string, report?: { id: string, at: number, hub?: boolean } }} */
+  const entry = same ? prev : { kind, key };
+  const save = () => updateState(p.state, (s) => void (s.moveNotice = entry));
+  const toHub = kind === "unmoved" && away;
+  const call = () => hub ?? defaultHub(env);
+  const filed = entry.report;
+  if (filed) {
+    // One report at a time: another only once this one is done and REPORT_DAYS have passed.
+    if (now - filed.at < REPORT_DAYS * DAY_MS) return void (same || save());
+    let done = false;
+    try {
+      const a = filed.hub
+        ? call()("asks.get", { project: asksProjectOf(p.asks, env), id: filed.id })
+        : getAsk(p.asks, filed.id);
+      const ask = filed.hub ? a?.ask : a;
+      done = !a || Boolean(a.archived) || Boolean(ask?.doneAt);
+    } catch {
+      // unreadable (the hub down): read again next tick
+    }
+    if (!done) return void (same || save());
+  }
+  const text =
+    kind === "unmoved"
+      ? `The asks of ${p.main} are still in files while a hub is configured: run ${toolCmd.prd} asks --move in that checkout to move them to the hub.`
+      : `The asks folder of ${p.main} holds ask files filed after its move to the hub, unseen there (${key}): run ${toolCmd.prd} asks --move in that checkout to send them.`;
+  try {
+    if (toHub) {
+      const project = asksProjectOf(p.asks, env);
+      const hubCall = call();
+      if (!hubCall("asks.state", { project })?.home) return void save();
+      const at = new Date(now).toISOString();
+      const ask = {
+        kind: "report",
+        session: DISPATCH_SESSION,
+        topic: "dispatch",
+        text,
+        options: [],
+        recommended: null,
+        defaults: false,
+        defaultAt: null,
+        askedAt: at,
+        answer: null,
+        answeredAt: null,
+        defaulted: false,
+        doneAt: null,
+      };
+      const r = hubCall("asks.create", { project, machine: thisMachine(env), ask });
+      entry.report = { id: r.id, at: now, hub: true };
+    } else {
+      const a = createAsk(p.asks, {
+        kind: "report",
+        topic: "dispatch",
+        session: DISPATCH_SESSION,
+        text,
+        now,
+      });
+      entry.report = { id: a.id, at: now };
+    }
+  } catch (e) {
+    // The hub down while filing on it: nothing filed, the next tick tries again.
+    if (!(toHub && hubOut(e)))
+      out(
+        `asks: couldn't file the report (${e instanceof Error ? e.message : String(e)}); the next tick tries again`,
+      );
+  }
+  save();
+}
+
 // ---- one tick --------------------------------------------------------------------
 
 /** A number knob from the environment: unset, not a number or negative, the default. */
@@ -4064,22 +4189,41 @@ export function tick(
       listReleases
     ),
     pinMarks = hubPinMarks,
+    hub = /** @type {((op: string, args?: any) => any) | null} */ (null),
   } = {},
 ) {
   const lines = [];
   const out = (/** @type {string} */ l) => lines.push(l);
   // Listed first, so every return hands them back (the wake, runLoop's `woken`).
   const mail = undeliveredIds(p.main, env);
+  /** The tick ended early: its lines said, nothing acted. */
+  const ended = () => {
+    for (const l of lines) say(l);
+    return { lines, action: "none", acted: false, mail, laneCare: false };
+  };
+  /** A hub lost mid-tick (HubDown, HubOld) ends the tick with one line; any other error is thrown. */
+  const hubLost = (/** @type {unknown} */ e) => {
+    if (!hubOut(e)) throw e;
+    out(`asks: the hub went down mid-tick (${/** @type {Error} */ (e).message}); this tick ends here`);
+    return ended();
+  };
   let g;
   try {
     g = gather(p, env);
   } catch (e) {
+    // A marked checkout's asks live on the hub alone: with it down the tick is skipped, said
+    // once per outage (`hubDown`, cleared by the next tick that gathers).
+    if (hubOut(e) && asksOnHub(p.asks)) {
+      if (dryRun || !readState(p.state).hubDown) out(HUB_DOWN_LINE);
+      if (!dryRun) updateState(p.state, (s) => void (s.hubDown = true));
+      return ended();
+    }
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
-    for (const l of lines) say(l);
-    return { lines, action: "none", acted: false, mail, laneCare: false };
+    return ended();
   }
   const { facts, records } = g;
   const now = facts.now;
+  if (!dryRun && g.state.hubDown) updateState(p.state, (s) => void delete s.hubDown);
 
   if (!dryRun) {
     // The heartbeat (`status`'s last tick): every tick writes it, paused,
@@ -4103,7 +4247,12 @@ export function tick(
       out(`couldn't apply the due defaults (${e instanceof Error ? e.message : String(e)})`);
     }
     for (const a of settled) out(`ask ${a.id} (${a.topic}) defaulted to "${a.answer}": no answer came`);
-    if (settled.length) facts.asks = listAsks(p.asks);
+    if (settled.length)
+      try {
+        facts.asks = listAsks(p.asks);
+      } catch (e) {
+        return hubLost(e);
+      }
     // The tidy (asks-relay-2): old reports and those on a done topic expire, unlisted asks
     // move to the archive.
     try {
@@ -4148,7 +4297,12 @@ export function tick(
     // The answers to the dispatcher's own asks, from earlier ticks.
     const asked = g.state.asked ?? {};
     for (const [session, { id, topic }] of Object.entries(asked)) {
-      const a = getAsk(p.asks, id);
+      let a;
+      try {
+        a = getAsk(p.asks, id);
+      } catch (e) {
+        return hubLost(e);
+      }
       if (a && !a.answeredAt && !a.doneAt) continue;
       const what = a?.answeredAt ? answerAction(a.answer) : null;
       if (what === "hold") {
@@ -4196,7 +4350,11 @@ export function tick(
       });
       for (const n of stale) delete facts.reopens[n];
     }
-    settleKeepAnswers(p, out);
+    try {
+      settleKeepAnswers(p, out);
+    } catch (e) {
+      return hubLost(e);
+    }
     if (g.state.lastTidy === undefined) updateState(p.state, (s) => void (s.lastTidy ??= now));
   }
 
@@ -4292,6 +4450,8 @@ export function tick(
       homeLines.push(`home: ${homeBlocked}: nothing starts, plans, reopens or is kept alive here`);
       holds = false;
     }
+  // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
+  moveNoticeStep(p, { dryRun, env, now, away, hub, out });
   // The message watcher (message-pickup.mjs), after the home step and paused or not: a
   // message is not work. Only the long-running loop passes a real one; a dry run prints.
   // Home mode where this machine holds the home, away mode where the home is elsewhere or
