@@ -7,7 +7,10 @@
 // holder (and waiter), every `prd` command under a live session and every slice
 // agent, each with its age, its usual time (metrics.mjs) and its state. The sessions,
 // asks and workers parts print nothing, heading included, when they have nothing to
-// show; the dispatcher's always prints. Last, the link part (link-check.mjs's linkPart):
+// show; the dispatcher's always prints. After the workers, the waits part (watchesPart,
+// RISA-1708): one line per live wait (job-watch.mjs's `live`) in the jobs folder: id,
+// condition, role, age, and "restarting" on one whose runner is gone; nothing, heading
+// included, when there is none. Last, the link part (link-check.mjs's linkPart):
 // a flag while an installed release is newer than the one the `risa` link runs, and the
 // configured repos pinned below it (RISA-1316). Then the services part (servicesPart):
 // `Services:` and one line per service this machine runs for the main checkout
@@ -55,6 +58,8 @@ import { branchKind, readData, usualTime } from "./metrics.mjs";
 import { pendingPart } from "./session-requests.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { linkPart } from "./link-check.mjs";
+import { jobState, readRecords as readJobs, runnerAlive } from "./job.mjs";
+import { live as liveWait } from "./job-watch.mjs";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
@@ -481,6 +486,47 @@ export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env
   return workersPart({ facts, leases, commands, usual: (q) => usualTime(data, q), now });
 }
 
+/**
+ * The waits part (RISA-1708): one line per live wait among RECORDS (job records; STATEOF
+ * reads one's state, job.mjs jobState): id, condition, role, age, and "restarting" on
+ * one reading `lost` (the tick is about to re-arm it). "" when none is live.
+ * @param {{ records: any[], stateOf: (record: any) => string, now?: number }} input
+ */
+export function watchesPart({ records, stateOf, now = Date.now() }) {
+  const rows = [];
+  for (const r of records) {
+    const state = stateOf(r);
+    if (!liveWait(r, state)) continue;
+    rows.push([
+      String(r.id),
+      String(r.watch.condition),
+      String(r.watch.tell),
+      Number.isNaN(Date.parse(r.started ?? "")) ? "?" : age(r.started, now),
+      state === "lost" ? "restarting" : "",
+    ]);
+  }
+  if (!rows.length) return "";
+  const w = [0, 1, 2, 3].map((i) => Math.max(...rows.map((r) => r[i].length)));
+  const lines = rows.map((r) =>
+    `${r
+      .slice(0, 4)
+      .map((c, i) => c.padEnd(w[i]))
+      .join("  ")}${r[4] ? `  ${r[4]}` : ""}`.trimEnd(),
+  );
+  return `WAITS (id, condition, role, age)\n${lines.join("\n")}\n\n`;
+}
+
+/**
+ * The waits part, gathered: the job records in the jobs folder (RISA_JOBS_DIR, else
+ * `.jobs` beside the sessions folder), each state read from its runner.
+ * @param {string} sessionsDir @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
+ */
+export function gatherWatches(sessionsDir, { now = Date.now(), env = process.env } = {}) {
+  const dir = env.RISA_JOBS_DIR || join(dirname(sessionsDir), ".jobs");
+  const records = readJobs(dir).filter((r) => r?.watch);
+  return watchesPart({ records, stateOf: (r) => jobState(r, runnerAlive(r)), now });
+}
+
 /** How long each part may take before status skips it, in seconds (RISA_STATUS_BOUND; RISA-1031). */
 export const PART_BOUND_S = 15;
 
@@ -527,6 +573,7 @@ export const PARTS = {
   sessions: (env) => sessionsPart(/** @type {string} */ (env.RISA_SESSIONS_DIR)),
   asks: (env) => asksPart(/** @type {string} */ (env.RISA_ASKS_DIR)),
   workers: (env) => gatherWorkers(/** @type {string} */ (env.RISA_SESSIONS_DIR), { env }),
+  watches: (env) => gatherWatches(/** @type {string} */ (env.RISA_SESSIONS_DIR), { env }),
   requests: (env) =>
     pendingPart(
       env.RISA_REQUESTS_DIR || join(dirname(/** @type {string} */ (env.RISA_SESSIONS_DIR)), ".requests"),

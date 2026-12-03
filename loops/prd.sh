@@ -20,6 +20,7 @@ ${prd_cmd} <command>
                               the dispatcher (running, paused and why, stopped; its last line) and its code (current or
                               stale); lease holders; the load;
                               the workers (each lease, ${prd_cmd} command and slice agent: age, usual time, state)
+                              the waits (each live job watch: id, condition, role, age; restarting while re-armed)
     status --short            only the counts (PRD worktrees of the cap, slices in flight, sessions live), the
                               holds, the dispatcher's line and anything stuck or dead (a stuck session, a check
                               over its usual time, a RISA: flag)
@@ -212,6 +213,11 @@ ${prd_cmd} <command>
                               --at (HH:MM, an ISO time, +<n>m): waiting until then; --rearm: the tick starts
                               it again, once, after its runner was lost
     job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start, then wait
+    job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]   a wait: checks
+                              the condition (commit:<text>, ci:<sha>, review:<topic>, time:<when>, cmd -- <command>)
+                              each minute until met, then tells the role (backlog, orchestrator:<topic>,
+                              planner:<topic>) in its mailbox; restarted whenever its runner is gone; prints the id
+                              and the job wait line to run in the background
     job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
     job list [--mine] [--all] [--json]   running jobs and those ended in the last day (--all: every one); --mine: yours, in this checkout
     job show <id>             its record's fields and its log's last 30 lines
