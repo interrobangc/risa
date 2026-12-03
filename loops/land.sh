@@ -1455,6 +1455,20 @@ quarantine_resume() {
   quarantine_commit "$branch at the landing queue's head" || true
   queue_leave
 }
+# mark_hotfix_items → after a hotfix/ landing, each in-progress item its commit subjects
+# name lands with the commit naming it, its owner cleared (backlog hotfix-landed,
+# RISA-1744): the item may be another topic's, which no sweep of this branch reaches.
+# Never fails the landing; a resume runs it again.
+mark_hotfix_items() {
+  [[ $branch == "$hotfix_prefix"* ]] || return 0
+  local out
+  if out=$(cd "$main" && backlog_run hotfix-landed "$branch" "${tip:-$branch}" 2>&1); then
+    out=${out##*$'\n'}
+    [[ $out == "landed: none" ]] || echo "Hotfix items $out"
+  else
+    echo "warning: couldn't mark the items $branch names landed (${out##*$'\n'}): \`$(tool_command backlog) hotfix-landed $branch ${tip:-$branch}\`" >&2
+  fi
+}
 # mark_topic_done → after a prd/ landing, the topic's done flag when this was its
 # last landing (B-431): its plan (the landed tip's) has no slice left, its row
 # isn't standing or done already, and every one of its items is landed. So a
@@ -1554,6 +1568,7 @@ finish_from() {
     esac
   done
   [[ -n $go ]] || { refuse_cause=resume; die "no step $1 to finish from on the $path path"; }
+  mark_hotfix_items
   mark_topic_done
   # A landing that changes dependencies brings the main checkout's install up to
   # date when that's safe, else posts a notice (install_main; B-432).
