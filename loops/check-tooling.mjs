@@ -44,7 +44,7 @@ import { GUARD_TESTS, guardTests, prdTests, runsScript } from "./check-plan.mjs"
 import { loadConfig } from "./config.mjs";
 import { importerTests } from "./importer-tests.mjs";
 import { isMain } from "./is-main.mjs";
-import { PRD_SH, repoPrdChange } from "./prd-commands.mjs";
+import { PRD_SH, ROUTE_FILES, repoPrdChange } from "./prd-commands.mjs";
 import { testLoad } from "./test-limits.mjs";
 
 export { diffHunks, helpCommands, namesCommand, prdChange } from "./prd-commands.mjs";
@@ -61,7 +61,8 @@ const SCRIPT_DIRS = ["loops", "ci", "bin"];
  * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript), and
  * for prd.sh changed only in its help lines and case arms (`prd`: the commands
  * prd-commands.mjs's prdChange read, null for any other change) only the tests naming
- * those commands (check-plan.mjs's prdTests, RISA-1570); the
+ * those commands (check-plan.mjs's prdTests, RISA-1570); a changed route table or
+ * lookup (ROUTE_FILES) its importers' tests and every test running prd.sh; the
  * guard tests listing a changed file's folder (GUARD_TESTS); Markdown none. A deleted
  * module or script goes the same way, its importers still naming it, and a deleted test
  * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
@@ -86,7 +87,9 @@ export function diffTests(changed, tests, { prd = null, guards = GUARD_TESTS } =
       if (have.has(f)) picked.add(f);
       continue;
     }
-    if (MODULE.test(f)) hits = importerTests([f], tests);
+    if (ROUTE_FILES.includes(f))
+      hits = [...importerTests([f], tests), ...tests.filter((t) => runsScript(t, PRD_SH)).map((t) => t.file)];
+    else if (MODULE.test(f)) hits = importerTests([f], tests);
     else if (f === PRD_SH && prd) hits = prdTests(tests, prd).map((t) => t.file);
     else if (SCRIPT_DIRS.includes(f.split("/")[0] ?? "") && f.includes("/"))
       hits = tests.filter((t) => runsScript(t, f)).map((t) => t.file);
