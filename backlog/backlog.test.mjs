@@ -1224,4 +1224,34 @@ describe("backlog CLI: hotfix-landed", () => {
       /- status: in-progress\n- prd: fixes-tooling\n- owner: prd\/fixes-tooling\n/,
     );
   });
+
+  // RISA-1828: after a PR landing, dev_sync merges the remote trunk into the local one, so the
+  // hotfix's merge sits on that reconciliation merge's second parent, off the first-parent line.
+  it("finds a hotfix merge behind a reconciliation merge's second parent", () => {
+    g("checkout", "-q", "-b", "remote-trunk");
+    g("checkout", "-q", "-b", "hotfix/refill-race");
+    writeFileSync(join(m6, "race.txt"), "fixed\n");
+    g("add", "race.txt");
+    g("commit", "-q", "-m", "fix(refill): the reorder races (RISA-1398)");
+    const fix = g("rev-parse", "--short", "HEAD");
+    const tip = g("rev-parse", "HEAD");
+    g("checkout", "-q", "-b", "hotfix/never-merged", trunk);
+    writeFileSync(join(m6, "stray.txt"), "stray\n");
+    g("add", "stray.txt");
+    g("commit", "-q", "-m", "fix(refill): a stray fix (RISA-1398)");
+    const stray = g("rev-parse", "HEAD");
+    g("checkout", "-q", "remote-trunk");
+    g("merge", "-q", "--no-ff", "-m", "fix(refill): the reorder races", "hotfix/refill-race");
+    g("checkout", "-q", trunk);
+    writeFileSync(join(m6, "local.txt"), "local\n");
+    g("add", "local.txt");
+    g("commit", "-q", "-m", "chore: a local commit");
+    g("merge", "-q", "--no-ff", "-m", "chore: reconcile with the remote trunk", "remote-trunk");
+
+    expect(run6("hotfix-landed", "hotfix/never-merged", stray)).toBe("landed: none");
+    expect(run6("hotfix-landed", "hotfix/refill-race", tip)).toBe("landed: RISA-1398");
+    expect(block("RISA-1398")).toMatch(
+      new RegExp(`- status: landed\\n- prd: fixes-tooling\\n- owner:\\s*\\n- commit: ${fix}\\n`),
+    );
+  });
 });
