@@ -318,6 +318,23 @@ describe("the six on a moved project", () => {
     expect(entryFiles()).toEqual([]);
   }, 120_000);
 
+  it("a write that finds the switch mid-write goes through the queue: stored, unanswered, filed once (RISA-1918)", () => {
+    // A clone that has never fetched: the switch is first seen on the tip, inside the write.
+    const fresh = { RISA_INBOX_STORE: join(side.dir, "..", "fresh-clones") };
+    const lose = join(side.dir, "..", "lost");
+    const r = backlog(["add", "bug", "Moles under the lawn", "--prd", "garden", "--anyway"], {
+      env: { ...fresh, T_HUB_LOSE: lose },
+    });
+    expect(r, r.err).toMatchObject({
+      status: 0,
+      out: expect.stringMatching(/^queued f1: .*\(filed when the hub is back\)$/),
+    });
+    expect(existsSync(lose)).toBe(true);
+    setClock(T0 + 60);
+    expect(backlog(["list"], { env: fresh }).err).toBe("backlog: filed 1 queued (f1 earlier)");
+    expect(hubItems().filter((/** @type {any} */ x) => x.title === "Moles under the lawn")).toHaveLength(1);
+  }, 120_000);
+
   it("a stored, unanswered claim whose item was claimed by another since is filed earlier, not refused", () => {
     const lose = join(side.dir, "..", "lost");
     const r = backlog(["claim", "B-2", "--as", "prd/garden"], { env: { T_HUB_LOSE: lose } });

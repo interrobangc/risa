@@ -95,6 +95,12 @@
 //                                            then the plans of every topic not running or being
 //                                            planned (backlog/plans-move.mjs), one store and one trunk
 //                                            commit. With inbox.planning already set, the plans only.
+//   backlog to-hub [--refreeze]        move the store's backlog and archive to the hub, once per project:
+//                                            copied, read back and compared byte for byte, then the switch
+//                                            file beside them (backlog/backlog-to-hub.mjs); the git files
+//                                            stay, frozen. Refused (exit 1) without a hub, the hub down or
+//                                            old, from a checkout, or while the project's dispatcher runs an
+//                                            older release; --refreeze records the frozen files' new hashes
 //
 // The switch-over guard: with an `inbox` group and the setting off, a write first checks
 // the store (best effort: unreachable, the last fetched copy, else it goes ahead); when the
@@ -232,6 +238,8 @@ const plansMover = process.argv[2] === "to-store" ? await import("./plans-move.m
 const fleetClaims = process.argv[2] === "to-store" ? await import("../loops/fleet-claims.mjs") : null;
 /** This machine's name (home.mjs), for to-store's busy branches. */
 const machineOf = process.argv[2] === "to-store" ? (await import("../loops/home.mjs")).machineName : null;
+// Loaded only for the move to the hub.
+const hubMover = process.argv[2] === "to-hub" ? await import("./backlog-to-hub.mjs") : null;
 // Loaded only for the plans commands.
 const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") : null;
 // Loaded only for the prefs commands.
@@ -351,6 +359,7 @@ function parseArgs(argv) {
         "push",
         "dry-run",
         "tell",
+        "refreeze",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -450,8 +459,6 @@ let drift;
 /** The frozen files' drift on a moved project (backlog-frozen.mjs), from the clone as fetched. */
 const driftNow = () =>
   drift === undefined ? (drift = frozen && onHubNow() ? frozen.frozenDrift(config) : null) : drift;
-/** A frozen-file commit as the doctor and the message name it. @param {import("./backlog-frozen.mjs").FrozenCommit} c */
-const frozenCommit = (c) => `${c.sha.slice(0, 7)} "${c.subject}"`;
 
 /**
  * After a moved project's command fetched the store for a reason of its own: with the
@@ -471,8 +478,12 @@ function checkFrozen() {
   for (const which of d.changed) {
     const mark = `${which}:${d[which] ?? "none"}`;
     if (told.has(mark)) continue;
-    const commits = d.commits.filter((c) => c.files.includes(which)).map(frozenCommit);
-    const text = `backlog: the frozen git copy of ${p.repo} ${p[which]} changed after the move (an older release wrote it)${commits.length ? `: ${commits.join(", ")}` : ""}; apply it to the hub by hand, then risa backlog to-hub --refreeze`;
+    const text = f.driftMessage({
+      repo: p.repo,
+      file: p[which],
+      commits: d.commits.filter((c) => c.files.includes(which)),
+      cmd: toolCmd.backlog,
+    });
     try {
       console.error(f.send({ main: mainCheckout, project: storeNameOf(config), text, session: "backlog" }));
       f.markTold(mainCheckout, mark);
@@ -816,6 +827,11 @@ function checkTrunk() {
 function storeWrite(tool, describe, change, opts) {
   const h = /** @type {NonNullable<typeof home>} */ (home);
   const moved = onHubNow();
+  // One of the six run straight (not a queue's replay) on a backlog found moved since the
+  // command began: no hub call here; main sends it through the queue, so its entry and key
+  // exist before the first hub write (RISA-1918).
+  const direct = SIX.has(tool) && !replaying;
+  if (moved && direct) throw new h.SwitchFound();
   return (moved ? (/** @type {() => any} */ fn) => fn() : withLock)(() => {
     const readHead = opts.trunk ? checkTrunk() : "";
     /** @type {{ result: any, refreshed: string[], quarantine?: string | null, b: import("./format.mjs").Backlog } | null} */
@@ -866,7 +882,7 @@ function storeWrite(tool, describe, change, opts) {
           };
         },
         message,
-        { inbox: tool === "ingest" || tool === "doctor", queue: replaying?.queue },
+        { inbox: tool === "ingest" || tool === "doctor", queue: replaying?.queue, stopOnSwitch: direct },
       );
     } finally {
       hubTexts = null;
@@ -2684,6 +2700,35 @@ function queueCommand(argv) {
   console.log(`queued f${n}: ${argv.join(" ")} (${why})`);
 }
 
+/**
+ * `to-hub [--refreeze]` (backlog-to-hub.mjs): the move, or the frozen files' hashes again.
+ * Refused: one line, exit 1.
+ * @param {Record<string, any>} opts
+ */
+function toHub(opts) {
+  const m = /** @type {NonNullable<typeof hubMover>} */ (hubMover);
+  if (opts.refreeze) {
+    const r = m.refreeze(config, { now: nowMs() });
+    if ("refused" in r) throw new fmt.BacklogError(`not refrozen: ${r.refused}`);
+    return console.log(
+      r.frozen
+        ? `backlog: frozen again at ${r.frozen.slice(0, 7)}`
+        : "backlog: the switch file already holds the frozen files' hashes",
+    );
+  }
+  const r = m.moveToHub(config, { now: nowMs() });
+  if ("refused" in r) throw new fmt.BacklogError(`not moved: ${r.refused}`);
+  if ("already" in r) return console.log("backlog: already on the hub");
+  const { items, archived, topics } = r.moved;
+  console.log(
+    `backlog: moved to the hub (${items} items, ${archived} archived, ${topics} topics); the git files stay, frozen`,
+  );
+  for (const machine of r.unchecked)
+    console.log(
+      `not checked: ${machine} (an older release there reads the frozen copy until it is on this release)`,
+    );
+}
+
 /** Prints the usage (one command's, when it has lines) on stdout. */
 function printUsage(cmd) {
   const lines = (cmd && usageLines(cmd).length && usageLines(cmd)) || usageLines();
@@ -2699,6 +2744,7 @@ const FLAGS = {
   set: ["note", "archived"],
   note: ["archived"],
   unblock: ["dry-run", "json", "tell"],
+  "to-hub": ["refreeze"],
 };
 
 /** Refuses a `--flag` that `cmd` doesn't take (exit 2, with its usage lines). */
@@ -2801,9 +2847,16 @@ function main() {
       try {
         return six(cmd, pos, opts, console.log);
       } catch (e) {
-        // RISA-1900: this clone hadn't fetched the switch; the write found it on the tip and
-        // took the hub's path, which is down. Queued as the queue path would, the hub not
-        // tried again for the quiet period.
+        // RISA-1918: this clone hadn't fetched the switch; the write found it (on the tip, or
+        // in the clone after a read fetched it) and stopped before any hub call. Queued, hub
+        // up or down, so a stored write whose answer is lost is filed once.
+        if (/** @type {any} */ (e)?.name === "SwitchFound") {
+          movedSeen = true;
+          hubTexts = null;
+          return queueCommand([cmd, ...rest]);
+        }
+        // RISA-1900: a read inside the command found the switch with the hub down. Queued as
+        // the queue path would, the hub not tried again for the quiet period.
         if (/** @type {any} */ (e)?.name !== "HubDown" || !onHubNow()) throw e;
         /** @type {NonNullable<typeof queueing>} */ (queueing).downMark(QUEUE_DIR, nowMs());
         return queueCommand([cmd, ...rest]);
@@ -2917,6 +2970,8 @@ function main() {
       return doctor(!!opts.fix);
     case "to-store":
       return toStore(pos);
+    case "to-hub":
+      return toHub(opts);
     case "prd":
       return prd(pos, opts);
     case "plans":

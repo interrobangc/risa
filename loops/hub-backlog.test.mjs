@@ -219,15 +219,16 @@ describe("backlog.state, import and confirm", () => {
       items: 1,
       topics: 0,
     });
+    // Each import raises rev, so a write read on the first fails its rev check.
     expect(await op("backlog.read", { project: "oven", archived: true })).toMatchObject({
-      rev: 1,
+      rev: 2,
       items: [item(8)],
       topics: [],
     });
-    expect(await op("backlog.state", { project: "oven" })).toEqual({ rows: true, live: false, rev: 1 });
+    expect(await op("backlog.state", { project: "oven" })).toEqual({ rows: true, live: false, rev: 2 });
     expect(await op("backlog.confirm", { project: "oven" })).toEqual({ ok: true });
     expect(await op("backlog.confirm", { project: "oven" })).toEqual({ ok: true });
-    expect(await op("backlog.state", { project: "oven" })).toEqual({ rows: true, live: true, rev: 1 });
+    expect(await op("backlog.state", { project: "oven" })).toEqual({ rows: true, live: true, rev: 2 });
     const before = await op("backlog.read", { project: "oven", archived: true });
     expect(await op("backlog.import", { project: "oven", ...sample })).toEqual({ ok: false, live: true });
     expect(await op("backlog.read", { project: "oven", archived: true })).toEqual(before);
