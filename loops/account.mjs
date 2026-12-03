@@ -511,11 +511,12 @@ export function autoSwapState(state, decision, now) {
  * @param {string} kind the session record's: prd, plan, backlog or inbox
  * @param {string} topic a prd's or planner's topic
  * @param {string} from @param {string} to
- * @param {{ inbox?: string, lane?: boolean }} [opts] INBOX: the inbox session's own rotate
+ * @param {{ inbox?: string, lane?: boolean, store?: boolean }} [opts] INBOX: the inbox session's own rotate
  *   command (context.mjs inboxRotate), else plain `rotate --self`; LANE: the session's own
- *   record account moved (laneAccountStep), not the machine's
+ *   record account moved (laneAccountStep), not the machine's; STORE: a planner's topic
+ *   is a store topic (context.mjs storeTopic), saved with `plans save`, not committed
  */
-export function handOffLine(kind, topic, from, to, { inbox, lane = false } = {}) {
+export function handOffLine(kind, topic, from, to, { inbox, lane = false, store = false } = {}) {
   const prd = toolCmd.prd;
   const whose = lane ? "this lane's Claude account" : "the machine's Claude account";
   const moved = `Account swap: ${whose} moved from ${from} to ${to}, and this session still runs on ${from}. Hand off now, at the next safe point, without asking; the fresh session opens on ${to}.`;
@@ -528,7 +529,10 @@ export function handOffLine(kind, topic, from, to, { inbox, lane = false } = {})
     } catch {
       /* no project config here: the default form */
     }
-    return `${moved} Commit the PRD and plan as they stand on ${branch} (\`docs(${topic}): …\`), with a _Hand-over_ section at the top of the plan (what is done, decided and left), push the branch, then run \`${prd} end\` and say nothing after it.`;
+    const save = store
+      ? `Save the PRD and plan with \`${toolCmd.backlog} plans save ${topic} -m "docs(${topic}): …"\`, with a _Hand-over_ section at the top of the plan (what is done, decided and left)`
+      : `Commit the PRD and plan as they stand on ${branch} (\`docs(${topic}): …\`), with a _Hand-over_ section at the top of the plan (what is done, decided and left), push the branch`;
+    return `${moved} ${save}, then run \`${prd} end\` and say nothing after it.`;
   }
   if (kind === "backlog")
     return `${moved} Run \`${prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next, then run \`${prd} rotate --self --brief <that file>\`. At the next pause in the talk, never in the middle of a question.`;

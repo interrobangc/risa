@@ -26,12 +26,30 @@ else
 fi
 # Both variants explore through helpers, so the planner's context holds conclusions.
 explore_line="- **Research through helpers, not by reading yourself:** code, docs, the preferences file and past PRDs and plans alike; only a quick lookup (one known file and line) stays inline. Brief at most two read-only helper agents, one narrow question each (where a thing lives, what calls it, what a test covers, what a doc or past plan settled): on Sonnet (\`model: \"sonnet\"\`; the Explore type where you have it) for lookups and surveys; Opus (\`model: \"opus\"\`) is allowed for research whose answer rests on a long chain of reasoning you must trust. Each hands back a survey of at most about 40 lines citing \`path\` and function names; save each yourself with \`$prd_cmd research append plan-$topic --from <file>\` (or the text; skip it when it fails: no store), never asking a helper to. Read only the files the surveys cite. Decisions, asks, the skeptic pass and the writing stay yours; never run yourself as a subagent."
-# A second send-back held for the user: the --auto planner's, and an attended one's while a go-between is live.
-hold_send_back="first flag the row \`hold\`, keeping its other flags (\`$backlog_cmd prd add $topic\` if it has no row, then \`$backlog_cmd prd set $topic flags+=hold\`), so the dispatcher never starts a twice-rejected plan; then file it as a \`--waits\` question with \`--skeptic <that record's id>\`, send the push line it prints, if it printed one, and wait as above. Land nothing before the answer; rework as it says, land with \`hold\` still on, and say in the report that the topic is held and how to lift it."
+# A second send-back always holds the row first, attended or not: the dispatcher never
+# starts a twice-rejected plan, and land (plan-finish.mjs) takes a send-back only on a
+# held row. Then the --auto planner, and an attended one while a go-between is live,
+# files it as a question; an attended one with none asks in its tab.
+hold_first="First flag the row \`hold\`, keeping its other flags (\`$backlog_cmd prd add $topic\` if it has no row, then \`$backlog_cmd prd set $topic flags+=hold\`), attended or not: the dispatcher never starts a twice-rejected plan, and \`land\` takes a send-back only on a held row."
+file_waits="file it as a \`--waits\` question with \`--skeptic <that record's id>\`, send the push line it prints, if it printed one, and wait as above."
+land_held="Land nothing before the answer; rework as it says, land with \`hold\` still on, and say in the report that the topic is held and how to lift it."
 if [[ -n $auto ]]; then
-  second_send_back="A second **send-back** holds the plan for the user: $hold_send_back"
+  second_send_back="A second **send-back** holds the plan for the user. $hold_first Then $file_waits $land_held"
 else
-  second_send_back="A second **send-back** is the user's. Run \`$prd_cmd asks --go-between\` again: on \`live\`, hold the plan for them: $hold_send_back On \`none\`, put it to them with AskUserQuestion (its reasons, your recommendation first), and land nothing before they answer."
+  second_send_back="A second **send-back** is the user's. $hold_first Then run \`$prd_cmd asks --go-between\` again: on \`live\`, $file_waits On \`none\`, put it to them with AskUserQuestion (its reasons, your recommendation first). $land_held"
+fi
+# A store topic's planner (topic.sh): a checkout detached at the trunk, its plan saved
+# to the store, and land finishing it; a repo topic's commits on its plan branch.
+on_what="on branch $plan_prefix$topic (from $trunk)"
+commit_both="Commit both files on $plan_prefix$topic (\`docs($topic): …\`)"
+land_note="(plain: a plan branch never needs a forced landing)"
+landed_line="its \`Landed …\` line (\`grep '^Landed ' \"\${TMPDIR:-/tmp}/land-plan-$topic.log\"\`)"
+if [[ -n $store_topic ]]; then
+  # With no plan branch, land prints that the plan is finished in the store instead.
+  landed_line="its \`Landed …\` or \`$topic: plan finished in the store\` line (\`grep -E '^Landed |: plan finished in the store$' \"\${TMPDIR:-/tmp}/land-plan-$topic.log\"\`)"
+  on_what="detached at $trunk (no branch)"
+  commit_both="Save both files (\`$backlog_cmd plans save $topic -m \"docs($topic): …\"\`)"
+  land_note="(plain: it finishes the plan in the store on the skeptic's verdict, lands a docs branch only if you made one, and never needs a forced landing)"
 fi
 # The plan skeptic's checklist, before the planner writes (RISA-1661): the brief's own text
 # (skeptic.mjs checklist plan); with the doc unreadable the bullet is dropped, not the prompt.
@@ -42,7 +60,7 @@ $plan_checklist"$'\n'
 cat <<EOF
 You are the planning agent for "$topic".
 
-- Your worktree is $loops/plan-$topic, on branch $plan_prefix$topic (from $trunk), with no Docker stack. Work only there; never in the main checkout ($main). $no_enter_worktree
+- Your worktree is $loops/plan-$topic, $on_what, with no Docker stack. Work only there; never in the main checkout ($main). $no_enter_worktree
 - $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it. Read your handbook and the backlog's ($(role_doc planner) and $(role_doc backlog) print them), then the area docs the topic touches (_Area index_). Then \`$backlog_cmd list\` and \`$backlog_cmd show ${backlog_id_prefix}<n>\` for the items behind "$topic"${items:+ ($items)}.
 $ask_line
 $explore_line
@@ -58,7 +76,7 @@ ${store_plan_line}\
 - Don't file GitHub issues.
 $(report_rule)
 $(bye_line "$(role_doc planner)")
-- Commit both files on $plan_prefix$topic (\`docs($topic): …\`), triage the items, and give the topic its row in the PRD table: when \`$backlog_cmd prd list\` already has a row for $topic, set it with \`$backlog_cmd prd set $topic after=<topic> hot=<path prefixes>\`; when it has none, add it first with \`$backlog_cmd prd add $topic\` (never a hand edit of the table and no \`$backlog_cmd commit\`: those commands commit). Then land it yourself as the handbook's _Landing a plan branch_ says: \`$prd_cmd land $plan_prefix$topic -m "docs($topic): PRD and plan for … (${backlog_id_prefix}<n>, …)"\` (plain: a plan branch never needs a forced landing) with its output in a log outside this worktree (append \`> "\${TMPDIR:-/tmp}/land-plan-$topic.log" 2>&1\`), then show only its \`Landed …\` line (\`grep '^Landed ' "\${TMPDIR:-/tmp}/land-plan-$topic.log"\`), or the whole log when it exits non-zero (a refusal); $report_line, your last step: run from this worktree, \`rm\` ends this session and closes its tab once it has removed the worktree, so say nothing after it (if it refuses instead, run the one line it prints).
+- $commit_both, triage the items, and give the topic its row in the PRD table: when \`$backlog_cmd prd list\` already has a row for $topic, set it with \`$backlog_cmd prd set $topic after=<topic> hot=<path prefixes>\`; when it has none, add it first with \`$backlog_cmd prd add $topic\` (never a hand edit of the table and no \`$backlog_cmd commit\`: those commands commit). Then land it yourself as the handbook's _Landing a plan branch_ says: \`$prd_cmd land $plan_prefix$topic -m "docs($topic): PRD and plan for … (${backlog_id_prefix}<n>, …)"\` $land_note with its output in a log outside this worktree (append \`> "\${TMPDIR:-/tmp}/land-plan-$topic.log" 2>&1\`), then show only $landed_line, or the whole log when it exits non-zero (a refusal); $report_line, your last step: run from this worktree, \`rm\` ends this session and closes its tab once it has removed the worktree, so say nothing after it (if it refuses instead, run the one line it prints).
 
 Start by summarising the backlog on "$topic", then explore.
 EOF

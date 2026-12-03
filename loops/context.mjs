@@ -34,7 +34,9 @@
 // `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head
 // for landing the plan; past urgent, hand over at the next commit; past hard, land it if
 // that is the next step, else hand over (commit what is written with a _Hand-over_ note,
-// for a fresh planner on the same worktree).
+// for a fresh planner on the same worktree; a store topic's, plan-home.mjs planHome, saves
+// it with `plans save` instead, read from the store's last fetched copy only when a
+// message is due).
 //
 // A subagent's call (the hook input has `agent_id`) is sized from that agent's
 // own transcript, and its state is kept apart, so it never counts as the
@@ -91,6 +93,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
@@ -350,10 +353,27 @@ function plannerRotate() {
   return `run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write it there (what's in hand and what's next; it points at the _Hand-over_ section), then run \`${toolCmd.prd} rotate --self --brief <that file>\`: a fresh planner opens on this worktree under the same name and model and this one ends, so say nothing after it`;
 }
 
-/** How a planner hands over: by what it commits and a brief, for a fresh planner on the same worktree. */
-function plannerHandOver(/** @type {string} */ topic) {
-  const commit = `commit the PRD and plan as they stand on ${branchKinds().branch("plan", topic)} (\`docs(${topic}): …\`), with a _Hand-over_ section at the top of the plan: what is done, what was decided and what is left`;
-  return `To hand over: ${commit}; then ${plannerRotate()}.`;
+/**
+ * How a planner keeps the PRD and plan as they stand, with a _Hand-over_ section (WHAT:
+ * its words for what the section says): a store topic's (STORE) by `plans save`, with no
+ * plan branch; a repo topic's by a commit on its plan branch.
+ * @param {string} topic @param {boolean} store @param {string} what
+ */
+function planSaveStep(topic, store, what) {
+  if (store)
+    return `save the PRD and plan with \`${toolCmd.backlog} plans save ${topic} -m "docs(${topic}): …"\`, with a _Hand-over_ section at the top of the plan${what}`;
+  let branch = `plan/${topic}`;
+  try {
+    branch = branchKinds().branch("plan", topic);
+  } catch {
+    /* no project config here: the default form */
+  }
+  return `commit the PRD and plan as they stand on ${branch} (\`docs(${topic}): …\`), with a _Hand-over_ section at the top of the plan${what}`;
+}
+
+/** How a planner hands over: by what it saves and a brief, for a fresh planner on the same worktree. */
+function plannerHandOver(/** @type {string} */ topic, store = false) {
+  return `To hand over: ${planSaveStep(topic, store, ": what is done, what was decided and what is left")}; then ${plannerRotate()}.`;
 }
 
 export function plannerSoftReminder(
@@ -361,9 +381,9 @@ export function plannerSoftReminder(
   /** @type {number} */ soft,
   /** @type {number} */ hard,
   /** @type {string} */ topic,
-  _auto = false,
+  store = false,
 ) {
-  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Head for landing: explore only what the plan still needs, finish the PRD and plan, run the skeptic pass and land ${branchKinds().branch("plan", topic)} as your prompt says. If that won't fit before the hard limit, hand over at the next natural boundary instead. ${plannerHandOver(topic)} You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Head for landing: explore only what the plan still needs, finish the PRD and plan, run the skeptic pass and land ${store ? `the plan with \`${toolCmd.prd} land ${branchKinds().branch("plan", topic)}\`` : branchKinds().branch("plan", topic)} as your prompt says. If that won't fit before the hard limit, hand over at the next natural boundary instead. ${plannerHandOver(topic, store)} You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
 export function plannerUrgentReminder(
@@ -371,18 +391,18 @@ export function plannerUrgentReminder(
   /** @type {number} */ urgent,
   /** @type {number} */ hard,
   /** @type {string} */ topic,
-  _auto = false,
+  store = false,
 ) {
-  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Hand over at your next commit, without asking, starting no new exploring. ${plannerHandOver(topic)}`;
+  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Hand over at your next commit, without asking, starting no new exploring. ${plannerHandOver(topic, store)}`;
 }
 
 export function plannerReminder(
   /** @type {number} */ size,
   /** @type {number} */ hard,
   /** @type {string} */ topic,
-  _auto = false,
+  store = false,
 ) {
-  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Land the plan only if landing is the next step (the skeptic's go is in and only \`${toolCmd.prd} land\` is left); otherwise hand over now, without asking, starting no new exploring. ${plannerHandOver(topic)}`;
+  return `Context watch: this planning session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Land the plan only if landing is the next step (the skeptic's go is in and only \`${toolCmd.prd} land\` is left); otherwise hand over now, without asking, starting no new exploring. ${plannerHandOver(topic, store)}`;
 }
 
 /**
@@ -436,31 +456,32 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
  * is given the orchestrator's, where the dispatcher's follow-up starts).
  * @param {any} current the record, or null
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, plan?: { topic: string } | null }} facts
+ *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, plan?: { topic: string, store?: () => boolean } | null }} facts
  *   `inbox`: the inbox session's hand-off command; it is treated as a backlog session is.
  *   `tender`: the tender, which has no urgent step and hands off by `bye`.
  *   `coordinator`: the coordinator, which notes its open threads and hands off by `bye`.
- *   `plan`: a planner's topic and whether it runs unattended; its reminders are a planner's
+ *   `plan`: a planner's topic and whether it is a store topic (called only for a message); its reminders are a planner's
  *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
  *   null; its line leads the message once, until another swap's `at`
  * @returns {{ record: any, message: string | null }}
  */
 export function hookDecision(
   current,
-  /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string } | null }} */ facts,
+  /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string | (() => string) } | null }} */ facts,
 ) {
   const d = sizeDecision(current, facts);
   const swap = facts.loop ? null : facts.swap;
   if (!swap || d.record.swapToldAt === swap.at) return d;
   d.record.swapToldAt = swap.at;
-  return { record: d.record, message: [swap.line, d.message].filter(Boolean).join("\n\n") };
+  const line = typeof swap.line === "function" ? swap.line() : swap.line;
+  return { record: d.record, message: [line, d.message].filter(Boolean).join("\n\n") };
 }
 
 /**
  * hookDecision's size part. Pure.
  * @param {any} current
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, plan?: { topic: string } | null }} facts
+ *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, plan?: { topic: string, store?: () => boolean } | null }} facts
  * @returns {{ record: any, message: string | null }}
  */
 function sizeDecision(
@@ -516,7 +537,7 @@ function sizeDecision(
     if (asks) return { record, message: backlogNudge(size, limit, overUrgent ? urgent : undefined, inbox) };
     if (tender) return { record, message: tenderReminder(size, hard) };
     if (coordinator) return { record, message: coordinatorReminder(size, hard) };
-    if (plan) return { record, message: plannerReminder(size, hard, plan.topic) };
+    if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.store?.() ?? false) };
     return { record, message: orchestratorNudge(size, hard) };
   }
   // Past urgent and not past hard (a backlog or inbox session has no hard limit of its
@@ -529,7 +550,8 @@ function sizeDecision(
     const u = /** @type {number} */ (urgent);
     if (asks) return { record, message: backlogUrgentReminder(size, u, inbox) };
     if (coordinator) return { record, message: coordinatorUrgentReminder(size, u, hard) };
-    if (plan) return { record, message: plannerUrgentReminder(size, u, hard, plan.topic) };
+    if (plan)
+      return { record, message: plannerUrgentReminder(size, u, hard, plan.topic, plan.store?.() ?? false) };
     return { record, message: orchestratorUrgentReminder(size, u, hard) };
   }
   if (asks)
@@ -544,7 +566,7 @@ function sizeDecision(
           : coordinator
             ? coordinatorSoftReminder(size, limit, hard)
             : plan
-              ? plannerSoftReminder(size, limit, hard, plan.topic)
+              ? plannerSoftReminder(size, limit, hard, plan.topic, plan.store?.() ?? false)
               : orchestratorSoftReminder(size, limit, hard),
     };
   // Past hard: at the crossing, then every remindMs.
@@ -554,7 +576,7 @@ function sizeDecision(
   record.remindedAt = at;
   if (tender) return { record, message: tenderReminder(size, hard) };
   if (coordinator) return { record, message: coordinatorReminder(size, hard) };
-  if (plan) return { record, message: plannerReminder(size, hard, plan.topic) };
+  if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.store?.() ?? false) };
   return { record, message: orchestratorReminder(size, hard) };
 }
 
@@ -904,7 +926,8 @@ function sizeReminder(
   const tender = session.kind === "tender";
   const coordinator = session.kind === "coordinator";
   if (loop && (backlog || inbox || tender || coordinator)) return null;
-  const plan = session.kind === "plan" ? { topic: session.topic || name.replace(/^plan-/, "") } : null;
+  const planTopic = session.topic || name.replace(/^plan-/, "");
+  const plan = session.kind === "plan" ? { topic: planTopic, store: () => storeTopic(planTopic, env) } : null;
   const transcript = loop ? agentTranscript(input) : c.transcript;
   if (typeof transcript !== "string") return null;
   const size = readSize(transcript, { agent: loop });
@@ -942,19 +965,52 @@ function sizeReminder(
   return message;
 }
 
-/** A hand-opened planner's swap line: it carries on here, or reopens on the new account. */
+/**
+ * Whether TOPIC's plans are the planning store's (plan-home.mjs planHome, from the store
+ * clone's last fetched copy: a hook never fetches). Asked of a child node only when a
+ * message is due: the store module's graph has a top-level await, so this sync hook can't
+ * load it, and loading it on every tool call would cost each one. False on any failure
+ * (no setting, no backlog scripts beside these, no fetched copy), as for a repo topic:
+ * the words then are today's.
+ * @param {string} topic @param {NodeJS.ProcessEnv} env
+ */
+export function storeTopic(topic, env = process.env) {
+  try {
+    const config = configOrNull(env);
+    if (!config || config.inbox?.planning !== true) return false;
+    const here = dirname(fileURLToPath(import.meta.url));
+    const code = `const [topic, configMod, homeMod] = process.argv.slice(1);
+      const { loadConfig } = await import(configMod);
+      const { planHome } = await import(homeMod);
+      process.stdout.write(planHome(loadConfig().config, topic, { fetch: false }));`;
+    const homeMod = join(here, "..", "backlog", "plan-home.mjs");
+    const home = execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        code,
+        // The topic first: a module path there would run config.mjs's own command (isMain).
+        topic,
+        join(here, "config.mjs"),
+        homeMod,
+      ],
+      { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },
+    );
+    return home === "store";
+  } catch {
+    return false;
+  }
+}
+
+/** A hand-opened planner's swap line: it carries on here, or reopens on the new account. STORE: a store topic's. */
 export function planCarryOnLine(
   /** @type {string} */ topic,
   /** @type {string} */ from,
   /** @type {string} */ to,
+  store = false,
 ) {
-  let branch = `plan/${topic}`;
-  try {
-    branch = branchKinds().branch("plan", topic);
-  } catch {
-    /* no project config here: the default form */
-  }
-  return `Account swap: the machine's Claude account moved from ${from} to ${to}, and this planning session, opened by hand, still runs on ${from}. Carry on here: nothing ends it. To move it to ${to} instead, at a natural boundary commit the PRD and plan as they stand on ${branch} with a _Hand-over_ section at the top of the plan, then ${plannerRotate()}; the fresh planner opens on ${to}.`;
+  return `Account swap: the machine's Claude account moved from ${from} to ${to}, and this planning session, opened by hand, still runs on ${from}. Carry on here: nothing ends it. To move it to ${to} instead, at a natural boundary ${planSaveStep(topic, store, "")}, then ${plannerRotate()}; the fresh planner opens on ${to}.`;
 }
 
 /**
@@ -964,7 +1020,7 @@ export function planCarryOnLine(
  * RISA_CLAUDE_CONFIG_DIR choosing the folder is never a swap. Never throws.
  * @param {any} session @param {string} name @param {string} sessions
  * @param {NodeJS.ProcessEnv} env @param {string} inbox the inbox session's rotate command
- * @returns {{ at: string, line: string } | null}
+ * @returns {{ at: string, line: string | (() => string) } | null} a planner's line is made when told
  */
 export function swapNotice(session, name, sessions, env, inbox = "") {
   try {
@@ -997,11 +1053,20 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
     const at = lane ? String(session.accountAt ?? "") : (readAccountState(accountStatePath(env))?.at ?? "");
     const topic = session.topic || name.replace(/^(prd|plan)-/, "");
-    // A hand-opened planner (no managed record) is never ended with no replacement.
-    const line =
-      session.kind === "plan" && !session.managed
-        ? planCarryOnLine(topic, of(own), current.name)
-        : handOffLine(session.kind, topic, of(own), current.name, { inbox, lane: Boolean(lane) });
+    // A hand-opened planner (no managed record) is never ended with no replacement. A
+    // planner's line is made only when it is told (storeTopic runs a child node).
+    if (session.kind === "plan") {
+      const from = of(own);
+      const line = () =>
+        session.managed
+          ? (handOffLine("plan", topic, from, current.name, {
+              lane: Boolean(lane),
+              store: storeTopic(topic, env),
+            }) ?? "")
+          : planCarryOnLine(topic, from, current.name, storeTopic(topic, env));
+      return { at, line };
+    }
+    const line = handOffLine(session.kind, topic, of(own), current.name, { inbox, lane: Boolean(lane) });
     return line ? { at, line } : null;
   } catch {
     return null;

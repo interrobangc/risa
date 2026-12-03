@@ -95,11 +95,14 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("the writers' prompts for a store topic", () => {
   it("carry the save line, on a line of its own, with a pulled store copy, saved or unsaved", () => {
-    for (const kind of ["orchestrator", "plan"]) {
+    for (const [kind, end] of [
+      ["orchestrator", "lands nothing"],
+      ["plan", "finishes the plan"],
+    ]) {
       const out = prompt(kind, "s");
       expect(out, kind).toContain(saveLine("s"));
       expect(out, kind).toMatch(
-        /\n- \*\*This is a store topic:\*\* work\/plans\/s-prd\.md, .* lands nothing\.\n- /,
+        new RegExp(`\\n- \\*\\*This is a store topic:\\*\\* work/plans/s-prd\\.md, .* ${end}\\.\\n- `),
       );
     }
     writeFileSync(join(main, plans, "s-plan.md"), "# Plan: s\n\n## Slice 1\n");
@@ -110,6 +113,20 @@ describe("the writers' prompts for a store topic", () => {
     });
     expect(status.stdout.trim()).toBe("unsaved: plan");
     for (const kind of ["orchestrator", "plan"]) expect(prompt(kind, "s"), kind).toContain(saveLine("s"));
+  });
+
+  it("put a store topic's planner in a detached checkout, saved to the store and finished by land", () => {
+    const plan = prompt("plan", "s");
+    expect(plan).toContain("/.loops/plan-s, detached at main (no branch), with no Docker stack");
+    expect(plan).toContain("make one (`git switch -c draft/s`) only to change area docs");
+    expect(plan).toContain('Save both files (`risa backlog plans save s -m "docs(s): …"`)');
+    expect(plan).not.toContain("Commit both files on draft/s");
+    expect(plan).toContain("it finishes the plan in the store on the skeptic's verdict");
+    expect(plan).toContain("`s: plan finished in the store` line");
+    const repo = prompt("plan", "r");
+    expect(repo).toContain("on branch draft/r (from main)");
+    expect(repo).toContain("Commit both files on draft/r");
+    expect(repo).not.toContain("finished in the store");
   });
 
   it("are today's for a repo topic, and with the setting off", () => {

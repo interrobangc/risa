@@ -785,7 +785,8 @@ Which PRDs exist.
     git(main, "worktree", "add", "-q", "-b", name, tmp, "dev");
     mkdirSync(join(tmp, "plans"), { recursive: true });
     writeFileSync(join(tmp, "plans", `${topic}-plan.md`), `# Plan: ${topic} (the repo's)\n`);
-    git(tmp, "add", ".");
+    // -f: a store topic's pulled plan files are excluded in the shared info/exclude.
+    git(tmp, "add", "-f", ".");
     git(tmp, "commit", "-q", "--no-verify", "-m", "docs: plan");
     if (moved) {
       git(tmp, "rm", "-q", `plans/${topic}-plan.md`);
@@ -909,6 +910,14 @@ Which PRDs exist.
       expect(existsSync(wt)).toBe(true);
       writeFileSync(path, STORE_PLAN);
       expect(rmSh("plan-s").status).toBe(0);
+    });
+
+    it("checks out detached a topic whose plan the trunk holds but the store holds too (planHome: store)", () => {
+      planBranch("with-t", "t");
+      const r = newSh(["--base", "with-t", "plan", "t"], own());
+      expect(r.status, r.out).toBe(0);
+      expect(git(join(loops, "plan-t"), "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+      expect(git(main, "branch", "--list", "plan/t")).toBe("");
     });
 
     it("keeps a repo topic's planner on plan/<topic>, its row a draft", () => {

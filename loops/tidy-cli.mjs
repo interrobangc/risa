@@ -272,6 +272,20 @@ export function worktreeFacts({
 }) {
   const trunk = env.TRUNK || "dev";
   const loops = join(main, ".loops");
+  const backlog = join(HERE, "../backlog/backlog.mjs");
+  const planStatus = (/** @type {string} */ topic, /** @type {string} */ dir) => {
+    if (!existsSync(backlog)) return null;
+    const r = spawnSync(process.execPath, [backlog, "plans", "status", topic, "--dir", dir], {
+      cwd: main,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const first = (r.stdout ?? "").split("\n")[0].trim();
+    return (r.status === 0 && first === "saved") || (r.status === 1 && first.startsWith("unsaved:"))
+      ? first
+      : null;
+  };
 
   // Tips that landed: a merged (non-first) parent of a merge commit on dev.
   const landedTips = new Set(
@@ -299,9 +313,13 @@ export function worktreeFacts({
           : lease
             ? `it holds a lease (${lease.path})`
             : undefined;
+    // A store topic's planner checkout, detached at the trunk (RISA-1280): its plan copy's
+    // state (`plans status`'s first line: saved, unsaved: <kinds>), null when unread.
+    const detached = !w.branch && w.name.startsWith("plan-");
     return {
       name: w.name,
       branch: w.branch,
+      ...(detached ? { detached, plans: planStatus(w.name.slice("plan-".length), dir) } : {}),
       merged: !!w.merged,
       landed: !!t && landedTips.has(t),
       level: !!t && inTrunk(t),
