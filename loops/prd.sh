@@ -102,11 +102,12 @@ ${prd_cmd} <command>
                               (finished-looking live sessions, branches without a worktree, registry rows
                               that look done); --yes removes the safe
                               ones and files the ask list as one report (prompt tidy: the haiku brief)
-    ship <version> [--dry-run] [--from <phase>] [--at <sha>]   ship a version through the project's hooks, one phase each:
+    ship <version> [--dry-run] [--from <phase>] [--at <sha>] [--by user|coordinator] [--for <id>]   ship a version through the project's hooks, one phase each:
                               check (hooks.shipCheck), ship (hooks.ship), smoke (shipSmoke), notify (shipNotify);
                               a failed ship resumes where it stopped (.loops/.ships/<version>.json), --from reruns
                               from a phase; --dry-run runs only the checks; --at sets RISA_SHIP_AT for every hook
-                              (else check's tip= sets it for the later ones); one report when it ends. Only on your word
+                              (else check's tip= sets it for the later ones); one report when it ends. Only on your word;
+                              --by coordinator --for <id> ships an urgent fix's next patch alone (ship-starter.mjs)
     release safe <version> [--project P] [--by WHO]   mark a shipped release safe on the hub (project risa,
                               by backlog by default): only a safe release is a project's pin-bump target
     release list [--project P]   each shipped release: its ship time and safe (when, by whom) or not safe

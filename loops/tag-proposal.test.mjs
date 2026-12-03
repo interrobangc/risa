@@ -4,9 +4,10 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { getAsk } from "./asks.mjs";
+import { answerAsk, getAsk } from "./asks.mjs";
 import { gitInit } from "./git-init.mjs";
-import { breakingSince, nextVersion, proposalDue, tagStep } from "./tag-proposal.mjs";
+import { readRequests, settleRequest } from "./session-requests.mjs";
+import { answerStep, breakingSince, nextVersion, proposalDue, tagStep } from "./tag-proposal.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const HOUR = 3_600_000;
@@ -64,59 +65,64 @@ describe("proposalDue", () => {
   });
 });
 
+/** A throwaway repo on `main` tagged v0.1.0, its commits dated at will. */
+function repo() {
+  const dir = testTempDir("tag-proposal-");
+  const main = join(dir, "repo");
+  gitInit(["-q", "-b", "main", main]);
+  const git = (/** @type {number} */ at, /** @type {string[]} */ args) =>
+    execFileSync("git", args, {
+      cwd: main,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+        GIT_AUTHOR_DATE: `@${Math.floor(at / 1000)} +0000`,
+        GIT_COMMITTER_DATE: `@${Math.floor(at / 1000)} +0000`,
+      },
+    });
+  const commit = (/** @type {number} */ at, /** @type {string} */ msg) =>
+    git(at, ["commit", "-q", "--allow-empty", "--no-verify", "-m", msg]);
+  commit(T0 - 10 * 24 * HOUR, "chore: start");
+  git(T0, ["tag", "v0.1.0"]);
+  const p = {
+    main,
+    asks: join(dir, "asks"),
+    state: join(dir, "state.json"),
+    requests: join(dir, "requests"),
+  };
+  const g = (/** @type {number} */ now = T0) => {
+    let state = {};
+    try {
+      state = JSON.parse(readFileSync(p.state, "utf8"));
+    } catch {
+      /* none */
+    }
+    return { state, records: [], facts: { now } };
+  };
+  return { p, g, git, commit };
+}
+
+const items = () => [
+  { id: "ACME-1", type: "bug", title: "Doses list empty" },
+  { id: "ACME-2", type: "feature", title: "Calendar export", notify: "acme-web" },
+  { id: "ACME-3", type: "feature", title: "A new report" },
+];
+const config = { backlog: { idPrefix: "ACME" } };
+
+/** Two fixes and a feat, landed hours ago. */
+function landed() {
+  const r = repo();
+  r.commit(T0 - 5 * HOUR, "fix(doses): the list fills (ACME-1)");
+  r.commit(T0 - 4 * HOUR, "fix(calendar): the export runs (ACME-2)");
+  r.commit(T0 - 3 * HOUR, "feat(reports): a new report (ACME-3)");
+  return r;
+}
+
 describe("tagStep", () => {
-  /** A throwaway repo on `main` tagged v0.1.0, its commits dated at will. */
-  function repo() {
-    const dir = testTempDir("tag-proposal-");
-    const main = join(dir, "repo");
-    gitInit(["-q", "-b", "main", main]);
-    const git = (/** @type {number} */ at, /** @type {string[]} */ args) =>
-      execFileSync("git", args, {
-        cwd: main,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: "Test",
-          GIT_AUTHOR_EMAIL: "test@example.com",
-          GIT_COMMITTER_NAME: "Test",
-          GIT_COMMITTER_EMAIL: "test@example.com",
-          GIT_AUTHOR_DATE: `@${Math.floor(at / 1000)} +0000`,
-          GIT_COMMITTER_DATE: `@${Math.floor(at / 1000)} +0000`,
-        },
-      });
-    const commit = (/** @type {number} */ at, /** @type {string} */ msg) =>
-      git(at, ["commit", "-q", "--allow-empty", "--no-verify", "-m", msg]);
-    commit(T0 - 10 * 24 * HOUR, "chore: start");
-    git(T0, ["tag", "v0.1.0"]);
-    const p = { main, asks: join(dir, "asks"), state: join(dir, "state.json") };
-    const g = () => {
-      let state = {};
-      try {
-        state = JSON.parse(readFileSync(p.state, "utf8"));
-      } catch {
-        /* none */
-      }
-      return { state, records: [], facts: { now: T0 } };
-    };
-    return { p, g, git, commit };
-  }
-
-  const items = () => [
-    { id: "ACME-1", type: "bug", title: "Doses list empty" },
-    { id: "ACME-2", type: "feature", title: "Calendar export", notify: "acme-web" },
-    { id: "ACME-3", type: "feature", title: "A new report" },
-  ];
-  const config = { backlog: { idPrefix: "ACME" } };
-
-  /** Two fixes and a feat, landed hours ago. */
-  function landed() {
-    const r = repo();
-    r.commit(T0 - 5 * HOUR, "fix(doses): the list fills (ACME-1)");
-    r.commit(T0 - 4 * HOUR, "fix(calendar): the export runs (ACME-2)");
-    r.commit(T0 - 3 * HOUR, "feat(reports): a new report (ACME-3)");
-    return r;
-  }
-
   it("files one question listing the fixes, then nothing while it is open", () => {
     const { p, g } = landed();
     const lines = /** @type {string[]} */ ([]);
@@ -183,5 +189,139 @@ describe("tagStep", () => {
     expect(readFileSync(p.state, "utf8")).toBe(before);
     tagStep(p, g(), opts);
     expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+  });
+});
+
+describe("answerStep", () => {
+  /** Two fixes landed, the proposal filed for them; OUT collects the lines. */
+  function proposed() {
+    const r = landed();
+    const lines = /** @type {string[]} */ ([]);
+    const out = (/** @type {string} */ l) => lines.push(l);
+    tagStep(r.p, r.g(), { env: {}, out: () => {}, config, items, sessions: [] });
+    const id = r.g().state.tagProposal.ask;
+    return { ...r, id, lines, out };
+  }
+  const tick = (
+    /** @type {ReturnType<typeof proposed>} */ r,
+    /** @type {number} */ now,
+    /** @type {Record<string, any>} */ more = {},
+  ) => answerStep(r.p, r.g(now), { env: {}, out: r.out, sessions: [], now, ...more });
+
+  it("a yes files one ship request, refiles hourly while settled with no tag, then reports and clears", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    tick(r, T0);
+    const [req] = readRequests(r.p.requests);
+    expect(readRequests(r.p.requests)).toHaveLength(1);
+    expect(req.name).toBe("ship-v0-1-1");
+    const brief = readFileSync(/** @type {string} */ (req.brief), "utf8");
+    expect(brief).toContain("risa ship 0.1.1 --by user");
+    expect(brief).toContain("Unreleased");
+    // The backlog prompt takes only a `## From the user` heading's lines as the user's word.
+    const word = brief.split(/^## From the user\s*$/m)[1] ?? "";
+    expect(word).toContain("risa ship 0.1.1 --by user");
+    expect(word).toContain("Tag v0.1.1");
+    expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.1.1", request: req.id });
+    expect(r.g().state.tagProposal.ask).toBeUndefined();
+
+    tick(r, T0 + 2 * HOUR); // still pending: nothing filed
+    expect(readRequests(r.p.requests)).toHaveLength(1);
+
+    settleRequest(r.p.requests, req.id, { state: "opened", now: T0 });
+    tick(r, T0 + HOUR / 2); // under an hour since the filing
+    const live = [{ name: "backlog-ship-v0-1-1", live: true }];
+    tick(r, T0 + 2 * HOUR, { sessions: live }); // its session still runs
+    expect(readRequests(r.p.requests)).toHaveLength(1);
+
+    const signals = /** @type {any[]} */ ([]);
+    const signal = (/** @type {any} */ s) => (signals.push(s), { outcome: "sent", lines: [] });
+    let at = T0;
+    for (const n of [2, 3]) {
+      at += HOUR;
+      tick(r, at, { signal });
+      const reqs = readRequests(r.p.requests);
+      expect(reqs).toHaveLength(n);
+      settleRequest(r.p.requests, /** @type {any} */ (reqs.at(-1)).id, { state: "opened", now: at });
+    }
+    expect(signals).toEqual([]);
+    const refiled = /** @type {any} */ (readRequests(r.p.requests).at(-1));
+    expect(readFileSync(refiled.brief, "utf8")).toMatch(/^## From the user\s*$/m);
+    tick(r, at + HOUR / 2, { signal });
+    expect(signals).toEqual([]);
+    tick(r, at + HOUR, { signal });
+    expect(signals).toHaveLength(1);
+    expect(signals[0].key).toBe("ship-v0.1.1");
+    expect(r.g().state.tagProposal).toBeUndefined();
+    tick(r, at + 3 * HOUR, { signal });
+    expect(signals).toHaveLength(1);
+    expect(readRequests(r.p.requests)).toHaveLength(3);
+  });
+
+  it("the tag's existence clears the ship, and no proposal comes while the ship runs", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    tick(r, T0);
+    const filed = /** @type {string[]} */ ([]);
+    const createAsk = (/** @type {any} */ _d, /** @type {any} */ a) => (filed.push(a.text), { id: "a99" });
+    tagStep(r.p, r.g(), { env: {}, out: () => {}, config, items, sessions: [], createAsk });
+    expect(filed).toEqual([]);
+    r.git(T0, ["tag", "v0.1.1"]);
+    tick(r, T0 + 2 * HOUR);
+    expect(r.g().state.tagProposal).toBeUndefined();
+    expect(readRequests(r.p.requests)).toHaveLength(1);
+  });
+
+  it("a down hub logs one line, changes no state, and the next tick acts on the answer", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const before = readFileSync(r.p.state, "utf8");
+    const getAsk = () => {
+      throw Object.assign(new Error("the hub didn't answer"), { name: "HubDown" });
+    };
+    tick(r, T0, { getAsk });
+    expect(r.lines).toHaveLength(1);
+    expect(readFileSync(r.p.state, "utf8")).toBe(before);
+    expect(readRequests(r.p.requests)).toEqual([]);
+    tick(r, T0);
+    expect(readRequests(r.p.requests)).toHaveLength(1);
+  });
+
+  it("a refused request changes no state and is filed the next tick", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const createRequest = () => {
+      throw new Error("refused");
+    };
+    tick(r, T0, { createRequest });
+    expect(r.lines).toHaveLength(1);
+    expect(r.g().state.tagProposal.ask).toBe(r.id);
+    tick(r, T0);
+    expect(readRequests(r.p.requests)).toHaveLength(1);
+  });
+
+  it("an open proposal a hand-cut tag passed is dismissed and cleared", () => {
+    const r = proposed();
+    r.git(T0, ["tag", "v0.1.1"]);
+    tick(r, T0);
+    expect(getAsk(r.p.asks, r.id).doneAt).toBeTruthy();
+    expect(r.g().state.tagProposal).toBeUndefined();
+    expect(readRequests(r.p.requests)).toEqual([]);
+  });
+
+  it('"Not yet" records the ids, and only a new fix brings the proposal back', () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Not yet");
+    tick(r, T0);
+    expect(r.g().state.tagProposal).toEqual({ notYet: ["ACME-1", "ACME-2"] });
+    expect(readRequests(r.p.requests)).toEqual([]);
+    const opts = { env: {}, out: () => {}, config, items, sessions: [] };
+    tagStep(r.p, r.g(T0 + 5 * HOUR), opts);
+    expect(r.g().state.tagProposal.ask).toBeUndefined();
+    r.commit(T0 + HOUR, "fix(doses): the list sorts (ACME-1)");
+    const more = () => [...items(), { id: "ACME-4", type: "bug", title: "Dose times shift" }];
+    r.commit(T0 + 2 * HOUR, "fix(doses): the times hold (ACME-4)");
+    tagStep(r.p, r.g(T0 + 5 * HOUR), { ...opts, items: more });
+    expect(r.g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2", "ACME-4"] });
   });
 });

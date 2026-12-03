@@ -49,7 +49,21 @@
 //                                told=<project> (RISA-n, …). No such tag: it records
 //                                nothing (release=none). A throw (a down hub, a refused
 //                                send) fails the phase with its line.
-//   runShip(version, { dryRun, from, at, ciWait, ci })   the command; resolves to its exit code.
+//   lastShip(tags, finished, version)   pure: the version of the highest v<x> tag or finished
+//                                record below VERSION (previousTag over both), or null
+//   runShip(version, { dryRun, from, at, ciWait, ci, by, for })   the command; resolves to its exit code.
+//                                Who starts it (self-healing-3, US 12): BY (default user)
+//                                and FOR (an item id) go to ship-starter.mjs starterProblem
+//                                after the version and config checks and before the lock
+//                                (a dry run skips it), with the facts it reads: lastShip, a
+//                                breaking commit since v<last> (tag-proposal.mjs
+//                                breakingSince), the item (backlog and archive) and whether
+//                                its id is among the subjects since v<last> (itemsBetween);
+//                                a refusal exits 2. The record keeps `by` and `for`; a
+//                                coordinator's report names them and is filed a notice
+//                                (`notice: true`) with `push` as a headless asker's question
+//                                is ("go-between" while one is live, else "dispatcher"), so
+//                                the user is told after.
 //                                The CI wait (RISA-1499, ship-ci-wait.mjs): a hook phase
 //                                failing with ciVerdict's "CI is still running on <sha>" or
 //                                "no CI run on <sha>" waits for that commit's run (at most
@@ -59,7 +73,8 @@
 //                                didn't finish within <n> min". CI: waitForCi's listRuns,
 //                                sleep and now, injected in tests.
 //
-// CLI: node ship.mjs <version> [--dry-run] [--from <phase>] [--at <sha>] [--ci-wait <min>] [--no-link]   (prd ship;
+// CLI: node ship.mjs <version> [--dry-run] [--from <phase>] [--at <sha>] [--ci-wait <min>] [--no-link]
+// [--by user|coordinator] [--for <id>]   (prd ship;
 // prd.sh sets RISA_ASKS_DIR and RISA_SHIPS_DIR). --no-link sets RISA_NO_LINK=1 for every
 // hook: a project's hook that relinks the machine's `risa` (Risa's own notify) skips it. Generic pre-checks before any hook: the version
 // has the config's version shape, the config sets hooks.ship, no other ship of the
@@ -69,16 +84,17 @@
 // report (topic ship) in the asks when the ship finishes or a phase fails; --dry-run
 // runs only the check phase, writes no record and files no report.
 import { execFileSync, spawnSync } from "node:child_process";
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
 import { createAsk } from "./asks.mjs";
-import { isVersion, loadConfigOrExit, toolCmd } from "./config.mjs";
+import { backlogIds, isVersion, loadConfigOrExit, toolCmd } from "./config.mjs";
 import { startHook } from "./hooks.mjs";
 import { isMain } from "./is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
 import { itemsBetween, notices, putRelease } from "./releases.mjs";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.mjs";
+import { STARTERS, starterProblem } from "./ship-starter.mjs";
 
 /** The phases, in order, and each one's hook (null: built in, run by the runner). */
 export const PHASES = Object.freeze([
@@ -94,7 +110,8 @@ export const TAIL_LINES = 20;
 
 /**
  * @typedef {{ name: string, ok: boolean, at: string, facts: string[], tail: string[], skipped?: boolean }} PhaseResult
- * @typedef {{ version: string, startedAt: string, phases: PhaseResult[], doneAt: string | null }} ShipRecord
+ * @typedef {{ version: string, startedAt: string, by?: string, for?: string, phases: PhaseResult[],
+ *   doneAt: string | null }} ShipRecord
  */
 
 /**
@@ -284,10 +301,15 @@ export function reportText(record, { name, cmd }) {
     const facts = kept.length ? `: ${kept.join(", ")}` : "";
     return `- ${p.name}: ${p.ok ? "ok" : "failed"}${facts}`;
   };
+  const coordinator = record.by === "coordinator";
+  const starter = coordinator
+    ? [`Started by the coordinator for ${record.for ?? "?"}, an urgent fix: a patch.`]
+    : [];
   if (record.doneAt) {
     const skipped = record.phases.filter((p) => p.skipped).map((p) => p.name);
     return [
       `${name} ${record.version} shipped.`,
+      ...starter,
       ...record.phases.map(line),
       ...(skipped.length ? [`Skipped: ${skipped.join(", ")}.`] : []),
       ...stepsOf(record),
@@ -297,10 +319,11 @@ export function reportText(record, { name, cmd }) {
   const passed = record.phases.filter((p) => p.ok);
   return [
     `${name} ${record.version}: the ship stopped at ${failed?.name ?? "?"}.`,
+    ...starter,
     ...passed.map(line),
     ...(failed ? [line(failed)] : []),
     ...(failed?.tail.length ? [`${failed.name}'s last lines:`, ...failed.tail.map((l) => `  ${l}`)] : []),
-    `Resume: ${cmd} ship ${record.version}`,
+    `Resume: ${cmd} ship ${record.version}${coordinator ? ` --by coordinator --for ${record.for ?? "<id>"}` : ""}`,
   ].join("\n");
 }
 
@@ -335,6 +358,32 @@ export function previousTag(tags, version) {
 }
 
 /**
+ * The version of the highest v<x> tag or finished record below VERSION, or null.
+ * @param {string[]} tags @param {string[]} finished the finished records' versions @param {string} version
+ */
+export const lastShip = (tags, finished, version) =>
+  previousTag([...tags, ...finished.map((v) => `v${v}`)], version)?.slice(1) ?? null;
+
+/** The versions of DIR's finished records. @param {string} dir @returns {string[]} */
+const finishedVersions = (dir) => {
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names.flatMap((f) => {
+    const v = /^(\d+\.\d+\.\d+)\.json$/.exec(f)?.[1];
+    if (!v) return [];
+    try {
+      return readRecord(dir, v)?.doneAt ? [v] : [];
+    } catch {
+      return [];
+    }
+  });
+};
+
+/**
  * The message a project waiting on ITEMS gets: "<name> v<version> carries RISA-n (<title>), …,
  * which you wait on or reported".
  * @param {string} name @param {string} version @param {{ id: string, title?: string }[]} items
@@ -348,13 +397,68 @@ const runGit = (args) => execFileSync("git", args, { encoding: "utf8", stdio: ["
 /**
  * The project's backlog items, the archive's too (a release may carry an item already archived).
  * @param {Record<string, any>} config @param {string} main
- * @returns {Promise<{ id: string, title: string, notify?: string }[]>}
+ * @returns {Promise<{ id: string, title: string, prd?: string, status?: string, notes?: string,
+ *   notify?: string, archived?: boolean }[]>}
  */
 async function backlogItems(config, main) {
   const fmt = await import("../backlog/format.mjs");
-  return [backlogText(config, main), archiveText(config, main)].flatMap((t) =>
-    t === null ? [] : fmt.parse(t, { lenient: true }).items,
-  );
+  const read = (/** @type {string | null} */ t) => (t === null ? [] : fmt.parse(t, { lenient: true }).items);
+  return [
+    ...read(backlogText(config, main)),
+    ...read(archiveText(config, main)).map((i) => ({ ...i, archived: true })),
+  ];
+}
+
+/**
+ * Why BY may not start VERSION's ship (ship-starter.mjs starterProblem), or null: the facts
+ * from git in the current folder, the ships folder DIR and the backlog. A starter it
+ * doesn't know is refused before any of them is read.
+ * @param {string} version
+ * @param {{ by: string, forId?: string, config: Record<string, any>, dir: string,
+ *   git?: (args: string[]) => string }} opts
+ */
+async function starterCheck(version, { by, forId, config, dir, git = runGit }) {
+  if (by === "user" || !STARTERS.includes(by)) return starterProblem({ by, version });
+  const record = readRecord(dir, version);
+  const tags = git(["tag", "--list", "v*"]).split("\n").filter(Boolean);
+  const last = lastShip(tags, finishedVersions(dir), version);
+  const tagged = last !== null && tags.includes(`v${last}`);
+  const ids = backlogIds(config);
+  const id = forId ? ids.normalize(forId) : null;
+  let breaking = false;
+  let inRange = true;
+  if (tagged) {
+    const { breakingSince } = await import("./tag-proposal.mjs");
+    const messages = git(["log", "--format=%B%x00", `v${last}..HEAD`, "--"]).split("\0");
+    breaking = breakingSince(messages.map((m) => m.replace(/^\n+/, "")));
+    inRange = id !== null && itemsBetween(`v${last}`, "HEAD", { git, ids }).includes(id);
+  }
+  const items = id ? await backlogItems(config, mainCheckout()) : [];
+  const item = id ? (items.find((i) => ids.normalize(i.id) === id) ?? null) : null;
+  return starterProblem({ by, version, last, for: id, item, inRange, breaking, record });
+}
+
+/**
+ * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
+ * while one is live (asks.mjs goBetweenLive over the asks folder's sessions), else "dispatcher".
+ * @param {string} asks
+ * @returns {Promise<"go-between" | "dispatcher">}
+ */
+async function headlessPush(asks) {
+  const { factsPaths, goBetweenLive } = await import("./asks.mjs");
+  const { isLive, processOf, readRecords } = await import("./sessions.mjs");
+  const now = Date.now();
+  let sessions = [];
+  try {
+    sessions = readRecords(factsPaths(asks).sessionsDir).map(({ name, record }) => ({
+      name,
+      kind: record.kind,
+      live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+    }));
+  } catch {
+    /* an unreadable sessions folder: no sessions */
+  }
+  return goBetweenLive({ sessions }) ? "go-between" : "dispatcher";
 }
 
 /**
@@ -487,10 +591,14 @@ export async function withCiWait(run, { limitMin, ci = {} }) {
  * The command: resolves to its exit code (0 shipped, 1 a phase failed, 2 refused).
  * @param {string} version
  * @param {{ dryRun?: boolean, from?: string, at?: string, ciWait?: number,
- *   ci?: Partial<Parameters<typeof waitForCi>[1]> }} [opts] AT: --at's sha, RISA_SHIP_AT for every
- *   hook; CIWAIT: the CI wait's limit in minutes (0 off); CI: the wait's listRuns, sleep and now
+ *   ci?: Partial<Parameters<typeof waitForCi>[1]>, by?: string, for?: string }} [opts] AT: --at's
+ *   sha, RISA_SHIP_AT for every hook; CIWAIT: the CI wait's limit in minutes (0 off); CI: the
+ *   wait's listRuns, sleep and now; BY: who starts it (user, coordinator); FOR: its urgent item
  */
-export async function runShip(version, { dryRun = false, from, at, ciWait = DEFAULT_CI_WAIT_MIN, ci } = {}) {
+export async function runShip(
+  version,
+  { dryRun = false, from, at, ciWait = DEFAULT_CI_WAIT_MIN, ci, by = "user", for: forId } = {},
+) {
   const refuse = (/** @type {string} */ why) => (warn(`ship: ${why}`), 2);
   if (!isVersion(version)) return refuse(`${version} isn't a version (1.2.3)`);
   const { config } = loadConfigOrExit("ship");
@@ -498,6 +606,10 @@ export async function runShip(version, { dryRun = false, from, at, ciWait = DEFA
   const asks = process.env.RISA_ASKS_DIR;
   if (!dryRun && !asks) return refuse(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd})`);
   const dir = shipsDir();
+  if (!dryRun) {
+    const why = await starterCheck(version, { by, ...(forId ? { forId } : {}), config, dir });
+    if (why) return refuse(why);
+  }
   const lock = takeLock(dir, version);
   if (!lock.ok) return refuse(`${lock.why}; one ship of ${config.name} at a time`);
   try {
@@ -515,11 +627,19 @@ export async function runShip(version, { dryRun = false, from, at, ciWait = DEFA
     const next = nextPhases(record, { from });
     if ("refused" in next) return refuse(next.refused);
     /** @type {ShipRecord} */
-    const rec = { version, startedAt: record?.startedAt ?? nowIso(), phases: [...next.kept], doneAt: null };
+    const rec = {
+      version,
+      startedAt: record?.startedAt ?? nowIso(),
+      by,
+      ...(forId ? { for: backlogIds(config).normalize(forId) } : {}),
+      phases: [...next.kept],
+      doneAt: null,
+    };
     // A --from or a finished record rewinds it: write that first, so a ship killed
     // in the first hook leaves a record a plain re-run resumes at that phase.
     if (record && JSON.stringify(record) !== JSON.stringify(rec)) writeRecord(dir, rec);
     const project = { name: config.name, cmd: toolCmd.prd };
+    const push = by === "coordinator" ? await headlessPush(asks) : null;
     for (const name of next.run) {
       const phase = /** @type {{ name: string, hook: string | null }} */ (
         PHASES.find((p) => p.name === name)
@@ -539,6 +659,7 @@ export async function runShip(version, { dryRun = false, from, at, ciWait = DEFA
           topic: "ship",
           session: "ship",
           text: reportText(rec, project),
+          ...(push ? { push, notice: true } : {}),
         });
         say(`ship ${version}: ${name} failed; resume with ${toolCmd.prd} ship ${version} (report ${ask.id})`);
         return 1;
@@ -551,6 +672,7 @@ export async function runShip(version, { dryRun = false, from, at, ciWait = DEFA
       topic: "ship",
       session: "ship",
       text: reportText(rec, project),
+      ...(push ? { push, notice: true } : {}),
     });
     say(`ship ${version}: shipped (report ${ask.id})`);
     for (const step of stepsOf(rec)) say(step);
@@ -560,7 +682,8 @@ export async function runShip(version, { dryRun = false, from, at, ciWait = DEFA
   }
 }
 
-const USAGE = "usage: ship <version> [--dry-run] [--from <phase>] [--at <sha>] [--ci-wait <min>] [--no-link]";
+const USAGE =
+  "usage: ship <version> [--dry-run] [--from <phase>] [--at <sha>] [--ci-wait <min>] [--no-link] [--by user|coordinator] [--for <id>]";
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
@@ -570,6 +693,9 @@ if (isMain(import.meta.url)) {
   let from;
   /** @type {string | undefined} */
   let at;
+  let by = "user";
+  /** @type {string | undefined} */
+  let forId;
   let dryRun = false;
   let ciWait = DEFAULT_CI_WAIT_MIN;
   let bad = "";
@@ -583,6 +709,13 @@ if (isMain(import.meta.url)) {
     } else if (a === "--at") {
       at = args[++i];
       if (!at || at.startsWith("-")) bad = "--at needs a sha";
+    } else if (a === "--by") {
+      const w = args[++i];
+      if (!w || w.startsWith("-")) bad = "--by needs a starter (user or coordinator)";
+      else by = w;
+    } else if (a === "--for") {
+      forId = args[++i];
+      if (!forId || forId.startsWith("-")) bad = "--for needs an item id";
     } else if (a === "--ci-wait") {
       const n = args[++i];
       if (!n || !/^\d+$/.test(n)) bad = "--ci-wait needs minutes (0 turns the wait off)";
@@ -596,5 +729,14 @@ if (isMain(import.meta.url)) {
     warn(`ship: ${bad}\n${USAGE}`);
     process.exit(2);
   }
-  process.exit(await runShip(/** @type {string} */ (version), { dryRun, from, at, ciWait }));
+  process.exit(
+    await runShip(/** @type {string} */ (version), {
+      dryRun,
+      from,
+      at,
+      ciWait,
+      by,
+      ...(forId ? { for: forId } : {}),
+    }),
+  );
 }

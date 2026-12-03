@@ -418,7 +418,7 @@ import {
 import { readLoadGate } from "./load-gate.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.mjs";
 import { listReleases } from "./releases.mjs";
-import { tagHere, tagStep } from "./tag-proposal.mjs";
+import { answerStep, tagHere, tagStep } from "./tag-proposal.mjs";
 import { moveStep } from "./machine-move.mjs";
 import { listHubRecords, putHubRecord } from "./hub-kinds.mjs";
 import {
@@ -4973,8 +4973,12 @@ export function tick(
   // The machine move (self-healing-3): the link follows the hub's newest release, whatever the
   // work switch and the home gate say (the link is the machine's).
   if (!dryRun) moveStep(p, { env, out, list: releases, now });
-  // The tag proposal (self-healing-3): Risa's own repo, at its home, with the work switch on.
-  if (!dryRun && !homeBlocked && !workOffWhy(g.facts.work) && tagHere(env)) tagStep(p, g, { env, out });
+  // The tag proposal (self-healing-3): Risa's own repo, at its home, with the work switch on;
+  // its answer first (a yes files the ship's session request), then a new proposal.
+  if (!dryRun && !homeBlocked && !workOffWhy(g.facts.work) && tagHere(env)) {
+    answerStep(p, g, { env, out });
+    tagStep(p, { ...g, state: readState(p.state) }, { env, out });
+  }
   // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
   // The message watcher (message-pickup.mjs), after the home step and paused or not.

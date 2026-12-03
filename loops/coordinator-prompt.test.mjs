@@ -77,7 +77,7 @@ describe("prompt.sh coordinator", () => {
       "`pnpm prd coordinator done <id>`",
       "`pnpm prd job list --mine`",
       "`pnpm prd hotfix <name> --open`",
-      "`pnpm prd ship <version>`",
+      "`pnpm prd ship <version> --by user`",
       '`pnpm prd ask --topic coordinator --report "',
       "`pnpm prd bye`",
       "`pnpm backlog prd list`",
@@ -89,6 +89,17 @@ describe("prompt.sh coordinator", () => {
     ])
       expect(t, name).toContain(name);
     expect(t).toContain("start it again each time it exits");
+  });
+
+  it("ships alone only an urgent fix's patch, passing --by coordinator, and tells the backlog session", () => {
+    const t = text();
+    for (const name of [
+      "`pnpm prd ship <the next patch> --by coordinator --for <id>`",
+      "a patch only, never a minor or major",
+      "only where the project's ship hooks deploy to no staging or production",
+      "message the backlog session when your ship starts and when it ends",
+    ])
+      expect(t, name).toContain(name);
   });
 
   it("passes --by user to a hotfix only on the user's own ask (RISA-1599)", () => {
