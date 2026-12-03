@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.8.0
+
 ### Changes a project may need to act on
 
 - **The card is standard:** every project's planner now sends a one-screen card and waits for the user's answer before it writes a PRD. The card rules (its fields, its options, the skip list, the skeptic's card checks) moved from Risa's own `docs/planner.md` into the generic `loops/docs/planner.md`, which gains a `## The card` heading after _What to ask_. A project does nothing to get it. To change the card's fields, options or when it is skipped, or to turn it off, say so in the project's planner additions (`roles.planner.additions`).

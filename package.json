@@ -1,6 +1,6 @@
 {
   "name": "risa",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "description": "Runs Claude sessions (orchestrators, slices, planners, a backlog) in the repos a machine config names.",
   "license": "MIT",
