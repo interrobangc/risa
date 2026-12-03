@@ -218,6 +218,10 @@ describe("answerStep", () => {
     const brief = readFileSync(/** @type {string} */ (req.brief), "utf8");
     expect(brief).toContain("risa ship 0.1.1 --by user");
     expect(brief).toContain("Unreleased");
+    // The backlog prompt takes only a `## From the user` heading's lines as the user's word.
+    const word = brief.split(/^## From the user\s*$/m)[1] ?? "";
+    expect(word).toContain("risa ship 0.1.1 --by user");
+    expect(word).toContain("Tag v0.1.1");
     expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.1.1", request: req.id });
     expect(r.g().state.tagProposal.ask).toBeUndefined();
 
@@ -241,6 +245,8 @@ describe("answerStep", () => {
       settleRequest(r.p.requests, /** @type {any} */ (reqs.at(-1)).id, { state: "opened", now: at });
     }
     expect(signals).toEqual([]);
+    const refiled = /** @type {any} */ (readRequests(r.p.requests).at(-1));
+    expect(readFileSync(refiled.brief, "utf8")).toMatch(/^## From the user\s*$/m);
     tick(r, at + HOUR / 2, { signal });
     expect(signals).toEqual([]);
     tick(r, at + HOUR, { signal });
