@@ -7,7 +7,11 @@
 // - loopsFiles(opts): the loops/ files (names, sorted) reachable from opts.roots (paths
 //   from the repo root) through relative imports, the same walk as backlogFiles
 //   (reachable), plus opts.extra: the files no import reaches that a fixture names
-//   itself (shell scripts, JSON, a module a command spawns).
+//   itself (shell scripts, JSON, a module a command spawns). An extra naming prd.sh
+//   brings the route lookup and table (route.ts, routes.ts) it runs (RISA-1902).
+// - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:
+//   a non-test module (JavaScript or TypeScript) or a shell script, never a test or a
+//   declaration file, so a .ts module prd.sh needs is never dropped.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (made if missing). A fixture
 //   that stubs a file (open-session.sh, prd.sh) writes its stub after.
 import { copyFileSync, mkdirSync } from "node:fs";
@@ -32,14 +36,30 @@ export const SESSION_SH = {
   extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
+/** The lookup prd.sh runs on every command; its imports (the table) follow. */
+const PRD_SH_ROOTS = ["loops/route.ts"];
+
 /**
- * The loops/ files (names, sorted) reachable from opts.roots, with opts.extra.
+ * Whether a fixture copying loops/ by listing it keeps NAME: a non-test module
+ * (JavaScript or TypeScript) or a shell script; never a test or a declaration file.
+ * @param {string} name
+ * @returns {boolean}
+ */
+export function loopsCopyFilter(name) {
+  if (name.includes(".test.") || name.endsWith(".d.ts")) return false;
+  return /\.(mjs|js|ts|sh)$/.test(name);
+}
+
+/**
+ * The loops/ files (names, sorted) reachable from opts.roots, with opts.extra (and,
+ * when it names prd.sh, the route lookup and table).
  * @param {{ roots?: string[], extra?: string[], root?: string }} [opts]
  * @returns {string[]}
  */
 export function loopsFiles({ roots = DISPATCH_ROOTS, extra = [], root = ROOT } = {}) {
   const loops = join(root, "loops") + sep;
-  const found = [...reachable(roots, root)]
+  const all = extra.includes("prd.sh") ? [...roots, ...PRD_SH_ROOTS] : roots;
+  const found = [...reachable(all, root)]
     .filter((f) => f.startsWith(loops) && !f.slice(loops.length).includes(sep))
     .map((f) => relative(loops, f));
   return [...new Set([...found, ...extra])].sort();
