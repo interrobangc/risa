@@ -1,7 +1,7 @@
 // prd.sh sync on a branch that still tracks plan files the trunk moved to the store
 // (backlog to-store; backlog/plan-sync.mjs, RISA-1229). land-fixture.mjs's throwaway repo,
 // with `inbox.planning` on a temp bare store and the clones folders under the test's root.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
@@ -34,7 +35,7 @@ describe("prd.sh sync and plans moved to the store", () => {
   const storeCommits = () =>
     Number(execFileSync("git", ["-C", store, "rev-list", "--count", BRANCH]).toString());
   const syncWith = (/** @type {Record<string, string>} */ extra, /** @type {string[]} */ ...args) =>
-    spawnSync("bash", [join(wt(), "loops/prd.sh"), "sync", ...args], {
+    runGroup("bash", [join(wt(), "loops/prd.sh"), "sync", ...args], {
       cwd: wt(),
       encoding: "utf8",
       env: {
@@ -159,6 +160,37 @@ describe("prd.sh sync and plans moved to the store", () => {
       false,
     );
     expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(NEW);
+  });
+
+  // RISA-1846: the fast-forward of a fully landed branch (RISA-1592) took the trunk's
+  // deletion and left the worktree with no plan.
+  it("fast-forwards a fully landed branch and pulls the plan files the trunk moved", () => {
+    branch({ "web/own.ts": "own" });
+    git("merge", "-q", "--no-ff", "-m", "land", "prd/throwaway-x");
+    toStore();
+    git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("fast-forwarded it to dev");
+    expect(r.stdout).toContain("throwaway-x's plan left git for the store's pulled copy");
+    expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "dev"));
+    expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(OLD);
+    expect(readFileSync(join(wt(), PRD), "utf8")).toBe(PRD_TEXT);
+    expect(inWt("ls-files", "plans")).toBe("");
+    expect(inWt("status", "--porcelain")).toBe("");
+  });
+
+  it("fast-forwards as before when the trunk moved no plan", () => {
+    branch({ "web/own.ts": "own" });
+    git("merge", "-q", "--no-ff", "-m", "land", "prd/throwaway-x");
+    commit({ "web/dev.ts": "d" }, "dev work");
+    git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("fast-forwarded it to dev");
+    expect(r.stdout).not.toContain("left git");
+    expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "dev"));
+    expect(inWt("ls-files", "plans")).toBe(`${PLAN}\n${PRD}`.split("\n").sort().join("\n"));
   });
 
   it("merges as before when the trunk changed nothing in plans/", () => {
