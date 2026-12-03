@@ -462,6 +462,7 @@ import {
 import {
   cwdOf,
   isLive,
+  isSessionName,
   pendingPid,
   processOf,
   processTable,
@@ -1664,16 +1665,26 @@ export function gather(
       rows,
       worktrees,
       landed: readBacklog ? withItemsLanded(p.main, landedTopics(p.main, [...candidates])) : {},
-      sessions: records.map((r) => ({
-        name: r.name,
-        live: r.live || r.starting,
-        managed: r.record.managed === true,
-        rotating: r.record.rotating === true,
-        rotatingAt: r.rotatingAt,
-        ...(r.record.bye ? { bye: r.record.bye } : {}),
-        ...(r.record.removing ? { removing: r.record.removing } : {}),
-        ...(psFailed ? { unknown: true } : {}),
-      })),
+      sessions: [
+        ...records.map((r) => ({
+          name: r.name,
+          live: r.live || r.starting,
+          managed: r.record.managed === true,
+          rotating: r.record.rotating === true,
+          rotatingAt: r.rotatingAt,
+          ...(r.record.bye ? { bye: r.record.bye } : {}),
+          ...(r.record.removing ? { removing: r.record.removing } : {}),
+          ...(psFailed ? { unknown: true } : {}),
+        })),
+        // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
+        ...startingUnrecorded(p.sessions, new Set(records.map((r) => r.name))).map((name) => ({
+          name,
+          live: true,
+          managed: false,
+          rotating: false,
+          rotatingAt: null,
+        })),
+      ],
       asks: asks ? listAsks(p.asks) : [],
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
@@ -1693,6 +1704,24 @@ export function gather(
       design: readBacklog ? designFacts(p, rows, env) : {},
     },
   };
+}
+
+/**
+ * The names in SESSIONS with a live start claim (sessions.mjs pendingPid) and no record among
+ * RECORDED: a first session.sh still on its way to claude (RISA-1961).
+ * @param {string} sessions @param {Set<string>} recorded
+ */
+function startingUnrecorded(sessions, recorded) {
+  let files;
+  try {
+    files = readdirSync(sessions);
+  } catch {
+    return [];
+  }
+  return files
+    .filter((f) => f.endsWith(".pending"))
+    .map((f) => f.slice(0, -".pending".length))
+    .filter((name) => !recorded.has(name) && isSessionName(name) && pendingPid(sessions, name) !== null);
 }
 
 /**

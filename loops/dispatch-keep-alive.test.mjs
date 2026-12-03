@@ -93,7 +93,7 @@ describe("the keep-alive tick", () => {
     expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: (T0 + 360) * 1000 });
   });
 
-  it("counts a session whose session.sh is still starting it (its start claim) as live (RISA-1961)", async () => {
+  it("counts a session whose session.sh is still starting it (its start claim) as live, recorded or not (RISA-1961)", async () => {
     deadRecord("backlog", { kind: "backlog", model: "opus", bye: "2026-01-01T01:00:00Z" });
     const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
     try {
@@ -111,6 +111,11 @@ describe("the keep-alive tick", () => {
         join(sessions, "backlog.pending"),
         JSON.stringify({ pid: wrapper.pid, started: new Date().toISOString() }),
       );
+      expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
+      expect(keptOpens()).toEqual([]);
+      // A first start, with a claim and no record yet, is live too.
+      rmSync(join(sessions, "backlog.json"));
+      rmSync(join(loops, ".dispatch.json"), { force: true });
       expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
       expect(keptOpens()).toEqual([]);
     } finally {
