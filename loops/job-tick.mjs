@@ -19,6 +19,10 @@
 //       nobody was told of (job-watch.mjs `untold`) is told: the tell runs as a child,
 //       limited to TELL_LIMIT_MS (30 s), each failed try counted in `watch.tellTries`;
 //       the third stamps `watch.tellGaveUp` and files one report under `jobs`.
+//       A wait stamped `watch.stopAsked` (job stop) is never re-armed, reaped or told;
+//       one still `running` with its runner gone (a stop that died halfway) is finished
+//       (`finish-stop`: its group ended if one lives, the record written `stopped`). The
+//       record is read again just before each re-arm, and a stamped one skipped.
 //       Each action rereads its record first and acts only while the job is still in
 //       the state it was read in with its runner still gone (RISA-1282): a runner that
 //       wrote `done` or `failed` and exited in between leaves nothing to do.
@@ -49,6 +53,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   JobRefusal,
   exitOf,
+  groupLive,
   jobState,
   jobsDir,
   logPath,
@@ -143,7 +148,8 @@ export const jobKey = (what, record, fold) => `job-${what}:${fold(labelOf(record
  * started (its `rearmedAt`, else `started`) before BOOTAT; `signal` a failed job not yet reported that couldn't start (exit 127) or
  * died on a signal, ended after SINCE (the cut-off; none when null). A lost wait (`watch`)
  * is re-armed whenever its group is dead (also one already `rearmed`), else `reap`ed
- * (`hard` once `watch.reapAt` is stamped), never reported; `tell` each `untold` wait.
+ * (`hard` once `watch.reapAt` is stamped), never reported; `tell` each `untold` wait. A
+ * wait stamped `watch.stopAsked` gets only `finish-stop`, once its runner is gone.
  * @param {any[]} records the records as written
  * @param {{ now: number, alive: (r: any) => boolean, groupAlive: (r: any) => boolean, drain?: string, since?: number | null, bootAt?: number | null }} o
  * @returns {TickAction[]}
@@ -162,6 +168,10 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
     }
     if (r.state !== "waiting" && r.state !== "running") continue;
     if (alive(r)) continue;
+    if (r.watch?.stopAsked) {
+      actions.push({ type: "finish-stop", id: r.id, why: "a stop was asked and its runner is gone" });
+      continue;
+    }
     if (r.state === "waiting") {
       if (!held(r)) actions.push({ type: "rearm", id: r.id, why: "its runner was gone while it waited" });
       continue;
@@ -199,7 +209,7 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
   return actions;
 }
 
-/** @typedef {{ type: "rearm" | "report" | "signal" | "reap" | "tell", id: string, why: string, signal?: "lost" | "failed", hard?: boolean }} TickAction */
+/** @typedef {{ type: "rearm" | "report" | "signal" | "reap" | "tell" | "finish-stop", id: string, why: string, signal?: "lost" | "failed", hard?: boolean }} TickAction */
 
 /**
  * The ended jobs (`done`, `failed`, `stopped`, `lost`) whose end is more than KEEPMS
@@ -392,6 +402,35 @@ function waitText(r, dir) {
 }
 
 /**
+ * A stamped wait whose stop died halfway: its poll's group ended (TERM, then KILL after a
+ * second), the record written `stopped`, the stamp kept.
+ * @param {any} r @param {string} dir
+ */
+function finishStop(r, dir) {
+  const signal = (/** @type {NodeJS.Signals} */ sig) => {
+    try {
+      process.kill(-r.pid, sig);
+    } catch {
+      // the group is gone
+    }
+  };
+  if (groupLive(r.pid)) {
+    signal("SIGTERM");
+    for (const until = Date.now() + 1000; Date.now() < until && groupLive(r.pid);)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    if (groupLive(r.pid)) signal("SIGKILL");
+  }
+  const latest = readRecord(dir, r.id) ?? r;
+  writeRecord(dir, {
+    ...latest,
+    state: "stopped",
+    ended: new Date().toISOString(),
+    exit: null,
+    signal: null,
+  });
+}
+
+/**
  * `tick`: acts on `tickActions`, one line an action; returns 0. Before each action it
  * rereads the record and skips the job unless it is still in the state the action was
  * computed from and its runner still reads gone (a job that ended in between).
@@ -465,6 +504,11 @@ export function tick(args, env, cwd, out, probes = {}) {
       tellOnce(r, dir, env, cwd, out, probes);
       continue;
     }
+    if (a.type === "finish-stop") {
+      finishStop(r, dir);
+      out(`job tick: stopped ${a.id}: ${a.why}\n`);
+      continue;
+    }
     if (a.type === "report") {
       const failed = report(lostText(r, a.why), env, cwd);
       if (failed) {
@@ -476,10 +520,13 @@ export function tick(args, env, cwd, out, probes = {}) {
       out(`job tick: reported ${a.id}: ${a.why}${sent}\n`);
       continue;
     }
+    // A stop may have stamped it since: read again just before the re-arm.
+    const fresh = readRecord(dir, a.id);
+    if (!fresh || fresh.watch?.stopAsked || fresh.state !== r.state) continue;
     appendFileSync(logPath(dir, a.id), `--- re-armed: ${a.why}\n`);
     const waits = r.at && Date.parse(r.at) > Date.now();
     writeRecord(dir, {
-      ...r,
+      ...fresh,
       state: r.state === "waiting" || waits ? "waiting" : "running",
       runnerPid: null,
       runnerCmd: null,
