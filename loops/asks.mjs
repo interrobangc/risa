@@ -205,12 +205,14 @@ export function validateAsk({
  * for: "tender" for a stall question held for a live tender, "coordinator" for one the tender
  * handed on (heldFor; handToCoordinator sets it with `handedAt`).
  * notice: a report that is pushed, then dismissed (openNotice).
+ * queue: on a folder on the hub that can't reach it (HubDown), queue the ask on this machine
+ * (asks-queue.mjs) and return it with its q<n> id and `queued: true`; off by default.
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
  *   options?: string[], recommended?: string | null, defaults?: boolean, waitMin?: number,
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
  *   chose?: string | null, push?: "dispatcher" | "go-between" | null,
  *   blocks?: "now" | "soon" | "no" | null, for?: "tender" | "coordinator" | null, notice?: boolean,
- *   now?: number }} ask
+ *   queue?: boolean, now?: number }} ask
  */
 export function createAsk(
   dir,
@@ -229,6 +231,7 @@ export function createAsk(
     blocks = null,
     for: forWhom = null,
     notice = false,
+    queue = false,
     now,
   },
 ) {
@@ -269,7 +272,7 @@ export function createAsk(
     valid.chose != null
       ? { answer: valid.chose, answeredAt: nowIso(at), defaulted: true }
       : { answer: null, answeredAt: null, defaulted: false };
-  return storeFor(dir).create({ ...base, ...settled, doneAt: null });
+  return storeFor(dir).create({ ...base, ...settled, doneAt: null }, { queue });
 }
 
 /**
