@@ -436,6 +436,19 @@ land_fence() {
   fence_skipped=$skip
   echo "$fence_skipped"
 }
+# land_migrations → the migration clash check (land-migrations.mjs) against the trunk
+# as the landing sees it (drift_ref), in the project's paths.migrations (else its
+# default): a migration the branch adds must number above every one there. A clash
+# refuses with its lines and the next free number; --force never skips it. Run beside
+# the last land_fence, so the queue's go comes after it.
+land_migrations() {
+  local rc=0 out dir
+  dir=$(config_get paths.migrations 2>/dev/null || true)
+  out=$(node "$land_here/land-migrations.mjs" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
+  ((rc)) || return 0
+  refuse_cause=precondition
+  die "${out:-the migration check (land-migrations.mjs) failed (exit $rc)}"
+}
 # merge_conflicts → whether merging the trunk (drift_ref) into the branch stops on
 # a conflict (git merge-tree: no worktree touched). Dev-brought's verdict can go
 # ahead over one (Markdown both sides changed isn't shared; a file on one side and
@@ -1107,6 +1120,7 @@ gate_to_commit() {
   while :; do
     gate_then_unsynced
     land_fence
+    land_migrations
     queue_commit && return 0
     queue_reenter
   done
