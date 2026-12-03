@@ -30,8 +30,9 @@
 // it in the caller's folder); then every RISA_JOB_POLL_MS it looks for the result file
 // and at the session's record (sessions.mjs isLive). The result: its text appended to
 // the log, the session ended (`end-session.sh`, which stops a headless record through
-// headless.mjs), state done, exit 0. The session ending first, or a failed launch: one
-// line, state failed, exit 1.
+// headless.mjs), state done, exit 0, or failed, exit 1, when its second line is a
+// failedLine (the context watch's past its hard limit, context.mjs: a side never rotates,
+// RISA-1928). The session ending first, or a failed launch: one line, state failed, exit 1.
 import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -104,6 +105,12 @@ You run as a side job (${id}) in a tab of your own: work on your own, and expect
 ${resultLine(id)}
 
 That message, all of it, is the job's result: put in it what the one who started the job needs.`;
+
+/** A result's second line that fails the job, saying why (the context watch's past its hard limit). @param {string} why */
+export const failedLine = (why) => `Job failed: ${why}`;
+
+/** Whether result TEXT fails its job: its second line (trimmed) is a failedLine. @param {string} text */
+export const isFailedResult = (text) => /^Job failed:/.test((text.split("\n")[1] ?? "").trim());
 
 /**
  * Whether TEXT is job ID's result: its first line (trimmed) is `Job result: <id>`.
@@ -392,7 +399,8 @@ export function superviseAgent(record, env) {
     say(text.replace(/\n$/, ""));
     const stopped = stopSession(record, env);
     if (stopped) say(`--- ${stopped}`);
-    end({ state: "done", exit: 0, signal: null });
+    const failed = isFailedResult(text);
+    end({ state: failed ? "failed" : "done", exit: failed ? 1 : 0, signal: null });
     return true;
   };
   launcher.on("exit", (code) => {
