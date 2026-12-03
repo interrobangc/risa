@@ -469,6 +469,35 @@ describe("ingest on a moved project", () => {
     expect(elsewhere(hubSide).read(STORE_INBOX)).not.toMatch(/## Bugs\n\n\s+since the rain/);
   }, 120_000);
 
+  it("keeps an entry added between two filed ones on the tip, its blank lines doubled meanwhile", () => {
+    const env = hubEnv();
+    seed(hubSide, { [STORE_INBOX]: "# Inbox\n\n## Bugs\n\n- Gate squeaks\n- Hose leaks\n" });
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "backlog.write")
+        elsewhere(hubSide).write(
+          STORE_INBOX,
+          () => "# Inbox\n\n\n## Bugs\n\n- Gate squeaks\n- New unfiled report\n- Hose leaks\n",
+          "a third, between",
+          { log: () => {} },
+        );
+      return hubCall(op, args, { env });
+    };
+    writeBacklog(
+      hubConfig(),
+      (t) => {
+        const b = fmt.parse(/** @type {string} */ (t.backlog));
+        for (const e of fmt.newInboxEntries(/** @type {string} */ (t.inbox)))
+          fmt.add(b, { type: e.type, title: e.text, status: "inbox", by: "k", date: "2026-12-03" });
+        return { backlog: fmt.render(b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
+      },
+      "ingest",
+      { env, hub, inbox: true },
+    );
+    expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text)).toEqual([
+      "New unfiled report",
+    ]);
+  }, 120_000);
+
   it("after a store write that failed past the hub write, the next ingest files nothing and removes the lines", () => {
     const hook = join(hubSide.remote, "hooks", "pre-receive");
     writeFileSync(hook, "#!/bin/sh\nexit 1\n");

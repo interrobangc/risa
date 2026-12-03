@@ -318,6 +318,26 @@ describe("the six on a moved project", () => {
     expect(entryFiles()).toEqual([]);
   }, 120_000);
 
+  it("a stored, unanswered claim whose item was claimed by another since is filed earlier, not refused", () => {
+    const lose = join(side.dir, "..", "lost");
+    const r = backlog(["claim", "B-2", "--as", "prd/garden"], { env: { T_HUB_LOSE: lose } });
+    expect(r.out).toMatch(/^queued f1: /);
+    // Released and claimed by another meanwhile: the claim's own edit would now refuse.
+    const read = call("backlog.read", { project: "sample", archived: true });
+    const b2 = read.items.find((/** @type {any} */ x) => x.id === "B-2");
+    expect(b2.owner).toBe("prd/garden");
+    expect(
+      call("backlog.write", { project: "sample", rev: read.rev, put: [{ ...b2, owner: "prd/orchard" }] }),
+    ).toMatchObject({ ok: true });
+    setClock(T0 + 60);
+    const next = backlog(["list"]);
+    expect(next.err).toBe("backlog: filed 1 queued (f1 earlier)");
+    expect(refused(side.queue)).toEqual([]);
+    expect(entryFiles()).toEqual([]);
+    expect(listMessages(side.box)).toEqual([]);
+    expect(hubItems().find((/** @type {any} */ x) => x.id === "B-2").owner).toBe("prd/orchard");
+  }, 120_000);
+
   it("numbers only rise; a queue folder made again starts at f1 under a new id, stored, not answered already", () => {
     for (const word of ["one", "two", "three"]) expect(backlog(["note", "B-1", word]).out).toBe("noted B-1");
     expect(backlog(["note", "B-1", "four"], { env: down }).out).toMatch(/^queued f4: /);
@@ -372,20 +392,41 @@ describe("the queue's entries", () => {
     expect(entryFiles()).toEqual(["f1.json", "f2.json"]);
   }, 60_000);
 
-  it("a put paused while another takes its number, is filed and removed takes the next; both stored", () => {
-    let paused = true;
+  it("a put paused before its link holds its number: another put and a drain wait, then both are stored", () => {
+    const script = `import { put } from ${JSON.stringify(QUEUE_MODULE)}; console.log(put(process.argv[1], { argv: ["note", "B-1", "the quick one"], by: "keeper", date: "2026-11-20", branch: "dev", head: "", commit: null, at: new Date().toISOString() }));`;
+    /** @type {any} */
+    let other;
     const n = put(side.queue, entry(["note", "B-1", "the paused one"]), {
       beforeLink: () => {
-        if (!paused) return;
-        paused = false;
-        expect(put(side.queue, entry(["note", "B-1", "the quick one"]))).toBe(1);
+        if (other) return;
+        other = spawnGroup("node", ["--input-type=module", "-e", script, side.queue]);
+        let out = "";
+        other.stdout.on("data", (/** @type {any} */ d) => (out += d));
+        other.done = new Promise((done) => other.on("close", () => done(out.trim())));
+        const until = Date.now() + 1500;
+        while (Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      },
+    });
+    expect(n).toBe(1);
+    return other.done.then((/** @type {string} */ quick) => {
+      expect(quick).toBe("2");
+      expect(entryFiles()).toEqual(["f1.json", "f2.json"]);
+      expect(backlog(["list"]).err).toBe("backlog: filed 2 queued (f1, f2)");
+      expect(notesOf("B-1")).toMatch(/the paused one[\s\S]*the quick one/);
+    });
+  }, 60_000);
+
+  it("a drain that files an entry right after its link leaves it filed once, under the number put returns", () => {
+    const n = put(side.queue, entry(["note", "B-1", "filed at once"]), {
+      afterLink: (linked) => {
+        expect(linked).toBe(1);
         expect(backlog(["list"]).err).toBe("backlog: filed 1 queued (f1)");
       },
     });
-    expect(n).toBe(2);
-    expect(entryFiles()).toEqual(["f2.json"]);
-    expect(backlog(["list"]).err).toBe("backlog: filed 1 queued (f2)");
-    expect(notesOf("B-1")).toMatch(/the quick one[\s\S]*the paused one/);
+    expect(n).toBe(1);
+    expect(entryFiles()).toEqual([]);
+    expect(backlog(["list"]).err).toBe("");
+    expect(notesOf("B-1").match(/filed at once/g)).toHaveLength(1);
   }, 60_000);
 
   it("the 201st unfiled entry is refused in one line, exit 1", () => {
