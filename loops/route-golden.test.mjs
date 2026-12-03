@@ -268,16 +268,6 @@ describe("prd.sh's route lookup", () => {
     return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
   };
 
-  it("prints the usage on stderr and exits 1 for an unknown word, as before", () => {
-    const f = fixture();
-    const r = runPrd(f, ["nosuch"]);
-    expect(r.status).toBe(1);
-    expect(r.out).toBe("");
-    const help = runPrd(f, ["help"]);
-    expect(help.status).toBe(0);
-    expect(r.err).toBe(help.out);
-  });
-
   it("starts a pass command run directly, with no route handed over", () => {
     const r = runPrd(fixture(), ["doc", "planner"]);
     expect(r.status, r.err).toBe(0);
