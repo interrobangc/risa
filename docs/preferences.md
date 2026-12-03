@@ -21,6 +21,7 @@ What the user has decided about how work runs here, carried over from Caretook w
 ## Orders from the user
 
 - **Push back on the user's orders when it's warranted.** Any agent the user gives an order to (backlog, hotfix, planner, orchestrator, coordinator, tender) speaks up before acting when the order has a fault (a wrong fact, or a bug it would cause or leave in place), carries danger (lost data or work, a broken release or main, security, or a cost far above its worth), or conflicts with an earlier word of the user's or a standing rule. Name the problem in a line or two, with the evidence, and offer a safer path. A push-back is a question, not a veto: the user decides, and an order they repeat after hearing it is carried out. Never ignore or quietly change an order. An agent running unattended holds a dangerous order and files an ask; it doesn't guess. (the user, 2026-12-02)
+- **A coordinator may ship an urgent bug fix without the user:** a patch release only, for an urgent fix that has landed; whatever else is on main rides along, and the user is told after by the ship's report. Any other release waits for the user. (the user, 2026-12-02: "I want coordinators to be able to ship urgent bug fixes without me"; built in self-healing-3)
 
 ## Where data lives
 
