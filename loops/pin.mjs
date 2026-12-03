@@ -110,7 +110,7 @@ const PASS_MISSING = new Set(["ask", "asks"]);
  * (outside a checkout).
  * @param {Record<string, string | undefined>} env @param {string} cwd
  */
-function pinnedConfig(env, cwd) {
+export function pinnedConfig(env, cwd) {
   if (env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND)
     return configPath({ RISA_CONFIG: env.RISA_CONFIG }, cwd);
   const at = checkoutRoot(cwd);
