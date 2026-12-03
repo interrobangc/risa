@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.8.1
+
 ### Changes a project may need to act on
 
 - **The backlog on the hub, per project:** run `risa backlog to-hub` once in a project to move its backlog, archive and topic table to the hub, after `risa db migrate` and with the release on every machine that runs it. It checks the copy byte for byte before it writes the switch, and the git files stay, frozen. A project pinned to an older release stays on git until its pin is bumped. A moved project sees new lines: `risa backlog path` prints `the hub (<project>)` and `commit` has nothing to commit; with the hub down `add`, `note`, `set`, `done`, `claim` and `release` print `queued f<n>`, and every other command fails in one line with exit code 69. Nothing keeps a history. `loops/docs/hub.md` gains a `## The backlog` heading (RISA-1332).
