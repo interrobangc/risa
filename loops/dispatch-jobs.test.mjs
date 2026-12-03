@@ -69,7 +69,7 @@ beforeEach(() => {
   const asks = join(root, "asks");
   mkdirSync(jobs);
   mkdirSync(asks);
-  extra = { RISA_JOBS_DIR: jobs, RISA_ASKS_DIR: asks, RISA_JOB_POLL_MS: "50" };
+  extra = { RISA_JOBS_DIR: jobs, RISA_ASKS_DIR: asks, RISA_JOB_POLL_MS: "50", RISA_SIGNAL: "off" };
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
