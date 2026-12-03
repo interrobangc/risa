@@ -20,6 +20,8 @@ import {
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
 import { tempDir } from "./test-temp.mjs";
+import { createHash } from "node:crypto";
+import { copyLoopsFolders } from "./test-loops-files.mjs";
 
 useDispatchRepo();
 
@@ -141,6 +143,121 @@ describe("re-exec on new code (B-809)", () => {
     } finally {
       writeFileSync(file, before);
       child.kill("SIGTERM");
+    }
+  });
+});
+
+describe("the code hash reads the code folders (ddd-dispatch-context-2)", () => {
+  /** A temp tree with ROOT/loops and ROOT/backlog, each with one module; FILES (path: content) on top. */
+  const tree = (/** @type {Record<string, string>} */ files = {}) => {
+    const r = realpathSync(tempDir("dispatch-code-"));
+    put(r, { "loops/a.mjs": "1", "backlog/b.mjs": "2", ...files });
+    return r;
+  };
+  const put = (/** @type {string} */ r, /** @type {Record<string, string>} */ files) => {
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(r, f)), { recursive: true });
+      writeFileSync(join(r, f), text);
+    }
+  };
+
+  it("a TypeScript file in loops/dispatch/ changes the hash when changed, added or removed; a test, fixture or .d.ts there doesn't", () => {
+    const r = tree({ "loops/dispatch/base.ts": "1" });
+    try {
+      const h = codeHash(r);
+      put(r, { "loops/dispatch/base.ts": "11" });
+      const changed = codeHash(r);
+      expect(changed).not.toBe(h);
+      put(r, { "loops/dispatch/run.ts": "2" });
+      const added = codeHash(r);
+      expect(added).not.toBe(changed);
+      rmSync(join(r, "loops/dispatch/run.ts"));
+      expect(codeHash(r)).toBe(changed);
+      put(r, {
+        "loops/dispatch/x.test.mjs": "3",
+        "loops/dispatch/x-fixture.mjs": "3",
+        "loops/dispatch/x.d.ts": "3",
+      });
+      expect(codeHash(r)).toBe(changed);
+    } finally {
+      rmSync(r, { recursive: true, force: true });
+    }
+  });
+
+  it("a second code folder under loops/ and one under backlog/ count the same way, their modules too", () => {
+    for (const folder of ["loops/alpha", "backlog/beta"]) {
+      const r = tree({ "loops/dispatch/base.ts": "1" });
+      try {
+        const h = codeHash(r);
+        put(r, { [`${folder}/x.ts`]: "1" });
+        const added = codeHash(r);
+        expect(added).not.toBe(h);
+        put(r, { [`${folder}/y.mjs`]: "1" });
+        const withModule = codeHash(r);
+        expect(withModule).not.toBe(added);
+        put(r, { [`${folder}/y.mjs`]: "2" });
+        expect(codeHash(r)).not.toBe(withModule);
+      } finally {
+        rmSync(r, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("a folder with no TypeScript file, or node_modules, adds nothing", () => {
+    const r = tree();
+    try {
+      const h = codeHash(r);
+      put(r, {
+        "loops/notes/z.mjs": "1",
+        "loops/types-only/z.d.ts": "1",
+        "loops/node_modules/w.ts": "1",
+        "backlog/node_modules/w.ts": "1",
+      });
+      expect(codeHash(r)).toBe(h);
+    } finally {
+      rmSync(r, { recursive: true, force: true });
+    }
+  });
+
+  it("a tree with no code folder hashes to the flat files' value, its TypeScript files with its modules", () => {
+    const r = tree({ "loops/c.ts": "3", "loops/c.test.ts": "4", "loops/c.d.ts": "5" });
+    try {
+      const h = createHash("sha256");
+      for (const [f, text] of [
+        ["loops/a.mjs", "1"],
+        ["loops/c.ts", "3"],
+        ["backlog/b.mjs", "2"],
+      ])
+        h.update(`${f}\0`).update(text).update("\0");
+      expect(codeHash(r)).toBe(h.digest("hex").slice(0, 12));
+    } finally {
+      rmSync(r, { recursive: true, force: true });
+    }
+  });
+
+  it("the folders copyLoopsFolders copies from loops/ are the folders whose files change the hash", () => {
+    const r = tree({
+      "loops/one/x.ts": "1",
+      "loops/two/x.mjs": "1",
+      "loops/three/x.d.ts": "1",
+      "loops/three/x.test.ts": "1",
+      "loops/node_modules/x.ts": "1",
+    });
+    const dest = realpathSync(tempDir("dispatch-code-dest-"));
+    try {
+      const copied = copyLoopsFolders(dest, r).sort();
+      const h = codeHash(r);
+      const hashed = ["node_modules", "one", "three", "two"].filter((f) => {
+        put(r, { [`loops/${f}/probe.mjs`]: "1" });
+        const moved = codeHash(r) !== h;
+        rmSync(join(r, "loops", f, "probe.mjs"));
+        return moved;
+      });
+      expect(copied).toEqual(["one"]);
+      expect(hashed).toEqual(copied);
+    } finally {
+      rmSync(r, { recursive: true, force: true });
+      rmSync(dest, { recursive: true, force: true });
     }
   });
 });
