@@ -4,7 +4,6 @@
 // copy prints. Temp bare repos stand in for the two stores and the projects' origins; the
 // clones, the machine config and the hub are the test's own. A hub folder is migrated once
 // for the file and copied for each test, never open while a child runs.
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -29,6 +28,7 @@ import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { HUB_DOWN_LINE } from "./inbox-commands.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
+import { hubHookEnv } from "./test-hub-hook.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store.mjs", import.meta.url).pathname;
@@ -85,8 +85,13 @@ Which PRDs exist.
 `;
 const INBOX = "# Inbox\n\n## Bugs\n\n- The shed door sticks\n- Compost bin lid cracked\n";
 const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
-  execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+/** A git child, run in a process group of its own (runGroup); a failure throws with its stderr. */
+function gitRun(/** @type {string[]} */ args) {
+  const r = runGroup("git", args, { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} exited ${r.status ?? r.signal}: ${r.stderr}`);
+  return String(r.stdout).trim();
+}
+const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => gitRun(["-C", cwd, ...a]);
 
 /** @type {string} */ let root;
 /** @type {string} */ let template;
@@ -99,11 +104,11 @@ const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
  */
 function makeSide(base, name) {
   const remote = join(base, `${name}.git`);
-  execFileSync("git", ["init", "-q", "--bare", remote]);
+  gitRun(["init", "-q", "--bare", remote]);
   const dir = join(base, name, "sample");
   const origin = join(base, name, "origin.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "dev", origin]);
-  execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+  gitRun(["init", "-q", "--bare", "-b", "dev", origin]);
+  gitRun(["init", "-q", "-b", "dev", dir]);
   for (const [k, v] of [
     ["user.email", "t@example.com"],
     ["user.name", "T"],
@@ -420,6 +425,79 @@ describe("ingest on a moved project", () => {
     ]);
   }, 120_000);
 
+  it("removes the filed entries whole, by key, on the store's tip: another entry's like detail line stays (RISA-1885)", () => {
+    const env = hubEnv();
+    const detailed =
+      "# Inbox\n\n## Bugs\n\n- The shed door sticks\n    since the rain\n- Compost bin lid cracked\n    since the rain\n";
+    seed(hubSide, { [STORE_INBOX]: detailed });
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "backlog.write")
+        elsewhere(hubSide).write(
+          STORE_INBOX,
+          (t) =>
+            String(t).replace("## Bugs", "## Features\n\n- Bird bath leaks\n    since the rain\n\n## Bugs"),
+          "a third, above",
+          { log: () => {} },
+        );
+      return hubCall(op, args, { env });
+    };
+    writeBacklog(
+      hubConfig(),
+      (t) => {
+        const b = fmt.parse(/** @type {string} */ (t.backlog));
+        for (const e of fmt.newInboxEntries(/** @type {string} */ (t.inbox))) {
+          const it = fmt.add(b, {
+            type: e.type,
+            title: e.text,
+            status: "inbox",
+            by: "k",
+            date: "2026-12-03",
+          });
+          fmt.addNote(it, {
+            text: `From the inbox ${fmt.keyNote(fmt.lineKey(e))}`,
+            by: "k",
+            date: "2026-12-03",
+          });
+        }
+        return { backlog: fmt.render(b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
+      },
+      "ingest",
+      { env, hub, inbox: true },
+    );
+    const left = fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "");
+    expect(left.map((e) => [e.text, e.details])).toEqual([["Bird bath leaks", "since the rain"]]);
+    expect(elsewhere(hubSide).read(STORE_INBOX)).not.toMatch(/## Bugs\n\n\s+since the rain/);
+  }, 120_000);
+
+  it("keeps an entry added between two filed ones on the tip, its blank lines doubled meanwhile", () => {
+    const env = hubEnv();
+    seed(hubSide, { [STORE_INBOX]: "# Inbox\n\n## Bugs\n\n- Gate squeaks\n- Hose leaks\n" });
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "backlog.write")
+        elsewhere(hubSide).write(
+          STORE_INBOX,
+          () => "# Inbox\n\n\n## Bugs\n\n- Gate squeaks\n- New unfiled report\n- Hose leaks\n",
+          "a third, between",
+          { log: () => {} },
+        );
+      return hubCall(op, args, { env });
+    };
+    writeBacklog(
+      hubConfig(),
+      (t) => {
+        const b = fmt.parse(/** @type {string} */ (t.backlog));
+        for (const e of fmt.newInboxEntries(/** @type {string} */ (t.inbox)))
+          fmt.add(b, { type: e.type, title: e.text, status: "inbox", by: "k", date: "2026-12-03" });
+        return { backlog: fmt.render(b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
+      },
+      "ingest",
+      { env, hub, inbox: true },
+    );
+    expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text)).toEqual([
+      "New unfiled report",
+    ]);
+  }, 120_000);
+
   it("after a store write that failed past the hub write, the next ingest files nothing and removes the lines", () => {
     const hook = join(hubSide.remote, "hooks", "pre-receive");
     writeFileSync(hook, "#!/bin/sh\nexit 1\n");
@@ -440,7 +518,7 @@ describe("finding the switch", () => {
   it("a clone that hasn't fetched the switch writes to the hub, and the store gets no backlog commit", () => {
     // A store with no switch yet, as this checkout's clone last saw it; the move then adds it.
     rmSync(hubSide.remote, { recursive: true, force: true });
-    execFileSync("git", ["init", "-q", "--bare", hubSide.remote]);
+    gitRun(["init", "-q", "--bare", hubSide.remote]);
     seed(hubSide, { [STORE_BACKLOG]: texts.backlog, [STORE_ARCHIVE]: texts.archive, [STORE_INBOX]: INBOX });
     expect(backlog(hubSide, ["list"]).status).toBe(0);
     seed(hubSide, { [SWITCH]: '{ "v": 1 }\n' });
@@ -490,6 +568,55 @@ describe("finding the switch", () => {
     expect(r).toMatchObject({ status: 0, out: "added B-5" });
     expect(existsSync(lock)).toBe(false);
     expect(backlog(gitSide, ["list"], { env: { RISA_HUB_URL: "" } }).status).toBe(0);
+  }, 120_000);
+});
+
+describe("a moved project's trunk and reads", () => {
+  it("ci-file works the quarantine list out on the trunk HEAD it commits onto (RISA-1887)", () => {
+    expect(backlog(hubSide, ["list"]).status).toBe(0); // the clone holds the switch
+    const hand = "beds.test.mjs\told flake\tB-1";
+    // Between the hub's write and the trunk commit, a landing adds a line to the list.
+    const landing = `cd ${JSON.stringify(hubSide.dir)} && printf '%s\\n' '${hand}' >> quarantine.txt && git commit -qam landing`;
+    const findings = {
+      findings: [
+        {
+          key: "hose-reel",
+          title: "Hose reel test flakes",
+          prd: "garden",
+          note: "failed in CI",
+          quarantine: { file: "hose.test.mjs", name: "reel spins" },
+        },
+      ],
+    };
+    const r = runGroup("node", [BACKLOG, "ci-file"], {
+      cwd: hubSide.dir,
+      encoding: "utf8",
+      input: JSON.stringify(findings),
+      env: baseEnv(hubSide, { ...hubHookEnv(), T_HUB_ON_WRITE: landing }),
+    });
+    expect(r.status, String(r.stderr)).toBe(0);
+    const list = git(hubSide.dir, "show", "HEAD:quarantine.txt");
+    expect(list).toContain(hand);
+    expect(list).toMatch(/hose\.test\.mjs\treel spins\tB-\d+/);
+  }, 120_000);
+
+  it("a paired backlog and archive read comes from one hub read (RISA-1888)", () => {
+    const log = join(root, "hub-calls.log");
+    rmSync(log, { force: true });
+    const env = { ...hubHookEnv(), T_HUB_LOG: log };
+    expect(backlog(hubSide, ["list"]).status).toBe(0); // the clone holds the switch
+    for (const args of [
+      ["list", "--all"],
+      ["show", "B-3"],
+    ]) {
+      writeFileSync(log, "");
+      const r = backlog(hubSide, args, { env });
+      expect(r.status, r.err).toBe(0);
+      const reads = readFileSync(log, "utf8")
+        .split("\n")
+        .filter((l) => l.endsWith(" backlog.read"));
+      expect(reads, args.join(" ")).toHaveLength(1);
+    }
   }, 120_000);
 });
 
