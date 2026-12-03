@@ -1,6 +1,6 @@
 // The route table and its lookup (RISA-1902): the table held to this checkout's
-// loops/prd.sh and bin/risa, read as text (every case label and chain word has an
-// entry, and bin/risa's exceptions are named), the lookup's pure part, the record as
+// loops/prd.sh and bin/risa, read as text (every case label has an entry, and bin/risa's
+// exceptions are named and are its only command words), the lookup's pure part, the record as
 // bash's `read` splits it, and the lookup run as a command.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +66,7 @@ describe("the route table", () => {
     const labels = caseLabels();
     const chain = chainWords();
     expect(labels).toContain("plan");
-    expect(chain.map((c) => c.word)).toContain("backlog");
+    expect(chain.map((c) => c.word)).toContain("install");
     for (const w of labels)
       if (!findRoute(w)) problems.push(`routes: no entry for prd.sh's "${w}" (add it to loops/routes.ts)`);
     for (const { word, args } of chain) {
@@ -97,9 +97,9 @@ describe("the route table", () => {
         problems.push(
           `routes: ${r.name} is pass but prd.sh still has an arm for it (remove the arm: the table starts it)`,
         );
-      if (r.kind === "front" && !chain.some((c) => c.word === r.name && !c.args))
+      if (r.kind === "front" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
         problems.push(
-          `routes: ${r.name} is front but bin/risa doesn't start it (add the chain line, or change its kind)`,
+          `routes: ${r.name} is front but prd.sh still has an arm for it (remove the arm: bin/risa starts it from the table)`,
         );
     }
     expect(problems).toEqual([]);
