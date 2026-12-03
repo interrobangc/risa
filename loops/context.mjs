@@ -2,7 +2,8 @@
 // past its soft and hard limits.
 //
 // session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.mjs
-// settingsFor; claude --settings), hooks that run `context.mjs hook`
+// settingsFor; claude --settings), and a side agent its settings' hooks (host.mjs
+// sessionSettings), hooks that run `context.mjs hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
 // feeds the heartbeat (heartbeat.mjs); an orchestrator's SubagentStop writes a subagent
@@ -14,7 +15,8 @@
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
 // orchestrator, 160k/200k/250k for a planner, 90k/125k and no hard for a backlog or inbox
-// session, 60k soft and 90k hard for the tender, 60k/90k/110k for the coordinator). Past soft a reminder comes every further
+// session, 60k soft and 90k hard for the tender, 60k/90k/110k for the coordinator, 175k
+// soft and 300k hard for a side agent). Past soft a reminder comes every further
 // 25k; past urgent (`urgentOverAt`) and past hard (`hardOverAt`) at the crossing and every
 // RISA_CONTEXT_REMIND_MIN (10). An orchestrator: past soft, rotate unasked at the next wave
 // boundary, never --mid-wave; past urgent, start no new slice and rotate once those in
@@ -29,7 +31,11 @@
 // past soft it finishes the message in hand, notes each open thread (`coordinator note`)
 // and runs `bye`; past urgent it takes no new message and does so now; past hard it runs
 // `bye` at once, noting only what is unsaved; the dispatcher opens a fresh one, which reads
-// the notes. The dispatcher's follow-up starts at the hard limit (the orchestrator's, for a
+// the notes. A side agent (kind `side`: a job agent's session, `risa job agent`, in a tab or
+// headless; RISA-1928) never rotates and has no urgent step: past soft it heads for its result,
+// starting no new exploring; past hard it stops and writes its result at once, its second
+// line `Job failed: …` naming the limit, so its runner fails the job (job-agent.mjs
+// failedLine). The dispatcher's follow-up starts at the hard limit (the orchestrator's, for a
 // session with none of its own). A planner (kind
 // `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head
 // for landing the plan; past urgent, hand over at the next commit; past hard, land it if
@@ -143,6 +149,7 @@ const LIMITS = {
   backlog: { soft: 90_000, urgent: 125_000, hard: 225_000 },
   tender: { soft: 60_000, urgent: 90_000, hard: 90_000 },
   coordinator: { soft: 60_000, urgent: 90_000, hard: 110_000 },
+  side: { soft: LOOP_SOFT, urgent: LOOP_HARD, hard: LOOP_HARD },
 };
 /** The role name risa.json uses for a session kind (`roles.<role>.context`). */
 const ROLE_OF = {
@@ -321,6 +328,28 @@ export function tenderReminder(/** @type {number} */ size, /** @type {number} */
   return `Context watch: the tender is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Hand off now, without asking: finish and mark the step in hand and file its report, take no other item, then run \`${toolCmd.prd} bye\` and do nothing after it; the dispatcher opens a fresh tender, and your marks are kept.`;
 }
 
+/** A side agent (job ID) past soft: head for the result; it never rotates. */
+export function sideSoftReminder(
+  /** @type {number} */ size,
+  /** @type {number} */ soft,
+  /** @type {number} */ hard,
+  /** @type {string} */ id,
+) {
+  return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). A side job never rotates: head for its result, starting no new exploring, and write your final message (its first line \`Job result: ${id}\`) once the work in hand is done. If the rest won't fit before the hard limit, end at the next natural boundary with what is done and what is left. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+}
+
+/** A side agent (job ID) past hard: stop and fail the job with a line saying so (job-agent.mjs failedLine). */
+export function sideReminder(
+  /** @type {number} */ size,
+  /** @type {number} */ hard,
+  /** @type {string} */ id,
+) {
+  // Loaded only now: the hook runs on every tool call, and this message is rare.
+  /** @type {typeof import("./job-agent.mjs")} */
+  const { failedLine } = require("./job-agent.mjs");
+  return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. A side job never rotates: stop now, starting no new step, and write your final message: its first line \`Job result: ${id}\`, its second line \`${failedLine(`past the context hard limit of ${kilo(hard)}`)}\`, then what is done, what is left and anything changed but not committed. That line fails the job; its starter decides what follows.`;
+}
+
 /** The coordinator's way out: a fresh one reads the notes. It never writes a brief. */
 const coordinatorFresh = () =>
   `the dispatcher opens a fresh coordinator, which reads your notes (\`${toolCmd.prd} coordinator\`); write no brief`;
@@ -456,10 +485,11 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
  * is given the orchestrator's, where the dispatcher's follow-up starts).
  * @param {any} current the record, or null
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, plan?: { topic: string, store?: () => boolean } | null }} facts
+ *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, side?: string, plan?: { topic: string, store?: () => boolean } | null }} facts
  *   `inbox`: the inbox session's hand-off command; it is treated as a backlog session is.
  *   `tender`: the tender, which has no urgent step and hands off by `bye`.
  *   `coordinator`: the coordinator, which notes its open threads and hands off by `bye`.
+ *   `side`: a side agent's job id (empty: not one); it has no urgent step and never rotates.
  *   `plan`: a planner's topic and whether it is a store topic (called only for a message); its reminders are a planner's
  *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
  *   null; its line leads the message once, until another swap's `at`
@@ -481,7 +511,7 @@ export function hookDecision(
  * hookDecision's size part. Pure.
  * @param {any} current
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
- *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, plan?: { topic: string, store?: () => boolean } | null }} facts
+ *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, side?: string, plan?: { topic: string, store?: () => boolean } | null }} facts
  * @returns {{ record: any, message: string | null }}
  */
 function sizeDecision(
@@ -499,6 +529,7 @@ function sizeDecision(
     inbox = "",
     tender = false,
     coordinator = false,
+    side = "",
     plan = null,
   },
 ) {
@@ -526,8 +557,8 @@ function sizeDecision(
   const overHard = size > Math.max(hard, limit);
   if (overHard) record.hardOverAt ??= at;
   else for (const k of ["hardOverAt", "nudgeAt", "nudgeDeliveredAt"]) delete record[k];
-  // The tender has no urgent step: soft, then hard.
-  const overUrgent = !tender && urgent !== undefined && size > urgent;
+  // The tender and a side agent have no urgent step: soft, then hard.
+  const overUrgent = !tender && !side && urgent !== undefined && size > urgent;
   if (overUrgent) record.urgentOverAt ??= at;
   else delete record.urgentOverAt;
   if (record.keep) return { record, message: null };
@@ -536,6 +567,7 @@ function sizeDecision(
     record.remindedAt = at;
     if (asks) return { record, message: backlogNudge(size, limit, overUrgent ? urgent : undefined, inbox) };
     if (tender) return { record, message: tenderReminder(size, hard) };
+    if (side) return { record, message: sideReminder(size, hard, side) };
     if (coordinator) return { record, message: coordinatorReminder(size, hard) };
     if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.store?.() ?? false) };
     return { record, message: orchestratorNudge(size, hard) };
@@ -563,11 +595,13 @@ function sizeDecision(
         ? null
         : tender
           ? tenderSoftReminder(size, limit, hard)
-          : coordinator
-            ? coordinatorSoftReminder(size, limit, hard)
-            : plan
-              ? plannerSoftReminder(size, limit, hard, plan.topic, plan.store?.() ?? false)
-              : orchestratorSoftReminder(size, limit, hard),
+          : side
+            ? sideSoftReminder(size, limit, hard, side)
+            : coordinator
+              ? coordinatorSoftReminder(size, limit, hard)
+              : plan
+                ? plannerSoftReminder(size, limit, hard, plan.topic, plan.store?.() ?? false)
+                : orchestratorSoftReminder(size, limit, hard),
     };
   // Past hard: at the crossing, then every remindMs.
   const crossed = record.hardOverAt === at;
@@ -575,6 +609,7 @@ function sizeDecision(
     return { record, message: null };
   record.remindedAt = at;
   if (tender) return { record, message: tenderReminder(size, hard) };
+  if (side) return { record, message: sideReminder(size, hard, side) };
   if (coordinator) return { record, message: coordinatorReminder(size, hard) };
   if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.store?.() ?? false) };
   return { record, message: orchestratorReminder(size, hard) };
@@ -978,6 +1013,8 @@ function sizeReminder(
   const inbox = session.kind === "inbox" ? inboxRotate(dirname(dirname(sessions))) : "";
   const tender = session.kind === "tender";
   const coordinator = session.kind === "coordinator";
+  // A side agent's job id: its session's name, side-<id>.
+  const side = session.kind === "side" ? name.replace(/^side-/, "") : "";
   if (loop && (backlog || inbox || tender || coordinator)) return null;
   const planTopic = session.topic || name.replace(/^plan-/, "");
   const plan = session.kind === "plan" ? { topic: planTopic, store: () => storeTopic(planTopic, env) } : null;
@@ -1009,6 +1046,7 @@ function sizeReminder(
       inbox,
       tender,
       coordinator,
+      side,
       plan,
       swap,
     });

@@ -12,9 +12,10 @@
 //             (a plan window at 100%: extra usage, if it's on, is being spent), or a session
 //             stopped on a limit whose reset hasn't passed: as draining, and the tick ends
 //             each managed session (marked stalled, error "limited"), except one running a
-//             landing, which finishes first; a headless slice or side agent (kind `slice` or
-//             `side`: HEADLESS_KINDS) is ended as a managed one, though its record isn't
-//             managed (its orchestrator restarts a slice). Hand-opened sessions, and backlog and inbox
+//             landing, which finishes first; a headless slice (kind `slice`: HEADLESS_KINDS)
+//             and a side agent (kind `side`: JOB_KINDS, a job agent's session, in a tab
+//             since RISA-1926 or headless) are ended as managed ones, though their records
+//             aren't managed (its orchestrator restarts a slice; a side's job fails). Hand-opened sessions, and backlog and inbox
 //             sessions (the kept kinds: keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
@@ -33,8 +34,8 @@
 // sessionDrains (pure): each session's drain on its own account's readings (a reading's
 // `account`, usage.mjs), so a session on another Claude config folder is drained, and ended
 // when limited, on that account's numbers, not the dispatcher's.
-// limitActions (pure): what a limited tick does to each live session (a headless slice or side
-// agent ended as a managed one).
+// limitActions (pure): what a limited tick does to each live session (a headless slice or a
+// side agent, headless or in a tab, ended as a managed one).
 // swapActions (pure): what a tick does after an account swap (account.mjs's state file names
 // one): each managed prd/plan session still on the old account (its live pid's reading names
 // another account than the current one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
@@ -72,8 +73,15 @@ export const SWAP_ERROR = "swap";
 /** How long after a swap the sessions still on the old account have to hand off, in minutes. */
 export const SWAP_GRACE_MIN = 15;
 
-/** The kinds a session may run headless as (a slice of a PRD, a side agent): no managed record, but the drain ends them. */
-export const HEADLESS_KINDS = ["slice", "side"];
+/** The unmanaged kinds that still run headless (a slice of a PRD): no managed record, but the drain ends them. */
+export const HEADLESS_KINDS = ["slice"];
+/**
+ * The job agents' kinds (a side agent, `risa job agent`): no managed record, headless or in
+ * a tab (RISA-1926), but the drain ends them as it ends a headless slice.
+ */
+export const JOB_KINDS = ["side"];
+/** The unmanaged kinds the drain ends: the headless ones and the job agents'. */
+const ENDED_KINDS = [...HEADLESS_KINDS, ...JOB_KINDS];
 
 /** A session's kind: its record's, else its name's prefix. */
 const kindOf = (/** @type {{ name: string, kind?: string }} */ s) => s.kind ?? s.name.replace(/-.*$/, "");
@@ -524,8 +532,8 @@ export function limitActions({
     const own = drains[s.name] ?? drain;
     if (own.state !== "limited") continue;
     const isKept = KEPT_KINDS.includes(s.kind ?? s.name);
-    const headless = HEADLESS_KINDS.includes(kindOf(s));
-    if ((!s.managed && !headless) || isKept) {
+    const ended = ENDED_KINDS.includes(kindOf(s));
+    if ((!s.managed && !ended) || isKept) {
       (isKept ? kept : hand).push(s.name);
       if (!reported.includes(s.name) && !whys.includes(own.why)) whys.push(own.why);
       continue;

@@ -54,7 +54,7 @@
 //       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
 //       nothing names one, leave it as it is), then the settings its kind runs with
 //       as one line of JSON (sessionSettings, a side's with its job result Stop hook and
-//       the usage status line and StopFailure hook;
+//       the context settings' hooks and status line;
 //       empty: none), then `hooks` when they
 //       carry Risa's hooks (settingsFor; empty: not). SESSION: the session's name, whose record's `account`
 //       (a listed one) comes before the current account. Exit 2 on a machine config
@@ -1092,19 +1092,19 @@ export function sessionSettings(
   const file = settingsFor(kind);
   let settings = withSettings(file ? jsonOr(file) : null, dropsFor(dropRoleOf(kind, session), { env }));
   // A side agent in a tab (RISA-1926) carries its job's result writer, as a headless one
-  // does, and the usage readers (the status line, the StopFailure hook) of the context
-  // settings, so the drain reads its own account's usage; not the context watch.
+  // does, and the context settings' hooks and status line: the context watch (context.mjs,
+  // with a side's limits, RISA-1928) and the usage readers, so the drain reads its own
+  // account's usage. Not their permissions: a side agent lands, rotates and ends nothing.
   if (kind === "side") {
-    const usage = jsonOr(join(HERE, "context-settings.json")) ?? {};
-    const hooks = settings?.hooks ?? {};
+    const watch = jsonOr(join(HERE, "context-settings.json")) ?? {};
+    /** @type {Record<string, any[]>} */
+    const hooks = { ...settings?.hooks };
+    for (const [event, list] of Object.entries(watch.hooks ?? {}))
+      if (Array.isArray(list)) hooks[event] = [...(hooks[event] ?? []), ...list];
     settings = {
       ...settings,
-      ...(usage.statusLine ? { statusLine: usage.statusLine } : {}),
-      hooks: {
-        ...hooks,
-        ...(usage.hooks?.StopFailure ? { StopFailure: usage.hooks.StopFailure } : {}),
-        Stop: [...(hooks.Stop ?? []), JOB_RESULT_HOOK],
-      },
+      ...(watch.statusLine ? { statusLine: watch.statusLine } : {}),
+      hooks: { ...hooks, Stop: [...(hooks.Stop ?? []), JOB_RESULT_HOOK] },
     };
   }
   return settings ? JSON.stringify(settings) : "";
