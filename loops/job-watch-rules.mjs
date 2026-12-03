@@ -15,7 +15,13 @@ export const RESULT_PREFIX = "wait met: ";
 const MAX_RESULT = 300;
 const MAX_NOTE = 1000;
 /** The condition forms, by kind (a refusal names them). */
-const FORMS = { time: "time:<when>", cmd: "cmd -- <command>" };
+const FORMS = {
+  commit: "commit:<text>",
+  ci: "ci:<sha>",
+  review: "review:<topic>",
+  time: "time:<when>",
+  cmd: "cmd -- <command>",
+};
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const USAGE =
   'usage: risa job watch --for <condition> --tell backlog|orchestrator:<topic>|planner:<topic> [--label L] [--note "<text>"] [-- <command…>]';
@@ -42,6 +48,18 @@ export function parseCondition(text, cmd = [], now = new Date()) {
     if (t !== "cmd") throw new JobRefusal(`--for ${t}: give --for cmd -- <command>`);
     if (!cmd.length) throw new JobRefusal("--for cmd: give the command after --");
     return { kind, value: "", cmd: [...cmd], text: `cmd -- ${shownCmd(cmd)}` };
+  }
+  if (kind === "commit") {
+    if (!value.trim()) throw new JobRefusal("--for commit: give commit:<text>, the text a subject holds");
+    return { kind, value: value.trim(), cmd: [], text: `commit:${value.trim()}` };
+  }
+  if (kind === "ci") {
+    if (!/^[0-9a-f]{7,40}$/i.test(value)) throw new JobRefusal(`--for ${t}: give ci:<sha>, a commit's SHA`);
+    return { kind, value: value.toLowerCase(), cmd: [], text: `ci:${value.toLowerCase()}` };
+  }
+  if (kind === "review") {
+    if (!NAME.test(value)) throw new JobRefusal(`--for ${t}: give review:<topic>`);
+    return { kind, value, cmd: [], text: `review:${value}` };
   }
   const at = parseAt(value, now);
   if (!at) throw new JobRefusal(`--for ${t}: give time:HH:MM, time:<ISO time> or time:+<n>m`);
@@ -96,8 +114,9 @@ export function declare(
   const slice = /^slice\/(.+)\/\d+$/.exec(String(branch ?? ""));
   const topic = orchestrator?.[1] ?? slice?.[1] ?? null;
   const pollFor = condition.kind === "cmd" ? ["cmd", "--", ...condition.cmd] : [condition.text];
+  const since = condition.kind === "commit" && head ? ["--since", head] : [];
   return {
-    cmd: [node, SELF, "poll", "--for", ...pollFor],
+    cmd: [node, SELF, "poll", ...since, "--for", ...pollFor],
     cwd: main,
     then: `${shellQuote(node)} ${shellQuote(SELF)} tell "$RISA_JOB_ID"`,
     label: opts.label?.trim() || condition.kind,
