@@ -328,7 +328,8 @@ describe("orchestrator", () => {
       );
       expect(out).toContain("The tool, never you, puts the recommendation in place of an answer");
       expect(out).toContain("`to-test/<date>-<time>-<topic>.md`");
-      expect(out).toContain("names the topic, what landed and that to-test file, and stands alone");
+      expect(out).toContain("`pnpm prd landings show <name>`");
+      expect(out).toContain("names the topic, what landed and that landing report, and stands alone");
       expect(out).not.toContain("AskUserQuestion");
     }
     for (const flags of [[], ["--resume"]]) {
