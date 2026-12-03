@@ -1,0 +1,537 @@
+// The backlog's home on the hub (fleet-backlog slice 3): a fictional project whose store
+// holds the switch file (`sample/backlog-on-hub.json`) runs every backlog command on a
+// PGlite hub imported from the same texts as a git-form copy of it, and prints what the
+// copy prints. Temp bare repos stand in for the two stores and the projects' origins; the
+// clones, the machine config and the hub are the test's own. A hub folder is migrated once
+// for the file and copied for each test, never open while a child runs.
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { loadConfig } from "../loops/config.mjs";
+import { connect, migrate } from "../loops/hub-db.mjs";
+import { OPS } from "../loops/hub-ops.mjs";
+import { hubCall } from "../loops/hub.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { ON_HUB, writeBacklog } from "./backlog-home.mjs";
+import { toRows } from "./backlog-rows.mjs";
+import * as fmt from "./format.mjs";
+import { HUB_DOWN_LINE } from "./inbox-commands.mjs";
+import { BRANCH, storeFor } from "./inbox-store.mjs";
+
+const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const STORE_CLI = new URL("./inbox-store.mjs", import.meta.url).pathname;
+const STORE_BACKLOG = "sample/backlog.md";
+const STORE_ARCHIVE = "sample/backlog-archive.md";
+const STORE_INBOX = "sample.md";
+const SWITCH = `sample/${ON_HUB}`;
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+const SEED = `# Backlog
+
+## PRDs
+
+Which PRDs exist.
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`fixes-x\` | standing | — | — | standing fixes |
+| \`garden\` | — | — | \`beds/\` | the garden beds |
+
+## Items
+
+### B-1 · bug · Gate creaks in the wind
+
+- status: triaged
+- prd: fixes-x
+- owner:
+- commit:
+
+### B-2 · feature · Raised beds for the herbs
+
+- status: triaged
+- prd: garden
+- owner:
+- commit:
+
+### B-3 · bug · Hose reel jams
+
+- status: triaged
+- prd: garden
+- owner:
+- commit:
+
+### B-4 · chore · Rake the gravel path
+
+- status: triaged
+- prd: garden
+- owner:
+- commit:
+`;
+const INBOX = "# Inbox\n\n## Bugs\n\n- The shed door sticks\n- Compost bin lid cracked\n";
+const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
+const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
+  execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+
+/** @type {string} */ let root;
+/** @type {string} */ let template;
+/** @type {{ backlog: string, archive: string }} */ let texts;
+
+/**
+ * One side: a bare store at root/NAME.git and the project's checkout root/NAME/sample with
+ * its own origin and clones folder.
+ * @param {string} base @param {string} name
+ */
+function makeSide(base, name) {
+  const remote = join(base, `${name}.git`);
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  const dir = join(base, name, "sample");
+  const origin = join(base, name, "origin.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "dev", origin]);
+  execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+  for (const [k, v] of [
+    ["user.email", "t@example.com"],
+    ["user.name", "T"],
+    ["core.hooksPath", "/dev/null"],
+    ["commit.gpgsign", "false"],
+  ])
+    git(dir, "config", k, v);
+  git(dir, "remote", "add", "origin", origin);
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  const config = join(dir, "risa.json");
+  writeFileSync(
+    config,
+    JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, planning: true } }, null, 2),
+  );
+  writeFileSync(join(dir, "quarantine.txt"), "# the quarantine\n");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "init");
+  git(dir, "push", "-q", "origin", "dev");
+  const clones = join(base, name, "clones");
+  return { name, remote, dir, config, clones, sha: git(dir, "rev-parse", "--short", "HEAD") };
+}
+/** @typedef {ReturnType<typeof makeSide>} Side */
+
+/** The store as another machine sees it (its own clone). @param {Side} side */
+const elsewhere = (side) =>
+  storeFor(side.remote, { env: { RISA_INBOX_STORE: join(root, `other-${side.name}`) } });
+
+/** The base environment of a side's commands. */
+const baseEnv = (/** @type {Side} */ side, /** @type {Record<string, string>} */ over = {}) => ({
+  ...process.env,
+  ...IDENTITY,
+  BACKLOG_BY: "",
+  BACKLOG_PICKUP: "off",
+  RISA_INBOX_STORE_BACKOFF_MS: "0",
+  RISA_MACHINE_CONFIG: join(root, "machine.json"),
+  RISA_CONFIG: side.config,
+  RISA_INBOX_STORE: side.clones,
+  RISA_HUB_URL: `pglite:${join(root, "hub")}`,
+  ...over,
+});
+
+/** `backlog …` on SIDE, as a child. @param {Side} side @param {string[]} args */
+function backlog(side, args, { input = "", env = /** @type {Record<string, string>} */ ({}) } = {}) {
+  const r = runGroup("node", [BACKLOG, ...args], {
+    cwd: side.dir,
+    encoding: "utf8",
+    input,
+    env: baseEnv(side, env),
+  });
+  return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
+}
+
+/** SIDE's output with its store and HEAD named alike, to compare with the other side's. */
+const same = (/** @type {Side} */ side, /** @type {string} */ text) =>
+  text.split(side.remote).join("<store>").split(side.sha).join("<sha>");
+
+/** @type {Side} */ let gitSide;
+/** @type {Side} */ let hubSide;
+
+/** The same command on both sides: stdout and status alike; the hub side's result. */
+function both(/** @type {string[]} */ args) {
+  const g = backlog(gitSide, args);
+  const h = backlog(hubSide, args);
+  expect({ status: h.status, out: same(hubSide, h.out) }, args.join(" ")).toEqual({
+    status: g.status,
+    out: same(gitSide, g.out),
+  });
+  return h;
+}
+
+/** Both sides' items and topics alike, as list --all --json and prd list --json print them. */
+function sameState() {
+  for (const args of [
+    ["list", "--all", "--json"],
+    ["prd", "list", "--json"],
+  ]) {
+    const g = backlog(gitSide, args);
+    const h = backlog(hubSide, args);
+    expect(h.status, `${args.join(" ")}: ${h.err}`).toBe(0);
+    expect(JSON.parse(same(hubSide, h.out))).toEqual(JSON.parse(same(gitSide, g.out)));
+  }
+}
+
+/** A seed write of FILES to SIDE's store. */
+const seed = (/** @type {Side} */ side, /** @type {Record<string, string>} */ files) =>
+  elsewhere(side).writeFiles(Object.keys(files), () => files, "seed", { log: () => {} });
+
+/** The hub side's config, loaded, and its in-process environment. */
+const hubConfig = () => loadConfig({ path: hubSide.config, env: baseEnv(hubSide) }).config;
+const hubEnv = () => baseEnv(hubSide);
+const call = (/** @type {string} */ op, /** @type {any} */ args) => hubCall(op, args, { env: hubEnv() });
+const hubIds = () =>
+  call("backlog.read", { project: "sample", archived: true }).items.map((/** @type {any} */ x) => x.id);
+
+beforeAll(async () => {
+  root = realpathSync(tempDir("backlog-hub-"));
+  Object.assign(process.env, IDENTITY);
+  // The texts: the seed with one item and one done row archived by the git-form commands.
+  const made = makeSide(join(root, "template"), "made");
+  seed(made, { [STORE_BACKLOG]: fmt.render(fmt.parse(SEED)), [STORE_INBOX]: INBOX });
+  for (const args of [
+    ["set", "B-3", "status=dropped"],
+    ["archive", "B-3"],
+    ["prd", "add", "old-shed", "flags=done"],
+    ["prd", "archive"],
+    ["note", "B-2", "the cedar boards are in"],
+    ["set", "B-4", "status=dropped"],
+  ]) {
+    const r = backlog(made, args);
+    expect(r.status, `${args.join(" ")}: ${r.err}`).toBe(0);
+  }
+  texts = {
+    backlog: /** @type {string} */ (elsewhere(made).read(STORE_BACKLOG)),
+    archive: /** @type {string} */ (elsewhere(made).read(STORE_ARCHIVE)),
+  };
+  template = join(root, "template", "hub");
+  const db = await connect(`pglite:${template}`);
+  try {
+    await migrate(db);
+    const rows = toRows(texts);
+    await OPS["backlog.import"](db, { project: "sample", ...rows });
+    await OPS["backlog.confirm"](db, { project: "sample" });
+  } finally {
+    await db.end();
+  }
+}, 180_000);
+afterAll(() => removeTemp(root));
+
+beforeEach(() => {
+  const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
+  mkdirSync(base);
+  rmSync(join(root, "hub"), { recursive: true, force: true });
+  cpSync(template, join(root, "hub"), { recursive: true });
+  gitSide = makeSide(base, "git");
+  hubSide = makeSide(base, "hub");
+  writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: hubSide.dir, work: true }] }));
+  const files = { [STORE_BACKLOG]: texts.backlog, [STORE_ARCHIVE]: texts.archive, [STORE_INBOX]: INBOX };
+  seed(gitSide, files);
+  seed(hubSide, { ...files, [SWITCH]: '{ "v": 1 }\n' });
+});
+
+/** The hub side's store backlog and archive are the frozen texts. */
+const frozen = () => {
+  expect(elsewhere(hubSide).read(STORE_BACKLOG)).toBe(texts.backlog);
+  expect(elsewhere(hubSide).read(STORE_ARCHIVE)).toBe(texts.archive);
+};
+
+describe("a moved project's reads", () => {
+  it("print what the git-form copy prints", () => {
+    both(["list"]);
+    both(["list", "--all", "--json"]);
+    both(["show", "B-2"]);
+    both(["show", "B-3"]);
+    both(["similar", "hose", "reel"]);
+    both(["prd", "list", "--json"]);
+    both(["prd", "show", "garden"]);
+    expect(both(["prd", "show", "old-shed"]).out).toMatch(/archived in/);
+    expect(backlog(hubSide, ["path"]).out.split("\n")[0]).toBe("the hub (sample)");
+    expect(backlog(hubSide, ["commit"]).out).toBe("nothing to commit: the backlog is on the hub");
+  }, 180_000);
+});
+
+describe("a moved project's writes", () => {
+  it("change the hub as the git-form copy's files change, and leave the store's files frozen", () => {
+    const commits = Number(git(hubSide.remote, "rev-list", "--count", BRANCH));
+    for (const args of [
+      ["add", "feature", "Trellis for the beans", "--prd", "garden"],
+      ["set", "B-1", "prd=garden", "--note", "it is the garden gate"],
+      ["note", "B-2", "B-5", "screws bought"],
+      ["claim", "B-2", "--as", "prd/garden"],
+      ["release", "B-2"],
+      ["done", "B-1", "--commit", "HEAD"],
+      ["reopen", "B-3", "--why", "it jams again"],
+      ["archive", "B-4"],
+      ["prd", "add", "orchard"],
+      ["prd", "set", "garden", "flags+=hold", "why=frost"],
+      ["prd", "move", "orchard", "--first"],
+      ["prd", "add", "pond", "flags=done"],
+      ["prd", "archive"],
+      ["claim", "B-5", "--as", "prd/garden"],
+      ["prd", "sweep", "garden"],
+    ])
+      both(args);
+    sameState();
+    // The archive of one item kept the items archived before it.
+    expect(hubIds()).toEqual(expect.arrayContaining(["B-3", "B-4"]));
+    frozen();
+    expect(Number(git(hubSide.remote, "rev-list", "--count", BRANCH))).toBe(commits);
+  }, 300_000);
+});
+
+describe("the hub write", () => {
+  const by = { by: "dev keeper", date: "2026-12-03" };
+  /** An edit adding an item TITLE and a note on B-1. */
+  const adding =
+    (/** @type {string} */ title) =>
+    (/** @type {{ backlog: string | null, archive: string | null }} */ t) => {
+      const b = fmt.parse(/** @type {string} */ (t.backlog));
+      b.reserved = t.archive ? fmt.parse(t.archive).items.map((i) => i.id) : [];
+      fmt.add(b, { type: "bug", title, prd: "garden", ...by });
+      fmt.addNote(fmt.find(b, "B-1"), { text: `seen with ${title}`, ...by });
+      return { backlog: fmt.render(b), archive: null };
+    };
+
+  it("keeps two writes made on one read: the second gets the next id, and both notes stay", () => {
+    const config = hubConfig();
+    const env = hubEnv();
+    let between = true;
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "backlog.write" && between) {
+        between = false;
+        expect(writeBacklog(config, adding("Moles under the lawn"), "first", { env })).toBeNull();
+      }
+      return hubCall(op, args, { env });
+    };
+    expect(writeBacklog(config, adding("Slugs on the lettuce"), "second", { env, hub })).toBeNull();
+    const read = call("backlog.read", { project: "sample" });
+    const titles = Object.fromEntries(read.items.map((/** @type {any} */ x) => [x.id, x.title]));
+    expect(titles["B-5"]).toBe("Moles under the lawn");
+    expect(titles["B-6"]).toBe("Slugs on the lettuce");
+    const notes = read.items.find((/** @type {any} */ x) => x.id === "B-1").notes;
+    expect(notes).toContain("seen with Moles under the lawn");
+    expect(notes).toContain("seen with Slugs on the lettuce");
+  }, 120_000);
+
+  it("refuses an edit holding what the rows don't carry, naming the item or topic, and writes nothing", () => {
+    const config = hubConfig();
+    const env = hubEnv();
+    const before = call("backlog.read", { project: "sample", archived: true });
+    const cases = [
+      {
+        first: "B-1",
+        edit: (/** @type {string} */ t) => t.replace("- prd: fixes-x\n", "- prd: fixes-x\n- size: big\n"),
+      },
+      {
+        first: "garden",
+        edit: (/** @type {string} */ t) => t.replace("the garden beds |", "the garden beds | spring |"),
+      },
+    ];
+    for (const c of cases) {
+      let edited = "";
+      const run = () =>
+        writeBacklog(
+          config,
+          (t) => {
+            edited = c.edit(/** @type {string} */ (t.backlog));
+            return { backlog: edited, archive: null };
+          },
+          "x",
+          { env },
+        );
+      /** @type {any} */
+      let thrown = null;
+      try {
+        run();
+      } catch (e) {
+        thrown = e;
+      }
+      expect(edited).not.toBe(texts.backlog);
+      // By its class's name: the home loads format.mjs with require, and Vitest's runner has its own copy.
+      expect(thrown?.constructor.name).toBe("BacklogError");
+      expect(thrown?.message).toMatch(new RegExp(`\\b${c.first}\\b`));
+    }
+    expect(call("backlog.read", { project: "sample", archived: true })).toEqual(before);
+  }, 120_000);
+
+  it("fails as a refused push does when the row is stale on every try", () => {
+    const env = hubEnv();
+    const before = call("backlog.read", { project: "sample", archived: true });
+    let writes = 0;
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op !== "backlog.write") return hubCall(op, args, { env });
+      writes++;
+      return { ok: false };
+    };
+    expect(() =>
+      writeBacklog(hubConfig(), adding("Moss on the steps"), "x", { env, hub, sleep: () => {} }),
+    ).toThrow(expect.objectContaining({ name: "StoreError" }));
+    expect(writes).toBeGreaterThan(1);
+    expect(call("backlog.read", { project: "sample", archived: true })).toEqual(before);
+  }, 120_000);
+});
+
+describe("ingest on a moved project", () => {
+  it("files the store inbox's lines on the hub and removes them from the store", () => {
+    const r = backlog(hubSide, ["ingest"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toMatch(/filed 2$/);
+    expect(hubIds()).toEqual(expect.arrayContaining(["B-5", "B-6"]));
+    expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
+    frozen();
+  }, 120_000);
+
+  it("keeps a line added to the store's inbox between the read and the removal", () => {
+    const env = hubEnv();
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "backlog.write")
+        elsewhere(hubSide).write(STORE_INBOX, (t) => `${t}- Bird bath leaks\n`, "a third", { log: () => {} });
+      return hubCall(op, args, { env });
+    };
+    writeBacklog(
+      hubConfig(),
+      (t) => {
+        const b = fmt.parse(/** @type {string} */ (t.backlog));
+        for (const e of fmt.newInboxEntries(/** @type {string} */ (t.inbox)))
+          fmt.add(b, { type: e.type, title: e.text, status: "inbox", by: "k", date: "2026-12-03" });
+        return { backlog: fmt.render(b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
+      },
+      "ingest",
+      { env, hub, inbox: true },
+    );
+    expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text)).toEqual([
+      "Bird bath leaks",
+    ]);
+  }, 120_000);
+
+  it("after a store write that failed past the hub write, the next ingest files nothing and removes the lines", () => {
+    const hook = join(hubSide.remote, "hooks", "pre-receive");
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+    chmodSync(hook, 0o755);
+    const failed = backlog(hubSide, ["ingest"]);
+    expect(failed.status).toBe(1);
+    expect(hubIds()).toEqual(expect.arrayContaining(["B-5", "B-6"]));
+    expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toHaveLength(2);
+    rmSync(hook);
+    const again = backlog(hubSide, ["ingest"]);
+    expect(again).toMatchObject({ status: 0, out: "nothing new in the inbox" });
+    expect(hubIds().filter((id) => /^B-\d+$/.test(id))).not.toContain("B-7");
+    expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
+  }, 120_000);
+});
+
+describe("finding the switch", () => {
+  it("a clone that hasn't fetched the switch writes to the hub, and the store gets no backlog commit", () => {
+    // A store with no switch yet, as this checkout's clone last saw it; the move then adds it.
+    rmSync(hubSide.remote, { recursive: true, force: true });
+    execFileSync("git", ["init", "-q", "--bare", hubSide.remote]);
+    seed(hubSide, { [STORE_BACKLOG]: texts.backlog, [STORE_ARCHIVE]: texts.archive, [STORE_INBOX]: INBOX });
+    expect(backlog(hubSide, ["list"]).status).toBe(0);
+    seed(hubSide, { [SWITCH]: '{ "v": 1 }\n' });
+    const commits = Number(git(hubSide.remote, "rev-list", "--count", BRANCH));
+    const r = backlog(hubSide, ["add", "bug", "Fence post leans", "--prd", "garden"]);
+    expect(r).toMatchObject({ status: 0, out: "added B-5" });
+    expect(hubIds()).toContain("B-5");
+    expect(Number(git(hubSide.remote, "rev-list", "--count", BRANCH))).toBe(commits);
+    frozen();
+  }, 120_000);
+
+  it("a moved project's add takes no lock, and its note makes no fetch of the store", () => {
+    expect(backlog(hubSide, ["list"]).status).toBe(0); // the clone holds the switch
+    const lock = join(hubSide.dir, ".git", "sample-backlog.lock");
+    mkdirSync(lock);
+    const added = backlog(hubSide, ["add", "bug", "Fence post leans", "--prd", "garden"]);
+    expect(added).toMatchObject({ status: 0, out: "added B-5" });
+    expect(existsSync(lock)).toBe(true);
+    rmSync(lock, { recursive: true });
+    // Every fetch of the store from this clone leaves a mark (and fails).
+    const mark = join(root, "fetched");
+    rmSync(mark, { force: true });
+    git(
+      storeFor(hubSide.remote, { env: { RISA_INBOX_STORE: hubSide.clones } }).dir,
+      "config",
+      "remote.origin.uploadpack",
+      `touch ${mark}; false`,
+    );
+    expect(backlog(hubSide, ["note", "B-5", "the post is concrete"])).toMatchObject({ status: 0 });
+    expect(existsSync(mark)).toBe(false);
+    expect(
+      call("backlog.read", { project: "sample" }).items.find((/** @type {any} */ x) => x.id === "B-5").notes,
+    ).toContain("the post is concrete");
+    // The mark is real: ingest reads the store's inbox, so it fetches.
+    backlog(hubSide, ["ingest"]);
+    expect(existsSync(mark)).toBe(true);
+  }, 120_000);
+
+  it("a project with no switch never asks the hub, and its writes still take the lock", () => {
+    const lock = join(gitSide.dir, ".git", "sample-backlog.lock");
+    mkdirSync(lock);
+    const old = new Date(Date.now() - 120_000);
+    utimesSync(lock, old, old); // stale: a writer takes it over, and removes it when done
+    const r = backlog(gitSide, ["add", "bug", "Fence post leans", "--prd", "garden"], {
+      env: { RISA_HUB_URL: DEAD_HUB },
+    });
+    expect(r).toMatchObject({ status: 0, out: "added B-5" });
+    expect(existsSync(lock)).toBe(false);
+    expect(backlog(gitSide, ["list"], { env: { RISA_HUB_URL: "" } }).status).toBe(0);
+  }, 120_000);
+});
+
+describe("a moved project without its hub", () => {
+  it("a dead hub: reads end in one line, exit 69, nothing from the frozen files", () => {
+    for (const args of [["list"], ["prd", "list", "--json"]]) {
+      const r = backlog(hubSide, args, { env: { RISA_HUB_URL: DEAD_HUB } });
+      expect(r.status).toBe(69);
+      expect(r.out).toBe("");
+      expect(r.err).toMatch(/^backlog: the hub is down \(.+\); nothing was read or written$/);
+    }
+  }, 120_000);
+
+  it("no hub configured: list and add end in the no-hub line, exit 69", () => {
+    for (const args of [["list"], ["add", "bug", "Fence post leans"]]) {
+      const r = backlog(hubSide, args, { env: { RISA_HUB_URL: "" } });
+      expect(r).toEqual({
+        status: 69,
+        out: "",
+        err: "backlog: sample's backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)",
+      });
+    }
+  }, 60_000);
+
+  it("a dead hub: both inbox adds file the line in git without the look-alike check", () => {
+    const env = { RISA_HUB_URL: DEAD_HUB };
+    const r = backlog(hubSide, ["inbox", "add", "bug", "Gate creaks in the wind"], { env });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out.split("\n").at(-1)).toBe(HUB_DOWN_LINE);
+    expect(r.err).not.toMatch(/\n\s+at /);
+    const cwd = join(root, "outside");
+    mkdirSync(cwd, { recursive: true });
+    const { RISA_CONFIG: _, ...cliEnv } = baseEnv(hubSide, env);
+    const c = runGroup("node", [STORE_CLI, "add", "--project", "sample", "bug", "Hose reel jams"], {
+      cwd,
+      encoding: "utf8",
+      env: cliEnv,
+    });
+    expect(c.status, String(c.stderr)).toBe(0);
+    expect(String(c.stdout).trim().split("\n").at(-1)).toBe(HUB_DOWN_LINE);
+    expect(String(c.stderr)).not.toMatch(/\n\s+at /);
+    const lines = fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text);
+    expect(lines).toEqual(expect.arrayContaining(["Gate creaks in the wind", "Hose reel jams"]));
+  }, 120_000);
+});

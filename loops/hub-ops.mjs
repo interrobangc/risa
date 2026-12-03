@@ -94,13 +94,15 @@
 //   the items ({ n, id, type, title, status, prd, owner, commit, waits, notify, notes,
 //   archived }) by n, the topics ({ topic, pos, flags, held, after, hot, notes, review,
 //   archived }) by pos, unarchived only; the archived ones too with ARCHIVED. Null without a
-//   row.
+//   row. One state: the project's row is read first, held for share. ARCHIVEPREAMBLE null:
+//   no archive file (import and write store a null as null, "" as "").
 // - backlog.write({ project, rev, put?, drop?, topics?, preamble?, archivePreamble?, queue? }):
 //   in one transaction holding PROJECT's row (REV 0 creates a missing one). With QUEUE
 //   ({ key, n }) and queues[key] >= n: { ok: true, already: true }, nothing stored, whatever
 //   REV. REV not the row's: { ok: false }, nothing stored. Else upserts each of PUT (items,
 //   their n given or the id's number) by n, deletes each n of DROP, replaces all PROJECT's
-//   topic rows (archived ones included) with TOPICS when given, sets the texts when given,
+//   topic rows (archived ones included) with TOPICS when given, sets the texts when given
+//   (ARCHIVEPREAMBLE given as null: no archive file),
 //   raises rev by one, sets live_at when null and queues[key] to n: { ok: true, rev }.
 // - backlog.import({ project, items, topics, preamble, archivePreamble }): { ok: false,
 //   live: true } for a live project; else in one transaction replaces PROJECT's items,
@@ -770,8 +772,13 @@ async function importAsks(db, a) {
 
 // ----- The backlog (fleet-backlog slice 1) -----
 
-/** The backlog migration's number, from the release's files (renumbered at landing). */
-export const backlogSchema = () => migrationFiles().find((f) => f.name === "backlog")?.n ?? Infinity;
+/** The newest backlog migration's number (`backlog`, `backlog-…`), from the release's files (renumbered at landing). */
+export const backlogSchema = () => {
+  const ns = migrationFiles()
+    .filter((f) => f.name === "backlog" || f.name.startsWith("backlog-"))
+    .map((f) => f.n);
+  return ns.length ? Math.max(...ns) : Infinity;
+};
 
 /** NAME's project, the hub checked to hold the backlog tables first. */
 async function backlogProject(db, name, a) {
@@ -848,8 +855,10 @@ async function backlogRead(db, a) {
   const project = await backlogProject(db, "backlog.read", a);
   const all = Boolean(a.archived);
   return db.tx(async (t) => {
+    // Shared lock on the project's row first: a write (which holds it for update) is
+    // either wholly before the item and topic reads or wholly after them.
     const [p] = await t.query(
-      "select rev, preamble, archive_preamble from backlog_projects where project = $1",
+      "select rev, preamble, archive_preamble from backlog_projects where project = $1 for share",
       [project],
     );
     if (!p) return null;
@@ -866,7 +875,7 @@ async function backlogRead(db, a) {
     return {
       rev: Number(p.rev),
       preamble: p.preamble,
-      archivePreamble: p.archive_preamble,
+      archivePreamble: p.archive_preamble ?? null,
       items: items.map(itemRow),
       topics: topics.map(topicRow),
     };
@@ -910,10 +919,18 @@ async function backlogWrite(db, a) {
     }
     const [r] = await t.query(
       `update backlog_projects set rev = rev + 1, live_at = coalesce(live_at, now()),
-         preamble = coalesce($2, preamble), archive_preamble = coalesce($3, archive_preamble),
+         preamble = coalesce($2, preamble),
+         archive_preamble = case when $6::boolean then $3 else archive_preamble end,
          queues = case when $4::text is null then queues else jsonb_set(queues, array[$4::text], to_jsonb($5::int)) end
        where project = $1 returning rev`,
-      [project, a.preamble ?? null, a.archivePreamble ?? null, queue?.key ?? null, queue?.n ?? null],
+      [
+        project,
+        a.preamble ?? null,
+        a.archivePreamble == null ? null : String(a.archivePreamble),
+        queue?.key ?? null,
+        queue?.n ?? null,
+        Object.hasOwn(a, "archivePreamble"),
+      ],
     );
     return { ok: true, rev: Number(r.rev) };
   });
@@ -936,7 +953,7 @@ async function backlogImport(db, a) {
     await t.query(
       `update backlog_projects set rev = 1, preamble = $2, archive_preamble = $3, queues = '{}'
          where project = $1`,
-      [project, String(a.preamble ?? ""), String(a.archivePreamble ?? "")],
+      [project, String(a.preamble ?? ""), a.archivePreamble == null ? null : String(a.archivePreamble)],
     );
     return { ok: true, items: items.length, topics: topics.length };
   });

@@ -109,10 +109,10 @@ const ARCHIVE_NO_TABLE = archiveText([]);
 
 /** `changes` applied to `rows`, as the hub's write would. @param {ReturnType<typeof toRows>} rows @param {ReturnType<typeof changes>} ch */
 function apply(rows, ch) {
-  const put = new Set(ch.put.map((r) => r.id));
+  const put = new Set(ch.put.map((r) => r.n));
   const drop = new Set(ch.drop);
   return {
-    items: [...rows.items.filter((r) => !put.has(r.id) && !drop.has(r.id)), ...ch.put],
+    items: [...rows.items.filter((r) => !put.has(r.n) && !drop.has(r.n)), ...ch.put],
     topics: ch.topics ?? rows.topics,
     preamble: ch.preamble ?? rows.preamble,
     archivePreamble: "archivePreamble" in ch ? ch.archivePreamble : rows.archivePreamble,
@@ -169,6 +169,11 @@ describe("normal", () => {
     const dup = `${BACKLOG}\n### B-4 · chore · Rake leaves again\n\n- status: inbox\n- prd:\n- owner:\n- commit:\n`;
     expect(normal({ backlog: dup, archive: null })).toEqual({ first: "B-4" });
   });
+
+  it("refuses an id in both the backlog and the archive (RISA-1883)", () => {
+    const again = ARCHIVE_WITH_TABLE.replace(/B-2/g, "B-4").replace("Old hinge", "Rake leaves");
+    expect(normal({ backlog: BACKLOG, archive: again })).toEqual({ first: "B-4" });
+  });
 });
 
 describe("changes", () => {
@@ -217,6 +222,13 @@ describe("changes", () => {
       put: [],
       drop: [],
     });
+  });
+
+  it("drops the removed items by number, as the hub's write takes them (RISA-1880)", () => {
+    const gone = edited((b) => {
+      b.items = b.items.filter((i) => i.id !== "B-3");
+    });
+    expect(changes(before, gone)).toEqual({ put: [], drop: [3] });
   });
 
   it("gives the after state applied to the before state", () => {
