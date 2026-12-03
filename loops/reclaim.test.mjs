@@ -118,7 +118,8 @@ beforeAll(() => {
   ])
     git(main, "config", k, v);
   copyLoops(main, {
-    roots: ["loops/slice-fields.mjs", "loops/config.mjs", "loops/host.mjs"],
+    // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
+    roots: ["loops/slice-fields.mjs", "loops/config.mjs", "loops/host.mjs", "ci/tier-data.mjs"],
     extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
   });
   config = stubHookConfig(main);

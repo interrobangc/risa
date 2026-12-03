@@ -1,13 +1,24 @@
 // time-gate.mjs: each verdict, the quiet rule, unarmed fails, a breach's lines,
 // the gates' data and the CLI. Fictional file names and times only.
-import { spawnSync } from "node:child_process";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_LIMITS, gatesFrom, gatesProblems, measureForMode } from "../ci/tier-data.mjs";
-import { parseTimed, runCli, timeGate } from "./time-gate.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
+import {
+  DEFAULT_LIMITS,
+  gatesFrom,
+  gatesProblems,
+  measureForMode,
+  parseTimed,
+  runCli,
+  timeGate,
+} from "./time-gate.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const FIXTURE_PROJECT = `${HERE}fixture-project/risa.json`;
+/** The fixture project's tier data, its gates included. */
+const FIXTURE_TIERS = `${HERE}fixture-project/tiers.json`;
 
 const armed = { aim: 300, cutoff: 360, armed: true };
 const unarmed = { ...armed, armed: false };
@@ -316,11 +327,48 @@ describe("the CLI", () => {
   });
 
   it("runs as a command on the fixture project's gates' data", () => {
-    const r = spawnSync("node", [HERE + "time-gate.mjs", "--measure", "unit", "--seconds", "100"], {
+    const r = runGroup("node", [HERE + "time-gate.mjs", "--measure", "unit", "--seconds", "100"], {
       encoding: "utf8",
       env: { ...process.env, RISA_CONFIG: FIXTURE_PROJECT },
     });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^ok\nTime gate unit: 1m40s \(100 s\); aim 5m00s, cutoff 6m00s: ok\.\n$/);
+  });
+});
+
+describe("a vendored copy (RISA-1915)", () => {
+  const node = (/** @type {string} */ file, /** @type {string[]} */ args) =>
+    runGroup("node", [file, ...args], { encoding: "utf8", env: { ...process.env, RISA_CONFIG: "" } });
+
+  it("imports only Node's built-ins", () => {
+    const text = readFileSync(HERE + "time-gate.mjs", "utf8");
+    const specs = [...text.matchAll(/^import\s(?:[^"';]*?\sfrom\s)?["']([^"']+)["']/gm)].map((m) => m[1]);
+    expect(specs.length).toBeGreaterThan(0);
+    expect(specs.filter((s) => !s?.startsWith("node:"))).toEqual([]);
+  });
+
+  it("alone in a folder, given --tiers, prints the in-repo run's verdict", () => {
+    const dir = testTempDir("time-gate-vendored-");
+    copyFileSync(HERE + "time-gate.mjs", join(dir, "time-gate.mjs"));
+    for (const seconds of ["100", "330", "400"]) {
+      const args = ["--tiers", FIXTURE_TIERS, "--measure", "unit", "--seconds", seconds];
+      const inRepo = node(HERE + "time-gate.mjs", args);
+      const vendored = node(join(dir, "time-gate.mjs"), args);
+      expect(inRepo).toMatchObject({ status: 0, stderr: "" });
+      expect(vendored).toMatchObject({ status: 0, stderr: "", stdout: inRepo.stdout });
+    }
+  });
+
+  it("exits 2 with one line for a --tiers file with broken gates", () => {
+    const dir = testTempDir("time-gate-vendored-");
+    copyFileSync(HERE + "time-gate.mjs", join(dir, "time-gate.mjs"));
+    const tiers = join(dir, "tiers.json");
+    writeFileSync(tiers, JSON.stringify({ gates: { measures: { unit: { aim: 400 }, e2e: [] } } }));
+    const r = node(join(dir, "time-gate.mjs"), ["--tiers", tiers, "--measure", "unit", "--seconds", "1"]);
+    expect(r).toMatchObject({ status: 2, stdout: "" });
+    expect(r.stderr.split("\n")).toEqual([
+      expect.stringMatching(/^time-gate: gates\.measures\.unit\.aim: .*; /),
+      "",
+    ]);
   });
 });
