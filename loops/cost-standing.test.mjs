@@ -132,6 +132,10 @@ describe("standingTranscripts", () => {
     expect(standingTranscripts(events, { since: 2500, files })).toEqual([
       { path: sub, kind: "tender", subagent: true },
     ]);
+    // A file whose mtime equals the stamp is read.
+    expect(standingTranscripts(events, { since: 3000, files })).toEqual([
+      { path: sub, kind: "tender", subagent: true },
+    ]);
     expect(standingTranscripts(events, { since: null, files: new Map([[t, 1]]) })).toEqual([
       { path: t, kind: "tender", subagent: false },
     ]);
@@ -240,18 +244,21 @@ describe("sweepStanding", () => {
   it("reads a transcript written after its start but before its end on the next run", () => {
     const fx = fixture();
     const p = project();
+    // The run's clock a minute ahead of the filesystem's: the write's mtime falls below
+    // now() at the start, as a coarse filesystem clock's can (RISA-1850).
+    const now = () => Date.now() + 60_000;
     let wrote = false;
     const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
       if (!wrote) appendFileSync(fx.files.backlog, `${reply("sb-b3", 50)}\n`);
       wrote = true;
       return hubCall(op, a, { env: fx.env });
     };
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toMatchObject({
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub, now })).toMatchObject({
       status: "put",
       rows: 4,
     });
     expect(costRows(p, { topic: "backlog" }, { env: fx.env }).map((r) => r.id)).toEqual(["sb-b1", "sb-b2"]);
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env })).toEqual({
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, now })).toEqual({
       status: "put",
       rows: 3,
       files: 1,
