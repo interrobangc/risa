@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // coordinator: the coordinator's threads in flight, as notes on the hub (agent-roles).
 //
-//   coordinator [--json]        first line `coordinator: live` or `coordinator: none` (a live
+//   coordinator [--notes|--json] first line `coordinator: live` or `coordinator: none` (a live
 //                               session record named `coordinator`, kind `coordinator`:
-//                               coordinatorLive); then each open note: its id, age and text.
-//                               --json: { live, notes } (notes null with no hub)
+//                               coordinatorLive); then the open notes' count (RISA-1962: most
+//                               callers want only the live line). --notes: each open note, its
+//                               id, age and text (the coordinator's start).
+//                               --json: { live, notes } with every note (notes null with no hub)
 //   coordinator note <text…>    files one note (at most 500 characters) and prints its id
 //   coordinator done <id>…      removes those notes; says how many
 //
@@ -34,14 +36,17 @@ import { COORDINATOR, coordinatorLive, coordinatorLiveIn } from "./coordinator-l
 export { COORDINATOR, coordinatorLive, coordinatorLiveIn };
 
 /**
- * The bare command's text: the live line, then each note (id, age, text), or `notes: none`,
- * or with NOTES null `notes: no hub configured`. Pure.
+ * The command's text: the live line, then `notes: <n> open (--notes to list)`, or with LIST
+ * each note (id, age, text); `notes: none` with none, and with NOTES null `notes: no hub
+ * configured`. Pure.
  * @param {boolean} live @param {{ id: number, text: string, at: string }[] | null} notes @param {number} now
+ * @param {{ list?: boolean }} [opts]
  */
-export function formatNotes(live, notes, now) {
+export function formatNotes(live, notes, now, { list = false } = {}) {
   const head = `coordinator: ${live ? "live" : "none"}`;
   if (notes === null) return `${head}\nnotes: no hub configured`;
   if (!notes.length) return `${head}\nnotes: none`;
+  if (!list) return `${head}\nnotes: ${notes.length} open (--notes to list)`;
   return [head, ...notes.map((n) => `${n.id}  ${span(now - Date.parse(n.at))}  ${n.text}`)].join("\n");
 }
 
@@ -59,7 +64,7 @@ function sessionsIn(/** @type {string} */ dir) {
   }
 }
 
-const USAGE = `usage: ${toolCmd.prd} coordinator [--json] | note <text…> | done <id>…`;
+const USAGE = `usage: ${toolCmd.prd} coordinator [--notes|--json] | note <text…> | done <id>…`;
 
 /**
  * The CLI; returns the exit code.
@@ -123,7 +128,8 @@ export function main(argv, procEnv = process.env) {
     }
   }
   const json = sub === "--json";
-  if (args.length > (json ? 1 : 0)) {
+  const list = sub === "--notes";
+  if (args.length > (json || list ? 1 : 0)) {
     console.error(USAGE);
     return 2;
   }
@@ -137,7 +143,9 @@ export function main(argv, procEnv = process.env) {
       if (!json) console.log(formatNotes(live, [], Date.now()).split("\n")[0]);
       return failed(e);
     }
-  console.log(json ? JSON.stringify({ live, notes }, null, 2) : formatNotes(live, notes, Date.now()));
+  console.log(
+    json ? JSON.stringify({ live, notes }, null, 2) : formatNotes(live, notes, Date.now(), { list }),
+  );
   return 0;
 }
 

@@ -104,16 +104,18 @@ describe("coordinatorLive and formatNotes", () => {
     expect(coordinatorLive()).toBe(false);
   });
 
-  it("prints the live line, then each note's id, age and text, or none, or no hub", () => {
+  it("prints the live line, then the count, or with list each note's id, age and text, or none, or no hub", () => {
     const notes = [
       { id: 3, text: "pantry waits on the oven fix", at: new Date(NOW - 5 * 60_000).toISOString() },
       { id: 7, text: "ship v1.2 once slice 4 lands", at: new Date(NOW - 2 * 3600_000).toISOString() },
     ];
-    expect(formatNotes(true, notes, NOW)).toBe(
+    expect(formatNotes(true, notes, NOW)).toBe("coordinator: live\nnotes: 2 open (--notes to list)");
+    expect(formatNotes(true, notes, NOW, { list: true })).toBe(
       "coordinator: live\n3  5m  pantry waits on the oven fix\n7  2h  ship v1.2 once slice 4 lands",
     );
     expect(formatNotes(false, [], NOW)).toBe("coordinator: none\nnotes: none");
     expect(formatNotes(false, null, NOW)).toBe("coordinator: none\nnotes: no hub configured");
+    expect(formatNotes(false, [], NOW, { list: true })).toBe("coordinator: none\nnotes: none");
   });
 });
 
@@ -167,7 +169,8 @@ describe("risa coordinator", () => {
     const other = project("pantry");
     expect(other.run(["note", "pantry's own thread"]).status).toBe(0);
 
-    const listed = p.run([]);
+    expect(p.run([]).stdout.trim()).toBe("coordinator: none\nnotes: 1 open (--notes to list)");
+    const listed = p.run(["--notes"]);
     expect(listed.status).toBe(0);
     const lines = listed.stdout.trim().split("\n");
     expect(lines[0]).toBe("coordinator: none");
@@ -190,6 +193,7 @@ describe("risa coordinator", () => {
     expect(again.status).toBe(0);
     expect(again.stdout.trim()).toBe(`none removed: no open note ${id}`);
     expect(p.run([]).stdout.trim()).toBe("coordinator: live\nnotes: none");
+    expect(p.run(["--notes", "--json"]).status).toBe(2);
   }, 90_000); // each CLI run opens the PGlite folder: about 2 s
 
   it("is none for a live record of another kind", () => {
