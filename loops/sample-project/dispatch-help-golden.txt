@@ -1,0 +1,18 @@
+dispatch: the dispatcher. Started once in a terminal tab of its own
+and left there; every tick it gathers the facts, asks the pick
+(dispatch-pick.mjs) for one action and does it, then logs the action and
+why it passed every other topic over.
+
+  dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
+  dispatch --once                one tick, then exit
+  dispatch --dry-run             one tick's pick, printed: writes and opens nothing
+  dispatch --pause [<why>]       the running dispatcher (and any later one) does nothing
+  dispatch --pause --until <id> [<why>]   the same, lifted by the first tick that finds ID in a
+                                          shipped release (the hub's `releases` records): it
+                                          logs `pause lifted: <id> is in v<x>` and files a
+                                          report; a down hub keeps the pause (dispatch-hold.mjs)
+  dispatch --resume              undo --pause
+  dispatch --stop                end the running dispatcher (TERM; waits
+                                          RISA_DISPATCH_STOP_SECS, 10, for it to go)
+  dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
+                                          command (its current release) in a background tab, keeping
