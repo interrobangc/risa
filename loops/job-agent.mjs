@@ -24,7 +24,8 @@
 // --title side-<id> --session side-<id> --background` in the job's cwd, which opens the
 // tab and waits for the session's record to go live; the tab runs `session.sh side-<id>
 // --kind side -- --model <m> --remote-control side-<id> "<prompt + addendum>"` with
-// RISA_JOB_ID, RISA_JOBS_DIR, RISA_SESSIONS_DIR and RISA_CLAUDE_CONFIG_DIR the record's
+// RISA_JOB_ID, RISA_JOBS_DIR, RISA_SESSIONS_DIR, the caller's RISA_MACHINE_CONFIG (when
+// set, even empty) and RISA_CLAUDE_CONFIG_DIR the record's
 // configDir (so a runner the tick re-armed under the dispatcher's environment still opens
 // it in the caller's folder); then every RISA_JOB_POLL_MS it looks for the result file
 // and at the session's record (sessions.mjs isLive). The result: its text appended to
@@ -124,16 +125,21 @@ const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 
 /**
  * The command line a side session's tab runs: from the job's cwd, session.sh with the
- * job's environment, the prompt read from the record (`job-agent.mjs prompt`). Pure.
- * @param {{ loops: string, cwd: string, id: string, session: string, model: string, jobs: string, sessions: string, configDir: string }} o
+ * job's environment, the prompt read from the record (`job-agent.mjs prompt`). A tab
+ * starts from the terminal's environment, not the caller's, so the caller's
+ * RISA_MACHINE_CONFIG goes along when it is set, an empty one too (machineConfig
+ * undefined: unset, left out). Pure.
+ * @param {{ loops: string, cwd: string, id: string, session: string, model: string, jobs: string, sessions: string, configDir: string, machineConfig?: string }} o
  */
-export function tabLine({ loops, cwd, id, session, model, jobs, sessions, configDir }) {
+export function tabLine({ loops, cwd, id, session, model, jobs, sessions, configDir, machineConfig }) {
+  /** @type {Record<string, string>} */
   const vars = {
     RISA_JOB_ID: id,
     RISA_JOBS_DIR: jobs,
     RISA_SESSIONS_DIR: sessions,
     RISA_CLAUDE_CONFIG_DIR: configDir,
   };
+  if (machineConfig !== undefined) vars.RISA_MACHINE_CONFIG = machineConfig;
   const env = Object.entries(vars).map(([k, v]) => `${k}=${sq(v)}`);
   const prompt = `"$(node ${sq(join(loops, "job-agent.mjs"))} prompt ${sq(jobs)} ${sq(id)})"`;
   return [
@@ -346,6 +352,7 @@ export function superviseAgent(record, env) {
     jobs: dir,
     sessions,
     configDir,
+    machineConfig: env.RISA_MACHINE_CONFIG,
   });
   const launcher = spawn(
     "bash",

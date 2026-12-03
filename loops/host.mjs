@@ -53,7 +53,8 @@
 //       variable that gives the session's claude its config folder (`NAME=<dir>`:
 //       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
 //       nothing names one, leave it as it is), then the settings its kind runs with
-//       as one line of JSON (sessionSettings, a side's with its job result Stop hook;
+//       as one line of JSON (sessionSettings, a side's with its job result Stop hook and
+//       the usage status line and StopFailure hook;
 //       empty: none), then `hooks` when they
 //       carry Risa's hooks (settingsFor; empty: not). SESSION: the session's name, whose record's `account`
 //       (a listed one) comes before the current account. Exit 2 on a machine config
@@ -1090,10 +1091,21 @@ export function sessionSettings(
 ) {
   const file = settingsFor(kind);
   let settings = withSettings(file ? jsonOr(file) : null, dropsFor(dropRoleOf(kind, session), { env }));
-  // A side agent in a tab (RISA-1926) carries its job's result writer, as a headless one does.
+  // A side agent in a tab (RISA-1926) carries its job's result writer, as a headless one
+  // does, and the usage readers (the status line, the StopFailure hook) of the context
+  // settings, so the drain reads its own account's usage; not the context watch.
   if (kind === "side") {
+    const usage = jsonOr(join(HERE, "context-settings.json")) ?? {};
     const hooks = settings?.hooks ?? {};
-    settings = { ...settings, hooks: { ...hooks, Stop: [...(hooks.Stop ?? []), JOB_RESULT_HOOK] } };
+    settings = {
+      ...settings,
+      ...(usage.statusLine ? { statusLine: usage.statusLine } : {}),
+      hooks: {
+        ...hooks,
+        ...(usage.hooks?.StopFailure ? { StopFailure: usage.hooks.StopFailure } : {}),
+        Stop: [...(hooks.Stop ?? []), JOB_RESULT_HOOK],
+      },
+    };
   }
   return settings ? JSON.stringify(settings) : "";
 }

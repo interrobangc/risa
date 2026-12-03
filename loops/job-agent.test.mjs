@@ -18,7 +18,7 @@ import { copyLoops } from "./test-loops-files.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { agentPrompt, isResult, parseAgentArgs, resultPath, stopHook } from "./job-agent.mjs";
+import { agentPrompt, isResult, parseAgentArgs, resultPath, stopHook, tabLine } from "./job-agent.mjs";
 import { readRecords } from "./job.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 
@@ -47,25 +47,34 @@ const SCRIPTS = {
 };
 
 // The stub claude: logs its args, its CLAUDE_CONFIG_DIR and the job's environment, then
-// stays up until it is ended (end-session.sh's TERM, or the test's KILL).
+// stays up until it is ended (end-session.sh's TERM, or the test's KILL). It runs outside
+// any runGroup (the tab detaches it), so it has its own watchdog: it exits (3) once the
+// test's process (STUB_TEST_PID) is gone, and after STUB_MAX_MS (2 minutes) at most, so
+// nothing outlives a killed test.
 const STUB = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 const e = process.env;
+const gone = () => { try { process.kill(Number(e.STUB_TEST_PID), 0); return false; } catch (x) { return x.code !== "EPERM"; } };
+if (gone()) process.exit(3);
 fs.appendFileSync(path.join(e.STUB_STATE, "calls"), JSON.stringify({ args: process.argv.slice(2),
   dir: e.CLAUDE_CONFIG_DIR ?? null, pid: process.pid, job: e.RISA_JOB_ID, name: e.RISA_SESSION_NAME,
-  jobs: e.RISA_JOBS_DIR }) + "\\n");
+  jobs: e.RISA_JOBS_DIR, machine: e.RISA_MACHINE_CONFIG ?? null, hook: e.RISA_CONTEXT_HOOK ?? null }) + "\\n");
 process.on("SIGTERM", () => process.exit(143));
-setInterval(() => {}, 1000);
+setInterval(() => { if (gone()) process.exit(3); }, 200);
+setTimeout(() => process.exit(3), Number(e.STUB_MAX_MS) || 120000);
 `;
 
 // The stub tmux, the tab opener: logs its args; a new window runs its line in the
-// background, as tmux does; there is never a session to find.
+// background, as tmux does, without the caller's RISA_MACHINE_CONFIG (a real tab starts
+// from the terminal's environment); there is never a session to find.
 const TMUX = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path"), { spawn } = require("child_process");
 const a = process.argv.slice(2);
 fs.appendFileSync(path.join(process.env.STUB_STATE, "tabs"), JSON.stringify(a) + "\\n");
 if (a[0] === "has-session") process.exit(1);
-spawn("sh", ["-c", a.at(-1)], { detached: true, stdio: "ignore" }).unref();
+const env = { ...process.env };
+delete env.RISA_MACHINE_CONFIG;
+spawn("sh", ["-c", a.at(-1)], { detached: true, stdio: "ignore", env }).unref();
 `;
 
 describe("agentPrompt and isResult", () => {
@@ -87,6 +96,26 @@ describe("agentPrompt and isResult", () => {
     expect(isResult("Job result: j-2\n", "j-1")).toBe(false);
     expect(isResult("Job result: j-1 and more", "j-1")).toBe(false);
     expect(isResult(undefined, "j-1")).toBe(false);
+  });
+});
+
+describe("tabLine", () => {
+  const o = {
+    loops: "/t/loops",
+    cwd: "/p",
+    id: "j-1",
+    session: "side-j-1",
+    model: "opus",
+    jobs: "/p/jobs",
+    sessions: "/p/sessions",
+    configDir: "/c",
+  };
+  it("carries the caller's RISA_MACHINE_CONFIG into the tab, an empty one too, and none when unset", () => {
+    expect(tabLine({ ...o, machineConfig: "/m/machine.json" })).toContain(
+      "RISA_MACHINE_CONFIG='/m/machine.json'",
+    );
+    expect(tabLine({ ...o, machineConfig: "" })).toContain("RISA_MACHINE_CONFIG='' ");
+    expect(tabLine(o)).not.toContain("RISA_MACHINE_CONFIG");
   });
 });
 
@@ -175,6 +204,7 @@ describe("risa job agent", () => {
       RISA_JOB_POLL_MS: "50",
       RISA_JOB_KILL_GRACE: "2",
       RISA_SIGNAL: "off",
+      STUB_TEST_PID: String(process.pid),
     };
     for (const k of [
       "RISA_CONFIG",
@@ -266,6 +296,17 @@ describe("risa job agent", () => {
     throw new Error("timed out");
   };
 
+  it("the stub claude exits on its own once the test's process is gone", () => {
+    const dead = runGroup("true").pid;
+    const state = join(root, "stub-alone");
+    mkdirSync(state, { recursive: true });
+    const r = runGroup(join(root, "claude-stub"), [], {
+      limit: 20,
+      env: { ...baseEnv, STUB_STATE: state, STUB_TEST_PID: String(dead) },
+    });
+    expect(r.status).toBe(3);
+  });
+
   it("refuses with one line where no terminal tab can open", () => {
     const c = setup({}, { RISA_TMUX: "" });
     const r = c.cli(["agent", "--", "anything"]);
@@ -298,7 +339,14 @@ describe("risa job agent", () => {
     expect(rec).toMatchObject({ kind: "side", model: "opus", remote: `side-${id}` });
     expect(rec.headless).toBeFalsy();
     const call = c.calls().find((x) => x.job === id);
-    expect(call).toMatchObject({ pid: rec.pid, name: `side-${id}`, jobs: c.jobs });
+    // The caller's machine config reaches it through the tab's line, and the usage hooks' variable.
+    expect(call).toMatchObject({
+      pid: rec.pid,
+      name: `side-${id}`,
+      jobs: c.jobs,
+      machine: c.env.RISA_MACHINE_CONFIG,
+    });
+    expect(call.hook).toMatch(/context\.mjs$/);
     expect(call.args).not.toContain("--bg");
     expect(call.args.at(-1)).toBe(agentPrompt("Count the fixtures.", id));
     const arg = (/** @type {string} */ flag) => call.args[call.args.indexOf(flag) + 1];
@@ -306,6 +354,11 @@ describe("risa job agent", () => {
     expect(arg("--remote-control")).toContain(`side-${id}`);
     // Its settings carry the job's result writer as a Stop hook.
     expect(arg("--settings")).toContain('job-agent.mjs\\" stop-hook');
+    // And the usage readers (the status line, the StopFailure hook), not the context watch.
+    const settings = JSON.parse(arg("--settings"));
+    expect(settings.statusLine.command).toContain("usage.mjs");
+    expect(JSON.stringify(settings.hooks.StopFailure)).toContain("usage.mjs");
+    expect(settings.hooks.PreToolUse).toBeUndefined();
 
     const hookEnv = {
       RISA_JOBS_DIR: c.jobs,
