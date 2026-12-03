@@ -100,7 +100,8 @@
         "loops/service-serve.mjs",
         "loops/service-state.mjs",
         "loops/service.mjs",
-        "loops/setup.mjs"
+        "loops/setup.mjs",
+        "loops/types-link.mjs"
       ]
     },
     {
