@@ -23,6 +23,7 @@ import {
   workFiles,
 } from "./check-plan.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
+import { prdChange } from "./prd-commands.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
@@ -996,6 +997,96 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     } finally {
       removeTemp(repo);
     }
+  });
+});
+
+describe("scriptTests: the tests reaching a script through prd.sh's shared code, bin/risa or a fixture (RISA-1404)", () => {
+  const PRD = [
+    "#!/usr/bin/env bash",
+    "shared() { echo shared; }",
+    "case ${1:-} in",
+    "  serve) shared ;;",
+    "  stack) shared ;;",
+    "esac",
+    "",
+  ].join("\n");
+  /** prd.sh with line AT (1-based) replaced, and the prdChange the hook reads for it. */
+  const edit = (/** @type {number} */ at) => {
+    const lines = PRD.split("\n");
+    lines[at - 1] += " # changed";
+    return prdChange(PRD, lines.join("\n"), [{ oldStart: at, oldCount: 1, newStart: at, newCount: 1 }]);
+  };
+  const RUNS = [
+    { file: "loops/serve-run.test.mjs", text: 'spawnSync("bash", [join(main, "loops/prd.sh"), "serve"]);\n' },
+    { file: "loops/stack-run.test.mjs", text: 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack"]);\n' },
+    { file: "loops/recover-down.test.mjs", text: 'import { recover } from "./recover-fixture.mjs";\n' },
+  ];
+  const HELPERS = [
+    {
+      file: "loops/recover-fixture.mjs",
+      text:
+        "// The permission mode session.sh gives claude.\n" +
+        'for (const f of readdirSync(HERE)) copyFileSync(join(HERE, f), join(main, "loops", f));\n' +
+        'spawnSync("bash", [join(main, "loops/prd.sh"), "recover"]);\n',
+    },
+  ];
+
+  it("a prd.sh change outside its arms lists every test running it, a fixture's too; an arm's alone keeps the narrowed list", () => {
+    const outside = edit(2);
+    expect(outside).toBeNull();
+    expect(scriptTests(["loops/prd.sh"], RUNS, [], outside, HELPERS).tests).toEqual([
+      "loops/recover-down.test.mjs",
+      "loops/serve-run.test.mjs",
+      "loops/stack-run.test.mjs",
+    ]);
+    const arm = edit(4);
+    expect(arm).toEqual({ help: null, cases: ["serve"] });
+    expect(scriptTests(["loops/prd.sh"], RUNS, [], arm, HELPERS).tests).toEqual(["loops/serve-run.test.mjs"]);
+  });
+
+  it("a bin/risa change lists the tests copying it by its parts or faking a risa that calls prd.sh", () => {
+    const tests = [
+      {
+        file: "loops/types-link.test.mjs",
+        text: 'copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));\n',
+      },
+      {
+        file: "loops/serve-cwd.test.mjs",
+        text:
+          'writeFileSync(join(bin, "risa"), `exec bash ${join(main, "loops/prd.sh")} "$@"`);\n' +
+          'spawnSync("bash", [join(main, "loops/prd.sh"), "serve"]);\n',
+      },
+      { file: "loops/pin.test.mjs", text: 'writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\\n");\n' },
+      { file: "loops/home.test.mjs", text: 'mkdirSync(join(home, "risa"));\n' },
+    ];
+    expect(scriptTests(["bin/risa"], tests, []).tests).toEqual([
+      "loops/serve-cwd.test.mjs",
+      "loops/types-link.test.mjs",
+    ]);
+  });
+
+  it("a change to a script a fixture module runs lists the tests importing that fixture", () => {
+    const tests = [
+      ...RUNS,
+      {
+        file: "loops/recover-unattended.test.mjs",
+        text: 'import { recover, PRD } from "./recover-fixture.mjs";\n',
+      },
+      { file: "loops/other.test.mjs", text: 'import { x } from "./other-fixture.mjs";\n' },
+    ];
+    const helpers = [
+      ...HELPERS,
+      // A stub written over a script isn't the script run.
+      { file: "loops/other-fixture.mjs", text: 'writeFileSync(scripts("session.sh"), STUB);\n' },
+    ];
+    expect(scriptTests(["loops/session.sh"], tests, [], null, helpers)).toEqual({
+      mode: "narrow",
+      tests: ["loops/recover-down.test.mjs", "loops/recover-unattended.test.mjs"],
+      unnamed: [],
+      mentioned: [],
+    });
+    // A fixture that copies its folder whole but never names the script doesn't run it.
+    expect(scriptTests(["loops/lease.sh"], tests, [], null, helpers).tests).toEqual([]);
   });
 });
 
