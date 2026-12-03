@@ -142,7 +142,10 @@ echo "$?" > "$STUB_STATE/code"
       "sessions.mjs",
       "host.mjs",
       "cost.mjs",
-    ].map((f) => `loops/${f}`),
+    ]
+      .map((f) => `loops/${f}`)
+      // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
+      .concat("ci/tier-data.mjs"),
     extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
   });
   // The backlog/ modules cost.mjs imports (rm's hub check), with no backlog CLI.

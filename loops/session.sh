@@ -53,7 +53,10 @@
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
 # slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
-# tender, coordinator, recover: kind recovery). A side's host kind is its own (side), so no
+# tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
+# RISA-1926) gets its job result Stop hook and the usage hooks in its settings, and
+# RISA_SESSION_NAME and RISA_CONTEXT_HOOK.
+# A side's host kind is its own (side), so no
 # account choice moves it off the folder it is given (RISA_CLAUDE_CONFIG_DIR). The
 # pid is the claude process itself: a shell that records its own pid, then
 # execs claude. Outside any repo, the project is RISA_MAIN's (RISA-1038).
@@ -288,7 +291,9 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN \
   CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
-if [[ -n $hooks ]] && ! $headless; then
+# A side in a tab (RISA-1926) carries no context watch, but its usage hooks and job result
+# Stop hook (host.mjs sessionSettings) read these too.
+if [[ -n $hooks || $kind == side ]] && ! $headless; then
   export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/context.mjs
   # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
   # release it links to then (context-link.sh), so a relink moves this session's hook.
