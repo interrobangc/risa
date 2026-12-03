@@ -23,7 +23,8 @@
 // - A wait on a queued id (q<n>, asks-queue.mjs, fleet-state-3-2): each look drains the queue
 //   first; while the ask is still queued it is neither due nor overdue (the user can't see
 //   it) and the loop sleeps the poll. Once filed it prints "<q id> is filed as <a id>" once
-//   and waits on the hub id.
+//   and waits on the hub id; an unanswered question with no push field (an attended asker's)
+//   prints the push and --wait lines for the hub id and returns 76.
 import { connect as connectHub, HubDown } from "./hub-db.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
@@ -256,6 +257,13 @@ export async function waitAsk(
         if (a.id !== id) {
           print(`${id} is filed as ${a.id}`);
           id = a.id;
+          // An attended asker's question (no push field): nobody else tells the user it is
+          // there now, so the asker pushes it, as its own push does (RISA-1868).
+          if (!a.push && !a.answeredAt && !a.doneAt) {
+            print(`Now send a PushNotification: ${pushText(a, label(a.session))}`);
+            print(`Then run --wait ${id} again: ${toolCmd.prd} ask --wait ${id}`);
+            return PUSH_YOURSELF;
+          }
         }
         if (isDue(a, now())) {
           // A waiting session applies its own default once due (a user's answer that got there first stands).

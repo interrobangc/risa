@@ -233,6 +233,7 @@ describe("ask --wait on a queued id", () => {
         recommended: "rye",
         defaults: true,
         waitMin: 30,
+        push: "dispatcher",
         queue: true,
         now: Date.now() - 120 * MIN,
       });
@@ -271,6 +272,49 @@ describe("ask --wait on a queued id", () => {
         vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
       }
       expect(printed).toEqual(["q1 is filed as a1", "spelt"]);
+    },
+    CASE_MS,
+  );
+});
+
+describe("wave 2's review fixes", () => {
+  it(
+    "an attended asker's queued question, filed, is pushed by the asker: the push and --wait lines, 76 (RISA-1868)",
+    async () => {
+      const c = checkout();
+      createAsk(c.dir, {
+        kind: "question",
+        topic: "pantry",
+        session: "prd-pantry",
+        text: Q,
+        options: OFFERS,
+        queue: true,
+      });
+      /** @type {string[]} */
+      const printed = [];
+      vi.stubEnv("RISA_ASKS_DIR", c.dir);
+      vi.stubEnv("RISA_HUB_URL", hub);
+      try {
+        const code = await waitAsk(c.dir, "q1", {
+          fail: (msg) => {
+            throw new Error(msg);
+          },
+          print: (line) => printed.push(line),
+          headless: () => false,
+          label: () => "pantry",
+          poll: 50,
+          waiter: { next: async () => "timeout", close: async () => {} },
+        });
+        expect(code).toBe(76);
+      } finally {
+        vi.stubEnv("RISA_HUB_URL", DEAD);
+        vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
+      }
+      const id = entries(c.dir)[0].hubId;
+      expect(printed[0]).toBe(`q1 is filed as ${id}`);
+      expect(printed[1]).toMatch(/^Now send a PushNotification: /);
+      expect(printed[2]).toContain(`ask --wait ${id}`);
+      expect(printed).toHaveLength(3);
     },
     CASE_MS,
   );
