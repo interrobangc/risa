@@ -68,7 +68,8 @@ export const WRITE_LOCK = "write.lock";
 /** The store's one branch. */
 export const BRANCH = "main";
 const REMOTE = "origin";
-const TRACKING = `refs/remotes/${REMOTE}/${BRANCH}`;
+/** The clone's copy of the store's branch: the last fetched tip. */
+export const TRACKING = `refs/remotes/${REMOTE}/${BRANCH}`;
 const GIT_TIMEOUT_MS = 120_000;
 /** The store-moved wake-up's hub call may take this long. */
 export const MOVED_TIMEOUT_MS = 2_000;

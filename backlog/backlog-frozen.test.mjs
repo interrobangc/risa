@@ -1,0 +1,274 @@
+// The frozen files' check (fleet-backlog slice 6): a fictional moved project (its store
+// holds the switch file, written here with the two files' hashes as the move writes it) on
+// a PGlite hub. Another clone of the store stands in for an older release that still writes
+// the frozen backlog file. A hub folder is migrated once for the file and copied for each
+// test, never open while a child runs.
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { connect, migrate } from "../loops/hub-db.mjs";
+import { OPS } from "../loops/hub-ops.mjs";
+import { hubCall } from "../loops/hub.mjs";
+import { listMessages } from "../loops/messages.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
+import { ON_HUB } from "./backlog-home.mjs";
+import { toRows } from "./backlog-rows.mjs";
+import * as fmt from "./format.mjs";
+import { TRACKING, storeFor } from "./inbox-store.mjs";
+
+const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
+const SEED = `# Backlog
+
+## PRDs
+
+Which PRDs exist.
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`garden\` | — | — | \`beds/\` | the garden beds |
+
+## Items
+
+### B-1 · bug · Gate creaks in the wind
+
+- status: triaged
+- prd: garden
+- owner:
+- commit:
+`;
+const T0 = Date.parse("2026-11-20T10:00:00Z") / 1000;
+const LINE =
+  /^backlog: the frozen git copy changed after the move \(an older release wrote it\); see .* doctor$/m;
+
+/** @param {string} cwd @param {string[]} args */
+function git(cwd, ...args) {
+  const r = runGroup("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return String(r.stdout).trim();
+}
+
+/** @type {string} */ let root;
+/** @type {string} */ let template;
+/** @type {string} */ let texts;
+/** @type {{ base: string, dir: string, remote: string, config: string, clones: string, box: string, clock: string }} */
+let side;
+
+function envOf(/** @type {Record<string, string>} */ over = {}) {
+  return {
+    ...process.env,
+    GIT_AUTHOR_NAME: "T",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "T",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+    BACKLOG_BY: "keeper",
+    BACKLOG_PICKUP: "off",
+    RISA_INBOX_STORE_BACKOFF_MS: "0",
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
+    RISA_MACHINE_NAME: "shed-mac",
+    RISA_CONFIG: side.config,
+    RISA_INBOX_STORE: side.clones,
+    RISA_MESSAGES_DIR: side.box,
+    RISA_CLOCK_FILE: side.clock,
+    RISA_HUB_URL: `pglite:${join(root, "hub")}`,
+    ...over,
+  };
+}
+
+/** `backlog …` as a child in the project's checkout. */
+function backlog(/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) {
+  const r = runGroup("node", [BACKLOG, ...args], { cwd: side.dir, encoding: "utf8", env: envOf(env) });
+  return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
+}
+
+/** The store as another machine's clone sees it (an older release's writes come from here). */
+const elsewhere = () => storeFor(side.remote, { env: { RISA_INBOX_STORE: join(side.base, "other-clones") } });
+/** This checkout's clone of the store. */
+const ours = () => storeFor(side.remote, { env: { RISA_INBOX_STORE: side.clones } });
+const config = () => JSON.parse(readFileSync(side.config, "utf8"));
+const drift = () => frozenDrift(config(), { env: { RISA_INBOX_STORE: side.clones } });
+/** The switch file as the move writes it, over the store's files as they are now. */
+const freeze = () =>
+  elsewhere().writeFiles(
+    ["sample/backlog.md", "sample/backlog-archive.md", `sample/${ON_HUB}`],
+    (t) => ({
+      [`sample/${ON_HUB}`]: `${JSON.stringify({
+        v: 1,
+        project: "sample",
+        at: "2026-11-20T10:00:00Z",
+        backlog: hashOf(t["sample/backlog.md"]),
+        archive: hashOf(t["sample/backlog-archive.md"]),
+      })}\n`,
+    }),
+    "backlog: on the hub",
+    { log: () => {} },
+  );
+/** A write to the frozen backlog file, as an older release makes one; its commit. */
+const olderWrite = (/** @type {string} */ line) =>
+  /** @type {string} */ (
+    elsewhere().write("sample/backlog.md", (t) => `${t}\n<!-- ${line} -->\n`, `backlog: ${line}`, {
+      log: () => {},
+    })
+  );
+
+beforeAll(async () => {
+  root = realpathSync(tempDir("backlog-frozen-"));
+  texts = fmt.render(fmt.parse(SEED));
+  template = join(root, "template-hub");
+  const db = await connect(`pglite:${template}`);
+  try {
+    await migrate(db);
+    await OPS["backlog.import"](db, { project: "sample", ...toRows({ backlog: texts, archive: null }) });
+    await OPS["backlog.confirm"](db, { project: "sample" });
+  } finally {
+    await db.end();
+  }
+}, 180_000);
+afterAll(() => removeTemp(root));
+
+beforeEach(() => {
+  const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
+  mkdirSync(base);
+  rmSync(join(root, "hub"), { recursive: true, force: true });
+  cpSync(template, join(root, "hub"), { recursive: true });
+  const remote = join(base, "store.git");
+  git(base, "init", "-q", "--bare", remote);
+  const dir = join(base, "sample");
+  git(base, "init", "-q", "-b", "dev", dir);
+  for (const [k, v] of [
+    ["user.email", "t@example.com"],
+    ["user.name", "T"],
+    ["core.hooksPath", "/dev/null"],
+    ["commit.gpgsign", "false"],
+  ])
+    git(dir, "config", k, v);
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  const cfg = join(dir, "risa.json");
+  writeFileSync(
+    cfg,
+    JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, planning: true } }, null, 2),
+  );
+  writeFileSync(join(dir, ".gitignore"), ".loops/\n");
+  // A backlog session record: the project's own messages go to its own mailbox.
+  mkdirSync(join(dir, ".loops", ".sessions"), { recursive: true });
+  writeFileSync(
+    join(dir, ".loops", ".sessions", "backlog.json"),
+    JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-28T09:00:00Z", exit: 0 }),
+  );
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "init");
+  side = {
+    base,
+    dir,
+    remote,
+    config: cfg,
+    clones: join(base, "clones"),
+    box: join(base, "box"),
+    clock: join(base, "clock"),
+  };
+  writeFileSync(side.clock, String(T0));
+  writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: dir, work: true }] }));
+  elsewhere().writeFiles(["sample/backlog.md"], () => ({ "sample/backlog.md": texts }), "seed", {
+    log: () => {},
+  });
+});
+
+describe("a moved project's frozen files", () => {
+  beforeEach(() => {
+    freeze();
+    expect(ours().read(`sample/${ON_HUB}`)).not.toBeNull();
+  });
+
+  it("untouched: no drift, no line, no message, doctor clean", () => {
+    expect(drift()).toBeNull();
+    const r = backlog(["prd", "list", "--fetch", "--json"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.err).not.toMatch(LINE);
+    const doc = backlog(["doctor"]);
+    expect(doc.err).not.toMatch(LINE);
+    expect(doc.out).toBe("backlog ok");
+    expect(listMessages(side.box)).toEqual([]);
+  }, 120_000);
+
+  it("an older release's writes are named, told once per hash, listed by doctor, and quiet after a re-freeze", () => {
+    const before = backlog(["prd", "list", "--fetch", "--json"]);
+    expect(before.status, before.err).toBe(0);
+    const first = olderWrite("filed by an older release");
+    // A command that doesn't fetch makes no check, and no fetch.
+    const tip = git(ours().dir, "rev-parse", TRACKING);
+    const listed = backlog(["list"]);
+    expect(listed.status, listed.err).toBe(0);
+    expect(listed.err).not.toMatch(LINE);
+    expect(git(ours().dir, "rev-parse", TRACKING)).toBe(tip);
+    expect(listMessages(side.box)).toEqual([]);
+
+    const r = backlog(["prd", "list", "--fetch", "--json"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.err).toMatch(LINE);
+    expect(r.out).toBe(before.out);
+    expect(drift()?.commits.map((c) => c.sha)).toEqual([first]);
+    let told = listMessages(side.box);
+    expect(told).toHaveLength(1);
+    expect(told[0].text).toContain(first.slice(0, 7));
+    // The next fetching commands: the line again, nobody told again.
+    expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
+    expect(backlog(["ingest"]).err).toMatch(LINE);
+    const doc = backlog(["doctor"]);
+    expect(doc.status).toBe(1);
+    expect(doc.out).toMatch(new RegExp(`^${first.slice(0, 7)} .*filed by an older release`, "m"));
+    expect(listMessages(side.box)).toHaveLength(1);
+
+    // A second write: a new hash, one more message, naming both commits.
+    const second = olderWrite("and again");
+    expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
+    told = listMessages(side.box);
+    expect(told).toHaveLength(2);
+    expect(told[1].text).toContain(second.slice(0, 7));
+    expect(backlog(["doctor"]).out).toMatch(new RegExp(`^${second.slice(0, 7)} `, "m"));
+
+    // The re-freeze records the new hashes: quiet again.
+    freeze();
+    const after = backlog(["prd", "list", "--fetch", "--json"]);
+    expect(after.err).not.toMatch(LINE);
+    expect(drift()).toBeNull();
+    const clean = backlog(["doctor"]);
+    expect({ out: clean.out, line: LINE.test(clean.err) }).toEqual({ out: "backlog ok", line: false });
+    expect(listMessages(side.box)).toHaveLength(2);
+  }, 180_000);
+});
+
+describe("a project with no switch file", () => {
+  it("makes no check; a write from a clone that hasn't fetched a later switch queues with the hub down (RISA-1900)", () => {
+    expect(ours().read("sample/backlog.md")).toBe(texts);
+    olderWrite("a git-form write");
+    const r = backlog(["prd", "list", "--fetch", "--json"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.err).not.toMatch(LINE);
+    expect(drift()).toBeNull();
+    expect(listMessages(side.box)).toEqual([]);
+
+    // The project moves elsewhere; this clone hasn't fetched the switch.
+    freeze();
+    expect(ours().read(`sample/${ON_HUB}`, { fetch: false })).toBeNull();
+    const add = backlog(["add", "feature", "Trellis for the beans", "--prd", "garden"], {
+      RISA_HUB_URL: DEAD_HUB,
+    });
+    expect({ status: add.status, out: add.out }, add.err).toEqual({
+      status: 0,
+      out: expect.stringMatching(/^queued f1: add feature Trellis for the beans --prd garden \(/),
+    });
+    // Past the quiet period after the hub was found down, the next command files it.
+    writeFileSync(side.clock, String(T0 + 60));
+    const list = backlog(["list"]);
+    expect(list.status, list.err).toBe(0);
+    expect(list.err).toMatch(/filed 1 queued \(f1 as B-2\)/);
+    const items = hubCall(
+      "backlog.read",
+      { project: "sample", archived: true },
+      { env: { ...process.env, RISA_HUB_URL: `pglite:${join(root, "hub")}` } },
+    ).items;
+    expect(items.map((/** @type {any} */ x) => x.id)).toEqual(["B-1", "B-2"]);
+  }, 180_000);
+});
