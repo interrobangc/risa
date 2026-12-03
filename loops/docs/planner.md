@@ -46,11 +46,13 @@ The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic rec
 
 - **Go:** fix what's right, note what you declined and why under the table, and ask only what it rightly moved to "ask".
 - **Send-back:** rework, then rerun a fresh one with `--earlier <file>` (findings, fixes).
-- **A second send-back** is the user's: AskUserQuestion, unless unattended or `{{prd}} asks --go-between` says `live`; then add `hold` to the row's flags so the dispatcher skips it and file a `--waits` question, `--skeptic <its id>`. Land after the answer, `hold` on; the report says how to lift it.
+- **A second send-back** is the user's. First add `hold` to the row's flags, attended or not: the dispatcher skips it, and `land` takes a send-back only on a held row. Then AskUserQuestion, unless unattended or `{{prd}} asks --go-between` says `live`: then a `--waits` question, `--skeptic <its id>`. Land after the answer, `hold` on; the report says how to lift it.
 
 ## Landing a plan branch
 
-After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. Show only its `Landed …` line, or its whole log (outside the worktree) on a refusal. Then the report, then `{{prd}} rm`.
+After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. It finishes the plan (clears the row's `draft`) only on the topic's newest plan skeptic record since the draft began: a `go`, or a `send-back` on a held row. Show only its `Landed …` line, or its whole log (outside the worktree) on a refusal. Then the report, then `{{prd}} rm`.
+
+A store topic's checkout is detached at the trunk, with no branch: `plans save` in place of the commit, then the same `land plan/<topic>`, which finishes the plan in the store and lands a docs branch only if there is one (`git switch -c plan/<topic>`, made only to change area docs).
 
 ## The plan's shape
 
