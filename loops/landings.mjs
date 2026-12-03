@@ -62,19 +62,21 @@ export class LandingsExit extends Error {
 /**
  * The config whose reports to read: --project's (a machine config repo by its store
  * name or config name; one the store holds but this machine doesn't is read by its
- * store name), else RISA_CONFIG's, else CWD's checkout's.
+ * store name), else RISA_CONFIG's, else CWD's checkout's. FETCH false reads the store's
+ * file list from the last fetched copy (--no-fetch).
  * @param {string | undefined} project
  * @param {Record<string, string | undefined>} env
  * @param {string} cwd
+ * @param {boolean} fetch
  * @returns {Record<string, any>}
  */
-function configOf(project, env, cwd) {
+function configOf(project, env, cwd, fetch) {
   if (project !== undefined) {
     const known = storeProjects({ env });
     const hit = known.find((p) => storeNameOf(p.config) === project) ?? known.find((p) => p.name === project);
     if (hit) return hit.config;
     const repo = findStoreRepo({ env });
-    if (!/^[\w][\w.-]*$/.test(project) || !storeFor(repo, { env }).files().includes(`${project}.md`))
+    if (!/^[\w][\w.-]*$/.test(project) || !storeFor(repo, { env }).files({ fetch }).includes(`${project}.md`))
       throw new LandingsExit(`${project}: no such project here or in the inbox store`);
     return { name: project, inbox: { repo, planning: true } };
   }
@@ -135,7 +137,7 @@ export function landings(
   const json = opt["--json"] === true;
   const fetch = opt["--no-fetch"] !== true;
 
-  const config = configOf(/** @type {string | undefined} */ (opt["--project"]), env, cwd);
+  const config = configOf(/** @type {string | undefined} */ (opt["--project"]), env, cwd, fetch);
   if (!landingsPath(config)) {
     const msg = `${config.name}: no landing reports in the inbox store (no inbox.planning)`;
     if (WRITES.includes(verb)) throw new LandingsExit(`${msg}; nothing was written`, NO_STORE_WRITE);

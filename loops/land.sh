@@ -144,6 +144,10 @@
 # checked, the follow-ups. Land writes it
 # itself so it exists even if the session dies after merging; agents only add
 # files there. No file for a plan/ branch, a docs-only landing or a failed merge.
+# With inbox.planning the report goes into the inbox store instead (`landings
+# write`, landings.mjs: to-test-<folder>/<same name>.md), and land prints the
+# command that opens it; a store write that fails falls back to the checkout's
+# file and says why: the landing never fails over its report.
 # The same landings post a notice on the notice board (notice.mjs) for six
 # hours: "landed <branch> in dev as <sha>: sync at your next wave boundary".
 # A landing that changes pnpm-lock.yaml or a package.json runs the install in the
@@ -186,7 +190,7 @@ source "$(dirname "$0")/unsynced.sh"
 use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
-proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file=""
+proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file="" to_test_stem="" to_test_name=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
@@ -1135,7 +1139,11 @@ file_flakes() {
   retry=$(flake_retry)
   (cd "$main" && node "$ci_bin" "${args[@]}") && return 0
   echo "landed, but the flakes weren't all filed. Retry: $retry" >&2
-  if [[ -n $to_test_file ]]; then echo "- The flakes weren't all filed. Retry: \`$retry\`" >> "$to_test_file"; fi
+  local bullet="- The flakes weren't all filed. Retry: \`$retry\`"
+  if [[ -n $to_test_name ]]; then
+    (cd "$main" && node "$land_here/landings.mjs" append "$to_test_name" --text "$bullet") ||
+      echo "couldn't add the retry to the landing report $to_test_name" >&2
+  elif [[ -n $to_test_file ]]; then echo "$bullet" >> "$to_test_file"; fi
   return 5
 }
 
@@ -1320,14 +1328,16 @@ try_lines() {
 }
 # render_to_test PR_URL → before the merge, the to-test file's body into the
 # journal ($journal_body), with @@LANDED_AS@@ for the commit the merge makes,
-# and its name (to-test/<date>-<time>-<topic>.md in the main checkout) in
-# $to_test_file. place_to_test writes it after the merge, a resume too.
+# and its name: with the store holding reports ($planning), the stem
+# (<date>-<time>-<topic>) in $to_test_stem; else to-test/<date>-<time>-<topic>.md
+# in the main checkout, in $to_test_file. place_to_test writes it after the merge,
+# a resume too.
 render_to_test() {
   [[ -n $want_to_test ]] || return 0
-  local dir_t="$main/to-test" slug file n=1 items open_items title unchecked=()
+  local slug stem file="" items open_items title unchecked=()
   slug=${topic//\//-}
-  file="$dir_t/$(date +%Y-%m-%d-%H%M)-$slug.md"
-  while [[ -e $file ]]; do n=$((n + 1)); file="$dir_t/$(date +%Y-%m-%d-%H%M)-$slug-$n.md"; done
+  stem="$(date +%Y-%m-%d-%H%M)-$slug"
+  [[ -n $planning ]] || file=$(free_to_test_file "$stem")
   mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp "${TMPDIR:-/tmp}/risa-land-journal.XXXXXX")
   [[ -z $force ]] || unchecked+=("the check was skipped (--force)")
   [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
@@ -1398,20 +1408,52 @@ render_to_test() {
     echo
     next_steps | sed 's/^  /- /'
   } > "$journal_body" || { echo "couldn't write the to-test file's body ($journal_body)"; return 0; }
-  to_test_file=$file
+  if [[ -n $planning ]]; then to_test_stem=$stem; else to_test_file=$file; fi
+}
+# free_to_test_file STEM → the main checkout's to-test/STEM.md, or the first free
+# STEM-2.md, STEM-3.md, ….
+free_to_test_file() {
+  local file="$main/to-test/$1.md" n=1
+  while [[ -e $file ]]; do n=$((n + 1)); file="$main/to-test/$1-$n.md"; done
+  echo "$file"
 }
 # place_to_test → after the merge, the to-test file from its body, naming the
 # commit the landing made; one already there (written before a cut-off) stays.
+# With $to_test_stem (the store holds reports), it goes into the store through
+# `landings write` (idempotent: a resume writes no second one), its name kept in the
+# journal (toTestName); a write that fails falls back to the checkout's file.
 place_to_test() {
-  [[ -n $want_to_test && -n $to_test_file ]] || return 0
-  local commit
-  if [[ -e $to_test_file ]]; then echo "to-test file: $to_test_file (already written)"; return 0; fi
-  [[ -e $journal_body ]] || { echo "couldn't write the to-test file: its body ($journal_body) is gone"; to_test_file=""; return 0; }
+  [[ -n $want_to_test && (-n $to_test_file || -n $to_test_stem) ]] || return 0
+  local commit with_sha why
+  if [[ -n $to_test_name ]]; then
+    echo "landing report: $to_test_name (inbox store) · open: ${prd_cmd} landings show $to_test_name (already written)"
+    return 0
+  fi
+  if [[ -n $to_test_file && -e $to_test_file ]]; then echo "to-test file: $to_test_file (already written)"; return 0; fi
+  [[ -e $journal_body ]] || { echo "couldn't write the to-test file: its body ($journal_body) is gone"; to_test_file=""; to_test_stem=""; return 0; }
   if [[ $path == pr ]]; then
     git -C "$main" fetch -q origin "$trunk" 2>/dev/null || true
     commit=$(git -C "$main" rev-parse --short "origin/$trunk" 2>/dev/null || git -C "$main" rev-parse --short "$trunk")
   else
     commit=$(git -C "$main" rev-parse --short "$trunk")
+  fi
+  if [[ -z $to_test_file ]]; then
+    with_sha="${journal_body%.md}.landed.md"
+    if sed "s/@@LANDED_AS@@/$commit/" "$journal_body" > "$with_sha" &&
+      to_test_name=$( (cd "$main" && node "$land_here/landings.mjs" write --name "$to_test_stem" --from "$with_sha") 2> "$with_sha.err"); then
+      rm -f "$with_sha" "$with_sha.err"
+      journal_note "toTestName=$to_test_name"
+      kill_seam to-test-written
+      echo "landing report: $to_test_name (inbox store) · open: ${prd_cmd} landings show $to_test_name"
+      return 0
+    fi
+    why=$(grep -m1 '^landings: ' "$with_sha.err" 2>/dev/null || grep -m1 . "$with_sha.err" 2>/dev/null || true)
+    why=${why#landings: }
+    rm -f "$with_sha" "$with_sha.err"
+    to_test_name=""
+    echo "couldn't write the landing report to the store: ${why:-landings write failed}"
+    to_test_file=$(free_to_test_file "$to_test_stem")
+    journal_note "toTest=$to_test_file"
   fi
   mkdir -p "$(dirname "$to_test_file")" &&
     sed "s/@@LANDED_AS@@/$commit/" "$journal_body" > "$to_test_file" ||
@@ -1664,7 +1706,7 @@ journal_start() {
   render_to_test "${url:-}"
   closing=$(closing_items)
   journal_step "$1" "branch=$branch" "path=$path" "tip=$(git -C "$main" rev-parse "$branch")" "msg=$msg" \
-    "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" \
+    "topic=$topic" "number=${number:-}" "url=${url:-}" "wantToTest=$want_to_test" "toTest=$to_test_file" "toTestStem=$to_test_stem" \
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
     "gateRun=$gate_run" "pid=$$" "closing=$closing" "${@:2}"
 }
@@ -1737,6 +1779,7 @@ resume_landing() {
     case $k in
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
       wantToTest) want_to_test=$v ;; toTest) to_test_file=$v ;; toTestBody) journal_body=$v ;;
+      toTestStem) to_test_stem=$v ;; toTestName) to_test_name=$v ;;
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
       pid) pid=$v ;; noticed) noticed=$v ;; closing) closing=$v ;; quarantined) quarantined=$v ;;
     esac
