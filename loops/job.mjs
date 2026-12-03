@@ -25,8 +25,9 @@
 //                                          the job ends (and its follow-up, if any); exits with
 //                                          its code (a signal: 128 + its number), 1 on a lost
 //                                          job, 75 on the timeout
-//   risa job list [--mine] [--all] [--json] id, state, age, checkout, label: running and
-//                                          waiting jobs (--all: every one, ended included);
+//   risa job list [--mine] [--all] [--json] id, state, age, checkout, label: running,
+//                                          waiting and lost jobs, then a count of the ended
+//                                          ones hidden (--all: every one, ended included);
 //                                          --mine: the caller's owner's, started in the
 //                                          caller's checkout; --json the same records
 //   risa job show <id>                     the record's fields (the follow-up and its exit
@@ -244,12 +245,12 @@ export function ageOf(ms) {
 }
 
 /**
- * Whether `list` shows a job: every one with ALL, else running and waiting ones only:
- * an ended job is history (RISA-1956).
+ * Whether `list` shows a job: every one with ALL, else running, waiting and lost ones
+ * (a lost one needs attention): an ended job is history (RISA-1956).
  * @param {{ state: string }} job @param {boolean} all
  */
 export function listed(job, all) {
-  return all || LIVE_STATES.includes(job.state);
+  return all || [...LIVE_STATES, "lost"].includes(job.state);
 }
 
 // ---- the folder and its records ----------------------------------------------------
@@ -808,11 +809,10 @@ export function list(args, env, cwd, out) {
   const owner = mine ? callerOwner(env, cwd) : null;
   const checkout = mine ? checkoutOf(cwd) : null;
   const now = Date.now();
-  const jobs = readRecords(dir)
+  const theirs = readRecords(dir)
     .map(withState)
-    .filter(
-      (j) => (!mine || (j.owner === owner && inCheckout(j, checkout))) && listed(j, flags.has("--all")),
-    );
+    .filter((j) => !mine || (j.owner === owner && inCheckout(j, checkout)));
+  const jobs = theirs.filter((j) => listed(j, flags.has("--all")));
   if (flags.has("--json")) return out(`${JSON.stringify(jobs, null, 2)}\n`);
   const main = mainCheckout(cwd);
   const mainReal = main ? realpathSync(main) : null;
@@ -823,6 +823,8 @@ export function list(args, env, cwd, out) {
     const wait = j.watch ? `  (for ${j.watch.condition}, tell ${j.watch.tell})` : "";
     out(`${j.id}  ${state}  ${ageOf(now - Date.parse(j.started))}  ${name}  ${j.label}${wait}\n`);
   }
+  const hidden = theirs.length - jobs.length;
+  if (hidden) out(`${hidden} ended: risa job list${mine ? " --mine" : ""} --all lists them\n`);
 }
 
 /**

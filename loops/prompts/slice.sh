@@ -130,7 +130,7 @@ if [[ -n $continuing ]]; then
   cat <<EOF
 
 **You're continuing slice $n, not starting it.** An earlier agent worked in this worktree and was interrupted (a restart, a crash or a usage limit), and its hand-off was lost. Before writing any code:
-- **Jobs first:** run \`$prd_cmd job list --mine\` before running any check again. Re-attach to a \`running\` one (a check the earlier agent started) with \`$prd_cmd job wait <id> --timeout 170\` in the foreground (a Bash timeout of 200000 ms; again on each 75); read an ended one's result with \`$prd_cmd job show <id>\`.
+- **Jobs first:** run \`$prd_cmd job list --mine\` before running any check again. Re-attach to a \`running\` one (a check the earlier agent started) with \`$prd_cmd job wait <id> --timeout 170\` in the foreground (a Bash timeout of 200000 ms; again on each 75); read an ended one's result (\`$prd_cmd job list --mine --all\` lists it) with \`$prd_cmd job show <id>\`.
 - Read what it did: \`$log_cmd --oneline $prd_branch..HEAD\`, \`git status\`, \`git diff $prd_branch...HEAD\` (what's committed) and \`git diff\` (what isn't). Uncommitted changes are its work too: keep them unless they're broken.
 - Check that against the slice's acceptance criteria and finish what's missing from there. Don't start over, and don't redo committed work.
 - If everything is committed and \`$prd_cmd check\` (or \`--quick\`) passes, don't rebuild: run whatever the slice's checks still need, and write the hand-off from the branch (its commits are the record).

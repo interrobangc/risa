@@ -145,7 +145,7 @@ describe("risa job", () => {
     const id = startJob(["--", "sleep", "30"]);
     process.kill(readRecord(dir, id).runnerPid, "SIGKILL");
     spawnSync("sleep", ["0.2"]);
-    const jobs = JSON.parse(cli(["list", "--all", "--json"]).out);
+    const jobs = JSON.parse(cli(["list", "--json"]).out);
     expect(jobs.find((j) => j.id === id).state).toBe("lost");
     const w = cli(["wait", id]);
     expect(w.status).toBe(1);
@@ -175,7 +175,7 @@ describe("risa job", () => {
     expect(again.status).toBe(3);
   });
 
-  it("list shows only running and waiting jobs; --all shows the ended ones too (RISA-1956)", () => {
+  it("list shows running, waiting and lost jobs and counts the ended ones; --all shows them too (RISA-1956)", () => {
     const job = (/** @type {string[]} */ args, extra = {}) =>
       runGroup("node", [CLI, ...args], { encoding: "utf8", env: { ...env, ...extra } });
     const ended = (/** @type {string} */ code) => {
@@ -188,14 +188,22 @@ describe("risa job", () => {
     const running = String(job(["start", "--", "sleep", "30"], { RISA_SESSION_NAME: "prd-a" }).stdout).trim();
     expect(readRecord(dir, done).state).toBe("done");
     expect(readRecord(dir, failed).state).toBe("failed");
-    const ids = (/** @type {string[]} */ args) =>
+    const lines = (/** @type {string[]} */ args) =>
       String(job(["list", ...args], { RISA_SESSION_NAME: "prd-a" }).stdout)
         .split("\n")
-        .filter(Boolean)
+        .filter(Boolean);
+    const ids = (/** @type {string[]} */ args) =>
+      lines(args)
         .map((l) => l.split(" ")[0])
         .sort();
-    expect(ids([])).toEqual([running]);
-    expect(ids(["--mine"])).toEqual([running]);
+    expect(lines([])).toEqual([
+      expect.stringMatching(`^${running} `),
+      "2 ended: risa job list --all lists them",
+    ]);
+    expect(lines(["--mine"])).toEqual([
+      expect.stringMatching(`^${running} `),
+      "2 ended: risa job list --mine --all lists them",
+    ]);
     expect(ids(["--all"])).toEqual([done, failed, running].sort());
     expect(ids(["--mine", "--all"])).toEqual([done, failed, running].sort());
     const json = (/** @type {string[]} */ args) =>
