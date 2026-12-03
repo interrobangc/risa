@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **The card is standard:** every project's planner now sends a one-screen card and waits for the user's answer before it writes a PRD. The card rules (its fields, its options, the skip list, the skeptic's card checks) moved from Risa's own `docs/planner.md` into the generic `loops/docs/planner.md`, which gains a `## The card` heading after _What to ask_. A project does nothing to get it. To change the card's fields, options or when it is skipped, or to turn it off, say so in the project's planner additions (`roles.planner.additions`).
+- **The backlog on the hub, per project:** run `risa backlog to-hub` once in a project to move its backlog, archive and topic table to the hub, after `risa db migrate` and with the release on every machine that runs it. It checks the copy byte for byte before it writes the switch, and the git files stay, frozen. A project pinned to an older release stays on git until its pin is bumped. A moved project sees new lines: `risa backlog path` prints `the hub (<project>)` and `commit` has nothing to commit; with the hub down `add`, `note`, `set`, `done`, `claim` and `release` print `queued f<n>`, and every other command fails in one line with exit code 69. Nothing keeps a history. `loops/docs/hub.md` gains a `## The backlog` heading (RISA-1332).
 
 ## v0.7.1
 

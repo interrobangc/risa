@@ -60,6 +60,7 @@ With `claims` on the hub, every writer to `main` takes one lock (`land-queue.mjs
 | Claims            | wait     | a line    |
 | Messages          | queue    | exit 0    |
 | Asks, reports     | queue    | `q<n>`    |
+| Backlog, moved    | queue    | `f<n>`    |
 | Digests, machines | wait     | a line    |
 | Answers, ranks    | wait     | a line    |
 | Landings          | wait     | a refusal |
@@ -73,6 +74,16 @@ With `claims` on the hub, every writer to `main` takes one lock (`land-queue.mjs
 **The outage tick** (asks moved): once, `asks: the hub is down; running work is tended, nothing starts, plans or reopens` (`HubOld`: `the hub's schema is older…`); it tends only the heartbeat, limits, home, watcher, claims, resume, lanes, jobs, pickup; no reopen.
 
 **The queue** (`asks-queue.mjs`): on `HubDown` only `risa ask` queues, printing `q<n>` (never reused, 100 at most), filed once (by key; clock starts then; kept 7 days) by a tick, `ask --wait q<n>` or the next ask. Never a `dispatch*` session's question (asked again). The dispatcher's reports queue (its release's command; reopen and keep-alive questions run the pin's). Under an older dispatcher one waits for the next `risa ask` or wait here.
+
+## The backlog
+
+A moved project's backlog is hub rows, no history; else git.
+
+- **Switch:** `backlog-on-hub.json` in the store's folder (file hashes): the hub is home. Down: exit 69.
+- **`risa backlog to-hub`**, once a project, after `risa db migrate`: copies, compares byte for byte, switches; the files stay, frozen. Refused, exit 1: no hub, down, old; backlog not in the store (`to-store`) or not normal (`doctor`); not an installed release; a digest old or none. `not checked: <machine>`: an older release there reads the frozen copy unnoticed.
+- **Frozen:** a changed copy is told once; `doctor` names `N store commits (shas…)`; apply, `to-hub --refreeze`.
+- **The queue:** down, `add`, `note`, `set`, `done`, `claim`, `release` print `queued f<n>` (not `q<n>`); a refusal goes to the backlog session. Others fail in a line. No hub: no queue.
+- `path`: `the hub (<project>)`. A topic mark missed in an outage: `risa rm`. Backup: nightly dump till RISA-1831; no drill step.
 
 ## Dumps and the drill
 
@@ -96,7 +107,7 @@ The views and their columns: `db/migrations/007-read-views.sql` (`sessions`, `ac
 
 - **Tenders** run the autostart job's release (`risa autostart install` from a carrying one), not a pin. Off, never having run one: set `hub.url` by hand. One on `RISA_HUB_URL` is waited on till it uses `hub.url`.
 - **`--without`** retires a machine (one off: rerun when up) till its tender connects; set its `hub.url` from `~/.risa/hub-url-next`.
-- **The switch:** a project pinned below this release then fails, its machine degraded up to 30 s.
+- **Switch:** a project pinned below this release then fails, its machine degraded up to 30 s.
 - **Weaknesses:** while it waits (or a killed run, till the next) the row (and a dump) holds it; `log_statement` at `ddl`, `mod` or `all` logs it.
 
 ## Moving the hub
