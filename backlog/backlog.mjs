@@ -111,6 +111,9 @@
 //   backlog release B-n…
 //   backlog done B-n… [--commit SHA] [--archived]   work merged into its PRD branch (default:
 //                                            your HEAD); --archived as for set and note
+//   backlog hotfix-landed <branch> <tip>   after land merged a hotfix: each in-progress item its commit
+//                                            subjects name, whatever topic owns it, gets that commit (landed
+//                                            from git), owner cleared, one commit; prints "landed: <ids>|none"
 //   backlog refresh [--no-fetch]        write the derived statuses (landed, staging, live)
 //   backlog commit [message]            commit hand edits of the files (backlog.md normalised)
 //   backlog doctor [--fix]              check the backlog; exit 1 on findings; --fix the safe ones
@@ -1382,6 +1385,29 @@ function containment(fetch) {
   return status;
 }
 
+/**
+ * The ids a landed branch's commit subjects name (RISA-1744), each with the short sha of the
+ * newest commit naming it: the merge on the trunk's first-parent line whose other parent is
+ * TIP, and the commits it brought (TIP's, not its first parent's). TIP not merged: none.
+ * @param {string} tip @returns {Map<string, string>}
+ */
+function hotfixNamed(tip) {
+  const named = new Map();
+  const full = tryGit(mainCheckout, "rev-parse", "--verify", "--quiet", `${tip}^{commit}`);
+  if (!full) return named;
+  const line = gitRaw(mainCheckout, ["rev-list", "--first-parent", "--parents", "-n", "2000", TRUNK, "--"])
+    .split("\n")
+    .map((l) => l.split(" "))
+    .find((p) => p.length > 2 && p.slice(2).includes(full));
+  if (!line) return named;
+  const log = gitRaw(mainCheckout, ["log", "--format=%h%x09%s", line[0], `^${line[1]}`, "--"]);
+  for (const row of log.split("\n").filter(Boolean)) {
+    const [sha, ...subject] = row.split("\t");
+    for (const id of fmt.subjectIds(subject.join("\t"))) if (!named.has(id)) named.set(id, sha);
+  }
+  return named;
+}
+
 /** Set every item's derived status from local refs; returns "B-n a → b" for each change. */
 function refreshStatuses(b, fetch = false) {
   const status = containment(fetch);
@@ -2361,6 +2387,22 @@ function main() {
         }
       });
       return console.log(`${list.join(", ")} ready at ${sha}`);
+    }
+    case "hotfix-landed": {
+      // RISA-1744: a landed hotfix's named in-progress items, whatever topic owns them.
+      const [branch, tip] = pos;
+      if (!branch || !tip || pos.length > 2)
+        throw new fmt.BacklogError(`usage: ${toolCmd.backlog} hotfix-landed <branch> <tip>`);
+      const named = hotfixNamed(tip);
+      const some = read().items.some((it) => it.status === "in-progress" && named.has(it.id));
+      const done = some
+        ? write(
+            "hotfix-landed",
+            (list) => ({ ids: list, text: `${amend.idList(list)}: landed by ${branch}` }),
+            (b) => fmt.landNamed(b, named, branch, ctx()),
+          )
+        : [];
+      return console.log(`landed: ${done.length ? done.join(", ") : "none"}`);
     }
     case "refresh": {
       const changed = write("refresh", { ids: [], text: "refresh derived statuses" }, (b) =>

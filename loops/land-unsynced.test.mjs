@@ -3,7 +3,16 @@
 // land-unsynced-sync, CI verdicts and dev brakes in land-unsynced-brake, and the
 // worktree's state (restored, left over, missing) in land-unsynced-worktree.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -224,6 +233,72 @@ describe("land.sh on an unsynced tip", () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(steps()).toEqual(["typegen", "typecheck", "typegen", "typecheck"]);
     expect(r.stdout).toContain("`dev` had 2 commits since");
+  });
+
+  // RISA-1519: origin's dev moves after land judged the drift (here, as gh reads
+  // the PR), so land_push_trunk's pickup brings it. The real merge: gh's merge
+  // merges the branch into origin's dev from a second clone.
+  const moveAtPrRead = (file, extra = {}) => {
+    const other = join(root, "other");
+    runGroup("git", ["clone", "-q", "-b", "dev", join(root, "origin.git"), other]);
+    mkdirSync(dirname(join(other, file)), { recursive: true });
+    writeFileSync(join(other, file), "theirs");
+    const id = ["-c", "user.email=t@example.com", "-c", "user.name=T"];
+    runGroup("git", ["-C", other, "add", "-A"]);
+    runGroup("git", ["-C", other, ...id, "commit", "-qm", "moved"]);
+    const gh = join(root, "bin", "gh");
+    renameSync(gh, `${gh}-stub`);
+    const once = join(root, "moved");
+    writeFileSync(
+      gh,
+      `#!/usr/bin/env bash
+if [[ "$1 $2" == "api graphql" && ! -e ${once} ]]; then touch ${once}; git -C ${other} push -q origin dev; fi
+if [[ "$1 $2" == "pr merge" ]]; then
+  git -C ${other} ${id.join(" ")} pull -q --no-rebase --no-edit "$PWD" prd/throwaway-x && git -C ${other} push -q origin dev && echo merged >> "$GH_MERGE_LOG"
+  exit
+fi
+exec ${gh}-stub "$@"
+`,
+    );
+    chmodSync(gh, 0o755);
+    return go({ RISA_PR_THROWAWAY: "", GH_MERGE_LOG: join(root, "merge.log"), ...extra });
+  };
+
+  it("lands on when dev moves just before the push onto a file the branch doesn't touch", () => {
+    started();
+    const r = moveAtPrRead("web/later.ts");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stderr).not.toContain("checks didn't see (web/later.ts…): nothing landed");
+    expect(readFileSync(join(root, "merge.log"), "utf8")).toContain("merged");
+    // The picked-up dev's merge was typechecked, as an unsynced landing's is.
+    expect(steps()).toEqual(["typegen", "typecheck"]);
+  });
+
+  it("refuses a move onto other files when the merge with it doesn't typecheck", () => {
+    started();
+    const r = moveAtPrRead("web/later.ts", { PNPM_FAIL: "1" });
+    expect(r.status).not.toBe(0);
+    expect(steps()).toEqual(["typegen", "typecheck"]);
+    expect(r.stderr).toContain("checks didn't see (web/later.ts…): nothing landed");
+    expect(existsSync(join(root, "merge.log"))).toBe(false);
+    atTip();
+  });
+
+  it("lints the merge when the move brings a lint rule's file, refusing when it fails", () => {
+    started();
+    const r = moveAtPrRead("eslint.config.js", { ...lintRule(), PNPM_LINT_FAIL: "1" });
+    expect(r.status).not.toBe(0);
+    expect(steps()).toEqual(["typegen", "typecheck", "lint"]);
+    expect(r.stderr).toContain("checks didn't see (eslint.config.js…): nothing landed");
+  });
+
+  it("refuses when dev moves just before the push onto a file the branch changed", () => {
+    started();
+    const r = moveAtPrRead(OWN);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain(
+      `origin/dev brought changes this landing's checks didn't see (${OWN}…): nothing landed`,
+    );
   });
 
   it("lands a Markdown-only branch with no worktree and no typecheck", () => {
