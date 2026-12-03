@@ -54,6 +54,12 @@ arg alpha
 arg --beta
 env RISA_MACHINE_CONFIG=
 env RISA_NO_PIN=1
+===== risa workspace alpha --beta (exit 0)
+file loops/workspace.mjs
+arg alpha
+arg --beta
+env RISA_MACHINE_CONFIG=
+env RISA_NO_PIN=1
 ===== risa status alpha --beta (exit 0)
 file loops/ls.sh
 arg alpha
