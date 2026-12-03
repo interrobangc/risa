@@ -530,10 +530,28 @@ async function asks(argv) {
   const { opts, rest } = parse(
     argv,
     ["done", "relayed", "to-user", "to-coordinator", "show"],
-    ["json", "short", "relay", "reports", "pushed", "go-between", "watch", "tidy", "full", "done", "shown"],
+    [
+      "json",
+      "short",
+      "relay",
+      "reports",
+      "pushed",
+      "go-between",
+      "watch",
+      "tidy",
+      "full",
+      "done",
+      "shown",
+      "move",
+    ],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
+  if (opts.move) {
+    const others = Object.keys(opts).filter((k) => k !== "move" && k !== "option");
+    if (others.length || opts.option.length) fail("--move takes no other option");
+    return move(dir);
+  }
   if (opts.pushed && opts.relayed == null) fail("--pushed goes with --relayed <id>");
   if (opts.reports && !opts.relay) fail("--reports goes with --relay");
   if (opts.shown && opts.done !== true) fail("--shown goes with --done");
@@ -761,6 +779,26 @@ function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ sess
     machineFlavor(),
   );
   return lab ? `${lab} · ` : "";
+}
+
+/**
+ * `asks --move` (fleet-state-3): the folder's asks to the hub, or a moved folder's strays
+ * (asks-import.mjs moveAsks); one line, then one per thing to restart. Refused: exit 1.
+ * @param {string} dir
+ */
+async function move(dir) {
+  const { moveAsks } = await import("./asks-import.mjs");
+  const r = moveAsks(dir, { env: process.env });
+  if ("refused" in r) {
+    console.log(`asks: not moved: ${r.refused}`);
+    process.exit(1);
+  }
+  const ids = r.renumbered.map((x) => `${x.from} now ${x.to}`);
+  const tail = ids.length ? ` (${ids.join(", ")})` : "";
+  if (r.moved) console.log(`asks: moved to the hub (${[`${r.imported} open`, ...ids].join(", ")})`);
+  else if (r.strays) console.log(`asks: moved ${r.strays} stray file(s) to the hub${tail}`);
+  else console.log("asks: already on the hub");
+  for (const x of r.restart) console.log(x.line);
 }
 
 function answer(argv) {

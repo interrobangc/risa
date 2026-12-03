@@ -74,7 +74,7 @@
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { awaitsAnswer, factsPaths, listAsks, tenderLive } from "./asks.mjs";
+import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "./asks.mjs";
 import { asksWaiter } from "./asks-listen.mjs";
 import { asksProjectOf, storeFor } from "./asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
@@ -86,6 +86,7 @@ import { isMain } from "./is-main.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { REPORT_MIN, leftToTender, listMessages, ownMailbox, staleUndone, undoneMinOf } from "./messages.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { thisMachine } from "./live-backend.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { lockPid } from "./status-extra.mjs";
 import { inboxPending } from "./tend-inbox.mjs";
@@ -394,7 +395,8 @@ async function gather(
   }
   let asks = [];
   try {
-    asks = listAsks(p.asks).filter((a) => a.session === STUCK_SESSION);
+    // This machine's dispatcher's only (RISA-1798): another's stall question is its own tender's.
+    asks = listAsks(p.asks).filter((a) => a.session === STUCK_SESSION && fromHere(a, thisMachine(env)));
   } catch {
     // no asks folder: no open questions
   }

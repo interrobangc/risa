@@ -183,13 +183,14 @@ describe("asks.import and asks.state", () => {
     );
   });
 
-  it("away's clashing a5 imported twice is renumbered once and skipped the second time", async () => {
+  it("away's clashing a5 imported twice is renumbered once, skipped the second time with its mapping (RISA-1805)", async () => {
     const home5 = { id: "a5", ...question("Home five?") };
     const away = { id: "a5", ...question("Away five?", { askedAt: "2026-12-01T07:00:00.000Z" }) };
     await imp({ project: "toast", asks: [home5], highest: 5 });
     const again = () => imp({ project: "toast", machine: "range", home: false, asks: [away], highest: 5 });
     expect(await again()).toEqual({ imported: 1, skipped: 0, renumbered: [{ from: "a5", to: "a6" }] });
-    expect(await again()).toEqual({ imported: 0, skipped: 1, renumbered: [] });
+    // A retry after a lost answer still learns the renumbering, so its marker names it.
+    expect(await again()).toEqual({ imported: 0, skipped: 1, renumbered: [{ from: "a5", to: "a6" }] });
     expect(ids(await op("asks.list", { project: "toast" }))).toEqual(["a5", "a6"]);
   });
 

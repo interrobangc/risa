@@ -15,8 +15,8 @@
 // ask's is. The files stay, unread.
 //
 // On a marked folder it sends the strays (strayAsks: ask files written after the marker by a
-// session on an older release) under the same lock, under a free id, the marker keeping
-// their ids and any renumbering. After a move it names what still runs an older release
+// session on an older release, or left unsent by an interrupted move) under the same lock,
+// under a free id, the marker keeping their ids and any renumbering. After a move it names what still runs an older release
 // (restart): each waiting command (`ask --wait`, `asks --watch`, `tend --watch`) under the
 // checkout's live sessions whose script is not this release's, and the watchdog job when it
 // runs another release. It never holds for them.
@@ -90,19 +90,22 @@ function homeHere(config, project, env) {
 }
 
 /**
- * The unarchived ask files in the marked folder DIR written after the marker's `at` and not
- * yet sent (the marker keeps the sent ids); none for an unmarked folder.
+ * The unarchived ask files in the marked folder DIR not yet sent (the marker keeps the sent
+ * ids): one written after the move, and one an interrupted move left unsent, whenever it was
+ * written (RISA-1806). A marker with no sent list keeps only those written after its `at`.
+ * None for an unmarked folder.
  * @param {string} dir @returns {string[]}
  */
 export function strayAsks(dir) {
   const marker = readMarker(dir);
   if (!marker) return [];
   const at = Date.parse(marker.at ?? "");
-  const sent = new Set(Array.isArray(marker.sent) ? marker.sent : []);
+  const listed = Array.isArray(marker.sent);
+  const sent = new Set(listed ? marker.sent : []);
   return askFileIds(dir).filter((id) => {
     if (sent.has(id)) return false;
     const f = readAskFile(dir, id);
-    return f !== null && (Number.isNaN(at) || f.mtimeMs >= at);
+    return f !== null && (listed || Number.isNaN(at) || f.mtimeMs >= at);
   });
 }
 
@@ -328,7 +331,8 @@ function moveFolder(dir, { call, project, machine, home, homeMachine, now, hooks
         highest: 0,
       });
       imported += second.imported ?? 0;
-      renumbered.push(...(second.renumbered ?? []));
+      for (const r of second.renumbered ?? [])
+        if (!renumbered.some((x) => x.from === r.from)) renumbered.push(r);
       for (const ask of changed) {
         const to = renumbered.find((r) => r.from === ask.id)?.to ?? ask.id;
         const row = call("asks.get", { project, id: to });
