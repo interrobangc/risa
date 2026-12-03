@@ -5,8 +5,8 @@
 //
 // - backlogFiles(opts): the backlog/ files reachable from opts.roots (paths from the
 //   repo root; default the two entry points, backlog/backlog.mjs and the plan sync
-//   prd.sh runs) through relative imports: static, side-effect and dynamic ones with a
-//   string literal, followed through loops/ too, since a loops/ module the backlog
+//   prd.sh runs) through relative imports (of a .mjs or a .ts file, `import type`
+//   too): static, side-effect and dynamic ones with a string literal, followed through loops/ too, since a loops/ module the backlog
 //   imports may import another backlog/ module. A file named in a comment's
 //   `import("./x.mjs")` type counts too: one more file copied, never one missed.
 // - copyBacklog(repo, opts): copies them into REPO/backlog/ (made if missing), and the
@@ -23,9 +23,9 @@ export const ROOT = resolve(import.meta.dirname, "..");
 /** The entry points: the backlog command and the plan sync prd.sh runs. */
 export const ENTRY_POINTS = ["backlog/backlog.mjs", "backlog/plan-sync.mjs"];
 
-const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.mjs)\1/g;
+const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.(?:mjs|ts))\1/g;
 
-/** The relative .mjs specifiers FILE's source names. @param {string} file */
+/** The relative .mjs and .ts specifiers FILE's source names. @param {string} file */
 export const relativeImports = (file) => [...readFileSync(file, "utf8").matchAll(SPECIFIER)].map((m) => m[2]);
 
 /**
