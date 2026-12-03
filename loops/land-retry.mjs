@@ -13,8 +13,8 @@
 //
 //   node land-retry.mjs retries <branch>
 //     land.sh, right after its land-start: two or more failed attempts signal
-//     `land-retry:<last step>` (source `land`), the evidence naming each attempt's step
-//     and exit.
+//     `land-retry:<last step>` (source `land`), its what naming only that step, the
+//     evidence the count and each attempt's step and exit.
 //   node land-retry.mjs rescue <command> [--evidence "<text>"]
 //     land.sh's `--resume` (land-resume); finish.mjs's acting CLI runs recordRescue
 //     (finish) itself.
@@ -50,7 +50,12 @@ export function landRetries(events, branch) {
   return out;
 }
 
-/** The signal for BRANCH's ATTEMPTS, or null under RETRY_DUE_AT. */
+/**
+ * The signal for BRANCH's ATTEMPTS, or null under RETRY_DUE_AT. Its what names only the
+ * last step, so it stays the same as attempts at that step pile up and report.mjs's
+ * reportHash dedupes it (once a day per release, RISA-1792); the count and each
+ * attempt's step and exit go in the evidence.
+ */
 export function retrySignal(
   /** @type {ReturnType<typeof landRetries>} */ attempts,
   /** @type {string} */ branch,
@@ -62,8 +67,8 @@ export function retrySignal(
     source: "land",
     key: `land-retry:${last.step}`,
     kind: "fault",
-    what: `a landing started after ${attempts.length} failed attempts on its branch since its last landing, the last stopped at its ${last.step} step`,
-    evidence: `${branch}: attempts stopped at ${each}`,
+    what: `a landing started after repeated failed attempts on its branch, the last stopped at its ${last.step} step`,
+    evidence: `${branch}: ${attempts.length} failed attempts since its last landing, stopped at ${each}`,
   };
 }
 

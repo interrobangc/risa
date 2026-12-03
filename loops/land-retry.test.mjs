@@ -5,20 +5,14 @@
 // fictional landed topic in a throwaway repo, as finish-cli.test.mjs sets one up, with
 // no session. Nothing reads ~/.risa or the real .loops.
 import { execFileSync } from "node:child_process";
-import {
-  copyFileSync,
-  cpSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { landRetries } from "./land-retry.mjs";
-import { readRunLog } from "./report.mjs";
+import { landRetries, retrySignal } from "./land-retry.mjs";
+import { readRunLog, reportHash } from "./report.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -57,6 +51,44 @@ describe("landRetries", () => {
     ]);
     expect(landRetries(events, "slice/gadgets/1")).toHaveLength(1);
     expect(landRetries([...events, end("merge", { landed: true, exit: 0 })], BRANCH)).toEqual([]);
+  });
+});
+
+describe("retrySignal", () => {
+  const attempts = (/** @type {[string, number | null][]} */ list) =>
+    list.map(([step, exit]) => ({ step, exit, time: "2026-11-30T10:00:00.000Z" }));
+
+  it("names only the last step in its what, so more attempts at one step dedupe to one report", () => {
+    expect(retrySignal(attempts([["push", 1]]), BRANCH)).toBeNull();
+    const two = retrySignal(
+      attempts([
+        ["merge", 1],
+        ["push", 3],
+      ]),
+      BRANCH,
+    );
+    const three = retrySignal(
+      attempts([
+        ["merge", 1],
+        ["push", 3],
+        ["push", null],
+      ]),
+      BRANCH,
+    );
+    expect(two?.key).toBe("land-retry:push");
+    expect(three?.key).toBe(two?.key);
+    expect(three?.what).toBe(two?.what);
+    const hash = (/** @type {any} */ s) =>
+      reportHash({ kind: s.kind, what: `${s.what} [signal ${s.key}]`, target: "backlog", version: "0.9.0" });
+    expect(hash(three)).toBe(hash(two));
+    expect(two?.what).toContain("push");
+    expect(two?.what).not.toMatch(/\d/);
+    expect(two?.evidence).toBe(
+      `${BRANCH}: 2 failed attempts since its last landing, stopped at merge (exit 1), push (exit 3)`,
+    );
+    expect(three?.evidence).toBe(
+      `${BRANCH}: 3 failed attempts since its last landing, stopped at merge (exit 1), push (exit 3), push (exit ?)`,
+    );
   });
 });
 
@@ -141,6 +173,33 @@ describe("the command line", () => {
   });
 });
 
+/**
+ * What `prd finish` runs: finish.mjs, land-retry.mjs (its rescue record) and ask.mjs
+ * (its report), and rm.sh and end-session.sh with the modules they name.
+ */
+const FINISH_LOOPS = {
+  roots: [
+    "finish.mjs",
+    "land-retry.mjs",
+    "ask.mjs",
+    "sessions.mjs",
+    "headless.mjs",
+    "landed.mjs",
+    "cost.mjs",
+    "rotate.mjs",
+    "service-release.mjs",
+    "cross.mjs",
+    "check-plan.mjs",
+    "codex-review.mjs",
+    "load-gate.mjs",
+    "run-log.mjs",
+    "host.mjs",
+    "machine.mjs",
+    "config.mjs",
+  ].map((f) => `loops/${f}`),
+  extra: ["rm.sh", "end-session.sh", "lib.sh", "stack-lib.sh", "backlog-config.sh"],
+};
+
 const PLAN = `# Plan: T
 
 ## Status
@@ -189,14 +248,8 @@ describe("prd finish", () => {
       ["commit.gpgsign", "false"],
     ])
       git(main, "config", k, v);
-    mkdirSync(join(main, "loops"), { recursive: true });
-    mkdirSync(join(main, "backlog"), { recursive: true });
-    for (const f of readdirSync(HERE).filter((f) => /\.(mjs|sh)$/.test(f) && !f.includes(".test.")))
-      copyFileSync(join(HERE, f), join(main, "loops", f));
-    cpSync(join(HERE, "prompts"), join(main, "loops", "prompts"), { recursive: true });
-    const backlogDir = join(HERE, "../backlog");
-    for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.includes(".test.")))
-      copyFileSync(join(backlogDir, f), join(main, "backlog", f));
+    copyLoops(main, FINISH_LOOPS);
+    copyBacklog(main);
     mkdirSync(join(main, "ci"), { recursive: true });
     for (const f of ["outstanding.mjs", "tier-data.mjs"])
       copyFileSync(join(HERE, "../ci", f), join(main, "ci", f));
