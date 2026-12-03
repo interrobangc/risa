@@ -11,6 +11,10 @@
 // Records, in .heartbeat beside the sessions folder (the main checkout's .loops):
 //   <session>/session.json     the session itself (no agent_id): worktree from its cwd
 //   <session>/<agent id>.json  one subagent of that session
+// A subagent the session's TaskStop kills fires no SubagentStop (RISA-1788): the
+// session's own successful PostToolUse of TaskStop (its tool_input.task_id, or
+// shell_id: an agent's task id is its agent id) stops that agent's record, when one
+// of the session's pid is there.
 // each { session, pid, agent, agentType, worktree, seen, firstAt, lastStart,
 // lastEnd, stoppedAt, running, transcript, promptAt, busyAt, waitingAt, background,
 // subagents }:
@@ -180,7 +184,7 @@ function pathsOf(/** @type {any} */ toolInput) {
  *   tool: string | null, id: string | null, command: string | null, worktrees: string[],
  *   cwdWorktree: string | null, transcript: string | null, prompted: boolean, background: boolean,
  *   failed: boolean, taskId: string | null, launched: boolean, agentCall: { label: string | null, type: string | null, model: string | null } | null,
- *   closes: { toolUseIds: string[], taskIds: string[] } } | null}
+ *   closes: { toolUseIds: string[], taskIds: string[] }, stopTask: string | null } | null}
  */
 export function heartbeatEvent(input, loops) {
   if (!input || typeof input !== "object") return null;
@@ -245,7 +249,16 @@ export function heartbeatEvent(input, loops) {
             taskIds: tagsIn(/** @type {string} */ (c.prompt), "task-id"),
           }
         : { toolUseIds: [], taskIds: [] },
+    // The session's own TaskStop: the agent (or task) it stopped, by id.
+    stopTask: stopTaskOf(c, rawAgent, toolInput),
   };
+}
+
+/** The id a session's own successful TaskStop names (task_id, else shell_id), or null. */
+function stopTaskOf(/** @type {any} */ c, /** @type {string} */ rawAgent, /** @type {any} */ toolInput) {
+  if (rawAgent || c.tool !== "TaskStop" || c.event !== "PostToolUse") return null;
+  const id = toolInput?.task_id ?? toolInput?.shell_id;
+  return typeof id === "string" && /^[\w-]+$/.test(id) ? id : null;
 }
 
 /** MAP with only its newest MAX_RUNNING entries (by `at`). Mutates and returns it. */
@@ -451,7 +464,30 @@ export function recordHeartbeat(input, env, now, session) {
     return applyHeartbeat(current, event, { session: name, pid, now });
   });
   if (event.agent) sessionWaiting(join(dir, "session.json"), pid, event.type === "notify", now);
+  if (event.stopTask && event.stopTask !== "session")
+    stopAgent(join(dir, `${event.stopTask}.json`), pid, now);
   return true;
+}
+
+/**
+ * A TaskStop's agent (FILE, while it is PID's) stopped: stoppedAt now, nothing running,
+ * not waiting. A missing or unreadable record writes nothing.
+ * @param {string} file @param {number} pid @param {number} now
+ */
+function stopAgent(file, pid, now) {
+  /** @type {any} */
+  let peek;
+  try {
+    peek = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+  if (peek?.pid !== pid) return;
+  updateRecord(file, (current) =>
+    current?.pid === pid
+      ? { ...current, stoppedAt: new Date(now).toISOString(), running: {}, waitingAt: null }
+      : current,
+  );
 }
 
 /**

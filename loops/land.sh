@@ -28,6 +28,10 @@
 # the title and the done mark read the store's plan (`plans show`); a prd/ or plan/
 # branch whose worktree's pulled copy is unsaved refuses, naming `plans save`; a
 # plan/ branch with it saved and nothing committed has nothing to land and exits 0.
+# A plan/ landing finishes the plan (plan-finish.mjs): a row flagged draft needs the
+# plan skeptic's go (or a send-back on a held row), a store topic's branch may change
+# no plan file, and the row then loses draft. A store topic with no plan/ branch (its
+# planner's detached checkout) is finished in the store, with nothing to merge.
 # It refuses unless the branch already contains dev's work (`sync`;
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
@@ -384,6 +388,23 @@ plan_text() {
   fi
 }
 
+# plan_finish [ARG…] → plan-finish.mjs for this topic (a plan/ landing: the skeptic's
+# verdict on a draft row, a store topic's plans leak; then the row loses draft; with
+# --check it only judges), on the backlog's config as backlog_run reads it. Refuses
+# (dies, cause skeptic) with its reason.
+plan_finish() {
+  local out rc=0
+  out=$(
+    # shellcheck source=backlog-config.sh
+    source "$loops_lib_dir/backlog-config.sh"
+    backlog_config "$loops_lib_dir/.." || exit 2
+    cd "$main" && node "$land_here/plan-finish.mjs" "$topic" --repo "$main" --trunk "$drift_ref" \
+      --skeptic-dir "$skeptic_dir" "$@" 2>&1
+  ) || rc=$?
+  ((rc == 0)) || { refuse_cause=skeptic; die "${out:-plan-finish.mjs failed (exit $rc)}"; }
+  [[ -z $out ]] || echo "$out"
+}
+
 # land_sync WHY → instead of the drift refusal, merge the trunk into the branch in
 # its worktree (`sync --force`) and let CI test the synced tip: no local check runs
 # on it. Only where a CI gate will run (a prd/ or hotfix/ branch, no --force, a tier
@@ -472,13 +493,53 @@ land_migrations() {
 merge_conflicts() {
   merge_conflicts_outside "$drift_ref" "$branch"
 }
+# taken_lists_moved → the CI lists the trunk (drift_ref) changed again since the
+# branch last merged it, where the branch holds an older copy it took
+# (trunk_lists, trunk_list_taken; space-separated). trunk_drift leaves CI lists
+# out, but the landing's merge stops on these (both sides changed them from the
+# merge base), so they are drift a sync fixes (RISA-1631). A list only the trunk
+# changed isn't named: the merge brings it in.
+taken_lists_moved() {
+  local base f out=""
+  base=$(git -C "$main" merge-base "$branch" "$drift_ref") || return 0
+  for f in $(trunk_lists "$branch" "$drift_ref"); do
+    git -C "$main" diff --quiet "$base" "$branch" -- "$f" || out+="${out:+ }$f"
+  done
+  echo "$out"
+}
+# judge_drift → judge_unsynced when the trunk drifted (trunk_drift); with no
+# drift but a CI list the branch took and the trunk changed again
+# (taken_lists_moved), resync_why: only a sync lands it.
+judge_drift() {
+  local taken
+  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
+    judge_unsynced
+    return 0
+  fi
+  taken=$(taken_lists_moved)
+  [[ -z $taken ]] || resync_why="$drift_ref changed CI lists $branch took from it ($taken)"
+}
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
   [[ ! -e $journal ]] || {
     refuse_cause=resume
     die "a landing of $branch was cut off midway (its journal: $journal): \`${prd_cmd} land --resume $branch\` finishes or undoes it first"
   }
-  git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || { refuse_cause=precondition; die "no branch $branch"; }
+  # A store topic's planner works in a checkout detached at the trunk: with no plan
+  # branch, land finishes the plan in the store (its pulled copy saved) and stops.
+  if ! git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null; then
+    [[ -n $planning && $branch == "$plan_prefix"* ]] || { refuse_cause=precondition; die "no branch $branch"; }
+    if [[ -d $dir ]]; then
+      saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
+      [[ $saved != unsaved:* ]] || {
+        refuse_cause=precondition
+        die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land"
+      }
+    fi
+    plan_finish
+    echo "$topic: plan finished in the store"
+    exit 0
+  fi
   [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || { refuse_cause=precondition; die "the main checkout isn't on $trunk"; }
   [[ ! -e $(git -C "$main" rev-parse --absolute-git-dir)/MERGE_HEAD ]] || {
     refuse_cause=precondition
@@ -493,6 +554,7 @@ if [[ -z $resume ]]; then
       unsaved:*) refuse_cause=precondition; die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land" ;;
       saved)
         if [[ $branch == "$plan_prefix"* ]] && (($(git -C "$main" rev-list --count "$drift_ref..$branch") == 0)); then
+          plan_finish --branch "$branch"
           echo "Landed already: $topic's plan is in the store, and $branch has nothing more to land"
           exit 0
         fi
@@ -503,6 +565,8 @@ if [[ -z $resume ]]; then
     refuse_cause=precondition
     die "nothing to land: $branch has no commits that $drift_ref lacks"
   }
+  # A plan's finish refuses early; it clears the row's draft just before the merge.
+  [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch" --check > /dev/null
   # The project's doc budget (the config's docBudget hook; none set: no budget).
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
   # hooks key never skips it: lib.sh refuses a config that doesn't load.) First of
@@ -630,12 +694,11 @@ if [[ -z $resume ]]; then
   # With the queue live the drift check and its sync wait for the head (queue_head).
   # Before the queue's wait, only a drift it can't fix: a merge that conflicts where
   # no sync of land's would run (the verdict goes ahead), as judge_unsynced refuses it.
-  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
-    if [[ -z $queue_live ]]; then
-      judge_unsynced
-    elif [[ -z $fixes && $(unsynced_verdict "$drift_ref" "$branch") == go$'\t'* ]] && merge_conflicts; then
-      drift_refusal "the merge with $drift_ref conflicts"
-    fi
+  if [[ -z $queue_live ]]; then
+    judge_drift
+  elif [[ -n $(trunk_drift "$branch" "$drift_ref") && -z $fixes &&
+    $(unsynced_verdict "$drift_ref" "$branch") == go$'\t'* ]] && merge_conflicts; then
+    drift_refusal "the merge with $drift_ref conflicts"
   fi
   if [[ -d $dir ]]; then
     [[ -z $(git -C "$dir" status --porcelain) ]] || { refuse_cause=precondition; die "uncommitted changes in $dir"; }
@@ -703,12 +766,17 @@ fetch_trunk() {
 # drift is measured against origin.
 watch_seen="" watch_conflict=""
 trunk_needs_sync() {
-  local now go why
+  local now go why taken
   if [[ $drift_ref == origin/* ]]; then fetch_trunk 2>/dev/null || return 1; fi
   now=$(git -C "$main" rev-parse "$drift_ref")
   [[ $now != "$watch_seen" ]] || return 1
   watch_seen=$now
-  [[ -n $(trunk_drift "$branch" "$drift_ref") ]] || return 1
+  if [[ -z $(trunk_drift "$branch" "$drift_ref") ]]; then
+    taken=$(taken_lists_moved)
+    [[ -n $taken ]] || return 1
+    resync_why="$drift_ref changed CI lists $branch took from it ($taken), while CI ran"
+    return 0
+  fi
   if [[ ${RISA_UNSYNCED:-} == off || -n $fixes ]]; then
     resync_why="$trunk moved while CI ran"
     return 0
@@ -787,6 +855,17 @@ run_gate() {
   if ((code != 0)) || [[ $land_ok != 1 ]]; then
     if [[ $kind == flake ]] && ((gate_reruns < 1)); then
       rerun_flake "$tip0" "$gate_run"
+      return 0
+    fi
+    # A red branch verdict on a tip that lacks the trunk's changes (RISA-1691): the
+    # trunk may have fixed what failed (in a file the branch doesn't touch, so no
+    # sync was due), so land syncs once and the gate tests the synced tip
+    # (gate_then_unsynced). One sync per red: synced already, it refuses as before;
+    # --fixes and RISA_UNSYNCED=off never land on a red's sync.
+    if [[ $kind == file && $land_syncs == 0 && -z $fixes && ${RISA_UNSYNCED:-} != off ]] &&
+      [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
+      resync_why="the $tier gate failed on a tip that lacks $drift_ref's changes"
+      echo "the $tier gate refused $branch on a tip that lacks $drift_ref's changes (run $gate_run): syncing once, then the gate on the synced tip"
       return 0
     fi
     echo "the $tier gate refused $branch: nothing landed" >&2
@@ -937,7 +1016,7 @@ gate_then_unsynced() {
       gate_rerun=""
       continue
     fi
-    if [[ -z $resync_why && -z $unsynced && -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+    if [[ -z $resync_why && -z $unsynced ]]; then judge_drift; fi
     [[ -n $resync_why ]] || land_unsynced
     [[ -n $resync_why ]] || return 0
     land_sync "$resync_why"
@@ -1145,7 +1224,7 @@ queue_head() {
       die "dev-sync stopped at the landing queue's head: fix what it says, then land again; nothing landed"
     }
   fi
-  if [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then judge_unsynced; fi
+  judge_drift
   [[ -z $resync_why ]] || land_sync "$resync_why"
 }
 # queue_commit → the queue's go for the merge, after the last land_fence and before
@@ -1648,11 +1727,12 @@ resume_push() {
 # now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
-  land_signal rescue land-resume --evidence "land --resume $branch"
   if [[ ! -e $journal ]]; then
     echo "no cut-off landing of $branch: there's no journal ($journal), so nothing to finish or undo"
     exit 0
   fi
+  # Only a resume that finds a journal rescued something (RISA-1821).
+  land_signal rescue land-resume --evidence "land --resume $branch"
   while IFS= read -r -d '' k && IFS= read -r -d '' v; do
     case $k in
       step) step=$v ;; path) path=$v ;; tip) tip=$v ;; msg) msg=$v ;; number) number=$v ;; url) url=$v ;;
@@ -1720,6 +1800,7 @@ if [[ $path == local ]]; then
   queue_enter
   gate_to_commit
   skeptic_report
+  [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch"
   journal_start merge
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" || {
     refuse_cause=resume

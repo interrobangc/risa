@@ -26,6 +26,8 @@
 // topic's registry row (registry.mjs's review), which a findings or conflict clears. A design
 // record keeps its round (designRound: its findings since the topic's last go, plus one);
 // a third round's findings are the user's, filed by `ask --skeptic <id>` (RISA-1598).
+// A plan finish (plan-finish.mjs) reads planVerdict: the topic's newest plan record
+// since its draft's start stamp (markPlanStart), used or not, of any age.
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -387,6 +389,42 @@ export function useRecord(dir, id, wanted, opts) {
   return { ...record, usedAt: usedAt(dir, id) };
 }
 
+// A plan's draft begins at its start stamp (`plan-start-<topic>` beside the records,
+// machine local as they are): markPlanStart writes it when a planner's start newly sets
+// the row's `draft`, so a replan's draft never counts the first plan's verdicts.
+const planStartFile = (dir, topic) => join(dir, `plan-start-${topic}`);
+
+/** Stamp the time TOPIC's draft began. @param {string} dir @param {string} topic @param {number} [now] */
+export function markPlanStart(dir, topic, now = Date.now()) {
+  if (!/^[\w.-]+$/.test(topic ?? "")) throw new SkepticError(`not a topic: ${topic}`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(planStartFile(dir, topic), new Date(now).toISOString() + "\n");
+}
+
+/** When TOPIC's draft began (ms), or null with no stamp. */
+export function planStartOf(dir, topic) {
+  try {
+    const at = Date.parse(readFileSync(planStartFile(dir, topic), "utf8").trim());
+    return Number.isFinite(at) ? at : null;
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/**
+ * The topic's newest plan record made after its start stamp (every one with no stamp),
+ * used or not and of any age: a plan finish's verdict (plan-finish.mjs). Null when none.
+ * @param {string} dir @param {string} topic @returns {object | null}
+ */
+export function planVerdict(dir, topic) {
+  const start = planStartOf(dir, topic);
+  const records = listRecords(dir, { topic }).filter(
+    (r) => r.kind === "plan" && (start == null || Date.parse(r.at) > start),
+  );
+  return records.at(-1) ?? null;
+}
+
 /** A design topic's review rounds before its findings are the user's (RISA-1598). */
 export const DESIGN_ROUNDS = 3;
 
@@ -562,6 +600,20 @@ export const SKEPTIC_CHECKLIST = `Most send-backs are one of these; check the PR
 7. **Asked, not assumed:** a decision _What to ask_ says to ask (scope, existing data, a new default-on behaviour).
 8. **One story:** PRD, plan and role docs agree; a slice names the tests and goldens pinning a shape it changes.`;
 
+/**
+ * The plan skeptic's checklist: the handbook's _The skeptic pass_, the eight reasons and
+ * the slice-size rule. The plan brief carries it, and the planner's prompt carries the
+ * same text before it writes (`skeptic.mjs checklist plan`, RISA-1661), so the two
+ * can't drift.
+ */
+export const planChecklist = (r) => `What to look for:
+
+${r.skepticPass}
+
+${SKEPTIC_CHECKLIST}
+
+${SLICE_SIZE_RULE}`;
+
 const JOB = {
   ask: (r) =>
     `A session wants to ask the user the question in the evidence. Decide whether it is really the user's.
@@ -580,13 +632,7 @@ Answer **go** when it does: the failure is unrelated or already covered, or the 
 
 Answer **go** when they hold up. Answer **send-back** when they don't. The planner reworks a send-back and runs you once more; a second send-back becomes a question for the user.
 
-What to look for:
-
-${r.skepticPass}
-
-${SKEPTIC_CHECKLIST}
-
-${SLICE_SIZE_RULE}
+${planChecklist(r)}
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
   stall: (r) =>

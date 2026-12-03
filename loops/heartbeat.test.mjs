@@ -535,6 +535,46 @@ describe("the hook as a command", () => {
     ).toEqual(["ab12", "session"]);
   });
 
+  it("the session's TaskStop of an agent stops its record; an unknown id, a failed stop or an agent's stop changes none (RISA-1788)", () => {
+    const cwd = join(loops, "topic");
+    const run = (agent) =>
+      hook({
+        hook_event_name: "PreToolUse",
+        agent_id: agent,
+        cwd,
+        tool_name: "Bash",
+        tool_use_id: `toolu_${agent}`,
+      });
+    const stop = (id, extra = {}) =>
+      hook({
+        hook_event_name: "PostToolUse",
+        cwd,
+        tool_name: "TaskStop",
+        tool_use_id: `toolu_stop_${id}`,
+        tool_input: { task_id: id },
+        tool_response: { message: "stopped" },
+        ...extra,
+      });
+    run("ab12");
+    run("cd34");
+    const before = beat("cd34");
+    for (const r of [
+      stop("ab12", { hook_event_name: "PostToolUseFailure" }),
+      stop("cd34", { agent_id: "ab12" }),
+      stop("ef56"),
+    ])
+      expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+    expect(existsSync(join(beats, "ef56.json"))).toBe(false);
+    expect(beat("ab12")).toMatchObject({ stoppedAt: null, running: { toolu_ab12: { tool: "Bash" } } });
+    expect(beat("cd34")).toEqual(before);
+    const r = stop("ab12");
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+    const stopped = beat("ab12");
+    expect(stopped.stoppedAt).toBeTruthy();
+    expect(stopped.running).toEqual({});
+    expect(beat("cd34").stoppedAt).toBeNull();
+  });
+
   it("a typed prompt writes the session's promptAt and prints nothing", () => {
     const r = hook({ hook_event_name: "UserPromptSubmit", cwd: join(loops, "topic"), prompt: "go on" });
     expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);

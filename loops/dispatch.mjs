@@ -328,6 +328,7 @@ import {
   designNotes,
   formatPick,
   pick,
+  planRestartsKept,
   standingMemory,
   standingRun,
 } from "./dispatch-pick.mjs";
@@ -817,7 +818,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
 }
 
 /** @typedef {{ paused?: { at: string, why: string, until?: string } | null, lastTickAt?: number,
- *   reopens?: Record<string, number>,
+ *   reopens?: Record<string, number>, planRestarts?: Record<string, number>,
  *   asked?: Record<string, { id: string, topic: string }>, lastTidy?: number,
  *   context?: Record<string, import("./dispatch-context.mjs").ContextEntry>,
  *   stuck?: { lastTickAt?: number, clockFrom?: number | null,
@@ -857,6 +858,11 @@ export function updateState(/** @type {string} */ file, /** @type {(s: DispatchS
   renameSync(tmp, file);
   return s;
 }
+
+/** Counts one restart of TOPIC's planner in S (dispatch-pick.mjs rules 2 and 6). @param {DispatchState} s @param {string} topic */
+const countRestart = (s, topic) => {
+  s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
+};
 
 const alive = (/** @type {number} */ pid) => {
   if (!pid) return false;
@@ -1436,21 +1442,38 @@ const pushLineOf = (/** @type {string} */ printed) =>
 const noPushWhy = (/** @type {string} */ printed) =>
   `none started: ${printed.split("\n").includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
 
-/** The .loops worktrees: { name, branch, dir }. */
-export function worktreesOf(/** @type {string} */ main) {
+/**
+ * The .loops worktrees in PORCELAIN (`git worktree list --porcelain` of MAIN): { name, branch, dir }
+ * for each on a branch, and { name, branch: "", dir, detached: true } for a detached plan-<topic>
+ * checkout (a store topic's planner). Any other detached worktree is left out.
+ * @param {string} porcelain @param {string} main
+ * @returns {{ name: string, branch: string, dir: string, detached?: boolean }[]}
+ */
+export function parseWorktrees(porcelain, main) {
   const loops = join(main, ".loops");
   const out = [];
   let dir = "";
-  for (const l of execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
-    encoding: "utf8",
-    timeout: runLimit(),
-    killSignal: "SIGKILL",
-  }).split("\n")) {
+  for (const l of porcelain.split("\n")) {
     if (l.startsWith("worktree ")) dir = l.slice(9);
-    else if (l.startsWith("branch ") && dirname(dir) === loops)
+    else if (dirname(dir) !== loops) continue;
+    else if (l.startsWith("branch "))
       out.push({ name: basename(dir), branch: l.slice(7).replace(/^refs\/heads\//, ""), dir });
+    else if (l === "detached" && basename(dir).startsWith("plan-"))
+      out.push({ name: basename(dir), branch: "", dir, detached: true });
   }
   return out;
+}
+
+/** The .loops worktrees: parseWorktrees of MAIN's. */
+export function worktreesOf(/** @type {string} */ main) {
+  return parseWorktrees(
+    execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
+      encoding: "utf8",
+      timeout: runLimit(),
+      killSignal: "SIGKILL",
+    }),
+    main,
+  );
 }
 
 const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) =>
@@ -1601,6 +1624,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       asks: listAsks(p.asks),
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
+      planRestarts: state.planRestarts ?? {},
       busy: gate.busy,
       paused: Boolean(state.paused),
       caps: {
@@ -4331,14 +4355,31 @@ export function tick(
             ? `ask ${id} ${a.answeredAt ? `answered "${a.answer}" (unclear)` : "dismissed"}: asking again`
             : `ask ${id} is gone: asking again`,
         );
+      // A planner's count is its topic's (rules 2 and 6): the answer resets that too.
+      const planTopic = session.startsWith("plan-") ? session.slice(5) : null;
       updateState(p.state, (s) => {
         delete s.asked?.[session];
         if (what) delete s.reopens?.[session];
+        if (what && planTopic) delete s.planRestarts?.[planTopic];
       });
       if (what) delete facts.reopens[session];
+      if (what && planTopic && facts.planRestarts) delete facts.planRestarts[planTopic];
+    }
+    // A planner's restart count resets once its row's draft clears (a finished plan).
+    const restarts = facts.planRestarts ?? {};
+    const restartsKept = planRestartsKept(restarts, facts.rows);
+    const restartsGone = Object.keys(restarts).filter((t) => !(t in restartsKept));
+    if (restartsGone.length) {
+      updateState(p.state, (s) => {
+        for (const t of restartsGone) delete s.planRestarts?.[t];
+      });
+      for (const t of restartsGone) delete restarts[t];
     }
     // A reopened session live long enough has recovered; a count without a worktree is stale.
-    const wtSessions = new Set(facts.worktrees.map((w) => w.branch.replace(/^(prd|plan)\/(.*)$/, "$1-$2")));
+    // A detached plan checkout's session is read from its folder's name (plan-<topic>).
+    const wtSessions = new Set(
+      facts.worktrees.map((w) => (w.detached ? w.name : w.branch.replace(/^(prd|plan)\/(.*)$/, "$1-$2"))),
+    );
     const stale = Object.keys(facts.reopens).filter((name) => {
       const r = records.find((x) => x.name === name);
       if (!wtSessions.has(name)) return true;
@@ -5303,6 +5344,12 @@ export function tick(
         accountAt: opensOn ? new Date(now).toISOString() : undefined,
       });
       const model = plannerModel(facts.rows.find((r) => r.topic === topic));
+      // A plan of a draft row restarts its stopped planner: counted once it opened (rule 6),
+      // against the count rule 2's reopens share.
+      const restarted = () => {
+        if (choice.action === "plan" && facts.rows.find((r) => r.topic === topic)?.state === "draft")
+          updateState(p.state, (s) => countRestart(s, topic));
+      };
       const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };
       // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
       let failed = "";
@@ -5316,14 +5363,17 @@ export function tick(
       if (kinds.includes(kind)) {
         const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
         if (bg.ok) {
+          restarted();
           out(`  ${session}: started headless (${result(bg)})`);
           break;
         }
         failed = `headless launch failed (${(bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`}); `;
       }
       const opened = openTab(sessionLine(line), session);
-      if (opened.ok) out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
-      else {
+      if (opened.ok) {
+        restarted();
+        out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
+      } else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
         out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}${unplace()}`);
@@ -5361,10 +5411,12 @@ export function tick(
           cwd: p.main,
         },
       );
-      // Counted only once its tab opened: one that never did is retried uncounted.
+      // Counted only once its tab opened: one that never did is retried uncounted. A planner's
+      // reopen counts against its topic's restarts (shared with rule 6's plan of a draft).
       if (r.ok)
         updateState(p.state, (s) => {
-          s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
+          if (session.startsWith("plan-")) countRestart(s, session.slice(5));
+          else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
         });
       out(`  ${session}: ${r.ok ? result(r) : neverOpened(r)}`);
       break;

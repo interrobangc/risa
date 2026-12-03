@@ -18,10 +18,6 @@
 # message it sends here opens `The tender: `, since a mailbox line shows only the
 # sender's project and machine.
 (($# == 1)) || die "prompt: coordinator takes no topic or options"
-prefs_read="the preferences"
-[[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
-# With inbox.planning on the store may hold them (backlog/prefs-home.mjs): the command prints them.
-[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
 additions_line=""
 coordinator_additions=$(config_get roles.coordinator.additions 2>/dev/null || true)
 [[ -z $coordinator_additions ]] ||
