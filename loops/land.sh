@@ -1007,6 +1007,34 @@ land_unsynced() {
   unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, $shared; $ran"
   echo "$unsynced_report"
 }
+# land_pickup_ok SHA → true when the trunk land_push_trunk (lib.sh) just picked up,
+# at SHA, can take the branch as an unsynced landing would (RISA-1519): the same
+# refusals as judge_unsynced and land_unsynced (RISA_UNSYNCED=off, --fixes, a
+# skeptic's --force, a CI brake, dev-brought's verdict, a conflicting merge, dev's
+# brake), then the merge's typecheck, with the lint the verdict asks for, in the
+# worktree. False keeps land_push_trunk's refusal; typecheck_merge's own refusals
+# (a conflict, a held lease, a worktree off its tip) still die with theirs.
+land_pickup_ok() {
+  local verdict lint resync_was=$resync_why ok=0
+  [[ ${RISA_UNSYNCED:-} != off && -z $fixes && $gate_kind != brake ]] || return 1
+  [[ -z $force || -n $byuser ]] || return 1
+  verdict=$(unsynced_verdict "$1" "$branch")
+  [[ $verdict == go$'\t'* ]] || return 1
+  lint=$(cut -f4 <<< "$verdict")
+  ! merge_conflicts_outside "$1" "$branch" || return 1
+  if [[ -z $force ]]; then
+    unsynced_dev_brake "$1"
+    [[ -z $dev_brake ]] || return 1
+  fi
+  docs_only "$1" "$branch" && return 0
+  [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == $(git -C "$main" rev-parse "$branch") ]] || return 1
+  [[ -z $(git -C "$dir" status --porcelain) ]] || return 1
+  resync_why=""
+  typecheck_merge "$1" "$lint"
+  [[ -z $resync_why ]] || ok=1
+  resync_why=$resync_was
+  return "$ok"
+}
 # flake_args → the `ci file` arguments for this landing. A local landing whose merge
 # origin refused (local_only) files without a push, like its trunk.
 flake_args() {
