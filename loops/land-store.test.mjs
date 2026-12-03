@@ -2,9 +2,11 @@
 // and the done mark read the store's plan, an unsaved pulled copy refuses, and a plan
 // branch with its plan saved and nothing committed has nothing to land. A temp bare
 // repo stands in for the store, its clones in the test's folder (RISA_INBOX_STORE);
-// the stub backlog hands `plans` to the real one, so the plan's home answers.
+// the stub backlog hands `plans` to the real one, so the plan's home answers. The
+// landing report goes into the store's to-test-<folder>/ (landings.mjs), else, the
+// store unreachable, into the checkout's to-test/.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -37,12 +39,20 @@ const PRD = "# PRD: The store's title\n";
 let env;
 const log = () => join(root, "prd-set.log");
 const set = () => (existsSync(log()) ? readFileSync(log(), "utf8") : "");
-const run = (...args) =>
+const runWith = (extra, ...args) =>
   spawnSync("bash", ["loops/land.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
-    env: { ...env, PRD_SET_LOG: log(), ITEMS: JSON.stringify([{ id: "B-1", status: "landed" }]) },
+    env: { ...env, PRD_SET_LOG: log(), ITEMS: JSON.stringify([{ id: "B-1", status: "landed" }]), ...extra },
   });
+const run = (...args) => runWith({}, ...args);
+const toTest = () => (existsSync(join(repo, "to-test")) ? readdirSync(join(repo, "to-test")) : []);
+/** The store's landing reports (names, no `.md`). */
+const reports = () =>
+  storeFor(join(root, "store.git"), { env })
+    .notes("to-test-fixture", { dates: false })
+    .map(({ name }) => name.replace(/\.md$/, ""));
+const LAND = ["throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t"];
 const backlog = (cwd, ...args) => spawnSync("node", [REAL_BACKLOG, ...args], { cwd, encoding: "utf8", env });
 /** A worktree for BRANCH (new, from dev) at .loops/NAME, with FILES committed there. */
 const worktree = (branch, name, files = {}) => {
@@ -81,12 +91,47 @@ describe("land.sh on a store topic", () => {
     storeTopic(PLAN(DONE));
     const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
     expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
-    const r = run("throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t");
+    const r = run(...LAND);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("Marked throwaway-x done in the PRD registry");
     expect(set()).toBe("throwaway-x flags=done\n");
-    const [file] = readdirSync(join(repo, "to-test"));
+    const [name, ...more] = reports();
+    expect(more).toEqual([]);
+    expect(name).toMatch(/^\d{4}-\d{2}-\d{2}-\d{4}-throwaway-x$/);
+    const text = storeFor(join(root, "store.git"), { env }).read(`to-test-fixture/${name}.md`);
+    expect(text).toMatch(/^# Landed: The store's title\n/);
+    expect(text).toContain(`as \`${git("rev-parse", "--short", "dev")}\``);
+    expect(toTest()).toEqual([]);
+    expect(r.stdout).toContain(`landing report: ${name} (inbox store) · open: `);
+    expect(r.stdout).toContain(`landings show ${name}`);
+  });
+
+  it("a resume after the store write says it's written and writes no second report", () => {
+    storeTopic(PLAN(DONE));
+    const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
+    backlog(wt, "plans", "pull", "throwaway-x");
+    expect(runWith({ RISA_LAND_KILL_AT: "to-test-written" }, ...LAND).signal).toBe("SIGKILL");
+    const [name] = reports();
+    const r = run("--resume", "prd/throwaway-x");
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stdout).toContain(`landing report: ${name} (inbox store)`);
+    expect(r.stdout).toContain("(already written)");
+    expect(reports()).toEqual([name]);
+    expect(toTest()).toEqual([]);
+  });
+
+  it("with the store unreachable, lands and writes the checkout's to-test file instead", () => {
+    storeTopic(PLAN(DONE));
+    const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
+    backlog(wt, "plans", "pull", "throwaway-x");
+    renameSync(join(root, "store.git"), join(root, "store-gone.git"));
+    const r = run(...LAND);
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stdout).toContain("couldn't write the landing report to the store");
+    const [file, ...more] = toTest();
+    expect(more).toEqual([]);
     expect(readFileSync(join(repo, "to-test", file), "utf8")).toMatch(/^# Landed: The store's title\n/);
+    expect(r.stdout).toContain(`to-test file: ${join(repo, "to-test", file)}`);
   });
 
   it("leaves a PRD branch whose store plan still has a slice left", () => {
