@@ -1,7 +1,6 @@
 // Memory through the store: a temp bare repo is the store, and two memory folders under
 // two fake Claude projects folders, with two machine names and two clone folders, stand
 // in for two machines. Nothing reads ~/.claude, ~/.risa or this checkout.
-import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -9,6 +8,8 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  chmodSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,7 +17,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { INDEX, basePath, copyLine, memoryDir, readBase, readLocal, status, sync } from "./memory-copy.mjs";
+import {
+  INDEX,
+  basePath,
+  copyLine,
+  memoryDir,
+  mergeMemory,
+  readBase,
+  readLocal,
+  status,
+  sync,
+} from "./memory-copy.mjs";
 
 const MODULE = new URL("./memory-copy.mjs", import.meta.url).pathname;
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
@@ -29,7 +40,13 @@ const IDENTITY = {
 const MAIN = "/fleet/acme";
 const FILE = "acme/memory.json";
 const HEAD = "# Memory\n";
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+/** CMD ARGS through runGroup; its output, or a throw on a failure. */
+const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
+  const r = runGroup(cmd, args, { encoding: "utf8", ...opts });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
+const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => sh("git", ["-C", cwd, ...a]);
 
 /** @type {string} */ let root;
 /** @type {string} */ let storeRemote;
@@ -72,7 +89,7 @@ const count = (/** @type {string} */ text, /** @type {string} */ l) =>
 beforeEach(() => {
   root = realpathSync(tempDir("memory-copy-"));
   storeRemote = join(root, "store.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", BRANCH, storeRemote]);
+  sh("git", ["init", "-q", "--bare", "-b", BRANCH, storeRemote]);
   Object.assign(process.env, IDENTITY);
   config = { name: "acme", inbox: { repo: storeRemote } };
 });
@@ -273,10 +290,24 @@ describe("memory sync's lock", () => {
 
   it("takes over a lock a dead process left", () => {
     put("alpha", "a.md", "a\n");
-    const dead = spawnSync("true").pid;
+    const dead = runGroup("true").pid;
     writeFileSync(join(dirname(mem("alpha")), "memory.risa-lock"), `${dead}\n`);
     expect(run("alpha").status).toBe("synced");
     expect(stored()["a.md"]).toBe("a\n");
+  });
+
+  it("takes over an empty or malformed lock once it is past the grace", () => {
+    put("alpha", "a.md", "a\n");
+    const lockFile = join(dirname(mem("alpha")), "memory.risa-lock");
+    const old = new Date(Date.now() - 60_000);
+    for (const text of ["", "garbage\n", "0\n"]) {
+      writeFileSync(lockFile, text);
+      utimesSync(lockFile, old, old);
+      writeFileSync(`${lockFile}.takeover`, "");
+      utimesSync(`${lockFile}.takeover`, old, old);
+      expect(run("alpha").status).toBe("synced");
+      expect(existsSync(lockFile)).toBe(false);
+    }
   });
 });
 
@@ -321,10 +352,51 @@ describe("memory sync's refusals and bounds", () => {
   });
 });
 
+describe("memory sync's reads", () => {
+  const root0 = typeof process.getuid === "function" && process.getuid() === 0;
+  it.skipIf(root0)("an unreadable file or folder stops the sync before any write", () => {
+    shared("a", "b");
+    const before = commits();
+    const base = readFileSync(basePath(mem("alpha")), "utf8");
+    const file = join(mem("alpha"), "b.md");
+    chmodSync(file, 0o000);
+    try {
+      expect(() => run("alpha")).toThrow(/couldn't read/);
+    } finally {
+      chmodSync(file, 0o644);
+    }
+    chmodSync(mem("alpha"), 0o000);
+    try {
+      expect(() => run("alpha")).toThrow(/couldn't read/);
+    } finally {
+      chmodSync(mem("alpha"), 0o755);
+    }
+    expect(commits()).toBe(before);
+    expect(Object.keys(stored()).sort()).toEqual([INDEX, "a.md", "b.md"]);
+    expect(readFileSync(basePath(mem("alpha")), "utf8")).toBe(base);
+  });
+});
+
+describe("mergeMemory", () => {
+  it("names a conflict copy after every name resolves: a copy the store deleted can't take it", () => {
+    const r = mergeMemory({
+      base: { "a.md": "A\n", "a.zeta.md": "L\n" },
+      local: { "a.md": "L\n", "a.zeta.md": "L\n" },
+      store: { "a.md": "S\n" },
+      machine: "zeta",
+    });
+    expect(r.base["a.md"]).toBe("S\n");
+    const copy = Object.keys(r.base).find((n) => n !== "a.md" && n !== INDEX && r.base[n] === "L\n");
+    expect(copy).toBeDefined();
+    expect(r.base[INDEX]).toContain(`](${copy})`);
+    expect(r.store[/** @type {string} */ (copy)]).toBe("L\n");
+  });
+});
+
 describe("backlog memory", () => {
   it("sync --quiet prints nothing; status names what a sync would take", () => {
     const dir = join(root, "acme");
-    execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+    sh("git", ["init", "-q", "-b", "dev", dir]);
     for (const [k, v] of [
       ["user.email", "t@example.com"],
       ["user.name", "T"],
@@ -340,12 +412,12 @@ describe("backlog memory", () => {
     git(dir, "add", ".");
     git(dir, "commit", "-q", "-m", "init");
     const cli = (/** @type {string} */ m, /** @type {string[]} */ args) => {
-      const r = spawnSync("node", [BACKLOG, "memory", ...args], {
+      const r = runGroup("node", [BACKLOG, "memory", ...args], {
         cwd: dir,
         encoding: "utf8",
         env: { ...envOf(m), RISA_CONFIG: join(dir, "risa.json"), BACKLOG_BY: "", BACKLOG_PICKUP: "off" },
       });
-      return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
+      return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
     };
     const at = (/** @type {string} */ m) => memoryDir(dir, { env: envOf(m) });
     mkdirSync(at("alpha"), { recursive: true });

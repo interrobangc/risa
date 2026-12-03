@@ -79,8 +79,11 @@ export function readLocal(dir) {
   let names;
   try {
     names = readdirSync(dir);
-  } catch {
-    return files;
+  } catch (e) {
+    // Only a missing folder is an empty one: any other failure stops the sync before it
+    // writes, never reads as every file deleted.
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return files;
+    throw unreadable(dir, e);
   }
   for (const name of names.sort()) {
     if (!safeName(name)) continue;
@@ -96,10 +99,17 @@ function readOne(/** @type {string} */ dir, /** @type {string} */ name) {
   try {
     if (!statSync(path).isFile()) return null;
     return readFileSync(path, "utf8");
-  } catch {
-    return null;
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return null;
+    throw unreadable(path, e);
   }
 }
+
+/** The error for a memory file or folder that exists but can't be read. */
+const unreadable = (/** @type {string} */ path, /** @type {unknown} */ e) =>
+  new BacklogError(
+    `couldn't read ${path} (${/** @type {NodeJS.ErrnoException} */ (e).code ?? String(e)}): nothing was synced`,
+  );
 
 /** The base at DIR's base file, null when there is none. @param {string} dir @returns {Base | null} */
 export function readBase(dir) {
@@ -188,10 +198,9 @@ function mergeIndex(base, local, store) {
 export function mergeMemory({ base, local, store, machine }) {
   /** @type {Record<string, string | undefined>} */
   const final = {};
-  /** @type {string[]} */
-  const conflictLines = [];
+  /** @type {{ name: string, text: string }[]} */
+  const conflicts = [];
   const names = [...new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(store)])].sort();
-  const taken = new Set([...Object.keys(local), ...Object.keys(store)]);
   for (const name of names) {
     const b = base[name];
     const l = local[name];
@@ -219,12 +228,18 @@ export function mergeMemory({ base, local, store, machine }) {
     }
     // A conflict: the store's stays, the local one beside it under this machine's name.
     final[name] = s;
+    conflicts.push({ name, text: l });
+  }
+  // The copies are named only once every name is resolved, so no later name's rule can
+  // overwrite or delete one: a name the resolved files hold with other text is skipped.
+  /** @type {string[]} */
+  const conflictLines = [];
+  for (const { name, text } of conflicts) {
     const stem = name.replace(/\.md$/, "");
     let copy = `${stem}.${machine}.md`;
-    for (let n = 2; taken.has(copy) && local[copy] !== l && store[copy] !== l; n++)
+    for (let n = 2; final[copy] !== undefined && final[copy] !== text; n++)
       copy = `${stem}.${machine}-${n}.md`;
-    taken.add(copy);
-    final[copy] = l;
+    final[copy] = text;
     conflictLines.push(copyLine(stem, machine, copy));
   }
   if (conflictLines.length) {
@@ -288,6 +303,7 @@ const safeOnly = (files) => Object.fromEntries(Object.entries(files).filter(([na
 // ---- the lock ---------------------------------------------------------------
 
 const alive = (/** @type {number} */ pid) => {
+  if (!(pid > 0)) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -295,13 +311,25 @@ const alive = (/** @type {number} */ pid) => {
     return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
   }
 };
-/** The pid a lock file names, null when there is none or no file. */
+/** The pid a lock file names: null when there is no file, 0 when it names none (empty, malformed). */
 const holder = (/** @type {string} */ path) => {
   try {
     const pid = Number(readFileSync(path, "utf8").trim());
     return Number.isInteger(pid) && pid > 0 ? pid : 0;
   } catch {
     return null;
+  }
+};
+/** An empty or malformed lock is a holder still writing it until it is this old. */
+export const EMPTY_LOCK_GRACE_MS = 2_000;
+/** Whether the lock at PATH, naming PID, is stale: a dead pid, or no pid past the grace. */
+const stale = (/** @type {string} */ path, /** @type {number | null} */ pid) => {
+  if (pid === null) return false;
+  if (pid > 0) return !alive(pid);
+  try {
+    return Date.now() - statSync(path).mtimeMs > EMPTY_LOCK_GRACE_MS;
+  } catch {
+    return false;
   }
 };
 /** Tries to make PATH holding this pid; false when it exists. */
@@ -325,13 +353,12 @@ function lock(/** @type {string} */ path, wait = LOCK_WAIT_MS, sleep = sleepSync
   for (;;) {
     if (make(path)) return true;
     const pid = holder(path);
-    if (pid !== null && !alive(pid)) {
+    if (stale(path, pid)) {
       const guard = `${path}.takeover`;
-      const g = holder(guard);
-      if (g !== null && !alive(g)) rmSync(guard, { force: true });
+      if (stale(guard, holder(guard))) rmSync(guard, { force: true });
       if (make(guard)) {
         try {
-          if (holder(path) === pid) rmSync(path, { force: true });
+          if (holder(path) === pid && stale(path, pid)) rmSync(path, { force: true });
         } finally {
           rmSync(guard, { force: true });
         }
