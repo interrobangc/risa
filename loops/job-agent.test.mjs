@@ -58,6 +58,8 @@ describe("agentPrompt and isResult", () => {
     const p = agentPrompt("Tidy the fixtures.\n", "prd-x-20260102-030405-beef");
     expect(p.startsWith("Tidy the fixtures.\n")).toBe(true);
     expect(p).toMatch(/headless job/);
+    expect(p).toContain("Never call the EnterWorktree tool and never run a bare `cd`");
+    expect(p).toContain("start every Bash command with `cd <that folder> && `");
     expect(p).toMatch(
       /Job result: prd-x-20260102-030405-beef\n\nThat message, all of it, is the job's result[^\n]*$/,
     );

@@ -923,7 +923,7 @@ describe("plan and backlog", () => {
     }
   });
 
-  it("the headless worktree prompts forbid EnterWorktree and say cd in every command (m711)", () => {
+  it("the headless worktree prompts forbid EnterWorktree and a bare cd, and say cd in every command (m711, RISA-1830)", () => {
     for (const out of [
       ok("plan", "T", "B-1"),
       ok("plan", "T", "--auto", "B-1"),
@@ -933,7 +933,9 @@ describe("plan and backlog", () => {
     ]) {
       const line = out.split("\n").find((l) => / worktree is /.test(l)) ?? "";
       expect(line).toContain("Never call the EnterWorktree tool");
-      expect(line).toContain("`cd <worktree> && …`");
+      expect(line).toContain("never run a bare `cd`");
+      expect(line).toContain("`cd <worktree> && `");
+      expect(line).toContain("Read, Edit and Write absolute paths");
     }
   });
 
