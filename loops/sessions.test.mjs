@@ -443,6 +443,19 @@ describe("the start claim (RISA-1961)", () => {
     expect(claimPending(dir, "prd-t", 300, reused, now)).toEqual({ ok: true });
   });
 
+  it("replaces a dead claim under the takeover guard, dropping a guard whose holder is gone", () => {
+    const dir = testTempDir("sessions-claim-");
+    const ps = procs({ 300: "2026-12-03T19:09:00Z" });
+    writeFileSync(join(dir, "prd-t.pending"), JSON.stringify({ pid: 100, started: "2026-12-03T19:00:00Z" }));
+    writeFileSync(
+      join(dir, "prd-t.pending.takeover"),
+      JSON.stringify({ pid: 200, started: "2026-12-03T19:01:00Z" }),
+    );
+    expect(claimPending(dir, "prd-t", 300, ps, now)).toEqual({ ok: true });
+    expect(readPending(dir, "prd-t")?.pid).toBe(300);
+    expect(existsSync(join(dir, "prd-t.pending.takeover"))).toBe(false);
+  });
+
   it("refuses a wrapper whose name's live session started after it began; one already running when it began is no bar", () => {
     const dir = testTempDir("sessions-claim-");
     // Both wrappers stalled before the claim; the other got through first and exec'd its claude (pid 300).

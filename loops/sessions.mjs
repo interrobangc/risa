@@ -438,7 +438,11 @@ export function claimPending(
     return { held: r.pid };
   const f = pendingFileOf(dir, name);
   const body = `${JSON.stringify({ pid, started: new Date(startedMs).toISOString() })}\n`;
-  for (let tries = 0; tries < 3; tries++) {
+  // A dead claim is replaced only under a guard (`<name>.pending.takeover`, made atomically):
+  // of two wrappers that both found it dead, the guard's holder re-reads and replaces it, and
+  // the other waits and reads the new claim, so neither deletes a claim the other just wrote.
+  const guard = `${f}.takeover`;
+  for (let tries = 0; tries < 100; tries++) {
     try {
       writeFileSync(f, body, { flag: "wx" });
       return { ok: true };
@@ -448,14 +452,43 @@ export function claimPending(
     const other = pendingPid(dir, name, procOf, now);
     if (other === pid) return { ok: true };
     if (other !== null) return { held: other };
+    let guarded = false;
     try {
-      unlinkSync(f);
-    } catch {
-      /* another wrapper took it over first */
+      writeFileSync(guard, body, { flag: "wx" });
+      guarded = true;
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
     }
+    if (guarded) {
+      try {
+        const again = pendingPid(dir, name, procOf, now);
+        if (again !== null && again !== pid) return { held: again };
+        const tmp = `${f}.${pid}.tmp`;
+        writeFileSync(tmp, body);
+        renameSync(tmp, f);
+        return { ok: true };
+      } finally {
+        unlinkSync(guard);
+      }
+    }
+    // Another wrapper holds the guard: wait for its claim. A guard whose holder is gone is dropped.
+    let holder = null;
+    try {
+      holder = JSON.parse(readFileSync(guard, "utf8"));
+    } catch {
+      /* gone, or not yet written */
+    }
+    if (holder && !isLive({ pid: holder.pid, started: holder.started }, procOf(holder.pid, now), now))
+      try {
+        unlinkSync(guard);
+      } catch {
+        /* gone */
+      }
+    else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
   const other = pendingPid(dir, name, procOf, now);
-  return other !== null && other !== pid ? { held: other } : { ok: true };
+  if (other !== null && other !== pid) return { held: other };
+  throw new Error(`couldn't take ${name}'s start claim: ${guard} stays held`);
 }
 
 /** Drops NAME's claim while PID holds it; true when it did. */

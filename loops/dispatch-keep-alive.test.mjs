@@ -15,6 +15,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "./dispatch.mjs";
+import { spawnGroup } from "./test-temp.mjs";
 import { mailboxDir } from "./messages.mjs";
 import {
   root,
@@ -94,7 +95,7 @@ describe("the keep-alive tick", () => {
 
   it("counts a session whose session.sh is still starting it (its start claim) as live (RISA-1961)", async () => {
     deadRecord("backlog", { kind: "backlog", model: "opus", bye: "2026-01-01T01:00:00Z" });
-    const wrapper = spawn("sleep", ["30"], { stdio: "ignore" });
+    const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
     try {
       await until(() => {
         try {
@@ -113,7 +114,7 @@ describe("the keep-alive tick", () => {
       expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
       expect(keptOpens()).toEqual([]);
     } finally {
-      wrapper.kill("SIGKILL");
+      wrapper.stopGroup();
       rmSync(join(sessions, "backlog.pending"), { force: true });
     }
   });
