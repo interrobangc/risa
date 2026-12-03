@@ -7,16 +7,34 @@
 // the machine move. Both readers are injectable; a reader that fails counts as idle,
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { machineRepos } from "./link-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+/** The highest numbered check slot folder under ROOT, or 0. */
+const topSlot = (/** @type {string} */ root) => {
+  try {
+    return Math.max(
+      0,
+      ...readdirSync(join(root, "check"))
+        .filter((n) => /^\d+$/.test(n))
+        .map(Number),
+    );
+  } catch {
+    return 0;
+  }
+};
+
 /**
  * `lease.sh holders check`'s output for each lease root: RISA_LEASE_ROOT when set, else
  * each machine repo's (link-check.mjs machineRepos: a repo's leases live in its main
- * checkout's .loops/.lease); "" for a root it can't read.
+ * checkout's .loops/.lease); "" for a root it can't read. With RISA_LEASE_ROOT set,
+ * lease.sh counts no load-free slots (its test mode), so it would list only the shared
+ * and short ones and miss a check in slot 4 or 5 (RISA-1873): RISA_CHECK_SLOTS is raised
+ * to the highest slot folder there, so every slot that exists is listed.
  * @param {Record<string, string | undefined>} env
  */
 const leaseHolders = (env) => {
@@ -25,7 +43,11 @@ const leaseHolders = (env) => {
   return roots
     .map((root) => {
       const r = spawnSync("bash", [join(HERE, "lease.sh"), "holders", "check"], {
-        env: /** @type {NodeJS.ProcessEnv} */ ({ ...env, RISA_LEASE_ROOT: root }),
+        env: /** @type {NodeJS.ProcessEnv} */ ({
+          ...env,
+          RISA_LEASE_ROOT: root,
+          RISA_CHECK_SLOTS: String(Math.max(topSlot(root), Number(env.RISA_CHECK_SLOTS) || 2)),
+        }),
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 10_000,
