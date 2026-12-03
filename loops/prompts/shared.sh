@@ -27,6 +27,18 @@ plans_dir=$(config_get paths.plans)
 docs_dir=$(config_get paths.docs)
 inbox_file=$(config_get paths.inbox)
 prefs_doc=$(config_get paths.preferences 2>/dev/null || true)
+# prefs_read → how a prompt names the preferences (the user's standing orders): the
+# doc, or with inbox.planning on the command that prints them (the store may hold
+# them, backlog/prefs-home.mjs). The tender, the coordinator, the hotfix and the
+# orchestrator use it; the planner and the backlog word theirs their own way.
+prefs_read="the preferences"
+[[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
+# prefs_line → the bullet pointing the hotfix and the orchestrator at them (RISA-1679),
+# with a newline before it; none with no preferences doc configured.
+prefs_line=""
+[[ -z $prefs_doc ]] || prefs_line="
+- Read $prefs_read for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it."
 # role_doc ROLE [SECTION] → the doc command that prints a role's doc (doc.mjs: the
 # generic doc and the project's additions, or its replacement), or one section of it.
 # A prompt names a role's doc only this way, never by its path.
