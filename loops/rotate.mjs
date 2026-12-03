@@ -13,6 +13,11 @@
 //     A slice in `slices` may be `{ slice, headless: true }`: one whose
 //     slice-<topic>-<n> record is live and headless runs as its own session, so
 //     the rotation never cuts it off and it is never held (RISA-912).
+//   - heldSlices(planText): the slices whose _Status_ row reads `held`: handed off
+//     and merged later on purpose (a plan may hold one for another slice's choice).
+//     rotate.sh lets a plain rotate past such a worktree's unmerged commits and
+//     names it as held; any other State with unmerged commits still refuses
+//     (RISA-1711).
 //   - standingClose(facts, topic): why a standing topic's hand-over closes it
 //     (`rm`) instead of opening a fresh session, or null to rotate as now
 //     (RISA-952: fixes-ui idled 4 h holding the one lane with only an item that
@@ -51,6 +56,8 @@
 //                                             run-through landing mode
 //   node rotate.mjs brief-check <file>        exit 0 when the file can lead a new
 //                                             prompt; else prints why (exit 1)
+//   node rotate.mjs held <plan file>          prints the held slices' numbers, one
+//                                             per line (none: nothing)
 //   node rotate.mjs context-hold <plan file> <session name> <pid> <n>...
 //                                             prints the slices at work and exits
 //                                             1 when a context rotation waits
@@ -112,7 +119,7 @@ export function clearsHot(rows, topic) {
 }
 
 /** A State whose agent is done with it: handed off, or finished. */
-const DONE_WITH = /^(handed off|merged|landed|done|dropped|moved|split out|cut|skipped)\b/i;
+const DONE_WITH = /^(handed off|held|merged|landed|done|dropped|moved|split out|cut|skipped)\b/i;
 
 /**
  * The slices a mid-wave rotation for context would cut off at work, or [] past the hard limit.
@@ -129,6 +136,10 @@ export function contextHold({ planText, slices, record = null, hard = limitsFor(
     .map((s) => (typeof s === "string" ? s : s.slice))
     .filter((n) => !DONE_WITH.test(states.get(n) ?? ""));
 }
+
+/** The slices whose _Status_ row reads `held` (RISA-1711). */
+export const heldSlices = (/** @type {string} */ planText) =>
+  (sliceStates(planText) ?? []).filter((r) => /^held\b/i.test(r.state)).map((r) => r.slice);
 
 /**
  * Why a standing topic's hand-over closes it rather than opening a fresh session, or null to rotate.
@@ -329,6 +340,9 @@ if (isMain(import.meta.url)) {
     case "run-through":
       process.exit(runThrough(read(arg ?? "")) ? 0 : 1);
       break;
+    case "held":
+      for (const n of heldSlices(read(arg ?? ""))) console.log(n);
+      break;
     case "brief-check": {
       const why = briefProblem(arg ?? "");
       if (why) {
@@ -416,7 +430,7 @@ if (isMain(import.meta.url)) {
     }
     default:
       console.error(
-        "usage: rotate.mjs clears-hot <topic> | run-through <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs>",
+        "usage: rotate.mjs clears-hot <topic> | run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs>",
       );
       process.exit(2);
   }
