@@ -40,16 +40,7 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file>` briefs a fresh Opus agent (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list. Most send-backs are one of these; the planner checks its draft against each while writing and after `check-plan.mjs --plan`:
-
-1. **A real run, not the test's:** env vars a child inherits, projects on older releases, other machines, every project (Risa's own too), a down hub.
-2. **Premises in today's code:** each function, export and reader the plan uses does what it says.
-3. **Failure paths:** a crash mid-step, a refusal, a race, a stuck entry; each new state says how it ends.
-4. **Every promise built:** each item's need, user story and `assumed` row has a slice; each later step a command or gate, not memory.
-5. **Not a slice too big:** two changes that could land apart are two slices.
-6. **Neighbours:** running topics' After and plans, and the rules across PRDs (`{{prd}} doc orchestrator "Rules across PRDs"`).
-7. **Asked, not assumed:** a decision _What to ask_ says to ask (scope, existing data, a new default-on behaviour).
-8. **One story:** PRD, plan and role docs agree; a slice names the tests and goldens pinning a shape it changes.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file>` briefs a fresh Opus agent (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list. The brief it prints holds the checklist of the reasons most plans are sent back: the planner reads it and checks its draft against it before handing it over.
 
 The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 
