@@ -251,6 +251,9 @@ export function useDispatchRepo() {
     claudeConfig = join(root, "claude.json");
     env = {
       ...process.env,
+      // The fixture's own home, never the caller's: a tick's hub outage check writes
+      // ~/.risa/hub-outage.json there (a test may pass its own HOME over it).
+      HOME: join(root, "home"),
       PATH: `${bin}:${process.env.PATH}`,
       RISA_CLAUDE_BIN: join(bin, CLAUDE),
       RISA_ITERM_APP: join(root, "iTerm.app"),
