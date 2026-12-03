@@ -41,10 +41,20 @@
 //                                          runner; prints the id: wait for its result with
 //                                          `risa job wait <id>` (its final message, in the log).
 //                                          Only where the machine config's headless lists side
+//   risa job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]
+//                                          a wait (RISA-1708, job-watch.mjs declares it): a
+//                                          re-arm job whose command polls the condition and
+//                                          whose follow-up tells the role; runs from the main
+//                                          checkout (its id named after the declarer's
+//                                          worktree); a live twin (same condition, role and
+//                                          note) starts nothing. Prints the id, then the
+//                                          `risa job wait <id>` line to run in the background
 //   risa job tick [--drain <state>] [--dry-run]
 //                                          (job-tick.mjs) re-arms a waiting job whose runner is
 //                                          gone and a lost --rearm one, reports a lost one; one
-//                                          line an action (the dispatcher runs it each tick)
+//                                          line an action (the dispatcher runs it each tick);
+//                                          a wait is re-armed every time, never reported
+//                                          lost, and told if its tell didn't run
 //
 // The owner is RISA_SESSION_NAME, else the worktree's name, else `main`. Slice agents
 // share their orchestrator's session name, so `--mine` also needs the record's
@@ -84,10 +94,11 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAgent, stopSession, superviseAgent } from "./job-agent.mjs";
 import { parseAt, tick } from "./job-tick.mjs";
+import { declare, sameWatch } from "./job-watch-rules.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
 const DAY = 24 * 60 * 60 * 1000;
 /** The states a record can read. */
 export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
@@ -154,10 +165,23 @@ export function newId(owner, now, hex = randomBytes(2).toString("hex")) {
  * A new record, before its runner starts; THEN, a follow-up, is kept as `then.cmd`; AT
  * (an ISO time) writes it `waiting` until then; REARM lets `tick` start it again once.
  * HEAD is the checkout's commit at start (null outside a repo), so a twin is one made
- * at the same commit (RISA-1488).
- * @param {{ id: string, label: string, cmd: string[], cwd: string, owner: string, now: Date, then?: string, at?: string | null, rearm?: boolean, head?: string | null }} o
+ * at the same commit (RISA-1488). WATCH and TOPIC, a wait's (job-watch.mjs declare), are kept.
+ * @param {{ id: string, label: string, cmd: string[], cwd: string, owner: string, now: Date, then?: string, at?: string | null, rearm?: boolean, head?: string | null, watch?: object | null, topic?: string | null }} o
  */
-export const newRecord = ({ id, label, cmd, cwd, owner, now, then, at, rearm, head = null }) => ({
+export const newRecord = ({
+  id,
+  label,
+  cmd,
+  cwd,
+  owner,
+  now,
+  then,
+  at,
+  rearm,
+  head = null,
+  watch,
+  topic,
+}) => ({
   id,
   kind: "command",
   label,
@@ -173,6 +197,8 @@ export const newRecord = ({ id, label, cmd, cwd, owner, now, then, at, rearm, he
   ...(at ? { at } : {}),
   ...(rearm ? { rearm: true } : {}),
   ...(then ? { then: { cmd: then } } : {}),
+  ...(watch ? { watch } : {}),
+  ...(topic ? { topic } : {}),
 });
 
 /**
@@ -442,6 +468,50 @@ export function startOrAttach(args, env, cwd) {
   return { id, attached: false };
 }
 
+/** The branch CWD's checkout has checked out, or null (detached, outside a repo). @param {string} cwd */
+function branchOf(cwd) {
+  const r = spawnSync("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/**
+ * `watch`: a wait (job-watch.mjs `declare`). Attaches to a live twin (`sameWatch`: same
+ * condition, role and note, also one whose runner is lost), else writes the record (its
+ * id, owner and checkout the declarer's, as `start`'s; its `cwd` the main checkout) and
+ * starts its runner there, so removing the declarer's worktree leaves the wait running.
+ * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
+ * @returns {{ id: string, attached: boolean }}
+ */
+export function startWatch(args, env, cwd) {
+  const top = mainCheckout(cwd);
+  if (!top) throw new JobRefusal("job watch: not in a git repo");
+  const main = realpathSync(top);
+  const head = headOf(cwd);
+  const d = declare(args, { main, branch: branchOf(cwd), head });
+  const dir = jobsDir(env, cwd);
+  const twin = readRecords(dir).find((r) => sameWatch(r, jobState(r, runnerAlive(r)), d));
+  if (twin) return { id: twin.id, attached: true };
+  const id = newId(callerIdName(env, cwd), new Date());
+  writeRecord(dir, {
+    ...newRecord({
+      id,
+      label: d.label,
+      cmd: d.cmd,
+      cwd: d.cwd,
+      owner: callerOwner(env, cwd),
+      now: new Date(),
+      then: d.then,
+      rearm: d.rearm,
+      head,
+      watch: d.watch,
+      topic: d.topic ?? null,
+    }),
+    checkout: checkoutOf(cwd),
+  });
+  spawnRunner(dir, id, env, d.cwd);
+  return { id, attached: false };
+}
+
 /** `start` without the attach flag: the id. @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd */
 export const start = (args, env, cwd) => startOrAttach(args, env, cwd).id;
 
@@ -629,6 +699,7 @@ export function wait(args, env, cwd, out, err) {
   const poll = numberOr(env.RISA_JOB_POLL_MS, 1000);
   const deadline = Date.now() + timeout;
   let offset = 0;
+  let restarting = false;
   const buf = Buffer.alloc(64 * 1024);
   const drain = () => {
     let fd;
@@ -652,11 +723,23 @@ export function wait(args, env, cwd, out, err) {
       // A last look: the runner may have written its result as it went.
       const again = readRecord(dir, id);
       if (again && !LIVE_STATES.includes(again.state)) continue;
+      // A wait's lost runner is the tick's to restart (job-tick.mjs): keep waiting.
+      if (record?.watch && !record.watch.stopAsked) {
+        if (!restarting) err(`job ${id}: its runner is gone; the dispatcher restarts it`);
+        restarting = true;
+        if (Date.now() >= deadline) {
+          out(`job ${id} still running: risa job wait ${id} again\n`);
+          return TIMEOUT_EXIT;
+        }
+        sleep(Math.min(poll, Math.max(1, deadline - Date.now())));
+        continue;
+      }
       err(
         `job ${id}: lost (its runner, pid ${record?.runnerPid ?? "?"}, is gone); the log is ${logPath(dir, id)}`,
       );
       return 1;
     }
+    restarting = false;
     if (!LIVE_STATES.includes(state)) {
       if (settledOf(record)) return exitOf(record);
       if (!runnerAlive(record)) {
@@ -701,7 +784,8 @@ export function list(args, env, cwd, out) {
     const state = j.state === "waiting" ? `waiting until ${j.at}` : j.state;
     const where = j.checkout ?? j.cwd ?? "";
     const name = where && where === mainReal ? "main" : basename(where) || "?";
-    out(`${j.id}  ${state}  ${ageOf(now - Date.parse(j.started))}  ${name}  ${j.label}\n`);
+    const wait = j.watch ? `  (for ${j.watch.condition}, tell ${j.watch.tell})` : "";
+    out(`${j.id}  ${state}  ${ageOf(now - Date.parse(j.started))}  ${name}  ${j.label}${wait}\n`);
   }
 }
 
@@ -721,7 +805,9 @@ export function show(args, env, cwd, out) {
       out(
         `then.exit: ${typeof v.exit === "number" ? v.exit : record.state === "stopped" ? "none (stopped)" : "pending"}\n`,
       );
-    } else out(`${k}: ${Array.isArray(v) ? JSON.stringify(v) : String(v)}\n`);
+    } else if (k === "watch" && v && typeof v === "object")
+      for (const [wk, wv] of Object.entries(v)) out(`watch.${wk}: ${String(wv)}\n`);
+    else out(`${k}: ${Array.isArray(v) ? JSON.stringify(v) : String(v)}\n`);
   }
   const log = logPath(dir, id);
   out(`log: ${log}\n`);
@@ -831,6 +917,12 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
       const { id, attached } = startOrAttach(rest, env, cwd);
       err(attached ? attachedLine(id) : `job ${id}`);
       return wait(timeout === null ? [id] : [id, "--timeout", timeout], env, cwd, out, err);
+    }
+    case "watch": {
+      const { id, attached } = startWatch(args, env, cwd);
+      if (attached) err(attachedLine(id));
+      out(`${id}\nrun \`risa job wait ${id}\` in the background\n`);
+      return 0;
     }
     case "wait":
       return wait(args, env, cwd, out, err);

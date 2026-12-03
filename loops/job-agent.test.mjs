@@ -93,7 +93,8 @@ describe("the job modules alone", () => {
   it("load and run with no other module beside them (the dispatch fixture copies only these)", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
-      for (const f of ["job.mjs", "job-tick.mjs", "job-agent.mjs"]) copyFileSync(join(HERE, f), join(dir, f));
+      for (const f of ["job.mjs", "job-tick.mjs", "job-agent.mjs", "job-watch-rules.mjs"])
+        copyFileSync(join(HERE, f), join(dir, f));
       const jobs = join(dir, "jobs");
       mkdirSync(jobs);
       writeFileSync(join(jobs, "x-1.result.json"), JSON.stringify({ at: "2026-01-02T03:04:05Z", text: "t" }));
