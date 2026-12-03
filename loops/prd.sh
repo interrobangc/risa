@@ -385,10 +385,10 @@ ${prd_cmd} <command>
     land ${plan_prefix}<topic>         a plan branch: always a local merge
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
                               exit 3 asks (an unknown state, or a merge that isn't its own)
-    review <topic|branch> [--json] [--wait [min]] [--again] [--resolve <threadId>]
+    review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]
                               Codex's verdict on the branch's open PR into dev (clean, findings, waiting,
-                              stale) and its findings; --again asks Codex again, --resolve closes a declined
-                              thread, --wait polls until Codex answers on the head (exit 0/1/2, 4 out of credits, 75 timed out);
+                              stale) and its findings; --again asks Codex again, --reply answers a thread
+                              (before --resolve), --resolve closes a fixed or declined thread, --wait polls until Codex answers on the head (exit 0/1/2, 4 out of credits, 75 timed out);
                               a clean verdict carries over a plain dev merge
     pr <topic|${hotfix_prefix}name> [-m subject] [--tier <t> [--why "<reason>"]]   push dev (fast-forward only) and the branch, then open its PR into
                               dev, or update the open one (title: the landing subject; body: backlog items,
@@ -793,7 +793,12 @@ Its notes:
 $item_notes}"
       fi
     fi
-    if [[ -d $dir ]]; then echo "Worktree hotfix-$name already exists at $dir."; else "$bin/new.sh" hotfix "$name"; fi
+    if [[ -d $dir ]]; then
+      echo "Worktree hotfix-$name already exists at $dir."
+      # A rerun with no fix text starts a fresh session that has no fix in its prompt (RISA-1633).
+      [[ -n $fix ]] || ((!open)) ||
+        echo "hotfix: no fix given, so hotfix-$name's new session starts with none in its prompt: give the fix as the last argument to brief it." >&2
+    else "$bin/new.sh" hotfix "$name"; fi
     # Who started it (RISA-1562), in its session record (sessions.mjs), which its
     # prompt and land.sh read: a user-started hotfix asks "PR or local?", any other
     # runs through. --by sets it; else a first start records user from a terminal
@@ -1021,6 +1026,15 @@ $item_notes}"
       sync_merge "chore(${branch#*/}): merge $trunk into $branch (CI lists)"
       echo "Merged $trunk's CI lists into $branch (nothing else but backlog commits). No recheck needed"
     elif [[ -z $sync_force && -z $unquarantined ]] && unsynced_safe "$branch" "$trunk"; then
+      # A branch whose own commits have all landed has no file of its own, so the
+      # skip would leave it at its stale tip and the next slice would branch from
+      # there: land merges with --no-ff, so its tip is in the trunk's history and a
+      # fast-forward brings it level (RISA-1592).
+      if git -C "$dir" merge-base --is-ancestor "$branch" "$trunk"; then
+        git -C "$dir" merge -q --ff-only "$trunk" || die "the fast-forward of $branch to $trunk failed"
+        echo "$branch had nothing unlanded: fast-forwarded it to $trunk. No recheck needed"
+        exit 0
+      fi
       if [[ -n $lists ]]; then
         # shellcheck disable=SC2086
         git -C "$dir" checkout "$trunk" -- $lists

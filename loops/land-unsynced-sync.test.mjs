@@ -272,6 +272,19 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(forced.stdout).toContain("Merged dev into prd/throwaway-x");
   });
 
+  // RISA-1592: a fully landed branch has no file of its own, so the skip left it at
+  // its stale tip and the next slice branched from there.
+  it("sync fast-forwards a fully landed branch to dev, with no merge commit", () => {
+    started();
+    git("merge", "-q", "--no-ff", "-m", "land", "prd/throwaway-x");
+    toDev({ "web/dev.ts": "d" });
+    const r = syncIt();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("fast-forwarded it to dev");
+    expect(r.stdout).not.toContain("needs no merge");
+    expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "dev"));
+  });
+
   it("sync merges when dev brings something risky", () => {
     started();
     toDev({ "eslint.config.js": "export default [];" });

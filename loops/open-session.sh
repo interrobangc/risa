@@ -56,8 +56,11 @@
 # empty prompt). So it waits up to RISA_OPEN_START_WAIT seconds (default 20; 0: no
 # wait) for the session's record to show a new live pid (sessions.mjs live); none,
 # and it opens the tab once more and waits again, then exits 1 saying the tab opened
-# but no session started, naming the tab's title. --print and the no-terminal path
-# print as before.
+# but no session started, naming the tab's title. A live pid counts once it is still
+# live RISA_OPEN_SETTLE seconds on (default 2; 0: at once). A session that starts and
+# ends before then (a claude that exits at once, its tab closing with it) opens no
+# second tab: it exits 1 saying the tab's session ended at once, with its exit code
+# (RISA-1633). --print and the no-terminal path print as before.
 #
 # Env: RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
 # looked for), RISA_TMUX_SESSION (default risa) and the rest of the host
@@ -77,7 +80,7 @@ while (($#)); do
     --command) command=${2:?--command <line>}; shift ;;
     --title) title=${2:?--title <title>}; shift ;;
     --session) wait_for=${2:?--session <name>}; shift ;;
-    -h | --help) sed -n '2,64p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,67p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "open: unknown option $1 (--print, --background, --carry-on)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
@@ -134,14 +137,25 @@ tab_line() {
   if [[ $1 =~ ^(cd [^\&]+ \&\& )(.*)$ ]]; then echo "${BASH_REMATCH[1]}exec ${BASH_REMATCH[2]}"; else echo "exec $1"; fi
 }
 
-# started PRIOR → whether WAIT_FOR's record shows a live pid other than PRIOR within
-# RISA_OPEN_START_WAIT seconds (RISA-1470).
+# started PRIOR PRIOR_START → 0 when WAIT_FOR's record shows a live pid other than
+# PRIOR within RISA_OPEN_START_WAIT seconds (RISA-1470) that is still live
+# RISA_OPEN_SETTLE seconds on; 2 when the record shows a start other than
+# PRIOR_START that has already ended (RISA-1633); else 1.
 started() {
-  local prior=$1 pid end=$((SECONDS + start_wait))
+  local prior=$1 prior_start=$2 pid seen="" settled=0 end=$((SECONDS + start_wait)) at
   while :; do
     pid=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || pid=""
-    [[ -z $pid || $pid == "$prior" ]] || return 0
-    ((SECONDS < end)) || return 1
+    if [[ -n $pid && $pid != "$prior" ]]; then
+      [[ $pid == "$seen" ]] || seen=$pid settled=$((SECONDS + settle))
+      ((SECONDS < settled)) || return 0
+    else
+      seen=""
+      at=$(node "$bin/sessions.mjs" get "$wait_for" started 2>/dev/null) || at=""
+      if [[ -n $at && $at != "$prior_start" && -n $(node "$bin/sessions.mjs" get "$wait_for" ended 2>/dev/null) ]]; then
+        return 2
+      fi
+      ((SECONDS < end)) || return 1
+    fi
     sleep 0.5
   done
 }
@@ -149,9 +163,14 @@ started() {
 if ((print == 0)); then
   start_wait=${RISA_OPEN_START_WAIT:-20}
   [[ $start_wait =~ ^[0-9]+$ ]] || die "open: RISA_OPEN_START_WAIT must be a whole number of seconds, not '$start_wait'"
+  settle=${RISA_OPEN_SETTLE:-2}
+  [[ $settle =~ ^[0-9]+$ ]] || die "open: RISA_OPEN_SETTLE must be a whole number of seconds, not '$settle'"
   ((start_wait > 0)) || wait_for=""
-  prior=""
-  [[ -z $wait_for ]] || prior=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || prior=""
+  prior="" prior_start=""
+  if [[ -n $wait_for ]]; then
+    prior=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || prior=""
+    prior_start=$(node "$bin/sessions.mjs" get "$wait_for" started 2>/dev/null) || prior_start=""
+  fi
   # The host layer (host.mjs) opens the tab and prints its kind: exit 3 is no tab here
   # (it prints where it looked).
   rc=0 tries=0
@@ -159,7 +178,14 @@ if ((print == 0)); then
     tries=$((tries + 1)) rc=0
     out=$(node "$bin/host.mjs" tab "$(tab_line "$command")" "${title:-$session}" "$background") || rc=$?
     ((rc == 0)) && [[ -n $wait_for ]] || break
-    ! started "$prior" || break
+    up=0
+    started "$prior" "$prior_start" || up=$?
+    ((up != 0)) || break
+    if ((up == 2)); then
+      # It started and ended: another tab would run it again to the same end (RISA-1633).
+      code=$(node "$bin/sessions.mjs" get "$wait_for" exit 2>/dev/null) || code=""
+      die "open: the tab titled ${title:-$session} started $wait_for, but it ended at once (exit ${code:-unknown}), and the tab closed with it. Run the command yourself to see why: $command"
+    fi
     if ((tries == 1)); then
       echo "open: the tab titled ${title:-$session} opened, but $wait_for didn't start within ${start_wait}s; opening it once more." >&2
       continue

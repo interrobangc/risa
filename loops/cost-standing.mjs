@@ -24,12 +24,30 @@
 // RISA_RUN_LOG, else beside RISA_SESSIONS_DIR, else <main>/.loops/.run-log.jsonl); the stamp <main>/.loops/.cost-sweep.json;
 // the lock .cost-sweep.lock beside the run log. `cost.mjs ledger --standing` runs it, and
 // session.sh starts that at each standing session's start.
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+//
+// - backfillNamed(main, { env }): the one-time backfill for named backlog sessions
+//   (`backlog-<name>`) that ran before their hooks tagged them (RISA-1813): each top-level
+//   transcript of MAIN's project folder whose custom title (within its first 20 lines) is
+//   `backlog - <name>[ (…)]` gets its `session-claude` event, once per id, and the stamp
+//   goes, so the next sweep reads these older files. `cost.mjs ledger --standing
+//   --backfill` runs it before the sweep; nothing runs it at a session's start.
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { hubConfigured, parseTranscript } from "./cost.mjs";
+import { claudeProjects, projectFolder } from "./host.mjs";
 import { putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
-import { runLogPath } from "./run-log.mjs";
+import { appendEvent, runLogPath } from "./run-log.mjs";
 
 /** A lock older than this is a dead run's. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -219,4 +237,87 @@ export function sweepStanding({ main, project, env = process.env, hub, now = Dat
   } finally {
     rmSync(lock, { recursive: true, force: true });
   }
+}
+
+/** A named backlog session's custom title: `backlog - <name>`, maybe a `(…)` after. */
+const NAMED_TITLE = /^backlog - ([a-z0-9-]+)( \(.*\))?$/;
+
+/** The first N lines of the file PATH ([] when unreadable), read in chunks. */
+function headLines(/** @type {string} */ path, n = 20) {
+  let fd;
+  try {
+    fd = openSync(path, "r");
+  } catch {
+    return [];
+  }
+  try {
+    const buf = Buffer.alloc(64 * 1024);
+    let text = "";
+    for (;;) {
+      const got = readSync(fd, buf, 0, buf.length, null);
+      if (!got) break;
+      text += buf.toString("utf8", 0, got);
+      if (text.split("\n").length > n) break;
+    }
+    return text.split("\n").slice(0, n);
+  } catch {
+    return [];
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The name in a transcript's custom title (`backlog - <name>`), else null. */
+function namedBacklog(/** @type {string} */ path) {
+  for (const line of headLines(path)) {
+    if (!line.includes('"custom-title"')) continue;
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (e?.type !== "custom-title" || typeof e.customTitle !== "string") continue;
+    const m = NAMED_TITLE.exec(e.customTitle);
+    return m ? m[1] : null;
+  }
+  return null;
+}
+
+/**
+ * Tags the named backlog sessions' transcripts of the checkout MAIN in its run log, once
+ * per id, and removes the sweep's stamp. FOUND: the named transcripts; TAGGED: the events
+ * appended.
+ * @param {string} main @param {{ env?: NodeJS.ProcessEnv }} [opts]
+ * @returns {{ tagged: number, found: number }}
+ */
+export function backfillNamed(main, { env = process.env } = {}) {
+  const folder = join(claudeProjects(env), projectFolder(main));
+  const { log, stamp } = sweepPaths(main, env);
+  let names = [];
+  try {
+    names = readdirSync(folder, { withFileTypes: true })
+      .filter((d) => d.isFile() && d.name.endsWith(".jsonl"))
+      .map((d) => d.name)
+      .sort();
+  } catch {
+    // no project folder
+  }
+  let tagged = 0;
+  let found = 0;
+  for (const file of names) {
+    const transcript = join(folder, file);
+    const name = namedBacklog(transcript);
+    if (!name) continue;
+    found++;
+    const fields = {
+      sessionKind: "backlog",
+      name: `backlog-${name}`,
+      id: file.replace(/\.jsonl$/, ""),
+      transcript,
+    };
+    if (appendEvent(log, "session-claude", fields, { once: ["id"] })) tagged++;
+  }
+  rmSync(stamp, { force: true });
+  return { tagged, found };
 }
