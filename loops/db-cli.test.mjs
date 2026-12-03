@@ -113,11 +113,11 @@ describe("risa db migrate --db <url> (RISA-1912)", () => {
     return { code, errs, seen };
   }
 
-  it("a pglite: URL without the PGlite package is one line, exit 1, and connect gets an empty env", async () => {
+  it("a pglite: URL without the PGlite package is one line, exit 1, and connect never tries the staged URL", async () => {
     const r = await run(["migrate", "--db", "pglite:/nowhere"], () => {
       throw new HubDown("the @electric-sql/pglite package isn't installed: run risa install 0.0.0");
     });
-    expect(r).toEqual({ code: 1, errs: [PGLITE_MISSING], seen: [{ env: {} }] });
+    expect(r).toEqual({ code: 1, errs: [PGLITE_MISSING], seen: [{ staged: false }] });
   });
 
   it("a postgres: URL that doesn't answer prints as the plain command does, its password masked", async () => {

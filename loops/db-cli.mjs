@@ -10,7 +10,7 @@
 //       one line, exit 1, nothing migrated.
 //   node db-cli.mjs migrate --db <url> [--dry-run]   the same against URL, with no pins
 //       (RISA-1912: a project's test database): the machine config, RISA_HUB_URL and the
-//       staged hub URL are never read. A `pglite:` URL without the PGlite package is one
+//       staged hub URL (connect's staged: false) are never read. A `pglite:` URL without the PGlite package is one
 //       line (PGLITE_MISSING), exit 1.
 //   node db-cli.mjs status [--main <main>]   the URL (its password masked), reachable or
 //       not, the schema, the lowest this release needs and the pending files; with an
@@ -367,8 +367,9 @@ export async function dbMain(
       : [];
   let db;
   try {
-    // --db: an empty env, so a refused password never tries this machine's staged hub URL.
-    db = given === undefined ? await open(hub.url) : await open(hub.url, { env: {} });
+    // --db: staged false, so a refused password never tries this machine's staged hub URL
+    // (its machine credentials, unpinned) nor promotes one.
+    db = given === undefined ? await open(hub.url) : await open(hub.url, { staged: false });
   } catch (e) {
     if (!(e instanceof HubDown)) throw e;
     if (given !== undefined && hub.url.startsWith("pglite:") && e.message.includes("@electric-sql/pglite")) {
