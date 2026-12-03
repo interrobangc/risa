@@ -71,10 +71,10 @@ import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.mjs";
 import { reader } from "./db-reader.mjs";
 import { readerState } from "./hub-reader.mjs";
-// autostart.mjs, db-cutover.mjs, db-drill.mjs and db-rotate.mjs are imported by the verbs that use them, not
-// here: at import they load the project's config (autostart's LABEL, backlog/format.mjs's
-// ids, skeptics.mjs's toolCmd), which `migrate --db` never reads, so it runs in a project whose risa.json isn't a
-// full Risa config (RISA-1944).
+// autostart.mjs, db-cutover.mjs, db-drill.mjs and db-rotate.mjs are imported by the verbs
+// that use them, not here: at import they load the project's config (autostart's LABEL,
+// backlog/format.mjs's ids, skeptics.mjs's toolCmd), which `migrate --db` never reads, so it
+// runs in a project whose risa.json isn't a full Risa config (RISA-1944).
 
 const USAGE =
   "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]…";
