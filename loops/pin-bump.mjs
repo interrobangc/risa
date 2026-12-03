@@ -116,7 +116,7 @@ export function pinBumpBrief(newest, pin) {
     `Risa v${to} is out, and this project pins \`risaVersion\` ${from}. Your dispatcher filed`,
     "this session to move the pin:",
     "",
-    `1. \`risa install ${to} --no-steps\` (your machine's move already ran the install steps).`,
+    `1. \`risa install ${to}\`.`,
     `2. Read the v${to} section (and those between v${from} and it) of the install's`,
     `   changelog, \`~/.risa/releases/v${to}/CHANGELOG.md\`: a breaking change (\`!\`,`,
     "   `BREAKING CHANGE:`) names what this project must change with it.",
