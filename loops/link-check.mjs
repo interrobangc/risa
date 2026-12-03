@@ -149,11 +149,15 @@ const inside = (/** @type {string} */ p, /** @type {string} */ releases) =>
  * (linkedVersion; a dangling one counts as older) is below DIR's: a temp symlink beside
  * it, renamed over it. A link at DIR's release or a newer one, and anything that isn't
  * a symlink into the releases folder (a dev checkout's link, a file), is left alone.
- * Nothing else beside LINK is touched. `line` says what it did, or why not.
+ * Nothing else beside LINK is touched. `line` says what it did, or why not. BEFORE, when
+ * given, runs right before the write and returns null to go on or why to wait
+ * (install.mjs's busy machine): then nothing is written, `waits` holds the reason and
+ * `line` is `waits: <why>`.
  * @param {string} link @param {string} dir @param {Record<string, string | undefined>} [env]
- * @returns {{ relinked: boolean, line: string }}
+ * @param {{ before?: () => string | null }} [opts]
+ * @returns {{ relinked: boolean, line: string, waits?: string }}
  */
-export function relink(link, dir, env = process.env) {
+export function relink(link, dir, env = process.env, { before } = {}) {
   const name = linkName(link, env);
   const target = join(dir, "bin", "risa");
   // The folder's name (v<version>), as status names it; else its package.json's version.
@@ -177,6 +181,8 @@ export function relink(link, dir, env = process.env) {
       };
     from = runs ? `v${runs}` : "a missing release";
   }
+  const waits = before?.();
+  if (waits) return { relinked: false, line: `waits: ${waits}`, waits };
   const tmp = join(dirname(link), `.${basename(link)}.relink-${process.pid}`);
   try {
     mkdirSync(dirname(link), { recursive: true });
