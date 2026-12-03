@@ -57,6 +57,13 @@ if [[ ${1:-} == research ]]; then
   shift
   exec node "$root/loops/research.mjs" "$@"
 fi
+# `risa types link [--check]` (loops/types-link.mjs) links a project's pinned release's
+# types/ with no machine config, hub or store (a project's CI runs it), so it goes before
+# prd.sh too.
+if [[ ${1:-} == types ]]; then
+  shift
+  exec node "$root/loops/types-link.mjs" "$@"
+fi
 # `risa landings …` (loops/landings.mjs) lists, shows and writes the store's landing
 # reports from any folder (--project), so it goes before prd.sh too.
 if [[ ${1:-} == landings ]]; then
