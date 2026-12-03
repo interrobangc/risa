@@ -56,7 +56,8 @@ const risaWith = (
   const r = spawnSync(RISA, args, {
     cwd: away,
     encoding: "utf8",
-    env: { ...clean(), HOME: home, RISA_MACHINE_CONFIG: machine },
+    // A landing or check running on this machine never puts a relink off here.
+    env: { ...clean(), HOME: home, RISA_MACHINE_CONFIG: machine, RISA_BUSY_CHECK: "off" },
   });
   return { status: r.status, out: r.stdout, err: r.stderr };
 };

@@ -205,6 +205,8 @@ describe("install with a failing peers install (RISA-1678)", () => {
     mkdirSync(join(home, ".local", "bin"), { recursive: true });
     // The link is named: the test run may set RISA_BIN_LINK empty (no link).
     const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, RISA_BIN_LINK: link };
+    // A landing or check running on this machine never puts the relink off.
+    Object.assign(env, { RISA_BUSY_CHECK: "off" });
     delete env.RISA_RELEASES_DIR;
     delete env.RISA_HUB_URL;
     delete env.RISA_MACHINE_CONFIG;
