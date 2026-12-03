@@ -18,6 +18,8 @@ import {
   addAnswer,
   answersFileFor,
   answersStep,
+  byHere,
+  byText,
   parseAnswers,
   renderAnswers,
 } from "./fleet-asks.mjs";
@@ -58,6 +60,28 @@ const d = digest([question, report, answered, defaulted]);
 const empty = parseAnswers(null);
 const add = (/** @type {any} */ answers, /** @type {Record<string, any>} */ e) =>
   addAnswer(answers, d, { kind: "answer", reply: "1", by: BY, now: NOW, project: "bakery", ...e });
+
+describe("who wrote a record (RISA-1840)", () => {
+  const here = (/** @type {string | undefined} */ session) =>
+    byHere({ RISA_MACHINE_NAME: "mac-b", ...(session ? { RISA_SESSION: session } : {}) }, "bakery");
+
+  it("names a coordinator's role, from either name order, in place of its session", () => {
+    for (const name of ["Cdr Vale · coordinator (bakery)", "coordinator (bakery) · Commander Vale"]) {
+      const by = here(name);
+      expect(by.role).toBe("coordinator");
+      expect(byText(by)).toBe("mac-b (bakery, coordinator)");
+    }
+  });
+
+  it("tells a backlog session's record from a coordinator's", () => {
+    expect(here("Adm Morrow · backlog (bakery)").role).toBe("backlog");
+  });
+
+  it("gives no role without a session, and reads an old record as before", () => {
+    expect(here(undefined)).toEqual({ machine: "mac-b", project: "bakery", session: null, role: null });
+    expect(byText(BY)).toBe("mac-b (orchard, backlog)");
+  });
+});
 
 describe("the answers codec", () => {
   it("reads an absent file as the empty value and round-trips a file", () => {
