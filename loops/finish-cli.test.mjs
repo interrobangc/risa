@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -175,7 +176,7 @@ beforeAll(async () => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "backlog"), { recursive: true });
-  for (const f of readdirSync(HERE).filter((f) => /\.(mjs|sh)$/.test(f) && !f.includes(".test.")))
+  for (const f of readdirSync(HERE).filter(loopsCopyFilter))
     copyFileSync(join(HERE, f), join(main, "loops", f));
   cpSync(join(HERE, "prompts"), join(main, "loops", "prompts"), { recursive: true });
   const backlogDir = join(HERE, "../backlog");

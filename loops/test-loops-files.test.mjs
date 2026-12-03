@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { ROOT, relativeImports } from "./test-backlog-files.mjs";
-import { copyLoops, loopsFiles } from "./test-loops-files.mjs";
+import { copyLoops, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 /** Writes FILES (path from DIR: source) under DIR. */
@@ -73,6 +73,54 @@ describe("loopsFiles", () => {
     expect(readFileSync(join(repo, "loops/dispatch.mjs"), "utf8")).toBe(
       readFileSync(join(ROOT, "loops/dispatch.mjs"), "utf8"),
     );
+  });
+});
+
+describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
+  it("loopsFiles brings route.ts and routes.ts with prd.sh, and neither without it", () => {
+    expect(loopsFiles({ extra: ["prd.sh"] })).toEqual(
+      expect.arrayContaining(["prd.sh", "route.ts", "routes.ts"]),
+    );
+    const plain = loopsFiles();
+    expect(plain).not.toContain("route.ts");
+    expect(plain).not.toContain("routes.ts");
+  });
+
+  it("loopsCopyFilter keeps modules (JavaScript or TypeScript) and shell scripts, never a test or a declaration", () => {
+    for (const f of ["route.ts", "dispatch.mjs", "prd.sh"]) expect(loopsCopyFilter(f), f).toBe(true);
+    for (const f of ["dispatch.test.mjs", "route.d.ts", "machine.json"])
+      expect(loopsCopyFilter(f), f).toBe(false);
+  });
+
+  // A fixture that lists loops/ and copies by an extension whitelist of its own drops a
+  // .ts file, and prd.sh then fails on its lookup. Each copy site names the one filter.
+  it("every fixture listing loops/ to copy it uses loopsCopyFilter", () => {
+    /** Files whose listing copy never holds prd.sh, each with why. */
+    const exceptions = {
+      // Copies only the settings JSON; its scripts come from rotate-fixture.mjs.
+      "loops/rotate-slice-self.test.mjs": "JSON only",
+    };
+    const walk = (/** @type {string} */ dir) =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((/** @type {import("node:fs").Dirent} */ e) => {
+        const path = join(dir, e.name);
+        if (e.isDirectory()) return e.name === "node_modules" ? [] : walk(path);
+        return /\.(mjs|ts)$/.test(e.name) ? [path] : [];
+      });
+    // A listing of a folder (not backlog/) feeding a copy in the same statement.
+    const site = /readdirSync\(([^()]*)\)[^;]*?copyFileSync\(/g;
+    const offenders = [];
+    let sites = 0;
+    for (const file of walk(join(ROOT, "loops"))) {
+      const rel = relative(ROOT, file);
+      if (rel === "loops/test-loops-files.test.mjs" || rel in exceptions) continue;
+      for (const m of readFileSync(file, "utf8").matchAll(site)) {
+        if (/backlog/i.test(m[1])) continue;
+        sites++;
+        if (!m[0].includes("loopsCopyFilter")) offenders.push(rel);
+      }
+    }
+    expect(offenders).toEqual([]);
+    expect(sites).toBeGreaterThanOrEqual(13);
   });
 });
 
