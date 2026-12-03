@@ -417,17 +417,26 @@ ${prd_cmd} <command>
 USAGE
 }
 
+# bin/risa hands over the route it looked up as a leading `--route <record>`; called
+# directly (the service job, the dispatcher, land.sh, the rotation scripts), prd.sh
+# looks it up itself below.
+route= route_given=0
+if [[ ${1:-} == --route && $# -ge 2 ]]; then
+  route=$2 route_given=1
+  shift 2
+fi
 cmd=${1:-help}; (($#)) && shift
 
 # The command's route (route.ts over the table in routes.ts, RISA-1902): one line, its
 # fields split on the unit separator, read and never evaluated. An unknown word (exit 3)
 # leaves it empty and falls to the case's default arm, which prints the usage as before;
 # any other failure is the command's: there is no second route.
-route=
-route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
-route_rc=0
-route=$(node "$bin/route.ts" "$cmd" 2>"$route_errf") || route_rc=$?
-route_err=$(cat "$route_errf"); rm -f "$route_errf"
+route_rc=0 route_err=
+if ((!route_given)); then
+  route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
+  route=$(node "$bin/route.ts" "$cmd" 2>"$route_errf") || route_rc=$?
+  route_err=$(cat "$route_errf"); rm -f "$route_errf"
+fi
 if ((route_rc == 3)); then
   route=
 elif ((route_rc != 0)); then
@@ -441,6 +450,11 @@ fi
 IFS=$'\x1f' read -r route_name route_spellings route_kind route_context route_file route_runner \
   route_defaults route_pass_word route_words route_main route_help route_gone route_notices \
   route_config <<<"$route" || true
+# A front command runs through bin/risa, before this script and its setup.
+if [[ $route_kind == front ]]; then
+  echo "risa: $cmd runs through bin/risa (risa $cmd)" >&2
+  exit 1
+fi
 
 # <command> --help (or -h) as the first argument prints that command's lines
 # from usage(), or the whole text when it has none, and exits 0 before the
@@ -1129,7 +1143,6 @@ $item_notes}"
     fi
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
-  job) exec node "$bin/job.mjs" "$@" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

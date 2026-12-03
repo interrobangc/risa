@@ -190,8 +190,9 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 - `backlog/`: the backlog and the PRD registry (`backlog.mjs`)
 - `ci/`: the CI parts a project's workflow calls (gates, verdicts, promotion)
 - `loops/sample-project/`, `loops/fixture-project/`: the configs the tests run on
-- `bin/risa`: the one command. `risa backlog …` is the backlog; any other
-  `risa …` goes to `loops/prd.sh`
+- `bin/risa`: the one command. It looks the command up in the route table
+  (`loops/routes.ts`): a front command (`risa backlog …`, among others) starts its
+  file directly; any other `risa …` goes to `loops/prd.sh`
 
 ## Develop
 
