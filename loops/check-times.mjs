@@ -1,8 +1,9 @@
 // The check log (.loops/.check-times.log, written by check-run.sh) and its
 // summary: `check --times [--since <date>]`, and the check's signals
-// (checkSignals; `node check-times.mjs signals --log <file>`, run by
-// check-run.sh after it writes its line). Pure functions, plus a small CLI at
-// the bottom.
+// (checkSignals and signalRun; `node check-times.mjs signals --log <file>
+// --start <start> --checkout <name>`, run by check-run.sh after it writes its
+// line, judging that line even when another check's follows it). Pure
+// functions, plus a small CLI at the bottom.
 //
 // A line has eighteen tab-separated fields: start, worktree, branch, mode,
 // reason, seconds, load at start, load at end, exit code, test files run, test
@@ -273,18 +274,42 @@ export function formatSummary(s, { since } = {}) {
   return lines.join("\n");
 }
 
-/** `signals --log <file>`: the log's last run's signals, each reported (source `check`); never fails. */
+/**
+ * The run a check's signals judge and the history before it: with an identity
+ * (its start and checkout, the line's first two fields), the last run matching
+ * it and the runs before that one; with none, the log's last run. Another
+ * check's line written after this one's is never judged. No match: null.
+ * @param {Run[]} runs the log's runs, oldest first
+ * @param {{ start?: string, checkout?: string }} [identity]
+ * @returns {{ run: Run, history: Run[] } | null}
+ */
+export function signalRun(runs, { start, checkout } = {}) {
+  let i = runs.length - 1;
+  if (start || checkout)
+    i = runs.findLastIndex((r) => (!start || r.start === start) && (!checkout || r.worktree === checkout));
+  return i >= 0 ? { run: runs[i], history: runs.slice(0, i) } : null;
+}
+
+/**
+ * `signals --log <file> [--start <start> --checkout <name>]`: the signals of the
+ * run with that identity (else the log's last), each reported (source `check`); never fails.
+ */
 async function signalsCommand(args) {
   try {
-    const i = args.indexOf("--log");
-    const file = i >= 0 ? args[i + 1] : process.env.RISA_CHECK_LOG;
+    const opt = (name) => {
+      const i = args.indexOf(name);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const file = opt("--log") ?? process.env.RISA_CHECK_LOG;
     if (!file || !existsSync(file)) return;
-    const { runs } = parseLog(readFileSync(file, "utf8"));
-    const run = runs.at(-1);
-    if (!run) return;
+    const found = signalRun(parseLog(readFileSync(file, "utf8")).runs, {
+      start: opt("--start"),
+      checkout: opt("--checkout"),
+    });
+    if (!found) return;
     // Loaded only here: the summary's readers (check-budget.mjs, metrics.mjs) need none of the report's modules.
     const { signalReport } = await import("./signal.mjs");
-    for (const s of checkSignals(run, runs.slice(0, -1))) signalReport({ source: "check", ...s });
+    for (const s of checkSignals(found.run, found.history)) signalReport({ source: "check", ...s });
   } catch {
     // a signal never fails the check
   }

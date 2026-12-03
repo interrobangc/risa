@@ -9,14 +9,15 @@
 //       running; for an `agent` job, its side session); never an `agent` job while DRAIN is `draining` or `limited`. Reports
 //       any other `lost` job once (`risa ask --topic jobs --report`), kept as
 //       `reported`. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
-//       on a lost one, and spawns the runner as `start` does. --dry-run prints the
+//       on a lost one, stamps `rearmedAt` (ISO), and spawns the runner as `start` does. --dry-run prints the
 //       lines and acts on nothing. The dispatcher runs it once a tick in each project.
 //       Each action rereads its record first and acts only while the job is still in
 //       the state it was read in with its runner still gone (RISA-1282): a runner that
 //       wrote `done` or `failed` and exited in between leaves nothing to do.
 //       Signals (self-healing, signal.mjs, loaded only when one is due): a lost job's
-//       report also sends `job-lost:<label>` unless it started before the machine's
-//       last boot (a reboot loses every job by design); a `failed` job whose command
+//       report also sends `job-lost:<label>` unless it was last started (its
+//       `rearmedAt`, else `started`) before the machine's last boot (a reboot loses
+//       every job by design; a re-armed run that crashes after it still signals); a `failed` job whose command
 //       couldn't start (exit 127) or died on a signal it wasn't stopped by, ended after
 //       the cut-off (`.signals-since` in the jobs dir, written by the first tick), sends
 //       `job-failed:<label>` once (`reported`). The label is folded (foldLabel), else
@@ -124,8 +125,8 @@ export const jobKey = (what, record, fold) => `job-${what}:${fold(labelOf(record
  * What the tick does, one action a job: `rearm` a waiting job whose runner is gone; a
  * lost (running, runner gone) `rearm` job not yet re-armed whose command's group is
  * dead, unless it is an `agent` one while DRAIN holds; `report` any other lost job not
- * yet reported (a held agent job waits for a later tick), `signal` set unless it started
- * before BOOTAT; `signal` a failed job not yet reported that couldn't start (exit 127) or
+ * yet reported (a held agent job waits for a later tick), `signal` set unless it was last
+ * started (its `rearmedAt`, else `started`) before BOOTAT; `signal` a failed job not yet reported that couldn't start (exit 127) or
  * died on a signal, ended after SINCE (the cut-off; none when null).
  * @param {any[]} records the records as written
  * @param {{ now: number, alive: (r: any) => boolean, groupAlive: (r: any) => boolean, drain?: string, since?: number | null, bootAt?: number | null }} o
@@ -162,7 +163,7 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
       : r.rearmed
         ? "lost again after its re-arm"
         : "lost: its runner is gone (not --rearm)";
-    const started = Date.parse(r.started ?? "");
+    const started = Date.parse(r.rearmedAt ?? r.started ?? "");
     const rebooted = bootAt !== null && Number.isFinite(started) && started < bootAt;
     actions.push({ type: "report", id: r.id, why, ...(rebooted ? {} : { signal: "lost" }) });
   }
@@ -373,6 +374,7 @@ export function tick(args, env, cwd, out, probes = {}) {
       runnerCmd: null,
       pid: null,
       ...(r.state === "running" ? { rearmed: true } : {}),
+      rearmedAt: new Date().toISOString(),
     });
     try {
       spawnRunner(dir, a.id, env, r.cwd && existsSync(r.cwd) ? r.cwd : cwd);
