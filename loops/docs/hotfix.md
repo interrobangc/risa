@@ -21,4 +21,4 @@ One contained fix in its own worktree, outside the PRD rules: `.loops/hotfix-<na
 - **Talk it through first** on a judgement call: summarise, then ask with AskUserQuestion or, while `{{prd}} asks --go-between` prints `live`, file it past the skeptic (`{{prd}} prompt skeptic ask`) and wait.
 - Background agents: in the hotfix worktree only.
 - Backlog items go through `{{backlog}}`, never edits on the branch.
-- **Bye:** just 'bye' runs `{{prd}} bye` after your checks: the fix landed, or the user knows `{{hotfix}}<name>` holds it unlanded.
+- **Bye:** just 'bye' runs `{{prd}} bye`; an unlanded fix it lists stays only on the user's word.
