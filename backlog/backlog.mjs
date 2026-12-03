@@ -77,7 +77,13 @@
 // `doctor --fix` drops filed lines left there the same way. `ci-file` writes its items
 // to the store and a changed quarantine list alone as a trunk commit. `commit` has
 // nothing to commit. Derived statuses still come from the main checkout's local refs.
-//   backlog to-store                    move the trunk's backlog, archive and plans to the inbox store
+//
+// On the hub (fleet-backlog: the switch file `<folder>/backlog-on-hub.json` in the store),
+// the same commands read and write the hub's rows through the same home: a write takes no
+// lock (but ci-file's trunk commit) and fetches nothing; only ingest and doctor --fix read
+// the store inbox. `path` names the hub, `commit` has nothing to commit. A hub down, too
+// old, or not configured here ends the command in one line, exit 69, nothing read or written.
+//   backlog to-store                   move the trunk's backlog, archive and plans to the inbox store
 //                                            (gh must say private; the store holds neither yet):
 //                                            one store commit, then one commit on origin/dev sets
 //                                            inbox.planning and removes both (backlog/backlog-move.mjs);
@@ -183,7 +189,7 @@ import { withLock as withLockAt } from "./lock.mjs";
 import { mergeInbox } from "./inbox-merge.mjs";
 import { isBacklogOnly, pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
-import { inboxStore, loadConfigOrExit, planningStore, toolCmd } from "../loops/config.mjs";
+import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config.mjs";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
@@ -376,6 +382,15 @@ const readArchive = (opts) => {
   const text = archiveNow();
   return text === null ? null : fmt.parse(text, opts);
 };
+
+/**
+ * Whether the backlog is on the hub: the switch file in the store's clone (backlog-home.mjs
+ * onHub). With FETCH a clone without it fetches once to look; one holding it never does.
+ * @param {{ fetch?: boolean }} [opts]
+ */
+const onHubNow = ({ fetch = false } = {}) => !!home && home.onHub(config, { fetch }) !== null;
+/** The exit code for a moved project whose hub is down, too old, or not configured here. */
+const HUB_EXIT = 69;
 
 /** Run `fn` under the backlog lock (lock.mjs: a stale one is taken over under its guard, as lib.sh does). */
 const withLock = (fn) => withLockAt(lockDir, fn, { Error: fmt.BacklogError });
@@ -695,6 +710,8 @@ function checkTrunk() {
  * message is a trunk commit's; describe's result names it. A changed `ctx.quarantine`
  * (ci-file, whose `opts.trunk` checks the main checkout first) is then the one file of
  * a trunk commit (commitContents), and `afterCommit` gets whether it was made.
+ * On the hub (fleet-backlog) the hub's write takes no lock (its rev orders writers), and
+ * only that trunk commit takes it. Only ingest and doctor read the store inbox.
  * @param {string} tool
  * @param {Describe | ((result: any) => Describe)} describe
  * @param {(b: import("./format.mjs").Backlog, ctx: WriteContext) => any} change
@@ -702,7 +719,8 @@ function checkTrunk() {
  */
 function storeWrite(tool, describe, change, opts) {
   const h = /** @type {NonNullable<typeof home>} */ (home);
-  return withLock(() => {
+  const moved = onHubNow();
+  return (moved ? (/** @type {() => any} */ fn) => fn() : withLock)(() => {
     const readHead = opts.trunk ? checkTrunk() : "";
     /** @type {{ result: any, refreshed: string[], quarantine?: string | null } | null} */
     let last = null;
@@ -749,22 +767,23 @@ function storeWrite(tool, describe, change, opts) {
         };
       },
       message,
-      { inbox: true },
+      { inbox: tool === "ingest" || tool === "doctor" },
     );
     const r = /** @type {NonNullable<typeof last>} */ (last);
-    let committed = false;
-    const head = QUARANTINE_REL ? headText(QUARANTINE_REL) : null;
-    if (QUARANTINE_REL && typeof r.quarantine === "string" && r.quarantine !== head) {
+    /** The quarantine list's trunk commit, at the main checkout's HEAD AT. */
+    const quarantine = (/** @type {string} */ at) => {
+      const head = QUARANTINE_REL ? headText(QUARANTINE_REL) : null;
+      if (!QUARANTINE_REL || typeof r.quarantine !== "string" || r.quarantine === head) return false;
       const lines = [`By: ${who()}`];
       if (readText(join(mainCheckout, QUARANTINE_REL)) === head)
         writeFileSync(join(mainCheckout, QUARANTINE_REL), r.quarantine);
-      committed = commitContents(
-        { [QUARANTINE_REL]: r.quarantine },
-        { tool, ...described(), lines },
-        readHead,
-        [],
-      );
-    }
+      return commitContents({ [QUARANTINE_REL]: r.quarantine }, { tool, ...described(), lines }, at, []);
+    };
+    const committed = moved
+      ? typeof r.quarantine === "string"
+        ? withLock(() => quarantine(checkTrunk()))
+        : false
+      : quarantine(readHead);
     opts.afterCommit?.(committed);
     return r.result;
   });
@@ -1701,6 +1720,8 @@ function prd(pos, opts) {
     case undefined: {
       // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
       if (!opts.fetch) storeCached = true;
+      // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
+      else if (onHubNow()) projectStore().read(/** @type {string} */ (home?.switchPath(config)));
       const b = read();
       // An After naming an archived (done) topic is met: the dispatcher reads this list.
       const rows = reg.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows().map((r) => r.topic)));
@@ -2183,6 +2204,7 @@ function main() {
     case "show":
       return show(ids(pos)[0]);
     case "path":
+      if (onHubNow({ fetch: true })) return console.log(`the hub (${storeNameOf(config)})\n${inboxFile}`);
       return console.log(`${file}\n${inboxFile}`);
     case "inbox": {
       const [sub, ...args] = pos;
@@ -2417,6 +2439,7 @@ function main() {
       return console.log(changed.length ? changed.join("\n") : "no status changes");
     }
     case "commit":
+      if (onHubNow({ fetch: true })) return console.log("nothing to commit: the backlog is on the hub");
       if (PLANNING)
         return console.log(`nothing to commit: the backlog is in the inbox store (${PLANNING.repo})`);
       write("commit", { ids: [], text: pos.join(" ") || "hand edits" }, (_b, c) => {
@@ -2514,6 +2537,17 @@ function main() {
 try {
   main();
 } catch (e) {
+  const hubError = e instanceof Error ? e.name : "";
+  if (hubError === "NoHub" || hubError === "HubDown" || hubError === "HubOld") {
+    console.error(
+      hubError === "NoHub"
+        ? `backlog: ${storeNameOf(config)}'s backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)`
+        : hubError === "HubDown"
+          ? `backlog: the hub is down (${/** @type {Error} */ (e).message}); nothing was read or written`
+          : "backlog: the hub's schema is older than this release (risa db migrate)",
+    );
+    process.exit(HUB_EXIT);
+  }
   if (e instanceof LookAlikeStop) {
     console.error("backlog: this looks like what's already filed or in the inbox; nothing was added:");
     for (const m of e.matches) console.error(`  ${lookAlikeLine(m)}`);
