@@ -232,6 +232,18 @@ describe("connect's switch", () => {
       expect(readFileSync(h.path, "utf8")).toBe(before);
     });
 
+  it("with staged false, a refused password is HubDown at once: no staged URL, no promote", async () => {
+    const h = home();
+    stage({ password: NEW_PASS, env: h.env });
+    const before = readFileSync(h.path, "utf8");
+    const { open, calls } = opener([OLD]);
+    const err = await connect(OLD, { open, env: h.env, staged: false }).catch((e) => e);
+    expect(err).toBeInstanceOf(HubDown);
+    expect(err.message).toContain("postgres://fleet:***@100.64.9.9:5432/fleet doesn't answer");
+    expect(calls).toEqual([OLD]);
+    expect(readFileSync(h.path, "utf8")).toBe(before);
+  });
+
   it("names the first URL, redacted, when both are refused", async () => {
     const h = home();
     stage({ password: NEW_PASS, env: h.env });
