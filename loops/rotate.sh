@@ -376,7 +376,8 @@ fi
 # is unmerged commits and whose _Status_ row reads `held` (handed off, merged later on purpose) is
 # kept: it stops nothing, and the output names it (RISA-1711).
 slices="" headless="" kept="" counted=()
-held_nums=" $(node "$bin/rotate.mjs" held "$dir/$plan" 2>/dev/null | tr '\n' ' ')"
+# Best effort: a plan that can't be read holds nothing.
+held_nums=" $({ node "$bin/rotate.mjs" held "$dir/$plan" 2>/dev/null || true; } | tr '\n' ' ')"
 for d in "$loops"/*/; do
   b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
   [[ $b == "$slice_prefix$topic/"* ]] || continue
