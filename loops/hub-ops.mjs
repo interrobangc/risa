@@ -63,6 +63,29 @@
 //   Both answer HubOld on a hub below the landing-queue migration, as the notes do.
 // - cost.put, cost.rows, cost.topics: the cost ledger (loops/hub-cost.mjs COST_OPS), each
 //   answering HubOld on a hub below the cost-rows migration.
+// - asks.create({ project, machine, ask }): in one transaction raises PROJECT's ask_seq row
+//   (which locks it) and stores ASK (an ask's document) under the new id a<n>, its id set to
+//   it, rev 1, MACHINE the filer, kind, asked_at and done_at from its kind, askedAt and
+//   doneAt; returns { id }.
+// - asks.get({ project, id }): { ask, rev, machine, archived }, or null.
+// - asks.list({ project, archived? }): PROJECT's asks by number, each as asks.get gives it;
+//   archived ones only with ARCHIVED.
+// - asks.update({ project, id, rev, ask }): writes ASK and raises rev when the row's rev is
+//   REV and it is not archived: { ok: true, rev }; { ok: false } otherwise.
+// - asks.archive({ project, ids, at? }): sets archived_at (AT, else the clock) on the
+//   unarchived rows of IDS; returns how many.
+// - asks.state({ project }): { home }: whether PROJECT's first import has happened.
+// - asks.import({ project, machine, home, asks, highest }): in one transaction, holding
+//   PROJECT's ask_seq row. With HOME false before the first import: { wait: "home" },
+//   nothing stored. Else each of ASKS (documents with their id; `archived: true` stores one
+//   archived, the flag dropped) is stored under its id when that is free, skipped when it is
+//   held by the same ask (same askedAt and session), and stored under the next number when
+//   held by another ask, unless a row of the project already holds the same ask (an
+//   earlier run renumbered it: skipped): never overwritten. ask_seq ends at least at HIGHEST and every
+//   number stored; the first import sets its home_at. Returns { imported, skipped,
+//   renumbered: [{ from, to }] }.
+//   Each refuses a missing project and answers HubOld on a hub below the asks migration;
+//   create, update, archive and import notify the channel `asks` with the project.
 // - store.moved({ store }): notifies the channel `store` with STORE (the inbox store's
 //   identity), so the watchers fetch it.
 //
@@ -515,6 +538,197 @@ async function importAnswers(db, a) {
   });
 }
 
+/** The asks migration's number, from the release's files (renumbered at landing). */
+export const asksSchema = () => migrationFiles().find((f) => f.name === "asks")?.n ?? Infinity;
+
+/** NAME's project, the hub checked to hold the asks tables first. */
+async function asksProject(db, name, a) {
+  const project = a?.project;
+  if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
+  const schema = await schemaOf(db);
+  const needed = asksSchema();
+  if (schema < needed) throw new HubOld(schema, needed);
+  return project;
+}
+
+const ASK_ID = /^a([1-9]\d*)$/;
+/** An ask id's number, null for one not a<n>. */
+const askNumber = (/** @type {unknown} */ id) => {
+  const m = typeof id === "string" ? id.match(ASK_ID) : null;
+  return m ? Number(m[1]) : null;
+};
+/** A time column's value from a document's field, null when it holds none. */
+const timeOrNull = (/** @type {unknown} */ v) =>
+  typeof v === "string" && !Number.isNaN(Date.parse(v)) ? iso(v) : null;
+/** An ask's document checked as one: a plain object. */
+function askDoc(/** @type {string} */ name, /** @type {any} */ ask) {
+  if (typeof ask !== "object" || ask === null || Array.isArray(ask))
+    throw new Error(`${name}: an ask must be a JSON object`);
+  return ask;
+}
+const ASK_COLUMNS = "id, machine, rev, archived_at, ask";
+/** A row as asks.get gives it. */
+const askRow = (/** @type {any} */ r) => ({
+  ask: typeof r.ask === "string" ? JSON.parse(r.ask) : r.ask,
+  rev: Number(r.rev),
+  machine: r.machine,
+  archived: r.archived_at != null,
+});
+const INSERT_ASK = `insert into asks (project, id, machine, kind, asked_at, done_at, archived_at, rev, ask)
+  values ($1, $2, $3, $4, $5, $6, $7, 1, $8::text::jsonb)`;
+/** INSERT_ASK's values for DOC under ID (DOC's id set to it). */
+const askValues = (project, id, machine, doc, archivedAt = null) => {
+  const ask = { ...doc, id };
+  return [
+    project,
+    id,
+    machine,
+    String(ask.kind ?? "question"),
+    timeOrNull(ask.askedAt),
+    timeOrNull(ask.doneAt),
+    archivedAt,
+    JSON.stringify(ask),
+  ];
+};
+const notifyAsks = (t, project) => t.query("select pg_notify('asks', $1)", [project]);
+
+async function createAsk(db, a) {
+  const project = await asksProject(db, "asks.create", a);
+  if (typeof a?.machine !== "string" || !a.machine) throw new Error("asks.create: no machine");
+  const doc = askDoc("asks.create", a.ask);
+  return db.tx(async (t) => {
+    const [s] = await t.query(
+      `insert into ask_seq (project, n) values ($1, 1)
+         on conflict (project) do update set n = ask_seq.n + 1 returning n`,
+      [project],
+    );
+    const id = `a${Number(s.n)}`;
+    await t.query(INSERT_ASK, askValues(project, id, a.machine, doc));
+    await notifyAsks(t, project);
+    return { id };
+  });
+}
+
+async function getAskRow(db, a) {
+  const project = await asksProject(db, "asks.get", a);
+  const [r] = await db.query(`select ${ASK_COLUMNS} from asks where project = $1 and id = $2`, [
+    project,
+    String(a.id ?? ""),
+  ]);
+  return r ? askRow(r) : null;
+}
+
+async function listAskRows(db, a) {
+  const project = await asksProject(db, "asks.list", a);
+  const rows = await db.query(
+    `select ${ASK_COLUMNS} from asks where project = $1 and ($2 or archived_at is null)
+       order by length(id), id`,
+    [project, Boolean(a.archived)],
+  );
+  return rows.map(askRow);
+}
+
+async function updateAsk(db, a) {
+  const project = await asksProject(db, "asks.update", a);
+  const id = String(a.id ?? "");
+  const doc = askDoc("asks.update", a.ask);
+  if (!Number.isSafeInteger(a.rev)) throw new Error("asks.update: no rev");
+  return db.tx(async (t) => {
+    const [, , , kind, askedAt, doneAt, , ask] = askValues(project, id, "", doc);
+    const rows = await t.query(
+      `update asks set ask = $4::text::jsonb, kind = $5, asked_at = $6, done_at = $7, rev = rev + 1
+         where project = $1 and id = $2 and rev = $3 and archived_at is null returning rev`,
+      [project, id, a.rev, ask, kind, askedAt, doneAt],
+    );
+    if (!rows.length) return { ok: false };
+    await notifyAsks(t, project);
+    return { ok: true, rev: Number(rows[0].rev) };
+  });
+}
+
+async function archiveAsks(db, a) {
+  const project = await asksProject(db, "asks.archive", a);
+  const ids = (Array.isArray(a?.ids) ? a.ids : []).map(String);
+  if (!ids.length) return 0;
+  const at = a.at === undefined ? new Date().toISOString() : timeOrNull(a.at);
+  if (!at) throw new Error(`asks.archive: no time: ${a.at}`);
+  return db.tx(async (t) => {
+    const rows = await t.query(
+      `update asks set archived_at = $3 where project = $1 and archived_at is null
+         and id in (select jsonb_array_elements_text($2::text::jsonb)) returning id`,
+      [project, JSON.stringify(ids), at],
+    );
+    await notifyAsks(t, project);
+    return rows.length;
+  });
+}
+
+async function askState(db, a) {
+  const project = await asksProject(db, "asks.state", a);
+  const [r] = await db.query("select home_at from ask_seq where project = $1", [project]);
+  return { home: r?.home_at != null };
+}
+
+async function importAsks(db, a) {
+  const project = await asksProject(db, "asks.import", a);
+  if (typeof a?.machine !== "string" || !a.machine) throw new Error("asks.import: no machine");
+  const asks = (Array.isArray(a.asks) ? a.asks : []).map((x) => askDoc("asks.import", x));
+  for (const x of asks)
+    if (askNumber(x.id) === null) throw new Error(`asks.import: an ask needs an id a<n>, not ${x.id}`);
+  const highest = Number(a.highest) || 0;
+  return db.tx(async (t) => {
+    if (!a.home) {
+      const [r] = await t.query("select home_at from ask_seq where project = $1 for update", [project]);
+      if (r?.home_at == null) return { wait: "home" };
+    }
+    await t.query("insert into ask_seq (project, n) values ($1, 0) on conflict (project) do nothing", [
+      project,
+    ]);
+    const [seq] = await t.query("select n, home_at from ask_seq where project = $1 for update", [project]);
+    let n = Math.max(Number(seq.n), highest, ...asks.map((x) => askNumber(x.id) ?? 0));
+    let imported = 0;
+    let skipped = 0;
+    const renumbered = [];
+    for (const x of asks) {
+      const { archived, ...doc } = x;
+      const archivedAt = archived
+        ? (timeOrNull(doc.doneAt) ?? timeOrNull(doc.answeredAt) ?? iso(Date.now()))
+        : null;
+      const [held] = await t.query("select ask from asks where project = $1 and id = $2", [project, doc.id]);
+      if (!held) {
+        await t.query(INSERT_ASK, askValues(project, doc.id, a.machine, doc, archivedAt));
+        imported++;
+        continue;
+      }
+      const h = typeof held.ask === "string" ? JSON.parse(held.ask) : held.ask;
+      if ((h.askedAt ?? null) === (doc.askedAt ?? null) && (h.session ?? null) === (doc.session ?? null)) {
+        skipped++;
+        continue;
+      }
+      // Renumbered by an earlier run: the same ask already under another id.
+      const [same] = await t.query(
+        `select 1 from asks where project = $1 and (ask->>'askedAt') is not distinct from $2
+           and (ask->>'session') is not distinct from $3 limit 1`,
+        [project, doc.askedAt ?? null, doc.session ?? null],
+      );
+      if (same) {
+        skipped++;
+        continue;
+      }
+      const to = `a${++n}`;
+      await t.query(INSERT_ASK, askValues(project, to, a.machine, doc, archivedAt));
+      renumbered.push({ from: doc.id, to });
+      imported++;
+    }
+    await t.query("update ask_seq set n = $2, home_at = coalesce(home_at, now()) where project = $1", [
+      project,
+      n,
+    ]);
+    await notifyAsks(t, project);
+    return { imported, skipped, renumbered };
+  });
+}
+
 /** The landing-queue migration's number, from the release's files (renumbered at landing). */
 export const landingSchema = () => migrationFiles().find((f) => f.name === "landing-queue")?.n ?? Infinity;
 
@@ -654,6 +868,13 @@ export const OPS = {
   "store.moved": storeMoved,
   "landing.edit": editLanding,
   "landing.list": listLanding,
+  "asks.create": createAsk,
+  "asks.get": getAskRow,
+  "asks.list": listAskRows,
+  "asks.update": updateAsk,
+  "asks.archive": archiveAsks,
+  "asks.state": askState,
+  "asks.import": importAsks,
   ...COST_OPS,
 };
 
