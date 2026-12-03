@@ -673,13 +673,28 @@ if [[ -z $resume ]]; then
   # synced tip (land_sync), else today's refusal.
   [[ -n $queue_live || -z $resync_why ]] || land_sync "$resync_why"
 fi
+# fetch_trunk → fetch origin's trunk into the main checkout. Another process fetching
+# the same ref at that moment fails it with git's "cannot lock ref": that tries
+# again, 5 tries 0.5 s apart (RISA-1586); any other failure fails at once. git's
+# stderr passes on.
+fetch_trunk() {
+  local err try
+  for try in 1 2 3 4 5; do
+    err=$(git -C "$main" fetch --quiet origin "$trunk" 2>&1 >/dev/null) && return 0
+    [[ $err == *"cannot lock ref"* ]] && ((try < 5)) || {
+      printf '%s\n' "$err" >&2
+      return 1
+    }
+    sleep 0.5
+  done
+}
 # trunk_needs_sync → whether the trunk has moved, since the last look, in a way only
 # a sync fixes (judge_unsynced's verdict); sets resync_why. A fetch first when the
 # drift is measured against origin.
 watch_seen="" watch_conflict=""
 trunk_needs_sync() {
   local now go why
-  if [[ $drift_ref == origin/* ]]; then git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null || return 1; fi
+  if [[ $drift_ref == origin/* ]]; then fetch_trunk 2>/dev/null || return 1; fi
   now=$(git -C "$main" rev-parse "$drift_ref")
   [[ $now != "$watch_seen" ]] || return 1
   watch_seen=$now
@@ -950,7 +965,7 @@ land_unsynced() {
     [[ -z $unsynced_tc ]] || typecheck_merge "$now" "$lint"
     [[ -z $resync_why ]] || return 0
     if [[ $drift_ref == origin/* ]]; then
-      git -C "$main" fetch --quiet origin "$trunk" || drift_refusal "couldn't read origin/$trunk again"
+      fetch_trunk || drift_refusal "couldn't read origin/$trunk again"
     fi
     [[ $(git -C "$main" rev-parse "$drift_ref") != "$now" ]] && {
       if ((pass > 1)); then resync_why="it moved again during the typecheck"; return 0; fi
@@ -1082,7 +1097,7 @@ queue_reenter() {
 # the gate runs next, on the synced tip.
 queue_head() {
   if [[ $drift_ref == origin/* ]]; then
-    git -C "$main" fetch --quiet origin "$trunk" || {
+    fetch_trunk || {
       refuse_cause=queue
       die "couldn't fetch origin/$trunk at the landing queue's head: nothing landed"
     }
