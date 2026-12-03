@@ -4,6 +4,7 @@
 // verdict: the topic's newest plan record made since its draft began (skeptics.mjs
 // planVerdict: used or not, of any age) is a `go`, or a `send-back` with the row
 // flagged `hold` (the planner's second send-back, filed as an ask). A store topic's
+// (planHome "store": the store holds its PRD or plan)
 // branch may change no file under the plans folder (its plans are the store's, so
 // one there is a leak from before the move). On success the row loses `draft`
 // (`prd set <topic> flags-=draft`), keeping its other flags. A row without `draft`
@@ -23,6 +24,7 @@ import { parseArgs } from "node:util";
 
 import { loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
+import { planHome } from "../backlog/plan-home.mjs";
 import { SkepticError, markPlanStart, planVerdict } from "./skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
@@ -55,7 +57,8 @@ export function plansLeak(repo, trunk, branch, plans) {
  * @param {{ topic: string, branch?: string | null, config: Record<string, any>, repo?: string,
  *   trunk?: string, skepticDir: string, check?: boolean,
  *   rows?: () => { topic: string, flags?: string[] }[], prdSet?: (topic: string, change: string) => void }} input
- *   rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO.
+ *   rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
+ *   to plan-home.mjs's planHome (the leak check is only a store topic's).
  * @returns {{ ok: true, cleared: boolean, verdict: object | null } | { ok: false, reason: string }}
  */
 export function finishPlan({
@@ -68,10 +71,11 @@ export function finishPlan({
   check = false,
   rows = () => JSON.parse(backlog(repo, ["prd", "list", "--json"])),
   prdSet = (t, change) => backlog(repo, ["prd", "set", t, change]),
+  home = () => planHome(config, topic),
 }) {
   const row = rows().find((r) => r.topic === topic) ?? null;
   if (!row && !branch) return { ok: false, reason: `${topic} has no registry row and no plan branch` };
-  if (branch && planningStore(config)) {
+  if (branch && planningStore(config) && home() === "store") {
     const leaked = plansLeak(repo, trunk, branch, config.paths.plans);
     if (leaked.length)
       return {

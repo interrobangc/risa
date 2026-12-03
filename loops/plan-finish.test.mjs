@@ -4,7 +4,7 @@
 // plan branch, and a branch carrying plan files refuses. The stub backlog's one row
 // has $ROW_FLAGS; each `prd set` is logged.
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -36,8 +36,9 @@ const MIN = 60_000;
 let env, skeptics;
 const log = () => join(root, "prd-set.log");
 const set = () => (existsSync(log()) ? readFileSync(log(), "utf8") : "");
-const land = (flags, ...args) =>
-  spawnSync("bash", ["loops/land.sh", "plan/throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
+const land = (flags, ...args) => landAs("throwaway-x", flags, ...args);
+const landAs = (topic, flags, ...args) =>
+  spawnSync("bash", ["loops/land.sh", `plan/${topic}`, "-m", `docs(${topic}): t`, ...args], {
     cwd: repo,
     encoding: "utf8",
     env: { ...env, PRD_SET_LOG: log(), ROW_FLAGS: JSON.stringify(flags) },
@@ -158,5 +159,17 @@ describe("finishing a store topic's plan", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("plans/other-plan.md");
     expect(set()).toBe("throwaway-x flags-=draft\n");
+  });
+
+  it("lands a repo-home topic's plan branch that adds its plan file", () => {
+    const wt = join(repo, ".loops", "plan-throwaway-y");
+    git("worktree", "add", "-q", "-b", "plan/throwaway-y", wt, "dev");
+    mkdirSync(join(wt, "plans"), { recursive: true });
+    writeFileSync(join(wt, "plans", "throwaway-y-plan.md"), PLAN);
+    git("-C", wt, "add", "-f", "plans/throwaway-y-plan.md");
+    git("-C", wt, "commit", "-qm", "the plan");
+    const r = landAs("throwaway-y", []);
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(git("log", "-1", "--format=%s", "dev")).toBe("docs(throwaway-y): t");
   });
 });
