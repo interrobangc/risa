@@ -25,7 +25,8 @@
 //                         next tick tries again.
 //   tagHere(env)          whether this checkout's config is Risa's own (`tool.self`)
 //
-//   shipBrief(version, ids)   the brief of the session a yes opens: `risa ship <x> --by user`
+//   shipBrief(version, ids, answered)   the brief of the session a yes opens, its directive
+//                         under `## From the user` (the yes quoted, dated): `risa ship <x> --by user`
 //                         from the main checkout, the version re-derived if a breaking commit
 //                         landed since, `risa doc ship` on a refusal, and the drafted
 //                         _Unreleased_ lines quoted in its report (the yes tags them unread)
@@ -301,16 +302,24 @@ export const shipRequestName = (/** @type {string} */ version) =>
   pinRequestName(version).replace(/^pin-/, "ship-");
 
 /**
- * The brief of the backlog session a "Tag v<VERSION>" answer opens, for the fixes IDS.
- * @param {string} version @param {string[]} ids
+ * The brief of the backlog session a "Tag v<VERSION>" answer opens, for the fixes IDS, the
+ * yes given at ANSWERED (ISO). Its directive sits under `## From the user`: the backlog
+ * prompt reads only that heading's lines as the user's word, the rest as context.
+ * @param {string} version @param {string[]} ids @param {string | null} [answered]
  */
-export function shipBrief(version, ids) {
+export function shipBrief(version, ids, answered = null) {
+  const day = answered ? String(answered).slice(0, 10) : null;
   return [
     `# Ship Risa v${version}`,
     "",
-    `The user answered "Tag v${version}" to the tag proposal (asks topic \`${TAG_TOPIC}\`), for the`,
-    `fixes ${ids.join(", ")}. Their yes is the user's word to ship. Your dispatcher filed this`,
-    "session to run it:",
+    `The tag proposal (asks topic \`${TAG_TOPIC}\`) asked to tag the fixes ${ids.join(", ")};`,
+    "your dispatcher filed this session on the user's yes.",
+    "",
+    "## From the user",
+    "",
+    `> Tag v${version}${day ? ` (the user's answer, ${day})` : " (the user's answer)"}`,
+    "",
+    `Ship Risa v${version} now, unattended; this yes is the user's word to ship:`,
     "",
     "1. Work in the main checkout, never a worktree, with `main` up to date.",
     "2. Re-derive the version: if a commit since the newest `v*` tag is breaking (`!` or",
@@ -374,11 +383,11 @@ export function answerStep(p, g, opts) {
       s.tagProposal = { ...(notYet ? { notYet } : {}), ...extra };
       if (!Object.keys(s.tagProposal).length) delete s.tagProposal;
     });
-  /** Files the ship request; null (one line said) when it is refused. @param {string} version @param {string[]} ids */
-  const file = (version, ids) => {
+  /** Files the ship request; null (one line said) when it is refused. @param {string} version @param {string[]} ids @param {string | null} answered */
+  const file = (version, ids, answered) => {
     const tmp = `${p.state}.ship-brief-${process.pid}-${now}.md`;
     try {
-      writeFileSync(tmp, shipBrief(version, ids));
+      writeFileSync(tmp, shipBrief(version, ids, answered));
       return createRequest(p.requests, { name: shipRequestName(version), brief: tmp, from: null, now });
     } catch (e) {
       out(`tag v${version}: the ship's request wasn't filed (${e instanceof Error ? e.message : String(e)})`);
@@ -389,7 +398,7 @@ export function answerStep(p, g, opts) {
   };
   try {
     if (prior.ship) {
-      const { version, request, at, ids = [], refiles = 0 } = prior.ship;
+      const { version, request, at, ids = [], answered = null, refiles = 0 } = prior.ship;
       if (tagged(git, version)) {
         keep({});
         out(`tag v${version}: tagged; the ship is done`);
@@ -416,10 +425,17 @@ export function answerStep(p, g, opts) {
         );
         return;
       }
-      const again = file(version, ids);
+      const again = file(version, ids, answered);
       if (!again) return;
       keep({
-        ship: { version, ids, request: again.id, at: new Date(now).toISOString(), refiles: refiles + 1 },
+        ship: {
+          version,
+          ids,
+          answered,
+          request: again.id,
+          at: new Date(now).toISOString(),
+          refiles: refiles + 1,
+        },
       });
       out(`tag v${version}: no tag yet; request ${again.id} filed again (${refiles + 1} of ${MAX_REFILES})`);
       return;
@@ -439,9 +455,12 @@ export function answerStep(p, g, opts) {
     const ask = getAsk(p.asks, id);
     if (ask && !ask.answeredAt && !ask.doneAt) return; // still awaits the user
     if (ask?.answeredAt && ask.answer === `Tag v${version}`) {
-      const request = file(version, ids);
+      const answered = ask.answeredAt ?? null;
+      const request = file(version, ids, answered);
       if (!request) return;
-      keep({ ship: { version, ids, request: request.id, at: new Date(now).toISOString(), refiles: 0 } });
+      keep({
+        ship: { version, ids, answered, request: request.id, at: new Date(now).toISOString(), refiles: 0 },
+      });
       out(
         `tag v${version}: the user said yes; request ${request.id} filed (backlog ${shipRequestName(version)})`,
       );
