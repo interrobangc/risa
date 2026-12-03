@@ -4,7 +4,8 @@
 // install.mjs logs each run to INSTALL_LOG, so the test sees the new release's install
 // ran, not the running one's. The shipping repo is a sample project holding the tags;
 // HOME and the machine config are temp paths, and npm is a stub that leaves each named
-// peer in loops/node_modules (or, with NPM_FAIL set, fails). Nothing reaches the network.
+// peer in loops/node_modules (or, with NPM_FAIL set, fails); FAKE_BUSY makes v9.9.7's install
+// exit 75 as a busy machine's relink would. Nothing reaches the network.
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -83,6 +84,8 @@ beforeAll(() => {
     install,
     `import { appendFileSync as logRun } from "node:fs";\n` +
       `if (process.env.INSTALL_LOG) logRun(process.env.INSTALL_LOG, \`new install \${process.argv.slice(2).join(" ")}\\n\`);\n` +
+      // A busy machine (FAKE_BUSY, as install's busy check would find it) waits on a relink.
+      `if (process.env.FAKE_BUSY && !process.argv.includes("--no-link")) { console.log("link=waits: busy"); process.exit(75); }\n` +
       own,
   );
   c("commit", "-qam", "chore: an install that logs");
@@ -115,11 +118,19 @@ describe("smoke's install step (RISA-1347)", () => {
     expect(r.status).toBe(0);
     expect(r.out).toContain(`install=${r.dir}\nlink=ln -sf ${r.dir}/bin/risa ~/.local/bin/risa\n`);
     expect(readFileSync(join(root, "install.log"), "utf8")).toBe(
-      `new install install ${LOGGED} --from ${repo}\n`,
+      `new install install ${LOGGED} --from ${repo} --no-link\n`,
     );
     expect(existsSync(join(r.dir, "loops", "node_modules", "postgres"))).toBe(true);
     // Its git tree stays clean: the peers are ignored, package.json untouched.
     expect(gitIn(r.dir, "status", "--porcelain")).toBe("");
+    r.done();
+  }, 60_000);
+
+  it("installs with --no-link, so a busy machine's smoke still passes", () => {
+    const r = smoke(LOGGED, { FAKE_BUSY: "1" });
+    expect(r.err).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`install=${r.dir}\n`);
     r.done();
   }, 60_000);
 

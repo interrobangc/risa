@@ -19,7 +19,8 @@
 // runClaude: one print run of the Claude CLI (host.mjs claudeBin, so RISA_CLAUDE_BIN), on
 // the account a new backlog session here would open on (claudeChoiceFor, claudeEnv), with
 // the prompt on stdin and a 5-minute timeout. Its flags, as the installed CLI's --help
-// names them: `-p` (--print: print the reply and exit), `--model opus`, `--tools ""` (no
+// names them: `-p` (--print: print the reply and exit), `--model opus` (its `model`
+// option, opus by default), `--tools ""` (no
 // built-in tools), `--strict-mcp-config` (no MCP servers: none are given) and
 // `--no-session-persistence` (no session saved to disk), then `--settings` with what the
 // tender drops (host.mjs dropsFor: claude.ai connectors, plugins, skills). It runs in the temp folder, so no
@@ -43,9 +44,9 @@ export const BRIEF_FILE = "fleet-brief.json";
 export const RANKS_FILE = "fleet-ranks.json";
 export const LEDGER_FILE = "fleet-ledger.json";
 export const BRIEF_V = 1;
-/** The writer's model. */
+/** The writer's model (a print run's default). */
 export const MODEL = "opus";
-/** The print run's flags (the prompt goes on stdin). */
+/** The print run's flags on MODEL (the prompt goes on stdin). */
 export const CLAUDE_ARGS = [
   "-p",
   "--model",
@@ -56,13 +57,15 @@ export const CLAUDE_ARGS = [
   "--no-session-persistence",
 ];
 /**
- * The print run's args for a claude with ENV: CLAUDE_ARGS, then the settings that drop
- * the tender's share of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
+ * The print run's args for a claude with ENV on MODEL: CLAUDE_ARGS (MODEL after
+ * `--model`), then the settings that drop the tender's share of Claude Code's unused
+ * load (host.mjs dropsFor, RISA-1323).
  * @param {Record<string, string | undefined>} env
  */
-export function writerArgs(env) {
+export function writerArgs(env, model = MODEL) {
+  const args = CLAUDE_ARGS.map((a, i) => (CLAUDE_ARGS[i - 1] === "--model" ? model : a));
   const drops = dropsFor("tender", { env });
-  return drops ? [...CLAUDE_ARGS, "--settings", JSON.stringify(drops)] : [...CLAUDE_ARGS];
+  return drops ? [...args, "--settings", JSON.stringify(drops)] : args;
 }
 /** The print run's timeout. */
 export const RUN_TIMEOUT_MS = 5 * 60_000;
@@ -348,13 +351,14 @@ export function writerDrain(main, env, now) {
 }
 
 /**
- * One print run of the Claude CLI on PROMPT; its reply. Throws an Error naming the failure.
+ * One print run of the Claude CLI on PROMPT, on MODEL (the brief's by default); its reply.
+ * Throws an Error naming the failure.
  * @param {string} prompt
- * @param {{ env?: Record<string, string | undefined>, main: string }} opts
+ * @param {{ env?: Record<string, string | undefined>, main: string, model?: string }} opts
  */
-export function runClaude(prompt, { env = process.env, main }) {
+export function runClaude(prompt, { env = process.env, main, model = MODEL }) {
   const run = writerEnv(main, env);
-  const r = spawnSync(claudeBin(env), writerArgs(run), {
+  const r = spawnSync(claudeBin(env), writerArgs(run, model), {
     input: prompt,
     encoding: "utf8",
     env: run,

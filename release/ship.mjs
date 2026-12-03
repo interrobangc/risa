@@ -54,7 +54,9 @@
 //                     and refuses only when the hub can't be reached or its schema is below
 //                     the install's LOWEST_SCHEMA (a refused contract step at or above it is
 //                     a line and a pass). Prints install=<dir> and
-//                     link=<the ln line>; ~/.local/bin is untouched (notify relinks).
+//                     link=<the ln line>; ~/.local/bin is untouched: the install runs
+//                     with --no-link, skipping its machine steps (the busy check, the
+//                     relink, the autostart job), which notify's relink and autostart do.
 //   notify <version>  each other repo in the machine config whose config's risaVersion
 //                     is below the version gets one report (topic risa-release) in its
 //                     own asks, filed by the install's bin/risa run from that repo (with
@@ -462,6 +464,70 @@ export function changelogGap(
     `CHANGELOG.md's ## Unreleased is empty, but ${noted.length} feat/fix commit${noted.length === 1 ? "" : "s"} ` +
     `came since ${since}: ${named}${more}: fill ## Unreleased first (loops/docs/ship.md)`
   );
+}
+
+/** The heading a release's act-on changes go under, first in its section. */
+export const ACT_ON = "### Changes a project may need to act on";
+/** The heading its other changes go under. */
+export const OTHER = "### Other changes";
+/** A Markdown list line. */
+const LIST_LINE = /^\s*(?:[-*+]|\d+\.)\s+\S/;
+
+/**
+ * The prompt asking for a release's changelog draft from COMMITS (`{ subject, body }`,
+ * from `git log --no-merges <prev>..<base>`, newest first) since SINCE (the last tag):
+ * list lines only, the act-on subsection first (the `!`, `BREAKING CHANGE:` and config-
+ * or command-changing commits), then the others, each from its commit's own text. Pure.
+ * @param {{ subject: string, body?: string }[]} commits @param {string} since
+ */
+export function draftPrompt(commits, since) {
+  const listed = commits
+    .map((c, i) => {
+      const body = (c.body ?? "").trim();
+      return `--- commit ${i + 1}\n${c.subject.trim()}${body ? `\n\n${body}` : ""}`;
+    })
+    .join("\n\n");
+  return [
+    `Write the changelog entries for the next release of this tool from the ${commits.length} commit${commits.length === 1 ? "" : "s"} since ${since}, given below newest first (subject, then body).`,
+    "",
+    "Reply with the entries alone, in Markdown, nothing before or after them:",
+    `- first \`${ACT_ON}\`: the changes a project using the tool may need to act on: every breaking commit (a \`!\` before the subject's colon, or \`BREAKING CHANGE:\` in its body) and every commit changing a config key, a command, its flags or its output; each line says what a project does (a config key, a command, or "A project does nothing");`,
+    `- then \`${OTHER}\`: the rest worth a reader's notice;`,
+    "- leave out a subsection with no line, and commits with nothing for a reader (`chore`, `test`, `ci`, `style`, `docs(release)`);",
+    '- one list line per change: `- **A short title:** what changed, then the ids in the subjects in parentheses, e.g. "(RISA-12)"`; commits on one change share a line;',
+    "- take each line from its commit's subject and body only: never invent work, a reason or an effect the commit doesn't state;",
+    "- no `#` or `##` heading, no preamble, no closing remark.",
+    "",
+    listed,
+    "",
+  ].join("\n");
+}
+
+/**
+ * CHANGELOG.md's TEXT with DRAFT (a draftPrompt reply) under its empty `## Unreleased`,
+ * every other byte kept. Of the draft it keeps only list lines, `### ` headings and blank
+ * lines (dropping a preamble or any other line). Refuses a missing or filled
+ * _Unreleased_, and a draft with no list line or with a `## ` heading. Pure.
+ */
+export function placeDraft(/** @type {string} */ text, /** @type {string} */ draft) {
+  const lines = draft.replace(/\r\n?/g, "\n").split("\n");
+  if (lines.some((l) => /^##(?!#)/.test(l))) refuse("the changelog draft has a `## ` heading");
+  const kept = lines.filter((l) => LIST_LINE.test(l) || /^### \S/.test(l) || !l.trim());
+  if (!kept.some((l) => LIST_LINE.test(l))) refuse("the changelog draft has no list line");
+  const body = kept
+    .map((l) => l.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const head = /^## Unreleased[ \t]*$/m.exec(text);
+  if (!head) refuse("CHANGELOG.md has no `## Unreleased` heading");
+  const at = /** @type {RegExpExecArray} */ (head).index + /** @type {RegExpExecArray} */ (head)[0].length;
+  const next = text.slice(at).search(/^## /m);
+  const end = next < 0 ? text.length : at + next;
+  if (text.slice(at, end).trim()) refuse("CHANGELOG.md's ## Unreleased is not empty: it is kept as written");
+  return next < 0
+    ? `${text.slice(0, at)}\n\n${body}\n`
+    : `${text.slice(0, at)}\n\n${body}\n\n${text.slice(end)}`;
 }
 
 /** Refuses a release base BASE whose CHANGELOG.md doesn't note its feat/fix commits since origin's highest tag. */
@@ -983,7 +1049,8 @@ const STEP_MS = 120_000;
 /**
  * The new release's own install, run on its folder DIR (RISA-1347): its
  * loops/install.mjs, from the shipping repo, so the dependencies it needs (its optional
- * peers, which an older release's worktree lacks) come with it. A release with no
+ * peers, which an older release's worktree lacks) come with it, with --no-link: the
+ * relink and the autostart job are notify's (linkLine, autostartLine). A release with no
  * loops/install.mjs has nothing to install. A failed run, or one that leaves an
  * optional peer missing (install only warns of that), refuses naming the step.
  */
@@ -996,7 +1063,7 @@ function installRelease(
   if (!existsSync(script)) return;
   const name = "loops/install.mjs install";
   const from = must(["rev-parse", "--show-toplevel"], "finding the shipping repo");
-  const r = spawnSync(process.execPath, [script, "install", version, "--from", from], {
+  const r = spawnSync(process.execPath, [script, "install", version, "--from", from, "--no-link"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: STEP_MS,
