@@ -3,14 +3,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   exitOf,
   idNameOf,
   isTwin,
   jobState,
-  listed,
   newId,
   ownerOf,
   readRecord,
@@ -107,14 +106,9 @@ describe("ownerOf and newId", () => {
     expect(newId("a/b c", new Date(2026, 0, 2, 3, 4, 5))).toMatch(/^a-b-c-20260102-030405-[0-9a-f]{4}$/);
   });
 
-  it("exits with the code, else 128 + the signal, and lists the last day's", () => {
+  it("exits with the code, else 128 + the signal", () => {
     expect(exitOf({ exit: 3, signal: null })).toBe(3);
     expect(exitOf({ exit: null, signal: "SIGTERM" })).toBe(143);
-    const now = Date.now();
-    const old = new Date(now - 2 * 86_400_000).toISOString();
-    expect(listed({ state: "done", started: old, ended: old }, now, false)).toBe(false);
-    expect(listed({ state: "done", started: old, ended: old }, now, true)).toBe(true);
-    expect(listed({ state: "running", started: old }, now, false)).toBe(true);
   });
 });
 
@@ -181,14 +175,53 @@ describe("risa job", () => {
     expect(again.status).toBe(3);
   });
 
+  it("list shows running, waiting and lost jobs and counts the ended ones; --all shows them too (RISA-1956)", () => {
+    const job = (/** @type {string[]} */ args, extra = {}) =>
+      runGroup("node", [CLI, ...args], { encoding: "utf8", env: { ...env, ...extra } });
+    const ended = (/** @type {string} */ code) => {
+      const r = job(["run", "--", "bash", "-c", `exit ${code}`], { RISA_SESSION_NAME: "prd-a" });
+      expect(r.status).toBe(Number(code));
+      return String(r.stderr).trim().replace(/^job /, "");
+    };
+    const done = ended("0");
+    const failed = ended("3");
+    const running = String(job(["start", "--", "sleep", "30"], { RISA_SESSION_NAME: "prd-a" }).stdout).trim();
+    expect(readRecord(dir, done).state).toBe("done");
+    expect(readRecord(dir, failed).state).toBe("failed");
+    const lines = (/** @type {string[]} */ args) =>
+      String(job(["list", ...args], { RISA_SESSION_NAME: "prd-a" }).stdout)
+        .split("\n")
+        .filter(Boolean);
+    const ids = (/** @type {string[]} */ args) =>
+      lines(args)
+        .map((l) => l.split(" ")[0])
+        .sort();
+    expect(lines([])).toEqual([
+      expect.stringMatching(`^${running} `),
+      "2 ended: risa job list --all lists them",
+    ]);
+    expect(lines(["--mine"])).toEqual([
+      expect.stringMatching(`^${running} `),
+      "2 ended: risa job list --mine --all lists them",
+    ]);
+    expect(ids(["--all"])).toEqual([done, failed, running].sort());
+    expect(ids(["--mine", "--all"])).toEqual([done, failed, running].sort());
+    const json = (/** @type {string[]} */ args) =>
+      JSON.parse(String(job(["list", "--json", ...args]).stdout)).map(
+        (/** @type {{ id: string }} */ j) => j.id,
+      );
+    expect(json([])).toEqual([running]);
+    expect(json(["--all"]).sort()).toEqual([done, failed, running].sort());
+  });
+
   it("list --mine shows only the caller's owner's jobs", () => {
     const mine = startJob(["--label", "mine", "--", "true"], { RISA_SESSION_NAME: "prd-a" });
     const theirs = startJob(["--", "true"], { RISA_SESSION_NAME: "prd-b" });
-    const out = cli(["list", "--mine"], { RISA_SESSION_NAME: "prd-a" }).out;
+    const out = cli(["list", "--mine", "--all"], { RISA_SESSION_NAME: "prd-a" }).out;
     expect(out).toContain(mine);
     expect(out).toContain("mine");
     expect(out).not.toContain(theirs);
-    expect(cli(["list"]).out).toContain(theirs);
+    expect(cli(["list", "--all"]).out).toContain(theirs);
   });
 
   it("list --mine keeps to the caller's checkout under a shared owner, and shows each job's checkout", () => {
@@ -209,23 +242,23 @@ describe("risa job", () => {
     // The id names the slice's worktree; the owner stays the shared session name (RISA-1361).
     expect(inA).toMatch(/^fixes-1-\d{8}-\d{6}-[0-9a-f]{4}$/);
     expect(readRecord(dir, inA).owner).toBe("prd-fixes");
-    const mineA = cli(["list", "--mine"], owner, a).out;
+    const mineA = cli(["list", "--mine", "--all"], owner, a).out;
     expect(mineA).toContain(inA);
     expect(mineA).not.toContain(inB);
     expect(mineA).toMatch(/ {2}fixes-1 {2}slice check/);
-    expect(cli(["list", "--mine"], owner, b).out).toContain(inB);
-    expect(cli(["list", "--mine"], owner, b).out).not.toContain(inA);
+    expect(cli(["list", "--mine", "--all"], owner, b).out).toContain(inB);
+    expect(cli(["list", "--mine", "--all"], owner, b).out).not.toContain(inA);
     // A record from before `checkout` was kept matches on its cwd.
     const old = readRecord(dir, inA);
     delete old.checkout;
     writeRecord(dir, old);
-    expect(cli(["list", "--mine"], owner, a).out).toContain(inA);
-    expect(cli(["list", "--mine"], owner, b).out).not.toContain(inA);
-    const all = cli(["list"], {}, a).out;
+    expect(cli(["list", "--mine", "--all"], owner, a).out).toContain(inA);
+    expect(cli(["list", "--mine", "--all"], owner, b).out).not.toContain(inA);
+    const all = cli(["list", "--all"], {}, a).out;
     expect(all).toMatch(/ {2}fixes-2 {2}slice check/);
     expect(startJob(["--label", "trunk", "--", "true"], owner, main)).toMatch(/^prd-fixes-\d{8}-/);
-    expect(cli(["list"], {}, main).out).toMatch(/ {2}main {2}trunk/);
-    expect(cli(["list", "--mine"], owner, main).out).not.toContain(inA);
+    expect(cli(["list", "--all"], {}, main).out).toMatch(/ {2}main {2}trunk/);
+    expect(cli(["list", "--mine", "--all"], owner, main).out).not.toContain(inA);
     removeTemp(root);
   });
 
@@ -357,7 +390,7 @@ describe("risa job", () => {
 
   it("runs through bin/risa", () => {
     const id = startJob(["--", "true"]);
-    const r = spawnSync(RISA, ["job", "list"], { encoding: "utf8", env });
+    const r = spawnSync(RISA, ["job", "list", "--all"], { encoding: "utf8", env });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(id);
   });
