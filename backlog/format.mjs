@@ -379,6 +379,36 @@ export function sweepDone(b, topic, a) {
 }
 
 /**
+ * The ids a commit subject names (`(B-1396)`, `RISA-12`; a former prefix's too), normalized.
+ * @param {string} subject @returns {string[]}
+ */
+export function subjectIds(subject) {
+  const re = new RegExp(`\\b${IDS.lookupPattern}\\b`, "g");
+  return [...new Set([...subject.matchAll(re)].map((m) => IDS.normalize(m[0])))];
+}
+
+/**
+ * A landed hotfix's close-out (RISA-1744): each `in-progress` item one of its commits names
+ * gets that commit, status `ready` (git derives landed and on), its owner cleared and a note,
+ * whatever topic owns it. Items in other states are left alone.
+ * @param {Backlog} b @param {Map<string, string>} named id → the short sha of the commit naming it
+ * @param {string} branch @param {{ date: string, by: string }} a @returns {string[]} the ids changed
+ */
+export function landNamed(b, named, branch, a) {
+  const hit = b.items.filter((it) => it.status === "in-progress" && named.has(it.id));
+  for (const it of hit) {
+    const sha = /** @type {string} */ (named.get(it.id));
+    it.commit = sha;
+    it.status = "ready";
+    it.owner = "";
+    it.notes = [it.notes, `- Hotfix landing (${a.date}, ${a.by}): ${branch} landed it at ${sha}.`]
+      .filter(Boolean)
+      .join("\n");
+  }
+  return hit.map((it) => it.id);
+}
+
+/**
  * Move an archived item back into the backlog, its id and notes unchanged.
  * @param {Backlog} b @param {Backlog} archive @param {string} id @returns {Item}
  */

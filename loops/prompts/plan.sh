@@ -36,7 +36,7 @@ fi
 cat <<EOF
 You are the planning agent for "$topic".
 
-- Your worktree is $loops/plan-$topic, on branch $plan_prefix$topic (from $trunk), with no Docker stack. Work only there; never in the main checkout ($main).
+- Your worktree is $loops/plan-$topic, on branch $plan_prefix$topic (from $trunk), with no Docker stack. Work only there; never in the main checkout ($main). $no_enter_worktree
 - $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it. Read your handbook and the backlog's ($(role_doc planner) and $(role_doc backlog) print them), then the area docs the topic touches (_Area index_). Then \`$backlog_cmd list\` and \`$backlog_cmd show ${backlog_id_prefix}<n>\` for the items behind "$topic"${items:+ ($items)}.
 $ask_line
 $explore_line

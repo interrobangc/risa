@@ -101,17 +101,22 @@ describe("land.sh's CI gate", () => {
     expect(r.stderr).toContain("pnpm prd ci file prd/throwaway-x --base");
   });
 
-  it("a local landing files its flakes without pushing, and its retry says so", () => {
+  it("a local landing pushes the trunk and files its flakes with a push", () => {
     const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
     const r = land(on(verdict("flake", { flaky })), ["--local"]);
     expect(r.status, out(r)).toBe(0);
-    expect(filed()).toEqual([expect.objectContaining({ merged: true, push: false })]);
-    expect(git("ls-remote", "origin", "refs/heads/dev").split("\t")[0]).not.toBe(git("rev-parse", "dev"));
+    expect(filed()).toEqual([expect.objectContaining({ merged: true, push: true })]);
+    expect(git("ls-remote", "origin", "refs/heads/dev").split("\t")[0]).toBe(git("rev-parse", "dev"));
+  });
 
-    git("reset", "-q", "--hard", "HEAD^1");
-    const again = land(on(verdict("flake", { flaky })), ["--local"], { CI_FILE_FAIL: "1" });
-    expect(again.status).toBe(5);
-    expect(again.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --base \w+ --run 11 --no-push/);
+  it("a local landing whose push origin refuses files its flakes without pushing, and its retry says so", () => {
+    const hook = join(root, "origin.git", "hooks", "pre-receive");
+    writeFileSync(hook, "#!/usr/bin/env bash\nexit 1\n");
+    chmodSync(hook, 0o755);
+    const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
+    const r = land(on(verdict("flake", { flaky })), ["--local"], { CI_FILE_FAIL: "1" });
+    expect(r.status, out(r)).toBe(5);
+    expect(r.stderr).toMatch(/pnpm prd ci file prd\/throwaway-x --base \w+ --run 11 --no-push/);
   });
 
   it("a quarantine push refused after the merge finishes the landing, prints the retry and exits 5", () => {
@@ -419,6 +424,11 @@ describe("land.sh's CI gate", () => {
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(
         /has moved since prd\/throwaway-x last synced \(the merge with (origin\/)?dev conflicts\): run `.+ sync --force`/,
+      );
+      // On the PR path a synced tip must reach the PR and its review, or the next
+      // land refuses on a stale PR head (RISA-1600).
+      expect(r.stderr).toMatch(
+        /sync --force` in .+, then `.+ pr throwaway-x` .+`.+ review throwaway-x --wait`/,
       );
       expect(asked()).toBe("");
       expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
