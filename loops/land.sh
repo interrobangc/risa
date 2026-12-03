@@ -392,6 +392,16 @@ plan_text() {
 # branch goes to origin (never forced), and a
 # landing past its PR check reads the PR again (pr_ready).
 LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
+# land_again → how a sync-and-retry hint ends: on the PR path the synced tip must
+# reach the PR and get its review first, or the next land refuses on a stale PR
+# head (RISA-1600).
+land_again() {
+  if [[ $path == pr ]]; then
+    echo "then \`${prd_cmd} pr $what\` to push the synced tip, \`${prd_cmd} review $what --wait\` for the new head, and land again"
+  else
+    echo "then land again"
+  fi
+}
 land_sync() {
   local why=$1 out
   resync_why=""
@@ -405,7 +415,7 @@ land_sync() {
   out=$(cd "$dir" && bash "$land_here/prd.sh" sync --force 2>&1) || {
     printf '%s\n' "$out" >&2
     refuse_cause=drift
-    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), then land again"
+    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), $(land_again)"
   }
   land_syncs=$((land_syncs + 1))
   unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
@@ -564,7 +574,7 @@ if [[ -z $resume ]]; then
   drift_refusal() {
     local back tail_kind="" line
     if [[ -d $dir ]]; then
-      line="$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` in $dir, then land again: the CI gate tests the synced tip"
+      line="$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` in $dir, $(land_again): the CI gate tests the synced tip"
     else
       case $branch in
         "$plan_prefix"*) back="${prd_cmd} plan $topic" ;;
@@ -577,7 +587,7 @@ if [[ -z $resume ]]; then
       case $tail_kind in
         empty | plan | docs)
           line="$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd $main && ${prd_cmd} rm $topic\`" ;;
-        *) line="$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` in it, and land again: the CI gate tests the synced tip" ;;
+        *) line="$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` in it, $(land_again): the CI gate tests the synced tip" ;;
       esac
     fi
     refuse_cause=${refuse_cause:-drift} # a brake's refusal set brake first
