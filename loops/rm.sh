@@ -10,7 +10,9 @@
 # in the parent as well; an unmerged one stays. Refuses uncommitted changes, and a
 # PRD worktree whose slices still have worktrees, unless --force. Just before the
 # worktree goes (or when it is already gone) its service copies are released
-# (service-release.mjs: units removed, ports freed, a line each; never fails).
+# (service-release.mjs: units removed, ports freed, a line each; never fails), and its
+# waits are stopped (job watch --stop-for its prd-/plan- session, --stop-from a slice's
+# worktree; never fails).
 #
 # A PRD worktree whose branch is merged into the trunk (or landed there, with only
 # docs past its last landing: landed.mjs), whose plan's _Status_ has no slice
@@ -441,6 +443,20 @@ if [[ -n ${RISA_CONFIG:-} ]]; then
     fi
   fi
 fi
+# Its waits (job-watch, RISA-1708): a topic's or planner's worktree stops the live waits
+# that would tell its session, a slice's those declared from it, so none ends into a
+# mailbox nobody reads or keeps a stall check quiet for a slice that is gone. Each
+# prints what it stopped; a failure prints one line and never stops the removal.
+stop_waits() {
+  local said
+  if said=$(cd "$main" && node "$loops_lib_dir/job.mjs" watch "$@" 2>&1); then
+    [[ -z $said ]] || printf '%s\n' "$said"
+  else
+    echo "rm: couldn't stop $name's waits ($(tail -n1 <<<"$said"))" >&2
+  fi
+}
+case $record in prd-* | plan-*) stop_waits --stop-for "$record" ;; esac
+[[ $branch != "$slice_prefix"* ]] || stop_waits --stop-from "${real_dir:-$dir}"
 release_services
 if [[ -z $gone ]]; then
   git -C "$main" worktree remove ${force:+--force} "$dir"

@@ -34,7 +34,9 @@
 //   risa job stop <id>                     TERM the job's process group, KILL after
 //                                          RISA_JOB_KILL_GRACE seconds (10); state stopped (a
 //                                          waiting one ends before it runs anything; an agent
-//                                          job's session is stopped too)
+//                                          job's session is stopped too). A wait is stamped
+//                                          `watch.stopAsked` first, and stamped and signalled
+//                                          again while a re-arm slipped in under the stop
 //   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
 //                                          (job-agent.mjs) side work as a headless side
 //                                          session (side-<id>, model default opus) under a
@@ -49,6 +51,10 @@
 //                                          worktree); a live twin (same condition, role and
 //                                          note) starts nothing. Prints the id, then the
 //                                          `risa job wait <id>` line to run in the background
+//   risa job watch --stop-for <session>    stops each live wait that tells SESSION (`prd-<topic>`,
+//                                          `plan-<topic>`, `backlog`); prints its line per wait
+//   risa job watch --stop-from <worktree>  stops each live wait declared in WORKTREE (its
+//                                          record's `checkout`, exactly); rm.sh runs both
 //   risa job tick [--drain <state>] [--dry-run]
 //                                          (job-tick.mjs) re-arms a waiting job whose runner is
 //                                          gone and a lost --rearm one, reports a lost one; one
@@ -67,6 +73,12 @@
 // reused: alive means live with `runnerCmd` in its command line, as lease.sh guards a
 // reused pid). `wait` polls every RISA_JOB_POLL_MS (1000), as a waiting runner rechecks
 // its record (so a `stop` ends it).
+//
+// A wait (`watch`) ends `stopped` only through `stop`, which stamps it first: its runner,
+// TERMed or finding its poll ended by a signal with no stamp on the record (a machine
+// shutdown), writes no end and runs no follow-up, so the tick re-arms it; a runner
+// starting on a stamped record writes it stopped and runs nothing; a runner no longer
+// the record's (`runnerPid`, a re-arm took it over) writes nothing (RISA-1708).
 //
 // The follow-up (`--then`, kept as `then.cmd`): once the command ends and its result is
 // written, the runner runs it with `bash -c` in the job's cwd, with RISA_JOB_ID,
@@ -94,11 +106,11 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAgent, stopSession, superviseAgent } from "./job-agent.mjs";
 import { parseAt, tick } from "./job-tick.mjs";
-import { declare, sameWatch } from "./job-watch-rules.mjs";
+import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
 const DAY = 24 * 60 * 60 * 1000;
 /** The states a record can read. */
 export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
@@ -557,7 +569,21 @@ export function supervise(id, env) {
     closeSync(log);
     process.exit(0);
   };
-  writeRecord(dir, { ...first, runnerPid: process.pid, runnerCmd: runnerCmdOf(id) });
+  const fresh = readRecord(dir, id) ?? first;
+  const mine = { ...fresh, runnerPid: process.pid, runnerCmd: runnerCmdOf(id) };
+  // A wait being stopped (`stop` stamped it) runs nothing, also when a re-arm started it.
+  if (fresh.watch?.stopAsked) {
+    writeFileSync(log, `--- stopped: a stop was asked before its runner started\n`, { flag: "a" });
+    writeRecord(dir, {
+      ...mine,
+      state: "stopped",
+      ended: new Date().toISOString(),
+      exit: null,
+      signal: null,
+    });
+    return close();
+  }
+  writeRecord(dir, mine);
   let waiting = first.state === "waiting";
   /** @type {(() => void) | null} */ let onTerm = null;
   process.on("SIGTERM", () => {
@@ -584,7 +610,7 @@ export function supervise(id, env) {
     onTerm = runCommand(id, env, dir, log, running, close);
   };
   if (waiting) due();
-  else onTerm = runCommand(id, env, dir, log, first, close);
+  else onTerm = runCommand(id, env, dir, log, mine, close);
 }
 
 /**
@@ -663,6 +689,19 @@ function runCommand(id, env, dir, log, record, close) {
   };
   child.on("exit", (code, signal) => {
     if (stopping) signalGroup("SIGKILL");
+    if (record.watch) {
+      // A wait: a runner a re-arm took over, or a TERM or a signal to its poll with no
+      // stop stamp (a shutdown), leaves the record running for the tick to re-arm.
+      const now = readRecord(dir, id);
+      const superseded = now?.runnerPid && now.runnerPid !== process.pid;
+      const stamped = Boolean(now?.watch?.stopAsked);
+      if (superseded || ((stopping || signal) && !stamped)) {
+        ended = true;
+        if (killer) clearTimeout(killer);
+        return close();
+      }
+      if (stamped && (stopping || signal)) return end({ state: "stopped", exit: code, signal });
+    }
     end({ state: stopping ? "stopped" : code === 0 ? "done" : "failed", exit: code, signal });
   });
   return () => {
@@ -822,12 +861,32 @@ export function show(args, env, cwd, out) {
   if (lines.length) out(`----- last ${Math.min(30, lines.length)} lines\n${lines.slice(-30).join("\n")}\n`);
 }
 
+/** Sends SIG to PID (a group: a negative one), quietly. @param {number} pid @param {NodeJS.Signals} sig */
+const kill = (pid, sig) => {
+  try {
+    process.kill(pid, sig);
+  } catch {
+    // gone
+  }
+};
+
+/** A record ended `stopped` now (STAMP, a wait's stop stamp, kept). @param {any} r @param {string | null} signal */
+const stoppedRecord = (r, signal) => ({
+  ...r,
+  state: "stopped",
+  ended: new Date().toISOString(),
+  exit: null,
+  signal,
+});
+
 /**
  * `stop`: TERM to the runner (which passes it to the job's group), KILL to the group
- * after the grace; a lost job's group is signalled here and its record written.
+ * after the grace; a lost job's group is signalled here and its record written. A wait
+ * goes through `stopWatch`. HOOKS.afterSignal runs once after the first signal (tests).
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
+ * @param {{ afterSignal?: () => void }} [hooks]
  */
-export function stop(args, env, cwd, out) {
+export function stop(args, env, cwd, out, hooks = {}) {
   const id = args[0];
   if (!id || args.length > 1) throw new JobRefusal(USAGE);
   const dir = jobsDir(env, cwd);
@@ -836,13 +895,7 @@ export function stop(args, env, cwd, out) {
   const state = jobState(record, runnerAlive(record));
   if (!["waiting", "running", "lost"].includes(state)) return out(`job ${id}: already ${state}\n`);
   const grace = numberOr(env.RISA_JOB_KILL_GRACE, 10) * 1000;
-  const kill = (/** @type {number} */ pid, /** @type {NodeJS.Signals} */ sig) => {
-    try {
-      process.kill(pid, sig);
-    } catch {
-      // gone
-    }
-  };
+  if (record.watch) return stopWatch(dir, id, grace, out, hooks);
   if (state !== "lost" && record.runnerPid) kill(record.runnerPid, "SIGTERM");
   else if (record.pid) kill(-record.pid, "SIGTERM");
   /** The record once it has ended and its group is empty, else null. */
@@ -863,15 +916,95 @@ export function stop(args, env, cwd, out) {
   }
   if (record.runnerPid && runnerAlive(record)) kill(record.runnerPid, "SIGKILL");
   const r = readRecord(dir, id);
-  if (r && LIVE_STATES.includes(r.state))
-    writeRecord(dir, {
-      ...r,
-      state: "stopped",
-      ended: new Date().toISOString(),
-      exit: null,
-      signal: "SIGKILL",
-    });
+  if (r && LIVE_STATES.includes(r.state)) writeRecord(dir, stoppedRecord(r, "SIGKILL"));
   out(`job ${id}: stopped\n`);
+}
+
+/** How long a wait being stopped must read quiet (no runner, no group) before `stop` ends it itself. */
+const QUIET_MS = 500;
+
+/**
+ * A wait's stop (RISA-1708): stamps `watch.stopAsked`, then TERMs its runner (a lost
+ * one's group). Records have no lock, so a re-arm can slip in and write over the stamp:
+ * each pass rereads the record, stamps it again when the stamp is gone, and TERMs each
+ * runner (else group) not yet signalled, until it reads ended with no runner or group
+ * alive. Past the grace (or with nothing alive for QUIET_MS) it KILLs what is left and
+ * writes it stopped itself.
+ * @param {string} dir @param {string} id @param {number} grace @param {(s: string) => void} out
+ * @param {{ afterSignal?: () => void }} hooks
+ */
+function stopWatch(dir, id, grace, out, hooks) {
+  const at = new Date().toISOString();
+  /** @type {Set<number>} */ const runners = new Set();
+  /** @type {Set<number>} */ const groups = new Set();
+  /** @type {Set<number>} */ const signalled = new Set();
+  let hooked = false;
+  /** @type {number | null} */ let quietSince = null;
+  const deadline = Date.now() + grace;
+  for (;;) {
+    let r = readRecord(dir, id);
+    if (!r) break;
+    if (!r.watch?.stopAsked) {
+      r = { ...r, watch: { ...r.watch, stopAsked: at } };
+      writeRecord(dir, r);
+    }
+    if (r.pid) groups.add(r.pid);
+    const runnerUp = Boolean(r.runnerPid) && runnerAlive(r);
+    if (runnerUp) runners.add(r.runnerPid);
+    const groupUp = [...groups].some((g) => groupLive(g));
+    if (!LIVE_STATES.includes(r.state) && !runnerUp && !groupUp) return out(`job ${id}: ${r.state}\n`);
+    if (runnerUp && !signalled.has(r.runnerPid)) {
+      signalled.add(r.runnerPid);
+      kill(r.runnerPid, "SIGTERM");
+    } else if (!runnerUp && r.pid && groupLive(r.pid) && !signalled.has(-r.pid)) {
+      signalled.add(-r.pid);
+      kill(-r.pid, "SIGTERM");
+    }
+    if (signalled.size && !hooked) {
+      hooked = true;
+      hooks.afterSignal?.();
+    }
+    const quiet = !runnerUp && !groupUp && !(r.runnerPid === null && runnerAlive(r));
+    quietSince = quiet ? (quietSince ?? Date.now()) : null;
+    if (Date.now() >= deadline || (quietSince !== null && Date.now() - quietSince >= QUIET_MS)) break;
+    sleep(50);
+  }
+  for (const g of groups) if (groupLive(g)) kill(-g, "SIGKILL");
+  for (const p of runners) kill(p, "SIGKILL");
+  const r = readRecord(dir, id);
+  if (r && LIVE_STATES.includes(r.state)) {
+    writeRecord(
+      dir,
+      stoppedRecord({ ...r, watch: { ...r.watch, stopAsked: r.watch?.stopAsked ?? at } }, null),
+    );
+  } else if (r && !r.watch?.stopAsked) writeRecord(dir, { ...r, watch: { ...r.watch, stopAsked: at } });
+  out(`job ${id}: stopped\n`);
+}
+
+/**
+ * `watch --stop-for <session>` / `--stop-from <worktree>`: stops each live wait that
+ * tells SESSION (job-watch `told`), or whose record's `checkout` is WORKTREE exactly (a
+ * realpath when it exists); `stop` prints a line for each.
+ * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
+ */
+export function stopWatches(args, env, cwd, out) {
+  const [flag, value] = args;
+  if (!value || args.length > 2) throw new JobRefusal(USAGE);
+  const dir = jobsDir(env, cwd);
+  const stateOf = (/** @type {any} */ r) => jobState(r, runnerAlive(r));
+  const records = readRecords(dir);
+  let picked;
+  if (flag === "--stop-for") picked = told(records, value, stateOf);
+  else {
+    let where = resolve(cwd, value);
+    try {
+      where = realpathSync(where);
+    } catch {
+      // gone already: its path as given
+    }
+    picked = records.filter((r) => r.watch && r.checkout === where && liveWait(r, stateOf(r)));
+  }
+  for (const r of picked) stop([r.id], env, cwd, out);
 }
 
 /**
@@ -919,6 +1052,10 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
       return wait(timeout === null ? [id] : [id, "--timeout", timeout], env, cwd, out, err);
     }
     case "watch": {
+      if (args[0] === "--stop-for" || args[0] === "--stop-from") {
+        stopWatches(args, env, cwd, out);
+        return 0;
+      }
       const { id, attached } = startWatch(args, env, cwd);
       if (attached) err(attachedLine(id));
       out(`${id}\nrun \`risa job wait ${id}\` in the background\n`);
