@@ -624,7 +624,10 @@ export function pick(facts) {
     return null;
   };
   const toWrite = rows.filter((r) => planning(r.state));
-  const planPick = toWrite.find((r) => !planBlock(r) && !holds(r.topic)) ?? null;
+  // A row flagged `hold` is never planned, whatever its state: a "hold" answer to a draft's restart
+  // ask flags the row mid-tick, and its state is still `draft` until the next `prd list`.
+  const planPick =
+    toWrite.find((r) => !flags(r).includes("hold") && !planBlock(r) && !holds(r.topic)) ?? null;
   // Rule 6's restart of a draft past MAX_REOPENS (rule 2's count): the ask, as rule 2's. The topic
   // then waits on it as on any open question (planBlock).
   const restartAsk = planPick?.state === "draft" && (planRestarts[planPick.topic] ?? 0) >= MAX_REOPENS;
