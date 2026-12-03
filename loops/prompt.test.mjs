@@ -1872,3 +1872,55 @@ describe("fix categories", () => {
     expect(ok("orchestrator", "T")).not.toContain("append one slice per waiting item");
   });
 });
+
+describe("the preferences in the hotfix and orchestrator prompts (RISA-1679)", () => {
+  const LINE = "for the user's standing orders: they bind you, including pushing back";
+  // Each rendering, under a config edited from the fixture's, with the hotfix's record
+  // (prd.sh hotfix --by) in a records' folder of the test's own.
+  const render = (name, edit) => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    edit(config);
+    const file = join(root, `prefs-${name}.json`);
+    writeFileSync(file, JSON.stringify(config));
+    const sessions = join(root, `prefs-sessions-${name}`);
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, "hotfix-p.json"),
+      JSON.stringify({ kind: "hotfix", topic: "p", by: "orchestrator" }),
+    );
+    const run = (args, env = {}) => {
+      const r = runGroup("bash", [join(main, "loops/prompt.sh"), ...args], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...process.env, RISA_CONFIG: file, ...env },
+      });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      return r.stdout;
+    };
+    return {
+      "hotfix (user)": run(["hotfix", "trim", "Trim the day summary"]),
+      "hotfix (--by orchestrator)": run(["hotfix", "p"], { RISA_SESSIONS_DIR: sessions }),
+      orchestrator: run(["orchestrator", "T"]),
+      "orchestrator --resume": run(["orchestrator", "T", "--resume"]),
+    };
+  };
+
+  it("each names the preferences doc, or `prefs show` with inbox.planning on, and none with no doc configured", () => {
+    const doc = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")).paths.preferences;
+    const plain = render("doc", () => {});
+    expect(plain["hotfix (--by orchestrator)"]).toContain(
+      "**Run it through: the orchestrator started this hotfix",
+    );
+    for (const [kind, text] of Object.entries(plain))
+      expect(text, kind).toContain(`- Read the preferences (${doc}) ${LINE}`);
+    for (const [kind, text] of Object.entries(
+      render("planning", (c) => (c.inbox = { repo: join(root, "store.git"), planning: true })),
+    )) {
+      expect(text, kind).toContain(`- Read the preferences (\`pnpm backlog prefs show\`) ${LINE}`);
+      expect(text, kind).not.toContain(doc);
+    }
+    for (const [kind, text] of Object.entries(render("none", (c) => delete c.paths.preferences)))
+      expect(text, kind).not.toMatch(/preferences|standing orders/);
+  });
+});
