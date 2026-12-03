@@ -69,7 +69,6 @@ import { isMain } from "./is-main.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";
-import { recordRescue } from "./land-retry.mjs";
 import {
   blockedOf,
   doneFlags,
@@ -609,7 +608,7 @@ export function addReported(/** @type {string} */ main, /** @type {string} */ ke
   renameSync(tmp, file);
 }
 
-function main() {
+async function main() {
   const argv = process.argv.slice(2);
   let dry = false;
   let json = false;
@@ -640,7 +639,14 @@ function main() {
     return;
   }
   // A finish by hand is a rescue (land-retry.mjs): the third in 7 days reports itself.
-  if (d.kind === "act") recordRescue("finish", { evidence: `finish ${topic}`, cwd: mainDir });
+  // Loaded only here (it reaches backlog/ through report.mjs); a rescue record never breaks finish.
+  if (d.kind === "act")
+    try {
+      const { recordRescue } = await import("./land-retry.mjs");
+      recordRescue("finish", { evidence: `finish ${topic}`, cwd: mainDir });
+    } catch {
+      // a signal never fails its caller
+    }
   const did = applyFinish(d, { main: mainDir, name: facts.worktree?.name ?? topic });
   if (d.kind === "report" && did.filed) addReported(mainDir, d.key);
   if (json) console.log(JSON.stringify({ decision: d, ...did }, null, 2));
@@ -648,4 +654,4 @@ function main() {
   if (!did.ok) process.exit(1);
 }
 
-if (isMain(import.meta.url)) main();
+if (isMain(import.meta.url)) await main();
