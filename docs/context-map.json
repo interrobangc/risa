@@ -331,7 +331,8 @@
         "loops/test-progress.mjs",
         "loops/test-quarantine.mjs",
         "loops/test-setup.mjs",
-        "loops/test-temp.mjs"
+        "loops/test-temp.mjs",
+        "loops/test-type-fields.mjs"
       ]
     }
   ]
