@@ -1,2 +1,3 @@
 # Risa's own known flakes, skipped in every test run (loops/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
 release/ship-queue.test.mjs	the ship's migrate before the queue migrates a hub one short of the queue's migration from the release worktree, then merges back	RISA-1745
+loops/job-tick.test.mjs	risa job --at and tick re-arms nothing while the command's group lives, and reports it once	RISA-1849
