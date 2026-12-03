@@ -13,7 +13,8 @@
 // - sweepStanding({ main, project, env, hub }): the runner. No hub configured (hubConfigured):
 //   { status: "no-hub" }, nothing read. Else it takes the lock (a folder beside the run log,
 //   made by mkdirSync without recursive, so one run holds it; one older than 10 minutes is
-//   stale and taken; a fresh held one: { status: "running" }), notes its start, reads the
+//   stale and taken; a fresh held one: { status: "running" }), notes its start (the earlier of
+//   now() and the lock's mtime, so a write after it never carries an older mtime), reads the
 //   stamp (the last good run's start), and with nothing changed since returns
 //   { status: "nothing" }: no hub call, no stamp. Else it puts the rows per kind and, only
 //   once every put succeeded, stamps its start: { status: "put", rows, files }. A down hub
@@ -189,6 +190,15 @@ function takeLock(/** @type {string} */ lock, /** @type {number} */ now) {
   return false;
 }
 
+/** The mtime (ms) of the lock folder LOCK, else null. */
+function lockTime(/** @type {string} */ lock) {
+  try {
+    return statSync(lock).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
 /** A parsed row as the hub's: line, kind and subagent set. */
 const standingRow = (/** @type {any} */ r, /** @type {string} */ kind, /** @type {boolean} */ subagent) => ({
   id: r.id,
@@ -216,9 +226,13 @@ const standingRow = (/** @type {any} */ r, /** @type {string} */ kind, /** @type
 export function sweepStanding({ main, project, env = process.env, hub, now = Date.now }) {
   if (!hubConfigured(env)) return { status: "no-hub" };
   const { log, stamp, lock } = sweepPaths(main, env);
-  const start = now();
-  if (!takeLock(lock, start)) return { status: "running" };
+  const taken = now();
+  if (!takeLock(lock, taken)) return { status: "running" };
   try {
+    // The start on the filesystem's clock too (RISA-1850): a file's mtime comes from the
+    // kernel's coarse clock, which can lag now() by a tick, so a write after now() could
+    // carry an mtime below it; one after the lock was made carries the lock's or later.
+    const start = Math.min(taken, Math.floor(lockTime(lock) ?? taken));
     const events = readEvents(log);
     const read = standingTranscripts(events, { since: readStamp(stamp), files: filesOf(events) });
     if (!read.length) return { status: "nothing" };
