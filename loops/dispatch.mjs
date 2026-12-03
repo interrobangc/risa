@@ -462,6 +462,8 @@ import {
 import {
   cwdOf,
   isLive,
+  isSessionName,
+  pendingPid,
   processOf,
   processTable,
   readRecord,
@@ -1622,7 +1624,10 @@ export function gather(
       } catch {
         /* gone */
       }
-    return { name, record, live: isLive(record, processOf(record.pid ?? 0)), rotatingAt };
+    const live = isLive(record, processOf(record.pid ?? 0));
+    // A session.sh still starting it (its start claim, RISA-1961): live to the pick and the
+    // keep-alive, so neither opens a second one while its wrapper is slow to reach claude.
+    return { name, record, live, starting: !live && pendingPid(p.sessions, name) !== null, rotatingAt };
   });
   // ps refused (a sandbox): no record's liveness is known, and the pick reads none as a death (RISA-1193).
   const psFailed = processOf(process.pid) === null;
@@ -1660,16 +1665,26 @@ export function gather(
       rows,
       worktrees,
       landed: readBacklog ? withItemsLanded(p.main, landedTopics(p.main, [...candidates])) : {},
-      sessions: records.map((r) => ({
-        name: r.name,
-        live: r.live,
-        managed: r.record.managed === true,
-        rotating: r.record.rotating === true,
-        rotatingAt: r.rotatingAt,
-        ...(r.record.bye ? { bye: r.record.bye } : {}),
-        ...(r.record.removing ? { removing: r.record.removing } : {}),
-        ...(psFailed ? { unknown: true } : {}),
-      })),
+      sessions: [
+        ...records.map((r) => ({
+          name: r.name,
+          live: r.live || r.starting,
+          managed: r.record.managed === true,
+          rotating: r.record.rotating === true,
+          rotatingAt: r.rotatingAt,
+          ...(r.record.bye ? { bye: r.record.bye } : {}),
+          ...(r.record.removing ? { removing: r.record.removing } : {}),
+          ...(psFailed ? { unknown: true } : {}),
+        })),
+        // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
+        ...startingUnrecorded(p.sessions, new Set(records.map((r) => r.name))).map((name) => ({
+          name,
+          live: true,
+          managed: false,
+          rotating: false,
+          rotatingAt: null,
+        })),
+      ],
       asks: asks ? listAsks(p.asks) : [],
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
@@ -1689,6 +1704,24 @@ export function gather(
       design: readBacklog ? designFacts(p, rows, env) : {},
     },
   };
+}
+
+/**
+ * The names in SESSIONS with a live start claim (sessions.mjs pendingPid) and no record among
+ * RECORDED: a first session.sh still on its way to claude (RISA-1961).
+ * @param {string} sessions @param {Set<string>} recorded
+ */
+function startingUnrecorded(sessions, recorded) {
+  let files;
+  try {
+    files = readdirSync(sessions);
+  } catch {
+    return [];
+  }
+  return files
+    .filter((f) => f.endsWith(".pending"))
+    .map((f) => f.slice(0, -".pending".length))
+    .filter((name) => !recorded.has(name) && isSessionName(name) && pendingPid(sessions, name) !== null);
 }
 
 /**
