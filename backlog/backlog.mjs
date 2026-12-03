@@ -171,8 +171,10 @@
 //   backlog prefs show [--dir D]   the doc by its home: the store's, else D's file (exit 1: none)
 //
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
-//   backlog prd list [--json] [--fetch]   each topic with its worked-out state (not the archived ones),
-//                                            from the store's last fetched copy (--fetch: fetch it first)
+//   backlog prd list [--json] [--fetch] [--pending]   each topic with its worked-out state (not the
+//                                            archived ones), from the store's last fetched copy (--fetch:
+//                                            fetch it first); --pending: only rows neither done nor held,
+//                                            no hot files, then a count of the rest (RISA-1969)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
 //   backlog prd set <topic> flags=… after=… hot=… notes=…   comma-separated; — clears
@@ -360,6 +362,7 @@ function parseArgs(argv) {
         "dry-run",
         "tell",
         "refreeze",
+        "pending",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -1870,7 +1873,7 @@ function prd(pos, opts) {
       const facts = registryFacts(b.items);
       const open = openItems(b.items);
       // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
-      const out = rows.map((r) => ({
+      const all = rows.map((r) => ({
         ...r,
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
@@ -1878,6 +1881,8 @@ function prd(pos, opts) {
         open: open.get(r.topic) ?? 0,
         blocked: facts.blocked?.get(r.topic) ?? 0,
       }));
+      // --pending: the rows still to run, for a reader that acts only on those (RISA-1969).
+      const out = opts.pending ? all.filter((r) => !["done", "hold"].includes(r.state)) : all;
       if (opts.json) return console.log(JSON.stringify(out));
       // A held row's reason goes on its own line under it: the columns stay narrow.
       const show = out.map((r) => ({
@@ -1896,7 +1901,10 @@ function prd(pos, opts) {
         waiting: "WAITING",
         hot: "HOT FILES",
       };
-      const keys = /** @type {(keyof typeof head)[]} */ (Object.keys(head));
+      // --pending leaves out the hot files too: the widest column, read by the planners, not its reader.
+      const keys = /** @type {(keyof typeof head)[]} */ (Object.keys(head)).filter(
+        (k) => !opts.pending || k !== "hot",
+      );
       const w = Object.fromEntries(
         keys.map((k) => [k, Math.max(head[k].length, ...show.map((r) => r[k].length))]),
       );
@@ -1907,6 +1915,8 @@ function prd(pos, opts) {
         if (out[i].held) console.log(`  on hold since ${reg.heldText(out[i])}`);
       });
       if (!show.length) console.log("(no PRDs)");
+      if (opts.pending && all.length > out.length)
+        console.log(`${all.length - out.length} done or held: ${toolCmd.backlog} prd list lists them`);
       return;
     }
     case "add": {
