@@ -18,7 +18,7 @@ import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { agentPrompt, isResult, resultPath, stopHook } from "./job-agent.mjs";
+import { agentPrompt, isResult, parseAgentArgs, resultPath, stopHook } from "./job-agent.mjs";
 import { readRecords } from "./job.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 
@@ -70,6 +70,22 @@ describe("agentPrompt and isResult", () => {
     expect(isResult("Job result: j-2\n", "j-1")).toBe(false);
     expect(isResult("Job result: j-1 and more", "j-1")).toBe(false);
     expect(isResult(undefined, "j-1")).toBe(false);
+  });
+});
+
+describe("parseAgentArgs", () => {
+  const model = (/** @type {string[]} */ opts) => parseAgentArgs([...opts, "--", "Plan it."]).model;
+
+  it("gives a planner kind its model, an explicit --model winning in either order", () => {
+    expect(model([])).toBe("opus");
+    expect(model(["--planner", "card"])).toBe("opus");
+    expect(model(["--planner", "prd"])).toBe("fable");
+    expect(model(["--planner", "prd", "--model", "sonnet"])).toBe("sonnet");
+    expect(model(["--model", "sonnet", "--planner", "prd"])).toBe("sonnet");
+  });
+
+  it("refuses another planner kind, naming card and prd", () => {
+    expect(() => model(["--planner", "other"])).toThrow(/card or prd/);
   });
 });
 
