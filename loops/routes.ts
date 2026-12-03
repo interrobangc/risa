@@ -1,0 +1,207 @@
+// routes.ts: the route table (RISA-1902), one entry per `risa` command: its name and
+// other spellings, the context that owns it (a name docs/context-map.json defines), its
+// kind and the file that runs it, and the three facts prd.sh's hand-kept lists held.
+// Kinds:
+//   front  bin/risa starts the file directly, before prd.sh and its setup
+//   pass   prd.sh starts the file after its setup: runner, variable defaults (a folder
+//          under the project's .loops, set only when unset), words put first, --main
+//   bash   prd.sh keeps an arm for it; the file is loops/prd.sh
+// Written from bin/risa's chain and prd.sh's case as they stand; route.ts reads it, and
+// loops/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
+// (`install`, `--root`, and the lines that depend on more than the command word).
+
+/** How a command is started (see the header). */
+export type Kind = "front" | "pass" | "bash";
+
+/** What starts a pass or front file: Node, or the script itself; none for bash. */
+export type Runner = "node" | "script" | "";
+
+/** A variable set to `$loops/<dir>` when it is unset. */
+export interface Default {
+  name: string;
+  dir: string;
+}
+
+/** One command's route. */
+export interface Route {
+  /** The command's name, as the usage text gives it. */
+  name: string;
+  /** Its other spellings (`ls` for `status`). */
+  spellings: string[];
+  /** The context that owns it: a name docs/context-map.json defines. */
+  context: string;
+  kind: Kind;
+  /** The file that runs it, repo-relative (loops/prd.sh for a bash entry). */
+  file: string;
+  runner: Runner;
+  /** pass: variable defaults, in the order they are set. */
+  defaults: Default[];
+  /** The command word itself is put first (before `words`). */
+  passWord: boolean;
+  /** pass: fixed words put before the user's arguments, after the command word. */
+  words: string[];
+  /** pass: where `--main <main checkout>` goes, around the user's arguments; "" for none. */
+  main: "before" | "after" | "";
+  /** `<command> --help`: prd.sh prints its usage lines, or the command answers itself. */
+  help: "lines" | "self";
+  /** It may run from a shell whose folder is gone (RISA_GONE_CWD). */
+  gone: boolean;
+  /** The notice board is shown before it. */
+  notices: boolean;
+  /** front: the backlog's config is loaded first (backlog-config.sh). */
+  config: boolean;
+}
+
+/** The facts an entry may set; the rest take their defaults. */
+type Facts = Partial<Omit<Route, "name" | "kind" | "context" | "file">>;
+
+const base = {
+  spellings: [],
+  runner: "",
+  defaults: [],
+  passWord: false,
+  words: [],
+  main: "",
+  help: "lines",
+  gone: false,
+  notices: false,
+  config: false,
+} satisfies Omit<Route, "name" | "kind" | "context" | "file">;
+
+/** A front entry: bin/risa runs `node <file>`. */
+const front = (name: string, context: string, file: string, facts: Facts = {}): Route => ({
+  ...base,
+  help: "self",
+  runner: "node",
+  ...facts,
+  name,
+  kind: "front",
+  context,
+  file,
+});
+
+/** A pass entry run by Node. */
+const node = (name: string, context: string, file: string, facts: Facts = {}): Route => ({
+  ...base,
+  runner: "node",
+  ...facts,
+  name,
+  kind: "pass",
+  context,
+  file,
+});
+
+/** A pass entry whose script runs itself. */
+const script = (name: string, context: string, file: string, facts: Facts = {}): Route => ({
+  ...base,
+  runner: "script",
+  ...facts,
+  name,
+  kind: "pass",
+  context,
+  file,
+});
+
+/** A bash entry: prd.sh keeps its arm. */
+const bash = (name: string, context: string, facts: Facts = {}): Route => ({
+  ...base,
+  ...facts,
+  name,
+  kind: "bash",
+  context,
+  file: "loops/prd.sh",
+});
+
+/** `VAR=${VAR:-$loops/<dir>}`. */
+const def = (name: string, dir: string): Default => ({ name, dir });
+
+const asksDir = def("RISA_ASKS_DIR", ".asks");
+const usageDir = def("RISA_USAGE_DIR", ".usage");
+const sessionsDir = def("RISA_SESSIONS_DIR", ".sessions");
+const skepticDir = def("RISA_SKEPTIC_DIR", ".skeptic");
+
+/** Every command, bin/risa's chain first, then prd.sh's case in its order. */
+export const routes: Route[] = [
+  // bin/risa's chain
+  front("backlog", "store", "backlog/backlog.mjs", { config: true }),
+  front("init", "config", "loops/setup.mjs", { passWord: true }),
+  front("config", "config", "loops/setup.mjs", { passWord: true }),
+  front("research", "sessions", "loops/research.mjs"),
+  front("types", "config", "loops/types-link.mjs"),
+  front("landings", "landing", "loops/landings.mjs"),
+  front("job", "dispatch", "loops/job.mjs"),
+  front("service", "config", "loops/service-cli.mjs"),
+  front("report", "asks", "loops/report.mjs"),
+  // prd.sh's case
+  script("status", "commands", "loops/ls.sh", { spellings: ["ls"], gone: true }),
+  bash("status-watch", "commands"),
+  script("ready", "landing", "loops/ready.sh", { notices: true }),
+  bash("watch", "sessions"),
+  bash("metrics", "cost"),
+  script("land", "landing", "loops/land.sh", { gone: true, notices: true }),
+  bash("serve", "commands"),
+  script("browser", "commands", "loops/browser.sh", { help: "self", notices: true }),
+  script("rm", "commands", "loops/rm.sh", { gone: true }),
+  script("stack", "commands", "loops/stack.sh"),
+  script("gc", "commands", "loops/gc.sh"),
+  script("reclaim", "commands", "loops/reclaim.sh", { help: "self" }),
+  node("tidy", "commands", "loops/tidy-cli.mjs", { help: "self" }),
+  node("finish", "landing", "loops/finish.mjs", { help: "self" }),
+  node("ship", "landing", "loops/ship.mjs", { defaults: [asksDir, def("RISA_SHIPS_DIR", ".ships")] }),
+  node("cost", "cost", "loops/cost.mjs", { words: ["report"] }),
+  node("ci", "checks", "ci/ci.mjs"),
+  script("lease", "checks", "loops/lease-run.sh"),
+  bash("wait", "checks"),
+  bash("test-db", "commands", { spellings: ["testdb"] }),
+  script("prompt", "prompts", "loops/prompt.sh", { defaults: [skepticDir, asksDir] }),
+  node("doc", "prompts", "loops/doc.mjs", { help: "self", gone: true }),
+  node("project-check", "checks", "loops/project-check.mjs"),
+  bash("queue", "dispatch", { help: "self" }),
+  bash("status-trim", "store"),
+  bash("anchors", "checks"),
+  node("dispatch", "dispatch", "loops/dispatch.mjs", { help: "self" }),
+  script("recover", "commands", "loops/recover.sh", { help: "self" }),
+  script("down", "commands", "loops/down.sh", { help: "self" }),
+  node("autostart", "dispatch", "loops/autostart.mjs", { main: "after" }),
+  node("watchdog", "dispatch", "loops/watchdog.mjs", { help: "self", defaults: [usageDir], main: "before" }),
+  script("open", "sessions", "loops/open-session.sh", { help: "self", gone: true }),
+  script("end", "sessions", "loops/end-session.sh", { help: "self", gone: true }),
+  node("bye", "sessions", "loops/bye.mjs", { help: "self", gone: true }),
+  script("rotate", "sessions", "loops/rotate.sh", { help: "self" }),
+  node("context", "sessions", "loops/context.mjs"),
+  node("session", "sessions", "loops/session-requests.mjs", {
+    defaults: [def("RISA_REQUESTS_DIR", ".requests"), sessionsDir],
+  }),
+  script("review", "landing", "loops/review.sh"),
+  script("pr", "landing", "loops/pr.sh", { notices: true }),
+  bash("tier", "checks"),
+  bash("dev-sync", "commands"),
+  bash("plan", "sessions", { gone: true }),
+  bash("inbox", "sessions"),
+  bash("slice", "commands", { notices: true }),
+  node("home", "fleet", "loops/home.mjs"),
+  bash("hotfix", "sessions", { gone: true }),
+  bash("start", "commands", { gone: true }),
+  bash("check", "checks", { notices: true }),
+  bash("sync", "commands", { notices: true }),
+  node("tend", "sessions", "loops/tend.mjs", { defaults: [asksDir], gone: true }),
+  node("coordinator", "sessions", "loops/coordinator.mjs", { main: "after" }),
+  bash("ask", "asks", { gone: true }),
+  bash("asks", "asks", { gone: true }),
+  bash("answer", "asks", { gone: true }),
+  bash("skeptic", "asks"),
+  bash("notice", "asks", { spellings: ["notices"], gone: true }),
+  node("activity", "sessions", "loops/activity.mjs", { defaults: [sessionsDir] }),
+  node("usage", "cost", "loops/usage.mjs", { defaults: [usageDir], gone: true }),
+  node("account", "config", "loops/account.mjs", { defaults: [usageDir] }),
+  node("message", "asks", "loops/message.mjs", {
+    spellings: ["messages"],
+    passWord: true,
+    main: "after",
+    gone: true,
+  }),
+  node("fleet", "fleet", "loops/fleet.mjs", { defaults: [skepticDir], main: "after", gone: true }),
+  node("db", "store", "loops/db-cli.mjs", { main: "after" }),
+  node("release", "landing", "loops/release-cmd.mjs"),
+  bash("help", "commands", { spellings: ["-h", "--help"], help: "self", gone: true }),
+];
