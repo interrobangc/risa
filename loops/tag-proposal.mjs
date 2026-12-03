@@ -25,19 +25,47 @@
 //                         next tick tries again.
 //   tagHere(env)          whether this checkout's config is Risa's own (`tool.self`)
 //
-// The answer (a "Tag" filing the ship's session request, a "Not yet" recording `notYet`) is
-// answerStep's, in this module too. Git, the items, the sessions and createAsk are injected
-// in tests.
+//   shipBrief(version, ids)   the brief of the session a yes opens: `risa ship <x> --by user`
+//                         from the main checkout, the version re-derived if a breaking commit
+//                         landed since, `risa doc ship` on a refusal, and the drafted
+//                         _Unreleased_ lines quoted in its report (the yes tags them unread)
+//   answerStep(p, g, opts)   the answer, beside tagStep under the same conditions: the open
+//                         proposal's ask (asks.mjs getAsk). "Not yet" (or a dismissal, or any
+//                         other text) keeps its ids as `notYet` and clears it; "Tag v<x>" files
+//                         a `backlog ship-v<x-y-z>` session request (session-requests.mjs
+//                         createRequest, shipBrief) and keeps `ship: { version, request, at,
+//                         refiles }` until a `v*` tag at or above <x> exists; while none does,
+//                         its request is settled (readRequests; one pruned counts as settled)
+//                         and its session isn't live, it refiles an hour after the last filing,
+//                         at most twice; an hour after the second, a signal report (signal.mjs,
+//                         key `ship-v<x>`) and `ship` cleared, so the next proposal starts
+//                         afresh. An open proposal a hand-cut tag passed is dismissed (as
+//                         `risa asks --done` does) and cleared. A refused createRequest or a
+//                         down hub logs one line and changes nothing: the next tick tries again.
+//
+// Git, the items, the sessions, the asks, the requests and the signal are injected in tests.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
 import { parse } from "../backlog/format.mjs";
-import { goBetweenLive, createAsk as createAskDefault } from "./asks.mjs";
+import {
+  goBetweenLive,
+  createAsk as createAskDefault,
+  dismissAsk as dismissAskDefault,
+  getAsk as getAskDefault,
+} from "./asks.mjs";
 import { backlogIds, loadConfig } from "./config.mjs";
 import { DISPATCH_SESSION } from "./dispatch-pick.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
+import { pinRequestName } from "./pin-bump.mjs";
 import { itemsBetween } from "./releases.mjs";
+import {
+  createRequest as createRequestDefault,
+  readRequests as readRequestsDefault,
+  sessionNameOf,
+} from "./session-requests.mjs";
+import { signalReport } from "./signal.mjs";
 
 /** The proposal's asks topic. */
 export const TAG_TOPIC = "risa-tag";
@@ -45,6 +73,10 @@ export const TAG_TOPIC = "risa-tag";
 export const NOT_YET = "Not yet";
 /** How long the newest fix settles on `main` before the proposal. */
 export const SETTLE_MS = 3_600_000;
+/** How long after a ship request's filing it may be filed again. */
+export const REFILE_MS = 3_600_000;
+/** How many times a ship request is filed again before the signal. */
+export const MAX_REFILES = 2;
 
 /**
  * The version after LASTTAG: its next patch, or, when BREAKING, its next minor below 1.0 and
@@ -203,7 +235,7 @@ export function tagStep(p, g, opts) {
   } = opts;
   const now = opts.now ?? g.facts.now;
   const prior = g.state.tagProposal ?? null;
-  if (prior?.ask) return; // one open proposal at a time: its answer clears it
+  if (prior?.ask || prior?.ship) return; // one open proposal or ship at a time: its answer or tag clears it
   try {
     const git =
       opts.git ??
@@ -261,5 +293,164 @@ export function tagStep(p, g, opts) {
     out(`tag proposal: asked ${ask.id} (v${due.version}: ${due.ids.join(", ")})`);
   } catch (e) {
     out(`tag proposal skipped: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** The ship request's name for VERSION: `ship-v0-1-1` (pinRequestName's form). */
+export const shipRequestName = (/** @type {string} */ version) =>
+  pinRequestName(version).replace(/^pin-/, "ship-");
+
+/**
+ * The brief of the backlog session a "Tag v<VERSION>" answer opens, for the fixes IDS.
+ * @param {string} version @param {string[]} ids
+ */
+export function shipBrief(version, ids) {
+  return [
+    `# Ship Risa v${version}`,
+    "",
+    `The user answered "Tag v${version}" to the tag proposal (asks topic \`${TAG_TOPIC}\`), for the`,
+    `fixes ${ids.join(", ")}. Their yes is the user's word to ship. Your dispatcher filed this`,
+    "session to run it:",
+    "",
+    "1. Work in the main checkout, never a worktree, with `main` up to date.",
+    "2. Re-derive the version: if a commit since the newest `v*` tag is breaking (`!` or",
+    `   \`BREAKING CHANGE:\`), ship the next minor (the next major from 1.0) instead of ${version},`,
+    "   and say so in your report.",
+    `3. \`risa ship ${version} --by user\` (or the re-derived version). It drafts an empty`,
+    "   _Unreleased_ from the commits since the last tag.",
+    "4. On a refusal or a failure, follow `risa doc ship` (a rerun resumes); what stops you, report.",
+    '5. Report the outcome (`risa ask --topic ship --report "…"`), quoting the drafted',
+    "   _Unreleased_ lines of the release's CHANGELOG.md: the yes tags them unread, and a wrong",
+    "   line is fixed in the next release. Then end.",
+    "",
+  ].join("\n");
+}
+
+/** Whether a `v*` tag at or above VERSION exists. @param {(args: string[]) => string} git @param {string} version */
+function tagged(git, version) {
+  const newest = git(["tag", "--list", "v*"])
+    .split("\n")
+    .map((t) => t.trim())
+    .filter((t) => versionParts(t))
+    .sort(compareVersions)
+    .at(-1);
+  return !!newest && compareVersions(newest, `v${version}`) >= 0;
+}
+
+/**
+ * The dispatcher's answer step (see the header). Run it beside tagStep, under its conditions.
+ * @param {{ main: string, asks: string, state: string, requests: string }} p
+ * @param {{ state: Record<string, any>, records?: { name: string, record: Record<string, any>, live: boolean }[],
+ *   facts: { now: number } }} g
+ * @param {{ env?: NodeJS.ProcessEnv, out: (l: string) => void, git?: (args: string[]) => string,
+ *   now?: number, sessions?: { name: string, live: boolean }[],
+ *   getAsk?: typeof getAskDefault, dismissAsk?: typeof dismissAskDefault,
+ *   createRequest?: typeof createRequestDefault, readRequests?: typeof readRequestsDefault,
+ *   signal?: typeof signalReport,
+ *   update?: (fn: (s: Record<string, any>) => void) => void }} opts
+ */
+export function answerStep(p, g, opts) {
+  const {
+    env = process.env,
+    out,
+    getAsk = getAskDefault,
+    dismissAsk = dismissAskDefault,
+    createRequest = createRequestDefault,
+    readRequests = readRequestsDefault,
+    signal = signalReport,
+    update = (/** @type {(s: Record<string, any>) => void} */ fn) => updateStateFile(p.state, fn),
+  } = opts;
+  const now = opts.now ?? g.facts.now;
+  const prior = g.state.tagProposal ?? null;
+  if (!prior?.ask && !prior?.ship) return;
+  const git =
+    opts.git ??
+    ((/** @type {string[]} */ args) =>
+      execFileSync("git", args, { cwd: p.main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+  /** Keeps only the "Not yet" ids (and EXTRA) in the proposal's state. @param {Record<string, any>} extra */
+  const keep = (extra) =>
+    update((s) => {
+      const notYet = s.tagProposal?.notYet;
+      s.tagProposal = { ...(notYet ? { notYet } : {}), ...extra };
+      if (!Object.keys(s.tagProposal).length) delete s.tagProposal;
+    });
+  /** Files the ship request; null (one line said) when it is refused. @param {string} version @param {string[]} ids */
+  const file = (version, ids) => {
+    const tmp = `${p.state}.ship-brief-${process.pid}-${now}.md`;
+    try {
+      writeFileSync(tmp, shipBrief(version, ids));
+      return createRequest(p.requests, { name: shipRequestName(version), brief: tmp, from: null, now });
+    } catch (e) {
+      out(`tag v${version}: the ship's request wasn't filed (${e instanceof Error ? e.message : String(e)})`);
+      return null;
+    } finally {
+      rmSync(tmp, { force: true });
+    }
+  };
+  try {
+    if (prior.ship) {
+      const { version, request, at, ids = [], refiles = 0 } = prior.ship;
+      if (tagged(git, version)) {
+        keep({});
+        out(`tag v${version}: tagged; the ship is done`);
+        return;
+      }
+      const req = readRequests(p.requests).find((r) => r.id === request);
+      if (req?.state === "pending") return;
+      const sessions = opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, live: r.live }));
+      if (sessions.some((s) => s.name === sessionNameOf(shipRequestName(version)) && s.live)) return;
+      if (now - Date.parse(at) < REFILE_MS) return;
+      if (refiles >= MAX_REFILES) {
+        signal(
+          {
+            source: "tag",
+            key: `ship-v${version}`,
+            what: `the ship of v${version} the user said yes to didn't tag after ${MAX_REFILES + 1} sessions`,
+            evidence: `request ${request} settled ${req?.state ?? "and pruned"} with no tag v${version}`,
+          },
+          { env, cwd: p.main, now },
+        );
+        keep({});
+        out(
+          `tag v${version}: no tag after ${MAX_REFILES} refiles; reported, the next proposal starts afresh`,
+        );
+        return;
+      }
+      const again = file(version, ids);
+      if (!again) return;
+      keep({
+        ship: { version, ids, request: again.id, at: new Date(now).toISOString(), refiles: refiles + 1 },
+      });
+      out(`tag v${version}: no tag yet; request ${again.id} filed again (${refiles + 1} of ${MAX_REFILES})`);
+      return;
+    }
+    const { ask: id, version, ids = [] } = prior;
+    const lastTag = newestTag(git, "main");
+    if (lastTag && compareVersions(`v${version}`, lastTag) <= 0) {
+      try {
+        dismissAsk(p.asks, id, { now });
+      } catch (e) {
+        if (!(e instanceof Error && /already dismissed/.test(e.message))) throw e;
+      }
+      keep({});
+      out(`tag proposal ${id}: ${lastTag} is already tagged; dismissed`);
+      return;
+    }
+    const ask = getAsk(p.asks, id);
+    if (ask && !ask.answeredAt && !ask.doneAt) return; // still awaits the user
+    if (ask?.answeredAt && ask.answer === `Tag v${version}`) {
+      const request = file(version, ids);
+      if (!request) return;
+      keep({ ship: { version, ids, request: request.id, at: new Date(now).toISOString(), refiles: 0 } });
+      out(
+        `tag v${version}: the user said yes; request ${request.id} filed (backlog ${shipRequestName(version)})`,
+      );
+      return;
+    }
+    // "Not yet", a dismissal, any other answer or a vanished ask: no yes, so no tag.
+    update((s) => void (s.tagProposal = { notYet: ids }));
+    out(`tag proposal ${id}: ${ask?.answer ?? (ask ? "dismissed" : "gone")}; waiting for further fixes`);
+  } catch (e) {
+    out(`tag answer skipped: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
