@@ -10,7 +10,7 @@ import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { connect, migrate } from "../loops/hub-db.mjs";
 import { OPS } from "../loops/hub-ops.mjs";
 import { hubCall } from "../loops/hub.mjs";
-import { listMessages } from "../loops/messages.mjs";
+import { MAX_TEXT, listMessages } from "../loops/messages.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
@@ -236,6 +236,21 @@ describe("a moved project's frozen files", () => {
     const clean = backlog(["doctor"]);
     expect({ out: clean.out, line: LINE.test(clean.err) }).toEqual({ out: "backlog ok", line: false });
     expect(listMessages(side.box)).toHaveLength(2);
+  }, 180_000);
+});
+
+describe("a drift of many commits", () => {
+  it("is told in a message under MAX_TEXT naming the count and the doctor, which lists them all (RISA-1919)", () => {
+    freeze();
+    expect(ours().read(`sample/${ON_HUB}`)).not.toBeNull();
+    const shas = Array.from({ length: 40 }, (_, i) => olderWrite(`an older release's write number ${i + 1}`));
+    const r = backlog(["prd", "list", "--fetch", "--json"]);
+    expect(r.status, r.err).toBe(0);
+    const [told] = listMessages(side.box);
+    expect(told.text.length).toBeLessThan(MAX_TEXT);
+    expect(told.text).toMatch(/40 store commits .*; see .*backlog doctor/);
+    const doc = backlog(["doctor"]);
+    for (const sha of shas) expect(doc.out).toMatch(new RegExp(`^${sha.slice(0, 7)} `, "m"));
   }, 180_000);
 });
 

@@ -119,7 +119,7 @@ export const onHub = (config, opts = {}) => switchOf(config, opts).value;
  * @param {Record<string, any>} config @param {Record<string, string | undefined>} env @param {Hub} [hub]
  * @returns {Hub}
  */
-function hubOf(config, env, hub) {
+export function hubOf(config, env, hub) {
   if (hub) return hub;
   const withUrl = hubEnv(/** @type {NodeJS.ProcessEnv} */ (env));
   if (!withUrl[HUB_VAR]) throw new NoHub(storeNameOf(config));
@@ -130,7 +130,7 @@ function hubOf(config, env, hub) {
  * backlog.read's answer as backlog-rows.mjs's rows (an unset field "", a list []).
  * @param {any} r @returns {import("./backlog-rows.mjs").Rows}
  */
-const rowsOf = (r) => ({
+export const rowsOf = (r) => ({
   items: r.items.map((/** @type {any} */ x) => ({
     .../** @type {any} */ (Object.fromEntries(rowsModule().ITEM_COLUMNS.map((c) => [c, x[c] ?? ""]))),
     n: x.n,
@@ -239,13 +239,25 @@ export function backlogTexts(config, main, { fetch = true, env = process.env, hu
 }
 
 /**
+ * A git-form write that found the switch on the store's tip, stopped before any hub call
+ * (WriteOpts `stopOnSwitch`): its caller sends the command through the filing queue.
+ */
+export class SwitchFound extends Error {
+  constructor() {
+    super("the backlog moved to the hub during the write; nothing was written");
+    this.name = "SwitchFound";
+  }
+}
+
+/**
  * @typedef {(texts: { backlog: string | null, archive: string | null, inbox?: string | null }) =>
  *   { backlog?: string | null, archive?: string | null, inbox?: string | null }} Edit
  * @typedef {{ log?: (line: string) => void, env?: Record<string, string | undefined>,
  *   inbox?: boolean, hub?: Hub, queue?: { key: string, n: number, already?: boolean },
- *   sleep?: (ms: number) => void }} WriteOpts `queue` (a filing queue's entry,
- *   backlog-queue.mjs): the hub stores its number once; a replay it had stored before sets
- *   `queue.already`
+ *   sleep?: (ms: number) => void, stopOnSwitch?: boolean }} WriteOpts `queue` (a filing
+ *   queue's entry, backlog-queue.mjs): the hub stores its number once; a replay it had stored
+ *   before sets `queue.already`. `stopOnSwitch`: a switch found on the store's tip throws
+ *   SwitchFound, no hub call made
  */
 
 /**
@@ -257,7 +269,8 @@ export function backlogTexts(config, main, { fetch = true, env = process.env, hu
  *
  * In git (no switch): one store commit changes them all, the switch file read with them;
  * the commit, or null when nothing changed. A switch on the store's tip (this clone hadn't
- * fetched it) aborts that write, nothing committed, and takes the hub's.
+ * fetched it) aborts that write, nothing committed, and takes the hub's (with
+ * `stopOnSwitch`, throws SwitchFound instead).
  *
  * On the hub: the rows read (archived ones too) and rendered, EDIT, then the guard: the
  * edited texts must come back from rows byte for byte (backlog-rows.mjs normal), else a
@@ -277,7 +290,7 @@ export function writeBacklog(
   config,
   edit,
   message,
-  { env = process.env, inbox = false, hub, queue, sleep, ...opts } = {},
+  { env = process.env, inbox = false, hub, queue, sleep, stopOnSwitch = false, ...opts } = {},
 ) {
   const planning = planningStore(config);
   if (!planning) throw new Error(`${config.name}: the backlog is on the trunk (no inbox.planning)`);
@@ -307,6 +320,7 @@ export function writeBacklog(
     message,
     opts,
   );
+  if (moved && stopOnSwitch) throw new SwitchFound();
   return moved ? hubWrite(config, edit, message, hubOpts) : sha;
 }
 
