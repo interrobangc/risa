@@ -11,7 +11,8 @@
 // `1, 2`, `none`) names the slices this one waits for, and an optional
 // `Check: loops/x.test.mjs` the one test file the slice's narrow check runs,
 // (a Check of `none`, or `none` then a parenthesised note, as
-// `none (Markdown only: pnpm format:check, …)`, names no check: RISA-1176),
+// `none (Markdown only: pnpm format:check, …)`, names no check: RISA-1176;
+// an entry's trailing parenthesised note, as `a.test.mjs (new)`, is dropped),
 // and an optional `Model: opus|sonnet` the model its agent runs on (opus when
 // left out; any other model is an error, and the command exits 1); leaving any
 // of them out is fine here (check-plan.mjs's planBudget warns on a missing
@@ -62,6 +63,25 @@ export function splitList(text) {
   }
   out.push(cur);
   return out.map((s) => s.trim()).filter((s) => s && s.toLowerCase() !== "none");
+}
+
+/**
+ * An entry without its trailing parenthesised note, after a space:
+ * "a.test.mjs (new)" → "a.test.mjs"; "f(x)" stays (RISA-1176).
+ */
+export function stripNote(/** @type {string} */ entry) {
+  let s = entry.trim();
+  while (s.endsWith(")")) {
+    let depth = 0;
+    let i = s.length - 1;
+    for (; i >= 0; i--) {
+      if (s[i] === ")") depth++;
+      if (s[i] === "(" && --depth === 0) break;
+    }
+    if (i <= 0 || !/\s/.test(s[i - 1])) break;
+    s = s.slice(0, i).trim();
+  }
+  return s;
 }
 
 /** Is this line a fields line (it starts with a known field name and a colon)? */
@@ -164,7 +184,10 @@ export function sliceFields(planText, n) {
         result.warnings.push(`Blocked by takes slice numbers, not "${item}"`);
     }
   }
-  if ("check" in values && !NO_CHECK.test(values.check.trim())) result.check = splitList(values.check);
+  if ("check" in values && !NO_CHECK.test(values.check.trim()))
+    result.check = splitList(values.check)
+      .map(stripNote)
+      .filter((s) => s && s.toLowerCase() !== "none");
   if ("model" in values) {
     const v = values.model.toLowerCase();
     if (MODELS.includes(v)) result.model = /** @type {"opus"|"sonnet"} */ (v);

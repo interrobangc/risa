@@ -66,6 +66,10 @@ Stack: no · Reads: none · Tests: unit · Check: none (Markdown only: pnpm docs
 
 Stack: no · Reads: none · Tests: unit · Check: pnpm docs:budget
 
+## Slice 17: Check files with a note
+
+Stack: no · Reads: none · Tests: unit · Check: a.test.mjs (new), b.test.mjs
+
 ## Slice 13: Sonnet
 
 Stack: no · Reads: none · Tests: unit · Check: loops/y.test.mjs · Model: Sonnet
@@ -152,6 +156,7 @@ describe("sliceFields", () => {
     expect(sliceFields(plan, 15)).toMatchObject({ check: [], warnings: [] });
     expect(sliceFields(plan, 16).check).toEqual(["pnpm docs:budget"]);
     expect(sliceFields(plan, 10).check).toEqual(["loops/x.test.mjs"]);
+    expect(sliceFields(plan, 17).check).toEqual(["a.test.mjs", "b.test.mjs"]);
     const none = spawnSync("node", [CLI, "15", "--get", "check"], { input: plan, encoding: "utf8" });
     expect([none.status, none.stdout, none.stderr]).toEqual([0, "\n", ""]);
   });
