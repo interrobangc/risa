@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.7.0
+
 ### Changes a project may need to act on
 
 - **Machine signals report faults the machinery sees itself:** a new reporter (`loops/signal.mjs`) sends a `risa report` to the project's own backlog session, tagged `[signal <key>]` and naming the running Risa release, once a day per release; it never fails or waits on its caller, and `RISA_SIGNAL=off` mutes it (tests set it). A lost job sends `job-lost:<label>` (unless it started before the last boot; a re-armed one lost after a reboot is judged by its `rearmedAt`), and a failed job whose command could not start (exit 127) or died on a signal sends `job-failed:<label>`. A check sends `check-limit:<mode>` when a limit stopped it, `check-slow:<mode>` when a quiet pass took over twice the median of its like runs, and `flake:<file>` per flaky test file, each judged by its own run's start and checkout. A landing retried twice or more sends `land-retry:<last step>` (its report names only that step, so it dedupes), and the third rescue of one command in 7 days sends `rescue:<command>`. A project's backlog session may see these reports; `loops/docs/recovery.md` (under `# Recovery`, no heading changed) names the signals and `RISA_SIGNAL=off`. A project does nothing (RISA-1296, RISA-1792, RISA-1793, RISA-1794, RISA-1795).
