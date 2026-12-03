@@ -13,9 +13,12 @@
 // - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:
 //   a non-test module (JavaScript or TypeScript) or a shell script, never a test or a
 //   declaration file, so a .ts module prd.sh needs is never dropped.
+// - copyLoopsFolders(dest, root): for the flat copies that list loops/ with loopsCopyFilter: the
+//   code subfolders (dispatch/), each a folder with a module loopsCopyFilter takes that is
+//   TypeScript, copied beside them into DEST (the loops folder the site copies into).
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing). A fixture
 //   that stubs a file (open-session.sh, prd.sh) writes its stub after.
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
@@ -78,4 +81,28 @@ export function copyLoops(repo, opts = {}) {
     copyFileSync(join(from, f), join(repo, "loops", f));
   }
   return files;
+}
+
+/**
+ * Copies the code subfolders of ROOT/loops (a folder, never node_modules, holding at least
+ * one TypeScript file loopsCopyFilter takes) into DEST/<folder>, each file loopsCopyFilter
+ * takes. The flat copies call it beside what they copy; with no such folder it does nothing.
+ * @param {string} dest the loops folder the site copies into
+ * @param {string} [root]
+ * @returns {string[]} the folder names copied
+ */
+export function copyLoopsFolders(dest, root = ROOT) {
+  const from = join(root, "loops");
+  const done = [];
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    if (!e.isDirectory() || e.name === "node_modules") continue;
+    const files = readdirSync(join(from, e.name), { withFileTypes: true })
+      .filter((f) => f.isFile() && loopsCopyFilter(f.name))
+      .map((f) => f.name);
+    if (!files.some((f) => f.endsWith(".ts"))) continue;
+    mkdirSync(join(dest, e.name), { recursive: true });
+    for (const f of files) copyFileSync(join(from, e.name, f), join(dest, e.name, f));
+    done.push(e.name);
+  }
+  return done;
 }

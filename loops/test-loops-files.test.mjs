@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
-import { copyLoops, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
+import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 /** Every file under DIR, as paths from DIR, sorted. */
@@ -170,6 +170,7 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
     // A listing of a folder (not backlog/) feeding a copy in the same statement.
     const site = /readdirSync\(([^()]*)\)[^;]*?copyFileSync\(/g;
     const offenders = [];
+    const folderless = [];
     let sites = 0;
     for (const file of walk(join(ROOT, "loops"))) {
       const rel = relative(ROOT, file);
@@ -179,9 +180,38 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
         sites++;
         if (!m[0].includes("loopsCopyFilter")) offenders.push(rel);
       }
+      // A file whose copy takes the filter brings the code subfolders beside it.
+      const text = readFileSync(file, "utf8");
+      if (text.includes("loopsCopyFilter") && !text.includes("copyLoopsFolders")) folderless.push(rel);
     }
     expect(offenders).toEqual([]);
+    expect(folderless).toEqual([]);
     expect(sites).toBeGreaterThanOrEqual(13);
+  });
+});
+
+describe("copyLoopsFolders", () => {
+  it("copies a code folder's modules, not its tests, a folder with no TypeScript or node_modules", () => {
+    const root = testTempDir("clf-root-");
+    const dest = testTempDir("clf-dest-");
+    tree(root, {
+      "loops/sub/a.ts": "export const a = 1;\n",
+      "loops/sub/helper.mjs": "export const h = 1;\n",
+      "loops/sub/a.test.mjs": "",
+      "loops/plain/x.mjs": "",
+      "loops/node_modules/y.ts": "",
+      "loops/top.mjs": "",
+    });
+    expect(copyLoopsFolders(dest, root)).toEqual(["sub"]);
+    expect(listing(dest)).toEqual(["sub/a.ts", "sub/helper.mjs"]);
+  });
+
+  it("copies nothing and returns an empty list with no code folder", () => {
+    const root = testTempDir("clf-root-");
+    const dest = testTempDir("clf-dest-");
+    tree(root, { "loops/top.mjs": "", "loops/plain/x.mjs": "" });
+    expect(copyLoopsFolders(dest, root)).toEqual([]);
+    expect(listing(dest)).toEqual([]);
   });
 });
 

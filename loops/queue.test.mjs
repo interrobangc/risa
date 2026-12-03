@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { queueLine } from "./queue.mjs";
 import "./config-fixture.mjs";
-import { loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -51,6 +51,7 @@ beforeAll(() => {
     mkdirSync(join(main, d), { recursive: true });
     const from = join(HERE, "..", d);
     for (const f of readdirSync(from).filter(loopsCopyFilter)) copyFileSync(join(from, f), join(main, d, f));
+    if (d === "loops") copyLoopsFolders(join(main, d));
   }
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/backlog.md"), BACKLOG);
