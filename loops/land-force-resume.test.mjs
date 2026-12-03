@@ -408,13 +408,15 @@ describe("land.sh --resume", () => {
     });
 
     it("a refusal at the push drops the journal: nothing landed", () => {
+      // A move onto the branch's own file: one an unsynced landing can't take
+      // either, so the push still refuses (RISA-1519).
       git("checkout", "-q", "dev");
-      commit({ "web/other.ts": "o" }, "elsewhere");
+      commit({ "web/b.ts": "o" }, "elsewhere");
       git("push", "-q", "origin", "dev");
       git("reset", "-q", "--hard", "HEAD^");
       const r = run(PRD);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("nothing landed");
+      expect(r.stderr).toContain("checks didn't see (web/b.ts…): nothing landed");
       expect(existsSync(journal())).toBe(false);
     });
   });
