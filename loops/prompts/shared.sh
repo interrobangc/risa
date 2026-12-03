@@ -65,8 +65,9 @@ default_rule="**Every question with a recommendation says what silence means.** 
 # The skeptic every unattended question goes past first.
 skeptic_rule="**A fresh skeptic reads every question first.** Write the question, its options, your recommendation and the evidence to a file outside the worktree, print the brief with \`$prd_cmd prompt skeptic ask --evidence <file>\`, and give it to one fresh agent on Opus (\`model: \"opus\"\`). Record its answer: \`$prd_cmd skeptic record --kind ask --verdict <decide|ask> --why \"<its line>\" --question \"<text>\" --offer \"<a>\" --offer \"<b>\" --defaults\` (or \`--waits\`; add \`--option \"<a>\"\` for a decide), which prints its id. On **ask**, file the question with \`--skeptic <id>\`: the same text, the same options in the same order, the same \`--defaults\` or \`--waits\` (if it tightened the wording, record and file the tightened one). On **decide**, ask nothing: \`$prd_cmd ask --decided --skeptic <id> --topic ${2:-<topic>} --question \"<text>\" --option \"<a>\" --option \"<b>\" --chose \"<a>\"\` files it for the user to veto under \"decided for you\", with no PushNotification and no wait, and you carry on with that option. A \`--waits\` question is never decided. Each verdict is used once; a land \`no\` or a plan \`send-back\` already counts as this skeptic, so pass its id."
 # A headless session's EnterWorktree call can hang with no output (a 0-byte job log
-# for over an hour); the plan, slice and orchestrator prompts, which name a worktree, forbid it.
-no_enter_worktree="Never call the EnterWorktree tool (headless it can hang, never returning): \`cd\` into the worktree in every command instead (\`cd <worktree> && …\`)."
+# for over an hour), and so can a bare cd (RISA-1830); the plan, slice and orchestrator
+# prompts, which name a worktree, forbid both.
+no_enter_worktree="Never call the EnterWorktree tool (headless it can hang, never returning) and never run a bare \`cd\` (it moves the session's own folder, which can hang it too): start every Bash command with \`cd <worktree> && \`, and give Read, Edit and Write absolute paths."
 # A SendMessage to a project session can fail upstream (HTTP 409 "session is not
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
 # prd message (message.mjs), whose mailbox keeps it until that session reads it.

@@ -83,7 +83,7 @@ export const agentPrompt = (prompt, id) =>
   `${prompt.trimEnd()}
 
 ---
-You run as a headless job (${id}): nobody watches this session, and no one answers a question you ask here. When the work is done, open your final message with this line alone on the first line:
+You run as a headless job (${id}): nobody watches this session, and no one answers a question you ask here. Never call the EnterWorktree tool and never run a bare \`cd\` (either can hang this session, RISA-1830): when the work is in another folder (a worktree the prompt names), start every Bash command with \`cd <that folder> && \`, and give Read, Edit and Write absolute paths. When the work is done, open your final message with this line alone on the first line:
 
 ${resultLine(id)}
 
