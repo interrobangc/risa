@@ -238,8 +238,8 @@ describe("a design review's go (RISA-1412)", () => {
 
 describe("stateOf", () => {
   const facts = {
-    plans: new Set(["planned", "held", "running", "replan-planned"]),
-    worktrees: new Set(["running", "held-running", "replan-running"]),
+    plans: new Set(["planned", "held", "running", "replan-planned", "draft", "draft-held", "draft-running"]),
+    worktrees: new Set(["running", "held-running", "replan-running", "draft-running"]),
     waiting: new Map([["fixes-a", 2]]),
   };
   const cases = [
@@ -259,6 +259,10 @@ describe("stateOf", () => {
     [row("replan-held", { flags: ["replan", "hold"] }), "hold"],
     [row("fixes-a", { flags: ["standing", "replan"] }), "replan"],
     [row("fixes-d", { flags: ["standing", "replan"] }), "replan"],
+    [row("draft", { flags: ["draft"] }), "draft"],
+    [row("draft-held", { flags: ["draft", "hold"] }), "hold"],
+    [row("draft-replan", { flags: ["draft", "replan"] }), "draft"],
+    [row("draft-running", { flags: ["draft"] }), "running"],
   ];
   it.each(cases)("%o is %s", (r, state) => expect(reg.stateOf(r, facts)).toBe(state));
 });
@@ -294,9 +298,19 @@ describe("findings", () => {
     expect(reg.STATES).toContain("replan");
   });
 
+  it("accepts the draft flag: added and removed alone, round-tripped, and no finding", () => {
+    const base = row("a", { notes: "kept" });
+    const set = reg.setRow(base, ["flags+=draft"]);
+    expect(set).toEqual(row("a", { flags: ["draft"], notes: "kept" }));
+    expect(reg.setRow(set, ["flags-=draft"])).toEqual(base);
+    expect(reg.rowsOf(reg.withRows(NEW, [set]))).toEqual([set]);
+    expect(problems([set])).toEqual([]);
+    expect(reg.STATES).toContain("draft");
+  });
+
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, design, replan)',
+      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, design, replan, draft)',
       'a: comes after "ghost", which has no row in the PRD table',
     ]);
   });
