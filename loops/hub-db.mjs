@@ -26,6 +26,8 @@
 //   (hub-rotate.mjs, read with ENV) when it differs and names the same server; on success it
 //   promotes it (only when the refused URL is `hub.url`) and returns that connection. Any
 //   other failure, or both refused, is HubDown for the first URL. A PGlite URL never looks.
+//   STAGED false (`risa db migrate --db`, a URL that isn't the hub's) skips the staged URL
+//   and the promote: a refused password is HubDown at once.
 // - migrate(db, { dir, pins, dryRun }): under an advisory lock, applies each numbered file
 //   in dir (NNN-<name>.sql) not yet recorded in schema_migrations, each in a transaction of
 //   its own that records it, in number order. A file opening with `-- contract: <version>`
@@ -87,11 +89,12 @@ async function load(pkg, fix) {
 /**
  * Connect to the hub's database.
  * @param {string} url `postgres://…`, `postgresql://…` or `pglite:<folder>`
- * @param {{ open?: (url: string) => Promise<any>, env?: Record<string, string | undefined> }} [opts]
+ * @param {{ open?: (url: string) => Promise<any>, env?: Record<string, string | undefined>,
+ *   staged?: boolean }} [opts]
  */
-export async function connect(url, { open = openPostgres, env = process.env } = {}) {
+export async function connect(url, { open = openPostgres, env = process.env, staged = true } = {}) {
   const u = String(url ?? "");
-  if (/^postgres(ql)?:/.test(u)) return connectPostgres(u, open, env);
+  if (/^postgres(ql)?:/.test(u)) return connectPostgres(u, open, env, staged);
   if (u.startsWith("pglite:")) return connectPglite(u.slice("pglite:".length));
   throw new HubDown(`not a hub URL: ${redact(u) || "(none)"} (postgres://… or pglite:<folder>)`);
 }
@@ -99,12 +102,12 @@ export async function connect(url, { open = openPostgres, env = process.env } = 
 // The password-refused SQLSTATE, the one failure that tries the staged URL.
 const BAD_PASSWORD = "28P01";
 
-async function connectPostgres(url, open, env) {
+async function connectPostgres(url, open, env, staged) {
   try {
     return await open(url);
   } catch (e) {
     if (e instanceof HubDown) throw e;
-    const next = e?.code === BAD_PASSWORD ? stagedUrl({ env }) : null;
+    const next = staged && e?.code === BAD_PASSWORD ? stagedUrl({ env }) : null;
     if (next && next !== url && sameServer(url, next)) {
       const db = await open(next).catch(() => null);
       if (db) {
