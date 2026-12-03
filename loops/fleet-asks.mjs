@@ -27,8 +27,10 @@
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError, answerAsk, dismissAsk, getAsk, span } from "./asks.mjs";
+import { machineName } from "./home.mjs";
 import { HubDown } from "./hub-db.mjs";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
+import { readDisplayName } from "./session-names.mjs";
 
 /** The answers file's format version. */
 export const ANSWERS_V = 1;
@@ -45,7 +47,8 @@ export class FleetError extends Error {
 }
 
 /**
- * @typedef {{ machine: string | null, project: string | null, session: string | null }} By
+ * @typedef {{ machine: string | null, project: string | null, session: string | null,
+ *   role?: string | null }} By
  * @typedef {{ at: string, ok: boolean, line: string }} Applied
  * @typedef {{ n: number, id: string, askedAt: string | null, kind: "answer" | "done",
  *   reply: string | null, by: By, at: string, applied: Applied | null }} Entry
@@ -87,9 +90,31 @@ export const renderAnswers = (answers) => `${JSON.stringify(answers, null, 2)}\n
 export const resolveReply = (/** @type {string[] | undefined} */ options, /** @type {string} */ reply) =>
   /^\d+$/.test(reply) && options?.[Number(reply) - 1] != null ? options[Number(reply) - 1] : reply;
 
-/** Who wrote an entry: "mac-b (bakery, backlog)". @param {By | undefined} by */
+/**
+ * Who writes a fleet record from here (RISA-1840): ENV's machine, PROJECT, the session
+ * (RISA_SESSION) and its role, read from the session's qualified name in either order
+ * (readDisplayName); null with no session or a name that doesn't parse.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string | null} project
+ * @returns {By}
+ */
+export function byHere(env, project) {
+  const session = env.RISA_SESSION || null;
+  return {
+    machine: machineName(env),
+    project,
+    session,
+    role: (session && readDisplayName(session)?.name) || null,
+  };
+}
+
+/**
+ * Who wrote an entry: "mac-b (bakery, coordinator)", the role in place of the session
+ * when there is one; a record without one (written before RISA-1840) names the session.
+ * @param {By | undefined} by
+ */
 export const byText = (by) => {
-  const where = [by?.project, by?.session].filter(Boolean).join(", ");
+  const where = [by?.project, by?.role || by?.session].filter(Boolean).join(", ");
   return `${by?.machine || "?"}${where ? ` (${where})` : ""}`;
 };
 
