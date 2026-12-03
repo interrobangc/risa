@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.8.2
+
 - **`risa coordinator`** prints the live line and a count of the open notes; `--notes` lists them, as the coordinator's start now runs it (RISA-1962).
 
 ## v0.8.1
