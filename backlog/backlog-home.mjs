@@ -278,7 +278,7 @@ export class SwitchFound extends Error {
  * In git (no switch): one store commit changes them all, the switch file read with them;
  * the commit, or null when nothing changed. A switch on the store's tip (this clone hadn't
  * fetched it) aborts that write, nothing committed, and takes the hub's (with
- * `stopOnSwitch`, throws SwitchFound instead).
+ * `stopOnSwitch`, throws SwitchFound instead, as for a switch already in the clone).
  *
  * On the hub: the rows read (archived ones too) and rendered, EDIT, then the guard: the
  * edited texts must come back from rows byte for byte (backlog-rows.mjs normal), else a
@@ -303,7 +303,11 @@ export function writeBacklog(
   const planning = planningStore(config);
   if (!planning) throw new Error(`${config.name}: the backlog is on the trunk (no inbox.planning)`);
   const hubOpts = { env, inbox, hub, queue, sleep, log: opts.log };
-  if (onHub(config, { fetch: false, env })) return hubWrite(config, edit, message, hubOpts);
+  if (onHub(config, { fetch: false, env })) {
+    // Found in the clone (another command fetched it since this one began): as on the tip.
+    if (stopOnSwitch) throw new SwitchFound();
+    return hubWrite(config, edit, message, hubOpts);
+  }
   const { backlog, archive } = planning;
   const switchFile = /** @type {string} */ (switchPath(config));
   const inboxFile = inbox ? /** @type {{ file: string }} */ (inboxStore(config)).file : null;

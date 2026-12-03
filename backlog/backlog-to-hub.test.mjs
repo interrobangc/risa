@@ -16,7 +16,7 @@ import { copyLoops } from "../loops/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB, archiveText, backlogText, rowsOf, snapshotOf, writeBacklog } from "./backlog-home.mjs";
-import { normal, toTexts } from "./backlog-rows.mjs";
+import { normal, toRows, toTexts } from "./backlog-rows.mjs";
 import { moveToHub, refreeze } from "./backlog-to-hub.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
@@ -453,6 +453,74 @@ describe("moveToHub", () => {
       stale: true,
     });
     expect(state()).toMatchObject({ live: false, rev: 1 });
+  }, 60_000);
+
+  it("a write read on an older import, landing after the confirm imported the switch's files again, edits again", () => {
+    // The newer tip changes B-2's notes; A imports it and pushes its switch, not confirmed.
+    elsewhere().write(
+      BACKLOG_FILE,
+      (t) =>
+        t.replace("the spring is bent", "the spring is bent\n- 2026-11-03 (keeper): replaced the spring"),
+      "newer",
+      quiet,
+    );
+    const paused = fake({
+      "backlog.confirm": () => {
+        throw new Error("paused");
+      },
+    });
+    expect(() => move({ hub: paused })).toThrow("paused");
+    // Another machine's older import lands after it.
+    real("backlog.import", {
+      project: "sample",
+      ...toRows(texts),
+      snapshot: snapshotOf({ backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) }),
+    });
+    // A claim reads that older import; before its write lands a rerun's confirm imports the
+    // switch's files again and makes them live.
+    let rerun = false;
+    const hub = fake({
+      "backlog.write": (args) => {
+        if (!rerun) {
+          rerun = true;
+          expect(move()).toEqual({ already: true });
+        }
+        return real("backlog.write", args);
+      },
+    });
+    writeBacklog(
+      config(),
+      (t) => {
+        const b = fmt.parse(/** @type {string} */ (t.backlog));
+        fmt.setField(/** @type {any} */ (b.items.find((x) => x.id === "B-2")), "owner", "keeper");
+        return { backlog: fmt.render(b) };
+      },
+      "claim",
+      { env: envOf(), hub },
+    );
+    const b2 = real("backlog.read", { project: "sample" }).items.find(
+      (/** @type {any} */ x) => x.id === "B-2",
+    );
+    expect(b2).toMatchObject({ owner: "keeper", notes: expect.stringContaining("replaced the spring") });
+    expect(state().live).toBe(true);
+  }, 120_000);
+
+  it("a direct write that finds the switch already in the clone stops before any hub call", () => {
+    expect(move()).toMatchObject({ moved: {} });
+    const before = state();
+    const hub = fake({
+      "backlog.write": () => {
+        throw new Error("no hub write expected");
+      },
+    });
+    expect(() =>
+      writeBacklog(config(), (t) => ({ backlog: t.backlog }), "add", {
+        env: envOf(),
+        hub,
+        stopOnSwitch: true,
+      }),
+    ).toThrow(expect.objectContaining({ name: "SwitchFound" }));
+    expect(state()).toEqual(before);
   }, 60_000);
 
   it("refreeze records the frozen files' new hashes; on a project not moved it is refused", () => {
