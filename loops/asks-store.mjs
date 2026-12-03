@@ -28,6 +28,15 @@
 // create right after its link (finding the marker, it sends its own ask and returns the hub's
 // id; finding only the lock, it leaves its file to the move's second listing). For a day
 // after the move, the hub form refuses an id the marker lists renumbered, naming the new one.
+//
+// The queue (fleet-state-3-2, asks-queue.mjs, the hub form only): a create asked to queue
+// (`queue: true`) that finds the hub down (HubDown) puts the ask in the folder's `.queue` and
+// returns it with its local id q<n> and `queued: true`. Every create first drains the queue
+// when it holds an unfiled entry (so order is kept), each hub create of the drain limited to
+// DRAIN_CALL_MS; a drain that found the hub out makes the create queue at once (or throw that
+// error, without `queue` or on HubOld), with no second try. Read and change accept q<n>: a
+// filed one acts on its hub ask; an unfiled one reads as its queued document and refuses a
+// change; a refused one fails with the hub's message.
 import {
   closeSync,
   existsSync,
@@ -43,8 +52,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, put } from "./asks-queue.mjs";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "./config.mjs";
-import { defaultHub, thisMachine } from "./live-backend.mjs";
+import { hubCall } from "./hub.mjs";
+import { defaultHub, hubEnv, thisMachine } from "./live-backend.mjs";
 
 export class AskError extends Error {}
 
@@ -347,11 +358,12 @@ function renumberedTo(/** @type {string} */ dir, /** @type {string} */ id, now =
  * Test hooks: `beforeLink(dir, record)` in a files create between its check and its link;
  * `changeChecked(dir, id)` in a files change between its check and taking the ask's lock;
  * `changeLocked(dir, id)` once it holds the lock, before it checks again; `hub`, the hub form's
- * call when none is passed (in place of defaultHub).
+ * call when none is passed (in place of defaultHub), called by a queue drain with a third
+ * argument, `{ timeoutMs }`.
  * @type {{ beforeLink?: (dir: string, record: any) => void,
  *   changeChecked?: (dir: string, id: string) => void,
  *   changeLocked?: (dir: string, id: string) => void,
- *   hub?: (op: string, args?: any) => any }}
+ *   hub?: (op: string, args?: any, opts?: { timeoutMs?: number }) => any }}
  */
 export const storeHooks = {};
 
@@ -361,7 +373,7 @@ export const storeHooks = {};
  *   form: "files" | "hub",
  *   list: (opts?: { archived?: boolean }) => Stored[],
  *   read: (id: string) => Stored | null,
- *   create: (ask: any) => any,
+ *   create: (ask: any, opts?: { queue?: boolean }) => any,
  *   change: (id: string, fn: (ask: any) => any, opts?: { lockWaitMs?: number }) => any,
  *   archive: (ids: string[], at?: number, opts?: { lockWaitMs?: number, still?: (ask: any) => boolean }) => any[],
  * }} AsksStore
@@ -537,14 +549,24 @@ const toIso = (/** @type {number | undefined} */ at) =>
   at === undefined ? undefined : new Date(at).toISOString();
 
 /**
- * The hub form of the store for the asks folder DIR.
+ * The hub form of the store for the asks folder DIR. LIMITED is the hub call a queue drain
+ * makes, with a time limit.
  * @param {string} dir
- * @param {{ env: Record<string, string | undefined>, hub: (op: string, args?: any) => any }} opts
+ * @param {{ env: Record<string, string | undefined>, hub: (op: string, args?: any) => any,
+ *   limited: (op: string, args: any, opts: { timeoutMs: number }) => any }} opts
  * @returns {AsksStore}
  */
-function hubStore(dir, { env, hub }) {
+function hubStore(dir, { env, hub, limited }) {
   const project = asksProjectOf(dir, env);
   const machine = thisMachine(env);
+  /** Drain DIR's queue now (drain's result). */
+  const drainNow = () => drainOn(dir, project, machine, limited);
+  /** A queue entry for a q<n> id: refused ones fail with the hub's message. */
+  const entryOf = (/** @type {string} */ id) => {
+    const entry = find(dir, id);
+    if (entry?.refused != null) throw new AskError(`${id} was refused by the hub: ${entry.refused}`);
+    return entry;
+  };
   /** A row as the store hands it: the ask with its filing machine. */
   const stored = (/** @type {any} */ row) => ({
     ask: { ...row.ask, machine: row.machine },
@@ -561,23 +583,59 @@ function hubStore(dir, { env, hub }) {
     if (to)
       throw new AskError(`${id} is now ${to}: it was renumbered when this folder's asks moved to the hub`);
   };
-  return {
+  /** @type {AsksStore} */
+  const store = {
     form: "hub",
     list({ archived = false } = {}) {
       return hub("asks.list", { project, archived }).map(stored);
     },
     read(id) {
+      if (/^q\d+$/.test(id)) {
+        const entry = entryOf(id);
+        if (!entry) return null;
+        if (entry.hubId) return store.read(entry.hubId);
+        return {
+          ask: { ...entry.doc, id, machine, queued: true, queuedAt: entry.queuedAt },
+          archived: false,
+        };
+      }
       if (!/^a\d+$/.test(id)) return null;
       notRenumbered(id);
       const row = hub("asks.get", { project, id });
       return row ? stored(row) : null;
     },
-    create(ask) {
+    create(ask, { queue = false } = {}) {
       const doc = docOf(ask);
-      const { id } = hub("asks.create", { project, machine, ask: doc });
-      return { id, ...doc, machine };
+      const queued = () => {
+        try {
+          const entry = put(dir, doc, { machine, now: Date.parse(doc.askedAt) || Date.now() });
+          return { ...doc, id: entry.id, machine, queued: true };
+        } catch (e) {
+          if (e instanceof QueueFull) throw new AskError(e.message);
+          throw e;
+        }
+      };
+      const out = hasUnfiled(dir) ? drainNow().out : null;
+      if (out) {
+        if (queue && out.name === "HubDown") return queued();
+        throw out;
+      }
+      try {
+        const { id } = hub("asks.create", { project, machine, ask: doc });
+        return { id, ...doc, machine };
+      } catch (e) {
+        if (queue && /** @type {any} */ (e)?.name === "HubDown") return queued();
+        throw e;
+      }
     },
-    change(id, fn, { lockWaitMs = LOCK_WAIT_MS } = {}) {
+    change(id, fn, opts = {}) {
+      if (/^q\d+$/.test(id)) {
+        const entry = entryOf(id);
+        if (!entry) throw new AskError(`no ask ${id}`);
+        if (!entry.hubId) throw new AskError(`${id} is queued here, not filed yet`);
+        return store.change(entry.hubId, fn, opts);
+      }
+      const { lockWaitMs = LOCK_WAIT_MS } = opts;
       if (!/^a\d+$/.test(id)) throw new AskError(`no ask ${id}`);
       notRenumbered(id);
       const end = Date.now() + lockWaitMs;
@@ -608,6 +666,7 @@ function hubStore(dir, { env, hub }) {
       return due;
     },
   };
+  return store;
 }
 
 /**
@@ -622,5 +681,44 @@ export function storeFor(dir, { env = process.env, hub } = {}) {
   return hubStore(dir, {
     env,
     hub: hub ?? storeHooks.hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (env)),
+    limited: limitedCall(env, hub),
   });
+}
+
+/**
+ * The hub call a queue drain makes, with a time limit: HUB's or the hook's (given the limit
+ * as a third argument), else hubCall's own, direct (never viaHub).
+ * @param {Record<string, string | undefined>} env
+ * @param {((op: string, args?: any, opts?: any) => any) | undefined} hub
+ * @returns {(op: string, args: any, opts: { timeoutMs: number }) => any}
+ */
+function limitedCall(env, hub) {
+  const given = hub ?? storeHooks.hub;
+  if (given) return (op, args, opts) => given(op, args, opts);
+  return (op, args, { timeoutMs }) =>
+    hubCall(op, args, { env: hubEnv(/** @type {NodeJS.ProcessEnv} */ (env)), timeoutMs });
+}
+
+/**
+ * Drain DIR's queue into PROJECT's hub asks, each create through LIMITED with DRAIN_CALL_MS.
+ * @param {string} dir @param {string} project @param {string} machine
+ * @param {(op: string, args: any, opts: { timeoutMs: number }) => any} limited
+ */
+const drainOn = (dir, project, machine, limited, now = Date.now()) =>
+  drain(dir, {
+    now,
+    create: (doc, key) =>
+      limited("asks.create", { project, machine, ask: doc, key }, { timeoutMs: DRAIN_CALL_MS }).id,
+  });
+
+/**
+ * File the queued asks of DIR, an asks folder on the hub (asks-queue.mjs drain's result:
+ * { filed: [{ from, to }], refused, out }); nothing for a folder not on the hub or with no
+ * unfiled entry. For a wait on a queued id and the dispatcher's tick.
+ * @param {string} dir
+ * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any, opts?: any) => any, now?: number }} [opts]
+ */
+export function drainQueue(dir, { env = process.env, hub, now = Date.now() } = {}) {
+  if (!onHub(dir) || !hasUnfiled(dir)) return { filed: [], refused: [], out: null };
+  return drainOn(dir, asksProjectOf(dir, env), thisMachine(env), limitedCall(env, hub), now);
 }
