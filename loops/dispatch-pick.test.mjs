@@ -21,11 +21,13 @@ import {
   parkedBlock,
   parkedRow,
   pick,
+  planRestartsKept,
   spentRow,
   standingMemory,
   standingRun,
   worktreeKind,
 } from "./dispatch-pick.mjs";
+import { parseWorktrees } from "./dispatch.mjs";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 
@@ -1326,5 +1328,134 @@ describe("a parked standing topic (RISA-1569)", () => {
       standingMemory(parked, { rows: [med, fixes(["RISA-1421", "RISA-1700"])], ...base }).parked,
     ).toEqual({});
     expect(standingMemory(parked, { rows: [fixes(["RISA-1421"])] }).runs).toEqual({});
+  });
+});
+
+describe("the planner checkout: the pick goes by the row and the session, not the folder", () => {
+  const detWt = (topic) => ({ name: `plan-${topic}`, branch: "", detached: true });
+  const draft = (topic, extra = {}) =>
+    row(
+      topic,
+      stateOf({ topic, flags: ["draft"] }, { plans: new Set(), worktrees: new Set(), waiting: new Map() }),
+      { flags: ["draft"], ...extra },
+    );
+
+  it("parseWorktrees lists a detached .loops/plan-x checkout, and no detached folder outside .loops", () => {
+    const porcelain = [
+      "worktree /r",
+      "HEAD 1",
+      "branch refs/heads/main",
+      "",
+      "worktree /r/.loops/plan-x",
+      "HEAD 2",
+      "detached",
+      "",
+      "worktree /r/.loops/a",
+      "HEAD 3",
+      "branch refs/heads/prd/a",
+      "",
+      "worktree /tmp/plan-y",
+      "HEAD 4",
+      "detached",
+      "",
+    ].join("\n");
+    expect(parseWorktrees(porcelain, "/r")).toEqual([
+      { name: "plan-x", branch: "", dir: "/r/.loops/plan-x", detached: true },
+      { name: "a", branch: "prd/a", dir: "/r/.loops/a" },
+    ]);
+  });
+
+  it("a draft row with no plan folder gets plan, never start; with a live planner session, nothing", () => {
+    const p = go({ rows: [draft("a")] });
+    expect(p).toMatchObject({ action: "plan", topic: "a" });
+    const live = go({ rows: [draft("a")], sessions: [session("plan-a")] });
+    expect(live.action).toBe("none");
+    expect(whyOf(live, "a")).toBe("being planned");
+  });
+
+  it("reopens a dead managed planner in a detached checkout that remains (rule 2)", () => {
+    const p = go({
+      rows: [draft("a")],
+      worktrees: [detWt("a")],
+      sessions: [session("plan-a", { live: false })],
+    });
+    expect(p).toMatchObject({ action: "reopen", topic: "a", session: "plan-a", worktree: "plan-a" });
+  });
+
+  it("rules 2 and 6 share one restart count: past MAX_REOPENS the next is an ask", () => {
+    // Two restarts through rule 6 (no folder), each still under the limit until it is reached.
+    expect(go({ rows: [draft("a")], planRestarts: { a: 1 } }).action).toBe("plan");
+    const six = go({ rows: [draft("a")], planRestarts: { a: MAX_REOPENS } });
+    expect(six).toMatchObject({ action: "ask", topic: "a", session: "plan-a", options: REOPEN_OPTIONS });
+    // Rule 2 reads the same count: the planner's folder is back and its session died.
+    const dead = {
+      rows: [draft("a")],
+      worktrees: [detWt("a")],
+      sessions: [session("plan-a", { live: false })],
+    };
+    expect(go({ ...dead, planRestarts: { a: 1 } }).action).toBe("reopen");
+    expect(go({ ...dead, planRestarts: { a: MAX_REOPENS } }).action).toBe("ask");
+    // An orchestrator's reopens of another session don't count against it.
+    expect(go({ rows: [draft("a")], reopens: { "plan-a": MAX_REOPENS } }).action).toBe("plan");
+    // While the ask is open the topic waits, and the next to-write row may be planned.
+    const asked = go({
+      rows: [draft("a"), row("b", "to-write", { waiting: 1 })],
+      planRestarts: { a: MAX_REOPENS },
+      asks: [question("a9", "a", { session: DISPATCH_SESSION })],
+    });
+    expect(asked).toMatchObject({ action: "plan", topic: "b" });
+    expect(whyOf(asked, "a")).toBe("has an open question (a9)");
+  });
+
+  it("a draft row flagged hold (a hold answer applied this tick, its state still draft) gets no plan", () => {
+    const p = go({ rows: [draft("a", { flags: ["draft", "hold"] })], planRestarts: { a: MAX_REOPENS } });
+    expect(p.action).toBe("none");
+  });
+
+  it("the count resets once the row's draft clears", () => {
+    const rows = [draft("a"), row("b", "planned"), row("c", "to-write", { waiting: 1 })];
+    expect(planRestartsKept({ a: 2, b: 2, c: 1, gone: 1 }, rows)).toEqual({ a: 2, c: 1 });
+  });
+
+  it("at caps.planners=1 a live planner on a draft row in a detached checkout keeps another to-write row from plan", () => {
+    const p = go({
+      rows: [draft("a"), row("b", "to-write", { waiting: 2 })],
+      worktrees: [detWt("a")],
+      sessions: [session("plan-a")],
+      caps: { planners: 1 },
+    });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "b")).toBe("a planner is running (plan-a)");
+  });
+
+  it("a planned row starts past a leftover detached checkout; a plan/ branch worktree or a live planner keeps it waiting", () => {
+    expect(go({ rows: [row("a", "planned")], worktrees: [detWt("a")] })).toMatchObject({
+      action: "start",
+      topic: "a",
+    });
+    expect(
+      go({
+        rows: [row("a", "planned")],
+        worktrees: [detWt("a")],
+        sessions: [session("plan-a", { live: false })],
+      }),
+    ).toMatchObject({ action: "start", topic: "a" });
+    const branch = go({ rows: [row("a", "planned")], worktrees: [planWt("a")] });
+    expect(branch.action).toBe("none");
+    expect(whyOf(branch, "a")).toBe("its plan worktree plan-a is still there (rm or tidy removes it)");
+    const live = go({ rows: [row("a", "planned")], worktrees: [detWt("a")], sessions: [session("plan-a")] });
+    expect(live.action).toBe("none");
+    expect(whyOf(live, "a")).toBe("its planner plan-a is live");
+  });
+
+  it("a leftover finished plan folder of topic A doesn't keep topic B's to-write row from plan", () => {
+    for (const wt of [detWt("a"), planWt("a")]) {
+      const p = go({
+        rows: [row("a", "running"), row("b", "to-write", { waiting: 1 })],
+        worktrees: [prdWt("a"), wt],
+        sessions: [session("prd-a")],
+      });
+      expect(p).toMatchObject({ action: "plan", topic: "b" });
+    }
   });
 });

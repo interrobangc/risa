@@ -1,0 +1,161 @@
+// Finishing a plan (RISA-1280): `land plan/<topic>` runs finishPlan before its merge,
+// and for a store topic with no plan branch (its planner's checkout is detached at
+// the trunk) in place of one. A row flagged `draft` finishes only on a skeptic's
+// verdict: the topic's newest plan record made since its draft began (skeptics.mjs
+// planVerdict: used or not, of any age) is a `go`, or a `send-back` with the row
+// flagged `hold` (the planner's second send-back, filed as an ask). A store topic's
+// (planHome "store": the store holds its PRD or plan)
+// branch may change no file under the plans folder (its plans are the store's, so
+// one there is a leak from before the move). On success the row loses `draft`
+// (`prd set <topic> flags-=draft`), keeping its other flags. A row without `draft`
+// (planned before the flag) is judged only for the leak.
+//
+// CLI:
+//   node plan-finish.mjs <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check]
+//       finish TOPIC's plan; --check judges only, clearing nothing. Exit 1 with the
+//       reason on stderr on a refusal, 2 on a usage or read failure.
+//   node plan-finish.mjs --start <topic> [--skeptic-dir D]   stamp the draft's start
+//       (skeptics.mjs markPlanStart).
+// The skeptic dir is --skeptic-dir, else RISA_SKEPTIC_DIR, else the main checkout's
+// .loops/.skeptic; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
+import { execFileSync, spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+import { loadConfig, planningStore, toolCmd } from "./config.mjs";
+import { isMain } from "./is-main.mjs";
+import { planHome } from "../backlog/plan-home.mjs";
+import { SkepticError, markPlanStart, planVerdict } from "./skeptics.mjs";
+
+const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
+
+/** Run the backlog in REPO; its stdout, or throws with its stderr. */
+const backlog = (repo, args) => {
+  const r = spawnSync(process.execPath, [BACKLOG, ...args], {
+    cwd: repo,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status !== 0)
+    throw new Error(
+      `${toolCmd.backlog} ${args.join(" ")}: ${(r.stderr || r.error?.message || "failed").trim()}`,
+    );
+  return r.stdout;
+};
+
+/** The files BRANCH changes against TRUNK (three dots) under PLANS. */
+export function plansLeak(repo, trunk, branch, plans) {
+  const out = execFileSync("git", ["-C", repo, "diff", "--name-only", `${trunk}...${branch}`], {
+    encoding: "utf8",
+  });
+  const folder = plans.replace(/\/+$/, "") + "/";
+  return out.split("\n").filter((f) => f.startsWith(folder));
+}
+
+/**
+ * Judge, and unless CHECK finish, TOPIC's plan.
+ * @param {{ topic: string, branch?: string | null, config: Record<string, any>, repo?: string,
+ *   trunk?: string, skepticDir: string, check?: boolean,
+ *   rows?: () => { topic: string, flags?: string[] }[], prdSet?: (topic: string, change: string) => void }} input
+ *   rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
+ *   to plan-home.mjs's planHome (the leak check is only a store topic's).
+ * @returns {{ ok: true, cleared: boolean, verdict: object | null } | { ok: false, reason: string }}
+ */
+export function finishPlan({
+  topic,
+  branch = null,
+  config,
+  repo = process.cwd(),
+  trunk = config.branches.trunk,
+  skepticDir,
+  check = false,
+  rows = () => JSON.parse(backlog(repo, ["prd", "list", "--json"])),
+  prdSet = (t, change) => backlog(repo, ["prd", "set", t, change]),
+  home = () => planHome(config, topic),
+}) {
+  const row = rows().find((r) => r.topic === topic) ?? null;
+  if (!row && !branch) return { ok: false, reason: `${topic} has no registry row and no plan branch` };
+  if (branch && planningStore(config) && home() === "store") {
+    const leaked = plansLeak(repo, trunk, branch, config.paths.plans);
+    if (leaked.length)
+      return {
+        ok: false,
+        reason: `${branch} changes plan files, and ${topic}'s plans are the store's: ${leaked.join(", ")} (drop them from the branch)`,
+      };
+  }
+  const flags = row?.flags ?? [];
+  if (!flags.includes("draft")) return { ok: true, cleared: false, verdict: null };
+  const verdict = planVerdict(skepticDir, topic);
+  const passes = verdict?.verdict === "go" || (verdict?.verdict === "send-back" && flags.includes("hold"));
+  if (!passes) {
+    const said = !verdict
+      ? "no plan skeptic verdict since its draft began"
+      : `the plan skeptic's newest verdict is ${verdict.id}'s ${verdict.verdict}, and the row isn't held`;
+    return {
+      ok: false,
+      reason: `${topic}'s plan is a draft: ${said}. Run the skeptic (\`${toolCmd.prd} prompt skeptic plan\`) and record its verdict, then land`,
+    };
+  }
+  if (check) return { ok: true, cleared: false, verdict };
+  prdSet(topic, "flags-=draft");
+  return { ok: true, cleared: true, verdict };
+}
+
+/** The main checkout's .loops/.skeptic, from the worktree list of the current directory. */
+const mainSkepticDir = () => {
+  const out = execFileSync("git", ["worktree", "list", "--porcelain"], { encoding: "utf8" });
+  return join(out.split("\n")[0].replace(/^worktree /, ""), ".loops", ".skeptic");
+};
+
+function main(argv) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      branch: { type: "string" },
+      trunk: { type: "string" },
+      repo: { type: "string" },
+      "skeptic-dir": { type: "string" },
+      check: { type: "boolean" },
+      start: { type: "string" },
+    },
+  });
+  const skepticDir = values["skeptic-dir"] || process.env.RISA_SKEPTIC_DIR || mainSkepticDir();
+  if (values.start) {
+    markPlanStart(skepticDir, values.start);
+    return 0;
+  }
+  const [topic] = positionals;
+  if (!topic || positionals.length > 1) {
+    console.error(
+      "usage: plan-finish.mjs <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check] | --start <topic>",
+    );
+    return 2;
+  }
+  const result = finishPlan({
+    topic,
+    branch: values.branch ?? null,
+    config: loadConfig().config,
+    repo: values.repo ?? process.cwd(),
+    ...(values.trunk ? { trunk: values.trunk } : {}),
+    skepticDir,
+    check: values.check ?? false,
+  });
+  if (!result.ok) {
+    console.error(result.reason);
+    return 1;
+  }
+  if (result.verdict)
+    console.log(`${topic}'s plan: skeptic ${result.verdict.id} said ${result.verdict.verdict}`);
+  if (result.cleared) console.log(`${topic}: no longer a draft in the PRD registry`);
+  return 0;
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (e) {
+    console.error(e instanceof SkepticError ? e.message : `plan-finish: ${e.message}`);
+    process.exitCode = 2;
+  }
+}
