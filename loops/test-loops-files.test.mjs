@@ -160,8 +160,6 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
     const exceptions = {
       // Copies only the settings JSON; its scripts come from rotate-fixture.mjs.
       "loops/rotate-slice-self.test.mjs": "JSON only",
-      // Names loopsCopyFilter only inside fixture text it hands to scriptTests; it copies nothing.
-      "loops/check-plan.test.mjs": "fixture text only",
     };
     const walk = (/** @type {string} */ dir) =>
       readdirSync(dir, { withFileTypes: true }).flatMap((/** @type {import("node:fs").Dirent} */ e) => {
