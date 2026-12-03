@@ -63,10 +63,12 @@
 //   Both answer HubOld on a hub below the landing-queue migration, as the notes do.
 // - cost.put, cost.rows, cost.topics: the cost ledger (loops/hub-cost.mjs COST_OPS), each
 //   answering HubOld on a hub below the cost-rows migration.
-// - asks.create({ project, machine, ask }): in one transaction raises PROJECT's ask_seq row
+// - asks.create({ project, machine, ask, key? }): in one transaction raises PROJECT's ask_seq row
 //   (which locks it) and stores ASK (an ask's document) under the new id a<n>, its id set to
 //   it, rev 1, MACHINE the filer, kind, asked_at and done_at from its kind, askedAt and
-//   doneAt; returns { id }.
+//   doneAt; returns { id }. With KEY (asks-queue.mjs: a queued ask's key, kept as the
+//   document's queueKey), once that row is locked and before a number is taken, a row of
+//   PROJECT whose document's queueKey is KEY returns its id and nothing is created.
 // - asks.get({ project, id }): { ask, rev, machine, archived }, or null.
 // - asks.list({ project, archived? }): PROJECT's asks by number, each as asks.get gives it;
 //   archived ones only with ARCHIVED.
@@ -596,7 +598,20 @@ async function createAsk(db, a) {
   const project = await asksProject(db, "asks.create", a);
   if (typeof a?.machine !== "string" || !a.machine) throw new Error("asks.create: no machine");
   const doc = askDoc("asks.create", a.ask);
+  const key = a.key ?? null;
+  if (key !== null && (typeof key !== "string" || !key)) throw new Error("asks.create: a key is a string");
   return db.tx(async (t) => {
+    if (key !== null) {
+      await t.query("insert into ask_seq (project, n) values ($1, 0) on conflict (project) do nothing", [
+        project,
+      ]);
+      await t.query("select n from ask_seq where project = $1 for update", [project]);
+      const [had] = await t.query(
+        "select id from asks where project = $1 and ask->>'queueKey' = $2 limit 1",
+        [project, key],
+      );
+      if (had) return { id: had.id };
+    }
     const [s] = await t.query(
       `insert into ask_seq (project, n) values ($1, 1)
          on conflict (project) do update set n = ask_seq.n + 1 returning n`,

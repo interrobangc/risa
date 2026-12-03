@@ -1,0 +1,261 @@
+// The watch module (job-watch.mjs) alone: parsing, the role table, the declared record,
+// the poll with injected readers and clock, the told-once tell into temp mailboxes, and
+// the live/untold/told rules. Nothing here starts a runner.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { newRecord, readRecord, writeRecord } from "./job.mjs";
+import {
+  declare,
+  live,
+  parseCondition,
+  poll,
+  sameWatch,
+  sessionOf,
+  tell,
+  told,
+  untold,
+  waitMessage,
+} from "./job-watch.mjs";
+import { listMessages, mailboxDir } from "./messages.mjs";
+import { testTempDir } from "./test-temp.mjs";
+
+const NOW = new Date("2026-06-01T10:00:00Z");
+const MAIN = "/tmp/sample-main";
+
+afterEach(() => vi.unstubAllEnvs());
+
+/** A watch record built through declare and newRecord, with FIELDS over it. */
+const watchRecord = (/** @type {string[]} */ args, /** @type {any} */ fields = {}, main = MAIN) => {
+  const d = declare(args, { main, now: NOW });
+  return {
+    ...newRecord({
+      id: fields.id ?? "w1",
+      label: d.label,
+      cmd: d.cmd,
+      cwd: d.cwd,
+      owner: "main",
+      now: NOW,
+      then: d.then,
+      rearm: true,
+    }),
+    watch: d.watch,
+    ...(d.topic ? { topic: d.topic } : {}),
+    ...fields,
+    ...(fields.watch ? { watch: { ...d.watch, ...fields.watch } } : {}),
+  };
+};
+const CMD = [
+  "--for",
+  "cmd",
+  "--tell",
+  "orchestrator:sample",
+  "--note",
+  "then land",
+  "--",
+  "test",
+  "-f",
+  "flag",
+];
+
+describe("parseCondition", () => {
+  it("reads cmd, fixes time:+5m once, and refuses an unknown kind naming the kinds", () => {
+    expect(parseCondition("cmd", ["test", "-f", "x"])).toMatchObject({
+      kind: "cmd",
+      cmd: ["test", "-f", "x"],
+    });
+    const first = parseCondition("time:+5m", [], NOW);
+    expect(first.text).toBe("time:2026-06-01T10:05:00.000Z");
+    expect(parseCondition(first.text, [], new Date("2026-06-02T00:00:00Z")).text).toBe(first.text);
+    expect(() => parseCondition("nonsense:x")).toThrow(/time:<when>.*cmd -- <command>/);
+    expect(() => parseCondition("cmd", [])).toThrow(/command/);
+  });
+});
+
+describe("sessionOf", () => {
+  it("maps the three roles and refuses a fourth", () => {
+    expect(sessionOf("backlog")).toBe("backlog");
+    expect(sessionOf("orchestrator:sample")).toBe("prd-sample");
+    expect(sessionOf("planner:sample")).toBe("plan-sample");
+    expect(() => sessionOf("slice:sample")).toThrow(/backlog, orchestrator:<topic> or planner:<topic>/);
+  });
+});
+
+describe("declare", () => {
+  it("sets topic for orchestrator:<topic> and a slice declarer only", () => {
+    const d = declare(CMD, { main: MAIN, now: NOW, head: "abc" });
+    expect(d).toMatchObject({ topic: "sample", label: "cmd", cwd: MAIN, rearm: true });
+    expect(d.watch).toEqual({
+      condition: "cmd -- test -f flag",
+      tell: "orchestrator:sample",
+      note: "then land",
+      since: "abc",
+    });
+    expect(d.cmd.slice(2)).toEqual(["poll", "--for", "cmd", "--", "test", "-f", "flag"]);
+    const fromSlice = declare(["--for", "time:+5m", "--tell", "backlog"], {
+      main: MAIN,
+      branch: "slice/sample/3",
+      now: NOW,
+    });
+    expect(fromSlice.topic).toBe("sample");
+    expect(fromSlice.cmd.slice(2)).toEqual(["poll", "--for", "time:2026-06-01T10:05:00.000Z"]);
+    expect(
+      declare(["--for", "time:+5m", "--tell", "planner:sample"], { main: MAIN, now: NOW }),
+    ).not.toHaveProperty("topic");
+    expect(
+      declare(["--for", "time:+5m", "--tell", "backlog"], { main: MAIN, branch: "prd/sample", now: NOW }),
+    ).not.toHaveProperty("topic");
+  });
+});
+
+describe("poll", () => {
+  it("reads a throwing reader as not met, and prints the result line once met", async () => {
+    let calls = 0;
+    const out = vi.fn();
+    const cmd = async () => {
+      if (++calls <= 2) throw new Error("gh down");
+      return "all green";
+    };
+    const code = await poll(parseCondition("cmd", ["x"]), { readers: { cmd }, sleep: async () => {}, out });
+    expect(code).toBe(0);
+    expect(calls).toBe(3);
+    expect(out).toHaveBeenCalledWith("wait met: all green\n");
+  });
+
+  it("ends a check past its limit, reads it as not met and runs the next", async () => {
+    let calls = 0;
+    let ended = false;
+    const out = vi.fn();
+    /** @type {any} */
+    const cmd = (_c, { signal }) => {
+      if (++calls === 1)
+        return new Promise(() => {
+          signal.addEventListener("abort", () => (ended = true));
+        });
+      return "ok";
+    };
+    await poll(parseCondition("cmd", ["x"]), { readers: { cmd }, sleep: async () => {}, out, limitMs: 50 });
+    expect(ended).toBe(true);
+    expect(calls).toBe(2);
+    expect(out).toHaveBeenCalledWith("wait met: ok\n");
+  });
+});
+
+describe("tell", () => {
+  /** A jobs dir and a main checkout, the record written. */
+  const setup = (/** @type {string[]} */ args, /** @type {any} */ fields) => {
+    const root = testTempDir("risa-watch-tell-");
+    const main = join(root, "main");
+    const dir = join(main, ".loops", ".jobs");
+    mkdirSync(dir, { recursive: true });
+    const record = watchRecord(args, fields, main);
+    writeRecord(dir, record);
+    return { main, dir, record };
+  };
+  const opts = (/** @type {string} */ dir) => ({ dir, project: "sample", machine: "box" });
+
+  it("writes one message to the role's session mailbox, and none once stamped", () => {
+    const { main, dir } = setup(CMD, { state: "done", exit: 0 });
+    writeFileSync(join(dir, "w1.log"), "wait met: abc123 feat: sample\n--- then: tell\n");
+    const m = tell("w1", opts(dir));
+    const box = join(main, ".loops", ".messages-to", "prd-sample");
+    const [only, ...rest] = listMessages(box);
+    expect(rest).toEqual([]);
+    expect(only).toMatchObject({ id: m?.id, via: "wait" });
+    expect(only.text).toBe("wait w1 (cmd) ended: abc123 feat: sample. then land");
+    expect(readRecord(dir, "w1").watch.toldAt).toBeTruthy();
+    expect(tell("w1", opts(dir))).toBeNull();
+    expect(listMessages(box)).toHaveLength(1);
+  });
+
+  it("tells backlog into the project's mailbox, whatever the environment names", () => {
+    vi.stubEnv("RISA_MESSAGES_DIR", testTempDir("risa-watch-other-"));
+    vi.stubEnv("RISA_SESSION_NAME", "prd-other");
+    const { main, dir } = setup(["--for", "time:+5m", "--tell", "backlog", "--note", "go on"], {
+      state: "done",
+      exit: 0,
+      watch: { result: "2026-06-01T10:05:00.000Z" },
+    });
+    tell("w1", opts(dir));
+    expect(listMessages(mailboxDir(main)).map((m) => m.text)).toEqual([
+      "wait w1 (time) ended: 2026-06-01T10:05:00.000Z. go on",
+    ]);
+    expect(listMessages(process.env.RISA_MESSAGES_DIR ?? "")).toEqual([]);
+  });
+
+  it("writes the failed message with its exit code; a stopped one tells nothing", () => {
+    const failed = setup(CMD, { state: "failed", exit: 127 });
+    tell("w1", opts(failed.dir));
+    expect(listMessages(join(failed.main, ".loops", ".messages-to", "prd-sample"))[0].text).toBe(
+      "wait w1 (cmd) failed (exit 127): risa job show w1. then land",
+    );
+    const stopped = setup(CMD, { state: "stopped" });
+    expect(tell("w1", opts(stopped.dir))).toBeNull();
+  });
+
+  it("writes one message across a crash before the stamp, and waitMessage knows only its key", () => {
+    const { main, dir } = setup(CMD, { state: "done", exit: 0, watch: { result: "ok" } });
+    tell("w1", opts(dir));
+    const r = readRecord(dir, "w1");
+    writeRecord(dir, { ...r, watch: { ...r.watch, toldAt: undefined } });
+    tell("w1", opts(dir));
+    const box = listMessages(join(main, ".loops", ".messages-to", "prd-sample"));
+    expect(box).toHaveLength(1);
+    const read = (/** @type {string} */ id) => readRecord(dir, id);
+    expect(waitMessage(box[0], read)).toBe(true);
+    expect(waitMessage({ ...box[0], storeId: "wait:w9:abcd" }, read)).toBe(false);
+    expect(waitMessage({ ...box[0], storeId: "wait:w1:abcd" }, read)).toBe(false);
+    expect(waitMessage({ ...box[0], storeId: null }, read)).toBe(false);
+    expect(waitMessage({ ...box[0], via: undefined }, read)).toBe(false);
+  });
+});
+
+describe("live, untold, told, sameWatch", () => {
+  const settled = { cmd: "tell", exit: 0 };
+  const stateOf = (/** @type {any} */ r) => r.read ?? r.state;
+
+  it("live: a running or lost wait without a stop stamp", () => {
+    expect(live(watchRecord(CMD), "running")).toBe(true);
+    expect(live(watchRecord(CMD), "lost")).toBe(true);
+    expect(live(watchRecord(CMD, { state: "done" }), "done")).toBe(false);
+    expect(live(watchRecord(CMD, { watch: { stopAsked: "x" } }), "running")).toBe(false);
+    expect(
+      live(newRecord({ id: "j", label: "j", cmd: ["x"], cwd: MAIN, owner: "main", now: NOW }), "running"),
+    ).toBe(false);
+  });
+
+  it("untold: ended unstamped waits whose tell settled or whose runner is gone", () => {
+    const records = [
+      watchRecord(CMD, { id: "done-settled", state: "done", then: settled }),
+      watchRecord(CMD, { id: "failed-gone", state: "failed" }),
+      watchRecord(CMD, { id: "stamped", state: "done", then: settled, watch: { toldAt: "x" } }),
+      watchRecord(CMD, { id: "gave-up", state: "done", then: settled, watch: { tellGaveUp: "x" } }),
+      watchRecord(CMD, { id: "stop-asked", state: "done", then: settled, watch: { stopAsked: "x" } }),
+      watchRecord(CMD, { id: "stopped", state: "stopped", then: settled }),
+      watchRecord(CMD, { id: "running", state: "running" }),
+      watchRecord(CMD, { id: "telling", state: "done" }),
+    ];
+    const alive = (/** @type {any} */ r) => r.id !== "failed-gone";
+    expect(untold(records, alive).map((r) => r.id)).toEqual(["done-settled", "failed-gone"]);
+  });
+
+  it("told: the session's live waits, a lost one too, not a stamped one", () => {
+    const records = [
+      watchRecord(CMD, { id: "running" }),
+      watchRecord(CMD, { id: "lost", read: "lost" }),
+      watchRecord(CMD, { id: "stamped", watch: { stopAsked: "x" } }),
+      watchRecord(CMD, { id: "done", state: "done" }),
+      watchRecord(["--for", "time:+5m", "--tell", "planner:sample"], { id: "planner" }),
+    ];
+    expect(told(records, "prd-sample", stateOf).map((r) => r.id)).toEqual(["running", "lost"]);
+    expect(told(records, "plan-sample", stateOf).map((r) => r.id)).toEqual(["planner"]);
+  });
+
+  it("sameWatch: a lost twin matches; a done or stop-stamped one, or another note, does not", () => {
+    const declared = declare(CMD, { main: MAIN, now: NOW });
+    expect(sameWatch(watchRecord(CMD), "lost", declared)).toBe(true);
+    expect(sameWatch(watchRecord(CMD, { state: "done" }), "done", declared)).toBe(false);
+    expect(sameWatch(watchRecord(CMD, { watch: { stopAsked: "x" } }), "lost", declared)).toBe(false);
+    expect(sameWatch(watchRecord(CMD, { watch: { note: "other" } }), "running", declared)).toBe(false);
+  });
+});

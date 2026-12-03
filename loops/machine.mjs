@@ -54,7 +54,12 @@
 // Claude Code permission mode every session Risa starts or reopens is given
 // (`--permission-mode`, session.sh and open-session.mjs), one of PERMISSION_MODES;
 // permissionModeOf reads it, `auto` without it. Explicit, so a session never takes
-// whatever mode its tab or Claude Code's settings would give it. The same caveat as hub's.
+// whatever mode its tab or Claude Code's settings would give it. Its `inboxModel`
+// (RISA-1823): the model the inbox session opens on (`prd.sh inbox`, a reopen and a
+// rotation alike; a hand start's --model wins), an alias (`sonnet`, `opus`) or a full
+// model id; inboxModelOf reads it, INBOX_MODEL (`opus`) without it. The same caveat as
+// hub's: set either key only once every project on the machine pins a release that reads
+// it, as an older one refuses the unknown key.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -86,6 +91,8 @@
 //                                           one line, when a checkout has both forms
 //   node machine.mjs permission-mode       prints the sessions' permission mode
 //                                           (permissionModeOf); exit 2 on a bad file
+//   node machine.mjs inbox-model           prints the inbox session's model
+//                                           (inboxModelOf); exit 2 on a bad file
 //   node machine.mjs work --main <m> [--who <cmd>]   exit 0 when the switch is on;
 //                                           off: one line naming the switch and the
 //                                           variable on stderr, exit 3
@@ -282,6 +289,10 @@ export const PERMISSION_MODES = /** @type {const} */ ([
   "plan",
 ]);
 export const DEFAULT_PERMISSION_MODE = "auto";
+/** The model the inbox session opens on without `sessions.inboxModel`. */
+export const INBOX_MODEL = "opus";
+/** A model name: an alias (`sonnet`) or a full model id (`claude-sonnet-5-5`). */
+const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 
 /** The problems with the `sessions` value, one line per field. @param {unknown} v */
 function sessionsProblems(v) {
@@ -289,12 +300,15 @@ function sessionsProblems(v) {
   const o = /** @type {Record<string, unknown>} */ (v);
   /** @type {string[]} */
   const problems = [];
-  for (const k of Object.keys(o)) if (k !== "permissionMode") problems.push(`sessions.${k}: unknown key`);
+  for (const k of Object.keys(o))
+    if (k !== "permissionMode" && k !== "inboxModel") problems.push(`sessions.${k}: unknown key`);
   if (
     "permissionMode" in o &&
     !(/** @type {readonly unknown[]} */ (PERMISSION_MODES).includes(o.permissionMode))
   )
     problems.push(`sessions.permissionMode: must be one of ${PERMISSION_MODES.join(", ")}`);
+  if ("inboxModel" in o && !(typeof o.inboxModel === "string" && MODEL_NAME.test(o.inboxModel)))
+    problems.push("sessions.inboxModel: must be a model name (letters, digits, . _ : -)");
   return problems;
 }
 
@@ -337,7 +351,20 @@ export function machineProblems(raw) {
   /** @type {string[]} */
   const problems = [];
   for (const k of Object.keys(top))
-    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags", "hub", "usage", "sessions"].includes(k))
+    if (
+      ![
+        "repos",
+        "flavor",
+        "accounts",
+        "headless",
+        "lanes",
+        "tags",
+        "hub",
+        "usage",
+        "sessions",
+        "followReleases",
+      ].includes(k)
+    )
       problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
@@ -347,6 +374,8 @@ export function machineProblems(raw) {
     !(Number.isInteger(top.lanes) && Number(top.lanes) >= 1 && Number(top.lanes) <= MAX_LANES)
   )
     problems.push(`lanes: must be a whole number from 1 to ${MAX_LANES} (the machine's lane cap)`);
+  if ("followReleases" in top && typeof top.followReleases !== "boolean")
+    problems.push("followReleases: must be true or false");
   if ("tags" in top) problems.push(...tagProblems(top.tags));
   if ("hub" in top) problems.push(...hubProblems(top.hub));
   if ("usage" in top) problems.push(...usageProblems(top.usage));
@@ -410,8 +439,8 @@ export function machineConfigPath(env = process.env) {
  * @typedef {{ name: string, dir: string }} MachineAccount
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
  *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
- *   hub?: { url: string }, usage?: MachineUsage,
- *   sessions?: { permissionMode?: string } }} Machine
+ *   hub?: { url: string }, usage?: MachineUsage, followReleases?: boolean,
+ *   sessions?: { permissionMode?: string, inboxModel?: string } }} Machine
  */
 
 /**
@@ -451,6 +480,7 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...("hub" in raw ? { hub: raw.hub } : {}),
     ...("usage" in raw ? { usage: raw.usage } : {}),
     ...("sessions" in raw ? { sessions: raw.sessions } : {}),
+    ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
   };
 }
 
@@ -488,6 +518,13 @@ export const tagsOf = (machine) => machine?.tags ?? [];
  * @returns {string}
  */
 export const permissionModeOf = (machine) => machine?.sessions?.permissionMode ?? DEFAULT_PERMISSION_MODE;
+
+/**
+ * The model the inbox session opens on (`sessions.inboxModel`), INBOX_MODEL without one.
+ * @param {Machine | null | undefined} machine
+ * @returns {string}
+ */
+export const inboxModelOf = (machine) => machine?.sessions?.inboxModel ?? INBOX_MODEL;
 
 /** The variable that names the hub's URL over the machine config's `hub.url`. */
 export const HUB_VAR = "RISA_HUB_URL";
@@ -636,7 +673,7 @@ if (isMain()) {
   };
   const usage = () => {
     console.error(
-      "usage: machine.mjs check | repo --cwd <dir> | permission-mode | work --main <main> [--who <cmd>]",
+      "usage: machine.mjs check | repo --cwd <dir> | permission-mode | inbox-model | work --main <main> [--who <cmd>]",
     );
     process.exit(2);
   };
@@ -670,6 +707,8 @@ if (isMain()) {
     }
   } else if (verb === "permission-mode") {
     console.log(permissionModeOf(loadOrExit()));
+  } else if (verb === "inbox-model") {
+    console.log(inboxModelOf(loadOrExit()));
   } else if (verb === "work") {
     const main = opt("--main") ?? usage();
     const m = loadOrExit();

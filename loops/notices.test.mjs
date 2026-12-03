@@ -232,7 +232,7 @@ describe("pnpm prd notice, notices and the gated commands", () => {
     spawnSync("bash", [join(main, "loops/prd.sh"), ...args], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, RISA_NOTICES_DIR: board, RISA_SESSION: "", ...env },
+      env: { ...process.env, RISA_NOTICES_DIR: board, RISA_SESSION: "", RISA_HUB_URL: "", ...env },
     });
 
   beforeAll(() => {
@@ -305,7 +305,7 @@ describe("pnpm prd notice, notices and the gated commands", () => {
       spawnSync(process.execPath, [join(main, "loops/notice.mjs"), "gate", "--self", "prd-x"], {
         cwd,
         encoding: "utf8",
-        env: { ...process.env, RISA_NOTICES_DIR: board },
+        env: { ...process.env, RISA_NOTICES_DIR: board, RISA_HUB_URL: "" },
       });
     const s = gate(slice);
     expect(s.status, s.stderr).toBe(0);

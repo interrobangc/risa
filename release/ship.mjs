@@ -8,15 +8,25 @@
 //   check <version>   fetches origin; refuses a v<version> tag already on origin, a
 //                     version not above origin's highest v* tag, and a release base
 //                     whose CI didn't pass (no run, a failed one, or one still running:
-//                     try again), and a base whose CHANGELOG.md's `## Unreleased` holds no
-//                     list line though feat/fix commits came since that tag (RISA-1228,
-//                     changelogGap; ship refuses it too). A cancelled newest run (main's CI cancels in progress
+//                     try again), and a base whose CHANGELOG.md has no `## Unreleased`
+//                     heading (changelogGap; ship refuses it too). An empty one though
+//                     feat/fix commits came since that tag (RISA-1228) passes, printing
+//                     changelog=will draft: <n> feat/fix commits since <tag> (no Claude
+//                     run; ship drafts it, RISA-1800). A cancelled newest run (main's CI cancels in progress
 //                     per ref, RISA-1127) is run again on ci/<top tier>/release-v<version>,
 //                     which no push to main cancels: green passes. Prints tip=<sha>,
 //                     the release base.
 //   ship <version>    cuts release/v<version> (RISA-1165), so main keeps moving: at the
 //                     release base (checking its CI again), in a temporary worktree
-//                     (removed on every exit), sets package.json's version (that one
+//                     (removed on every exit), first drafts an empty `## Unreleased` over
+//                     feat/fix commits since the last tag (RISA-1800): draft (writerDrain,
+//                     then a Sonnet print run on draftPrompt), placeDraft, mdChecks
+//                     (Prettier on CHANGELOG.md, the worktree's docs-budget.mjs and
+//                     docs-headings.mjs), a `docs(release): changelog for v<version>`
+//                     commit; changelog=drafted (<n> lines), or changelog=kept for a
+//                     filled one. A usage-limited account, a failed draft or a failed
+//                     check refuses, printing the draft and saying to fill it by hand;
+//                     nothing is pushed. Then sets package.json's version (that one
 //                     value), turns CHANGELOG.md's `## Unreleased` into `## v<version>`
 //                     under a new empty one, stamps the version into each
 //                     FIRST_<NAME>_RELEASE constant of loops/db-cutover.mjs still
@@ -54,7 +64,9 @@
 //                     and refuses only when the hub can't be reached or its schema is below
 //                     the install's LOWEST_SCHEMA (a refused contract step at or above it is
 //                     a line and a pass). Prints install=<dir> and
-//                     link=<the ln line>; ~/.local/bin is untouched (notify relinks).
+//                     link=<the ln line>; ~/.local/bin is untouched: the install runs
+//                     with --no-link, skipping its machine steps (the busy check, the
+//                     relink, the autostart job), which notify's relink and autostart do.
 //   notify <version>  each other repo in the machine config whose config's risaVersion
 //                     is below the version gets one report (topic risa-release) in its
 //                     own asks, filed by the install's bin/risa run from that repo (with
@@ -139,6 +151,9 @@ import {
   versionParts,
 } from "../loops/link-check.mjs";
 import { optionalPeers } from "../loops/install.mjs";
+import { probeAllowed } from "../loops/drain.mjs";
+import { runClaude, writerDrain } from "../loops/fleet-brief.mjs";
+import { MAX_WRITE_PASSES, prettierFormat } from "../loops/format-check.mjs";
 
 export { compareVersions };
 
@@ -376,7 +391,8 @@ export async function check(/** @type {string} */ version) {
     refuse(`v${version} is already tagged on origin (${tags.get(`v${version}`)?.slice(0, 8)})`);
   requireAbove(version, tags);
   const base = shipBase();
-  requireChangelog(base, tags);
+  const gap = requireChangelog(base, tags);
+  if (gap) say(`changelog=will draft: ${gap.noted} feat/fix commits since ${gap.since}`);
   await requireCi(base, version);
   say(`tip=${base}`);
 }
@@ -464,8 +480,76 @@ export function changelogGap(
   );
 }
 
-/** Refuses a release base BASE whose CHANGELOG.md doesn't note its feat/fix commits since origin's highest tag. */
-const requireChangelog = (
+/** The heading a release's act-on changes go under, first in its section. */
+export const ACT_ON = "### Changes a project may need to act on";
+/** The heading its other changes go under. */
+export const OTHER = "### Other changes";
+/** A Markdown list line. */
+const LIST_LINE = /^\s*(?:[-*+]|\d+\.)\s+\S/;
+
+/**
+ * The prompt asking for a release's changelog draft from COMMITS (`{ subject, body }`,
+ * from `git log --no-merges <prev>..<base>`, newest first) since SINCE (the last tag):
+ * list lines only, the act-on subsection first (the `!`, `BREAKING CHANGE:` and config-
+ * or command-changing commits), then the others, each from its commit's own text. Pure.
+ * @param {{ subject: string, body?: string }[]} commits @param {string} since
+ */
+export function draftPrompt(commits, since) {
+  const listed = commits
+    .map((c, i) => {
+      const body = (c.body ?? "").trim();
+      return `--- commit ${i + 1}\n${c.subject.trim()}${body ? `\n\n${body}` : ""}`;
+    })
+    .join("\n\n");
+  return [
+    `Write the changelog entries for the next release of this tool from the ${commits.length} commit${commits.length === 1 ? "" : "s"} since ${since}, given below newest first (subject, then body).`,
+    "",
+    "Reply with the entries alone, in Markdown, nothing before or after them:",
+    `- first \`${ACT_ON}\`: the changes a project using the tool may need to act on: every breaking commit (a \`!\` before the subject's colon, or \`BREAKING CHANGE:\` in its body) and every commit changing a config key, a command, its flags or its output; each line says what a project does (a config key, a command, or "A project does nothing");`,
+    `- then \`${OTHER}\`: the rest worth a reader's notice;`,
+    "- leave out a subsection with no line, and commits with nothing for a reader (`chore`, `test`, `ci`, `style`, `docs(release)`);",
+    '- one list line per change: `- **A short title:** what changed, then the ids in the subjects in parentheses, e.g. "(RISA-12)"`; commits on one change share a line;',
+    "- take each line from its commit's subject and body only: never invent work, a reason or an effect the commit doesn't state;",
+    "- no `#` or `##` heading, no preamble, no closing remark.",
+    "",
+    listed,
+    "",
+  ].join("\n");
+}
+
+/**
+ * CHANGELOG.md's TEXT with DRAFT (a draftPrompt reply) under its empty `## Unreleased`,
+ * every other byte kept. Of the draft it keeps only list lines, `### ` headings and blank
+ * lines (dropping a preamble or any other line). Refuses a missing or filled
+ * _Unreleased_, and a draft with no list line or with a `## ` heading. Pure.
+ */
+export function placeDraft(/** @type {string} */ text, /** @type {string} */ draft) {
+  const lines = draft.replace(/\r\n?/g, "\n").split("\n");
+  if (lines.some((l) => /^##(?!#)/.test(l))) refuse("the changelog draft has a `## ` heading");
+  const kept = lines.filter((l) => LIST_LINE.test(l) || /^### \S/.test(l) || !l.trim());
+  if (!kept.some((l) => LIST_LINE.test(l))) refuse("the changelog draft has no list line");
+  const body = kept
+    .map((l) => l.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const head = /^## Unreleased[ \t]*$/m.exec(text);
+  if (!head) refuse("CHANGELOG.md has no `## Unreleased` heading");
+  const at = /** @type {RegExpExecArray} */ (head).index + /** @type {RegExpExecArray} */ (head)[0].length;
+  const next = text.slice(at).search(/^## /m);
+  const end = next < 0 ? text.length : at + next;
+  if (text.slice(at, end).trim()) refuse("CHANGELOG.md's ## Unreleased is not empty: it is kept as written");
+  return next < 0
+    ? `${text.slice(0, at)}\n\n${body}\n`
+    : `${text.slice(0, at)}\n\n${body}\n\n${text.slice(end)}`;
+}
+
+/**
+ * CHANGELOG.md at the release base BASE against its feat/fix commits since origin's highest
+ * tag: the gap (changelogGap's reason, or null), whether `## Unreleased` is there at all,
+ * the noted count, the tag and the range (`<tag sha>..<base>`, or BASE alone).
+ */
+const changelogAt = (
   /** @type {string} */ base,
   /** @type {Map<string, string>} */ tags,
   cwd = process.cwd(),
@@ -475,11 +559,134 @@ const requireChangelog = (
   if (highest && from && !git(["cat-file", "-e", `${from}^{commit}`], cwd).ok)
     must(["fetch", "-q", "origin", `refs/tags/${highest}`], `fetching ${highest}`, cwd);
   const range = from ? `${from}..${base}` : base;
-  const subjects = must(["log", "--no-merges", "--format=%s", range], `reading ${range}`, cwd).split("\n");
+  const subjects = must(["log", "--no-merges", "--format=%s", range], `reading ${range}`, cwd)
+    .split("\n")
+    .filter(Boolean);
   const text = must(["show", `${base}:CHANGELOG.md`], "reading CHANGELOG.md at the release base", cwd);
-  const gap = changelogGap(text, subjects.filter(Boolean), highest ?? "the first commit");
-  if (gap) refuse(gap);
+  const since = highest ?? "the first commit";
+  return {
+    gap: changelogGap(text, subjects, since),
+    heading: /^## Unreleased[ \t]*$/m.test(text),
+    noted: subjects.filter((s) => NOTED.test(s)).length,
+    since,
+    range,
+  };
 };
+
+/**
+ * Refuses a release base whose CHANGELOG.md has no `## Unreleased` heading (with feat/fix
+ * commits to note); the gap (an empty section the ship drafts, RISA-1800) or null.
+ */
+const requireChangelog = (
+  /** @type {string} */ base,
+  /** @type {Map<string, string>} */ tags,
+  cwd = process.cwd(),
+) => {
+  const at = changelogAt(base, tags, cwd);
+  if (at.gap && !at.heading) refuse(at.gap);
+  return at.gap ? at : null;
+};
+
+/** The commits in RANGE (no merges), newest first, as draftPrompt takes them. */
+const commitsIn = (/** @type {string} */ range, /** @type {string} */ cwd) =>
+  must(["log", "--no-merges", "--format=%s%x00%b%x1e", range], `reading ${range}`, cwd)
+    .split("\x1e")
+    .map((c) => c.replace(/^\n+/, ""))
+    .filter((c) => c.trim())
+    .map((c) => {
+      const [subject, body = ""] = c.split("\0");
+      return { subject, body };
+    });
+
+/**
+ * The default draft (RISA-1800): refuses while the account a new session in MAIN opens on
+ * is usage-limited (writerDrain), else one Sonnet print run on PROMPT; its reply.
+ * @param {string} prompt @param {{ main: string }} opts
+ */
+function claudeDraft(prompt, { main }) {
+  const d = writerDrain(main, process.env, Date.now());
+  if (!probeAllowed(/** @type {any} */ (d))) {
+    const at = d.resetsAt ? new Date(d.resetsAt).toISOString() : "the limit resets";
+    refuse(`usage-limited: rerun after ${at} (${d.why})`);
+  }
+  return runClaude(prompt, { main, model: "sonnet" });
+}
+
+/** The Markdown checks a drafted CHANGELOG.md passes, each script from the worktree's own loops/. */
+const MD_SCRIPTS = ["loops/docs-budget.mjs", "loops/docs-headings.mjs"];
+
+/**
+ * The default mdChecks (RISA-1800): Prettier (the shipping checkout's, prettierFormat) on
+ * CHANGELOG.md alone in DIR, `--write` up to MAX_WRITE_PASSES passes until `--check`
+ * passes, then DIR's own docs-budget.mjs and docs-headings.mjs (a script DIR lacks is
+ * skipped with a line). Throws an Error naming the first failure.
+ * @param {string} dir
+ */
+export function changelogChecks(dir) {
+  const files = ["CHANGELOG.md"];
+  let settled = false;
+  for (let pass = 1; pass <= MAX_WRITE_PASSES && !settled; pass++) {
+    if (prettierFormat("--write", files, dir, true) !== 0)
+      throw new Error("prettier --write failed on CHANGELOG.md");
+    settled = prettierFormat("--check", files, dir, true) === 0;
+  }
+  if (!settled) throw new Error("prettier --check still fails on CHANGELOG.md");
+  for (const script of MD_SCRIPTS) {
+    if (!existsSync(join(dir, script))) {
+      say(`changelog=check skipped: ${script}`);
+      continue;
+    }
+    const r = spawnSync(process.execPath, [script], { cwd: dir, encoding: "utf8" });
+    if (r.status !== 0) {
+      const why = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-5).join("\n");
+      throw new Error(`${script} failed${why ? `:\n${why}` : ""}`);
+    }
+  }
+}
+
+/** The ship's refusal for a draft it can't commit: WHY, the draft if any, and the way out. */
+const draftRefusal = (/** @type {string} */ why, /** @type {string | null} */ draft) =>
+  new Refusal(
+    `the changelog draft failed: ${why}` +
+      (draft ? `\nthe draft:\n${draft.trim()}\n` : "\n") +
+      "fill ## Unreleased by hand (loops/docs/ship.md) and run the ship again: nothing was pushed",
+  );
+
+/**
+ * Drafts DIR's empty `## Unreleased` from the commits in GAP's range (RISA-1800), formats
+ * and checks it, and commits it `docs(release): changelog for v<version>`. Refuses
+ * (draftRefusal) on any failure. DEPS' draft and mdChecks are read with no fallback.
+ */
+async function draftChangelog(
+  /** @type {string} */ dir,
+  /** @type {string} */ version,
+  /** @type {{ range: string, since: string }} */ gap,
+  /** @type {any} */ deps,
+  /** @type {string} */ main,
+) {
+  const { draft, mdChecks } = deps;
+  if (typeof draft !== "function" || typeof mdChecks !== "function")
+    throw new Error("ship: deps without draft and mdChecks reached the changelog draft (fail closed)");
+  const prompt = draftPrompt(commitsIn(gap.range, dir), gap.since);
+  /** @type {string | null} */
+  let text = null;
+  try {
+    text = String(await draft(prompt, { main }));
+    const log = join(dir, "CHANGELOG.md");
+    writeFileSync(log, placeDraft(readFileSync(log, "utf8"), text));
+    await mdChecks(dir);
+  } catch (e) {
+    throw draftRefusal(e instanceof Error ? e.message : String(e), text);
+  }
+  must(["add", "CHANGELOG.md"], "staging the changelog draft", dir);
+  must(
+    ["commit", "-q", "-m", `docs(release): changelog for v${version}`],
+    "committing the changelog draft",
+    dir,
+  );
+  const lines = must(["diff", "--numstat", "HEAD~1", "HEAD", "--", "CHANGELOG.md"], "reading the draft", dir);
+  say(`changelog=drafted (${Number(lines.split(/\s/)[0]) || 0} lines)`);
+}
 
 const subjectOf = (/** @type {string} */ version) => `chore(release): v${version}`;
 
@@ -847,6 +1054,10 @@ const SHIP_DEPS = {
   cwd: () => process.cwd(),
   /** The landing queue's fields shipQueue takes over (the tests). @type {Record<string, any> | undefined} */
   queue: undefined,
+  /** The changelog draft's reply to a draftPrompt (RISA-1800). @type {(prompt: string, o: { main: string }) => string | Promise<string>} */
+  draft: claudeDraft,
+  /** The drafted CHANGELOG.md's format and Markdown checks in the release worktree. @type {(dir: string) => void | Promise<void>} */
+  mdChecks: changelogChecks,
 };
 
 /** The ship verb. */
@@ -873,6 +1084,8 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
   const remote = must(["ls-remote", "origin", `refs/heads/${branch}`], `reading origin's ${branch}`, cwd);
   const pushed = remote.split(/\s/)[0] || null;
   let base = pushed;
+  /** @type {ReturnType<typeof requireChangelog>} */
+  let gap = null;
   if (pushed) {
     must(["fetch", "-q", "origin", `refs/heads/${branch}`], `fetching ${branch}`, cwd);
     if (!isRelease(pushed, version, cwd))
@@ -882,13 +1095,15 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
       );
   } else {
     base = shipBase(`origin/${TRUNK}`, cwd);
-    requireChangelog(base, tags, cwd);
+    gap = requireChangelog(base, tags, cwd);
     await requireCi(base, version, deps);
   }
   await inWorktree(cwd, /** @type {string} */ (base), async (dir) => {
     if (pushed)
       say(`${branch} is already on origin with the release commit ${pushed.slice(0, 8)}: reusing it`);
     else {
+      if (gap) await draftChangelog(dir, version, gap, deps, cwd);
+      else say("changelog=kept");
       const pkg = join(dir, "package.json");
       const log = join(dir, "CHANGELOG.md");
       writeFileSync(pkg, bumpPackage(readFileSync(pkg, "utf8"), version));
@@ -983,7 +1198,8 @@ const STEP_MS = 120_000;
 /**
  * The new release's own install, run on its folder DIR (RISA-1347): its
  * loops/install.mjs, from the shipping repo, so the dependencies it needs (its optional
- * peers, which an older release's worktree lacks) come with it. A release with no
+ * peers, which an older release's worktree lacks) come with it, with --no-link: the
+ * relink and the autostart job are notify's (linkLine, autostartLine). A release with no
  * loops/install.mjs has nothing to install. A failed run, or one that leaves an
  * optional peer missing (install only warns of that), refuses naming the step.
  */
@@ -996,7 +1212,7 @@ function installRelease(
   if (!existsSync(script)) return;
   const name = "loops/install.mjs install";
   const from = must(["rev-parse", "--show-toplevel"], "finding the shipping repo");
-  const r = spawnSync(process.execPath, [script, "install", version, "--from", from], {
+  const r = spawnSync(process.execPath, [script, "install", version, "--from", from, "--no-link"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: STEP_MS,

@@ -314,7 +314,9 @@ import {
   toPush,
 } from "./asks.mjs";
 import { moveNote } from "./asks-import.mjs";
-import { asksProjectOf, onHub as asksOnHub } from "./asks-store.mjs";
+import { asksProjectOf, drainQueue, onHub as asksOnHub } from "./asks-store.mjs";
+import { entries as queueEntries } from "./asks-queue.mjs";
+import { check as outageCheck } from "./hub-outage.mjs";
 import { defaultHub, thisMachine } from "./live-backend.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
@@ -328,6 +330,7 @@ import {
   designNotes,
   formatPick,
   pick,
+  planRestartsKept,
   standingMemory,
   standingRun,
 } from "./dispatch-pick.mjs";
@@ -414,9 +417,19 @@ import {
 } from "./keep-alive.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.mjs";
-import { listReleases, newestRelease } from "./releases.mjs";
+import { listReleases } from "./releases.mjs";
+import { tagHere, tagStep } from "./tag-proposal.mjs";
+import { moveStep } from "./machine-move.mjs";
 import { listHubRecords, putHubRecord } from "./hub-kinds.mjs";
-import { PIN_BUMP_KIND, pinBumpBrief, pinBumpDue, pinMarkKey, pinRequestName } from "./pin-bump.mjs";
+import {
+  PIN_BUMP_KIND,
+  newestSafe,
+  pinBumpBrief,
+  pinBumpDue,
+  pinMarkKey,
+  pinRequestName,
+  refusalsToRecord,
+} from "./pin-bump.mjs";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "./run-group.mjs";
 import { createNotice } from "./notices.mjs";
 import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
@@ -817,7 +830,7 @@ export function prdCapOf(/** @type {string} */ file, env = process.env) {
 }
 
 /** @typedef {{ paused?: { at: string, why: string, until?: string } | null, lastTickAt?: number,
- *   reopens?: Record<string, number>,
+ *   reopens?: Record<string, number>, planRestarts?: Record<string, number>,
  *   asked?: Record<string, { id: string, topic: string }>, lastTidy?: number,
  *   context?: Record<string, import("./dispatch-context.mjs").ContextEntry>,
  *   stuck?: { lastTickAt?: number, clockFrom?: number | null,
@@ -857,6 +870,11 @@ export function updateState(/** @type {string} */ file, /** @type {(s: DispatchS
   renameSync(tmp, file);
   return s;
 }
+
+/** Counts one restart of TOPIC's planner in S (dispatch-pick.mjs rules 2 and 6). @param {DispatchState} s @param {string} topic */
+const countRestart = (s, topic) => {
+  s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
+};
 
 const alive = (/** @type {number} */ pid) => {
   if (!pid) return false;
@@ -1436,21 +1454,38 @@ const pushLineOf = (/** @type {string} */ printed) =>
 const noPushWhy = (/** @type {string} */ printed) =>
   `none started: ${printed.split("\n").includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
 
-/** The .loops worktrees: { name, branch, dir }. */
-export function worktreesOf(/** @type {string} */ main) {
+/**
+ * The .loops worktrees in PORCELAIN (`git worktree list --porcelain` of MAIN): { name, branch, dir }
+ * for each on a branch, and { name, branch: "", dir, detached: true } for a detached plan-<topic>
+ * checkout (a store topic's planner). Any other detached worktree is left out.
+ * @param {string} porcelain @param {string} main
+ * @returns {{ name: string, branch: string, dir: string, detached?: boolean }[]}
+ */
+export function parseWorktrees(porcelain, main) {
   const loops = join(main, ".loops");
   const out = [];
   let dir = "";
-  for (const l of execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
-    encoding: "utf8",
-    timeout: runLimit(),
-    killSignal: "SIGKILL",
-  }).split("\n")) {
+  for (const l of porcelain.split("\n")) {
     if (l.startsWith("worktree ")) dir = l.slice(9);
-    else if (l.startsWith("branch ") && dirname(dir) === loops)
+    else if (dirname(dir) !== loops) continue;
+    else if (l.startsWith("branch "))
       out.push({ name: basename(dir), branch: l.slice(7).replace(/^refs\/heads\//, ""), dir });
+    else if (l === "detached" && basename(dir).startsWith("plan-"))
+      out.push({ name: basename(dir), branch: "", dir, detached: true });
   }
   return out;
+}
+
+/** The .loops worktrees: parseWorktrees of MAIN's. */
+export function worktreesOf(/** @type {string} */ main) {
+  return parseWorktrees(
+    execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
+      encoding: "utf8",
+      timeout: runLimit(),
+      killSignal: "SIGKILL",
+    }),
+    main,
+  );
 }
 
 const positive = (/** @type {string | undefined} */ s, /** @type {number} */ d) =>
@@ -1534,8 +1569,11 @@ export function urgentItemsOf(main, rows) {
     });
 }
 
-/** Everything the pick needs, and the records for the bookkeeping. */
-export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env) {
+/**
+ * Everything the pick needs, and the records for the bookkeeping. ASKS false (the outage
+ * tick's): no asks read, an empty list.
+ */
+export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env, { asks = true } = {}) {
   // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
   const listed = backlog(p.main, ["prd", "list", "--json", "--fetch"]);
   // A timeout too: never read as an empty registry, which could start or close work.
@@ -1598,9 +1636,10 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
         ...(r.record.removing ? { removing: r.record.removing } : {}),
         ...(psFailed ? { unknown: true } : {}),
       })),
-      asks: listAsks(p.asks),
+      asks: asks ? listAsks(p.asks) : [],
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
+      planRestarts: state.planRestarts ?? {},
       busy: gate.busy,
       paused: Boolean(state.paused),
       caps: {
@@ -1661,6 +1700,10 @@ function designFacts(p, rows, env) {
  * @param {{ design?: Record<string, import("./dispatch-pick.mjs").DesignFact> }} facts
  * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number }} opts
  */
+/** This machine's name, as home.mjs machineName has it (not loaded here: see designStep). */
+const machineOf = (/** @type {NodeJS.ProcessEnv} */ env) =>
+  env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
+
 export function designStep(p, choice, facts, { dryRun, env, now }) {
   const sent = readState(p.state).designSent ?? {};
   const notes = designNotes(choice.reasons, facts.design, sent);
@@ -1671,8 +1714,7 @@ export function designStep(p, choice, facts, { dryRun, env, now }) {
   const config = loadConfig({ env }).config;
   const store = inboxStore(config);
   const project = store ? store.file.replace(/\.md$/, "") : config.name;
-  const machine = env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
-  const from = { project, machine, session: DISPATCH_SESSION };
+  const from = { project, machine: machineOf(env), session: DISPATCH_SESSION };
   const lines = [];
   for (const n of notes) {
     createMessage(ownMailbox(p.main, env), { from, to: project, text: n.text, now });
@@ -2958,21 +3000,57 @@ const hubPinMarks = {
 };
 
 /**
- * A project pinning `risaVersion` below the newest Risa release on the hub, with no mark for
- * that version: files a `backlog pin-v<x>-<y>-<z>` session request with the bump's brief, then
- * marks it on the hub. Nothing filed (the work switch off, a refused request): no mark, so a
- * later tick tries again. A down hub (or any failed read) logs one line and skips the step.
+ * The pin bump's first step, on every tick with a hub, whatever the work switch and the home
+ * gate say: this machine's refused pin-bump requests copied onto their hub marks as
+ * `refusedAt` (refusalsToRecord), so the hourly retry reads only the hub. Returns the marks
+ * as they now stand, for pinStep; null with no pin, Risa's own repo, or when the hub couldn't
+ * be read (one line said).
+ * @returns {import("./pin-bump.mjs").PinMark[] | null}
+ */
+function pinRefusalStep(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  /** @type {{ env: NodeJS.ProcessEnv, out: (l: string) => void, marks: PinMarks }} */ { env, out, marks },
+) {
+  // A project with no pin (or Risa's own) has no pin bump: the hub isn't read for it.
+  let config;
+  try {
+    config = loadConfig({ env }).config;
+  } catch {
+    return null;
+  }
+  if (!config.risaVersion || config.tool?.self === true) return null;
+  try {
+    const records = marks.list({ env }).map((r) => r.record);
+    const project = projectName(env);
+    const refused = project
+      ? refusalsToRecord(records, readRequests(p.requests), machineOf(env), project)
+      : [];
+    for (const mark of refused) {
+      const key = pinMarkKey(String(mark.project), mark.version);
+      marks.put({ key, record: mark, at: /** @type {string} */ (mark.refusedAt), env });
+      records[records.findIndex((r) => r?.project === mark.project && r?.version === mark.version)] = mark;
+      out(`pin bump: request ${mark.request} for v${mark.version} was refused; filed again after an hour`);
+    }
+    return records;
+  } catch (e) {
+    out(`pin bump skipped: couldn't read the hub (${e instanceof Error ? e.message : String(e)})`);
+    return null;
+  }
+}
+
+/**
+ * A project pinning `risaVersion` below the newest safe Risa release on the hub, with no mark
+ * holding that version back (MARKS, from pinRefusalStep): files a `backlog pin-v<x>-<y>-<z>`
+ * session request with the bump's brief, then marks it on the hub, overwriting an older mark.
+ * Run only where the home gate lets work start. Nothing filed (the work switch off, a refused
+ * create): no mark, so a later tick tries again. A down hub logs one line and skips the step.
  */
 function pinStep(
   /** @type {ReturnType<typeof pathsOf>} */ p,
   /** @type {ReturnType<typeof gather>} */ g,
   /** @type {{ env: NodeJS.ProcessEnv, out: (l: string) => void,
-   *   list: (opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[], marks: PinMarks }} */ {
-    env,
-    out,
-    list,
-    marks,
-  },
+   *   list: (opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[], marks: PinMarks,
+   *   records: import("./pin-bump.mjs").PinMark[] }} */ { env, out, list, marks, records },
 ) {
   let config;
   try {
@@ -2986,13 +3064,14 @@ function pinStep(
   const project = projectName(env);
   let version;
   try {
-    const newest = newestRelease("risa", list({ env }));
+    const newest = newestSafe("risa", list({ env }));
     version = pinBumpDue({
       project,
       pin,
       newest: newest?.version ?? null,
-      marks: newest ? marks.list({ env }).map((r) => r.key) : [],
+      marks: records,
       self,
+      now: g.facts.now,
     });
   } catch (e) {
     out(`pin bump skipped: couldn't read the hub (${e instanceof Error ? e.message : String(e)})`);
@@ -3020,7 +3099,7 @@ function pinStep(
   try {
     marks.put({
       key: pinMarkKey(project, version),
-      record: { project, version, from: pin, request: request.id, at },
+      record: { project, version, from: pin, machine: machineOf(env), request: request.id, at },
       at,
       env,
     });
@@ -4049,8 +4128,12 @@ const hubOut = (/** @type {unknown} */ e) => {
   return name === "HubDown" || name === "HubOld";
 };
 
-/** What a marked checkout's tick says, once per outage, when its hub is down. */
-export const HUB_DOWN_LINE = "asks: the hub is down; this tick is skipped";
+/** What a marked checkout's tick says, once per outage, when its hub is down (the outage tick). */
+export const HUB_DOWN_LINE =
+  "asks: the hub is down; running work is tended, nothing starts, plans or reopens";
+/** The same, for a hub that answers on an older schema (HubOld). */
+export const HUB_OLD_LINE =
+  "asks: the hub's schema is older than this release (risa db migrate); running work is tended, nothing starts, plans or reopens";
 
 const DAY_MS = 86_400_000;
 
@@ -4161,6 +4244,493 @@ export function moveNoticeStep(p, { dryRun, env, now, away, hub, out }) {
   save();
 }
 
+// ---- the hub outage check and the asks queue (fleet-state-3-2) ----------------------
+
+/**
+ * The hub outage check (hub-outage.mjs check): a raise or a clear is one line, as the
+ * watchdog says it; an error is one line and the tick goes on.
+ * @param {typeof outageCheck} check
+ * @param {{ env: NodeJS.ProcessEnv, out: (l: string) => void }} opts
+ */
+function outageStep(check, { env, out }) {
+  try {
+    const o = check({ env, now: nowOf(env) });
+    if (o.raised)
+      out(`hub: down since ${o.state?.since}, ${o.state?.failures} checks failed: starts and landings wait`);
+    if (o.cleared) out("hub: back");
+  } catch (e) {
+    out(`hub: couldn't check (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
+/**
+ * File a marked checkout's queued asks (asks-store.mjs drainQueue, through HUB or the store's
+ * own hub), one line naming each q<n> and its a<n>, one per refusal. Nothing queued: no hub
+ * call. A down or old hub: no line. A dry run files nothing and says what it would.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
+ *   hub: ((op: string, args?: any) => any) | null }} opts
+ */
+function queueStep(p, { dryRun, env, hub, out }) {
+  try {
+    if (dryRun) {
+      const waiting = queueEntries(p.asks).filter((q) => !q.hubId && q.refused == null);
+      if (waiting.length)
+        out(`asks: would file ${waiting.length} queued (${waiting.map((q) => q.id).join(", ")})`);
+      return;
+    }
+    // A test's fixed clock pins every entry; otherwise the drain reads the clock per entry (RISA-1867).
+    const r = drainQueue(p.asks, {
+      env,
+      hub: hub ?? undefined,
+      ...(env.RISA_CLOCK_FILE ? { now: nowOf(env) } : {}),
+    });
+    if (r.filed.length)
+      out(`asks: filed ${r.filed.length} queued (${r.filed.map((f) => `${f.from} as ${f.to}`).join(", ")})`);
+    for (const x of r.refused) out(`asks: ${x.id} refused by the hub (${x.message})`);
+  } catch (e) {
+    out(`asks: couldn't file the queued asks (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
+// ---- the steps a full tick and the outage tick share ----------------------------------
+
+/**
+ * The usage limits: the drain decision (drain.mjs; near a limit nothing new opens, past it
+ * nothing opens a claude), into G's `facts.drain`, and the account swap.
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {NodeJS.ProcessEnv} env @param {(l: string) => void} out
+ */
+function limitsOf(p, g, env, out) {
+  const facts = g.facts;
+  // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
+  const acct = accountsNow(env);
+  // The automatic swap (account.mjs autoSwapDecision): a usable backup makes the stop line drain.
+  /** @type {ReturnType<typeof autoSwapOf>} */
+  let auto = null;
+  try {
+    auto = autoSwapOf(p, g, env, acct);
+  } catch (e) {
+    out(`account swap: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
+  /** @type {any} */ (facts).drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
+  // The account swap (drain.mjs swapActions): a managed session still on the old account holds
+  // the pick as draining (no start, plan or reopen; no allowance past it).
+  /** @type {ReturnType<typeof swapOf>} */
+  let swap = null;
+  /** @type {string | null} */
+  let swapError = null;
+  try {
+    swap = swapOf(p, g, env, acct);
+  } catch (e) {
+    swapError = `account swap: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  if (swap?.step.holding && drain.state !== "limited")
+    /** @type {any} */ (facts).drain = {
+      state: "draining",
+      why: drain.state === "normal" ? swap.step.why : `${drain.why}; ${swap.step.why}`,
+      allow: null,
+    };
+  return { acct, auto, drain, swap, swapError, limited: drain.state === "limited" };
+}
+
+/**
+ * The home step (home.mjs, a project with `inbox` only): another machine's stops this one.
+ * Its lines are the caller's to print.
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {{ home: typeof homeModule, now: number, dryRun: boolean, env: NodeJS.ProcessEnv }} opts
+ */
+function homeStepOf(p, g, { home, now, dryRun, env }) {
+  /** @type {string[]} */
+  const homeLines = [];
+  /** @type {string | null} */
+  let homeBlocked = null;
+  /** @type {string | null} */
+  let homeInbox = null;
+  /** Whether this machine holds the project's home (null: no home step ran). @type {boolean | null} */
+  let holds = null;
+  /** This machine's name, as the home step has it. */
+  let homeMe = "unknown";
+  /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
+  let keepsInbox = false;
+  /** Whether the homes file, read, names another machine as the project's home (fleet-placement-2). */
+  let away = false;
+  /** Whether the home step read the home (away or unknown included): the message watcher may run. */
+  let homeRead = false;
+  if (home)
+    try {
+      const h = home.homeTick({
+        main: p.main,
+        state: g.state.home,
+        now,
+        dryRun,
+        env,
+        report: (text) => {
+          const r = run(
+            "node",
+            [
+              join(HERE, "ask.mjs"),
+              "ask",
+              "--topic",
+              "dispatch",
+              "--report",
+              text,
+              "--session",
+              HOME_SESSION,
+            ],
+            { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
+          );
+          if (!r.ok) homeLines.push(`home: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
+          return r.ok;
+        },
+      });
+      if (h) {
+        homeLines.push(...h.lines);
+        homeBlocked = h.blocked;
+        homeInbox = h.inboxWhy;
+        holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
+        homeMe = h.me ?? homeMe;
+        keepsInbox = h.keepsInbox === true;
+        away = Boolean(h.away?.[h.name]);
+        homeRead = true;
+        if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
+      }
+    } catch (e) {
+      homeBlocked = `the home couldn't be read (${e instanceof Error ? e.message : String(e)})`;
+      homeInbox = homeBlocked;
+      homeLines.push(`home: ${homeBlocked}: nothing starts, plans, reopens or is kept alive here`);
+      holds = false;
+    }
+  return { homeLines, homeBlocked, homeInbox, holds, homeMe, keepsInbox, away, homeRead };
+}
+
+/**
+ * The message watcher (message-pickup.mjs), after the home step and paused or not: a
+ * message is not work. Only the long-running loop passes a real one; a dry run prints.
+ * Home mode where this machine holds the home, away mode where the home is elsewhere or
+ * unknown. A live one whose project has no inbox any more (no home step) is stopped, and
+ * one whose inbox store or mode changed since its start (its record beside the lock)
+ * restarted. Its lines go to HOMELINES.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ home: typeof homeModule, holds: boolean | null, homeRead: boolean, watcher: Watcher | null,
+ *   dryRun: boolean, env: NodeJS.ProcessEnv, homeLines: string[] }} opts
+ */
+function watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines }) {
+  const lockFile = join(p.loops, WATCH_LOCK);
+  const live = lockHolder(lockFile);
+  if (!((home && holds !== null) || (holds === null && live && (watcher || dryRun)))) return;
+  /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
+  let inbox;
+  const awayMode = holds === false;
+  if (holds !== null)
+    try {
+      inbox = inboxKey(inboxStore(loadConfig({ env }).config), awayMode);
+    } catch {
+      inbox = undefined;
+    }
+  const on = holds !== null && env.RISA_MESSAGES_WATCH !== "off" && (holds === true || homeRead);
+  const was = live !== null ? watchedInbox(p) : null;
+  const changed = live !== null && inbox !== undefined && inbox !== was;
+  const a = watcherAction({ holds: on, alive: live !== null, changed });
+  const why =
+    holds === null
+      ? "the project has no inbox any more"
+      : env.RISA_MESSAGES_WATCH === "off"
+        ? "RISA_MESSAGES_WATCH is off"
+        : "the home couldn't be read";
+  /** Why a restart: the mode moved, or the store. */
+  const moved =
+    was !== null && inbox != null && inboxKey(JSON.parse(was), false) === inboxKey(JSON.parse(inbox), false)
+      ? `it moves to ${awayMode ? "away" : "home"} mode`
+      : "its inbox store changed";
+  const mode = awayMode ? " in away mode" : "";
+  /** Starts one and records its inbox store and mode; its pid. */
+  const start = () => {
+    const pid = watcher?.spawn(p.main, env, { away: awayMode });
+    recordWatchedInbox(p, inbox ?? null);
+    return pid;
+  };
+  try {
+    if (a !== "none" && dryRun)
+      homeLines.push(
+        `messages: would ${a} the watcher${a === "stop" ? "" : mode}${live ? ` (pid ${live})` : ""}`,
+      );
+    else if (a === "start" && watcher) {
+      const pid = start();
+      homeLines.push(`messages: started the watcher${mode}${pid ? ` (pid ${pid})` : ""}`);
+    } else if (a === "stop" && watcher && live) {
+      watcher.kill(live);
+      recordWatchedInbox(p, null);
+      homeLines.push(`messages: stopped the watcher (pid ${live}): ${why}`);
+    } else if (a === "restart" && watcher && live) {
+      watcher.kill(live);
+      recordWatchedInbox(p, null);
+      // The new one takes the lock only once the old one's exit frees it: wait a little.
+      for (const until = Date.now() + 2000; lockHolder(lockFile) && Date.now() < until;) pause(50);
+      if (lockHolder(lockFile))
+        homeLines.push(`messages: stopped the watcher (pid ${live}): ${moved}; the next tick starts one`);
+      else {
+        const pid = start();
+        homeLines.push(`messages: restarted the watcher${mode} (pid ${live} -> ${pid ?? "?"}): ${moved}`);
+      }
+    }
+  } catch (e) {
+    homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
+/**
+ * The claims read (fleet-claims.mjs, RISA-1194): the store's last fetched copy, read wherever
+ * the project has a store (the lane step's too); and away from the home, placement on, the
+ * topics this machine holds a running claim for here (`lanes`).
+ * @param {{ fleet: FleetDigest | null, home: typeof homeModule, holds: boolean | null, away: boolean,
+ *   homeMe: string, env: NodeJS.ProcessEnv, homeLines: string[] }} opts
+ */
+function claimsOf({ fleet, home, holds, away, homeMe, env, homeLines }) {
+  const placing = env.RISA_FLEET_PLACEMENT !== "off";
+  /** @type {ReturnType<FleetDigest["targetOf"]>} */
+  let claimsTarget = null;
+  /** @type {import("./fleet-claims.mjs").Claims | null} */
+  let claimsRead = null;
+  if (placing && fleet?.claimsNow && home && holds !== null)
+    try {
+      claimsTarget = fleet.targetOf(loadConfig({ env }).config, env);
+      claimsRead = claimsTarget ? fleet.claimsNow({ store: claimsTarget.store }) : null;
+    } catch (e) {
+      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no claim read`);
+    }
+  const target = claimsTarget;
+  /** @type {string[]} */
+  const lanes =
+    placing && away && target && claimsRead
+      ? claimsRead.claims
+          .filter((c) => c.state === "running" && c.machine === homeMe && c.project === target.project)
+          .map((c) => c.topic)
+      : [];
+  return { placing, claimsTarget, claimsRead, lanes };
+}
+
+/**
+ * The resume after a limit (resumePrep): its claims, its lines (RESUMELINES, the caller's to
+ * print) and each session it takes marked `resuming` in G's facts. A failure: whatever was
+ * claimed before stays the resume's.
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {Pick<ReturnType<typeof limitsOf>, "drain" | "swap" | "limited">} lim
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv } & Pick<ReturnType<typeof claimsOf>,
+ *   "placing" | "claimsTarget" | "claimsRead" | "lanes"> & { away: boolean }} opts
+ */
+function resumeOf(
+  p,
+  g,
+  { drain, swap, limited },
+  { dryRun, env, placing, away, claimsTarget, claimsRead, lanes },
+) {
+  /** @type {ReturnType<typeof resumePrep>} */
+  let resume;
+  /** @type {string[]} */
+  const resumeLines = [];
+  const resumeOut = (/** @type {string} */ l) => void resumeLines.push(l);
+  try {
+    // The swap's hold reaches the resume too: nothing reopens while old-account sessions hand off (RISA-1146).
+    resume = resumePrep(p, g, swap?.step.holding && !limited ? { ...drain, ...g.facts.drain } : drain, {
+      dryRun,
+      env,
+      out: resumeOut,
+      lanes: placing && away && claimsTarget && claimsRead ? lanes : undefined,
+    });
+  } catch (e) {
+    resumeOut(`resume: ${e instanceof Error ? e.message : String(e)}`);
+    resume = {
+      decision: { claim: [], clear: [], report: null, drop: [], acts: [], waits: [], reports: [] },
+      resuming: new Set(Object.keys(readState(p.state).resume?.claimed ?? {})),
+    };
+  }
+  for (const s of g.facts.sessions) if (resume?.resuming.has(s.name)) s.resuming = true;
+  return { resume, resumeLines };
+}
+
+/**
+ * The resume's acts: ending a live stalled session, or this tick's one resume. Another
+ * machine's home: only a claimed lane's resume (laneCare), its open alone. Whether it acted.
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {ReturnType<typeof resumePrep> | undefined} resume
+ * @param {{ homeBlocked: string | null, laneCare: boolean, choice: import("./dispatch-pick.mjs").Pick,
+ *   now: number, out: (l: string) => void, env: NodeJS.ProcessEnv }} opts
+ */
+function resumeActStep(p, g, resume, { homeBlocked, laneCare, choice, now, out, env }) {
+  const resumeHere = !resume
+    ? null
+    : !homeBlocked
+      ? resume.decision
+      : laneCare && choice.action === "resume"
+        ? {
+            ...resume.decision,
+            acts: resume.decision.acts.filter((a) => a.type === "open" && a.session === choice.session),
+          }
+        : null;
+  if (!resumeHere?.acts.length) return false;
+  try {
+    return resumeActs(p, resumeHere, { now, out, env, headless: headlessNames(g) });
+  } catch (e) {
+    out(`resume: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
+
+/**
+ * The lanes' accounts (account.mjs laneAccountStep: a lane whose own account runs dry moves)
+ * and the lane step (fleet-claims.mjs laneStep), home or not: this machine's lanes' claims.
+ * Each failure is one line.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number, acct: AccountsNow, dryRun: boolean,
+ *   out: (l: string) => void, placing: boolean, claimsTarget: ReturnType<FleetDigest["targetOf"]>,
+ *   claimsRead: import("./fleet-claims.mjs").Claims | null, homeMe: string, holds: boolean | null,
+ *   rows: any[], worktrees: any[], claimed: string | null, account: (topic: string) => string | null }} opts
+ */
+function laneSteps(p, opts) {
+  const { fleet, env, now, acct, dryRun, out, placing, claimsTarget, claimsRead } = opts;
+  try {
+    for (const l of laneAccountsTick(p, { fleet, env, now, acct, dryRun })) out(l);
+  } catch (e) {
+    out(`lane account: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (placing && claimsTarget && claimsRead)
+    try {
+      const said = laneTick(p, {
+        fleet,
+        target: claimsTarget,
+        claims: claimsRead,
+        machine: opts.homeMe,
+        home: opts.holds === true,
+        rows: opts.rows,
+        claimed: opts.claimed,
+        env,
+        now,
+        dryRun,
+        worktrees: opts.worktrees,
+        account: opts.account,
+      });
+      for (const l of said) out(l);
+    } catch (e) {
+      out(`fleet: the lane step: ${e instanceof Error ? e.message : String(e)}`);
+    }
+}
+
+/**
+ * The pickup: lines pushed to origin/dev reach the main checkout. Beside the pick, never in
+ * its way: a failure is one line.
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {{ dryRun: boolean, out: (l: string) => void, env: NodeJS.ProcessEnv }} opts
+ */
+function pickupStep(p, g, { dryRun, out, env }) {
+  const now = g.facts.now;
+  const everyMs = pickupEvery(env.RISA_PICKUP_EVERY);
+  if (!pickupDue(g.state, now, { paused: g.facts.paused, everyMs })) return;
+  if (dryRun) return void out(`pickup: would run ${toolCmd.prd} dev-sync`);
+  updateState(p.state, (s) => void (s.lastPickup = now));
+  const r = run("bash", [join(HERE, "prd.sh"), "dev-sync", "the dispatcher's pickup"], {
+    cwd: p.main,
+    timeout: PICKUP_TIMEOUT_MS,
+  });
+  const last = (r.err || r.out).split("\n").pop() || "";
+  if (!r.ok) out(`pickup: failed (exit ${r.code ?? "timeout"}): ${last}`);
+  else if (!/already has/.test(last)) out(`pickup: ${last}`);
+}
+
+/**
+ * The drain's actions (drainStep), then the job tick (job-tick.mjs: a job's re-arm or
+ * report); a failure is one line each. Whether the drain acted.
+ * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
+ * @param {ReturnType<typeof limitsOf>} lim
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} opts
+ */
+function drainJobsStep(p, g, { drain, swap, swapError, auto, acct }, { dryRun, env, out }) {
+  let watched = false;
+  try {
+    if (swapError) out(swapError);
+    watched = drainStep(p, g, drain, { dryRun, env, out, account: acct.account, swap, auto });
+  } catch (e) {
+    out(`usage: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  try {
+    jobStep(p, /** @type {any} */ (g.facts).drain.state, { dryRun, env, out });
+  } catch (e) {
+    out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  return watched;
+}
+
+/**
+ * The outage tick (fleet-state-3-2): a marked checkout whose gather failed on a down or old
+ * hub. It gathers again without the asks (a failure there ends it as any gather failure
+ * does) and runs only the steps that tend running work and read no ask: the heartbeat, the
+ * usage limits, the home step and the message watcher, the claims read, the resume after a
+ * limit, the lanes' accounts and claims, the pickup, the drain's actions and the job tick.
+ * Nothing starts, plans, reopens or asks. Its action is `resume` or `none`.
+ * @param {ReturnType<typeof pathsOf>} p
+ * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, home: typeof homeModule, fleet: FleetDigest | null,
+ *   watcher: Watcher | null, lines: string[], out: (l: string) => void, ended: () => any,
+ *   say: (l: string) => void, mail: any }} opts
+ */
+function outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, say, mail }) {
+  let g;
+  try {
+    g = gather(p, env, { asks: false });
+  } catch (e) {
+    out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
+    return ended();
+  }
+  const { facts } = g;
+  const now = facts.now;
+  // The heartbeat (`status`'s last tick).
+  if (!dryRun) updateState(p.state, (s) => void (s.lastTickAt = now));
+  const lim = limitsOf(p, g, env, out);
+  const hs = homeStepOf(p, g, { home, now, dryRun, env });
+  const { homeLines, homeBlocked, holds, homeMe, away } = hs;
+  watcherStep(p, { home, holds, homeRead: hs.homeRead, watcher, dryRun, env, homeLines });
+  const claims = claimsOf({ fleet, home, holds, away, homeMe, env, homeLines });
+  const { resume, resumeLines } = resumeOf(p, g, lim, { dryRun, env, away, ...claims });
+  // The resume's open, the tick's one action; another machine's home passes only a claimed lane's.
+  const open = resume?.decision.acts.find((a) => a.type === "open");
+  const laneCare =
+    open?.type === "open" &&
+    Boolean(homeBlocked) &&
+    claims.lanes.some((t) => open.session === `prd-${t}` || open.session === `plan-${t}`);
+  /** @type {import("./dispatch-pick.mjs").Pick} */
+  const choice =
+    open?.type === "open" && (!homeBlocked || laneCare)
+      ? { action: "resume", session: open.session, worktree: open.worktree, why: open.why, reasons: [] }
+      : { action: "none", why: "the hub is out", reasons: [] };
+  if (choice.action === "resume") lines.push(...formatPick(choice));
+  lines.push(...resumeLines, ...homeLines);
+  laneSteps(p, {
+    fleet,
+    env,
+    now,
+    acct: lim.acct,
+    dryRun,
+    out,
+    ...claims,
+    homeMe,
+    holds,
+    rows: facts.rows,
+    worktrees: facts.worktrees,
+    claimed: null,
+    account: () => accountNameOf(lim.acct.account, env),
+  });
+  pickupStep(p, g, { dryRun, out, env });
+  let acted = drainJobsStep(p, g, lim, { dryRun, env, out });
+  if (dryRun) {
+    out("(dry run: nothing written, nothing opened)");
+    for (const l of lines) say(l);
+    return { lines, action: choice.action, acted: false, mail, laneCare: false };
+  }
+  if (resumeActStep(p, g, resume, { homeBlocked, laneCare, choice, now, out, env })) acted = true;
+  for (const l of lines) say(l);
+  return { lines, action: choice.action, acted: choice.action !== "none" || acted, mail, laneCare };
+}
+
 // ---- one tick --------------------------------------------------------------------
 
 /** A number knob from the environment: unset, not a number or negative, the default. */
@@ -4190,10 +4760,13 @@ export function tick(
     ),
     pinMarks = hubPinMarks,
     hub = /** @type {((op: string, args?: any) => any) | null} */ (null),
+    outage = /** @type {typeof outageCheck | null} */ (outageCheck),
   } = {},
 ) {
   const lines = [];
   const out = (/** @type {string} */ l) => lines.push(l);
+  /** The pin-bump marks pinRefusalStep read; null: no hub, or it couldn't be read. */
+  let pinRecords = /** @type {import("./pin-bump.mjs").PinMark[] | null} */ (null);
   // Listed first, so every return hands them back (the wake, runLoop's `woken`).
   const mail = undeliveredIds(p.main, env);
   /** The tick ended early: its lines said, nothing acted. */
@@ -4207,16 +4780,24 @@ export function tick(
     out(`asks: the hub went down mid-tick (${/** @type {Error} */ (e).message}); this tick ends here`);
     return ended();
   };
+  // The hub outage check (hub-outage.mjs, RISA-1460), first, in every checkout: a notice
+  // only, its result read for nothing but these lines. A dry run probes nothing.
+  if (!dryRun && outage) outageStep(outage, { env, out });
+  // The asks queue (RISA-1826): a marked checkout's queued asks filed before the gather, so
+  // this tick's pick sees them. A down hub is no line; the gather below says it.
+  if (asksOnHub(p.asks)) queueStep(p, { dryRun, env, hub, out });
   let g;
   try {
     g = gather(p, env);
   } catch (e) {
-    // A marked checkout's asks live on the hub alone: with it down the tick is skipped, said
-    // once per outage (`hubDown`, cleared by the next tick that gathers).
+    // A marked checkout's asks live on the hub alone: with it down or old the outage tick
+    // tends running work, said once per outage (`hubDown`, cleared by the next tick that
+    // gathers in full).
     if (hubOut(e) && asksOnHub(p.asks)) {
-      if (dryRun || !readState(p.state).hubDown) out(HUB_DOWN_LINE);
+      if (dryRun || !readState(p.state).hubDown)
+        out(/** @type {any} */ (e)?.name === "HubOld" ? HUB_OLD_LINE : HUB_DOWN_LINE);
       if (!dryRun) updateState(p.state, (s) => void (s.hubDown = true));
-      return ended();
+      return outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, say, mail });
     }
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     return ended();
@@ -4234,10 +4815,11 @@ export function tick(
       updateState(p.state, (s) => void (s.standing = g.standing));
     // The pause that lifts when its item ships (--pause --until), before the pick.
     if (facts.paused && g.state.paused?.until) holdStep(p, g, { env, out, list: releases });
-    // The pin bump, after the hold step: a pause lifted this tick bumps the same tick. A
-    // machine with no hub (none configured, nothing injected) has no releases to read.
+    // The pin bump's refusals, before the work switch and home gate (pinRefusalStep); its
+    // filing waits for the home gate below. A machine with no hub (none configured, nothing
+    // injected) has no releases to read.
     if (releases !== listReleases || hubConfigured(env))
-      pinStep(p, g, { env, out, list: releases, marks: pinMarks });
+      pinRecords = pinRefusalStep(p, { env, out, marks: pinMarks });
     // Due defaults first, so a question whose session died still settles and
     // its reopened session finds the answer (a dry run writes nothing).
     let settled = [];
@@ -4331,14 +4913,31 @@ export function tick(
             ? `ask ${id} ${a.answeredAt ? `answered "${a.answer}" (unclear)` : "dismissed"}: asking again`
             : `ask ${id} is gone: asking again`,
         );
+      // A planner's count is its topic's (rules 2 and 6): the answer resets that too.
+      const planTopic = session.startsWith("plan-") ? session.slice(5) : null;
       updateState(p.state, (s) => {
         delete s.asked?.[session];
         if (what) delete s.reopens?.[session];
+        if (what && planTopic) delete s.planRestarts?.[planTopic];
       });
       if (what) delete facts.reopens[session];
+      if (what && planTopic && facts.planRestarts) delete facts.planRestarts[planTopic];
+    }
+    // A planner's restart count resets once its row's draft clears (a finished plan).
+    const restarts = facts.planRestarts ?? {};
+    const restartsKept = planRestartsKept(restarts, facts.rows);
+    const restartsGone = Object.keys(restarts).filter((t) => !(t in restartsKept));
+    if (restartsGone.length) {
+      updateState(p.state, (s) => {
+        for (const t of restartsGone) delete s.planRestarts?.[t];
+      });
+      for (const t of restartsGone) delete restarts[t];
     }
     // A reopened session live long enough has recovered; a count without a worktree is stale.
-    const wtSessions = new Set(facts.worktrees.map((w) => w.branch.replace(/^(prd|plan)\/(.*)$/, "$1-$2")));
+    // A detached plan checkout's session is read from its folder's name (plan-<topic>).
+    const wtSessions = new Set(
+      facts.worktrees.map((w) => (w.detached ? w.name : w.branch.replace(/^(prd|plan)\/(.*)$/, "$1-$2"))),
+    );
     const stale = Object.keys(facts.reopens).filter((name) => {
       const r = records.find((x) => x.name === name);
       if (!wtSessions.has(name)) return true;
@@ -4358,168 +4957,28 @@ export function tick(
     if (g.state.lastTidy === undefined) updateState(p.state, (s) => void (s.lastTidy ??= now));
   }
 
-  // The drain decision (drain.mjs): near a limit nothing new opens; past it, nothing opens a claude.
-  // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
-  const acct = accountsNow(env);
-  // The automatic swap (account.mjs autoSwapDecision): a usable backup makes the stop line drain.
-  /** @type {ReturnType<typeof autoSwapOf>} */
-  let auto = null;
-  try {
-    auto = autoSwapOf(p, g, env, acct);
-  } catch (e) {
-    out(`account swap: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
-  facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
-  // The account swap (drain.mjs swapActions): a managed session still on the old account holds
-  // the pick as draining (no start, plan or reopen; no allowance past it).
-  /** @type {ReturnType<typeof swapOf>} */
-  let swap = null;
-  /** @type {string | null} */
-  let swapError = null;
-  try {
-    swap = swapOf(p, g, env, acct);
-  } catch (e) {
-    swapError = `account swap: ${e instanceof Error ? e.message : String(e)}`;
-  }
-  if (swap?.step.holding && drain.state !== "limited")
-    facts.drain = {
-      state: "draining",
-      why: drain.state === "normal" ? swap.step.why : `${drain.why}; ${swap.step.why}`,
-      allow: null,
-    };
-  const limited = drain.state === "limited";
+  // The usage limits: the drain decision and the account swap (limitsOf).
+  const { acct, auto, drain, swap, swapError, limited } = limitsOf(p, g, env, out);
   // The home (home.mjs, a project with `inbox` only): another machine's stops this one.
-  /** @type {string[]} */
-  const homeLines = [];
-  /** @type {string | null} */
-  let homeBlocked = null;
-  /** @type {string | null} */
-  let homeInbox = null;
-  /** Whether this machine holds the project's home (null: no home step ran). @type {boolean | null} */
-  let holds = null;
-  /** This machine's name, as the home step has it. */
-  let homeMe = "unknown";
-  /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
-  let keepsInbox = false;
-  /** Whether the homes file, read, names another machine as the project's home (fleet-placement-2). */
-  let away = false;
-  /** Whether the home step read the home (away or unknown included): the message watcher may run. */
-  let homeRead = false;
-  if (home)
-    try {
-      const h = home.homeTick({
-        main: p.main,
-        state: g.state.home,
-        now,
-        dryRun,
-        env,
-        report: (text) => {
-          const r = run(
-            "node",
-            [
-              join(HERE, "ask.mjs"),
-              "ask",
-              "--topic",
-              "dispatch",
-              "--report",
-              text,
-              "--session",
-              HOME_SESSION,
-            ],
-            { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
-          );
-          if (!r.ok) homeLines.push(`home: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
-          return r.ok;
-        },
-      });
-      if (h) {
-        homeLines.push(...h.lines);
-        homeBlocked = h.blocked;
-        homeInbox = h.inboxWhy;
-        holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
-        homeMe = h.me ?? homeMe;
-        keepsInbox = h.keepsInbox === true;
-        away = Boolean(h.away?.[h.name]);
-        homeRead = true;
-        if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
-      }
-    } catch (e) {
-      homeBlocked = `the home couldn't be read (${e instanceof Error ? e.message : String(e)})`;
-      homeInbox = homeBlocked;
-      homeLines.push(`home: ${homeBlocked}: nothing starts, plans, reopens or is kept alive here`);
-      holds = false;
-    }
+  const { homeLines, homeBlocked, homeInbox, holds, homeMe, keepsInbox, away, homeRead } = homeStepOf(p, g, {
+    home,
+    now,
+    dryRun,
+    env,
+  });
+  // The pin bump (RISA-1608), once the home gate is known: only where work may start, so its
+  // backlog session can open; a pause lifted this tick (the hold step) bumps the same tick.
+  if (!dryRun && pinRecords && !homeBlocked)
+    pinStep(p, g, { env, out, list: releases, marks: pinMarks, records: pinRecords });
+  // The machine move (self-healing-3): the link follows the hub's newest release, whatever the
+  // work switch and the home gate say (the link is the machine's).
+  if (!dryRun) moveStep(p, { env, out, list: releases, now });
+  // The tag proposal (self-healing-3): Risa's own repo, at its home, with the work switch on.
+  if (!dryRun && !homeBlocked && !workOffWhy(g.facts.work) && tagHere(env)) tagStep(p, g, { env, out });
   // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
-  // The message watcher (message-pickup.mjs), after the home step and paused or not: a
-  // message is not work. Only the long-running loop passes a real one; a dry run prints.
-  // Home mode where this machine holds the home, away mode where the home is elsewhere or
-  // unknown. A live one whose project has no inbox any more (no home step) is stopped, and
-  // one whose inbox store or mode changed since its start (its record beside the lock)
-  // restarted.
-  const lockFile = join(p.loops, WATCH_LOCK);
-  const live = lockHolder(lockFile);
-  if ((home && holds !== null) || (holds === null && live && (watcher || dryRun))) {
-    /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
-    let inbox;
-    const awayMode = holds === false;
-    if (holds !== null)
-      try {
-        inbox = inboxKey(inboxStore(loadConfig({ env }).config), awayMode);
-      } catch {
-        inbox = undefined;
-      }
-    const on = holds !== null && env.RISA_MESSAGES_WATCH !== "off" && (holds === true || homeRead);
-    const was = live !== null ? watchedInbox(p) : null;
-    const changed = live !== null && inbox !== undefined && inbox !== was;
-    const a = watcherAction({ holds: on, alive: live !== null, changed });
-    const why =
-      holds === null
-        ? "the project has no inbox any more"
-        : env.RISA_MESSAGES_WATCH === "off"
-          ? "RISA_MESSAGES_WATCH is off"
-          : "the home couldn't be read";
-    /** Why a restart: the mode moved, or the store. */
-    const moved =
-      was !== null && inbox != null && inboxKey(JSON.parse(was), false) === inboxKey(JSON.parse(inbox), false)
-        ? `it moves to ${awayMode ? "away" : "home"} mode`
-        : "its inbox store changed";
-    const mode = awayMode ? " in away mode" : "";
-    /** Starts one and records its inbox store and mode; its pid. */
-    const start = () => {
-      const pid = watcher?.spawn(p.main, env, { away: awayMode });
-      recordWatchedInbox(p, inbox ?? null);
-      return pid;
-    };
-    try {
-      if (a !== "none" && dryRun)
-        homeLines.push(
-          `messages: would ${a} the watcher${a === "stop" ? "" : mode}${live ? ` (pid ${live})` : ""}`,
-        );
-      else if (a === "start" && watcher) {
-        const pid = start();
-        homeLines.push(`messages: started the watcher${mode}${pid ? ` (pid ${pid})` : ""}`);
-      } else if (a === "stop" && watcher && live) {
-        watcher.kill(live);
-        recordWatchedInbox(p, null);
-        homeLines.push(`messages: stopped the watcher (pid ${live}): ${why}`);
-      } else if (a === "restart" && watcher && live) {
-        watcher.kill(live);
-        recordWatchedInbox(p, null);
-        // The new one takes the lock only once the old one's exit frees it: wait a little.
-        for (const until = Date.now() + 2000; lockHolder(lockFile) && Date.now() < until;) pause(50);
-        if (lockHolder(lockFile))
-          homeLines.push(`messages: stopped the watcher (pid ${live}): ${moved}; the next tick starts one`);
-        else {
-          const pid = start();
-          homeLines.push(`messages: restarted the watcher${mode} (pid ${live} -> ${pid ?? "?"}): ${moved}`);
-        }
-      }
-    } catch (e) {
-      homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
-    }
-  }
+  // The message watcher (message-pickup.mjs), after the home step and paused or not.
+  watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines });
   // The answers given on other machines (fleet-asks.mjs), only while this machine holds
   // the home: applied before the pick, so this tick's pick sees them.
   if (fleet?.answersStep && home && holds === true)
@@ -4580,28 +5039,16 @@ export function tick(
         homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no budget applied`);
       }
   }
-  // The claims (fleet-claims.mjs, RISA-1194): the store's last fetched copy, read wherever
-  // the project has a store (the lane step's too); at home, applied after the budget.
-  const placing = env.RISA_FLEET_PLACEMENT !== "off";
-  /** @type {ReturnType<FleetDigest["targetOf"]>} */
-  let claimsTarget = null;
-  /** @type {import("./fleet-claims.mjs").Claims | null} */
-  let claimsRead = null;
-  if (placing && fleet?.claimsNow && home && holds !== null)
-    try {
-      claimsTarget = fleet.targetOf(loadConfig({ env }).config, env);
-      claimsRead = claimsTarget ? fleet.claimsNow({ store: claimsTarget.store }) : null;
-    } catch (e) {
-      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no claim read`);
-    }
-  // Away from the home, placement on: the topics this machine holds a running claim for here.
-  /** @type {string[]} */
-  const lanes =
-    placing && away && claimsTarget && claimsRead
-      ? claimsRead.claims
-          .filter((c) => c.state === "running" && c.machine === homeMe && c.project === claimsTarget.project)
-          .map((c) => c.topic)
-      : [];
+  // The claims (fleet-claims.mjs, RISA-1194): the store's last fetched copy (claimsOf).
+  const { placing, claimsTarget, claimsRead, lanes } = claimsOf({
+    fleet,
+    home,
+    holds,
+    away,
+    homeMe,
+    env,
+    homeLines,
+  });
   if (claimsTarget && claimsRead && fleet?.applyClaims && holds === true) {
     const r = fleet.applyClaims(pickFacts, claimsRead, { project: claimsTarget.project, machine: homeMe });
     pickFacts = r.facts;
@@ -4609,29 +5056,13 @@ export function tick(
   }
   // The resume after a limit: its claims before the pick, so the pick never counts them; after
   // the home step and the claims read, so away from the home it takes this machine's lanes only.
-  /** @type {ReturnType<typeof resumePrep>} */
-  let resume;
   // Its lines follow the pick's head.
-  /** @type {string[]} */
-  const resumeLines = [];
-  const resumeOut = (/** @type {string} */ l) => void resumeLines.push(l);
-  try {
-    // The swap's hold reaches the resume too: nothing reopens while old-account sessions hand off (RISA-1146).
-    resume = resumePrep(p, g, swap?.step.holding && !limited ? { ...drain, ...facts.drain } : drain, {
-      dryRun,
-      env,
-      out: resumeOut,
-      lanes: placing && away && claimsTarget && claimsRead ? lanes : undefined,
-    });
-  } catch (e) {
-    resumeOut(`resume: ${e instanceof Error ? e.message : String(e)}`);
-    // Whatever was claimed before stays the resume's.
-    resume = {
-      decision: { claim: [], clear: [], report: null, drop: [], acts: [], waits: [], reports: [] },
-      resuming: new Set(Object.keys(readState(p.state).resume?.claimed ?? {})),
-    };
-  }
-  for (const s of facts.sessions) if (resume?.resuming.has(s.name)) s.resuming = true;
+  const { resume, resumeLines } = resumeOf(
+    p,
+    g,
+    { drain, swap, limited },
+    { dryRun, env, placing, away, claimsTarget, claimsRead, lanes },
+  );
   // A dead session stalled on a limit still ahead (its own account's) waits for the resume;
   // with the usage watch off (RISA_USAGE_WATCH=off) none does: the pick reopens it.
   /** @type {Set<string>} */
@@ -4894,68 +5325,30 @@ export function tick(
     out(`unblock: failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  // The lane's account (account.mjs laneAccountStep): a lane whose own account runs dry moves.
-  try {
-    lines.push(...laneAccountsTick(p, { fleet, env, now, acct, dryRun }));
-  } catch (e) {
-    out(`lane account: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  // The lanes' accounts and claims (laneSteps), home or not.
+  laneSteps(p, {
+    fleet,
+    env,
+    now,
+    acct,
+    dryRun,
+    out,
+    placing,
+    claimsTarget,
+    claimsRead,
+    homeMe,
+    holds,
+    rows: facts.rows,
+    worktrees: facts.worktrees,
+    claimed: placed ?? (started?.start ? (choice.topic ?? null) : null),
+    account: (topic) => accountOfStart(topic)?.account.name ?? accountNameOf(acct.account, env),
+  });
 
-  // The lane step (fleet-claims.mjs laneStep), home or not: this machine's lanes' claims.
-  if (placing && claimsTarget && claimsRead)
-    try {
-      lines.push(
-        ...laneTick(p, {
-          fleet,
-          target: claimsTarget,
-          claims: claimsRead,
-          machine: homeMe,
-          home: holds === true,
-          rows: facts.rows,
-          claimed: placed ?? (started?.start ? (choice.topic ?? null) : null),
-          env,
-          now,
-          dryRun,
-          worktrees: facts.worktrees,
-          account: (topic) => accountOfStart(topic)?.account.name ?? accountNameOf(acct.account, env),
-        }),
-      );
-    } catch (e) {
-      out(`fleet: the lane step: ${e instanceof Error ? e.message : String(e)}`);
-    }
+  // The pickup: beside the pick, never in its way.
+  pickupStep(p, g, { dryRun, out, env });
 
-  // The pickup: lines pushed to origin/dev reach the main checkout. Beside the
-  // pick, never in its way: a failure is one line.
-  const everyMs = pickupEvery(env.RISA_PICKUP_EVERY);
-  if (pickupDue(g.state, now, { paused: facts.paused, everyMs })) {
-    if (dryRun) out(`pickup: would run ${toolCmd.prd} dev-sync`);
-    else {
-      updateState(p.state, (s) => void (s.lastPickup = now));
-      const r = run("bash", [join(HERE, "prd.sh"), "dev-sync", "the dispatcher's pickup"], {
-        cwd: p.main,
-        timeout: PICKUP_TIMEOUT_MS,
-      });
-      const last = (r.err || r.out).split("\n").pop() || "";
-      if (!r.ok) out(`pickup: failed (exit ${r.code ?? "timeout"}): ${last}`);
-      else if (!/already has/.test(last)) out(`pickup: ${last}`);
-    }
-  }
-
-  // The drain's actions: beside the pick; a failure is one line.
-  let watched = false;
-  try {
-    if (swapError) out(swapError);
-    watched = drainStep(p, g, drain, { dryRun, env, out, account: acct.account, swap, auto });
-  } catch (e) {
-    out(`usage: ${e instanceof Error ? e.message : String(e)}`);
-  }
-
-  // The job tick (job-tick.mjs), after the drain: a job's re-arm or report; a failure is one line.
-  try {
-    jobStep(p, facts.drain.state, { dryRun, env, out });
-  } catch (e) {
-    out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  // The drain's actions and the job tick: beside the pick; a failure is one line each.
+  let watched = drainJobsStep(p, g, { drain, swap, swapError, auto, acct }, { dryRun, env, out });
 
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
   // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
@@ -5201,24 +5594,8 @@ export function tick(
 
   if (requested(false)) keptActed = true;
 
-  // The resume's acts: ending a live stalled session, or this tick's one resume. Another
-  // machine's home: only a claimed lane's resume (laneCare), its open alone.
-  const resumeHere = !resume
-    ? null
-    : !homeBlocked
-      ? resume.decision
-      : laneCare && choice.action === "resume"
-        ? {
-            ...resume.decision,
-            acts: resume.decision.acts.filter((a) => a.type === "open" && a.session === choice.session),
-          }
-        : null;
-  if (resumeHere?.acts.length)
-    try {
-      if (resumeActs(p, resumeHere, { now, out, env, headless: headlessNames(g) })) keptActed = true;
-    } catch (e) {
-      out(`resume: ${e instanceof Error ? e.message : String(e)}`);
-    }
+  // The resume's acts: ending a live stalled session, or this tick's one resume.
+  if (resumeActStep(p, g, resume, { homeBlocked, laneCare, choice, now, out, env })) keptActed = true;
 
   switch (choice.action) {
     case "start":
@@ -5303,6 +5680,12 @@ export function tick(
         accountAt: opensOn ? new Date(now).toISOString() : undefined,
       });
       const model = plannerModel(facts.rows.find((r) => r.topic === topic));
+      // A plan of a draft row restarts its stopped planner: counted once it opened (rule 6),
+      // against the count rule 2's reopens share.
+      const restarted = () => {
+        if (choice.action === "plan" && facts.rows.find((r) => r.topic === topic)?.state === "draft")
+          updateState(p.state, (s) => countRestart(s, topic));
+      };
       const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };
       // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
       let failed = "";
@@ -5316,14 +5699,17 @@ export function tick(
       if (kinds.includes(kind)) {
         const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
         if (bg.ok) {
+          restarted();
           out(`  ${session}: started headless (${result(bg)})`);
           break;
         }
         failed = `headless launch failed (${(bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`}); `;
       }
       const opened = openTab(sessionLine(line), session);
-      if (opened.ok) out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
-      else {
+      if (opened.ok) {
+        restarted();
+        out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
+      } else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
         out(`  ${session}: ${failed}${neverOpened(opened)}${fresh ? undo(false) : ""}${unplace()}`);
@@ -5361,10 +5747,12 @@ export function tick(
           cwd: p.main,
         },
       );
-      // Counted only once its tab opened: one that never did is retried uncounted.
+      // Counted only once its tab opened: one that never did is retried uncounted. A planner's
+      // reopen counts against its topic's restarts (shared with rule 6's plan of a draft).
       if (r.ok)
         updateState(p.state, (s) => {
-          s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
+          if (session.startsWith("plan-")) countRestart(s, session.slice(5));
+          else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
         });
       out(`  ${session}: ${r.ok ? result(r) : neverOpened(r)}`);
       break;

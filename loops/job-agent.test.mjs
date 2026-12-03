@@ -18,7 +18,7 @@ import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { agentPrompt, isResult, resultPath, stopHook } from "./job-agent.mjs";
+import { agentPrompt, isResult, parseAgentArgs, resultPath, stopHook } from "./job-agent.mjs";
 import { readRecords } from "./job.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 
@@ -75,11 +75,28 @@ describe("agentPrompt and isResult", () => {
   });
 });
 
+describe("parseAgentArgs", () => {
+  const model = (/** @type {string[]} */ opts) => parseAgentArgs([...opts, "--", "Plan it."]).model;
+
+  it("gives a planner kind its model, an explicit --model winning in either order", () => {
+    expect(model([])).toBe("opus");
+    expect(model(["--planner", "card"])).toBe("opus");
+    expect(model(["--planner", "prd"])).toBe("fable");
+    expect(model(["--planner", "prd", "--model", "sonnet"])).toBe("sonnet");
+    expect(model(["--model", "sonnet", "--planner", "prd"])).toBe("sonnet");
+  });
+
+  it("refuses another planner kind, naming card and prd", () => {
+    expect(() => model(["--planner", "other"])).toThrow(/card or prd/);
+  });
+});
+
 describe("the job modules alone", () => {
   it("load and run with no other module beside them (the dispatch fixture copies only these)", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
-      for (const f of ["job.mjs", "job-tick.mjs", "job-agent.mjs"]) copyFileSync(join(HERE, f), join(dir, f));
+      for (const f of ["job.mjs", "job-tick.mjs", "job-agent.mjs", "job-watch-rules.mjs"])
+        copyFileSync(join(HERE, f), join(dir, f));
       const jobs = join(dir, "jobs");
       mkdirSync(jobs);
       writeFileSync(join(jobs, "x-1.result.json"), JSON.stringify({ at: "2026-01-02T03:04:05Z", text: "t" }));

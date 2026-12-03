@@ -13,7 +13,8 @@
 // - sweepStanding({ main, project, env, hub }): the runner. No hub configured (hubConfigured):
 //   { status: "no-hub" }, nothing read. Else it takes the lock (a folder beside the run log,
 //   made by mkdirSync without recursive, so one run holds it; one older than 10 minutes is
-//   stale and taken; a fresh held one: { status: "running" }), notes its start, reads the
+//   stale and taken; a fresh held one: { status: "running" }), notes its start (the earlier of
+//   now() and the lock's mtime, so a write after it never carries an older mtime), reads the
 //   stamp (the last good run's start), and with nothing changed since returns
 //   { status: "nothing" }: no hub call, no stamp. Else it puts the rows per kind and, only
 //   once every put succeeded, stamps its start: { status: "put", rows, files }. A down hub
@@ -24,15 +25,43 @@
 // RISA_RUN_LOG, else beside RISA_SESSIONS_DIR, else <main>/.loops/.run-log.jsonl); the stamp <main>/.loops/.cost-sweep.json;
 // the lock .cost-sweep.lock beside the run log. `cost.mjs ledger --standing` runs it, and
 // session.sh starts that at each standing session's start.
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+//
+// - backfillNamed(main, { env }): the one-time backfill for named backlog sessions
+//   (`backlog-<name>`) that ran before their hooks tagged them (RISA-1813): each top-level
+//   transcript of MAIN's project folder whose custom title (within its first 20 lines) is
+//   `backlog - <name>[ (…)]` gets its `session-claude` event, once per id, and the stamp
+//   goes, so the next sweep reads these older files. It does both under the sweep's lock
+//   (RISA-1845: a sweep in flight would otherwise stamp over the removal): while a fresh
+//   run holds it, it retries every second for up to BACKFILL_WAIT_MS (30 s, never past
+//   STALE_LOCK_MS), then gives { status: "running" }, nothing tagged and the stamp left.
+//   `cost.mjs ledger --standing --backfill` runs it before the sweep (and exits 1 on
+//   "running"); nothing runs it at a session's start.
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { hubConfigured, parseTranscript } from "./cost.mjs";
+import { claudeProjects, projectFolder } from "./host.mjs";
 import { putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
-import { runLogPath } from "./run-log.mjs";
+import { appendEvent, runLogPath } from "./run-log.mjs";
 
 /** A lock older than this is a dead run's. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
+
+/** How long a backfill waits for a fresh sweep's lock, and how often it retries. */
+export const BACKFILL_WAIT_MS = Math.min(30_000, STALE_LOCK_MS);
+const BACKFILL_RETRY_MS = 1000;
+
+const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** The subagents folder beside a session transcript: <dir>/<id>/subagents. */
 const subagentsOf = (/** @type {string} */ transcript) =>
@@ -161,6 +190,15 @@ function takeLock(/** @type {string} */ lock, /** @type {number} */ now) {
   return false;
 }
 
+/** The mtime (ms) of the lock folder LOCK, else null. */
+function lockTime(/** @type {string} */ lock) {
+  try {
+    return statSync(lock).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
 /** A parsed row as the hub's: line, kind and subagent set. */
 const standingRow = (/** @type {any} */ r, /** @type {string} */ kind, /** @type {boolean} */ subagent) => ({
   id: r.id,
@@ -188,9 +226,13 @@ const standingRow = (/** @type {any} */ r, /** @type {string} */ kind, /** @type
 export function sweepStanding({ main, project, env = process.env, hub, now = Date.now }) {
   if (!hubConfigured(env)) return { status: "no-hub" };
   const { log, stamp, lock } = sweepPaths(main, env);
-  const start = now();
-  if (!takeLock(lock, start)) return { status: "running" };
+  const taken = now();
+  if (!takeLock(lock, taken)) return { status: "running" };
   try {
+    // The start on the filesystem's clock too (RISA-1850): a file's mtime comes from the
+    // kernel's coarse clock, which can lag now() by a tick, so a write after now() could
+    // carry an mtime below it; one after the lock was made carries the lock's or later.
+    const start = Math.min(taken, Math.floor(lockTime(lock) ?? taken));
     const events = readEvents(log);
     const read = standingTranscripts(events, { since: readStamp(stamp), files: filesOf(events) });
     if (!read.length) return { status: "nothing" };
@@ -216,6 +258,104 @@ export function sweepStanding({ main, project, env = process.env, hub, now = Dat
     mkdirSync(dirname(stamp), { recursive: true });
     writeFileSync(stamp, `${JSON.stringify({ since: new Date(start).toISOString() })}\n`);
     return { status: "put", rows: n, files: read.length };
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+/** A named backlog session's custom title: `backlog - <name>`, maybe a `(…)` after. */
+const NAMED_TITLE = /^backlog - ([a-z0-9-]+)( \(.*\))?$/;
+
+/** The first N lines of the file PATH ([] when unreadable), read in chunks. */
+function headLines(/** @type {string} */ path, n = 20) {
+  let fd;
+  try {
+    fd = openSync(path, "r");
+  } catch {
+    return [];
+  }
+  try {
+    const buf = Buffer.alloc(64 * 1024);
+    let text = "";
+    for (;;) {
+      const got = readSync(fd, buf, 0, buf.length, null);
+      if (!got) break;
+      text += buf.toString("utf8", 0, got);
+      if (text.split("\n").length > n) break;
+    }
+    return text.split("\n").slice(0, n);
+  } catch {
+    return [];
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The name in a transcript's custom title (`backlog - <name>`), else null. */
+function namedBacklog(/** @type {string} */ path) {
+  for (const line of headLines(path)) {
+    if (!line.includes('"custom-title"')) continue;
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (e?.type !== "custom-title" || typeof e.customTitle !== "string") continue;
+    const m = NAMED_TITLE.exec(e.customTitle);
+    return m ? m[1] : null;
+  }
+  return null;
+}
+
+/**
+ * Tags the named backlog sessions' transcripts of the checkout MAIN in its run log, once
+ * per id, and removes the sweep's stamp, both under the sweep's lock. FOUND: the named
+ * transcripts; TAGGED: the events appended. A fresh run holding the lock past WAITMS
+ * (capped at STALE_LOCK_MS; PAUSE between tries): { status: "running" }, nothing done.
+ * @param {string} main
+ * @param {{ env?: NodeJS.ProcessEnv, now?: () => number, waitMs?: number,
+ *   pause?: (ms: number) => void }} [opts]
+ * @returns {{ status: "running" } | { status: "tagged", tagged: number, found: number }}
+ */
+export function backfillNamed(
+  main,
+  { env = process.env, now = Date.now, waitMs = BACKFILL_WAIT_MS, pause: wait = pause } = {},
+) {
+  const folder = join(claudeProjects(env), projectFolder(main));
+  const { log, stamp, lock } = sweepPaths(main, env);
+  const retries = Math.floor(Math.min(waitMs, STALE_LOCK_MS) / BACKFILL_RETRY_MS);
+  for (let i = 0; !takeLock(lock, now()); i++) {
+    if (i >= retries) return { status: "running" };
+    wait(BACKFILL_RETRY_MS);
+  }
+  try {
+    let names = [];
+    try {
+      names = readdirSync(folder, { withFileTypes: true })
+        .filter((d) => d.isFile() && d.name.endsWith(".jsonl"))
+        .map((d) => d.name)
+        .sort();
+    } catch {
+      // no project folder
+    }
+    let tagged = 0;
+    let found = 0;
+    for (const file of names) {
+      const transcript = join(folder, file);
+      const name = namedBacklog(transcript);
+      if (!name) continue;
+      found++;
+      const fields = {
+        sessionKind: "backlog",
+        name: `backlog-${name}`,
+        id: file.replace(/\.jsonl$/, ""),
+        transcript,
+      };
+      if (appendEvent(log, "session-claude", fields, { once: ["id"] })) tagged++;
+    }
+    rmSync(stamp, { force: true });
+    return { status: "tagged", tagged, found };
   } finally {
     rmSync(lock, { recursive: true, force: true });
   }

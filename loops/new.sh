@@ -4,6 +4,7 @@
 #   new.sh prd <topic>          .loops/<topic>        prd/<topic>        from the trunk      stack
 #   new.sh slice <topic> <n>    .loops/<topic>-<n>    slice/<topic>/<n>  from prd/<topic>    plan's Stack field
 #   new.sh plan <topic>         .loops/plan-<topic>   plan/<topic>       from the trunk      no stack
+#                               (a store topic's: detached at the trunk, no branch; the row gets draft)
 #   new.sh hotfix <name>        .loops/hotfix-<name>  hotfix/<name>      from the trunk      no stack
 #
 # Options (before the kind): --slot N (pin a slot), --stack / --no-stack
@@ -262,7 +263,46 @@ if ((stack)); then
   trap '[[ -d $dir ]] || release_slot "$name"' ERR
 fi
 
-if git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
+# A store topic's planner (RISA-1280): with inbox.planning on, a topic whose plans are
+# the store's (plan-home.mjs planHome) or in neither place (the pull below makes it a
+# new store topic) gets a checkout detached at the trunk tip, and no plan/ branch: its
+# plans are saved to the store, and a branch is made there (`git switch -c`) only to
+# change area docs. A topic the trunk holds the PRD or plan of stays on its plan/
+# branch, as does an existing plan/ branch (resumed as before). A store that can't be
+# read leaves the branch.
+plan_detached=""
+if [[ $kind == plan && $(config_get inbox.planning 2>/dev/null || true) == true ]] &&
+  ! git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
+  plans_dir=$(config_get paths.plans)
+  in_repo=""
+  for ref in "origin/$trunk" "$base"; do
+    for k in plan prd; do
+      git -C "$main" cat-file -e "$ref:$plans_dir/$topic-$k.md" 2>/dev/null && in_repo=1
+    done
+  done
+  if [[ -z $in_repo ]]; then
+    plan_detached=1
+  else
+    home=$(
+      # shellcheck source=backlog-config.sh
+      source "$loops_lib_dir/backlog-config.sh"
+      backlog_config "$loops_lib_dir/.." || exit 2
+      # The topic first: a module path as the first argument runs config.mjs's own
+      # command (its isMain reads argv[1]).
+      cd "$main" && node --input-type=module -e '
+        const [topic, configMod, homeMod] = process.argv.slice(1);
+        const { loadConfig } = await import(configMod);
+        const { planHome } = await import(homeMod);
+        console.log(planHome(loadConfig().config, topic));
+      ' "$topic" "$loops_lib_dir/config.mjs" "$loops_lib_dir/../backlog/plan-home.mjs" 2>/dev/null
+    ) || home=""
+    [[ $home != store ]] || plan_detached=1
+  fi
+fi
+
+if [[ -n $plan_detached ]]; then
+  git -C "$main" worktree add --detach "$dir" "$base"
+elif git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
   echo "branch $branch exists: checking it out (base $base ignored)"
   git -C "$main" worktree add "$dir" "$branch"
 else
@@ -320,6 +360,32 @@ if [[ $kind == plan ]] && ((plan_from_store)); then
     echo "Warning: prefs pull failed: $dir has no copy of the store's preferences (risa backlog prefs pull there)" >&2
   fi
 fi
+# A planner's start (RISA-1280): its row gets the `draft` flag (added with it when there
+# is none), so the pick never starts a plan being written, and the draft's start is
+# stamped beside the skeptic records (plan-finish.mjs --start), so only a plan skeptic
+# verdict made since counts at its finish. A row already `draft` (a reopened planner)
+# keeps its stamp, so its predecessor's verdict still counts; a `standing` row (and a
+# fixes-* topic) has no planning phase and is left as it is. A failed write warns.
+if [[ $kind == plan && $topic != fixes-* ]]; then
+  row_flags=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null |
+    node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{console.log(JSON.parse(s).flags.join(",")||"-")}catch{}})') ||
+    row_flags=""
+  draft_set=""
+  case ",$row_flags," in
+    *,standing,* | *,draft,*) ;;
+    ,,) (cd "$main" && backlog_run prd add "$topic" flags=draft >/dev/null) && draft_set=1 ;;
+    *) (cd "$main" && backlog_run prd set "$topic" flags+=draft >/dev/null) && draft_set=1 ;;
+  esac
+  if [[ -n $draft_set ]]; then
+    echo "$topic: a draft in the PRD registry (risa land $plan_prefix$topic finishes it)"
+    (cd "$main" && node "$loops_lib_dir/plan-finish.mjs" --start "$topic") ||
+      echo "Warning: couldn't stamp $topic's draft start (node loops/plan-finish.mjs --start $topic)" >&2
+  elif [[ ,$row_flags, == *,draft,* ]]; then
+    echo "$topic: already a draft in the PRD registry (a reopened planner)"
+  elif [[ ,$row_flags, != *,standing,* ]]; then
+    echo "Warning: couldn't flag $topic draft in the PRD registry (risa backlog prd set $topic flags+=draft)" >&2
+  fi
+fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every
 # worktree, here).
 if project_command hooksInstall >/dev/null 2>&1; then run_project hooksInstall; fi
@@ -344,6 +410,8 @@ run_project install || {
 }
 
 prd=$(tool_command prd)
+on_what="on $branch (from $base)"
+[[ -z $plan_detached ]] || on_what="detached at $base (no branch: git switch -c $branch there only to change area docs)"
 if ((stack)); then
   # The hook writes the stack's env files, starts it, migrates and seeds; the
   # slot lease is ours to give back when it fails.
@@ -352,14 +420,14 @@ if ((stack)); then
     die "stack up failed for $name (it stays a worktree without a stack; $prd stack up $name tries again)"
   }
   echo
-  echo "Worktree $name ready (slot $slot) at $dir on $branch (from $base)"
+  echo "Worktree $name ready (slot $slot) at $dir $on_what"
   echo "  dev server   $prd serve      → $(fact url "$facts")"
   echo "  $(fact summary "$facts") (project $(fact project "$facts"))"
   echo "  tests        pnpm test:integration → $(fact summary "$test_facts")"
   echo "  browser      $prd browser --changed   (or one check: $prd browser <check>)"
 else
   echo
-  echo "Worktree $name ready (no stack) at $dir on $branch (from $base)"
+  echo "Worktree $name ready (no stack) at $dir $on_what"
   echo "  checks       pnpm check; integration tests use $(fact summary "$test_facts")"
   echo "  a stack      $prd stack up   (dev server, browser checks), $prd stack down when done"
 fi

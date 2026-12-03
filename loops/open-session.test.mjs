@@ -20,8 +20,8 @@ import {
 import { namesOf } from "./flavor.mjs";
 import "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { SESSION_SH as SESSION_FILES, copyLoops } from "./test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -53,10 +53,15 @@ ${status}
 // line), the AppleScript from stdin in $FAKE_STATE/osascript-script.
 // With $FAKE_STARTS set, its tab starts that session as session.sh would: a live
 // process (its pid also in $FAKE_STATE/started-pids) recorded with its start.
+// With $FAKE_RUN set, it runs the tab's own line in the background instead, as the
+// tab's shell would (session.sh on RISA_CLAUDE_BIN), its output in $FAKE_STATE/tab.log.
 const FAKE_OSASCRIPT = `#!/usr/bin/env bash
 echo "osascript $*" >> "$FAKE_LOG"
 printf '%s\\n' "$@" > "$FAKE_STATE/osascript-args"
 cat > "$FAKE_STATE/osascript-script"
+if [[ -n \${FAKE_RUN:-} ]]; then
+  bash -c "$2" </dev/null >>"$FAKE_STATE/tab.log" 2>&1 &
+fi
 if [[ -n \${FAKE_STARTS:-} ]]; then
   sleep 30 </dev/null >/dev/null 2>&1 &
   echo $! >> "$FAKE_STATE/started-pids"
@@ -137,8 +142,8 @@ beforeAll(() => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
-    roots: ["loops/open-session.mjs", "loops/session-names.mjs"],
-    extra: ["prd.sh", "lib.sh", "open-session.sh"],
+    roots: ["loops/open-session.mjs", ...SESSION_FILES.roots],
+    extra: ["prd.sh", "open-session.sh", ...SESSION_FILES.extra],
   });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
@@ -158,6 +163,8 @@ beforeAll(() => {
     writeFileSync(join(loops, topic, "plans", `${topic}-plan.md`), plan(status));
   }
   git(main, "worktree", "add", "-q", "-b", "plan/v", join(loops, "plan-v"), "dev");
+  // plan-w: a store topic's planner, a detached checkout of the trunk with no branch.
+  git(main, "worktree", "add", "-q", "--detach", join(loops, "plan-w"), "dev");
   git(main, "worktree", "add", "-q", "-b", "slice/auto/1", join(loops, "auto-1"), "prd/auto");
   git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
 }, 60_000);
@@ -725,6 +732,18 @@ describe("pnpm prd open", () => {
     );
   });
 
+  it("reopens a managed planner in a detached plan-<topic> checkout, its topic read from the folder", () => {
+    writeRecord("plan-w", { pid: 1, auto: true, managed: true, ended: "2026-11-21T00:00:00Z" });
+    ok(["plan-w"]);
+    expect(tabCommand()).toBe(
+      tabLine(
+        "plan-w",
+        "plan-w --auto --managed",
+        `--model opus --permission-mode auto --remote-control plan-w "$(${join(main, "loops/prompt.sh")} plan w --auto)"`,
+      ),
+    );
+  });
+
   it("--carry-on reaches the opener's choice: the saved conversation continues with the carry-on prompt", () => {
     writeRecord("plan-v", { pid: 1, auto: true, managed: true, ended: "2026-11-21T00:00:00Z" });
     saveConversation("plan-v");
@@ -942,6 +961,40 @@ describe("the opened session's start (RISA-1470)", () => {
     const old = hotfix({ RISA_OPEN_START_WAIT: "0" });
     expect(old.status, old.stderr).toBe(0);
     expect(old.stdout).toMatch(/Opened hotfix-trim/);
+    expect(calls().match(/^osascript /gm)).toHaveLength(1);
+  });
+
+  // The tab's own line runs (session.sh, on a fake claude), as the tab's shell would (RISA-1633).
+  const hotfixRun = (claude, extra) => {
+    const bin = join(root, "fake-claude");
+    writeFileSync(bin, `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n${claude}\n`);
+    chmodSync(bin, 0o755);
+    return runGroup("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--open"], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...env, FAKE_RUN: "1", RISA_CLAUDE_BIN: bin, RISA_OPEN_START_WAIT: "20", ...extra },
+    });
+  };
+
+  it("hotfix --open whose tab's session ends at once fails naming the tab, opening no second tab (RISA-1633)", () => {
+    const r = hotfixRun("exit 7", { RISA_OPEN_SETTLE: "10" });
+    expect(r.status, r.stdout).toBe(1);
+    expect(calls()).toMatch(/^claude /m);
+    expect(r.stderr).toMatch(
+      /the tab titled hotfix-trim started hotfix-trim, but it ended at once \(exit 7\)/,
+    );
+    expect(r.stderr).toMatch(/hotfix-trim's session didn't open/);
+    expect(calls().match(/^osascript /gm)).toHaveLength(1);
+    expect(r.stdout).not.toMatch(/Opened/);
+    // A rerun on the existing worktree with no fix text says its session has none.
+    expect(r.stderr).toMatch(/no fix given, so hotfix-trim's new session starts with none/);
+  });
+
+  it("hotfix --open whose tab's session stays live reports it opened (RISA-1633)", () => {
+    const r = hotfixRun("exec tail -f /dev/null", { RISA_OPEN_SETTLE: "1" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(calls()).toMatch(/^claude /m);
+    expect(r.stdout).toMatch(/Opened hotfix-trim in a new background iTerm2 tab/);
     expect(calls().match(/^osascript /gm)).toHaveLength(1);
   });
 

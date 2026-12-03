@@ -14,7 +14,11 @@
 // fixes-* prd worktree of a topic in neither place starts its plan in the store as the
 // fixes plan skeleton, saved; one the repo holds pulls nothing, one the store holds (or
 // that to-store moved there) pulls the store's copy (RISA-1233). A new slice cut from a prd branch
-// behind trunk says so in one line, never with --base (RISA-1471). A throwaway repo with the stub stack hook
+// behind trunk says so in one line, never with --base (RISA-1471). A planner's start
+// flags its row draft and stamps the draft's start (a reopen keeps the stamp; a standing
+// row is left as it is); a store topic's planner is detached at the trunk with no plan
+// branch, a repo topic's on plan/<topic>, and rm.sh removes a detached one, refusing
+// over an unsaved plan edit (RISA-1280). A throwaway repo with the stub stack hook
 // and fake pnpm, lsof and nvm (two beside it for a side).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -585,6 +589,19 @@ describe("new.sh slice of a store topic (inbox.planning)", () => {
 Stack: no · Reads: none · Tests: unit · Model: sonnet
 `;
   const STORE_PRD = "# PRD: S\n";
+  // The store's backlog (inbox.planning keeps it there): the registry a planner's start writes.
+  const STORE_BACKLOG = `# Backlog
+
+## PRDs
+
+Which PRDs exist.
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`s\` | — | — | — | the store topic |
+
+## Items
+`;
   const STORE_T_PLAN = "# Plan: T\n";
   const STORE_FIXES_PLAN = "# Plan: fixes-s\n\n## Status\n";
   const STORE_MOVED_PLAN = "# Plan: fixes-m (the store's)\n";
@@ -693,6 +710,7 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
           "sample/t-plan.md",
           "sample/fixes-s-plan.md",
           "sample/fixes-m-plan.md",
+          "sample/backlog.md",
         ],
         () => ({
           "sample/s-plan.md": STORE_PLAN,
@@ -700,6 +718,7 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
           "sample/t-plan.md": STORE_T_PLAN,
           "sample/fixes-s-plan.md": STORE_FIXES_PLAN,
           "sample/fixes-m-plan.md": STORE_MOVED_PLAN,
+          "sample/backlog.md": STORE_BACKLOG,
         }),
         "seed",
         { log: () => {} },
@@ -766,7 +785,8 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     git(main, "worktree", "add", "-q", "-b", name, tmp, "dev");
     mkdirSync(join(tmp, "plans"), { recursive: true });
     writeFileSync(join(tmp, "plans", `${topic}-plan.md`), `# Plan: ${topic} (the repo's)\n`);
-    git(tmp, "add", ".");
+    // -f: a store topic's pulled plan files are excluded in the shared info/exclude.
+    git(tmp, "add", "-f", ".");
     git(tmp, "commit", "-q", "--no-verify", "-m", "docs: plan");
     if (moved) {
       git(tmp, "rm", "-q", `plans/${topic}-plan.md`);
@@ -836,5 +856,85 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("Warning: plans pull w failed:");
     expect(git(join(loops, "w"), "branch", "--show-current")).toBe("prd/w");
+  });
+
+  describe("a planner's start (RISA-1280)", () => {
+    const skeptic = () => join(root, "skeptic");
+    const own = () => ({ RISA_SKEPTIC_DIR: skeptic(), RISA_HUB_URL: "" });
+    const rmSh = (name) => {
+      const r = spawnSync("bash", [join(main, "loops/rm.sh"), name], {
+        cwd: main,
+        env: { ...env, ...own() },
+        encoding: "utf8",
+      });
+      return { status: r.status, out: `${r.stdout}${r.stderr}` };
+    };
+    const row = (topic) => {
+      const r = inWt(main, "backlog/backlog.mjs", "prd", "show", topic, "--json");
+      expect(r.status, r.stderr).toBe(0);
+      return JSON.parse(r.stdout);
+    };
+    const stamp = (topic) => readFileSync(join(skeptic(), `plan-start-${topic}`), "utf8");
+
+    it("checks a store topic out detached at the trunk, no plan branch, its row a draft, the start stamped; a reopen keeps the stamp", () => {
+      const r = newSh(["plan", "s"], own());
+      expect(r.status, r.out).toBe(0);
+      const wt = join(loops, "plan-s");
+      expect(git(wt, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+      expect(git(wt, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "dev"));
+      expect(git(main, "branch", "--list", "plan/s")).toBe("");
+      expect(readFileSync(join(wt, "plans/s-plan.md"), "utf8")).toBe(STORE_PLAN);
+      expect(readFileSync(join(wt, "plans/s-prd.md"), "utf8")).toBe(STORE_PRD);
+      expect(git(wt, "status", "--porcelain")).toBe("");
+      expect(row("s").flags).toContain("draft");
+      const first = stamp("s");
+
+      const gone = rmSh("plan-s");
+      expect(gone.status, gone.out).toBe(0);
+      expect(existsSync(wt)).toBe(false);
+      expect(gone.out).not.toMatch(/error|fatal/i);
+
+      const again = newSh(["plan", "s"], own());
+      expect(again.status, again.out).toBe(0);
+      expect(stamp("s")).toBe(first);
+      expect(row("s").flags.filter((f) => f === "draft")).toHaveLength(1);
+    });
+
+    it("refuses to remove a detached plan checkout with an unsaved plan edit", () => {
+      const wt = join(loops, "plan-s");
+      const path = join(wt, "plans/s-plan.md");
+      writeFileSync(path, `${STORE_PLAN}\nan unsaved line\n`);
+      const r = rmSh("plan-s");
+      expect(r.status, r.out).not.toBe(0);
+      expect(r.out).toContain("unsaved plan edits");
+      expect(existsSync(wt)).toBe(true);
+      writeFileSync(path, STORE_PLAN);
+      expect(rmSh("plan-s").status).toBe(0);
+    });
+
+    it("checks out detached a topic whose plan the trunk holds but the store holds too (planHome: store)", () => {
+      planBranch("with-t", "t");
+      const r = newSh(["--base", "with-t", "plan", "t"], own());
+      expect(r.status, r.out).toBe(0);
+      expect(git(join(loops, "plan-t"), "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+      expect(git(main, "branch", "--list", "plan/t")).toBe("");
+    });
+
+    it("keeps a repo topic's planner on plan/<topic>, its row a draft", () => {
+      planBranch("with-r", "r");
+      const r = newSh(["--base", "with-r", "plan", "r"], own());
+      expect(r.status, r.out).toBe(0);
+      expect(git(join(loops, "plan-r"), "branch", "--show-current")).toBe("plan/r");
+      expect(row("r").flags).toContain("draft");
+    });
+
+    it("leaves a standing row's flags as they are", () => {
+      const add = inWt(main, "backlog/backlog.mjs", "prd", "add", "steady", "flags=standing");
+      expect(add.status, add.stderr).toBe(0);
+      const r = newSh(["plan", "steady"], own());
+      expect(r.status, r.out).toBe(0);
+      expect(row("steady").flags).toEqual(["standing"]);
+      expect(existsSync(join(skeptic(), "plan-start-steady"))).toBe(false);
+    });
   });
 });

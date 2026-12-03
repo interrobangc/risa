@@ -23,7 +23,7 @@ import { afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
-import { backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
+import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 /** Each test's config (`root/config/`), for RISA_CONFIG: sampleFoldersConfig's. */
@@ -211,7 +211,9 @@ export function useLandRepo({ queue = false } = {}) {
 // loops/ and ci/ without their tests, db/ (the hub's migrations, which the landing
 // queue's operations read on a live hub), and the backlog/ modules but the command (a stub).
 const TEMPLATE_DIRS = ["loops", "ci", "db"];
-const TEMPLATE_BACKLOG = backlogFiles().filter((f) => f !== "backlog.mjs");
+// land.sh runs loops/landings.mjs too (a store topic's landing report).
+const TEMPLATE_ROOTS = [...ENTRY_POINTS, "loops/landings.mjs"];
+const TEMPLATE_BACKLOG = backlogFiles({ roots: TEMPLATE_ROOTS }).filter((f) => f !== "backlog.mjs");
 const copied = (src) => !src.endsWith(".test.mjs");
 const TEMPLATE_NAME = /^land-template-[0-9a-f]{16}$/;
 // A template no run has used for a day is an older checkout's: the next build removes it.
@@ -298,7 +300,7 @@ function buildTemplate(dir) {
   for (const sub of TEMPLATE_DIRS)
     cpSync(join(HERE, "..", sub), join(repo, sub), { recursive: true, filter: copied });
   // The plan's home, which the plan check and the cross gate read through.
-  copyBacklog(repo, { cli: false });
+  copyBacklog(repo, { cli: false, roots: TEMPLATE_ROOTS });
   // A stubbed backlog: what `backlog list --prd throwaway-x --json` would print.
   const items = [
     {

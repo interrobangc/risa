@@ -27,6 +27,18 @@ plans_dir=$(config_get paths.plans)
 docs_dir=$(config_get paths.docs)
 inbox_file=$(config_get paths.inbox)
 prefs_doc=$(config_get paths.preferences 2>/dev/null || true)
+# prefs_read → how a prompt names the preferences (the user's standing orders): the
+# doc, or with inbox.planning on the command that prints them (the store may hold
+# them, backlog/prefs-home.mjs). The tender, the coordinator, the hotfix and the
+# orchestrator use it; the planner and the backlog word theirs their own way.
+prefs_read="the preferences"
+[[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
+# prefs_line → the bullet pointing the hotfix and the orchestrator at them (RISA-1679),
+# with a newline before it; none with no preferences doc configured.
+prefs_line=""
+[[ -z $prefs_doc ]] || prefs_line="
+- Read $prefs_read for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it."
 # role_doc ROLE [SECTION] → the doc command that prints a role's doc (doc.mjs: the
 # generic doc and the project's additions, or its replacement), or one section of it.
 # A prompt names a role's doc only this way, never by its path.
@@ -84,4 +96,17 @@ report_rule() {
   local c=${1:-$prd_cmd} more=" $(role_doc recovery) says more."
   (($#)) && more=""
   echo "- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): \`$c report \"<what>\" [--kind inefficiency] --evidence \"<text>\" --workaround \"<text>\"\`. A fault in Risa itself, outside Risa's own repository, adds \`--risa\`; one whose fix lies upstream adds \`--upstream\` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.$more"
+}
+# watches_line SESSION → the live waits that will tell SESSION (job-watch.mjs told,
+# RISA-1708): one bullet naming each, with the `job wait` to run in the background for
+# it; nothing with none, or when they can't be read. prompt.sh prints it at its exit.
+watches_line() {
+  local waits id cond note
+  waits=$(node "$loops_lib_dir/job-watch.mjs" told "$1" 2>/dev/null) || return 0
+  [[ -n $waits ]] || return 0
+  echo "- **Waits that will tell this session** (you or an earlier session declared them): run each one's \`job wait\` in the background (\`run_in_background\`), so its end wakes you; its message comes to you too."
+  while IFS=$'\t' read -r id cond note; do
+    [[ -n $id ]] || continue
+    echo "  - \`$cond\`${note:+ ($note)}: \`$prd_cmd job wait $id\`"
+  done <<<"$waits"
 }

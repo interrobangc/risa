@@ -17,6 +17,8 @@
 //                                                          the third, refused (exit 1) unless an ask on
 //                                                          the topic was answered since the last findings,
 //                                                          or --by-user
+//   checklist plan                                         the plan skeptic's checklist (the brief's
+//                                                          What to look for), for the planner's prompt
 //   gate <topic>                                           exit 0 when the topic may start: not
 //                                                          flagged design, or its row's go is for its
 //                                                          plan as it is; else 1, the reason printed
@@ -44,6 +46,7 @@ import {
   designRoundCheck,
   formatRecords,
   listRecords,
+  planChecklist,
   planHash,
   readRules,
   recordVerdict,
@@ -244,6 +247,14 @@ function brief(argv) {
   process.stdout.write(skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier }));
 }
 
+/** The plan skeptic's checklist, as its brief has it: no evidence (RISA-1661). */
+function checklist(argv) {
+  const { rest } = parse(argv, []);
+  if (rest.length !== 1 || rest[0] !== "plan") fail(`usage: ${toolCmd.prd} skeptic checklist plan`);
+  const { config, root } = loadConfig();
+  process.stdout.write(`${planChecklist(readRules(root, config))}\n`);
+}
+
 /** A design brief's round on stderr; past the third, refused (RISA-1598). */
 function rounds(topic, byUser) {
   const dir = dirOf();
@@ -264,6 +275,7 @@ try {
   else if (cmd === "brief") brief(argv);
   else if (cmd === "list") list(argv);
   else if (cmd === "gate") gate(argv);
+  else if (cmd === "checklist") checklist(argv);
   else list(process.argv.slice(2));
 } catch (e) {
   if (e instanceof SkepticError) fail(e.message);

@@ -57,6 +57,12 @@ if [[ ${1:-} == research ]]; then
   shift
   exec node "$root/loops/research.mjs" "$@"
 fi
+# `risa landings …` (loops/landings.mjs) lists, shows and writes the store's landing
+# reports from any folder (--project), so it goes before prd.sh too.
+if [[ ${1:-} == landings ]]; then
+  shift
+  exec node "$root/loops/landings.mjs" "$@"
+fi
 # `risa job …` (loops/job.mjs) runs a command that outlives its session, from any folder
 # of a checkout, so it goes before prd.sh too.
 if [[ ${1:-} == job ]]; then

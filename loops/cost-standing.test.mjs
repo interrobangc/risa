@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -19,7 +20,15 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
-import { STALE_LOCK_MS, standingTranscripts, sweepPaths, sweepStanding } from "./cost-standing.mjs";
+import {
+  STALE_LOCK_MS,
+  backfillNamed,
+  standingTranscripts,
+  sweepPaths,
+  sweepStanding,
+} from "./cost-standing.mjs";
+import { claudeTag } from "./heartbeat.mjs";
+import { projectFolder } from "./host.mjs";
 import { costKindsSchema, costRows } from "./hub-cost.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
@@ -121,6 +130,10 @@ describe("standingTranscripts", () => {
   it("leaves out files older than since, and files that don't exist", () => {
     expect(standingTranscripts(events, { since: 5000, files })).toEqual([]);
     expect(standingTranscripts(events, { since: 2500, files })).toEqual([
+      { path: sub, kind: "tender", subagent: true },
+    ]);
+    // A file whose mtime equals the stamp is read.
+    expect(standingTranscripts(events, { since: 3000, files })).toEqual([
       { path: sub, kind: "tender", subagent: true },
     ]);
     expect(standingTranscripts(events, { since: null, files: new Map([[t, 1]]) })).toEqual([
@@ -231,18 +244,21 @@ describe("sweepStanding", () => {
   it("reads a transcript written after its start but before its end on the next run", () => {
     const fx = fixture();
     const p = project();
+    // The run's clock a minute ahead of the filesystem's: the write's mtime falls below
+    // now() at the start, as a coarse filesystem clock's can (RISA-1850).
+    const now = () => Date.now() + 60_000;
     let wrote = false;
     const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
       if (!wrote) appendFileSync(fx.files.backlog, `${reply("sb-b3", 50)}\n`);
       wrote = true;
       return hubCall(op, a, { env: fx.env });
     };
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toMatchObject({
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub, now })).toMatchObject({
       status: "put",
       rows: 4,
     });
     expect(costRows(p, { topic: "backlog" }, { env: fx.env }).map((r) => r.id)).toEqual(["sb-b1", "sb-b2"]);
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env })).toEqual({
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, now })).toEqual({
       status: "put",
       rows: 3,
       files: 1,
@@ -367,6 +383,101 @@ describe("sweepStanding", () => {
       ["sb-t1", "tender", false],
       ["sb-x1", "tender", true],
     ]);
+  });
+});
+
+describe("backfillNamed (RISA-1813)", () => {
+  it("tags a named backlog transcript once, leaves the others out and removes the stamp", () => {
+    const root = testTempDir("cost-standing-backfill-");
+    const main = join(root, "main");
+    const projects = join(root, "projects");
+    const folder = join(projects, projectFolder(main));
+    const log = join(main, ".loops", ".run-log.jsonl");
+    const env = { ...process.env, RISA_CLAUDE_PROJECTS: projects, RISA_RUN_LOG: log };
+    const title = (/** @type {string} */ t) => JSON.stringify({ type: "custom-title", customTitle: t });
+    const named = join(folder, "n1.jsonl");
+    put(named, jsonl(user("shape"), title("backlog - shape-up (risa)"), reply("bf-n1")));
+    put(join(folder, "p1.jsonl"), jsonl(title("backlog"), reply("bf-p1")));
+    put(join(folder, "o1.jsonl"), jsonl(title("velocity"), reply("bf-o1")));
+    const { stamp } = sweepPaths(main, env);
+    put(stamp, JSON.stringify({ since: "2026-12-01T00:00:00.000Z" }));
+
+    expect(backfillNamed(main, { env })).toEqual({ status: "tagged", tagged: 1, found: 1 });
+    const events = () =>
+      readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l));
+    expect(
+      events().map(({ kind, sessionKind, name, id, transcript }) => ({
+        kind,
+        sessionKind,
+        name,
+        id,
+        transcript,
+      })),
+    ).toEqual([
+      {
+        kind: "session-claude",
+        sessionKind: "backlog",
+        name: "backlog-shape-up",
+        id: "n1",
+        transcript: named,
+      },
+    ]);
+    expect(existsSync(stamp)).toBe(false);
+    expect(existsSync(sweepPaths(main, env).lock)).toBe(false);
+    expect(backfillNamed(main, { env })).toEqual({ status: "tagged", tagged: 0, found: 1 });
+    expect(events()).toHaveLength(1);
+  });
+
+  it("waits out a fresh sweep's lock a bounded time, then refuses; takes it once freed, or once stale (RISA-1845)", () => {
+    const root = testTempDir("cost-standing-backfill-lock-");
+    const main = join(root, "main");
+    const projects = join(root, "projects");
+    const log = join(main, ".loops", ".run-log.jsonl");
+    const env = { ...process.env, RISA_CLAUDE_PROJECTS: projects, RISA_RUN_LOG: log };
+    const title = JSON.stringify({ type: "custom-title", customTitle: "backlog - shape-up" });
+    put(join(projects, projectFolder(main), "n1.jsonl"), jsonl(title, reply("bl-n1")));
+    const { stamp, lock } = sweepPaths(main, env);
+    put(stamp, JSON.stringify({ since: "2026-12-01T00:00:00.000Z" }));
+    mkdirSync(lock, { recursive: true });
+
+    // A fresh run holds it throughout: bounded tries, nothing tagged, the stamp and lock stay.
+    const waits = [];
+    const held = backfillNamed(main, { env, pause: (ms) => waits.push(ms) });
+    expect(held).toEqual({ status: "running" });
+    expect(waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(STALE_LOCK_MS);
+    expect(waits.length).toBeGreaterThan(0);
+    expect(existsSync(log)).toBe(false);
+    expect(existsSync(stamp)).toBe(true);
+    expect(existsSync(lock)).toBe(true);
+
+    // The run ends during the wait (its lock folder goes): the backfill takes the lock and runs.
+    const freed = backfillNamed(main, { env, pause: () => rmSync(lock, { recursive: true }) });
+    expect(freed).toEqual({ status: "tagged", tagged: 1, found: 1 });
+    expect(existsSync(stamp)).toBe(false);
+    expect(existsSync(lock)).toBe(false);
+
+    // A stale lock is taken over at once, as the sweep does.
+    put(stamp, JSON.stringify({ since: "2026-12-01T00:00:00.000Z" }));
+    mkdirSync(lock);
+    const old = new Date(Date.now() - STALE_LOCK_MS - 60_000);
+    utimesSync(lock, old, old);
+    const stale = backfillNamed(main, {
+      env,
+      pause: () => {
+        throw new Error("waited on a stale lock");
+      },
+    });
+    expect(stale).toEqual({ status: "tagged", tagged: 0, found: 1 });
+    expect(existsSync(stamp)).toBe(false);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("claudeTag tags a named backlog session as backlog", () => {
+    const input = { session_id: "c1", transcript_path: "/fixture/projects/-fixture-main/c1.jsonl" };
+    expect(claudeTag({ kind: "backlog" }, "backlog-shape-up", input)?.sessionKind).toBe("backlog");
   });
 });
 

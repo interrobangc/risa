@@ -34,7 +34,8 @@
 # so open just the one you change.
 #   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind), report_rule
 #                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
-#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender: RISA-1457)
+#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender: RISA-1457),
+#                            watches_line (the exit path's waits, RISA-1708)
 #   prompts/backlog.sh       backlog and its --guide (and each task's part)
 #   prompts/inbox.sh         inbox
 #   prompts/recover.sh       recover
@@ -56,6 +57,10 @@
 # nothing under the `none` flavor or when it doesn't render. Orchestrator, plan,
 # recover, an agent-started hotfix, slice, tidy, tender, coordinator, skeptic and
 # the backlog's --guide get none.
+# Before it, on the same path, the live waits that will tell the prompt's session
+# (shared.sh watches_line, RISA-1708): `backlog` for the backlog (not its --guide) and
+# the coordinator (both may read the project's mailbox), prd-<topic> for the
+# orchestrator, plan-<topic> for the planner; no other kind lists any.
 # prompt-golden.test.mjs holds every kind's output byte for byte.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -71,8 +76,18 @@ case $kind in
     ;;
   inbox) flavor_role=inbox flavor_name=inbox ;;
 esac
+watch_session=""
+case $kind in
+  backlog) [[ ${2:-} == --guide ]] || watch_session=backlog ;;
+  coordinator) watch_session=backlog ;;
+  orchestrator) watch_session=prd-${2:-} ;;
+  plan) watch_session=plan-${2:-} ;;
+esac
 flavor_end() {
   local rc=$? line=""
+  if ((rc == 0)) && [[ -n $watch_session ]] && declare -F watches_line >/dev/null; then
+    watches_line "$watch_session" || true
+  fi
   if ((rc == 0)) && [[ -n $flavor_role && -n $flavor_name ]]; then
     line=$(node "$(dirname "$0")/flavor.mjs" line "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
     [[ -z $line ]] || printf '%s\n' "$line"

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { roleDoc } from "./doc.mjs";
+import { SLICE_SIZE_RULE } from "./skeptics.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
@@ -141,7 +142,10 @@ beforeAll(() => {
   loops = join(main, ".loops");
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "plans"), { recursive: true });
-  copyLoops(main, { roots: ["loops/slice-brief.mjs", "loops/cross.mjs"], extra: ["prompt.sh", "lib.sh"] });
+  copyLoops(main, {
+    roots: ["loops/slice-brief.mjs", "loops/cross.mjs", "loops/skeptic.mjs"],
+    extra: ["prompt.sh", "lib.sh"],
+  });
   // A machine config of the `none` flavor, not this machine's: prompt.sh's flavor line
   // (flavor.mjs, through captain.mjs) stays off, as every expectation here assumes.
   const machine = join(root, "machine.json");
@@ -149,6 +153,8 @@ beforeAll(() => {
   machineBefore = process.env.RISA_MACHINE_CONFIG;
   process.env.RISA_MACHINE_CONFIG = machine;
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
+  // The planner handbook, for the plan prompt's checklist (skeptic.mjs checklist plan).
+  cpSync(join(HERE, "docs"), join(main, "loops/docs"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);
   writeFileSync(join(main, "plans/T-prd.md"), "# PRD: T\n");
   writeFileSync(join(main, "plans/V-plan.md"), V_PLAN);
@@ -164,6 +170,10 @@ afterAll(() => {
   else process.env.RISA_MACHINE_CONFIG = machineBefore;
   rmSync(root, { recursive: true, force: true });
 });
+
+// A plan prompt without its checklist bullet: the handbook's text it quotes (RISA-1661).
+const withoutChecklist = (plan) =>
+  plan.replace(/^- \*\*Write to this checklist[\s\S]*?\n(?=- Write the PRD)/m, "");
 
 const EVERY_STEP = "Keep the plan's _Status_ section current **at every step**, not only at wave boundaries";
 const RESUME = "**You're taking over after an interruption**";
@@ -196,8 +206,18 @@ describe("orchestrator", () => {
         /With none there \(it is reopening\), or when that SendMessage fails \(any error, a 409 `session is not active` included\), send them with `pnpm prd message \S+ "<choice and recommendation>"`/,
       );
     }
-    // The backlog session SendMessages the coordinator: the same rule.
-    expect(ok("backlog", "--guide", "run")).toMatch(fallback);
+    // The backlog session SendMessages the coordinator: the same rule, in its opening (role-lines).
+    expect(ok("backlog")).toMatch(fallback);
+    // The lines: the coordinator's work passes to it while it is live; holds in conversation stay.
+    const coordinatorLine =
+      ok("backlog")
+        .split("\n")
+        .find((l) => l.startsWith("- **The coordinator**")) ?? "";
+    expect(coordinatorLine).toContain("coordinating is its job, never yours");
+    expect(coordinatorLine).toContain("holds the user sets or lifts in conversation");
+    expect(coordinatorLine).toContain("check none is open on the same fault");
+    expect(ok("coordinator")).toContain("acknowledge each with the report's id");
+    expect(ok("coordinator")).toContain("tell the backlog session in a line by SendMessage first");
   });
 
   it("runs the status trim after each landing, in every variant (B-598)", () => {
@@ -308,7 +328,8 @@ describe("orchestrator", () => {
       );
       expect(out).toContain("The tool, never you, puts the recommendation in place of an answer");
       expect(out).toContain("`to-test/<date>-<time>-<topic>.md`");
-      expect(out).toContain("names the topic, what landed and that to-test file, and stands alone");
+      expect(out).toContain("`pnpm prd landings show <name>`");
+      expect(out).toContain("names the topic, what landed and that landing report, and stands alone");
       expect(out).not.toContain("AskUserQuestion");
     }
     for (const flags of [[], ["--resume"]]) {
@@ -839,13 +860,40 @@ describe("plan and backlog", () => {
     expect(plan).toMatch(
       /\*\*Check the draft before its skeptic:\*\* `node \S+\/check-plan\.mjs --plan plans\/T-plan\.md`.*exits 1 on any\./,
     );
-    expect(plan.indexOf("check-plan.mjs --plan")).toBeLessThan(plan.indexOf("prompt skeptic plan"));
+    const own = withoutChecklist(plan);
+    expect(own.indexOf("check-plan.mjs --plan")).toBeLessThan(own.indexOf("prompt skeptic plan"));
     // One rerun, then a flag judged wrong goes to the skeptic with its reason: no loop.
     expect(plan).toContain(
       "run it once more. A flag still left that you judge wrong, name in the plan for the skeptic with your reason",
     );
     expect(plan).not.toContain("until it prints `plan ok`");
     expect(ok("backlog")).toContain("You are the new backlog/inbox planning agent.");
+  });
+
+  it("plan: the skeptic's checklist comes before the writing, and the prompt still runs the skeptic (RISA-1661)", () => {
+    const HEAD = "- **Write to this checklist, the one the plan skeptic judges by:**\nWhat to look for:";
+    for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
+      expect(plan).toContain(HEAD);
+      expect(plan.indexOf(HEAD)).toBeLessThan(plan.indexOf(SLICE_SIZE_RULE));
+      expect(plan.indexOf(SLICE_SIZE_RULE)).toBeLessThan(plan.indexOf("- Write the PRD as"));
+      expect(plan).toContain("prompt skeptic plan --evidence <file>");
+    }
+    // The checklist verb failing (no preferences doc beside the config) drops the bullet only.
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const file = join(root, "no-checklist.json");
+    writeFileSync(file, JSON.stringify(config));
+    for (const auto of [[], ["--auto"]]) {
+      const r = runGroup("bash", [join(main, "loops/prompt.sh"), "plan", "T", ...auto, "B-1"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...process.env, RISA_CONFIG: file },
+      });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).not.toContain("Write to this checklist");
+      expect(r.stdout).toContain("- Write the PRD as");
+      expect(r.stdout).toContain("prompt skeptic plan --evidence <file>");
+    }
   });
 
   it("plan: each handbook section the prompt names is a heading of planner.md (RISA-1435)", () => {
@@ -1087,24 +1135,25 @@ describe("plan and backlog", () => {
     expect(filed).toContain("**When `--wait` exits 76**");
     expect(filed).toContain("Land nothing before `--wait` prints an answer.");
     expect(filed.split("use no AskUserQuestion:")[1]).not.toContain("AskUserQuestion");
-    // The second send-back: held and filed on live, AskUserQuestion on none.
+    // The second send-back: held first, attended or not (land takes a send-back only
+    // on a held row), then filed on live, AskUserQuestion on none.
     const send = plan.slice(plan.indexOf("A second **send-back** is the user's."));
+    const hold = send.indexOf("`pnpm backlog prd set T flags+=hold`");
     const sendLive = send.indexOf(
-      "Run `pnpm prd asks --go-between` again: on `live`, hold the plan for them:",
+      "run `pnpm prd asks --go-between` again: on `live`, file it as a `--waits` question",
     );
-    expect(sendLive).toBe(send.indexOf("Run"));
-    expect(send).toContain("`pnpm backlog prd set T flags+=hold`");
+    expect(hold).toBeGreaterThan(0);
+    expect(sendLive).toBeGreaterThan(hold);
     expect(send).toContain("`--waits` question with `--skeptic <that record's id>`");
-    expect(send.indexOf("flags+=hold")).toBeLessThan(
-      send.indexOf("On `none`, put it to them with AskUserQuestion"),
-    );
+    expect(send.indexOf("On `none`, put it to them with AskUserQuestion")).toBeGreaterThan(sendLive);
   });
 
   it("plan --auto: questions and the report through pnpm prd ask with a push, never AskUserQuestion", () => {
     for (const plan of [ok("plan", "T", "--auto", "B-1"), ok("plan", "T", "B-1", "--auto")]) {
       expect(plan).toContain('You are the planning agent for "T".');
       expect(plan).toContain("(B-1)");
-      expect(plan).not.toContain("AskUserQuestion");
+      // The handbook's skeptic pass, quoted in the checklist bullet, names the attended path.
+      expect(withoutChecklist(plan)).not.toContain("AskUserQuestion");
       expect(plan).not.toContain("--force");
       expect(plan).toContain('`pnpm prd ask --topic T --question "<text>"');
       expect(plan).toContain(
@@ -1886,5 +1935,57 @@ describe("fix categories", () => {
     expect(text).toContain("there's no plans/fixes-bug-prd.md: the plan is the whole spec");
     expect(text).toContain("slice table keeps its header and separator with no slice in flight"); // B-807
     expect(ok("orchestrator", "T")).not.toContain("append one slice per waiting item");
+  });
+});
+
+describe("the preferences in the hotfix and orchestrator prompts (RISA-1679)", () => {
+  const LINE = "for the user's standing orders: they bind you, including pushing back";
+  // Each rendering, under a config edited from the fixture's, with the hotfix's record
+  // (prd.sh hotfix --by) in a records' folder of the test's own.
+  const render = (name, edit) => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    edit(config);
+    const file = join(root, `prefs-${name}.json`);
+    writeFileSync(file, JSON.stringify(config));
+    const sessions = join(root, `prefs-sessions-${name}`);
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, "hotfix-p.json"),
+      JSON.stringify({ kind: "hotfix", topic: "p", by: "orchestrator" }),
+    );
+    const run = (args, env = {}) => {
+      const r = runGroup("bash", [join(main, "loops/prompt.sh"), ...args], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...process.env, RISA_CONFIG: file, ...env },
+      });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      return r.stdout;
+    };
+    return {
+      "hotfix (user)": run(["hotfix", "trim", "Trim the day summary"]),
+      "hotfix (--by orchestrator)": run(["hotfix", "p"], { RISA_SESSIONS_DIR: sessions }),
+      orchestrator: run(["orchestrator", "T"]),
+      "orchestrator --resume": run(["orchestrator", "T", "--resume"]),
+    };
+  };
+
+  it("each names the preferences doc, or `prefs show` with inbox.planning on, and none with no doc configured", () => {
+    const doc = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")).paths.preferences;
+    const plain = render("doc", () => {});
+    expect(plain["hotfix (--by orchestrator)"]).toContain(
+      "**Run it through: the orchestrator started this hotfix",
+    );
+    for (const [kind, text] of Object.entries(plain))
+      expect(text, kind).toContain(`- Read the preferences (${doc}) ${LINE}`);
+    for (const [kind, text] of Object.entries(
+      render("planning", (c) => (c.inbox = { repo: join(root, "store.git"), planning: true })),
+    )) {
+      expect(text, kind).toContain(`- Read the preferences (\`pnpm backlog prefs show\`) ${LINE}`);
+      expect(text, kind).not.toContain(doc);
+    }
+    for (const [kind, text] of Object.entries(render("none", (c) => delete c.paths.preferences)))
+      expect(text, kind).not.toMatch(/preferences|standing orders/);
   });
 });

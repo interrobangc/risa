@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { listAsks } from "./asks.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const fixture = (name) => join(HERE, "codex-review.fixtures", `${name}.json`);
@@ -29,7 +29,23 @@ case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") echo "\${PR_NUMBER:-7}" ;;
   "pr comment") [[ -z \${GH_LOG:-} ]] || echo "pr comment $*" >> "$GH_LOG" ;;
-  "api graphql") if [[ -n \${PR_FIXTURE_ASKED:-} ]] && grep -qs '^pr comment' "\${GH_LOG:-/dev/null}"; then cat "$PR_FIXTURE_ASKED"; else cat "$PR_FIXTURE"; fi ;;
+  "api graphql")
+    # A mutation (--reply, --resolve): log it as one line, answer as gh -q would.
+    m="" id="" body=""
+    for a in "$@"; do
+      case $a in
+        query=*addPullRequestReviewThreadReply*) m=reply ;;
+        query=*resolveReviewThread*) m=resolve ;;
+        id=*) id=\${a#id=} ;;
+        body=*) body=\${a#body=} ;;
+      esac
+    done
+    if [[ -n $m ]]; then
+      echo "$m id=$id body=$body" >> "$GH_LOG"
+      [[ $m != resolve ]] || echo "resolved $id"
+      exit 0
+    fi
+    if [[ -n \${PR_FIXTURE_ASKED:-} ]] && grep -qs '^pr comment' "\${GH_LOG:-/dev/null}"; then cat "$PR_FIXTURE_ASKED"; else cat "$PR_FIXTURE"; fi ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 `;
@@ -320,5 +336,43 @@ describe("review.sh's out-of-credits mark (RISA-1458)", () => {
     expect(onPr(7, "waiting").status).toBe(2);
     expect(existsSync(mark())).toBe(true);
     expect(reports()).toEqual([]);
+  });
+});
+
+describe("review.sh --reply (RISA-1596)", () => {
+  const ghLog = () => join(root, "gh.log");
+  const mutations = () =>
+    existsSync(ghLog())
+      ? readFileSync(ghLog(), "utf8")
+          .split("\n")
+          .filter((l) => /^(reply|resolve) /.test(l))
+      : [];
+  const run = (...args) =>
+    runGroup("bash", ["loops/review.sh", "throwaway-x", ...args], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: fixture("clean"), GH_LOG: ghLog() },
+    });
+
+  it("sends the reply mutation with the thread id and body, and prints replied <id>", () => {
+    const r = run("--reply", "PRRT_a1", "declined: out of scope");
+    expect(r.status).toBe(0);
+    expect(mutations()).toEqual(["reply id=PRRT_a1 body=declined: out of scope"]);
+    expect(r.stdout).toMatch(/^replied PRRT_a1$/m);
+  });
+
+  it("--reply X text --resolve X replies first, then resolves; a reply with no text exits 3", () => {
+    const r = run("--resolve", "PRRT_b2", "--reply", "PRRT_b2", "fixed in the next commit");
+    expect(r.status).toBe(0);
+    expect(mutations()).toEqual([
+      "reply id=PRRT_b2 body=fixed in the next commit",
+      "resolve id=PRRT_b2 body=",
+    ]);
+
+    const bare = run("--reply", "PRRT_c3");
+    expect(bare.status).toBe(3);
+    const dashed = run("--reply", "PRRT_c3", "--json");
+    expect(dashed.status).toBe(3);
+    expect(mutations()).toHaveLength(2);
   });
 });
