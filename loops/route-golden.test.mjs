@@ -1,0 +1,166 @@
+// The route record (RISA-1902): what each pass and front command starts, byte for byte,
+// through bin/risa, so moving a command out of prd.sh's case (or bin/risa's chain) into
+// the route table can't change the file it starts, its arguments or the RISA_* variables
+// it gets unseen. A copy of this checkout's bin/, loops/, backlog/ and ci/ in a temp git
+// repo, every pass and front entry's file (loops/routes.ts) replaced by a stub that prints
+// its path, its arguments and its RISA_* variables; each command run under its name and
+// every other spelling, and each of bin/risa's argument-dependent exceptions with the
+// arguments that take it. The record was taken from the bash arms before any command
+// moved: a slice that moves commands leaves it byte for byte. After a deliberate route
+// change only, regenerate it with
+// `pnpm exec vitest run --project tooling:unit loops/route-golden.test.mjs -u` and review the diff.
+import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { routes } from "./routes.ts";
+import { makeRepo } from "./sample-project/repo.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
+
+const HERE = fileURLToPath(new URL("..", import.meta.url));
+const GOLDEN = fileURLToPath(new URL("./sample-project/route-golden.txt", import.meta.url));
+/** What every command is run with after its word. */
+const ARGS = ["alpha", "--beta"];
+/** bin/risa's lines that depend on more than the command word (slice 3's list), with the arguments that take them. */
+const EXCEPTIONS = [{ word: "db", args: ["migrate", "--db", "x"] }];
+/** The commands run at once, each in its own process group. */
+const GROUP = 8;
+
+/** A stub's lines: its path, its arguments, its RISA_* variables sorted. */
+const SHELL_STUB = (/** @type {string} */ rel) => `#!/usr/bin/env bash
+printf 'file %s\\n' '${rel}'
+for a in "$@"; do printf 'arg %s\\n' "$a"; done
+env | grep '^RISA_' | LC_ALL=C sort | sed 's/^/env /'
+exit 0
+`;
+const NODE_STUB = (/** @type {string} */ rel) => `const out = [${JSON.stringify(`file ${rel}`)}];
+for (const a of process.argv.slice(2)) out.push(\`arg \${a}\`);
+for (const k of Object.keys(process.env).filter((k) => k.startsWith("RISA_")).sort())
+  out.push(\`env \${k}=\${process.env[k]}\`);
+process.stdout.write(\`\${out.join("\\n")}\\n\`);
+`;
+
+/** The pass and front entries, each with the files their stubs replace. */
+const STUBBED = routes.filter((r) => r.kind === "pass" || r.kind === "front");
+
+/**
+ * A temp root holding `repo`, a git repo with this checkout's bin/, loops/, backlog/ and
+ * ci/ and the sample project's config, every pass and front file a stub (FILES: more
+ * repo-relative paths to stub with their contents), and `home`, an empty HOME.
+ */
+function fixture(/** @type {Record<string, string>} */ files = {}) {
+  const root = realpathSync(testTempDir("route-golden-"));
+  const repo = join(root, "repo");
+  makeRepo(repo);
+  for (const d of ["bin", "loops", "backlog", "ci"])
+    cpSync(join(HERE, d), join(repo, d), { recursive: true, filter: (p) => !p.includes("node_modules") });
+  for (const r of STUBBED)
+    writeFileSync(join(repo, r.file), r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file), {
+      mode: 0o755,
+    });
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, rel)), { recursive: true });
+    writeFileSync(join(repo, rel), text, { mode: 0o755 });
+  }
+  const home = join(root, "home");
+  mkdirSync(home);
+  return { root, repo, home };
+}
+
+/** The same environment on every machine: no inherited RISA_*, a temp HOME, no machine config, no pin. */
+function envFor(/** @type {string} */ home) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));
+  return { ...env, HOME: home, RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1" };
+}
+
+/** ARG quoted for bash. */
+const quote = (/** @type {string} */ arg) => `'${arg.replaceAll("'", "'\\''")}'`;
+
+/**
+ * Runs `bin/risa ARGS…` in F's repo for each of RUNS, GROUP at once (one runGroup each);
+ * their codes, stdouts and stderrs, in order, the temp root written as <root>.
+ */
+function runAll(
+  /** @type {{ root: string, repo: string, home: string }} */ f,
+  /** @type {string[][]} */ runs,
+  /** @type {Record<string, string>} */ extra = {},
+) {
+  const outs = join(f.root, "outs");
+  mkdirSync(outs, { recursive: true });
+  const risa = join(f.repo, "bin", "risa");
+  const at = (/** @type {string} */ file) =>
+    readFileSync(join(outs, file), "utf8").replaceAll(f.root, "<root>");
+  const results = [];
+  for (let i = 0; i < runs.length; i += GROUP) {
+    const group = runs.slice(i, i + GROUP);
+    const lines = group.map((args, j) => {
+      const to = quote(join(outs, String(i + j)));
+      return `(${[risa, ...args].map(quote).join(" ")} >${to}.out 2>${to}.err </dev/null; echo $? >${to}.rc) &`;
+    });
+    const r = runGroup("bash", ["--norc", "--noprofile", "-c", `${lines.join("\n")}\nwait`], {
+      cwd: f.repo,
+      encoding: "utf8",
+      env: { ...envFor(f.home), ...extra },
+      limit: 60,
+    });
+    if (r.status !== 0) throw new Error(`route record: the group from ${i} failed: ${r.stderr}`);
+    group.forEach((_, j) =>
+      results.push({ status: Number(at(`${i + j}.rc`)), out: at(`${i + j}.out`), err: at(`${i + j}.err`) }),
+    );
+  }
+  return results;
+}
+
+describe("the route record", () => {
+  it("every pass and front command, under each spelling, starts the same file with the same arguments and variables", async () => {
+    const f = fixture();
+    /** @type {{ word: string, args: string[] }[]} */
+    const runs = [];
+    for (const r of STUBBED)
+      for (const word of [r.name, ...r.spellings]) {
+        runs.push({ word, args: ARGS });
+        for (const e of EXCEPTIONS.filter((x) => x.word === word)) runs.push({ word, args: e.args });
+      }
+    const results = runAll(
+      f,
+      runs.map((r) => [r.word, ...r.args]),
+    );
+    const blocks = runs.map((run, i) => {
+      const { status, out, err } = results[i];
+      expect(out, `${run.word} ${run.args.join(" ")}: no stub ran (exit ${status}): ${err}`).toMatch(
+        /^file /m,
+      );
+      return `===== risa ${run.word} ${run.args.join(" ")} (exit ${status})\n${out}`;
+    });
+    await expect(blocks.join("")).toMatchFileSnapshot(GOLDEN);
+  }, 60_000);
+
+  it("land --help prints land's usage lines and starts nothing", () => {
+    const [r] = runAll(fixture(), [["land", "--help"]]);
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/^ {4}land /);
+    expect(r.out).not.toMatch(/^ {4}status /m);
+    expect(r.out).not.toContain("file loops/land.sh");
+  });
+
+  it("ready shows the notice board (one gate call) before it starts; doc shows none", () => {
+    /** A Node stub that appends its name and arguments to $STUB_LOG. */
+    const logNode = (/** @type {string} */ name) =>
+      `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, ${JSON.stringify(name)} + " " + process.argv.slice(2).join(" ") + "\\n");\n`;
+    const f = fixture({
+      "loops/notice.mjs": logNode("notice"),
+      "loops/doc.mjs": logNode("doc"),
+      "loops/ready.sh": `#!/usr/bin/env bash\nprintf 'ready %s\\n' "$*" >>"$STUB_LOG"\n`,
+    });
+    const logs = ["ready", "doc"].map((word) => {
+      const log = join(f.root, `${word}.log`);
+      const [r] = runAll(f, [[word, ...ARGS]], { STUB_LOG: log });
+      expect(r.status, r.err).toBe(0);
+      return readFileSync(log, "utf8").split("\n").filter(Boolean);
+    });
+    expect(logs[0]).toHaveLength(2);
+    expect(logs[0][0]).toMatch(/^notice gate --self/);
+    expect(logs[0][1]).toBe("ready alpha --beta");
+    expect(logs[1]).toEqual(["doc alpha --beta"]);
+  });
+});

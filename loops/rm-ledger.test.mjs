@@ -26,6 +26,7 @@ import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixtur
 import { projectFolder } from "./host.mjs";
 import { costRows } from "./hub-cost.mjs";
 import { connect, migrate } from "./hub-db.mjs";
+import { loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -84,8 +85,7 @@ beforeAll(async () => {
   for (const d of ["loops", "backlog"]) {
     mkdirSync(join(main, d), { recursive: true });
     const from = join(HERE, "..", d);
-    for (const f of readdirSync(from).filter((f) => /\.(mjs|sh)$/.test(f) && !f.includes(".test.")))
-      copyFileSync(join(from, f), join(main, d, f));
+    for (const f of readdirSync(from).filter(loopsCopyFilter)) copyFileSync(join(from, f), join(main, d, f));
   }
   cpSync(join(HERE, "../db/migrations"), join(main, "db/migrations"), { recursive: true });
   // The sample config with no stack or testDb hooks: rm skips those steps.

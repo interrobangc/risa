@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
@@ -255,9 +256,7 @@ describe("the scripts that wait or warn", () => {
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
     // Every module (slice-budget.mjs reads sessions, heartbeats and the machine config).
-    for (const f of readdirSync(HERE).filter(
-      (f) => f.endsWith(".sh") || (f.endsWith(".mjs") && !f.endsWith(".test.mjs")),
-    ))
+    for (const f of readdirSync(HERE).filter(loopsCopyFilter))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     // The stack and test DB hooks: the sample project's stub.
     env.RISA_CONFIG = stubHookConfig(main);
