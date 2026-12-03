@@ -17,10 +17,6 @@
 # its context limit it runs `bye` and the keep-alive opens a fresh one, which loses
 # nothing (its marks are in .loops/.tender.json).
 (($# == 1)) || die "prompt: tender takes no topic or options"
-prefs_read="the preferences"
-[[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
-# With inbox.planning on the store may hold them (backlog/prefs-home.mjs): the command prints them.
-[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
 # The report-filing rule, the coordinator's (prompts/coordinator.sh signal_keep,
 # report_how and report_line, themselves the backlog prompt's), copied rather than sourced
 # and worded for one report: in Risa's own repo (tool.self) a Risa fault is filed here

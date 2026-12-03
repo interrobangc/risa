@@ -3,8 +3,9 @@
 // and the next session under the same owner re-attaches with `risa job wait`. `job.mjs`
 // owns the records; this module reads and writes them through its reader and writer.
 //
-//   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
-//       writes a record of kind `agent` (session side-<id>, model, default opus, the
+//   risa job agent [--label L] [--model M] [--planner card|prd] [--then "<cmd>"] -- "<prompt>"
+//       writes a record of kind `agent` (session side-<id>, model, default opus, or the
+//       planner kind's (PLANNER_MODELS: card opus, prd fable; --model wins), the
 //       prompt, configDir: the caller's CLAUDE_CONFIG_DIR, null for the default) and
 //       starts its runner as `start` does; prints the id. Refused, one line, unless the
 //       machine config's `headless` lists `side`.
@@ -64,9 +65,12 @@ const machineMod = () => require("./machine.mjs");
 const sessionsMod = () => require("./sessions.mjs");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const AGENT_USAGE = 'usage: risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+export const AGENT_USAGE =
+  'usage: risa job agent [--label L] [--model M] [--planner card|prd] [--then "<cmd>"] -- "<prompt>"';
 /** The model an agent job runs on unless told otherwise. */
 export const DEFAULT_MODEL = "opus";
+/** The model `--planner <kind>` gives (RISA-1825): a card planner on Opus, a PRD planner on Fable. */
+export const PLANNER_MODELS = Object.freeze({ card: "opus", prd: "fable" });
 export const OFF_LINE =
   "side agents are off on this machine (the machine config's headless lists no side): use a subagent";
 
@@ -177,18 +181,25 @@ export function stopSession(record, env) {
 // ---- the commands ----------------------------------------------------------------
 
 /**
- * `agent`: the record, the detached runner; returns the id.
- * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
+ * `agent`'s options and prompt, parsed; throws a JobRefusal on a bad one. The model: an
+ * explicit `--model`, else `--planner`'s (PLANNER_MODELS), else DEFAULT_MODEL.
+ * @param {string[]} args
+ * @returns {{ label: string, model: string, then: string, prompt: string }}
  */
-export function startAgent(args, env, cwd) {
+export function parseAgentArgs(args) {
   let label = "";
-  let model = DEFAULT_MODEL;
+  let model = "";
+  let planner = "";
   let then = "";
   let i = 0;
   for (; i < args.length && args[i] !== "--"; i++) {
     if (args[i] === "--label" && i + 1 < args.length) label = args[++i];
     else if (args[i] === "--model" && i + 1 < args.length) model = args[++i];
-    else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];
+    else if (args[i] === "--planner" && i + 1 < args.length) {
+      planner = args[++i];
+      if (!Object.hasOwn(PLANNER_MODELS, planner))
+        throw new JobRefusal(`--planner takes card or prd, not ${planner}; ${AGENT_USAGE}`);
+    } else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];
     else throw new JobRefusal(unknownOption(args[i], AGENT_USAGE));
   }
   const prompt = args
@@ -196,6 +207,16 @@ export function startAgent(args, env, cwd) {
     .join(" ")
     .trim();
   if (i >= args.length || !prompt) throw new JobRefusal(`give a prompt after --; ${AGENT_USAGE}`);
+  const kind = /** @type {keyof typeof PLANNER_MODELS} */ (planner);
+  return { label, model: model || (planner ? PLANNER_MODELS[kind] : DEFAULT_MODEL), then, prompt };
+}
+
+/**
+ * `agent`: the record, the detached runner; returns the id.
+ * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
+ */
+export function startAgent(args, env, cwd) {
+  const { label, model, then, prompt } = parseAgentArgs(args);
   let machine;
   try {
     machine = machineMod().loadMachineConfig({ env });

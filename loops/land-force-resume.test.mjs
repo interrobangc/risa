@@ -398,6 +398,41 @@ describe("land.sh --resume", () => {
       expect(r.stdout).toContain("no cut-off landing");
     });
 
+    // RISA-1821: a resume with no journal rescued nothing, so it isn't counted
+    // toward rescueDue; one that finds a cut-off landing's journal is.
+    it("records a rescue only for a resume that finds a journal", () => {
+      const log = process.env.RISA_RUN_LOG;
+      const rescues = () =>
+        existsSync(log)
+          ? readFileSync(log, "utf8")
+              .split("\n")
+              .filter((l) => l.trim() && JSON.parse(l).kind === "rescue")
+          : [];
+      const grouped = (args, extra = {}) =>
+        runGroup("bash", ["loops/land.sh", ...args], {
+          cwd: repo,
+          encoding: "utf8",
+          limit: 90,
+          env: {
+            ...process.env,
+            PATH: `${join(root, "bin")}:${process.env.PATH}`,
+            PR_HEAD: tip,
+            RISA_NOTICES_DIR: board(),
+            GH_MERGE_LOG: mergeLog(),
+            ...extra,
+          },
+        });
+      const none = grouped(["--resume", "prd/throwaway-x"]);
+      expect(none.status, none.stderr + none.stdout).toBe(0);
+      expect(none.stdout).toContain("no cut-off landing");
+      expect(rescues()).toEqual([]);
+      const killed = grouped(PRD, { RISA_LAND_KILL_AT: "merge" });
+      expect(killed.signal, killed.stderr + killed.stdout).toBe("SIGKILL");
+      const r = grouped(["--resume", "prd/throwaway-x"]);
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      expect(rescues()).toHaveLength(1);
+    });
+
     it("asks, and keeps the journal, when GitHub's state is unknown and origin/dev lacks the tip", () => {
       killedAt(PRD, "merge");
       const r = resume("prd/throwaway-x", { GH_PR_STATE: "WEIRD" });

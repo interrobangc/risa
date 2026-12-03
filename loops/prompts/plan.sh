@@ -33,6 +33,12 @@ if [[ -n $auto ]]; then
 else
   second_send_back="A second **send-back** is the user's. Run \`$prd_cmd asks --go-between\` again: on \`live\`, hold the plan for them: $hold_send_back On \`none\`, put it to them with AskUserQuestion (its reasons, your recommendation first), and land nothing before they answer."
 fi
+# The plan skeptic's checklist, before the planner writes (RISA-1661): the brief's own text
+# (skeptic.mjs checklist plan); with the doc unreadable the bullet is dropped, not the prompt.
+checklist_line=""
+plan_checklist=$(RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/skeptic.mjs" checklist plan 2>/dev/null || true)
+[[ -z $plan_checklist ]] || checklist_line="- **Write to this checklist, the one the plan skeptic judges by:**
+$plan_checklist"$'\n'
 cat <<EOF
 You are the planning agent for "$topic".
 
@@ -42,7 +48,7 @@ $ask_line
 $explore_line
 - **Taking over from an earlier planner** (a _Hand-over_ section at the top of $plans_dir/$topic-plan.md, left when the context watch had it hand over): read what it committed and carry on from the note instead of starting over; delete the section before landing. Past the context watch's soft limit head for landing. **Past its hard limit** (a hook reminds you), at the next safe point and without asking: commit the PRD and plan with that _Hand-over_ section, run \`$prd_cmd rotate --self --brief-path\` for where to write a brief, write it there (what's in hand and what's next; it points at the _Hand-over_ section), then run \`$prd_cmd rotate --self --brief <that file>\`. A fresh planner opens on this worktree under the same name and model and this one ends, so say nothing after it.
 - **A replan** (the row flagged \`replan\` in \`$backlog_cmd prd list\`, with $plans_dir/$topic-prd.md and $plans_dir/$topic-plan.md already on $trunk): read both, the items and $trunk's _Status_ (a running topic's replan close landed its latest _Status_ there). Keep each slice _Status_ shows landed, and its row, as they are; rewrite, add or drop only the slices not landed, renumbering none that landed; say what changed under the _Decisions_ table. Run the skeptic pass as usual and land; then, only once the landing is done and before \`$prd_cmd rm\`, run \`$backlog_cmd prd set $topic flags-=replan\` (cleared earlier, the row would read \`planned\` on the old plan).
-- **Write to the skeptic's list:** the checklist in the skeptic's brief (you print it before the skeptic pass, below) lists the reasons most plans are sent back; keep it in view as you write.
+${checklist_line}\
 - Write the PRD as $plans_dir/$topic-prd.md, opening with the handbook's _The Decisions table_ and following _The PRD's shape_. Then cut it into tracer-bullet slices, saved as $plans_dir/$topic-plan.md, in the handbook's _The plan's shape_ (about six slices at most: cut a bigger one into follow-on topics; **a slice that would change more than about 4 files, need more than one test file (its fields line's \`Check:\` names the one, and no two slices in a wave share it), or touch more than one running topic's hot file** (\`$backlog_cmd prd list\`), **is split into slices that each land on their own**), with each slice's fields line (\`Model: sonnet\` only if its Build spells out each edit) and acceptance criteria that name the tests, as _The plan's shape_ says.
 ${store_plan_line}\
 - **Don't load the \`write-a-prd\`, \`prd-to-plan\` or \`grill-me\` skills:** they interview and wait for approval; the handbook has their templates.

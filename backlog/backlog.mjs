@@ -1395,10 +1395,14 @@ function hotfixNamed(tip) {
   const named = new Map();
   const full = tryGit(mainCheckout, "rev-parse", "--verify", "--quiet", `${tip}^{commit}`);
   if (!full) return named;
-  const line = gitRaw(mainCheckout, ["rev-list", "--first-parent", "--parents", "-n", "2000", TRUNK, "--"])
-    .split("\n")
-    .map((l) => l.split(" "))
-    .find((p) => p.length > 2 && p.slice(2).includes(full));
+  // The first-parent line first; then the whole history, for a merge that sits behind a
+  // dev-sync reconciliation merge's second parent (RISA-1828).
+  const mergeOf = (...first) =>
+    gitRaw(mainCheckout, ["rev-list", ...first, "--parents", "-n", "2000", TRUNK, "--"])
+      .split("\n")
+      .map((l) => l.split(" "))
+      .find((p) => p.length > 2 && p.slice(2).includes(full));
+  const line = mergeOf("--first-parent") ?? mergeOf();
   if (!line) return named;
   const log = gitRaw(mainCheckout, ["log", "--format=%h%x09%s", line[0], `^${line[1]}`, "--"]);
   for (const row of log.split("\n").filter(Boolean)) {

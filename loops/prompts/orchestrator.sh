@@ -27,7 +27,7 @@ cat <<EOF
 You are the PRD orchestrator for "$topic".
 
 - Your integration worktree is $loops/$topic, on branch $prd_prefix$topic. Work only there; never in the main checkout ($main, the user's, on $trunk). $no_enter_worktree
-- $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it. Read your handbook ($(role_doc orchestrator) prints it). Then read ${prd_read}$plans_dir/$topic-plan.md${no_prd:-} (its _Status_ section is where the last orchestrator left off, including the landing mode the user chose).
+- $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it. Read your handbook ($(role_doc orchestrator) prints it). Then read ${prd_read}$plans_dir/$topic-plan.md${no_prd:-} (its _Status_ section is where the last orchestrator left off, including the landing mode the user chose).${prefs_line}
 ${store_plan_line}\
 - At every wave boundary, starting now: \`$backlog_cmd ingest\`, then \`$backlog_cmd list\`. Propose new items that belong to "$topic" (\`$backlog_cmd set ${backlog_id_prefix}<n> … prd=$topic status=triaged --note "<why>"\`); the user reviews. A small fix is \`prd=fixes-<cat>\` (never \`quick-fixes\`): $(fix_topics_rule)${fix_line} Claim items before you work them (\`$backlog_cmd claim ${backlog_id_prefix}<n> …\`).
 - Run a wave: \`$prd_cmd slice $topic <n>\` for each slice in it, and spawn one background agent per slice with the prompt from \`$prd_cmd prompt slice $topic <n>\`, on the model the handbook's _Models_ gives (note it in _Status_). When \`$prd_cmd slice\` prints \`started headless\`, that slice runs in a session of its own: spawn no agent for it.
