@@ -10,8 +10,18 @@
 // taken over under `.<id>.takeover`, so two takers never both remove it and a fresh lock is
 // never removed), re-reads the ask inside it and writes before letting go. A change reads
 // the folder only: an id found only in the archive is refused (read-only).
+//
+// The hub form (a folder holding the marker file ON_HUB): the asks are rows of the hub's
+// `asks` table (loops/hub-ops.mjs asks.*), called directly (defaultHub, never viaHub: no
+// quiet period, no cache); no file is read or written, and HubDown and HubOld pass through.
+// The project is the store name (peers.mjs storeNameOf) of the folder's own checkout's
+// config, wherever the caller runs; the machine is thisMachine(env). An ask read from the
+// hub carries the `machine` that filed it. A change reads the row and its revision, applies
+// its function and writes at that revision, again from the read while another write moved
+// it, until lockWaitMs, then "is busy" as the files form says.
 import {
   closeSync,
+  existsSync,
   fstatSync,
   linkSync,
   openSync,
@@ -23,7 +33,10 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { CONFIG_NAME, configIn, loadConfig } from "./config.mjs";
+import { defaultHub, thisMachine } from "./live-backend.mjs";
+import { storeNameOf } from "./peers.mjs";
 
 export class AskError extends Error {}
 
@@ -31,6 +44,8 @@ const ID_FILE = /^a(\d+)\.json$/;
 
 /** How long answering, settling or dismissing waits for another one's lock on the same ask. */
 export const LOCK_WAIT_MS = 5000;
+/** The marker file that puts an asks folder on the hub. */
+export const ON_HUB = ".on-hub";
 /** The archive folder's name, inside the asks folder. */
 export const ARCHIVE = "archive";
 /** A lock this old is taken over even if its holder looks alive (a reused pid). */
@@ -191,7 +206,7 @@ export function withAskLock(dir, id, fn, { waitMs = LOCK_WAIT_MS, afterStaleChec
 /**
  * @typedef {{ ask: any, archived: boolean }} Stored
  * @typedef {{
- *   form: "files",
+ *   form: "files" | "hub",
  *   list: (opts?: { archived?: boolean }) => Stored[],
  *   read: (id: string) => Stored | null,
  *   create: (ask: any) => any,
@@ -290,12 +305,96 @@ function filesStore(dir) {
   };
 }
 
+/** Whether the asks folder DIR is on the hub: it holds the marker file ON_HUB. @param {string} dir */
+export const onHub = (dir) => existsSync(join(dir, ON_HUB));
+
 /**
- * The store for the asks folder DIR. Only the files form so far; the hub form (a folder
- * marked `.on-hub`) comes with the hub's asks operations.
- * @param {string} dir @param {{ env?: Record<string, string | undefined> }} [_opts]
+ * The project the asks folder DIR's asks are kept under on the hub: the store name of its
+ * own checkout's config (the main checkout, factsPaths' rule: the folder's grandparent).
+ * @param {string} dir @param {Record<string, string | undefined>} env
+ */
+export function asksProjectOf(dir, env) {
+  const main = dirname(dirname(dir));
+  return storeNameOf(loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env }).config);
+}
+
+const toIso = (/** @type {number | undefined} */ at) =>
+  at === undefined ? undefined : new Date(at).toISOString();
+
+/**
+ * The hub form of the store for the asks folder DIR.
+ * @param {string} dir
+ * @param {{ env: Record<string, string | undefined>, hub: (op: string, args?: any) => any }} opts
  * @returns {AsksStore}
  */
-export function storeFor(dir, _opts = {}) {
-  return filesStore(dir);
+function hubStore(dir, { env, hub }) {
+  const project = asksProjectOf(dir, env);
+  const machine = thisMachine(env);
+  /** A row as the store hands it: the ask with its filing machine. */
+  const stored = (/** @type {any} */ row) => ({
+    ask: { ...row.ask, machine: row.machine },
+    archived: Boolean(row.archived),
+  });
+  /** The document a row keeps: the ask without the machine (its own column). */
+  const docOf = (/** @type {any} */ ask) => {
+    const { machine: _m, archived: _a, ...doc } = ask;
+    return doc;
+  };
+  return {
+    form: "hub",
+    list({ archived = false } = {}) {
+      return hub("asks.list", { project, archived }).map(stored);
+    },
+    read(id) {
+      if (!/^a\d+$/.test(id)) return null;
+      const row = hub("asks.get", { project, id });
+      return row ? stored(row) : null;
+    },
+    create(ask) {
+      const doc = docOf(ask);
+      const { id } = hub("asks.create", { project, machine, ask: doc });
+      return { id, ...doc, machine };
+    },
+    change(id, fn, { lockWaitMs = LOCK_WAIT_MS } = {}) {
+      if (!/^a\d+$/.test(id)) throw new AskError(`no ask ${id}`);
+      const end = Date.now() + lockWaitMs;
+      for (;;) {
+        const row = hub("asks.get", { project, id });
+        if (!row) throw new AskError(`no ask ${id}`);
+        if (row.archived) throw new AskError(`${id} is archived (answered or dismissed): read-only`);
+        const next = fn(stored(row).ask);
+        if (next == null) return null;
+        const doc = { ...docOf(next), id };
+        if (hub("asks.update", { project, id, rev: row.rev, ask: doc })?.ok)
+          return { ...doc, machine: row.machine };
+        if (Date.now() >= end)
+          throw new AskError(`${id} is busy: another answer or default holds it (try again)`);
+        pause(20);
+      }
+    },
+    // The ids still unarchived and `still` due, read in one list, archived in one call.
+    archive(ids, at, { still = () => true } = {}) {
+      if (!ids.length) return [];
+      const wanted = new Set(ids);
+      const due = hub("asks.list", { project })
+        .map(stored)
+        .map((s) => s.ask)
+        .filter((a) => wanted.has(a.id) && still(a));
+      if (!due.length) return [];
+      hub("asks.archive", { project, ids: due.map((a) => a.id), at: toIso(at) });
+      return due;
+    },
+  };
+}
+
+/**
+ * The store for the asks folder DIR: the hub form when DIR holds ON_HUB (hub: the hub call,
+ * by default defaultHub(env)), never chosen by whether the hub answers; files otherwise.
+ * @param {string} dir
+ * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any }} [opts]
+ * @returns {AsksStore}
+ */
+export function storeFor(dir, { env = process.env, hub } = {}) {
+  if (!onHub(dir)) return filesStore(dir);
+  return hubStore(dir, { env, hub: hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (env)) });
 }
