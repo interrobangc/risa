@@ -52,10 +52,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStoreRepo, storeFor } from "../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "./config.mjs";
-import { otherRelease, otherReleaseLine } from "./autostart.mjs";
-import { cutover, dispatchersHere } from "./db-cutover.mjs";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.mjs";
-import { drill } from "./db-drill.mjs";
 import { digestsNow } from "./fleet-budget.mjs";
 import {
   HubDown,
@@ -73,8 +70,11 @@ import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfig
 import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.mjs";
 import { reader } from "./db-reader.mjs";
-import { rotate } from "./db-rotate.mjs";
 import { readerState } from "./hub-reader.mjs";
+// autostart.mjs, db-cutover.mjs, db-drill.mjs and db-rotate.mjs are imported by the verbs
+// that use them, not here: at import they load the project's config (autostart's LABEL,
+// backlog/format.mjs's ids, skeptics.mjs's toolCmd), which `migrate --db` never reads, so it
+// runs in a project whose risa.json isn't a full Risa config (RISA-1944).
 
 const USAGE =
   "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]…";
@@ -262,6 +262,7 @@ export async function dbMain(
         return 2;
       }
     }
+    const { rotate } = await import("./db-rotate.mjs");
     return rotate({ env, out, err, hubHost, connect: open, wait, without });
   }
   if (!["migrate", "status", "state", "cutover", "dump", "drill"].includes(verb)) {
@@ -317,7 +318,10 @@ export async function dbMain(
     out(got.line);
     return 0;
   }
-  if (verb === "drill") return drill({ url: hub.url, env, out, hubHost });
+  if (verb === "drill") {
+    const { drill } = await import("./db-drill.mjs");
+    return drill({ url: hub.url, env, out, hubHost });
+  }
   if (verb === "state") return state({ ...env, [HUB_VAR]: hub.url }, shown, json, out, err);
   if (verb === "cutover") {
     const store = storeOf(main, env);
@@ -326,6 +330,7 @@ export async function dbMain(
       return 1;
     }
     const url = hub.url;
+    const { cutover, dispatchersHere } = await import("./db-cutover.mjs");
     return cutover({
       store,
       kind: /** @type {string} */ (kind),
@@ -426,7 +431,7 @@ export async function dbMain(
  * @param {Record<string, string | undefined>} env @param {string} shown @param {boolean} json
  * @param {(l: string) => void} out @param {(l: string) => void} err
  */
-function state(env, shown, json, out, err) {
+async function state(env, shown, json, out, err) {
   /** @type {{ ready: boolean, rows: any[] }} */
   let got;
   try {
@@ -443,6 +448,7 @@ function state(env, shown, json, out, err) {
   const view = stateView(got.rows, Date.now());
   out(json ? JSON.stringify(view, null, 2) : renderState(view));
   // The tender publishes from this machine's watchdog: one on another release stops (RISA-1436).
+  const { otherRelease, otherReleaseLine } = await import("./autostart.mjs");
   const other = json ? null : otherRelease({ env: /** @type {NodeJS.ProcessEnv} */ (env) });
   if (other) out(otherReleaseLine(other));
   return 0;
