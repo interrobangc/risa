@@ -199,3 +199,8 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 Node 24 and pnpm 12.21.0. `pnpm install`, then `pnpm check` (prettier, eslint, the
 docs budget and the tests). `pnpm test:browser-harness` runs the browser gate's test.
 There are no runtime dependencies.
+
+Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/routes.ts`, `loops/route.ts`):
+erasable syntax only (no `enum`, `namespace` or parameter property), a `.ts` import
+names its extension, a type comes in by `import type`; tests stay `.test.mjs`. Node
+strips no types under `node_modules`, so Risa never runs from there.
