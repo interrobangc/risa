@@ -80,7 +80,8 @@
 //   nothing stored. Else each of ASKS (documents with their id; `archived: true` stores one
 //   archived, the flag dropped) is stored under its id when that is free, skipped when it is
 //   held by the same ask (same askedAt and session), and stored under the next number when
-//   held by another ask: never overwritten. ask_seq ends at least at HIGHEST and every
+//   held by another ask, unless a row of the project already holds the same ask (an
+//   earlier run renumbered it: skipped): never overwritten. ask_seq ends at least at HIGHEST and every
 //   number stored; the first import sets its home_at. Returns { imported, skipped,
 //   renumbered: [{ from, to }] }.
 //   Each refuses a missing project and answers HubOld on a hub below the asks migration;
@@ -701,6 +702,16 @@ async function importAsks(db, a) {
       }
       const h = typeof held.ask === "string" ? JSON.parse(held.ask) : held.ask;
       if ((h.askedAt ?? null) === (doc.askedAt ?? null) && (h.session ?? null) === (doc.session ?? null)) {
+        skipped++;
+        continue;
+      }
+      // Renumbered by an earlier run: the same ask already under another id.
+      const [same] = await t.query(
+        `select 1 from asks where project = $1 and (ask->>'askedAt') is not distinct from $2
+           and (ask->>'session') is not distinct from $3 limit 1`,
+        [project, doc.askedAt ?? null, doc.session ?? null],
+      );
+      if (same) {
         skipped++;
         continue;
       }
