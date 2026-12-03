@@ -18,7 +18,7 @@ import { ROOT, copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 import { PGLITE_MISSING } from "./db-cli.mjs";
-import { check, link } from "./types-link.mjs";
+import { check, link, relinkMoved } from "./types-link.mjs";
 
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 const PIN = "0.9.0";
@@ -225,6 +225,29 @@ describe("risa types link", () => {
     expect(m.stdout).toBe("");
     expect(m.stderr.trim()).toBe(PGLITE_MISSING);
     expect(m.status).toBe(1);
+  });
+});
+
+describe("relinkMoved (RISA-1981)", () => {
+  it("names the hand command when the moved-to release isn't installed, and changes nothing", () => {
+    const p = project("0.8.0");
+    const old = fakeRelease(p.home, "0.8.0");
+    writeFileSync(join(p.dir, ".gitignore"), "/.risa-types\n");
+    const git = (/** @type {string[]} */ ...a) =>
+      runGroup("git", ["-C", p.dir, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a], {
+        encoding: "utf8",
+      });
+    git("add", "-A");
+    git("commit", "-qm", "pin");
+    const before = git("rev-parse", "HEAD").stdout.trim();
+    symlinkSync(old, p.at);
+    writeFileSync(join(p.dir, "risa.json"), JSON.stringify({ risaVersion: "0.8.2" }));
+    git("commit", "-qam", "bump");
+    const r = relinkMoved({ cwd: p.dir, before, env: { HOME: p.home }, home: p.home, toolRoot: ROOT });
+    expect(r?.ok).toBe(false);
+    expect(r?.line).toContain("risa install 0.8.2");
+    expect(r?.line).toContain(`run risa types link in ${resolved(p.dir)}`);
+    expect(resolved(p.at)).toBe(resolved(old));
   });
 });
 

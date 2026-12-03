@@ -9,8 +9,8 @@
 //     for none), the diff's own integration and component test files (space-separated)
 //   node check-plan.mjs --script-tests [--repo DIR] [--base REF] < changed-files
 //   → three lines (scriptTests, below): narrow or full, the test files running a changed
-//     script (with --base, loops/prd.sh's narrowed to the commands its diff touches,
-//     prdTests) and the guard tests listing a changed file's folder (GUARD_TESTS)
+//     script, themselves or through a fixture module they import (with --base,
+//     loops/prd.sh's narrowed to the commands its diff touches, prdTests) and the guard tests listing a changed file's folder (GUARD_TESTS)
 //     (space-separated), and the changed scripts no test runs; on stderr a line per
 //     script some tests only mention ("N tests only mention <script>: left to CI")
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
@@ -503,15 +503,25 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
  * loops/prd.sh with PRD (the commands its diff touches, prd-commands.mjs's prdChange)
  * keeps only its tests naming them (prdTests, RISA-1570). A changed route table or lookup
- * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh.
+ * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh. A test importing
+ * a fixture module (FIXTURE, `recover-fixture.mjs`) that runs the script
+ * (helperRuns) runs it too (RISA-1404).
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * @param {{ test: string, reads: RegExp }[]} [guards]
  * @param {import("./prd-commands.mjs").PrdChange | null} [prd]
+ * @param {{ file: string, text: string }[]} [helpers] the fixture modules the tests import
+ *   (helperImports), each with its text
  * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[] }}
  */
-export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null) {
+export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, helpers = []) {
   const own = new Set(changed);
+  const imports = new Map(tests.map((t) => [t, helperImports(t)]));
+  /** The tests running SCRIPT themselves or through a helper they import (helperRuns). */
+  const running = (/** @type {string} */ script) => {
+    const via = new Set(helpers.filter((h) => helperRuns(h, script)).map((h) => h.file));
+    return tests.filter((t) => runsScript(t, script) || imports.get(t)?.some((f) => via.has(f)));
+  };
   const scripts = changed.filter(
     (f) =>
       SCRIPT_DIRS.includes(f.split("/")[0] ?? "") &&
@@ -529,7 +539,7 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null) {
     const base = basename(script);
     const name = base.includes(".") ? base : script;
     const re = new RegExp(`(^|[^\\w.-])${escapeRe(name)}(?![\\w-])`);
-    const runs = tests.filter((t) => runsScript(t, script));
+    const runs = running(script);
     const hits = script === PRD_SH && prd ? prdTests(tests, prd) : runs;
     const only = tests.filter((t) => !own.has(t.file) && !runs.includes(t) && re.test(t.text)).length;
     if (only) mentioned.push({ script, count: only });
@@ -537,7 +547,7 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null) {
     for (const t of hits) if (!own.has(t.file)) picked.add(t.file);
   }
   if (changed.some((f) => ROUTE_FILES.includes(f)))
-    for (const t of tests) if (!own.has(t.file) && runsScript(t, PRD_SH)) picked.add(t.file);
+    for (const t of running(PRD_SH)) if (!own.has(t.file)) picked.add(t.file);
   for (const f of guardTests(
     changed,
     tests.map((t) => t.file),
@@ -549,6 +559,44 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null) {
 
 /** @param {string} s */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The repo paths of the fixture modules (FIXTURE) TEST imports by a relative path
+ * (`./recover-fixture.mjs`): its helpers.
+ * @param {{ file: string, text: string }} test
+ * @returns {string[]}
+ */
+export function helperImports(test) {
+  const out = new Set();
+  for (const m of test.text.matchAll(/\b(?:from|import)\s*\(?\s*["'](\.\.?\/[^"'\n]+\.[cm]?[jt]s)["']/g))
+    if (m[1] && FIXTURE.test(m[1]) && !TEST_FILE.test(m[1])) out.add(join(dirname(test.file), m[1]));
+  return [...out];
+}
+
+/**
+ * A fixture module: a test helper that builds a throwaway repo and drives scripts in it.
+ * Not test-loops-files.mjs or test-backlog-files.mjs, which copy only what their caller
+ * names, nor a module the code imports too, whose importers vitest related already finds.
+ */
+const FIXTURE = /-fixture\.[cm]?[jt]s$/;
+
+/**
+ * Whether a helper module runs SCRIPT for the tests importing it (RISA-1404): its text
+ * runs it as a test's would (runsScript), or it copies its own folder whole into a
+ * fixture (`readdirSync(HERE)`, then copyFileSync or cpSync), the script's folder, and
+ * names the script: a fixture that copies every file can't name the ones it drives but
+ * by its text (`recover-fixture.mjs` runs prd.sh recover, which runs session.sh).
+ * @param {{ file: string, text: string }} helper
+ * @param {string} script
+ */
+export function helperRuns(helper, script) {
+  if (textRuns(helper.text, script, true)) return true;
+  if (dirname(helper.file) !== dirname(script)) return false;
+  if (!/\breaddirSync\(\s*HERE\s*\)/.test(helper.text) || !/\b(copyFileSync|cpSync)\(/.test(helper.text))
+    return false;
+  const base = basename(script);
+  return new RegExp(`(^|[^\\w.-])${escapeRe(base)}(?![\\w-])`).test(helper.text);
+}
 
 /**
  * The tests of loops/prd.sh a diff reaches when prd-commands.mjs's prdChange read the
@@ -591,16 +639,84 @@ export function runsScript(test, script) {
   const stem = base.replace(/\.[^.]*$/, "");
   const own = basename(test.file).replace(TEST_FILE, "");
   if (own === stem || own.startsWith(`${stem}-`)) return true;
+  return textRuns(test.text, script);
+}
+
+/**
+ * Whether TEXT (a test's or a helper module's) sources SCRIPT or passes its path to a
+ * runner call or a fixture list (runsScript). A script with no extension (`bin/risa`)
+ * is also run by its path built from its parts, `join(ROOT, "bin", "risa")`, and by a
+ * stand-in for it, `join(bin, "risa")`, in a text that runs prd.sh, as the stand-in
+ * hands its commands to prd.sh as bin/risa does (RISA-1404).
+ * A helper's text doesn't run a script it writes a stub over (`writeFileSync(scripts("prd.sh"), …)`).
+ * @param {string} text
+ * @param {string} script
+ * @param {boolean} [helper]
+ */
+function textRuns(text, script, helper = false) {
+  const base = basename(script);
   const name = base.includes(".") ? base : script;
   const path = escapeRe(name);
-  if (new RegExp(`\\bsource\\s+["']?[^\\s"';&|]*?(?<![\\w.-])${path}(?![\\w-])`).test(test.text)) return true;
+  if (new RegExp(`\\bsource\\s+["']?[^\\s"';&|]*?(?<![\\w.-])${path}(?![\\w-])`).test(text)) return true;
+  const runs = helper
+    ? (/** @type {string} */ t, /** @type {number} */ start, /** @type {number} */ end) =>
+        argumentRuns(t, start, end) && !stubbed(t, start)
+    : argumentRuns;
+  if (literalRuns(text, path, runs)) return true;
+  if (base.includes(".")) return false;
+  const dir = escapeRe(dirname(script));
+  const parts = `["'\`]${dir}["'\`]\\s*,\\s*`;
+  return (
+    literalRuns(
+      text,
+      escapeRe(base),
+      (t, start) => pathArgument(t, start) && new RegExp(`${parts}$`).test(t.slice(0, start)),
+    ) ||
+    (literalRuns(text, escapeRe(base), pathPart) && textRuns(text, PRD_SH, helper))
+  );
+}
+
+/**
+ * Whether a string literal ending in PATH (a regular expression's source) is, by TAKES,
+ * an argument that runs it.
+ * @param {string} text
+ * @param {string} path
+ * @param {(text: string, start: number, end: number) => boolean} takes
+ */
+function literalRuns(text, path, takes) {
   const literal = new RegExp(`(["'\`])([^"'\`\\n]*?)(?<![\\w.-])${path}\\1`, "g");
-  for (const m of test.text.matchAll(literal)) {
+  for (const m of text.matchAll(literal)) {
     if (m[2] && !/(^|\/)$/.test(m[2]) && !m[2].endsWith("}")) continue; // a longer word or a command line
-    if (argumentRuns(test.text, m.index ?? 0, m.index + m[0].length)) return true;
+    if (takes(text, m.index ?? 0, m.index + m[0].length)) return true;
   }
   return false;
 }
+
+/**
+ * Whether the string literal at TEXT[start, end) is an argument of a call building a
+ * path, not one naming where a stub is written, linked or checked (`writeFileSync(join(…))`).
+ */
+function pathArgument(/** @type {string} */ text, /** @type {number} */ start) {
+  return pathPart(text, start) && !stubbed(text, start);
+}
+
+/** Whether the string literal at TEXT[start, …) builds a path a write, link, make or check call takes (STUB_CALL). */
+function stubbed(/** @type {string} */ text, /** @type {number} */ start) {
+  const open = opener(text, start);
+  const outer = open < 0 ? -1 : opener(text, open);
+  return outer >= 0 && text[outer] === "(" && STUB_CALL.test(callee(text, outer));
+}
+
+/** Whether the string literal at TEXT[start, …) is an argument of a `join` or `resolve` call. */
+function pathPart(/** @type {string} */ text, /** @type {number} */ start) {
+  const before = text.slice(0, start).trimEnd().at(-1);
+  if (!before || !"(,".includes(before)) return false;
+  const open = opener(text, start);
+  return open >= 0 && text[open] === "(" && /^(join|resolve)$/.test(callee(text, open));
+}
+
+/** The calls whose path argument is where a test writes, links, makes or checks a file. */
+const STUB_CALL = /write|symlink|mkdir|exists|chmod|stub/i;
 
 /**
  * Whether the string literal at TEXT[start, end) is a runner call's argument or a
@@ -678,8 +794,16 @@ function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ chan
     } catch {
       // deleted in the working tree
     }
+  /** @type {{ file: string, text: string }[]} */
+  const helpers = [];
+  for (const file of new Set(tests.flatMap(helperImports)))
+    try {
+      helpers.push({ file, text: readFileSync(join(repo, file), "utf8") });
+    } catch {
+      // not in the checkout
+    }
   const prd = base && changed.includes(PRD_SH) ? repoPrdChange(repo, base) : null;
-  const { mode, tests: picked, unnamed, mentioned } = scriptTests(changed, tests, GUARD_TESTS, prd);
+  const { mode, tests: picked, unnamed, mentioned } = scriptTests(changed, tests, GUARD_TESTS, prd, helpers);
   for (const { script, count } of mentioned)
     console.error(`${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`);
   console.log([mode, picked.join(" "), unnamed.join(" ")].join("\n"));

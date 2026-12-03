@@ -16,6 +16,11 @@
 // console types (no types/hub-read.d.mts: a release from before RISA-1912), and a real
 // file or folder at `.risa-types`. A dangling link, or one to another release, is
 // replaced. Neither reads the machine config, the hub or the store.
+//
+//   node types-link.mjs moved <dir> <before>   after a landing, sync or dev-sync moved
+//                             the checkout at <dir> from commit <before> (RISA-1981):
+//                             relinks when the move changed the pin, in a project that
+//                             uses the link (relinkMoved); one line or none, exit 0
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -27,10 +32,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { pinIn, pinnedConfig } from "./pin.mjs";
+import { pinIn, pinInText, pinnedConfig } from "./pin.mjs";
 
 /** The link's name in the project root. */
 export const LINK = ".risa-types";
@@ -187,6 +192,67 @@ export function check(o = {}) {
 }
 
 /**
+ * Whether the project at TOP uses the link: a `.risa-types` link there (dangling or
+ * not), or the .gitignore line `risa types link` adds (a fresh worktree has no link).
+ * @param {string} top
+ */
+export function usesLink(top) {
+  if (lstatSync(join(top, LINK), { throwIfNoEntry: false })?.isSymbolicLink()) return true;
+  const ignore = join(top, ".gitignore");
+  return existsSync(ignore) && !withLinkIgnore(readFileSync(ignore, "utf8")).added;
+}
+
+/** FILE (relative to TOP) at commit REV, or null when it has none there. @param {string} top @param {string} rev @param {string} file */
+function showAt(top, rev, file) {
+  try {
+    return execFileSync("git", ["-C", top, "show", `${rev}:${file}`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * After a landing, sync or dev-sync moved the checkout at CWD from commit BEFORE
+ * (RISA-1981): when the move changed the pin (risaVersion in the checkout's own
+ * config, before and after read as pin.mjs reads them) in a project that uses the
+ * link (usesLink), links it as `risa types link` does. The checkout's own config is
+ * the one read, whatever RISA_CONFIG says. Returns null when there is nothing to say,
+ * else one line: the relink, or why it didn't and the hand command. Never throws.
+ * @param {{ cwd: string, before: string, env?: Record<string, string | undefined>, home?: string, toolRoot?: string }} o
+ * @returns {{ ok: boolean, line: string } | null}
+ */
+export function relinkMoved({ cwd, before, env = process.env, home, toolRoot }) {
+  const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, ...own } = env;
+  const top = topOf(cwd);
+  if (!top || !usesLink(top)) return null;
+  const hand = `${LINK} wasn't relinked: run risa types link in ${top}`;
+  let was, now;
+  try {
+    const file = pinnedConfig(own, top);
+    const rel = file ? relative(top, file) : "";
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+    now = existsSync(/** @type {string} */ (file)) ? pinIn(/** @type {string} */ (file)) : null;
+    const text = showAt(top, before, rel);
+    was = text === null ? null : pinInText(text, `${rel} at ${before}`);
+  } catch (e) {
+    return { ok: false, line: `risa types: ${/** @type {Error} */ (e).message}; ${hand}` };
+  }
+  if ((was && bare(was)) === (now && bare(now))) return null;
+  let r;
+  try {
+    r = link({ cwd: top, env: own, home, toolRoot });
+  } catch (e) {
+    return { ok: false, line: `risa types: ${/** @type {Error} */ (e).message}; ${hand}` };
+  }
+  if (r.code) return { ok: false, line: `${r.line}; ${hand}` };
+  if (r.line.startsWith(`${LINK} already links`)) return null;
+  return { ok: true, line: `relinked ${LINK} to ${now ? `v${bare(now)}` : "this release's types"}` };
+}
+
+/**
  * O with this run's defaults.
  * @param {{ cwd?: string, env?: Record<string, string | undefined>, home?: string, toolRoot?: string }} o
  */
@@ -202,6 +268,11 @@ function withDefaults({ cwd = process.cwd(), env = process.env, home, toolRoot }
 /** The command: ARGS after `types`. @param {string[]} args @returns {number} */
 export function cli(args) {
   const [sub, ...rest] = args;
+  if (sub === "moved" && rest.length === 2) {
+    const r = relinkMoved({ cwd: rest[0], before: rest[1] });
+    if (r) (r.ok ? console.log : console.error)(r.line);
+    return 0;
+  }
   const checking = rest.length === 1 && rest[0] === "--check";
   if (sub !== "link" || (rest.length && !checking)) {
     console.error(USAGE);
