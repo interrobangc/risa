@@ -66,11 +66,13 @@ export function splitList(text) {
 }
 
 /**
- * An entry without its trailing parenthesised note, after a space:
- * "a.test.mjs (new)" → "a.test.mjs"; "f(x)" stays (RISA-1176).
+ * An entry without its trailing parenthesised note, after a space, when what's
+ * left is one token (a file path): "a.test.mjs (new)" → "a.test.mjs"; a
+ * command, as "pnpm x && (pnpm y)", stays whole, its subshell runs (RISA-1176).
  */
 export function stripNote(/** @type {string} */ entry) {
-  let s = entry.trim();
+  const whole = entry.trim();
+  let s = whole;
   while (s.endsWith(")")) {
     let depth = 0;
     let i = s.length - 1;
@@ -81,7 +83,7 @@ export function stripNote(/** @type {string} */ entry) {
     if (i <= 0 || !/\s/.test(s[i - 1])) break;
     s = s.slice(0, i).trim();
   }
-  return s;
+  return /^\S+$/.test(s) ? s : whole;
 }
 
 /** Is this line a fields line (it starts with a known field name and a colon)? */

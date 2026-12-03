@@ -70,6 +70,10 @@ Stack: no · Reads: none · Tests: unit · Check: pnpm docs:budget
 
 Stack: no · Reads: none · Tests: unit · Check: a.test.mjs (new), b.test.mjs
 
+## Slice 18: Check a command with a subshell
+
+Stack: no · Reads: none · Tests: unit · Check: pnpm format:check && (pnpm docs:budget)
+
 ## Slice 13: Sonnet
 
 Stack: no · Reads: none · Tests: unit · Check: loops/y.test.mjs · Model: Sonnet
@@ -157,6 +161,7 @@ describe("sliceFields", () => {
     expect(sliceFields(plan, 16).check).toEqual(["pnpm docs:budget"]);
     expect(sliceFields(plan, 10).check).toEqual(["loops/x.test.mjs"]);
     expect(sliceFields(plan, 17).check).toEqual(["a.test.mjs", "b.test.mjs"]);
+    expect(sliceFields(plan, 18).check).toEqual(["pnpm format:check && (pnpm docs:budget)"]);
     const none = spawnSync("node", [CLI, "15", "--get", "check"], { input: plan, encoding: "utf8" });
     expect([none.status, none.stdout, none.stderr]).toEqual([0, "\n", ""]);
   });
