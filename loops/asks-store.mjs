@@ -14,7 +14,7 @@
 // The hub form (a folder holding the marker file ON_HUB): the asks are rows of the hub's
 // `asks` table (loops/hub-ops.mjs asks.*), called directly (defaultHub, never viaHub: no
 // quiet period, no cache); no file is read or written, and HubDown and HubOld pass through.
-// The project is the store name (peers.mjs storeNameOf) of the folder's own checkout's
+// The project is the store name (config.mjs storeNameOf, which peers.mjs re-exports) of the folder's own checkout's
 // config, wherever the caller runs; the machine is thisMachine(env). An ask read from the
 // hub carries the `machine` that filed it. A change reads the row and its revision, applies
 // its function and writes at that revision, again from the read while another write moved
@@ -34,9 +34,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { CONFIG_NAME, configIn, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "./config.mjs";
 import { defaultHub, thisMachine } from "./live-backend.mjs";
-import { storeNameOf } from "./peers.mjs";
 
 export class AskError extends Error {}
 
