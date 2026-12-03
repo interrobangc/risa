@@ -8,8 +8,6 @@ source "$(dirname "$0")/lib.sh"
 bin=$(dirname "$0")
 # The model plan, backlog and hotfix sessions run on unless --model names another.
 agent_model=opus
-# The inbox session's: Opus at low effort, for fast, accurate replies (inbox-settings.json sets low effort, fast mode off).
-inbox_model=opus
 # Every command runs on .nvmrc's Node, whatever shell called it.
 use_node || true
 
@@ -647,7 +645,9 @@ case $cmd in
     # outside the repository, so neither AGENTS.md nor the project's memory loads.
     # --dir and --managed are the reopen's and rotation's (open-session.mjs,
     # rotate-into.sh): the recorded directory, and the dispatcher's record. They
-    # pass no --model, so a reopen or rotation is always on inbox_model.
+    # pass no --model, so a reopen or rotation is always on the machine config's
+    # sessions.inboxModel (machine.mjs inbox-model: opus without it; low effort,
+    # for fast, accurate replies); a hand start's --model wins.
     # With an inbox store (the config's inbox group) it is one session for every
     # project on this machine: opened from the main checkout of the inbox keeper
     # (home.mjs inbox-repo: the machine config's first repo with inbox whose work
@@ -665,7 +665,8 @@ case $cmd in
       fi
     fi
     unset RISA_INBOX_FROM
-    model=$inbox_model dir=${RISA_INBOX_DIR:-$HOME/.risa/inbox} managed=()
+    model=$(node "$loops_lib_dir/machine.mjs" inbox-model) || die "inbox: the machine config didn't load"
+    dir=${RISA_INBOX_DIR:-$HOME/.risa/inbox} managed=()
     while (($#)); do
       case $1 in
         --model) [[ -n ${2:-} && ${2:-} != -* ]] || die "inbox: --model needs a model name (e.g. opus)"; model=$2; shift ;;
