@@ -1,6 +1,8 @@
 // The check log (.loops/.check-times.log, written by check-run.sh) and its
-// summary: `check --times [--since <date>]`. Pure functions, plus a
-// small CLI at the bottom.
+// summary: `check --times [--since <date>]`, and the check's signals
+// (checkSignals; `node check-times.mjs signals --log <file>`, run by
+// check-run.sh after it writes its line). Pure functions, plus a small CLI at
+// the bottom.
 //
 // A line has eighteen tab-separated fields: start, worktree, branch, mode,
 // reason, seconds, load at start, load at end, exit code, test files run, test
@@ -167,6 +169,68 @@ function topFailedFiles(runs) {
     .map(([file, failures]) => ({ file, failures }));
 }
 
+/** The like runs a slow signal needs, at least, and the most it reads (the latest). */
+export const SLOW_MIN_RUNS = 5;
+export const SLOW_LAST_RUNS = 20;
+/** How far past the like runs' median a run is slow. */
+export const SLOW_FACTOR = 2;
+
+/** Whether a run ran every test file: a full set logs no counts. @param {Run} r */
+const everyFile = (r) => r.filesRun === null || (r.filesAll !== null && r.filesRun >= r.filesAll);
+/** A passing run the time gate didn't call loaded. @param {Run} r */
+const quietPass = (r) => r.exit === 0 && !r.breach && r.verdict !== "unjudged" && r.verdict !== "fail";
+/** The run's steps as one set. @param {Run} r */
+const stepSet = (r) => [...new Set(r.stepTimes.map((s) => s.step))].sort().join(",");
+
+/**
+ * The signals one check run gives (signal.mjs keys, stable text): `check-limit:<mode>`
+ * when a limit (budget or silence) stopped it; `check-slow:<mode>` (an inefficiency)
+ * when it passed quietly with every file run and took over twice the median of the
+ * latest 20 like runs in HISTORY (same mode, branch kind and step set, quiet passes
+ * with every file run), with at least 5; `flake:<file>` for each flaky test file.
+ * @param {Run} run @param {Run[]} history earlier runs, oldest first
+ * @param {{ kindOf?: (branch: string) => string | null }} [opts] the branch kinds (default: the config's)
+ * @returns {{ key: string, kind: "fault" | "inefficiency", what: string, evidence: string }[]}
+ */
+export function checkSignals(run, history, { kindOf } = {}) {
+  const out = [];
+  if (run.breach === "budget" || run.breach === "silence")
+    out.push({
+      key: `check-limit:${run.mode}`,
+      kind: "fault",
+      what: `A ${run.mode} check was stopped by its ${run.breach} limit`,
+      evidence: `stopped after ${run.seconds} s${run.failedStep ? ` in step ${run.failedStep}` : ""}, exit ${run.exit}`,
+    });
+  if (quietPass(run) && everyFile(run)) {
+    const kind = kindOf ?? branchKinds().kindOf;
+    const like = (r) =>
+      r.mode === run.mode &&
+      kind(r.branch) === kind(run.branch) &&
+      stepSet(r) === stepSet(run) &&
+      quietPass(r) &&
+      everyFile(r);
+    const base = history.filter(like).slice(-SLOW_LAST_RUNS);
+    if (base.length >= SLOW_MIN_RUNS) {
+      const m = median(base.map((r) => r.seconds));
+      if (run.seconds > SLOW_FACTOR * m)
+        out.push({
+          key: `check-slow:${run.mode}`,
+          kind: "inefficiency",
+          what: `A ${run.mode} check took over twice its usual time`,
+          evidence: `${run.seconds} s against a median of ${m} s over the last ${base.length} like runs (${kind(run.branch) ?? "other"} branch, steps ${stepSet(run) || "none"})`,
+        });
+    }
+  }
+  for (const file of new Set(run.flakyFiles))
+    out.push({
+      key: `flake:${file}`,
+      kind: "fault",
+      what: `The test file ${file} flaked in a local ${run.mode} check`,
+      evidence: `it failed and then passed on a retry; the check exited ${run.exit}`,
+    });
+  return out;
+}
+
 const fmtMin = (m) => `${m.toFixed(1)}`;
 /** The failure columns: test failures, budget stops, silence stops, time breaches. */
 export const FAILURE_COLUMNS = [
@@ -207,6 +271,28 @@ export function formatSummary(s, { since } = {}) {
   }
   if (s.skipped) lines.push(`${s.skipped} malformed line${s.skipped === 1 ? "" : "s"} skipped`);
   return lines.join("\n");
+}
+
+/** `signals --log <file>`: the log's last run's signals, each reported (source `check`); never fails. */
+async function signalsCommand(args) {
+  try {
+    const i = args.indexOf("--log");
+    const file = i >= 0 ? args[i + 1] : process.env.RISA_CHECK_LOG;
+    if (!file || !existsSync(file)) return;
+    const { runs } = parseLog(readFileSync(file, "utf8"));
+    const run = runs.at(-1);
+    if (!run) return;
+    // Loaded only here: the summary's readers (check-budget.mjs, metrics.mjs) need none of the report's modules.
+    const { signalReport } = await import("./signal.mjs");
+    for (const s of checkSignals(run, runs.slice(0, -1))) signalReport({ source: "check", ...s });
+  } catch {
+    // a signal never fails the check
+  }
+}
+
+if (isMain(import.meta.url) && process.argv[2] === "signals") {
+  await signalsCommand(process.argv.slice(3));
+  process.exit(0);
 }
 
 if (isMain(import.meta.url)) {
