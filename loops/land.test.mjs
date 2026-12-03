@@ -248,6 +248,84 @@ describe("land.sh's doc budget", () => {
     expect(r.stderr).toMatch(/hooks\.docBuget: unknown key/);
     expect(r.stdout).not.toContain("It would push");
   });
+
+  // RISA-1838: a budget of BUDGET bytes over docs/a.md and docs/b.md together, read
+  // at the hook's --head; each call logs its base and head. The branch grows a.md,
+  // dev (unsynced, on a file the branch doesn't touch) grows b.md.
+  const budgetHook = () => {
+    const hook = join(root, "budget.sh");
+    writeFileSync(
+      hook,
+      [
+        'echo "$2 $4" >> "$BUDGET_LOG"',
+        "n=0",
+        'for f in docs/a.md docs/b.md; do s=$(git -C "$6" cat-file -s "$4:$f" 2>/dev/null || echo 0); n=$((n + s)); done',
+        '[ "$n" -le "$BUDGET" ] || { echo "docs: $n B, over $BUDGET B"; exit 1; }',
+        "",
+      ].join("\n"),
+    );
+    commit({ "docs/a.md": "a\n", "docs/b.md": "b\n" }, "docs");
+    git("push", "-q", "origin", "dev");
+    branch({ "docs/a.md": "a\n".repeat(5) });
+  };
+  const landBudget = (budget) => {
+    const env = {
+      ...process.env,
+      ...withConfig((c) => (c.hooks.docBudget = `sh ${join(root, "budget.sh")}`)),
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
+      RISA_PR_THROWAWAY: "1",
+      PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+      BUDGET_LOG: join(root, "budget.log"),
+      BUDGET: String(budget),
+    };
+    const r = runGroup("bash", ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t"], {
+      cwd: repo,
+      encoding: "utf8",
+      env,
+      limit: 60,
+    });
+    const calls = readFileSync(join(root, "budget.log"), "utf8").trim().split("\n");
+    return { r, calls };
+  };
+  const devGrows = () => {
+    commit({ "docs/b.md": "b\n".repeat(5) }, "dev work");
+    git("push", "-q", "origin", "dev");
+  };
+
+  it("refuses an unsynced tip whose merge with the trunk is over the budget, though each side is within it", () => {
+    budgetHook();
+    devGrows();
+    const dev = git("rev-parse", "dev");
+    const { r, calls } = landBudget(14);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("the merge of prd/throwaway-x with origin/dev");
+    expect(r.stdout).toContain("docs: 20 B, over 14 B");
+    expect(r.stdout).not.toContain("It would push");
+    const [base, head] = calls[0].split(" ");
+    expect(base).toBe("origin/dev");
+    expect(git("rev-parse", `${head}^1`)).toBe(git("rev-parse", "prd/throwaway-x"));
+    expect(git("rev-parse", `${head}^2`)).toBe(dev);
+    expect(git("rev-parse", "dev")).toBe(dev);
+    expect(git("rev-parse", "origin/dev")).toBe(dev);
+    expect(git("status", "--porcelain")).toBe("");
+    expect(git("worktree", "list").split("\n")).toHaveLength(1);
+  });
+
+  it("lands an unsynced tip whose merge is within the budget", () => {
+    budgetHook();
+    devGrows();
+    const { r, calls } = landBudget(20);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("It would push");
+    expect(calls[0]).not.toContain("prd/throwaway-x");
+  });
+
+  it("runs the hook on a synced tip as before", () => {
+    budgetHook();
+    const { r, calls } = landBudget(12);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(calls).toEqual(["dev prd/throwaway-x"]);
+  });
 });
 
 describe("land.sh writes a to-test file", () => {
