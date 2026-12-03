@@ -517,7 +517,7 @@ if [[ -z $resume ]]; then
       unsaved:*) refuse_cause=precondition; die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land" ;;
       saved)
         if [[ $branch == "$plan_prefix"* ]] && (($(git -C "$main" rev-list --count "$drift_ref..$branch") == 0)); then
-          plan_finish
+          plan_finish --branch "$branch"
           echo "Landed already: $topic's plan is in the store, and $branch has nothing more to land"
           exit 0
         fi
