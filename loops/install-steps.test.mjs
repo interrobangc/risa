@@ -4,7 +4,7 @@
 // are injected, so no lease, process list, launchd or systemd is read. The release
 // source is a temp repo tagged v9.9.9 (fictional) with no peers and a passing
 // loops/machine.mjs; HOME and the link are temp, the machine config none.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -161,5 +161,27 @@ describe("machineBusy", () => {
 
   it("is null with neither", () => {
     expect(machineBusy({ env: {}, holders: idleHolders, procs: () => [] })).toBeNull();
+  });
+
+  // RISA-1873: under each repo's lease root lease.sh counts no load-free slots, so a
+  // check in slot 4 or 5 went unlisted and the machine read idle.
+  it("reads every check slot under a machine repo's lease root", () => {
+    const root = realpathSync(testTempDir("install-busy-"));
+    const repo = join(root, "fixture");
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }] }));
+    const hold = (/** @type {number} */ n, /** @type {number} */ pid) => {
+      const d = join(repo, ".loops", ".lease", "check", String(n));
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, "name"), `worktree=fixture-${n}\ncheck=pnpm check\npid=${pid}\nstarted=1\n`);
+    };
+    const dead = /** @type {number} */ (spawnSync("true").pid);
+    const env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_LEASE_ROOT: "", RISA_CHECK_SLOTS: "" };
+    hold(5, dead);
+    expect(machineBusy({ env, procs: () => [] })).toBeNull();
+    hold(5, process.pid);
+    expect(machineBusy({ env, procs: () => [] })).toMatch(/^a check runs: fixture-5: /);
+    hold(1, dead);
+    expect(machineBusy({ env, procs: () => [] })).toMatch(/^a check runs: fixture-5: /);
   });
 });
