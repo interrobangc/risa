@@ -106,3 +106,22 @@ export function markTold(main, hash) {
   mkdirSync(join(main, ".loops"), { recursive: true });
   appendFileSync(markFile(main), `${hash}\n`);
 }
+
+/** The most commits a drift message names by sha; the doctor lists them all. */
+export const MESSAGE_SHAS = 5;
+
+/**
+ * The message telling the backlog session that the frozen FILE (in the store REPO) changed:
+ * the count of COMMITS, the first MESSAGE_SHAS short shas, and the doctor (CMD: the backlog
+ * command) for the full list. Short however many commits there are: under messages.mjs
+ * MAX_TEXT for any repo URL a config takes (RISA-1919).
+ * @param {{ repo: string, file: string, commits: FrozenCommit[], cmd?: string }} opts
+ */
+export function driftMessage({ repo, file, commits, cmd = "risa backlog" }) {
+  const n = commits.length;
+  const shas = commits.slice(0, MESSAGE_SHAS).map((c) => c.sha.slice(0, 7));
+  const named = n
+    ? `: ${n} store commit${n === 1 ? "" : "s"} (${shas.join(", ")}${n > shas.length ? ", …" : ""})`
+    : "";
+  return `backlog: the frozen git copy of ${repo} ${file} changed after the move (an older release wrote it)${named}; see ${cmd} doctor, apply it to the hub by hand, then ${cmd} to-hub --refreeze`;
+}
