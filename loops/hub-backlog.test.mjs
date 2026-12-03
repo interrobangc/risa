@@ -165,6 +165,50 @@ describe("backlog.write", () => {
   });
 });
 
+describe("the archive preamble (RISA-1882)", () => {
+  it("a null is stored and read back as null by import and write; an empty text stays empty", async () => {
+    await op("backlog.import", { project: "attic", ...sample, archivePreamble: null });
+    expect((await op("backlog.read", { project: "attic" })).archivePreamble).toBeNull();
+    await op("backlog.import", { project: "cupboard", ...sample, archivePreamble: "" });
+    expect((await op("backlog.read", { project: "cupboard" })).archivePreamble).toBe("");
+    // A write that leaves it out keeps it; one that gives a text sets it; one that gives null clears it.
+    expect(await op("backlog.write", { project: "attic", rev: 1, put: [item(3)] })).toMatchObject({
+      ok: true,
+    });
+    expect((await op("backlog.read", { project: "attic" })).archivePreamble).toBeNull();
+    await op("backlog.write", { project: "attic", rev: 2, archivePreamble: "# Attic archive\n" });
+    expect((await op("backlog.read", { project: "attic" })).archivePreamble).toBe("# Attic archive\n");
+    await op("backlog.write", { project: "attic", rev: 3, archivePreamble: null });
+    expect((await op("backlog.read", { project: "attic" })).archivePreamble).toBeNull();
+    await op("backlog.write", { project: "cupboard", rev: 1, put: [item(3)] });
+    expect((await op("backlog.read", { project: "cupboard" })).archivePreamble).toBe("");
+  });
+});
+
+describe("backlog.read's one state (RISA-1881)", () => {
+  it("reads the project's row for share before its items and topics, in one transaction", async () => {
+    await op("backlog.import", { project: "larder2", ...sample });
+    /** @type {{ sql: string, inTx: boolean }[]} */
+    const seen = [];
+    const spy = (/** @type {any} */ inner, /** @type {boolean} */ inTx) => ({
+      query: (/** @type {string} */ sql, /** @type {any[]} */ params) => {
+        seen.push({ sql, inTx });
+        return inner.query(sql, params);
+      },
+      tx: (/** @type {(t: any) => any} */ fn) => inner.tx((/** @type {any} */ t) => fn(spy(t, true))),
+    });
+    await OPS["backlog.read"](spy(db, false), { project: "larder2", archived: true });
+    const reads = seen.filter((s) => /from backlog_(projects|items|topics)/.test(s.sql));
+    expect(reads.map((s) => s.sql.match(/from (backlog_\w+)/)?.[1])).toEqual([
+      "backlog_projects",
+      "backlog_items",
+      "backlog_topics",
+    ]);
+    expect(reads.every((s) => s.inTx)).toBe(true);
+    expect(reads[0].sql).toMatch(/for share/);
+  });
+});
+
 describe("backlog.state, import and confirm", () => {
   it("state is no rows, then rows not live, then live; import is refused once live", async () => {
     expect(await op("backlog.state", { project: "oven" })).toEqual({ rows: false, live: false, rev: null });

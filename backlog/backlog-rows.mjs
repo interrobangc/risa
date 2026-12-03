@@ -161,20 +161,27 @@ function firstDiff(text, other) {
 
 /**
  * Whether the texts are in the tool's normal form: rows and back give the same bytes.
- * Else what differs first: an item's id, a topic, or "the preamble". Duplicate ids and an
- * old-form or missing PRD table are not normal.
+ * Else what differs first: an item's id, a topic, or "the preamble". Duplicate ids (one
+ * text's, or an id in both) and an old-form or missing PRD table are not normal.
  * @param {Texts} texts @returns {true | { first: string }}
  */
 export function normal(texts) {
+  /** @type {fmt.Item[]} */
+  const all = [];
   for (const text of [texts.backlog, texts.archive]) {
     if (text == null) continue;
     try {
-      const [dup] = fmt.duplicateIds(fmt.parse(text, { lenient: true }).items);
+      const { items } = fmt.parse(text, { lenient: true });
+      const [dup] = fmt.duplicateIds(items);
       if (dup) return { first: dup };
+      all.push(...items);
     } catch {
       return { first: "the preamble" };
     }
   }
+  // An id in both the backlog and the archive is one row: a duplicate too.
+  const [both] = fmt.duplicateIds(all);
+  if (both) return { first: both };
   /** @type {Texts} */
   let out;
   try {
@@ -204,10 +211,10 @@ const topicsKey = (topics) =>
 /**
  * The difference of two states (results of toRows), as the hub's write takes it: `put` the
  * item rows new or changed (moving between the backlog and the archive is one put), `drop`
- * the ids gone from both texts, `topics` the whole list when any row, its order or its
+ * the numbers (`n`) of the items gone from both texts, `topics` the whole list when any row, its order or its
  * archived mark changed, and either preamble when it changed.
  * @param {Rows} before @param {Rows} after
- * @returns {{ put: ItemRow[], drop: string[], topics?: TopicRow[], preamble?: string, archivePreamble?: string | null }}
+ * @returns {{ put: ItemRow[], drop: number[], topics?: TopicRow[], preamble?: string, archivePreamble?: string | null }}
  */
 export function changes(before, after) {
   const was = new Map(before.items.map((r) => [r.id, r]));
@@ -215,7 +222,7 @@ export function changes(before, after) {
   /** @type {ReturnType<typeof changes>} */
   const out = {
     put: after.items.filter((r) => !was.has(r.id) || !sameItem(/** @type {ItemRow} */ (was.get(r.id)), r)),
-    drop: before.items.filter((r) => !now.has(r.id)).map((r) => r.id),
+    drop: before.items.filter((r) => !now.has(r.id)).map((r) => r.n),
   };
   if (topicsKey(before.topics) !== topicsKey(after.topics)) out.topics = after.topics;
   if (before.preamble !== after.preamble) out.preamble = after.preamble;
