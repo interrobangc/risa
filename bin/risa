@@ -64,6 +64,13 @@ if [[ ${1:-} == types ]]; then
   shift
   exec node "$root/loops/types-link.mjs" "$@"
 fi
+# `risa db migrate --db <url>` (loops/db-cli.mjs) builds a project CI's test hub database
+# from that URL alone, reading no machine config, pin store or hub, so it goes before
+# prd.sh too (which needs a machine config); every other db command goes through prd.sh.
+if [[ ${1:-} == db && ${2:-} == migrate && " ${*:3} " == *" --db "* ]]; then
+  shift
+  exec node "$root/loops/db-cli.mjs" "$@"
+fi
 # `risa landings …` (loops/landings.mjs) lists, shows and writes the store's landing
 # reports from any folder (--project), so it goes before prd.sh too.
 if [[ ${1:-} == landings ]]; then
