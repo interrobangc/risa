@@ -196,6 +196,33 @@ describe("risa types link", () => {
     expect(s.stdout).toBe("prd.sh db status\n");
     expect(s.status).toBe(0);
   });
+
+  it("runs `db migrate --db` in a project whose risa.json is no full Risa config (RISA-1944)", () => {
+    const home = testTempDir("types-link-home-");
+    const release = join(home, ".risa", "releases", `v${PIN}`);
+    mkdirSync(join(release, "bin"), { recursive: true });
+    copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
+    chmodSync(join(release, "bin", "risa"), 0o755);
+    copyLoops(release, { roots: ["loops/pin.mjs"] });
+    copyBacklog(release, { roots: ["loops/db-cli.mjs"], cli: false });
+    copyFileSync(join(ROOT, "package.json"), join(release, "package.json"));
+    const dir = testTempDir("types-link-proj-");
+    expect(runGroup("git", ["init", "-q", dir]).status).toBe(0);
+    writeFileSync(join(dir, "risa.json"), JSON.stringify({ name: "sample" }));
+    expect(existsSync(join(home, ".risa", "machine.json"))).toBe(false);
+    const m = runGroup(
+      join(release, "bin", "risa"),
+      ["db", "migrate", "--db", "pglite:memory", "--dry-run"],
+      {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? "", HOME: home },
+        encoding: "utf8",
+      },
+    );
+    expect(m.stdout).toBe("");
+    expect(m.stderr.trim()).toBe(PGLITE_MISSING);
+    expect(m.status).toBe(1);
+  });
 });
 
 describe("the linked types under tsc", () => {
