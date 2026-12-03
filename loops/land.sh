@@ -28,6 +28,10 @@
 # the title and the done mark read the store's plan (`plans show`); a prd/ or plan/
 # branch whose worktree's pulled copy is unsaved refuses, naming `plans save`; a
 # plan/ branch with it saved and nothing committed has nothing to land and exits 0.
+# A plan/ landing finishes the plan (plan-finish.mjs): a row flagged draft needs the
+# plan skeptic's go (or a send-back on a held row), a store topic's branch may change
+# no plan file, and the row then loses draft. A store topic with no plan/ branch (its
+# planner's detached checkout) is finished in the store, with nothing to merge.
 # It refuses unless the branch already contains dev's work (`sync`;
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
@@ -384,6 +388,23 @@ plan_text() {
   fi
 }
 
+# plan_finish [ARG…] → plan-finish.mjs for this topic (a plan/ landing: the skeptic's
+# verdict on a draft row, a store topic's plans leak; then the row loses draft; with
+# --check it only judges), on the backlog's config as backlog_run reads it. Refuses
+# (dies, cause skeptic) with its reason.
+plan_finish() {
+  local out rc=0
+  out=$(
+    # shellcheck source=backlog-config.sh
+    source "$loops_lib_dir/backlog-config.sh"
+    backlog_config "$loops_lib_dir/.." || exit 2
+    cd "$main" && node "$land_here/plan-finish.mjs" "$topic" --repo "$main" --trunk "$drift_ref" \
+      --skeptic-dir "$skeptic_dir" "$@" 2>&1
+  ) || rc=$?
+  ((rc == 0)) || { refuse_cause=skeptic; die "${out:-plan-finish.mjs failed (exit $rc)}"; }
+  [[ -z $out ]] || echo "$out"
+}
+
 # land_sync WHY → instead of the drift refusal, merge the trunk into the branch in
 # its worktree (`sync --force`) and let CI test the synced tip: no local check runs
 # on it. Only where a CI gate will run (a prd/ or hotfix/ branch, no --force, a tier
@@ -504,7 +525,21 @@ if [[ -z $resume ]]; then
     refuse_cause=resume
     die "a landing of $branch was cut off midway (its journal: $journal): \`${prd_cmd} land --resume $branch\` finishes or undoes it first"
   }
-  git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || { refuse_cause=precondition; die "no branch $branch"; }
+  # A store topic's planner works in a checkout detached at the trunk: with no plan
+  # branch, land finishes the plan in the store (its pulled copy saved) and stops.
+  if ! git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null; then
+    [[ -n $planning && $branch == "$plan_prefix"* ]] || { refuse_cause=precondition; die "no branch $branch"; }
+    if [[ -d $dir ]]; then
+      saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
+      [[ $saved != unsaved:* ]] || {
+        refuse_cause=precondition
+        die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land"
+      }
+    fi
+    plan_finish
+    echo "$topic: plan finished in the store"
+    exit 0
+  fi
   [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || { refuse_cause=precondition; die "the main checkout isn't on $trunk"; }
   [[ ! -e $(git -C "$main" rev-parse --absolute-git-dir)/MERGE_HEAD ]] || {
     refuse_cause=precondition
@@ -519,6 +554,7 @@ if [[ -z $resume ]]; then
       unsaved:*) refuse_cause=precondition; die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land" ;;
       saved)
         if [[ $branch == "$plan_prefix"* ]] && (($(git -C "$main" rev-list --count "$drift_ref..$branch") == 0)); then
+          plan_finish --branch "$branch"
           echo "Landed already: $topic's plan is in the store, and $branch has nothing more to land"
           exit 0
         fi
@@ -529,6 +565,8 @@ if [[ -z $resume ]]; then
     refuse_cause=precondition
     die "nothing to land: $branch has no commits that $drift_ref lacks"
   }
+  # A plan's finish refuses early; it clears the row's draft just before the merge.
+  [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch" --check > /dev/null
   # The project's doc budget (the config's docBudget hook; none set: no budget).
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
   # hooks key never skips it: lib.sh refuses a config that doesn't load.) First of
@@ -1762,6 +1800,7 @@ if [[ $path == local ]]; then
   queue_enter
   gate_to_commit
   skeptic_report
+  [[ $branch != "$plan_prefix"* ]] || plan_finish --branch "$branch"
   journal_start merge
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" || {
     refuse_cause=resume

@@ -912,6 +912,20 @@ describe("plan and backlog", () => {
     }
   });
 
+  it("the headless worktree prompts forbid EnterWorktree and say cd in every command (m711)", () => {
+    for (const out of [
+      ok("plan", "T", "B-1"),
+      ok("plan", "T", "--auto", "B-1"),
+      ok("slice", "T", "1"),
+      ok("orchestrator", "T"),
+      ok("orchestrator", "T", "--auto"),
+    ]) {
+      const line = out.split("\n").find((l) => / worktree is /.test(l)) ?? "";
+      expect(line).toContain("Never call the EnterWorktree tool");
+      expect(line).toContain("`cd <worktree> && …`");
+    }
+  });
+
   it("plan reads a former id prefix's ids as the current prefix's", () => {
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     Object.assign(config.backlog, { idPrefix: "RISA", formerIdPrefix: "B", zoneOverflowItem: "RISA-750" });
