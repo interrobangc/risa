@@ -173,6 +173,19 @@ describe("tickActions: signals (self-healing)", () => {
       { type: "report", id: "l", why: expect.any(String) },
     ]);
   });
+  it("a lost record re-armed after the last boot signals though it started before it (RISA-1794)", () => {
+    const lost = { id: "l", kind: "command", state: "running", pid: 42, rearm: true, rearmed: true };
+    const before = new Date(dead.bootAt - 1000).toISOString();
+    expect(
+      tickActions([{ ...lost, started: before, rearmedAt: new Date(ended - 1000).toISOString() }], dead),
+    ).toEqual([{ type: "report", id: "l", why: expect.stringMatching(/lost again/), signal: "lost" }]);
+    expect(tickActions([{ ...lost, started: before, rearmedAt: before }], dead)).toEqual([
+      { type: "report", id: "l", why: expect.any(String) },
+    ]);
+    expect(tickActions([{ ...lost, started: before }], dead)).toEqual([
+      { type: "report", id: "l", why: expect.any(String) },
+    ]);
+  });
   it("folds two labels differing only in an id to one key, else keys on the command's first word", () => {
     expect(jobKey("failed", { label: "deploy a3f9c2e to widgets" }, foldLabel)).toBe(
       jobKey("failed", { label: "deploy 00be11f to widgets" }, foldLabel),
@@ -332,6 +345,7 @@ describe("risa job --at and tick", () => {
     expect(t.out).toMatch(new RegExp(`^job tick: re-armed ${id}: `));
     expect(cli(["wait", id]).status).toBe(0);
     expect(readRecord(dir, id)).toMatchObject({ state: "done", rearmed: true });
+    expect(Date.parse(readRecord(dir, id).rearmedAt)).toBeGreaterThan(Date.parse(JSON.parse(before).started));
     expect(readFileSync(join(dir, `${id}.log`), "utf8")).toMatch(/--- re-armed: .*\nsecond\n$/);
     expect(cli(["tick"]).out).toBe("");
   });
