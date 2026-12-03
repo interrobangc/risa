@@ -150,7 +150,7 @@ describe("risa types link", () => {
     mkdirSync(join(release, "bin"), { recursive: true });
     copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
     chmodSync(join(release, "bin", "risa"), 0o755);
-    copyLoops(release, { roots: ["loops/types-link.mjs", "loops/pin.mjs"] });
+    copyLoops(release, { roots: ["loops/types-link.mjs", "loops/pin.mjs", "loops/route.ts"] });
     cpSync(join(ROOT, "types"), join(release, "types"), { recursive: true });
     const dir = testTempDir("types-link-proj-");
     expect(runGroup("git", ["init", "-q", dir]).status).toBe(0);
@@ -173,11 +173,14 @@ describe("risa types link", () => {
     mkdirSync(join(release, "bin"), { recursive: true });
     copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
     chmodSync(join(release, "bin", "risa"), 0o755);
-    copyLoops(release, { roots: ["loops/pin.mjs"] });
+    copyLoops(release, { roots: ["loops/pin.mjs", "loops/route.ts"] });
     copyBacklog(release, { roots: ["loops/db-cli.mjs"], cli: false });
     for (const f of ["risa.json", "package.json"]) copyFileSync(join(ROOT, f), join(release, f));
-    // A stand-in prd.sh, so a command it gets says so.
-    writeFileSync(join(release, "loops", "prd.sh"), '#!/usr/bin/env bash\necho "prd.sh $*"\n');
+    // A stand-in prd.sh, so a command it gets says so (bin/risa's route dropped).
+    writeFileSync(
+      join(release, "loops", "prd.sh"),
+      '#!/usr/bin/env bash\n[[ ${1:-} != --route ]] || shift 2\necho "prd.sh $*"\n',
+    );
     chmodSync(join(release, "loops", "prd.sh"), 0o755);
     const dir = testTempDir("types-link-proj-");
     expect(runGroup("git", ["init", "-q", dir]).status).toBe(0);

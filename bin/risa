@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# risa: the tool's one command. `risa backlog …` is the backlog (backlog/backlog.mjs);
-# every other `risa …` is the orchestration command (loops/prd.sh). The repo it acts
-# on is the one the current directory is in, as the machine config lists it.
+# risa: the tool's one command. It looks the command word up in the route table
+# (loops/routes.ts, through loops/route.ts): a front command starts its file here; every
+# other `risa …` is the orchestration command (loops/prd.sh). The repo it acts on is the
+# one the current directory is in, as the machine config lists it.
 set -euo pipefail
 # A shell left in a removed worktree (RISA-1200): run from the nearest folder still
 # there, naming the gone one, as lib.sh does (it explains), so the pin's Node starts.
@@ -36,63 +37,59 @@ if [[ ${1:-} == --root ]]; then
   echo "$root"
   exit 0
 fi
-if [[ ${1:-} == backlog ]]; then
-  shift
-  # prd.sh finds the repo through lib.sh; the backlog takes its config from
-  # backlog_config (the main checkout's risa.json, unless RISA_CONFIG is a pin),
-  # as lib.sh's backlog_run does for the loop scripts.
-  # shellcheck source=../loops/backlog-config.sh
-  source "$root/loops/backlog-config.sh"
-  backlog_config "$root" || exit 2
-  exec node "$root/backlog/backlog.mjs" "$@"
-fi
-# `risa init`, `risa config migrate` and `risa config check` run on a repo no config loads for yet
-# (loops/setup.mjs), so they go before prd.sh.
-if [[ ${1:-} == init || ${1:-} == config ]]; then
-  exec node "$root/loops/setup.mjs" "$@"
-fi
-# `risa research …` (loops/research.mjs) reads and writes the store's research notes from
-# any folder, in a repo or not, so it goes before prd.sh too.
-if [[ ${1:-} == research ]]; then
-  shift
-  exec node "$root/loops/research.mjs" "$@"
-fi
-# `risa types link [--check]` (loops/types-link.mjs) links a project's pinned release's
-# types/ with no machine config, hub or store (a project's CI runs it), so it goes before
-# prd.sh too.
-if [[ ${1:-} == types ]]; then
-  shift
-  exec node "$root/loops/types-link.mjs" "$@"
-fi
 # `risa db migrate --db <url>` (loops/db-cli.mjs) builds a project CI's test hub database
-# from that URL alone, reading no machine config, pin store or hub, so it goes before
-# prd.sh too (which needs a machine config); every other db command goes through prd.sh.
+# from that URL alone, reading no machine config, pin store or hub, so it goes ahead of
+# the lookup and prd.sh (which needs a machine config): the table routes no subcommands,
+# and every other db command takes its route.
 if [[ ${1:-} == db && ${2:-} == migrate && " ${*:3} " == *" --db "* ]]; then
   shift
   exec node "$root/loops/db-cli.mjs" "$@"
 fi
-# `risa landings …` (loops/landings.mjs) lists, shows and writes the store's landing
-# reports from any folder (--project), so it goes before prd.sh too.
-if [[ ${1:-} == landings ]]; then
-  shift
-  exec node "$root/loops/landings.mjs" "$@"
+# The route (RISA-1902): one line, its fields split on the unit separator, read and
+# never evaluated. A front record starts its file here (the command word passed on or
+# dropped, the backlog's config loaded first, as its fields say); any other goes to
+# prd.sh with the record as `--route`, so prd.sh doesn't look it up again (an argument,
+# never a variable: a variable would reach every `risa` the command starts). An unknown
+# word (exit 3) goes to prd.sh with no record: it answers the word, once. Any other
+# failure is most likely a Node too old to strip types: nvm's Node 24 goes first on the
+# PATH and the lookup runs once more; a second failure prints its error and exits 1.
+route_word=${1:-help}
+route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
+route_rc=0
+route=$(node "$root/loops/route.ts" "$route_word" 2>"$route_errf") || route_rc=$?
+if ((route_rc != 0 && route_rc != 3)); then
+  route_dir=$(node "$root/loops/host.mjs" node-dir 24 2>/dev/null || true)
+  if [[ -n $route_dir ]]; then
+    export PATH=$route_dir:$PATH
+    route_rc=0
+    route=$(node "$root/loops/route.ts" "$route_word" 2>"$route_errf") || route_rc=$?
+  fi
 fi
-# `risa job …` (loops/job.mjs) runs a command that outlives its session, from any folder
-# of a checkout, so it goes before prd.sh too.
-if [[ ${1:-} == job ]]; then
-  shift
-  exec node "$root/loops/job.mjs" "$@"
+route_err=$(cat "$route_errf")
+rm -f "$route_errf"
+if ((route_rc == 3)); then
+  exec bash "$root/loops/prd.sh" "$@"
+elif ((route_rc != 0)); then
+  [[ -z $route_err ]] || printf '%s\n' "$route_err" >&2
+  route_node=$(node -v 2>/dev/null || true)
+  route_major=${route_node#v}
+  route_major=${route_major%%.*}
+  if [[ $route_major =~ ^[0-9]+$ ]] && ((route_major < 24)); then
+    echo "risa: the route lookup needs Node 24 or newer (this is $route_node)" >&2
+  fi
+  exit 1
 fi
-# `risa service …` (loops/service-cli.mjs) starts, stops and reads this machine's
-# services; it finds its main checkout and config itself, so it goes before prd.sh too.
-if [[ ${1:-} == service ]]; then
-  shift
-  exec node "$root/loops/service-cli.mjs" "$@"
+IFS=$'\x1f' read -r _ _ route_kind _ route_file _ _ route_pass_word _ _ _ _ _ route_config <<<"$route" || true
+if [[ $route_kind == front ]]; then
+  [[ -n $route_pass_word ]] || shift
+  if [[ -n $route_config ]]; then
+    # prd.sh finds the repo through lib.sh; this file takes its config from
+    # backlog_config (the main checkout's risa.json, unless RISA_CONFIG is a pin),
+    # as lib.sh's backlog_run does for the loop scripts.
+    # shellcheck source=../loops/backlog-config.sh
+    source "$root/loops/backlog-config.sh"
+    backlog_config "$root" || exit 2
+  fi
+  exec node "$root/$route_file" "$@"
 fi
-# `risa report …` (loops/report.mjs) sends a session's fault or inefficiency report to a
-# backlog session; it finds its checkout and config itself, so it goes before prd.sh too.
-if [[ ${1:-} == report ]]; then
-  shift
-  exec node "$root/loops/report.mjs" "$@"
-fi
-exec bash "$root/loops/prd.sh" "$@"
+exec bash "$root/loops/prd.sh" --route "$route" "$@"

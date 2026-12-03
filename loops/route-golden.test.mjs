@@ -9,7 +9,15 @@
 // moved: a slice that moves commands leaves it byte for byte. After a deliberate route
 // change only, regenerate it with
 // `pnpm exec vitest run --project tooling:unit loops/route-golden.test.mjs -u` and review the diff.
-import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -165,6 +173,85 @@ describe("the route record", () => {
   });
 });
 
+/**
+ * A `node` for F's root that says it is v22 and fails on a `.ts` file (as a Node too old to
+ * strip types does), running this one for anything else; its folder, for the PATH.
+ */
+function oldNode(/** @type {{ root: string }} */ f) {
+  const stubs = join(f.root, "stub-bin");
+  mkdirSync(stubs, { recursive: true });
+  writeFileSync(
+    join(stubs, "node"),
+    `#!/usr/bin/env bash
+case \${1:-} in -v | --version) echo v22.0.0; exit 0 ;; esac
+for a in "$@"; do
+  case $a in *.ts) echo "stub node: can't run $a" >&2; exit 9 ;; esac
+done
+exec ${quote(process.execPath)} "$@"
+`,
+    { mode: 0o755 },
+  );
+  return stubs;
+}
+
+/** An nvm folder in F's root: with HAS, one Node 24 (this one); without, none. */
+function nvmDir(/** @type {{ root: string }} */ f, /** @type {boolean} */ has) {
+  const dir = join(f.root, has ? "nvm" : "nvm-empty");
+  const bin = join(dir, "versions", "node", "v24.0.0", "bin");
+  mkdirSync(has ? bin : join(dir, "versions", "node"), { recursive: true });
+  if (has) symlinkSync(process.execPath, join(bin, "node"));
+  return dir;
+}
+
+describe("bin/risa's route lookup", () => {
+  it("finds nvm's Node 24 when the first node can't run the lookup, and starts the command", () => {
+    const f = fixture();
+    const env = { PATH: `${oldNode(f)}:${process.env.PATH}`, NVM_DIR: nvmDir(f, true) };
+    const [doc, research] = runAll(
+      f,
+      [
+        ["doc", "planner"],
+        ["research", "alpha"],
+      ],
+      env,
+    );
+    expect(doc.status, doc.err).toBe(0);
+    expect(doc.out).toMatch(/^file loops\/doc\.mjs\narg planner\n/);
+    expect(research.status, research.err).toBe(0);
+    expect(research.out).toMatch(/^file loops\/research\.mjs\narg alpha\n/);
+  });
+
+  it("exits 1 with the lookup's error and the Node 24 line when nvm has no Node 24", () => {
+    const f = fixture();
+    const env = { PATH: `${oldNode(f)}:${process.env.PATH}`, NVM_DIR: nvmDir(f, false) };
+    const [r] = runAll(f, [["doc", "planner"]], env);
+    expect(r.status).toBe(1);
+    expect(r.out).not.toMatch(/^file /m);
+    expect(r.err).toContain("stub node: can't run");
+    expect(r.err.trimEnd().split("\n").at(-1)).toBe(
+      "risa: the route lookup needs Node 24 or newer (this is v22.0.0)",
+    );
+  });
+
+  it("hands a nested risa no route: it looks its own command up and gets the record's variables", () => {
+    const f = fixture();
+    const risa = join(f.repo, "bin", "risa");
+    writeFileSync(
+      join(f.repo, "loops", "research.mjs"),
+      `import { execFileSync } from "node:child_process";
+process.stdout.write(execFileSync(${JSON.stringify(risa)}, ["status", ...process.argv.slice(2)], { encoding: "utf8" }));
+`,
+    );
+    const [nested, direct] = runAll(f, [
+      ["research", ...ARGS],
+      ["status", ...ARGS],
+    ]);
+    expect(nested.status, nested.err).toBe(0);
+    expect(nested.out).toMatch(/^file loops\/ls\.sh\n/);
+    expect(nested.out).toBe(direct.out);
+  });
+});
+
 describe("prd.sh's route lookup", () => {
   /** `bash loops/prd.sh ARGS…` run directly in F's repo (no bin/risa): its code, stdout and stderr. */
   const runPrd = (
@@ -204,6 +291,13 @@ describe("prd.sh's route lookup", () => {
     expect(r.status).toBe(1);
     expect(r.out).not.toMatch(/^file /m);
     expect(r.err).toMatch(/routes\.ts/);
+  });
+
+  it("refuses a front command run directly, in one line", () => {
+    const r = runPrd(fixture(), ["job", "list"]);
+    expect(r.status).toBe(1);
+    expect(r.out).toBe("");
+    expect(r.err).toBe("risa: job runs through bin/risa (risa job)\n");
   });
 
   it("ends a lookup that fails on an old Node with the Node 24 line", () => {

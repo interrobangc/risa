@@ -39,12 +39,18 @@ beforeAll(() => {
     stdio: "pipe",
   });
   log = join(tmp, "serve.log");
-  // `risa` on PATH: the fixture's command, as an installed one is the project's.
+  // `risa` on PATH: the fixture's command, as an installed one is the project's (job, a
+  // front command, starts its file as bin/risa does; the rest go to prd.sh).
   const bin = join(tmp, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "risa"), `#!/usr/bin/env bash\nexec bash ${join(main, "loops/prd.sh")} "$@"\n`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    join(bin, "risa"),
+    `#!/usr/bin/env bash
+if [[ \${1:-} == job ]]; then shift; exec node ${join(main, "loops/job.mjs")} "$@"; fi
+exec bash ${join(main, "loops/prd.sh")} "$@"
+`,
+    { mode: 0o755 },
+  );
   env = {
     ...inherited,
     PATH: `${bin}:${inherited.PATH}`,
