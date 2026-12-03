@@ -280,15 +280,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   renameSync,
   rmSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, hostname } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -296,52 +294,29 @@ import {
   ARCHIVE_DAYS,
   RELAY_MIN,
   REPORT_DAYS,
-  TENDER_LINE,
   createAsk,
-  dismissAsk,
-  doneTopicsOf,
   fallbackPushes,
   getAsk,
   handToDispatcher,
   listAsks,
-  markPushed,
-  pushText,
   settleDue,
   span,
   tidyAsks,
-  toPush,
 } from "./asks.mjs";
 import { moveNote } from "./asks-import.mjs";
 import { asksProjectOf, drainQueue, onHub as asksOnHub } from "./asks-store.mjs";
 import { entries as queueEntries } from "./asks-queue.mjs";
 import { check as outageCheck } from "./hub-outage.mjs";
 import { defaultHub, thisMachine } from "./live-backend.mjs";
-import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "./captain.mjs";
-import { sessionLabel } from "./session-names.mjs";
-import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "./context.mjs";
-import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.mjs";
+import { commandUnder } from "./dispatch-context.mjs";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
-  designFindings,
-  designNotes,
   formatPick,
   pick,
   planRestartsKept,
-  standingMemory,
   standingRun,
 } from "./dispatch-pick.mjs";
-import { listRecords, planHash } from "./skeptics.mjs";
-import {
-  STUCK_SESSION,
-  busyUnder,
-  liveJobs,
-  reopenedAtOf,
-  stuckClock,
-  stuckDecision,
-  stuckSettings,
-  transcriptNotifiedAt,
-} from "./dispatch-stuck.mjs";
 import {
   LIMITED_ERROR,
   SWAP_ERROR,
@@ -358,9 +333,7 @@ import {
   swapActions,
   swapGraceMs,
 } from "./drain.mjs";
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
-import { accountsOf, headlessKinds, laneCapOf, loadMachineConfig, tagsOf, workSwitch } from "./machine.mjs";
+import { accountsOf, headlessKinds, laneCapOf, loadMachineConfig, tagsOf } from "./machine.mjs";
 import { listRecords as listLandings } from "./land-journal.mjs";
 import {
   applyFinish,
@@ -368,43 +341,22 @@ import {
   finishDecision,
   finishPick,
   gatherFinish,
-  idleOf,
   landedWithCode,
 } from "./finish.mjs";
-import {
-  blockedOf,
-  doneFlags,
-  inProgressOf,
-  itemsLeft,
-  itemsOf,
-  landedTopics,
-  workItemsLeft,
-} from "./landed.mjs";
-import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide, standingIdleWhy } from "./land-idle.mjs";
-import { belowWave, briefProblem } from "./rotate.mjs";
+import { doneFlags, landedTopics } from "./landed.mjs";
+import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "./land-idle.mjs";
+import { belowWave } from "./rotate.mjs";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
+import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
 import {
-  GO_BY,
-  MAX_WAVE_MIN,
-  goText,
-  readGoes,
-  spendGo,
-  storeWaveMin,
-  waveMinOf,
-  writeGo,
-} from "./wave-min.mjs";
-import {
-  START_GRACE_MS,
   clearKeepStops,
   keepAliveDecision,
   TENDER_KIND,
   COORDINATOR_KIND,
-  keepAnswerAction,
   keptKinds,
   hubConfigured,
   workOffWhy,
 } from "./keep-alive.mjs";
-import { readLoadGate } from "./load-gate.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.mjs";
 import { listReleases } from "./releases.mjs";
 import { answerStep, tagHere, tagStep } from "./tag-proposal.mjs";
@@ -420,7 +372,6 @@ import {
   refusalsToRecord,
 } from "./pin-bump.mjs";
 import { createNotice } from "./notices.mjs";
-import { createMessage, ownMailbox } from "./messages.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -434,30 +385,10 @@ import {
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
 import { pinWarningAt, runningRelease } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
-import { archivedRowsOf, heldText } from "../backlog/registry.mjs";
-import { archiveText, onHub as backlogOnHub } from "../backlog/backlog-home.mjs";
-import {
-  DEFAULT_MAX_BACKLOG_SESSIONS,
-  createRequest,
-  readRequests,
-  requestDecision,
-  requestLine,
-  requestNotice,
-  settleRequest,
-} from "./session-requests.mjs";
-import {
-  cwdOf,
-  isLive,
-  isSessionName,
-  pendingPid,
-  processOf,
-  processTable,
-  readRecord,
-  readRecords,
-  runs,
-  wrappedAs,
-  writeRecord,
-} from "./sessions.mjs";
+import { heldText } from "../backlog/registry.mjs";
+import { onHub as backlogOnHub } from "../backlog/backlog-home.mjs";
+import { createRequest, readRequests } from "./session-requests.mjs";
+import { isLive, processOf, processTable, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "./release-cycle.mjs";
 import { clearStalled, markStalled, mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
@@ -497,7 +428,6 @@ import {
   newMail,
   pathsOf,
   pause,
-  positive,
   prdCapOf,
   projectName,
   readState,
@@ -519,7 +449,6 @@ import {
   nowOf,
   refreshHome,
   run,
-  runLimit,
   setOnEnd,
 } from "./dispatch/run.ts";
 
@@ -568,1169 +497,44 @@ export {
   undeliveredIds,
   updateState,
 } from "./dispatch/state.ts";
+import {
+  designStep,
+  doneTopicsFor,
+  endSuperseded,
+  gather,
+  machineOf,
+  noPushWhy,
+  noRowLines,
+  pushLineOf,
+  worktreesOf,
+} from "./dispatch/facts.ts";
+import {
+  contextStep,
+  inboxReportStep,
+  jobStep,
+  processLines,
+  pushStep,
+  requestStep,
+  settleKeepAnswers,
+  stuckStep,
+} from "./dispatch/steps.ts";
+
 export { RUN_OUTPUT_CAP, configStamp, loadHome, refreshHome, run } from "./dispatch/run.ts";
+export {
+  designStep,
+  doneTopicsFor,
+  gather,
+  noRowLines,
+  parseWorktrees,
+  supersededOf,
+  urgentItemsOf,
+  withItemsLanded,
+  worktreesOf,
+} from "./dispatch/facts.ts";
+export { processLines } from "./dispatch/steps.ts";
 
 /** @typedef {import("./dispatch/state.ts").DispatchState} DispatchState */
 /** @typedef {import("./dispatch/run.ts").FleetDigest} FleetDigest */
-
-// ---- facts -----------------------------------------------------------------------
-
-/**
- * The earlier sessions a launch of SESSION supersedes (RISA-1249): its record's pid while
- * the record is live, and every live claude under `session.sh <session>` working in this
- * project's checkout (a reopen the record doesn't name, or one left running after its
- * worktree went): its cwd under the record's dir or MAIN (the main checkout, its `.loops/`
- * worktrees within), so another project's session of the same name is never ended
- * (RISA-1506). One running a call (finish.mjs idleOf) is `busy`: never ended mid-call, the
- * launch waits a tick. Pure.
- * @param {string} session
- * @param {{ record: Record<string, any> | null, live: boolean,
- *   table: Map<number, { ppid: number, args: string }>, claude: string,
- *   cwdOf: (pid: number) => string | null, main: string,
- *   heartbeats: { session: string, pid: number, running?: Record<string, { tool?: string }> }[] }} facts
- * @returns {{ end: { pid: number, headless: boolean }[], busy: { pid: number, tool: string }[] }}
- */
-export function supersededOf(session, { record, live, table, claude, cwdOf, main, heartbeats }) {
-  const headless = live && (record?.headless === true || record?.headless === "true");
-  const pids = new Set(live && Number(record?.pid) > 0 ? [Number(record?.pid)] : []);
-  const roots = [record?.dir, main]
-    .filter((d) => typeof d === "string" && d)
-    .map((d) => /** @type {string} */ (d).replace(/\/+$/, ""))
-    .filter(Boolean);
-  const ours = (/** @type {number} */ pid) => {
-    const cwd = cwdOf(pid);
-    return !!cwd && roots.some((r) => cwd === r || cwd.startsWith(`${r}/`));
-  };
-  for (const pid of table.keys())
-    if (runs(table.get(pid)?.args ?? "", claude) && wrappedAs(pid, table, claude) === session && ours(pid))
-      pids.add(pid);
-  /** @type {{ pid: number, headless: boolean }[]} */ const end = [];
-  /** @type {{ pid: number, tool: string }[]} */ const busy = [];
-  for (const pid of pids) {
-    const hb = heartbeats.filter((h) => h.session === session && h.pid === pid);
-    const { call } = idleOf(hb, 0, 0);
-    if (call) busy.push({ pid, tool: call.tool ?? "a tool" });
-    else end.push({ pid, headless: headless && pid === Number(record?.pid) });
-  }
-  return { end, busy };
-}
-
-/**
- * Before a launch of SESSION (a start, plan or reopen), ends the earlier sessions it
- * supersedes (supersededOf), so one topic never has two orchestrators: a headless one
- * through `headless.mjs stop`, any other with TERM, its record marked ended (only while it
- * still names that pid). Returns false, ending nothing, when one is running a call: the
- * launch waits a tick, as finish does.
- */
-function endSuperseded(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {NodeJS.ProcessEnv} */ env,
-  /** @type {string} */ session,
-  /** @type {(l: string) => void} */ out,
-) {
-  const record = readRecord(p.sessions, session);
-  const live = !!record && isLive(record, processOf(record.pid ?? 0));
-  /** @type {Map<number, { ppid: number, args: string }>} */
-  let table = new Map();
-  try {
-    table = processTable();
-  } catch {
-    /* ps refused: the record alone */
-  }
-  const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions), (s) => s === session);
-  let main = p.main;
-  try {
-    main = realpathSync(p.main);
-  } catch {
-    /* gone: its path as given */
-  }
-  const { end, busy } = supersededOf(session, {
-    record,
-    live,
-    table,
-    claude: claudeName(env),
-    cwdOf,
-    main,
-    heartbeats,
-  });
-  if (busy.length) {
-    const calls = busy.map((b) => `pid ${b.pid} is running ${b.tool}`).join("; ");
-    out(`  ${session}: waits a tick: the earlier ${session} is mid-call (${calls})`);
-    return false;
-  }
-  for (const s of end) {
-    const how = endSession(p, env, { name: session, pid: s.pid, headless: s.headless, signal: "SIGTERM" });
-    if (!s.headless)
-      writeRecord(
-        p.sessions,
-        session,
-        { ended: new Date().toISOString(), exit: "superseded" },
-        { ifPid: s.pid },
-      );
-    out(`  ${session}: ended the earlier ${session} (pid ${s.pid}, ${how}): superseded by this launch`);
-  }
-  return true;
-}
-
-const PUSH_PREFIX = "Now send a PushNotification: ";
-/**
- * The push line `risa ask` printed for the dispatcher's own question, or null when it
- * printed none: a live go-between relays it (asks.mjs RELAY_LINE), so no helper starts.
- */
-const pushLineOf = (/** @type {string} */ printed) =>
-  printed
-    .split("\n")
-    .find((l) => l.startsWith(PUSH_PREFIX))
-    ?.slice(PUSH_PREFIX.length) ?? null;
-/**
- * Why no helper starts for a filed question that printed no push line: one `risa ask`
- * addressed to a live tender (asks.mjs TENDER_LINE, `for: tender`) is held for it; any
- * other the backlog session relays.
- */
-const noPushWhy = (/** @type {string} */ printed) =>
-  `none started: ${printed.split("\n").includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
-
-/**
- * The .loops worktrees in PORCELAIN (`git worktree list --porcelain` of MAIN): { name, branch, dir }
- * for each on a branch, and { name, branch: "", dir, detached: true } for a detached plan-<topic>
- * checkout (a store topic's planner). Any other detached worktree is left out.
- * @param {string} porcelain @param {string} main
- * @returns {{ name: string, branch: string, dir: string, detached?: boolean }[]}
- */
-export function parseWorktrees(porcelain, main) {
-  const loops = join(main, ".loops");
-  const out = [];
-  let dir = "";
-  for (const l of porcelain.split("\n")) {
-    if (l.startsWith("worktree ")) dir = l.slice(9);
-    else if (dirname(dir) !== loops) continue;
-    else if (l.startsWith("branch "))
-      out.push({ name: basename(dir), branch: l.slice(7).replace(/^refs\/heads\//, ""), dir });
-    else if (l === "detached" && basename(dir).startsWith("plan-"))
-      out.push({ name: basename(dir), branch: "", dir, detached: true });
-  }
-  return out;
-}
-
-/** The .loops worktrees: parseWorktrees of MAIN's. */
-export function worktreesOf(/** @type {string} */ main) {
-  return parseWorktrees(
-    execFileSync("git", ["-C", main, "worktree", "list", "--porcelain"], {
-      encoding: "utf8",
-      timeout: runLimit(),
-      killSignal: "SIGKILL",
-    }),
-    main,
-  );
-}
-
-/**
- * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
- * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * Finish's rule (landed.mjs workItemsLeft, RISA-1308): a landed topic has no slice left
- * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
- * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened.
- * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.
- * @param {string} main @param {Record<string, { sha: string }>} landed
- * @param {(topic: string) => { id: string, status: string }[] | null} [items]
- */
-export function withItemsLanded(main, landed, items = (t) => itemsOf(main, t)) {
-  return Object.fromEntries(
-    Object.entries(landed).filter(([t]) => {
-      const list = items(t);
-      return !list || !workItemsLeft(itemsLeft(list), inProgressOf(list), [], blockedOf(list)).length;
-    }),
-  );
-}
-
-/**
- * The done topics the tidy retires reports on (asks.mjs doneTopicsOf): ROWS (the tick's
- * `prd list`) flagged done, and the archive's rows, read in-process with no fetch (the tick's
- * `prd list --fetch` just fetched; `prd list` leaves them out). An unreadable archive adds none.
- * @param {string} main @param {{ topic: string, flags?: string[], state?: string }[]} rows
- * @param {NodeJS.ProcessEnv} env
- */
-export function doneTopicsFor(main, rows, env) {
-  let archived = [];
-  try {
-    archived = archivedRowsOf(archiveText(loadConfig({ env }).config, main, { fetch: false, env }) ?? "");
-  } catch {
-    /* no archive to read */
-  }
-  return doneTopicsOf(rows, archived);
-}
-
-/**
- * `no row: <id> waits on <topic>` for each triaged item whose topic has no row in ROWS
- * (the tick's `prd list`): the dry run's warning that nothing picks it up (RISA-1291).
- * @param {{ id: string, status: string, prd?: string }[]} items @param {{ topic: string }[]} rows
- */
-export function noRowLines(items, rows) {
-  const topics = new Set(rows.map((r) => r.topic));
-  return items
-    .filter((i) => i.status === "triaged" && i.prd && !topics.has(i.prd))
-    .map((i) => `no row: ${i.id} waits on ${i.prd}`);
-}
-
-/**
- * The urgent topic's triaged and in-progress items, an in-progress one with its notes (a hotfix's
- * claim, urgent-hotfix.mjs), when ROWS has its row and it isn't done; else undefined (the pick
- * reads the row's waiting ids then), as when the backlog doesn't list.
- * @param {string} main @param {{ topic: string, state: string }[]} rows
- * @returns {import("./urgent-hotfix.mjs").UrgentItem[] | undefined}
- */
-export function urgentItemsOf(main, rows) {
-  const row = rows.find((r) => r.topic === URGENT_TOPIC);
-  if (!row || row.state === "done") return undefined;
-  const listed = backlog(main, ["list", "--json", "--prd", URGENT_TOPIC]);
-  if (!listed.ok) return undefined;
-  /** @type {{ id: string, status: string, prd?: string }[]} */
-  let items;
-  try {
-    items = JSON.parse(listed.out);
-  } catch {
-    return undefined;
-  }
-  return items
-    .filter((i) => i.prd === URGENT_TOPIC && (i.status === "triaged" || i.status === "in-progress"))
-    .map((i) => {
-      if (i.status !== "in-progress") return { id: i.id, status: i.status };
-      const shown = backlog(main, ["show", i.id]);
-      // Its notes follow the first blank line; unreadable, none (so no claim of a hotfix).
-      const notes = shown.ok ? shown.out.split("\n\n").slice(1).join("\n\n") : "";
-      return { id: i.id, status: i.status, notes };
-    });
-}
-
-/** The backlog command's exit for a moved project whose hub is down, too old or not configured (backlog.mjs). */
-const BACKLOG_HUB_EXIT = 69;
-
-/**
- * The error for a backlog child that exited BACKLOG_HUB_EXIT: named HubDown, so the tick
- * reads it as the hub's outage, its message the child's own line, `backlog` set.
- * @param {{ out: string, err: string }} listed
- */
-function backlogHubError(listed) {
-  const said = `${listed.err}\n${listed.out}`
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  return Object.assign(new Error(said[0] ?? "backlog: the hub is down"), { name: "HubDown", backlog: true });
-}
-
-/**
- * Everything the pick needs, and the records for the bookkeeping. ASKS false (the outage
- * tick's): no asks read, an empty list. BACKLOG false (the outage tick's, the backlog on
- * the hub, fleet-backlog): no backlog command runs: no rows, urgent items, design facts or
- * landed topics, and the standing memory as the state holds it, not recomputed from rows.
- * A `prd list` that exits 69 throws HubDown carrying its line (backlogHubError).
- */
-export function gather(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  env = process.env,
-  { asks = true, backlog: readBacklog = true } = {},
-) {
-  /** @type {any[]} */
-  let rows = [];
-  if (readBacklog) {
-    // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
-    const listed = backlog(p.main, ["prd", "list", "--json", "--fetch"]);
-    if (!listed.ok && listed.code === BACKLOG_HUB_EXIT) throw backlogHubError(listed);
-    // A timeout too: never read as an empty registry, which could start or close work.
-    if (!listed.ok)
-      throw new Error(
-        `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
-      );
-    rows = JSON.parse(listed.out);
-  }
-  const records = readRecords(p.sessions).map(({ name, record }) => {
-    // When it went rotating: the record's own time if it has one, else the file's mtime (the
-    // last write is rotate-into.sh's marking), so an old marking reads as old, never as just now.
-    let rotatingAt = record.rotating
-      ? (/** @type {{ rotatingAt?: string }} */ (record).rotatingAt ?? null)
-      : null;
-    if (record.rotating && rotatingAt === null)
-      try {
-        rotatingAt = statSync(join(p.sessions, `${name}.json`)).mtimeMs;
-      } catch {
-        /* gone */
-      }
-    const live = isLive(record, processOf(record.pid ?? 0));
-    // A session.sh still starting it (its start claim, RISA-1961): live to the pick and the
-    // keep-alive, so neither opens a second one while its wrapper is slow to reach claude.
-    return { name, record, live, starting: !live && pendingPid(p.sessions, name) !== null, rotatingAt };
-  });
-  // ps refused (a sandbox): no record's liveness is known, and the pick reads none as a death (RISA-1193).
-  const psFailed = processOf(process.pid) === null;
-  const state = readState(p.state);
-  const gate = readLoadGate(env);
-  const worktrees = worktreesOf(p.main);
-  // The landed guard's candidates (dispatch-pick.mjs, rule 8): a planned row, or a prd/ worktree's topic.
-  const candidates = new Set([
-    ...rows
-      .filter(
-        (/** @type {{ state: string, flags?: string[] }} */ r) =>
-          r.state === "planned" && !r.flags?.includes("standing"),
-      )
-      .map((/** @type {{ topic: string }} */ r) => r.topic),
-    ...worktrees.flatMap((w) => {
-      const t = branchKinds().nameOf(w.branch, "prd");
-      return t && !t.includes("/") ? [t] : [];
-    }),
-  ]);
-  // The standing starts it remembers (RISA-1569): a topic that closed with nothing runnable stays parked.
-  // With no backlog read, the memory as it stands: recomputed from no rows it would forget them all.
-  const memory = readBacklog
-    ? standingMemory(state.standing ?? {}, { rows, worktrees })
-    : {
-        runs: state.standing ?? {},
-        parked: Object.fromEntries(Object.entries(state.standing ?? {}).filter(([, r]) => r.parked)),
-      };
-  return {
-    state,
-    records,
-    gate,
-    standing: memory.runs,
-    facts: {
-      parked: memory.parked,
-      rows,
-      worktrees,
-      landed: readBacklog ? withItemsLanded(p.main, landedTopics(p.main, [...candidates])) : {},
-      sessions: [
-        ...records.map((r) => ({
-          name: r.name,
-          live: r.live || r.starting,
-          managed: r.record.managed === true,
-          rotating: r.record.rotating === true,
-          rotatingAt: r.rotatingAt,
-          ...(r.record.bye ? { bye: r.record.bye } : {}),
-          ...(r.record.removing ? { removing: r.record.removing } : {}),
-          ...(psFailed ? { unknown: true } : {}),
-        })),
-        // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
-        ...startingUnrecorded(p.sessions, new Set(records.map((r) => r.name))).map((name) => ({
-          name,
-          live: true,
-          managed: false,
-          rotating: false,
-          rotatingAt: null,
-        })),
-      ],
-      asks: asks ? listAsks(p.asks) : [],
-      machine: thisMachine(env),
-      reopens: state.reopens ?? {},
-      planRestarts: state.planRestarts ?? {},
-      busy: gate.busy,
-      paused: Boolean(state.paused),
-      caps: {
-        prds: prdCapOf(p.cap, env).cap,
-        planners: positive(env.RISA_MAX_PLANNERS, 1),
-        fixesMin: waveMinOf(p.waveMin, env).min,
-      },
-      waveGo: readGoes(p.waveGo),
-      urgentItems: readBacklog ? urgentItemsOf(p.main, rows) : undefined,
-      now: nowOf(env),
-      // The work switch (machine.mjs): off, nothing starts or is planned here.
-      work: workSwitch({ main: p.main, env }),
-      design: readBacklog ? designFacts(p, rows, env) : {},
-    },
-  };
-}
-
-/**
- * The names in SESSIONS with a live start claim (sessions.mjs pendingPid) and no record among
- * RECORDED: a first session.sh still on its way to claude (RISA-1961).
- * @param {string} sessions @param {Set<string>} recorded
- */
-function startingUnrecorded(sessions, recorded) {
-  let files;
-  try {
-    files = readdirSync(sessions);
-  } catch {
-    return [];
-  }
-  return files
-    .filter((f) => f.endsWith(".pending"))
-    .map((f) => f.slice(0, -".pending".length))
-    .filter((name) => !recorded.has(name) && isSessionName(name) && pendingPid(sessions, name) !== null);
-}
-
-/**
- * Each planned `design` row's plan hash (the text `plans show` prints, as the design brief
- * and `skeptic record` hash it) and whether its latest design record is findings for that
- * plan: the pick's facts for its design gate (RISA-1412).
- * @param {ReturnType<typeof pathsOf>} p @param {{ topic: string, state: string, flags?: string[] }[]} rows
- * @param {NodeJS.ProcessEnv} env
- */
-function designFacts(p, rows, env) {
-  /** @type {Record<string, import("./dispatch-pick.mjs").DesignFact>} */
-  const out = {};
-  const dir = env.RISA_SKEPTIC_DIR || join(p.loops, ".skeptic");
-  for (const r of rows) {
-    if (r.state !== "planned" || !r.flags?.includes("design")) continue;
-    let text = null;
-    try {
-      text = execFileSync(
-        process.execPath,
-        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", r.topic, "plan"],
-        {
-          cwd: p.main,
-          env,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-          timeout: 30_000,
-        },
-      );
-    } catch {
-      /* no plan text: no go can match */
-    }
-    const hash = text?.trim() ? planHash(text) : null;
-    out[r.topic] = { hash, findings: designFindings(listRecords(dir, { topic: r.topic }), hash) };
-  }
-  return out;
-}
-
-/**
- * The design topics waiting only on their review (the pick's reasons): one message to this
- * project's backlog session (its own mailbox) per topic and plan hash, findings its own, the
- * key kept in the state so a tick never repeats it (RISA-1412). Returns the lines it printed.
- * @param {ReturnType<typeof pathsOf>} p @param {import("./dispatch-pick.mjs").Pick} choice
- * @param {{ design?: Record<string, import("./dispatch-pick.mjs").DesignFact> }} facts
- * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number }} opts
- */
-/** This machine's name, as home.mjs machineName has it (not loaded here: see designStep). */
-const machineOf = (/** @type {NodeJS.ProcessEnv} */ env) =>
-  env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
-
-export function designStep(p, choice, facts, { dryRun, env, now }) {
-  const sent = readState(p.state).designSent ?? {};
-  const notes = designNotes(choice.reasons, facts.design, sent);
-  if (!notes.length) return [];
-  if (dryRun) return notes.map((n) => `design: would tell the backlog session: ${n.text}`);
-  // The project's store name (peers.mjs storeNameOf) and this machine's (home.mjs machineName),
-  // without loading either module: home.mjs loads only for a project with `inbox`.
-  const config = loadConfig({ env }).config;
-  const store = inboxStore(config);
-  const project = store ? store.file.replace(/\.md$/, "") : config.name;
-  const from = { project, machine: machineOf(env), session: DISPATCH_SESSION };
-  const lines = [];
-  for (const n of notes) {
-    createMessage(ownMailbox(p.main, env), { from, to: project, text: n.text, now });
-    updateState(p.state, (s) => void ((s.designSent ??= {})[n.topic] = n.key));
-    lines.push(`design: told the backlog session: ${n.text}`);
-  }
-  return lines;
-}
-
-// ---- the context follow-up -------------------------------------------------------
-
-/** Gathers the context facts and applies the decision. Returns whether it did anything. */
-function contextStep(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
-   *   gates?: import("./dispatch-context.mjs").RotationGates }} */ { dryRun, env, out, gates = {} },
-) {
-  if (env.RISA_CONTEXT_WATCH === "off") return false;
-  const now = g.facts.now;
-  const dir = contextDirOf(p.sessions);
-  // The follow-up starts at the hard limit; the hook alone handles the soft one.
-  const limit = limitsFor("prd", { env }).hard ?? 225_000;
-  const waitMs = positive(env.RISA_CONTEXT_NUDGE_MIN, 15) * 60_000;
-  const entries = readState(p.state).context ?? {};
-  const sessions = g.records.map((r) => ({
-    name: r.name,
-    pid: r.record.pid ?? 0,
-    kind: r.record.kind,
-    topic: r.record.topic,
-    managed: r.record.managed === true,
-    live: r.live,
-    rotating: r.record.rotating === true,
-  }));
-  /** @type {Record<string, any>} */
-  const sizes = {};
-  for (const s of sessions) if (s.live) sizes[s.name] = sizeRecord(dir, s.name, s.pid);
-  /** @type {Record<string, any>} */
-  const asks = {};
-  for (const e of Object.values(entries)) if (e.askId) asks[e.askId] = getAsk(p.asks, e.askId);
-  // The process table only when a rotation could follow; unreadable holds every rotation.
-  const running = new Set();
-  if (Object.values(entries).some((e) => e.askId)) {
-    let table = null;
-    try {
-      table = processTable();
-    } catch {
-      /* held below */
-    }
-    for (const s of sessions) if (s.live && (!table || commandUnder(s.pid, table))) running.add(s.name);
-  }
-  // A backlog session's brief, when it could be used: a bad one is no brief, never a failed rotation.
-  const briefFile = (/** @type {string} */ name) => join(dirname(p.sessions), ".briefs", `${name}.md`);
-  /** @type {Record<string, number>} */
-  const briefs = {};
-  for (const s of sessions) {
-    if (!s.live || s.kind !== "backlog" || !entries[s.name]?.askId) continue;
-    const file = briefFile(s.name);
-    if (!briefProblem(file)) briefs[s.name] = statSync(file).mtimeMs;
-  }
-  const actions = contextDecision({
-    sessions,
-    sizes,
-    entries,
-    asks,
-    running,
-    briefs,
-    paused: g.facts.paused,
-    limit,
-    // The inbox session has no hard limit of its own (RISA-1270): its follow-up starts at
-    // the orchestrator's, as a backlog session's does.
-    inboxLimit: limitsFor("inbox", { env }).hard ?? limit,
-    waitMs,
-    now,
-    gates,
-  });
-
-  const setEntry = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ fields) =>
-    updateState(p.state, (s) => {
-      s.context = {
-        ...s.context,
-        [name]: { .../** @type {any} */ (s.context?.[name]), .../** @type {any} */ (fields) },
-      };
-    });
-  const askTool = (/** @type {string[]} */ args) =>
-    run("node", [join(HERE, "ask.mjs"), ...args], {
-      cwd: p.main,
-      env: { ...env, RISA_ASKS_DIR: p.asks },
-    });
-  const lastLine = (/** @type {{ out: string, err: string }} */ r) =>
-    (r.err || r.out).split("\n").pop() ?? "";
-
-  let acted = false;
-  for (const a of actions) {
-    if (a.type === "hold") {
-      out(
-        `context: ${a.session} waits to rotate: a ${toolCmd.prd} or ${toolCmd.backlog} command is running under it`,
-      );
-      continue;
-    }
-    // The home is another machine's: no fresh session here; the line once per reason (RISA-1084).
-    if (a.type === "gated") {
-      const fresh = entries[a.session]?.gated !== a.why;
-      if (dryRun || fresh) out(`context: ${a.session} isn't rotated here: ${a.why}`);
-      if (!dryRun && fresh) {
-        setEntry(a.session, { gated: a.why });
-        acted = true;
-      }
-      continue;
-    }
-    if (dryRun) {
-      if (a.type !== "answered") out(`context: would ${a.type} ${a.session}`);
-      continue;
-    }
-    acted = true;
-    if (a.type === "clear") {
-      if (a.askId) dismissAsk(p.asks, a.askId, { now });
-      updateState(p.state, (s) => void delete s.context?.[a.session]);
-      out(`context: ${a.session} cleared`);
-    } else if (a.type === "nudge") {
-      updateRecord(join(dir, `${a.session}.json`), (r) =>
-        r?.pid === a.pid && r.size > limit && !r.nudgeAt ? { ...r, nudgeAt: new Date(now).toISOString() } : r,
-      );
-      out(`context: ${a.session} nudged`);
-    } else if (a.type === "answered") {
-      setEntry(a.session, { answer: a.answer });
-      out(`context: ask ${a.askId} means ${a.answer} for ${a.session}`);
-    } else if (a.type === "ask") {
-      const r = askTool([
-        "ask",
-        "--topic",
-        a.topic,
-        "--question",
-        a.text,
-        "--session",
-        CONTEXT_SESSION,
-        ...CONTEXT_OPTIONS.flatMap((o) => ["--option", o]),
-        "--recommend",
-        a.recommend,
-        "--defaults",
-      ]);
-      const id = r.ok ? r.out.split("\n")[0].trim() : "";
-      if (!/^a\d+$/.test(id)) {
-        out(`context: filing the question for ${a.session} failed: ${lastLine(r)}`);
-        continue;
-      }
-      updateState(p.state, (s) => {
-        s.context = { ...s.context, [a.session]: { pid: a.pid, askId: id } };
-      });
-      out(`context: ${a.session} asked (${id})`);
-      const push = pushLineOf(r.out);
-      if (push === null) {
-        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
-        continue;
-      }
-      const helper = run(
-        "bash",
-        [
-          join(HERE, "open-session.sh"),
-          "--command",
-          helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
-          "--title",
-          HELPER_SESSION,
-          "--background",
-        ],
-        { cwd: p.main },
-      );
-      if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
-    } else if (a.type === "rotate" || a.type === "rotate-backlog" || a.type === "rotate-inbox") {
-      // A backlog or inbox session: `rotate --self` finds its caller by ancestry, so the tick opens its line.
-      const brief =
-        a.type === "rotate-backlog" ? (a.brief ? ` --brief ${sh(briefFile(a.session))}` : " --no-brief") : "";
-      // The main backlog session comes back as a new captain: its tab title and Remote Control name.
-      const captain =
-        a.type === "rotate-backlog" && a.session === CAPTAIN_SESSION ? nextCaptain(p.sessions) : null;
-      const bin = launchBin({ main: p.main, env });
-      const r =
-        a.type === "rotate"
-          ? run("bash", [join(bin, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
-              cwd: p.main,
-            })
-          : run(
-              "bash",
-              [
-                join(bin, "open-session.sh"),
-                "--command",
-                `cd ${sh(p.main)} && ${sh(join(bin, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
-                  (captain ? ` --captain ${captain}` : ""),
-                "--title",
-                captain ?? a.session,
-                "--background",
-              ],
-              { cwd: p.main },
-            );
-      const reported = entries[a.session]?.reported === true;
-      setEntry(a.session, { triedAt: now, gated: undefined, ...(r.ok ? {} : { reported: true }) });
-      if (r.ok) out(`context: ${a.session} rotating`);
-      else {
-        out(`context: rotating ${a.session} was refused: ${lastLine(r)}`);
-        if (!reported)
-          askTool([
-            "ask",
-            "--topic",
-            a.topic,
-            "--report",
-            `${a.session} is over the context limit, and its rotation was refused: ${lastLine(r)}`,
-            "--session",
-            CONTEXT_SESSION,
-          ]);
-      }
-    }
-  }
-  return acted;
-}
-
-// ---- the stuck orchestrator -------------------------------------------------------
-
-/** A file's JSON, or null. */
-const readJson = (/** @type {string} */ file) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-};
-
-/** A topic's watch marks (watch.mjs's marks.jsonl): { slice, at } lines; a bad line is skipped. */
-function watchMarks(/** @type {string} */ file) {
-  /** @type {{ slice: string, at: string }[]} */
-  const out = [];
-  let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    return out;
-  }
-  for (const line of text.split("\n"))
-    try {
-      const m = JSON.parse(line);
-      if (m && m.slice !== undefined && typeof m.at === "string")
-        out.push({ slice: String(m.slice), at: m.at });
-    } catch {
-      /* not a mark */
-    }
-  return out;
-}
-
-/**
- * The push of a headless session's question (RISA-438): the oldest open ask with
- * `push: "dispatcher"` and no `pushedAt` (asks.mjs toPush) goes through the helper with
- * the line `ask` would have printed (the session's label, topic and text), one a tick;
- * it is marked `pushedAt` once the helper started, and a helper that didn't start is
- * tried again next tick. The tick never runs it while limited (the helper is a claude).
- * Returns whether it started one.
- */
-function pushStep(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
-) {
-  const [ask] = toPush(listAsks(p.asks));
-  if (!ask) return false;
-  const record = g.records.find((r) => r.name === ask.session)?.record;
-  const lab = record?.kind
-    ? sessionLabel({ name: ask.session, kind: record.kind, remote: record.remote ?? null }, machineFlavor())
-    : "";
-  const line = pushText(ask, lab ? `${lab} · ` : "");
-  const who = ask.session ?? "a headless session";
-  if (dryRun) {
-    out(`push: would push ${ask.id} for ${who}: ${line}`);
-    return false;
-  }
-  const helper = run(
-    "bash",
-    [
-      join(launchBin({ main: p.main, env }), "open-session.sh"),
-      "--command",
-      helperLine({ main: p.main, ...helperClaude(p.main, env), line }),
-      "--title",
-      HELPER_SESSION,
-      "--background",
-    ],
-    { cwd: p.main },
-  );
-  if (!helper.ok) {
-    const why = (helper.err || helper.out).trim().split("\n").pop() || `exit ${helper.code ?? "timeout"}`;
-    out(`push: ${HELPER_SESSION} didn't start for ${ask.id} (tried again next tick): ${why}`);
-    return false;
-  }
-  markPushed(p.asks, ask.id, g.facts.now);
-  out(`push: pushed ${ask.id} (${ask.topic}) for ${who}`);
-  return true;
-}
-
-/** Gathers the stuck facts and applies the decision. Returns whether it did anything. */
-function stuckStep(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void, every: number,
-   *   gates?: import("./dispatch-context.mjs").RotationGates }} */ { dryRun, env, out, every, gates = {} },
-) {
-  if (env.RISA_STUCK_WATCH === "off") return false;
-  const now = g.facts.now;
-  const { limitMs, gapMs, notifiedMs } = stuckSettings(env, every);
-  const prev = readState(p.state).stuck ?? {};
-  const clockFrom = stuckClock(prev, now, gapMs);
-  const sessions = g.records.map((r) => ({
-    name: r.name,
-    pid: r.record.pid ?? 0,
-    kind: r.record.kind,
-    topic: r.record.topic,
-    managed: r.record.managed === true,
-    auto: r.record.auto === true,
-    live: r.live,
-    rotating: r.record.rotating === true,
-    notifiedAt: /** @type {number | null} */ (null),
-    // Reopened on its conversation, and when (RISA-1303).
-    reopenedAt: reopenedAtOf(r.record),
-  }));
-  const watched = sessions.filter((s) => s.live && s.managed && s.auto && s.kind === "prd" && s.topic);
-  const heartbeats = watched.length ? readHeartbeats(heartbeatDirOf(p.sessions)) : [];
-  // A watched session's newest notification with no reply after it (RISA-1033).
-  for (const s of watched) {
-    const own = heartbeats.find((h) => h.session === s.name && h.pid === s.pid && !h.agent);
-    s.notifiedAt = transcriptNotifiedAt(own?.transcript);
-  }
-  // The process table only when a session is watched; unreadable holds every one (busy).
-  const running = new Set();
-  if (watched.length) {
-    let table = null;
-    try {
-      table = processTable();
-    } catch {
-      /* held below */
-    }
-    for (const s of watched) if (!table || busyUnder(s.pid, table)) running.add(s.name);
-  }
-  // The jobs (job.mjs), each one's state read: a running one of a watched session's topic
-  // counts as running (RISA-1469); one whose runner is gone reads lost. Unreadable: none.
-  let jobs = /** @type {ReturnType<typeof liveJobs>} */ ([]);
-  if (watched.length)
-    try {
-      jobs = liveJobs(readJobRecords(jobsDirOf(env, p.main)), runnerAlive);
-    } catch {
-      /* no jobs folder: no jobs */
-    }
-  /** @type {Record<string, { state: any, marks: { slice: string, at: string }[], live: string[] }>} */
-  const watch = {};
-  const kinds = branchKinds();
-  for (const s of watched) {
-    const dir = join(p.watch, /** @type {string} */ (s.topic));
-    watch[/** @type {string} */ (s.topic)] = {
-      state: readJson(join(dir, "state.json")),
-      marks: watchMarks(join(dir, "marks.jsonl")),
-      // The topic's slices with a worktree: a landed one's action raises no stall (RISA-1581).
-      live: g.facts.worktrees.flatMap((w) => {
-        const sl = kinds.sliceOf(w.branch);
-        return sl && sl.topic === s.topic ? [sl.n] : [];
-      }),
-    };
-  }
-  const entries = prev.sessions ?? {};
-  // The open asks, and each entry's own (an answered or dismissed one isn't listed).
-  const asks = [...g.facts.asks];
-  for (const e of Object.values(entries))
-    if (e.askId && !asks.some((a) => a.id === e.askId)) {
-      const a = getAsk(p.asks, e.askId);
-      if (a) asks.push(a);
-    }
-  const actions = stuckDecision({
-    sessions,
-    heartbeats,
-    running,
-    jobs,
-    asks,
-    watch,
-    entries,
-    reported: prev.reported ?? [],
-    paused: g.facts.paused,
-    clockFrom,
-    limitMs,
-    notifiedMs,
-    now,
-    gates,
-    // An idle standing topic's question offers a close, not a mid-wave rotation (RISA-1124).
-    idleWhy: (topic) => standingIdleWhy(g.facts, topic, { main: p.main }),
-  });
-  if (dryRun) {
-    for (const a of actions)
-      if (a.type === "gated") out(`stuck: ${a.session} isn't rotated here: ${a.why}`);
-      else if (a.type !== "answered")
-        out(`stuck: would ${a.type} ${a.type === "report" ? a.key : a.session}`);
-    return false;
-  }
-  // The clocks: a paused tick writes nothing, so a long pause is a gap too.
-  if (!g.facts.paused)
-    updateState(p.state, (s) => {
-      s.stuck = { ...s.stuck, lastTickAt: now, clockFrom };
-    });
-
-  /** @param {(st: NonNullable<DispatchState["stuck"]>) => void} fn */
-  const setStuck = (fn) =>
-    updateState(p.state, (s) => {
-      s.stuck = { ...s.stuck, sessions: { ...s.stuck?.sessions } };
-      fn(/** @type {any} */ (s.stuck));
-    });
-  const askTool = (/** @type {string[]} */ args) =>
-    run("node", [join(HERE, "ask.mjs"), ...args], {
-      cwd: p.main,
-      env: { ...env, RISA_ASKS_DIR: p.asks },
-    });
-  const lastLine = (/** @type {{ out: string, err: string }} */ r) =>
-    (r.err || r.out).split("\n").pop() ?? "";
-
-  let acted = false;
-  for (const a of actions) {
-    // The home is another machine's: no fresh session here; the line once per reason (RISA-1084).
-    if (a.type === "gated") {
-      if (entries[a.session]?.gated === a.why) continue;
-      setStuck((st) => {
-        const e = st.sessions?.[a.session];
-        if (e) e.gated = a.why;
-      });
-      out(`stuck: ${a.session} isn't rotated here: ${a.why}`);
-      acted = true;
-      continue;
-    }
-    acted = true;
-    if (a.type === "clear") {
-      if (a.askId) dismissAsk(p.asks, a.askId, { now });
-      setStuck((st) => void delete st.sessions?.[a.session]);
-      out(`stuck: ${a.session} cleared`);
-    } else if (a.type === "answered") {
-      setStuck((st) => {
-        const e = st.sessions?.[a.session];
-        if (e) e.answer = a.answer;
-      });
-      out(`stuck: ask ${a.askId} means ${a.answer === "leave" ? "leave it" : a.answer} for ${a.session}`);
-    } else if (a.type === "report") {
-      const r = askTool(["ask", "--topic", "dispatch", "--report", a.text, "--session", STUCK_SESSION]);
-      if (!r.ok) {
-        out(`stuck: filing the report failed: ${lastLine(r)}`);
-        continue;
-      }
-      setStuck((st) => void (st.reported = [...(st.reported ?? []), a.key].slice(-20)));
-      out(`stuck: reported ${a.sessions.join(", ")} quiet together`);
-    } else if (a.type === "ask") {
-      // It waits, like the reopen question: a rotation burns usage, so it never defaults.
-      const r = askTool([
-        "ask",
-        "--topic",
-        a.topic,
-        "--question",
-        a.text,
-        "--session",
-        STUCK_SESSION,
-        ...a.options.flatMap((o) => ["--option", o]),
-        "--waits",
-      ]);
-      const id = r.ok ? r.out.split("\n")[0].trim() : "";
-      if (!/^a\d+$/.test(id)) {
-        out(`stuck: filing the question for ${a.session} failed: ${lastLine(r)}`);
-        continue;
-      }
-      setStuck((st) => {
-        /** @type {any} */ (st.sessions)[a.session] = {
-          pid: a.pid,
-          since: a.since,
-          askId: id,
-          ...(a.idle ? { idle: true } : {}),
-        };
-      });
-      out(`stuck: ${a.session} asked (${id})`);
-      const push = pushLineOf(r.out);
-      if (push === null) {
-        out(`  ${HELPER_SESSION}: ${noPushWhy(r.out)}`);
-        continue;
-      }
-      const helper = run(
-        "bash",
-        [
-          join(HERE, "open-session.sh"),
-          "--command",
-          helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
-          "--title",
-          HELPER_SESSION,
-          "--background",
-        ],
-        { cwd: p.main },
-      );
-      if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
-    } else if (a.type === "rotate" || a.type === "close") {
-      // A close: plain rotate, whose standing close removes the idle topic (rm.sh) and ends it.
-      const mid = a.type === "rotate" ? ["--mid-wave"] : [];
-      const r = run(
-        "bash",
-        [join(launchBin({ main: p.main, env }), "rotate.sh"), a.topic, ...mid, "--reason", "stuck"],
-        {
-          cwd: p.main,
-        },
-      );
-      const reported = entries[a.session]?.reported === true;
-      setStuck((st) => {
-        const e = st.sessions?.[a.session];
-        if (e) Object.assign(e, { triedAt: now, gated: undefined }, r.ok ? {} : { reported: true });
-      });
-      if (r.ok) out(`stuck: ${a.session} ${a.type === "close" ? "closing" : "rotating"}`);
-      else {
-        out(`stuck: rotating ${a.session} was refused: ${lastLine(r)}`);
-        if (!reported)
-          askTool([
-            "ask",
-            "--topic",
-            a.topic,
-            "--report",
-            `${a.session} looks stuck, and its rotation was refused: ${lastLine(r)}`,
-            "--session",
-            STUCK_SESSION,
-          ]);
-      }
-    }
-  }
-  return acted;
-}
-
-/** Every process's command line, or null when they can't be read. RISA_PROCESS_FILE stands in (tests). */
-export function processLines(env = process.env) {
-  try {
-    if (env.RISA_PROCESS_FILE) return readFileSync(env.RISA_PROCESS_FILE, "utf8").split("\n").filter(Boolean);
-    return [...processTable().values()].map((r) => r.args);
-  } catch {
-    return null;
-  }
-}
-
-/** Applies the answers to the keep-alive's own questions. */
-function settleKeepAnswers(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {(l: string) => void} */ out,
-) {
-  for (const [kind, entry] of Object.entries(readState(p.state).keepAlive ?? {})) {
-    if (!entry.asked) continue;
-    const { id } = entry.asked;
-    const a = getAsk(p.asks, id);
-    if (a && !a.answeredAt && !a.doneAt) continue;
-    const what = a?.answeredAt ? keepAnswerAction(a.answer) : null;
-    updateState(p.state, (s) => {
-      const keep = (s.keepAlive ??= {});
-      if (what === "open") delete keep[kind];
-      else if (what === "stop") keep[kind] = { stopped: true };
-      else if (keep[kind]) delete keep[kind].asked;
-    });
-    out(
-      what === "open"
-        ? `ask ${id} answered "${a?.answer}": ${kind} may be opened again`
-        : what === "stop"
-          ? `ask ${id} answered "${a?.answer}": ${kind} isn't kept alive until the dispatcher next starts`
-          : `ask ${id} ${a?.answeredAt ? `answered "${a.answer}" (unclear)` : a ? "dismissed" : "is gone"}: asking again`,
-    );
-  }
-}
-
-/** The oldest pending session request: opened or refused, with a notice either way. Returns whether it acted. */
-function requestStep(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {ReturnType<typeof gather>} */ g,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void, starting: string[] }} */ {
-    dryRun,
-    env,
-    out,
-    starting,
-  },
-) {
-  const now = g.facts.now;
-  const state = readState(p.state);
-  // A kept session opened moments ago counts until it is up.
-  const opening = Object.entries(state.keepAlive ?? {})
-    .filter(([, e]) => typeof e.openedAt === "number" && now - e.openedAt < START_GRACE_MS)
-    .map(([kind]) => kind);
-  const d = requestDecision({
-    requests: readRequests(p.requests),
-    sessions: g.records.map((r) => ({
-      name: r.name,
-      kind: r.record.kind,
-      live: r.live,
-      rotating: r.record.rotating === true,
-      rotatingAt: r.rotatingAt,
-    })),
-    processes: processLines(env),
-    // The tender and the coordinator are no backlog sessions: their opens never count toward the limit.
-    starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
-    paused: Boolean(state.paused),
-    max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
-    now,
-    claude: claudeName(env),
-    work: g.facts.work,
-  });
-  if (d.action === "none") {
-    if (dryRun && d.why !== "no pending request") out(`session request: waits (${d.why})`);
-    return false;
-  }
-  const { request } = d;
-  if (dryRun) {
-    out(`session request ${request.id}: would ${d.action} ${request.session} (${d.why})`);
-    return false;
-  }
-  let opened = false;
-  let why = d.why;
-  if (d.action === "open") {
-    const bin = launchBin({ main: p.main, env });
-    const line = requestLine({ request, main: p.main, wrapper: join(bin, "session.sh"), sh });
-    const r = run(
-      "bash",
-      [join(bin, "open-session.sh"), "--command", line, "--title", request.session, "--background"],
-      { cwd: p.main },
-    );
-    opened = r.ok;
-    if (!r.ok) why = `its tab didn't open (${(r.err || r.out).split("\n").pop()})`;
-  }
-  settleRequest(p.requests, request.id, {
-    state: opened ? "opened" : "refused",
-    ...(opened ? {} : { why }),
-    now,
-  });
-  out(`session request ${request.id}: ${opened ? `opened ${request.session}` : `refused (${why})`}`);
-  try {
-    createNotice(p.notices, {
-      text: requestNotice(request, { opened, why }),
-      session: DISPATCH_SESSION,
-      minutes: 360,
-      now,
-    });
-  } catch (e) {
-    // The requester reads it in `session requests`.
-    const noticeFailed = e instanceof Error ? e.message : String(e);
-    out(`  its notice failed: ${noticeFailed}`);
-    try {
-      settleRequest(p.requests, request.id, {
-        state: opened ? "opened" : "refused",
-        ...(opened ? {} : { why }),
-        noticeFailed,
-        now,
-      });
-    } catch {
-      // The request is settled already; only its note is lost.
-    }
-  }
-  return true;
-}
-
-// ---- the untrusted inbox ------------------------------------------------------------
-
-/**
- * One report while the inbox session can't open (WHY: inboxUntrusted's line, naming the
- * folder and the command), recorded as inboxReported; a tick with it trusted clears the
- * record, so a later untrusted spell reports again. Returns whether it filed one.
- */
-function inboxReportStep(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {string | null} */ why,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
-) {
-  const reported = readState(p.state).inboxReported === true;
-  if (!why) {
-    if (reported && !dryRun)
-      updateState(p.state, (s) => {
-        delete s.inboxReported;
-      });
-    return false;
-  }
-  if (reported) return false;
-  if (dryRun) {
-    out("keep-alive inbox: would report it can't open");
-    return false;
-  }
-  const r = run(
-    "node",
-    [
-      join(HERE, "ask.mjs"),
-      "ask",
-      "--topic",
-      "dispatch",
-      "--report",
-      `The inbox session can't open: ${why}. Until then the dispatcher doesn't keep it open.`,
-      "--session",
-      KEEP_SESSION,
-    ],
-    { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
-  );
-  if (!r.ok) {
-    out(`keep-alive inbox: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
-    return false;
-  }
-  updateState(p.state, (s) => {
-    s.inboxReported = true;
-  });
-  out("keep-alive inbox: reported it can't open");
-  return true;
-}
-
-// ---- the job tick ----------------------------------------------------------------
-
-/**
- * The job tick (job-tick.mjs, RISA-1202): `job.mjs tick --drain <DRAIN>` (and --dry-run on a
- * dry tick) in the main checkout, each line it prints logged as `jobs: <line>`; one that
- * fails is one line, never the tick's failure.
- */
-function jobStep(
-  /** @type {ReturnType<typeof pathsOf>} */ p,
-  /** @type {string} */ drain,
-  /** @type {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} */ { dryRun, env, out },
-) {
-  const args = [join(HERE, "job.mjs"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
-  const r = run("node", args, { cwd: p.main, env });
-  for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
-  if (!r.ok)
-    out(`jobs: the job tick failed (exit ${r.code ?? "timeout"}): ${r.err.split("\n").pop() || "no output"}`);
-}
 
 // ---- the drain -------------------------------------------------------------------
 
