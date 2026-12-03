@@ -1,8 +1,10 @@
 // The dispatcher's pick: what `dispatch` does this tick, and why it
 // passed every other topic over. Pure: the facts in (the dispatcher gathers
 // them), one action and its reasons out. No hold: a topic whose plan just
-// landed is `planned` like any other and may start once its plan worktree is
-// gone (rule 4).
+// landed is `planned` like any other and may start once its planner is gone
+// (rule 4). "Being planned" is the row's `draft` flag (state `draft`), never a
+// folder: a store topic's planner works in a detached checkout `.loops/plan-<topic>`
+// (worktreesOf lists it with `detached: true`), a repo topic's on plan/<topic>.
 //
 // The rules, in order (plans/orchestration-3-prd.md, _The pick_):
 //   1. Paused: nothing.
@@ -20,6 +22,11 @@
 //      liveness is unknown (`unknown`: ps failed, as in a sandbox) is no death: never
 //      reopened. Nor is a standing topic's orchestrator with nothing open (no triaged or
 //      in-progress item) and no slice worktree: it would only hold the lane (RISA-1193).
+//      A plan folder (branch or detached) is finished when its row is not `draft`, `to-write`
+//      or `replan`: a finished one is tidy's, never reopened. A planner's restarts (this rule's
+//      reopens and rule 6's plans of a `draft` row) share one per-topic count, facts.planRestarts,
+//      kept in the dispatcher's state and reset when the row's `draft` clears: past MAX_REOPENS,
+//      an ask.
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
 //      (drain.mjs, facts.drain): no start, plan, reopen or reopen ask, except that
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
@@ -28,10 +35,11 @@
 //      is `done`, no running topic shares a hot-file prefix with it, no
 //      `alone` topic runs (and nothing runs when it is the `alone` one), and
 //      it has no open question (one awaiting an answer; a defaulted one
-//      doesn't count). Never while a plan/<topic> worktree exists: a topic
-//      never starts from a plan being rewritten (a `replan` row's planner), and
-//      a planner's leftover worktree delays the start until `rm` or tidy
-//      removes it. A spent row (spentRow: planned, not standing, no prd/
+//      doesn't count). Never while a planner session for it is live in its
+//      checkout (the record plan-<topic>), nor while a plan/<topic> branch worktree exists (a repo topic's,
+//      or a planner's from before the draft flag: it delays the start until `rm` or tidy
+//      removes it). A detached plan checkout alone blocks nothing. A `draft` row
+//      never starts (its state isn't `planned`). A spent row (spentRow: planned, not standing, no prd/
 //      worktree, no unfinished items, triaged or claimed (RISA-1166): its work
 //      all landed but its row stayed planned, RISA-1040) is never started; its reason says to mark it done
 //      or add items. The dispatcher never marks it done itself. A parked row (parkedRow: nothing
@@ -58,15 +66,18 @@
 //      know an item's files (the orchestrator reads them), so the dispatcher remembers instead
 //      (standingMemory): it stays parked while every topic that held hot files at its start still
 //      runs and no new item is filed; its reason names those topics.
-//   6. A `to-write` topic with waiting items, or a `replan` one (flagged
+//   6. A `to-write` topic with waiting items, a `replan` one (flagged
 //      `replan`: sent back to its planner, RISA-998; it needs no waiting
-//      items), may be `plan`ned, in row order, when every
+//      items), or a `draft` one with no plan folder and no live planner (its
+//      planner stopped: the new one reads the hand-over; it needs no waiting items,
+//      and past MAX_REOPENS restarts it is an ask, rule 2's count)
+//      may be `plan`ned, in row order, when every
 //      `After` topic is `done` and no planner runs, other than ones whose
 //      topic has an open question (at most caps.planners + 1 planners), and
 //      the lookahead has room: the planned topics waiting to start (state
 //      `planned`, not `standing`, not `hold`, not running, not spent, not parked) plus the
-//      planners running (a plan worktree whose row is `to-write` or still
-//      `replan`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
+//      planners running (a plan worktree, branch or detached, whose row is `to-write`,
+//      `replan` or `draft`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
 //      one early stays possible by hand (`plan`).
 //   7. Starts before plans; within each, row order, but URGENT_TOPIC starts first (rule 5).
@@ -120,8 +131,9 @@ export const SHARE_WHY = "fixes topics hold";
  *   a `backlog prd list --json` row: state worked out, waiting (triaged) items
  *   counted (and their ids), open ones (triaged or in-progress; none given: waiting), and
  *   blocked ones (waiting on another item; in neither count)
- * @typedef {{ name: string, branch: string }} PickWorktree
- *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count
+ * @typedef {{ name: string, branch: string, detached?: boolean }} PickWorktree
+ *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count, and a
+ *   detached plan-<topic> checkout (a store topic's planner; branch "")
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
  *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean,
  *   removing?: string }} PickSession
@@ -134,13 +146,14 @@ export const SHARE_WHY = "fixes topics hold";
  *   answeredAt?: string | null, doneAt?: string | null, defaulted?: boolean,
  *   machine?: string | null }} PickAsk
  * @typedef {{ rows: PickRow[], worktrees?: PickWorktree[], sessions?: PickSession[],
- *   asks?: PickAsk[], reopens?: Record<string, number>, busy?: boolean, paused?: boolean,
+ *   asks?: PickAsk[], reopens?: Record<string, number>, planRestarts?: Record<string, number>, busy?: boolean, paused?: boolean,
  *   caps?: Partial<typeof DEFAULT_CAPS>, now?: number, machine?: string,
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
  *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun>,
  *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
  *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[] }} PickFacts
+ *   reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
  *   machine: this machine's name: only its asks are the dispatcher's own (asks.mjs fromHere, RISA-1798);
  *   design: each planned `design` row's plan hash and whether its latest design review found findings;
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
@@ -167,6 +180,36 @@ export function worktreeKind(branch) {
   const kind = branchKinds().kindOf(branch);
   const topic = kind === "prd" || kind === "plan" ? branchKinds().nameOf(branch, kind) : null;
   return kind && topic && !topic.includes("/") ? { kind: /** @type {"prd" | "plan"} */ (kind), topic } : null;
+}
+
+/**
+ * A .loops worktree's kind and topic: its branch's (worktreeKind), or a detached
+ * plan-<topic> checkout's from its folder name; anything else → null.
+ * @param {PickWorktree} w
+ */
+export function worktreeOf(w) {
+  if (!w.detached) return worktreeKind(w.branch);
+  const topic = w.name.startsWith("plan-") ? w.name.slice(5) : "";
+  return topic && !topic.includes("/") ? { kind: /** @type {"plan"} */ ("plan"), topic } : null;
+}
+
+/** Whether a row's state is a planner's at work: to-write, replan or draft. @param {string | undefined} state */
+const planning = (state) => state === "to-write" || state === "replan" || state === "draft";
+
+/**
+ * The planner restart counts (topic → restarts, rules 2 and 6) that stay: a topic's count resets
+ * once its row's `draft` clears (a finished plan), so only a row flagged `draft`, or one still
+ * `to-write` or `replan`, keeps its count. Pure: the dispatcher writes what it drops.
+ * @param {Record<string, number>} counts @param {{ topic: string, state: string, flags?: string[] }[]} rows
+ */
+export function planRestartsKept(counts = {}, rows = []) {
+  const byTopic = new Map(rows.map((r) => [r.topic, r]));
+  return Object.fromEntries(
+    Object.entries(counts).filter(([t]) => {
+      const r = byTopic.get(t);
+      return !!r && ((r.flags ?? []).includes("draft") || planning(r.state));
+    }),
+  );
 }
 
 /**
@@ -362,6 +405,10 @@ export function pick(facts) {
   const order = new Map(rows.map((r, i) => [r.topic, i]));
   const sessions = new Map((facts.sessions ?? []).map((s) => [s.name, s]));
   const reopens = facts.reopens ?? {};
+  const planRestarts = facts.planRestarts ?? {};
+  // A planner's restarts are counted per topic (rules 2 and 6); an orchestrator's per session.
+  const reopensOf = (/** @type {{ kind: string, topic: string, session: string }} */ w) =>
+    (w.kind === "plan" ? planRestarts[w.topic] : reopens[w.session]) ?? 0;
   const flags = (/** @type {PickRow | undefined} */ r) => r?.flags ?? [];
   /** Why a landed topic stays down (rule 8), or null; never a standing one. @param {string} topic */
   const landedWhy = (topic) => {
@@ -389,7 +436,7 @@ export function pick(facts) {
 
   const worktrees = (facts.worktrees ?? [])
     .flatMap((w) => {
-      const k = worktreeKind(w.branch);
+      const k = worktreeOf(w);
       return k ? [{ ...w, ...k, session: `${k.kind}-${k.topic}` }] : [];
     })
     .sort((a, b) => (order.get(a.topic) ?? Infinity) - (order.get(b.topic) ?? Infinity));
@@ -420,9 +467,8 @@ export function pick(facts) {
     const s = sessions.get(w.session);
     const what = w.kind === "plan" ? "its planner" : "its orchestrator";
     const row = byTopic.get(w.topic);
-    // A plan worktree is a planner at work while its row is `to-write` or still `replan`.
-    const finished =
-      w.kind === "plan" ? row && row.state !== "to-write" && row.state !== "replan" : row?.state === "done";
+    // A plan worktree is a planner at work while its row is `to-write`, `replan` or `draft`.
+    const finished = w.kind === "plan" ? row && !planning(row.state) : row?.state === "done";
     const rotatedAt = asTime(s?.rotatingAt);
     let why;
     // A landed planner's worktree is tidy's; the topic speaks for itself.
@@ -448,7 +494,7 @@ export function pick(facts) {
     else if (holds(w.topic)) why = `${what} died; not reopened while ${heldWhy}`;
     else if (w.kind === "prd" && idleStanding(row))
       why = `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`;
-    else if ((reopens[w.session] ?? 0) >= MAX_REOPENS) {
+    else if (reopensOf(w) >= MAX_REOPENS) {
       const open = reopenAskOf(w.topic);
       if (open) why = `${what} died after ${MAX_REOPENS} reopens; waits on ask ${open.id}`;
       else {
@@ -471,7 +517,7 @@ export function pick(facts) {
         topic: w.topic,
         session: w.session,
         worktree: w.name,
-        why: `${w.session} died (reopen ${(reopens[w.session] ?? 0) + 1} of ${MAX_REOPENS})`,
+        why: `${w.session} died (reopen ${reopensOf(w) + 1} of ${MAX_REOPENS})`,
         reasons: [],
       };
     }
@@ -504,13 +550,18 @@ export function pick(facts) {
     if (q) return `has an open question (${q.id})`;
     const waits = unmet(r);
     if (waits.length) return `waits for ${waits.join(", ")}`;
-    const plan = planWorktrees.find((w) => w.topic === r.topic);
+    // A plan/<topic> branch worktree blocks (a repo topic's, or one from before the draft flag);
+    // a detached checkout alone doesn't: only its live planner does. A planner still ending
+    // after its folder went (rm, tidy) blocks nothing, as before.
+    const plan = planWorktrees.find((w) => w.topic === r.topic && !w.detached);
+    const checkout = planWorktrees.find((w) => w.topic === r.topic && w.detached);
     if (plan) {
       const state = byTopic.get(r.topic)?.state;
-      return state === "replan" || state === "to-write"
+      return planning(state)
         ? "being planned"
         : `its plan worktree ${plan.name} is still there (rm or tidy removes it)`;
     }
+    if (checkout && sessions.get(checkout.session)?.live) return `its planner ${checkout.session} is live`;
     const design = designBlock(r, facts.design?.[r.topic]);
     if (design) return design;
     if (!slotFree)
@@ -549,7 +600,7 @@ export function pick(facts) {
   // ---- rule 6: who may be planned ----
   const planners = planWorktrees.filter((w) => {
     const state = byTopic.get(w.topic)?.state;
-    return !running.has(w.topic) && (state === undefined || state === "to-write" || state === "replan");
+    return !running.has(w.topic) && (state === undefined || planning(state));
   });
   const activePlanners = planners.filter((w) => !questionOf(w.topic));
   const plannerFree = activePlanners.length < caps.planners && planners.length < caps.planners + 1;
@@ -559,8 +610,9 @@ export function pick(facts) {
   const lookahead = caps.prds + 1;
   /** Why `r` may not be planned, or null when it may. @param {PickRow} r */
   const planBlock = (r) => {
-    if (r.state !== "replan" && !(r.waiting ?? 0)) return "nothing waiting to plan";
-    if (planWorktrees.some((w) => w.topic === r.topic)) return "being planned";
+    if (r.state === "to-write" && !(r.waiting ?? 0)) return "nothing waiting to plan";
+    if (planWorktrees.some((w) => w.topic === r.topic) || sessions.get(`plan-${r.topic}`)?.live)
+      return "being planned";
     const q = questionOf(r.topic);
     if (q) return `has an open question (${q.id})`;
     const waits = unmet(r);
@@ -571,12 +623,15 @@ export function pick(facts) {
       return `the lookahead is full: ${waitingPlans.length} planned waiting${planners.length ? ` and ${planners.length} being planned` : ""}, lane cap ${caps.prds} + 1 (plan it by hand: ${toolCmd.prd} plan)`;
     return null;
   };
-  const toWrite = rows.filter((r) => r.state === "to-write" || r.state === "replan");
+  const toWrite = rows.filter((r) => planning(r.state));
   const planPick = toWrite.find((r) => !planBlock(r) && !holds(r.topic)) ?? null;
+  // Rule 6's restart of a draft past MAX_REOPENS (rule 2's count): the ask, as rule 2's. The topic
+  // then waits on it as on any open question (planBlock).
+  const restartAsk = planPick?.state === "draft" && (planRestarts[planPick.topic] ?? 0) >= MAX_REOPENS;
 
   // A lone urgent item goes to a hotfix in place of the urgent start, under the same lane test.
   const lone = startPick && urgent(startPick) ? loneUrgent(facts) : null;
-  /** @type {{ action: "start" | "plan" | "hotfix", row: PickRow } | null} */
+  /** @type {{ action: "start" | "plan" | "hotfix" | "ask", row: PickRow } | null} */
   const chosen = reopen
     ? null
     : workOff || facts.busy
@@ -584,7 +639,7 @@ export function pick(facts) {
       : startPick
         ? { action: lone ? "hotfix" : "start", row: startPick }
         : planPick
-          ? { action: "plan", row: planPick }
+          ? { action: restartAsk ? "ask" : "plan", row: planPick }
           : null;
   const firstWhy = (/** @type {string | undefined} */ topic) =>
     lone && topic === startPick?.topic ? `${topic}'s hotfix opens first` : `${topic} starts first`;
@@ -606,8 +661,7 @@ export function pick(facts) {
     else if (r.state === "planned" && spent(r))
       why = `no waiting items left: mark it done (${toolCmd.backlog} prd set ${r.topic} flags+=done) or add items`;
     else if (r.state === "idle") why = "no waiting items";
-    else if (workOff && (r.state === "planned" || r.state === "to-write" || r.state === "replan"))
-      why = workOff;
+    else if (workOff && (r.state === "planned" || planning(r.state))) why = workOff;
     else if (r.state === "planned") {
       why = startBlock(r);
       if (!why && holds(r.topic)) why = `no start while ${heldWhy}`;
@@ -616,13 +670,13 @@ export function pick(facts) {
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why) why = `waits a tick: ${firstWhy(startPick?.topic)}`;
-    } else if (r.state === "to-write" || r.state === "replan") {
+    } else if (planning(r.state)) {
       why = planBlock(r);
       if (!why && holds(r.topic)) why = `no plan while ${heldWhy}`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why)
-        why = `waits a tick: ${chosen?.action === "plan" ? `${chosen.row.topic} is planned first` : firstWhy(chosen?.row.topic)}`;
+        why = `waits a tick: ${chosen?.action === "plan" || chosen?.action === "ask" ? `${chosen.row.topic} is planned first` : firstWhy(chosen?.row.topic)}`;
     } else why = `state ${r.state}`;
     reasons.push({ topic: r.topic, why });
   }
@@ -640,13 +694,28 @@ export function pick(facts) {
       why: `one urgent item waiting (${lone.item}): a hotfix, hotfix-${lone.name}, not a one-item wave (a wave instead: ${toolCmd.prd} dispatch --wave-go ${URGENT_TOPIC})`,
       reasons,
     };
+  if (chosen?.action === "ask") {
+    const t = chosen.row.topic;
+    return {
+      action: "ask",
+      topic: t,
+      session: `plan-${t}`,
+      worktree: `plan-${t}`,
+      why: `plan-${t} stopped again on a draft after ${MAX_REOPENS} restarts`,
+      text: `plan-${t} (plan-${t}) stopped again on its draft after ${MAX_REOPENS} restarts. Reopen it once more, or hold ${t}?`,
+      options: REOPEN_OPTIONS,
+      reasons,
+    };
+  }
   if (chosen) {
     const r = chosen.row;
     const why =
       chosen.action === "plan"
         ? r.state === "replan"
           ? "flagged replan"
-          : `${r.waiting} waiting, no plan yet`
+          : r.state === "draft"
+            ? `a draft with no live planner (restart ${(planRestarts[r.topic] ?? 0) + 1} of ${MAX_REOPENS})`
+            : `${r.waiting} waiting, no plan yet`
         : flags(r).includes("standing")
           ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}${
               urgent(r) && facts.waveGo?.[r.topic] && loneUrgent({ ...facts, waveGo: {} })
