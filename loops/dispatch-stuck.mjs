@@ -71,6 +71,7 @@ import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { awaitsAnswer } from "./asks.mjs";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.mjs";
 import { jobState } from "./job.mjs";
+import { live } from "./job-watch-rules.mjs";
 
 /** The `session` of the stuck questions and reports: apart from the reopen and context ones. */
 export const STUCK_SESSION = "dispatch-stuck";
@@ -137,18 +138,28 @@ export function busyUnder(pid, table) {
 
 /**
  * Job records (job.mjs) with their state read: a `waiting` or `running` one whose runner
- * ALIVE says is gone reads `lost` (jobState). Pure, given ALIVE.
+ * ALIVE says is gone reads `lost` (jobState). A wait (job-watch.mjs, RISA-1708) carries its
+ * `watch` (condition and role) and reads `running` while it is live (job-watch-rules.mjs
+ * `live`), also `lost` between its runner's death and the tick's re-arm; one stamped
+ * `watch.stopAsked` is dropped. Pure, given ALIVE.
  * @param {any[]} records @param {(record: any) => boolean} alive
- * @returns {{ id: string, owner?: string, label?: string, topic?: string, state: string }[]}
+ * @returns {{ id: string, owner?: string, label?: string, topic?: string, state: string,
+ *   watch?: { condition: string, tell: string } }[]}
  */
 export const liveJobs = (records, alive) =>
-  records.map((r) => ({
-    id: String(r?.id ?? ""),
-    owner: r?.owner,
-    label: r?.label,
-    topic: r?.topic,
-    state: jobState(r, r?.state === "running" || r?.state === "waiting" ? alive(r) : true),
-  }));
+  records
+    .filter((r) => !r?.watch?.stopAsked)
+    .map((r) => {
+      const state = jobState(r, r?.state === "running" || r?.state === "waiting" ? alive(r) : true);
+      return {
+        id: String(r?.id ?? ""),
+        owner: r?.owner,
+        label: r?.label,
+        topic: r?.topic,
+        state: r?.watch && live(r, state) ? "running" : state,
+        ...(r?.watch ? { watch: { condition: r.watch.condition, tell: r.watch.tell } } : {}),
+      };
+    });
 
 const escapeRe = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -156,7 +167,8 @@ const escapeRe = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, "
  * A `running` job of session S's topic (RISA-1469), or null: its `topic`, its owner
  * (the session's name, which its slice agents share), its id (named after the topic's
  * worktree, `<topic>[-<n>]-<yyyymmdd>-<hhmmss>-<hex>`) or its label (the topic as a
- * whole word) names it. Pure.
+ * whole word) names it. A wait (one with `watch`) counts by its `topic` alone, whoever
+ * declared it: a planner's or the backlog's wait quiets no orchestrator (RISA-1708). Pure.
  * @param {{ name: string, topic?: string }} s @param {ReturnType<typeof liveJobs>} jobs
  */
 export function topicJob(s, jobs) {
@@ -169,7 +181,8 @@ export function topicJob(s, jobs) {
     jobs.find(
       (j) =>
         j.state === "running" &&
-        (j.topic === topic || j.owner === s.name || id.test(j.id) || label.test(String(j.label ?? ""))),
+        (j.topic === topic ||
+          (!j.watch && (j.owner === s.name || id.test(j.id) || label.test(String(j.label ?? ""))))),
     ) ?? null
   );
 }
