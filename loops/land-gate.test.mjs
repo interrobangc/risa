@@ -420,6 +420,11 @@ describe("land.sh's CI gate", () => {
       expect(r.stderr).toMatch(
         /has moved since prd\/throwaway-x last synced \(the merge with (origin\/)?dev conflicts\): run `.+ sync --force`/,
       );
+      // On the PR path a synced tip must reach the PR and its review, or the next
+      // land refuses on a stale PR head (RISA-1600).
+      expect(r.stderr).toMatch(
+        /sync --force` in .+, then `.+ pr throwaway-x` .+`.+ review throwaway-x --wait`/,
+      );
       expect(asked()).toBe("");
       expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
       expect(merged()).toBe(false);
