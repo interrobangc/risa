@@ -246,11 +246,13 @@ export function ageOf(ms) {
 
 /**
  * Whether `list` shows a job: every one with ALL, else running, waiting and lost ones
- * (a lost one needs attention): an ended job is history (RISA-1956).
- * @param {{ state: string }} job @param {boolean} all
+ * (a lost one needs attention) and an ended one whose follow-up still runs (unsettled,
+ * its runner alive: `wait` still blocks on it); a settled one is history (RISA-1956).
+ * @param {Parameters<typeof settledOf>[0] & Parameters<typeof runnerAlive>[0] & { state: string }} job @param {boolean} all
  */
 export function listed(job, all) {
-  return all || [...LIVE_STATES, "lost"].includes(job.state);
+  if (all || [...LIVE_STATES, "lost"].includes(job.state)) return true;
+  return !settledOf(job) && runnerAlive(job);
 }
 
 // ---- the folder and its records ----------------------------------------------------

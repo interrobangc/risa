@@ -49,8 +49,8 @@ skipped() { echo "status: $1 skipped after ${status_bound}s"; }
 
 # held_prds [--short] → the held PRDs (list's rows), one line each with its hold's date
 # and reason when it has one (registry.mjs's heldText). With --short (RISA-1956), holds
-# whose reason is the same once its leading "<setter, date>: " or "follows <x>: " is
-# dropped print as one line, `<reason>, <n>: <topic>, <topic>…`; any other keeps its
+# whose reason is the same once its leading "<who>, YYYY-MM-DD: " or "follows <topic>: "
+# (either with a bracket before the colon) is dropped print as one line, `<reason>, <n>: <topic>, <topic>…`; any other keeps its
 # line, cut to about 100 characters.
 held_prds() {
   cd "$main" && backlog_run prd list --json 2>/dev/null |
@@ -63,7 +63,8 @@ held_prds() {
       for (const r of held) console.log(`  ${line(r)}`);
       process.exit(0);
     }
-    const reasonOf = (r) => (r.held?.why ?? "").replace(/^[^:]*:\s+(?=\S)/, "");
+    const meta = /^(?:[^,:]+, \d{4}-\d{2}-\d{2}|follows \S+)(?: \([^)]*\))?:\s+(?=\S)/;
+    const reasonOf = (r) => (r.held?.why ?? "").replace(meta, "");
     const groups = new Map();
     for (const r of held) {
       const key = reasonOf(r) || `\0${r.topic}`;
