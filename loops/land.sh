@@ -982,11 +982,11 @@ land_unsynced() {
   unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, $shared; $ran"
   echo "$unsynced_report"
 }
-# flake_args → the `ci file` arguments for this landing. A local landing outside the
-# landing queue never pushes: publishing dev stays the keeper's.
+# flake_args → the `ci file` arguments for this landing. A local landing whose merge
+# origin refused (local_only) files without a push, like its trunk.
 flake_args() {
   printf '%s\n' file "$branch" --base "$gate_base" --run "$gate_run"
-  if [[ $path == local && -z $queue_id ]]; then echo --no-push; fi
+  if [[ $path == local && -n $local_only ]]; then echo --no-push; fi
 }
 flake_retry() {
   [[ $gate_flakes == 1 ]] || return 0

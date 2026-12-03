@@ -440,6 +440,8 @@ describe("land.sh --resume", () => {
     const midMerge = () => {
       killedAt(HOTFIX, "mark");
       git("reset", "-q", "--hard", "HEAD^");
+      // A kill mid-merge comes before the landing's push: origin goes back too.
+      git("push", "-qf", "origin", "dev");
       git("merge", "-q", "--no-ff", "--no-commit", "hotfix/throwaway-y");
     };
     const mergeHead = () => join(git("rev-parse", "--absolute-git-dir"), "MERGE_HEAD");
