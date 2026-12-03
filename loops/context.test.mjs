@@ -22,6 +22,7 @@ import {
   limitsFor,
   liveSizes,
   messagesNote,
+  planCarryOnLine,
   sessionNote,
   sizeFromTranscript,
 } from "./context.mjs";
@@ -361,6 +362,26 @@ describe("hookDecision", () => {
           expect(m).not.toContain(`\`${toolCmd.prd} end`);
           expect(m).not.toContain("--report");
         }
+      }
+    });
+
+    it("has a store topic's planner save with plans save, never commit on or push plan/<topic>; a repo topic's commit there", () => {
+      const messages = (/** @type {boolean} */ store) => [
+        planner(null, 170_000, { plan: { topic: "t", store: () => store } }).message,
+        planner(null, 210_000, { plan: { topic: "t", store: () => store }, urgent: 200_000 }).message,
+        planner(null, 260_000, { plan: { topic: "t", store: () => store } }).message,
+        planCarryOnLine("t", "main", "work", store),
+        handOffLine("plan", "t", "main", "work", { store }),
+      ];
+      for (const m of messages(true)) {
+        expect(m).toContain(`\`${toolCmd.backlog} plans save t -m`);
+        expect(m).toContain("_Hand-over_");
+        expect(m).not.toContain("as they stand on plan/t");
+        expect(m).not.toContain("push the branch");
+      }
+      for (const m of messages(false)) {
+        expect(m).toMatch(/commit the PRD and plan as they stand on plan\/t/i);
+        expect(m).not.toContain("plans save");
       }
     });
   });
