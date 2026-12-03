@@ -46,7 +46,7 @@ export const LOCK_WAIT_MS = 5_000;
  */
 
 const sleepSync = (/** @type {number} */ ms) =>
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 /** A name the memory folder may hold: a `.md` file directly in it. */
 const safeName = (/** @type {string} */ name) =>
   /\.md$/.test(name) && !/[/\\\0]/.test(name) && name !== "." && name !== "..";
