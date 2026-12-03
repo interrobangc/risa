@@ -80,15 +80,33 @@ describe("prompt.sh coordinator", () => {
       "`pnpm prd ship <version> --by user`",
       '`pnpm prd ask --topic coordinator --report "',
       "`pnpm prd bye`",
-      "`pnpm backlog prd list`",
+      "`pnpm backlog prd list --pending`",
       "`pnpm backlog prd move <topic>",
-      "`pnpm prd status`",
+      "`pnpm prd status --short`",
       "`rotate it now`",
       "SendMessage",
       "`from the user (console)`",
     ])
       expect(t, name).toContain(name);
     expect(t).toContain("start it again each time it exits");
+  });
+
+  // RISA-1969: the user follows this tab but wants less of it.
+  it("narrates one short line per act and runs the short form of each routine command", () => {
+    const t = text();
+    expect(t).toContain(
+      "- **Narration:** one short line per act in this tab: what you did and the id you acted on (a message, an item, a job, a topic). Never restate a command's output, and no running commentary between tool calls.",
+    );
+    for (const short of [
+      "`pnpm prd coordinator --notes`",
+      "`pnpm prd job list --mine`",
+      "`pnpm backlog prd list --pending`",
+      "`pnpm prd status --short`",
+      "`pnpm prd status | grep hotfix-`",
+      "`pnpm prd messages --wait`",
+    ])
+      expect(t, short).toContain(short);
+    for (const long of ["`pnpm backlog prd list`", "`pnpm prd status`"]) expect(t, long).not.toContain(long);
   });
 
   it("ships alone only an urgent fix's patch, passing --by coordinator, and tells the backlog session", () => {

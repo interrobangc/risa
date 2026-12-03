@@ -54,6 +54,14 @@
 # machine config's sessions.permissionMode (machine.mjs permission-mode, default
 # auto); --headless --resume adds none (its saved options keep the mode).
 #
+# Each start step before claude's exec (lib.sh, the permission mode, the session
+# id, the release, the names, the host's claude-session, the record) writes its
+# name and elapsed ms to the session's log (<sessions>/<name>.log), and each Node
+# step is bounded (RISA_START_STEP_TIMEOUT seconds, default 30): past it, one line
+# names the step and what the start does instead: the names, session id and
+# release are skipped and the start goes on; the permission mode, claude-session
+# and the record stop it, as their failures do (RISA-1963).
+#
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
 # slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
 # tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
@@ -69,6 +77,80 @@ set -euo pipefail
 # it twice (RISA-1052).
 unset CDPATH
 bin=$(cd "$(dirname "$0")" && pwd)
+
+# The start trace (RISA-1963): each step before claude's exec, its name and how long
+# it took, one line in the session's log (<sessions>/<name>.log) as it ends, so a
+# start that stalls names its step. Lines from before the log is known (lib.sh finds
+# the sessions folder) wait in start_buf. Times in ms: EPOCHREALTIME's, else whole
+# seconds (bash 3.2).
+#   start_step STEP → the line for STEP, the time since the last step's end
+start_now() {
+  if [[ ${EPOCHREALTIME:-} =~ ^([0-9]+)[.,]([0-9]{3}) ]]; then
+    start_ms=$((10#${BASH_REMATCH[1]}${BASH_REMATCH[2]}))
+  else
+    start_ms=$(($(date +%s) * 1000))
+  fi
+}
+start_now
+start_t0=$start_ms start_at=$start_ms start_log="" start_buf=()
+start_line() {
+  local line="$(date -u +%Y-%m-%dT%H:%M:%SZ) session.sh ${start_name:-?} start: $1"
+  if [[ -n $start_log ]]; then
+    printf '%s\n' "$line" >> "$start_log" 2> /dev/null || true
+  else
+    start_buf+=("$line")
+  fi
+}
+start_step() {
+  start_now
+  start_line "$1 $((start_ms - start_at))ms"
+  start_at=$start_ms
+}
+start_name=${1:-}
+start_line "begun (pid $$)"
+
+# bounded STEP NOTE CMD… (RISA-1963) → runs CMD (stdin /dev/null), its stdout in
+# bounded_out and its code returned, but for at most RISA_START_STEP_TIMEOUT seconds
+# (default 30): past that CMD is killed, one line naming STEP and NOTE (what the start
+# does instead) goes to stderr and the trace, and it returns 124. The bound
+# interrupts the wait itself (USR1 from the watchdog), so even a CMD that a kill
+# can't stop holds the start no longer.
+bounded() {
+  local step=$1 note=$2 secs=${RISA_START_STEP_TIMEOUT:-30} pid watch code=0 out
+  shift 2
+  bounded_out="" bounded_late=""
+  out=$(mktemp "${TMPDIR:-/tmp}/risa-start.XXXXXX") || out=/dev/null
+  "$@" < /dev/null > "$out" &
+  pid=$!
+  trap 'bounded_late=1' USR1
+  (
+    trap 'kill "$s" 2> /dev/null; exit 0' TERM
+    # The real sleep, never PATH's: a test's fake sleep (recover-fixture.mjs) returns
+    # at once and logs each call.
+    /bin/sleep "$secs" &
+    s=$!
+    wait "$s" && kill -USR1 $$
+  ) < /dev/null > /dev/null 2>&1 &
+  watch=$!
+  wait "$pid" || code=$?
+  if [[ -n $bounded_late ]] && ((code > 128)); then
+    kill -KILL "$pid" 2> /dev/null || true
+    trap - USR1
+    [[ $out == /dev/null ]] || rm -f "$out"
+    echo "session.sh: ${start_name:-?}'s start step $step gave no answer in ${secs}s; $note" >&2
+    start_line "$step gave no answer in ${secs}s; $note"
+    return 124
+  fi
+  kill -TERM "$watch" 2> /dev/null || true
+  wait "$watch" 2> /dev/null || true
+  trap - USR1
+  if [[ $out != /dev/null ]]; then
+    bounded_out=$(< "$out")
+    rm -f "$out"
+  fi
+  return "$code"
+}
+
 # Outside any repo (the inbox, in its own directory), find_repo would find this
 # script's own checkout, not the session's project: there RISA_MAIN (the
 # project's main checkout; prd.sh inbox passes it) wins, and lib.sh is sourced
@@ -82,6 +164,13 @@ fi
 source "$bin/lib.sh"
 cd "$here" > /dev/null
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
+start_step lib.sh
+# The trace's log, now the sessions folder is known; the lines so far go first.
+if [[ $start_name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && mkdir -p "$RISA_SESSIONS_DIR" 2> /dev/null; then
+  start_log=$RISA_SESSIONS_DIR/$start_name.log
+  for _l in ${start_buf[@]+"${start_buf[@]}"}; do printf '%s\n' "$_l" >> "$start_log" 2> /dev/null || true; done
+  unset _l
+fi
 
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--topic <t>] [--auto] [--managed] -- <claude args…>"
@@ -148,8 +237,12 @@ if ! $resume; then
     case $a in --permission-mode | --permission-mode=*) given_mode=true; break ;; esac
   done
   if ! $given_mode; then
-    permission_mode=$(node "$bin/machine.mjs" permission-mode) || die "session.sh: the machine config didn't load"
-    set -- --permission-mode "$permission_mode" "$@"
+    rc=0
+    bounded permission-mode "not starting" node "$bin/machine.mjs" permission-mode || rc=$?
+    ((rc != 124)) || exit 1
+    ((rc == 0)) || die "session.sh: the machine config didn't load"
+    set -- --permission-mode "$bounded_out" "$@"
+    start_step permission-mode
   fi
 fi
 
@@ -189,15 +282,22 @@ if [[ $kind == hotfix ]]; then
     prev=$a
   done
   if ! $given; then
-    claude_session=$(node -e 'console.log(require("node:crypto").randomUUID())')
-    set -- --session-id "$claude_session" "$@"
+    if bounded session-id "claude picks the conversation id, and the record keeps none" \
+      node -e 'console.log(require("node:crypto").randomUUID())'; then
+      claude_session=$bounded_out
+      set -- --session-id "$claude_session" "$@"
+    fi
+    start_step session-id
   fi
 fi
 session_field=${claude_session:+"session=$claude_session"}
 # The release a tender or coordinator starts on (release-cycle.mjs, RISA-1559).
 release_field=""
 if [[ $kind == tender || $kind == coordinator ]]; then
-  release_field="release=$(node -e 'try { console.log(require(process.argv[1]).version ?? "") } catch {}' "$bin/../package.json" 2> /dev/null || true)"
+  bounded release "the record's release is left empty" \
+    node -e 'try { console.log(require(process.argv[1]).version ?? "") } catch {}' "$bin/../package.json" || true
+  release_field="release=$bounded_out"
+  start_step release
 fi
 
 # A fresh start clears the record's handedOff (bye.mjs), so a new session under an
@@ -226,8 +326,16 @@ done
 # stepped one from the start (RISA-1064).
 display="" persona_field=""
 if [[ -n $remote ]]; then
-  named=$(node "$bin/session-names.mjs" start "$name" "$kind" "$remote" "$project_name") ||
-    die "session.sh: couldn't name $name for the outside"
+  # Past its bound the plain qualified name stands, with no persona (RISA-1963).
+  rc=0
+  bounded session-names "it goes by $remote ($project_name), with no persona" \
+    node "$bin/session-names.mjs" start "$name" "$kind" "$remote" "$project_name" || rc=$?
+  case $rc in
+    0) named=$bounded_out ;;
+    124) named="$remote ($project_name)" ;;
+    *) die "session.sh: couldn't name $name for the outside" ;;
+  esac
+  start_step session-names
   { read -r display || true; read -r persona || true; } <<< "$named"
   [[ -n $display ]] || die "session.sh: couldn't name $name for the outside"
   persona_field="persona=$persona"
@@ -287,7 +395,10 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 host_kind=$kind
 [[ $kind != tender ]] || host_kind=backlog
 [[ $kind != coordinator ]] || host_kind=backlog
-claude_lines=$(node "$bin/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name") || exit 2
+bounded claude-session "not starting: its account and settings are unknown" \
+  node "$bin/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" || exit 2
+claude_lines=$bounded_out
+start_step claude-session
 { read -r claude_env || true; read -r settings || true; read -r hooks || true; } <<< "$claude_lines"
 case $claude_env in
   "") ;;
@@ -338,6 +449,7 @@ if $headless; then
     kept=(model="$model" remote="$remote" reopened= handedOff= ${persona_field:+"$persona_field"})
   fi
   printed=$(node "$bin/headless.mjs" "${launch[@]}" -- "$@") || exit 1
+  start_step "headless launch"
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
   node "$bin/sessions.mjs" set "$name" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
@@ -365,11 +477,17 @@ esac
 # It also leaves the pid in PIDFILE, so the end is recorded only against it.
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
 trap 'rm -f "$pidfile"; release_claim "$wrapper_pid"' EXIT
+# The record's write is bounded and traced too (bounded, start_step: exported for the
+# child, and taken back off before claude gets its environment). The record written,
+# the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
 code=0
-# The record written, the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
-RISA_CLAIM_PID=$wrapper_pid bash -c 'node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} &&
+export -f bounded start_now start_line start_step
+RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
+  bash -c 'bounded record "not starting" node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} &&
   { node "$1" release "$2" "$RISA_CLAIM_PID" 2> /dev/null || true; } &&
-  echo $$ > "${12}" && shift 16 && export RISA_SESSION_PID=$$ && unset RISA_CLAIM_PID && exec "$@"' _ \
+  echo $$ > "${12}" && start_step record && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
+  export -nf bounded start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
+  shift 16 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
   "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$claude_bin" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)

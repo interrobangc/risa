@@ -308,3 +308,34 @@ describe("session.sh's permission mode (RISA-1391)", () => {
     expect(mode()).toBe("plan");
   });
 });
+
+describe("session.sh's start steps (RISA-1963)", () => {
+  it("a start step that never answers ends at its bound, says so, and the session still starts; the trace times each step", () => {
+    // A tool copy whose session-names.mjs marks that it was entered, then never answers.
+    const held = join(root, "held-tool");
+    repo(held, "tool");
+    mkdirSync(join(held, "loops"));
+    copyLoops(held, SESSION_SH);
+    cpSync(join(HERE, "prompts"), join(held, "loops/prompts"), { recursive: true });
+    const mark = join(state, "names-entered");
+    writeFileSync(
+      join(held, "loops/session-names.mjs"),
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(mark)}, "");\nsetInterval(() => {}, 1 << 30);\n`,
+    );
+    const r = runGroup(
+      "bash",
+      [join(held, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+      { cwd: project, encoding: "utf8", env: { ...env, RISA_START_STEP_TIMEOUT: "1" } },
+    );
+    expect(existsSync(mark)).toBe(true);
+    expect(r.stderr).toMatch(/start step session-names gave no answer in 1s/);
+    expect(r.status).toBe(0);
+    // The exec came: claude got the plain qualified name.
+    expect(readFileSync(join(state, "args"), "utf8")).toContain("quay (project)");
+    const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
+    expect(log).toMatch(/start: session-names gave no answer/);
+    for (const step of ["lib.sh", "permission-mode", "session-names", "claude-session", "record"])
+      expect(log).toMatch(new RegExp(`start: ${step.replace(".", "\\.")} \\d+ms$`, "m"));
+    expect(log).toMatch(/start: exec \d+ms since begun$/m);
+  });
+});
