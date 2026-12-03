@@ -1407,6 +1407,11 @@ describe("the planner checkout: the pick goes by the row and the session, not th
     expect(whyOf(asked, "a")).toBe("has an open question (a9)");
   });
 
+  it("a draft row flagged hold (a hold answer applied this tick, its state still draft) gets no plan", () => {
+    const p = go({ rows: [draft("a", { flags: ["draft", "hold"] })], planRestarts: { a: MAX_REOPENS } });
+    expect(p.action).toBe("none");
+  });
+
   it("the count resets once the row's draft clears", () => {
     const rows = [draft("a"), row("b", "planned"), row("c", "to-write", { waiting: 1 })];
     expect(planRestartsKept({ a: 2, b: 2, c: 1, gone: 1 }, rows)).toEqual({ a: 2, c: 1 });

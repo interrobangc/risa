@@ -158,6 +158,8 @@ beforeAll(() => {
     writeFileSync(join(loops, topic, "plans", `${topic}-plan.md`), plan(status));
   }
   git(main, "worktree", "add", "-q", "-b", "plan/v", join(loops, "plan-v"), "dev");
+  // plan-w: a store topic's planner, a detached checkout of the trunk with no branch.
+  git(main, "worktree", "add", "-q", "--detach", join(loops, "plan-w"), "dev");
   git(main, "worktree", "add", "-q", "-b", "slice/auto/1", join(loops, "auto-1"), "prd/auto");
   git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
 }, 60_000);
@@ -721,6 +723,18 @@ describe("pnpm prd open", () => {
         "plan-v",
         "plan-v --auto --managed",
         `--model opus --permission-mode auto --remote-control plan-v "$(${join(main, "loops/prompt.sh")} plan v --auto)"`,
+      ),
+    );
+  });
+
+  it("reopens a managed planner in a detached plan-<topic> checkout, its topic read from the folder", () => {
+    writeRecord("plan-w", { pid: 1, auto: true, managed: true, ended: "2026-11-21T00:00:00Z" });
+    ok(["plan-w"]);
+    expect(tabCommand()).toBe(
+      tabLine(
+        "plan-w",
+        "plan-w --auto --managed",
+        `--model opus --permission-mode auto --remote-control plan-w "$(${join(main, "loops/prompt.sh")} plan w --auto)"`,
       ),
     );
   });
