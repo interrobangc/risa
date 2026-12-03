@@ -66,16 +66,25 @@ describe("refusalsToRecord", () => {
   const refused = { id: "r1", state: "refused", doneAt: ago(HOUR / 4), requestedAt: ago(HOUR / 2) };
 
   it("records this machine's refused request on its mark", () => {
-    expect(refusalsToRecord([mark()], [refused], "mac-a")).toEqual([
+    expect(refusalsToRecord([mark()], [refused], "mac-a", "bakery")).toEqual([
       { ...mark(), refusedAt: refused.doneAt },
     ]);
   });
 
   it("ignores another machine's mark with the same request id, a pruned request and one already recorded", () => {
-    expect(refusalsToRecord([mark("0.2.0", { machine: "mac-b" })], [refused], "mac-a")).toEqual([]);
-    expect(refusalsToRecord([mark()], [], "mac-a")).toEqual([]);
-    expect(refusalsToRecord([mark()], [{ ...refused, state: "opened" }], "mac-a")).toEqual([]);
-    expect(refusalsToRecord([mark("0.2.0", { refusedAt: ago(HOUR) })], [refused], "mac-a")).toEqual([]);
+    expect(refusalsToRecord([mark("0.2.0", { machine: "mac-b" })], [refused], "mac-a", "bakery")).toEqual([]);
+    expect(refusalsToRecord([mark()], [], "mac-a", "bakery")).toEqual([]);
+    expect(refusalsToRecord([mark()], [{ ...refused, state: "opened" }], "mac-a", "bakery")).toEqual([]);
+    expect(refusalsToRecord([mark("0.2.0", { refusedAt: ago(HOUR) })], [refused], "mac-a", "bakery")).toEqual(
+      [],
+    );
+  });
+
+  it("leaves another project's mark with the same machine and request id alone", () => {
+    const pantry = mark("0.2.0", { project: "pantry" });
+    expect(refusalsToRecord([mark(), pantry], [refused], "mac-a", "bakery")).toEqual([
+      { ...mark(), refusedAt: refused.doneAt },
+    ]);
   });
 });
 
