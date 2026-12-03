@@ -117,12 +117,16 @@ export function find(dir, id) {
   return m ? readEntry(queueOf(dir), Number(m[1])) : null;
 }
 
+/** A new queue key for MACHINE: its name and a random part. @param {string} machine */
+export const newKey = (machine) => `${machine}-${Math.random().toString(36).slice(2, 12)}`;
+
 /**
- * Queue DOC (an ask's document) in DIR: the entry, with its new id q<n> and key. Past
- * MAX_UNFILED unfiled entries, QueueFull.
- * @param {string} dir @param {any} doc @param {{ machine: string, now?: number }} opts
+ * Queue DOC (an ask's document) in DIR: the entry, with its new id q<n> and KEY (the one the
+ * create that failed already sent, else a new one). Past MAX_UNFILED unfiled entries, QueueFull.
+ * @param {string} dir @param {any} doc
+ * @param {{ machine: string, key?: string, now?: number }} opts
  */
-export function put(dir, doc, { machine, now = Date.now() }) {
+export function put(dir, doc, { machine, key = newKey(machine), now = Date.now() }) {
   const q = queueOf(dir);
   const waiting = entries(dir).filter(unfiled).length;
   if (waiting >= MAX_UNFILED)
@@ -131,7 +135,7 @@ export function put(dir, doc, { machine, now = Date.now() }) {
     );
   mkdirSync(q, { recursive: true });
   const base = {
-    key: `${machine}-${Math.random().toString(36).slice(2, 12)}`,
+    key,
     doc,
     queuedAt: new Date(now).toISOString(),
   };
@@ -176,12 +180,15 @@ export function filedDoc(entry, at) {
 /**
  * File DIR's unfiled entries, oldest first, each through CREATE(doc, key) (one hub create,
  * its id returned). Returns { filed: [{ from, to }], refused: [{ id, message }], out }: OUT the
- * HubDown or HubOld that stopped it, else null. First removes entries filed or refused over
- * KEEP_MS before NOW.
+ * HubDown or HubOld that stopped it, else null. Removes entries filed or refused over KEEP_MS
+ * before NOW. CLOCK is read per entry for its filed document and its filing time (each create
+ * may take seconds); it defaults to NOW when one is given, else the real clock.
  * @param {string} dir
- * @param {{ create: (doc: any, key: string) => string, now?: number }} opts
+ * @param {{ create: (doc: any, key: string) => string, now?: number, clock?: () => number }} opts
  */
-export function drain(dir, { create, now = Date.now() }) {
+export function drain(dir, { create, now, clock }) {
+  const read = clock ?? (now == null ? Date.now : () => now);
+  const tidyAt = now ?? read();
   const q = queueOf(dir);
   const filed = [];
   const refused = [];
@@ -190,13 +197,14 @@ export function drain(dir, { create, now = Date.now() }) {
   for (const entry of entries(dir)) {
     const doneAt = Date.parse(entry.filedAt ?? entry.refusedAt ?? "");
     if (!unfiled(entry)) {
-      if (now - doneAt > KEEP_MS) gone(join(q, `${entry.id}.json`));
+      if (tidyAt - doneAt > KEEP_MS) gone(join(q, `${entry.id}.json`));
       continue;
     }
     if (out) continue;
-    const at = new Date(now).toISOString();
+    const t = read();
+    const at = new Date(t).toISOString();
     try {
-      const to = create(filedDoc(entry, now), entry.key);
+      const to = create(filedDoc(entry, t), entry.key);
       save(q, { ...entry, hubId: to, filedAt: at });
       filed.push({ from: entry.id, to });
     } catch (e) {

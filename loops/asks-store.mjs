@@ -52,7 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, put } from "./asks-queue.mjs";
+import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.mjs";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "./config.mjs";
 import { hubCall } from "./hub.mjs";
 import { defaultHub, hubEnv, thisMachine } from "./live-backend.mjs";
@@ -605,10 +605,17 @@ function hubStore(dir, { env, hub, limited }) {
       return row ? stored(row) : null;
     },
     create(ask, { queue = false } = {}) {
-      const doc = docOf(ask);
+      // A create that may queue carries its queue key from the first try, so one the hub
+      // committed but whose answer was lost files once (RISA-1864).
+      const key = queue ? newKey(machine) : null;
+      const doc = key ? { ...docOf(ask), queueKey: key } : docOf(ask);
       const queued = () => {
         try {
-          const entry = put(dir, doc, { machine, now: Date.parse(doc.askedAt) || Date.now() });
+          const entry = put(dir, doc, {
+            machine,
+            ...(key ? { key } : {}),
+            now: Date.parse(doc.askedAt) || Date.now(),
+          });
           return { ...doc, id: entry.id, machine, queued: true };
         } catch (e) {
           if (e instanceof QueueFull) throw new AskError(e.message);
@@ -621,7 +628,7 @@ function hubStore(dir, { env, hub, limited }) {
         throw out;
       }
       try {
-        const { id } = hub("asks.create", { project, machine, ask: doc });
+        const { id } = hub("asks.create", { project, machine, ask: doc, ...(key ? { key } : {}) });
         return { id, ...doc, machine };
       } catch (e) {
         if (queue && /** @type {any} */ (e)?.name === "HubDown") return queued();
@@ -703,8 +710,9 @@ function limitedCall(env, hub) {
  * Drain DIR's queue into PROJECT's hub asks, each create through LIMITED with DRAIN_CALL_MS.
  * @param {string} dir @param {string} project @param {string} machine
  * @param {(op: string, args: any, opts: { timeoutMs: number }) => any} limited
+ * @param {number} [now] the drain's now; the real clock, read per entry, when not given
  */
-const drainOn = (dir, project, machine, limited, now = Date.now()) =>
+const drainOn = (dir, project, machine, limited, now) =>
   drain(dir, {
     now,
     create: (doc, key) =>
@@ -718,7 +726,7 @@ const drainOn = (dir, project, machine, limited, now = Date.now()) =>
  * @param {string} dir
  * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any, opts?: any) => any, now?: number }} [opts]
  */
-export function drainQueue(dir, { env = process.env, hub, now = Date.now() } = {}) {
+export function drainQueue(dir, { env = process.env, hub, now } = {}) {
   if (!onHub(dir) || !hasUnfiled(dir)) return { filed: [], refused: [], out: null };
   return drainOn(dir, asksProjectOf(dir, env), thisMachine(env), limitedCall(env, hub), now);
 }
