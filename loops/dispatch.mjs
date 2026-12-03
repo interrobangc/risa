@@ -446,10 +446,10 @@ import {
   tabsHost,
 } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
-import { pinTarget, pinWarningAt } from "./pin.mjs";
+import { pinTarget, pinWarningAt, runningRelease } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
 import { archivedRowsOf, heldText } from "../backlog/registry.mjs";
-import { archiveText } from "../backlog/backlog-home.mjs";
+import { archiveText, onHub as backlogOnHub } from "../backlog/backlog-home.mjs";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   createRequest,
@@ -1517,7 +1517,7 @@ export function withItemsLanded(main, landed, items = (t) => itemsOf(main, t)) {
  * @param {string} main @param {{ topic: string, flags?: string[], state?: string }[]} rows
  * @param {NodeJS.ProcessEnv} env
  */
-function doneTopicsFor(main, rows, env) {
+export function doneTopicsFor(main, rows, env) {
   let archived = [];
   try {
     archived = archivedRowsOf(archiveText(loadConfig({ env }).config, main, { fetch: false, env }) ?? "");
@@ -1569,19 +1569,47 @@ export function urgentItemsOf(main, rows) {
     });
 }
 
+/** The backlog command's exit for a moved project whose hub is down, too old or not configured (backlog.mjs). */
+const BACKLOG_HUB_EXIT = 69;
+
+/**
+ * The error for a backlog child that exited BACKLOG_HUB_EXIT: named HubDown, so the tick
+ * reads it as the hub's outage, its message the child's own line, `backlog` set.
+ * @param {{ out: string, err: string }} listed
+ */
+function backlogHubError(listed) {
+  const said = `${listed.err}\n${listed.out}`
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return Object.assign(new Error(said[0] ?? "backlog: the hub is down"), { name: "HubDown", backlog: true });
+}
+
 /**
  * Everything the pick needs, and the records for the bookkeeping. ASKS false (the outage
- * tick's): no asks read, an empty list.
+ * tick's): no asks read, an empty list. BACKLOG false (the outage tick's, the backlog on
+ * the hub, fleet-backlog): no backlog command runs: no rows, urgent items, design facts or
+ * landed topics, and the standing memory as the state holds it, not recomputed from rows.
+ * A `prd list` that exits 69 throws HubDown carrying its line (backlogHubError).
  */
-export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = process.env, { asks = true } = {}) {
-  // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
-  const listed = backlog(p.main, ["prd", "list", "--json", "--fetch"]);
-  // A timeout too: never read as an empty registry, which could start or close work.
-  if (!listed.ok)
-    throw new Error(
-      `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
-    );
-  const rows = JSON.parse(listed.out);
+export function gather(
+  /** @type {ReturnType<typeof pathsOf>} */ p,
+  env = process.env,
+  { asks = true, backlog: readBacklog = true } = {},
+) {
+  /** @type {any[]} */
+  let rows = [];
+  if (readBacklog) {
+    // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
+    const listed = backlog(p.main, ["prd", "list", "--json", "--fetch"]);
+    if (!listed.ok && listed.code === BACKLOG_HUB_EXIT) throw backlogHubError(listed);
+    // A timeout too: never read as an empty registry, which could start or close work.
+    if (!listed.ok)
+      throw new Error(
+        `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
+      );
+    rows = JSON.parse(listed.out);
+  }
   const records = readRecords(p.sessions).map(({ name, record }) => {
     // When it went rotating: the record's own time if it has one, else the file's mtime (the
     // last write is rotate-into.sh's marking), so an old marking reads as old, never as just now.
@@ -1615,7 +1643,13 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
     }),
   ]);
   // The standing starts it remembers (RISA-1569): a topic that closed with nothing runnable stays parked.
-  const memory = standingMemory(state.standing ?? {}, { rows, worktrees });
+  // With no backlog read, the memory as it stands: recomputed from no rows it would forget them all.
+  const memory = readBacklog
+    ? standingMemory(state.standing ?? {}, { rows, worktrees })
+    : {
+        runs: state.standing ?? {},
+        parked: Object.fromEntries(Object.entries(state.standing ?? {}).filter(([, r]) => r.parked)),
+      };
   return {
     state,
     records,
@@ -1625,7 +1659,7 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
       parked: memory.parked,
       rows,
       worktrees,
-      landed: withItemsLanded(p.main, landedTopics(p.main, [...candidates])),
+      landed: readBacklog ? withItemsLanded(p.main, landedTopics(p.main, [...candidates])) : {},
       sessions: records.map((r) => ({
         name: r.name,
         live: r.live,
@@ -1648,11 +1682,11 @@ export function gather(/** @type {ReturnType<typeof pathsOf>} */ p, env = proces
         fixesMin: waveMinOf(p.waveMin, env).min,
       },
       waveGo: readGoes(p.waveGo),
-      urgentItems: urgentItemsOf(p.main, rows),
+      urgentItems: readBacklog ? urgentItemsOf(p.main, rows) : undefined,
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
-      design: designFacts(p, rows, env),
+      design: readBacklog ? designFacts(p, rows, env) : {},
     },
   };
 }
@@ -3688,9 +3722,14 @@ export const listedOf = (all) => all.filter((i) => !i.archived && !["live", "dro
  * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
  * @param {{ fleet: FleetDigest, env: NodeJS.ProcessEnv, now: number, dryRun: boolean,
  *   machine: string, choice: import("./dispatch-pick.mjs").Pick, account: string | null,
- *   offer?: import("./fleet-claims.mjs").Offer | null }} opts
+ *   offer?: import("./fleet-claims.mjs").Offer | null, toolRoot?: string }} opts
+ *   toolRoot: the dispatcher's own folder, whose release is the digest's `running`
  */
-function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account, offer = null }) {
+function fleetStep(
+  p,
+  g,
+  { fleet, env, now, dryRun, machine, choice, account, offer = null, toolRoot = OWN_ROOT },
+) {
   const config = loadConfig({ env }).config;
   const target = fleet.targetOf(config, env);
   if (!target) return [];
@@ -3708,6 +3747,9 @@ function fleetStep(p, g, { fleet, env, now, dryRun, machine, choice, account, of
       machine,
       account: accountNameOf(account, env),
       release: releaseOf(p.main, config),
+      // The release the dispatcher itself runs (null from a checkout): `release` is only the
+      // checkout's version for a project with no pin (fleet-backlog's move reads this).
+      running: runningRelease(toolRoot, env.HOME || homedir()),
       now,
       facts: g.facts,
       choice,
@@ -4134,6 +4176,33 @@ export const HUB_DOWN_LINE =
 /** The same, for a hub that answers on an older schema (HubOld). */
 export const HUB_OLD_LINE =
   "asks: the hub's schema is older than this release (risa db migrate); running work is tended, nothing starts, plans or reopens";
+/** What a moved project's tick says, once per outage, when its backlog command found the hub down (fleet-backlog). */
+export const BACKLOG_HUB_DOWN_LINE =
+  "backlog: the hub is down; running work is tended, nothing starts, plans or reopens";
+
+/**
+ * The outage tick's line for a backlog child's exit 69 (gather's HubDown, `backlog` set):
+ * the hub down, BACKLOG_HUB_DOWN_LINE; else (no hub configured here, an old schema) the
+ * child's own words, so it names the machine config or the migration, not an outage.
+ * @param {string} said the child's line
+ */
+export const backlogOutageLine = (said) =>
+  /^backlog: the hub is down\b/.test(said)
+    ? BACKLOG_HUB_DOWN_LINE
+    : `backlog: ${said.replace(/^backlog: /, "")}; running work is tended, nothing starts, plans or reopens`;
+
+/**
+ * Whether the project ENV's config names has its backlog on the hub (backlog-home.mjs
+ * onHub, the switch in the store's clone, no fetch); an unreadable config or store: not.
+ * @param {NodeJS.ProcessEnv} env
+ */
+function backlogOnHubOf(env) {
+  try {
+    return Boolean(backlogOnHub(loadConfig({ env }).config, { fetch: false, env }));
+  } catch {
+    return false;
+  }
+}
 
 const DAY_MS = 86_400_000;
 
@@ -4663,20 +4732,22 @@ function drainJobsStep(p, g, { drain, swap, swapError, auto, acct }, { dryRun, e
 
 /**
  * The outage tick (fleet-state-3-2): a marked checkout whose gather failed on a down or old
- * hub. It gathers again without the asks (a failure there ends it as any gather failure
- * does) and runs only the steps that tend running work and read no ask: the heartbeat, the
+ * hub. It gathers again without what lives on the hub: the asks when they are marked
+ * (READ.asks false), the backlog when it is moved (READ.backlog false, fleet-backlog: no
+ * rows, the standing memory left as it is); a failure there ends it as any gather failure
+ * does. It runs only the steps that tend running work and read no ask: the heartbeat, the
  * usage limits, the home step and the message watcher, the claims read, the resume after a
  * limit, the lanes' accounts and claims, the pickup, the drain's actions and the job tick.
  * Nothing starts, plans, reopens or asks. Its action is `resume` or `none`.
  * @param {ReturnType<typeof pathsOf>} p
  * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, home: typeof homeModule, fleet: FleetDigest | null,
  *   watcher: Watcher | null, lines: string[], out: (l: string) => void, ended: () => any,
- *   say: (l: string) => void, mail: any }} opts
+ *   say: (l: string) => void, mail: any, read: { asks: boolean, backlog: boolean } }} opts
  */
-function outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, say, mail }) {
+function outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, say, mail, read }) {
   let g;
   try {
-    g = gather(p, env, { asks: false });
+    g = gather(p, env, read);
   } catch (e) {
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     return ended();
@@ -4704,6 +4775,8 @@ function outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, s
       : { action: "none", why: "the hub is out", reasons: [] };
   if (choice.action === "resume") lines.push(...formatPick(choice));
   lines.push(...resumeLines, ...homeLines);
+  // With no backlog read the rows are none: the resume and the lanes take their topics from
+  // the worktrees and session records, and no claim is dropped as done.
   laneSteps(p, {
     fleet,
     env,
@@ -4761,6 +4834,8 @@ export function tick(
     pinMarks = hubPinMarks,
     hub = /** @type {((op: string, args?: any) => any) | null} */ (null),
     outage = /** @type {typeof outageCheck | null} */ (outageCheck),
+    backlogHub = backlogOnHubOf,
+    toolRoot = OWN_ROOT,
   } = {},
 ) {
   const lines = [];
@@ -4790,14 +4865,25 @@ export function tick(
   try {
     g = gather(p, env);
   } catch (e) {
-    // A marked checkout's asks live on the hub alone: with it down or old the outage tick
-    // tends running work, said once per outage (`hubDown`, cleared by the next tick that
-    // gathers in full).
-    if (hubOut(e) && asksOnHub(p.asks)) {
+    // A marked checkout's asks, or a moved project's backlog (fleet-backlog), live on the
+    // hub alone: with it down or old (the backlog command's exit 69) the outage tick tends
+    // running work, said once per outage (`hubDown`, cleared by the next tick that gathers
+    // in full).
+    const asksHub = hubOut(e) && asksOnHub(p.asks);
+    const moved = hubOut(e) && backlogHub(env);
+    if (asksHub || moved) {
+      const err = /** @type {any} */ (e);
       if (dryRun || !readState(p.state).hubDown)
-        out(/** @type {any} */ (e)?.name === "HubOld" ? HUB_OLD_LINE : HUB_DOWN_LINE);
+        out(
+          err.backlog === true
+            ? backlogOutageLine(err.message)
+            : err.name === "HubOld"
+              ? HUB_OLD_LINE
+              : HUB_DOWN_LINE,
+        );
       if (!dryRun) updateState(p.state, (s) => void (s.hubDown = true));
-      return outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, say, mail });
+      const read = { asks: !asksHub, backlog: !moved };
+      return outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, say, mail, read });
     }
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     return ended();
@@ -5308,6 +5394,7 @@ export function tick(
           choice,
           account: acct.account,
           offer: started?.offer ?? null,
+          toolRoot,
         }),
       );
     } catch (e) {
