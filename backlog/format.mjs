@@ -296,6 +296,20 @@ export function checkWaits(value) {
  * @param {Item} it @param {string} key @param {string} value
  */
 export function setField(it, key, value) {
+  // `notify+=<p>` adds a project to the comma list once, keeping the others; `notify-=<p>`
+  // removes it, dropping the field when none are left.
+  if (key === "notify+" || key === "notify-") {
+    const p = value.trim();
+    if (!p || p.includes(",")) throw new BacklogError(`${key}= takes one project, not "${value}"`);
+    const list = (it.notify ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const next = key === "notify-" ? list.filter((s) => s !== p) : list.includes(p) ? list : [...list, p];
+    if (next.length) it.notify = next.join(",");
+    else delete it.notify;
+    return;
+  }
   if (key === "waits") {
     if (value.trim()) {
       it.waits = checkWaits(value);

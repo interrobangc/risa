@@ -334,6 +334,27 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(doctor().out).toBe("backlog ok\n");
   });
 
+  it("notify+= adds a project once, keeping the others; notify-= removes one, the last dropping the field", () => {
+    const notify = (rel, id) =>
+      new RegExp(`### ${id} [^\\n]*\\n\\n(?:- [^\\n]*\\n)*?- notify: ([^\\n]*)`).exec(committed(rel))?.[1];
+    cli(m2, "set", "B-2", "notify=a");
+    cli(m2, "set", "B-2", "notify+=b");
+    expect(notify("plans/backlog.md", "B-2")).toBe("a,b");
+    cli(m2, "set", "B-2", "notify+=b");
+    expect(notify("plans/backlog.md", "B-2")).toBe("a,b");
+    cli(m2, "set", "B-2", "notify-=a");
+    expect(notify("plans/backlog.md", "B-2")).toBe("b");
+    cli(m2, "set", "B-2", "notify-=b");
+    expect(committed("plans/backlog.md")).not.toMatch(/- notify:/);
+    cli(m2, "set", "B-2", "notify+=b");
+    expect(notify("plans/backlog.md", "B-2")).toBe("b");
+    // An archived item, with --archived.
+    cli(m2, "set", "B-4", "notify+=c", "--archived");
+    cli(m2, "set", "B-4", "notify+=d", "--archived");
+    expect(notify("plans/backlog-archive.md", "B-4")).toBe("c,d");
+    expect(doctor().out).toBe("backlog ok\n");
+  });
+
   it("done --archived sets an archived item's commit and status in place (RISA-1359)", () => {
     const sha = git(p2, "rev-parse", "--short", "HEAD");
     const backlogBefore = committed("plans/backlog.md");
