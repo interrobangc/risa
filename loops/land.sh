@@ -819,6 +819,17 @@ run_gate() {
       rerun_flake "$tip0" "$gate_run"
       return 0
     fi
+    # A red branch verdict on a tip that lacks the trunk's changes (RISA-1691): the
+    # trunk may have fixed what failed (in a file the branch doesn't touch, so no
+    # sync was due), so land syncs once and the gate tests the synced tip
+    # (gate_then_unsynced). One sync per red: synced already, it refuses as before;
+    # --fixes and RISA_UNSYNCED=off never land on a red's sync.
+    if [[ $kind == file && $land_syncs == 0 && -z $fixes && ${RISA_UNSYNCED:-} != off ]] &&
+      [[ -n $(trunk_drift "$branch" "$drift_ref") ]]; then
+      resync_why="the $tier gate failed on a tip that lacks $drift_ref's changes"
+      echo "the $tier gate refused $branch on a tip that lacks $drift_ref's changes (run $gate_run): syncing once, then the gate on the synced tip"
+      return 0
+    fi
     echo "the $tier gate refused $branch: nothing landed" >&2
     refuse_cause=ci
     ((code != 1)) || refuse_cause=brake
