@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -220,15 +221,23 @@ describe("risa job agent", () => {
       delete baseEnv[k];
   }, scaledWait(60_000));
   afterAll(() => {
-    // Any stub claude a case left up.
-    for (const state of states)
-      for (const c of callsIn(state))
-        if (alive(c.pid))
-          try {
-            process.kill(c.pid, "SIGKILL");
-          } catch {
-            // gone
-          }
+    // Any job runner, then any stub claude, a case left up (a failed case's), so none
+    // writes into the folder while it is removed.
+    const kill = (/** @type {unknown} */ pid) => {
+      if (typeof pid === "number" && pid > 0 && alive(pid))
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // gone
+        }
+    };
+    for (const state of states) {
+      const c = join(state, "..");
+      for (const r of existsSync(join(c, "jobs")) ? readRecords(join(c, "jobs")) : []) kill(r.runnerPid);
+      for (const f of existsSync(join(c, "sessions")) ? readdirSync(join(c, "sessions")) : [])
+        if (f.endsWith(".json")) kill(JSON.parse(readFileSync(join(c, "sessions", f), "utf8")).pid);
+      for (const call of callsIn(state)) kill(call.pid);
+    }
     if (root) removeTemp(root);
   });
 
@@ -284,7 +293,7 @@ describe("risa job agent", () => {
       const r = cli(["agent", ...opts, "--", "Count the fixtures."]);
       expect(r.status, r.err).toBe(0);
       const id = r.out.trim();
-      await until(() => log(id).includes(`Opened side-${id}`));
+      await until(() => log(id).includes(`Opened side-${id}`) && calls().some((x) => x.job === id));
       return id;
     };
     return { jobs, sessions, env, cli, calls, tabs, job, session, startAgent };
