@@ -28,8 +28,8 @@
 // `headless` (optional, top level; RISA-438): the session kinds the dispatcher starts as
 // Claude Code background sessions instead of in a tab, a list of `plan`, `prd`,
 // `slice` and `side` (`["plan"]` tries it on planners first; `slice`, RISA-912: `risa slice`
-// starts the slice as its own headless session; `side`, RISA-1202: `risa job agent`
-// runs side work as a headless side agent); headlessKinds reads it, and with it
+// starts the slice as its own headless session; `side` is accepted and ignored: `risa job
+// agent` opens its side agent in a tab, RISA-1926); headlessKinds reads it, and with it
 // absent every session opens in a tab (and every slice as a subagent) as before.
 // `lanes` (optional, top level; fleet-placement): the machine-wide cap on running
 // orchestrator lanes, a whole number from 1 to MAX_LANES, across every repo listed

@@ -1,28 +1,36 @@
-// Agent jobs (RISA-1202): side work that needs an agent, run as a headless side session
-// (`side-<job id>`, kind `side`) under a job's runner, so a hand-off doesn't cut it off
-// and the next session under the same owner re-attaches with `risa job wait`. `job.mjs`
-// owns the records; this module reads and writes them through its reader and writer.
+// Agent jobs (RISA-1202): side work that needs an agent, run as a side session
+// (`side-<job id>`, kind `side`) in a terminal tab with Remote Control (RISA-1926: the user
+// sees and can steer it), under a job's runner, so a hand-off doesn't cut it off and the
+// next session under the same owner re-attaches with `risa job wait`. `job.mjs` owns the
+// records; this module reads and writes them through its reader and writer.
 //
 //   risa job agent [--label L] [--model M] [--planner card|prd] [--then "<cmd>"] -- "<prompt>"
 //       writes a record of kind `agent` (session side-<id>, model, default opus, or the
 //       planner kind's (PLANNER_MODELS: card opus, prd fable; --model wins), the
 //       prompt, configDir: the caller's CLAUDE_CONFIG_DIR, null for the default) and
-//       starts its runner as `start` does; prints the id. Refused, one line, unless the
-//       machine config's `headless` lists `side`.
+//       starts its runner as `start` does; prints the id. Refused, one line, where no
+//       terminal tab can open (host.mjs canOpenTabs: iTerm2, else tmux). The machine
+//       config's `headless` has no say: a `side` there is ignored.
 //   node job-agent.mjs stop-hook
-//       the side session's Stop hook (headless.mjs settingsFor adds it): writes
-//       `<jobs dir>/<RISA_JOB_ID>.result.json` ({ at, text }, atomically) when
+//       the side session's Stop hook (host.mjs sessionSettings adds it for the kind side):
+//       writes `<jobs dir>/<RISA_JOB_ID>.result.json` ({ at, text }, atomically) when
 //       RISA_SESSION_NAME is that job's session and the turn's message opens with
 //       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.
+//   node job-agent.mjs prompt <jobs dir> <id>
+//       prints job ID's prompt with its addendum (agentPrompt): the tab's command line
+//       reads it so, never carrying the prompt itself.
 //
-// The runner, for an agent job (superviseAgent): `session.sh side-<id> --kind side
-// --headless -- --model <m> "<prompt + addendum>"` in the job's cwd, with RISA_JOB_ID set
-// and RISA_CLAUDE_CONFIG_DIR the record's configDir (so a runner the tick re-armed under
-// the dispatcher's environment still opens it in the caller's folder); then every
-// RISA_JOB_POLL_MS it looks for the result file and at the session's record
-// (sessions.mjs isLive). The result: its text appended to the log, the session stopped
-// (`headless.mjs stop`), state done, exit 0. The session ending first, or a failed
-// launch: one line, state failed, exit 1.
+// The runner, for an agent job (superviseAgent): `open-session.sh --command <tabLine>
+// --title side-<id> --session side-<id> --background` in the job's cwd, which opens the
+// tab and waits for the session's record to go live; the tab runs `session.sh side-<id>
+// --kind side -- --model <m> --remote-control side-<id> "<prompt + addendum>"` with
+// RISA_JOB_ID, RISA_JOBS_DIR, RISA_SESSIONS_DIR and RISA_CLAUDE_CONFIG_DIR the record's
+// configDir (so a runner the tick re-armed under the dispatcher's environment still opens
+// it in the caller's folder); then every RISA_JOB_POLL_MS it looks for the result file
+// and at the session's record (sessions.mjs isLive). The result: its text appended to
+// the log, the session ended (`end-session.sh`, which stops a headless record through
+// headless.mjs), state done, exit 0. The session ending first, or a failed launch: one
+// line, state failed, exit 1.
 import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -63,6 +71,8 @@ const require = createRequire(import.meta.url);
 const machineMod = () => require("./machine.mjs");
 /** @returns {typeof import("./sessions.mjs")} */
 const sessionsMod = () => require("./sessions.mjs");
+/** @returns {typeof import("./host.mjs")} */
+const hostMod = () => require("./host.mjs");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const AGENT_USAGE =
@@ -71,8 +81,9 @@ export const AGENT_USAGE =
 export const DEFAULT_MODEL = "opus";
 /** The model `--planner <kind>` gives (RISA-1825): a card planner on Opus, a PRD planner on Fable. */
 export const PLANNER_MODELS = Object.freeze({ card: "opus", prd: "fable" });
-export const OFF_LINE =
-  "side agents are off on this machine (the machine config's headless lists no side): use a subagent";
+/** The refusal where no terminal tab can open. @param {string} where host.mjs tabsHost's */
+export const noTabLine = (where) =>
+  `side agents open in a terminal tab, and none can open here (iTerm2, else tmux; ${where}): use a subagent`;
 
 // ---- pure ----------------------------------------------------------------------
 
@@ -87,7 +98,7 @@ export const agentPrompt = (prompt, id) =>
   `${prompt.trimEnd()}
 
 ---
-You run as a headless job (${id}): nobody watches this session, and no one answers a question you ask here. Never call the EnterWorktree tool and never run a bare \`cd\` (either can hang this session, RISA-1830): when the work is in another folder (a worktree the prompt names), start every Bash command with \`cd <that folder> && \`, and give Read, Edit and Write absolute paths. When the work is done, open your final message with this line alone on the first line:
+You run as a side job (${id}) in a tab of your own: work on your own, and expect no answer to a question you ask here. Never call the EnterWorktree tool and never run a bare \`cd\` (either can hang this session, RISA-1830): when the work is in another folder (a worktree the prompt names), start every Bash command with \`cd <that folder> && \`, and give Read, Edit and Write absolute paths. When the work is done, open your final message with this line alone on the first line:
 
 ${resultLine(id)}
 
@@ -107,6 +118,37 @@ export const sessionOf = (id) => `side-${id}`;
 
 /** The result file of job ID. @param {string} dir @param {string} id */
 export const resultPath = (dir, id) => join(dir, `${id}.result.json`);
+
+/** S quoted for sh. @param {string} s */
+const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
+
+/**
+ * The command line a side session's tab runs: from the job's cwd, session.sh with the
+ * job's environment, the prompt read from the record (`job-agent.mjs prompt`). Pure.
+ * @param {{ loops: string, cwd: string, id: string, session: string, model: string, jobs: string, sessions: string, configDir: string }} o
+ */
+export function tabLine({ loops, cwd, id, session, model, jobs, sessions, configDir }) {
+  const vars = {
+    RISA_JOB_ID: id,
+    RISA_JOBS_DIR: jobs,
+    RISA_SESSIONS_DIR: sessions,
+    RISA_CLAUDE_CONFIG_DIR: configDir,
+  };
+  const env = Object.entries(vars).map(([k, v]) => `${k}=${sq(v)}`);
+  const prompt = `"$(node ${sq(join(loops, "job-agent.mjs"))} prompt ${sq(jobs)} ${sq(id)})"`;
+  return [
+    `cd ${sq(cwd)} &&`,
+    "env",
+    ...env,
+    "bash",
+    sq(join(loops, "session.sh")),
+    sq(session),
+    "--kind side --",
+    `--model ${sq(model)}`,
+    `--remote-control ${sq(session)}`,
+    prompt,
+  ].join(" ");
+}
 
 /**
  * A new agent record, before its runner starts.
@@ -165,12 +207,13 @@ export function workAlive(env, cwd) {
 }
 
 /**
- * `headless.mjs stop <session>` for an agent record; returns its one line.
+ * `end-session.sh <session>` for an agent record (a headless one's through headless.mjs
+ * stop); returns its last line.
  * @param {any} record @param {Record<string, string | undefined>} env
  */
 export function stopSession(record, env) {
   const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
-  const r = spawnSync("node", [join(HERE, "headless.mjs"), "stop", record.session], {
+  const r = spawnSync("bash", [join(HERE, "end-session.sh"), record.session], {
     cwd,
     env: { ...env, RISA_SESSIONS_DIR: sessionsDirOf(env, cwd) },
     encoding: "utf8",
@@ -217,13 +260,14 @@ export function parseAgentArgs(args) {
  */
 export function startAgent(args, env, cwd) {
   const { label, model, then, prompt } = parseAgentArgs(args);
-  let machine;
+  // A machine config that doesn't load refuses; its `headless` has no say here (RISA-1926).
   try {
-    machine = machineMod().loadMachineConfig({ env });
+    machineMod().loadMachineConfig({ env });
   } catch (e) {
     throw new JobRefusal(e instanceof Error ? e.message : String(e));
   }
-  if (!machineMod().headlessKinds(machine).includes("side")) throw new JobRefusal(OFF_LINE);
+  const tabs = hostMod().tabsHost(env);
+  if (!tabs.kind) throw new JobRefusal(noTabLine(tabs.where));
   const dir = jobsDir(env, cwd);
   const owner = callerOwner(env, cwd);
   const id = newId(callerIdName(env, cwd), new Date());
@@ -293,30 +337,33 @@ export function superviseAgent(record, env) {
   });
   const configDir = record.configDir || join(env.HOME || homedir(), ".claude");
   let launching = true;
+  const line = tabLine({
+    loops: HERE,
+    cwd,
+    id,
+    session: record.session,
+    model: record.model || DEFAULT_MODEL,
+    jobs: dir,
+    sessions,
+    configDir,
+  });
   const launcher = spawn(
     "bash",
     [
-      join(HERE, "session.sh"),
+      join(HERE, "open-session.sh"),
+      "--command",
+      line,
+      "--title",
       record.session,
-      "--kind",
-      "side",
-      "--headless",
-      "--",
-      "--model",
-      record.model || DEFAULT_MODEL,
-      agentPrompt(record.prompt, id),
+      "--session",
+      record.session,
+      "--background",
     ],
     {
       cwd,
       detached: true,
       stdio: ["ignore", log, log],
-      env: {
-        ...env,
-        RISA_JOB_ID: id,
-        RISA_JOBS_DIR: dir,
-        RISA_SESSIONS_DIR: sessions,
-        RISA_CLAUDE_CONFIG_DIR: configDir,
-      },
+      env: { ...env, RISA_JOB_ID: id, RISA_JOBS_DIR: dir, RISA_SESSIONS_DIR: sessions },
     },
   );
   writeRecord(dir, { ...readRecord(dir, id), pid: launcher.pid ?? null });
@@ -345,7 +392,7 @@ export function superviseAgent(record, env) {
     launching = false;
     if (ended) return;
     if (code !== 0) {
-      say(`job: ${record.session} didn't start headless (session.sh exited ${code})`);
+      say(`job: ${record.session} didn't open in a tab (open-session.sh exited ${code})`);
       return end({ state: "failed", exit: 1, signal: null });
     }
     const check = () => {
@@ -412,6 +459,17 @@ if (isMain()) {
     }
     process.exit(0);
   }
-  console.error("usage: job-agent.mjs stop-hook");
-  process.exit(1);
+  if (cmd === "prompt") {
+    const [, dir, id] = process.argv.slice(2);
+    const job = dir && id ? readRecord(dir, id) : null;
+    if (job?.kind !== "agent") {
+      console.error(`job-agent: no agent job ${id ?? ""} in ${dir ?? ""}`);
+      process.exit(1);
+    }
+    process.stdout.write(agentPrompt(String(job.prompt ?? ""), /** @type {string} */ (id)));
+    process.exitCode = 0;
+  } else {
+    console.error("usage: job-agent.mjs stop-hook | prompt <jobs dir> <id>");
+    process.exit(1);
+  }
 }
