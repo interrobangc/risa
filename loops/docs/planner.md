@@ -15,11 +15,27 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
 
+**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix, a replan of unchanged scope, a card the user answered in talk with the backlog session (the item's note quotes them), or a card ask `{{prd}} asks` shows answered (a planner reopened after a rotation or a crash plans to that answer, citing its id; never a second card). A waiting card holds its planner, counted in the planner cap: two unanswered cards can stop automatic planning. A project's planner additions may change the card (its fields, its options, when it is skipped) or turn it off.
+
 **A `design` topic** waits on a fresh Opus's go for its plan as saved (the prompt's `prompt skeptic design`). Findings: revise, re-ask (`--earlier`); a third round's are the user's, a fourth needs their answer or `--by-user`. Conflict: rerun on Fable.
 
 ## What to ask
 
 Only what is costly to undo or the user's alone: scope, who can see or change what, existing data, compliance, a new dependency, product direction you can't pick with confidence (what the product does, never how it looks). Decide the rest, UX and UI details too, and record it as `assumed`.
+
+**The card is always the user's** (_The card_), never decided for them: the skeptic answers `ask`.
+
+## The card
+
+Plain text, at most about 25 lines, in this order: **Problem**; **How we'll know it's solved**; **Smallest thing that passes** (a rough slice count); **Parts added beyond your words** (numbered, one line each; "none" when none); **Later, if you want it**; **Won't do**; **Risky part**. Plan the smallest thing that passes; a topic that can't be small says "cannot be small, because …" for the user to approve; an ask the user specified in detail is the scope as worded. Write it for a reader who forgot the topic, in the user's terms, no name the topic invented.
+
+Send it as one `{{prd}} ask --waits` past the ask skeptic, waited on in the background; other questions go on it or after, never before. Options, in order:
+
+- _Build it as carded_ (recommended), _Build it without the added parts_: write the PRD to that.
+- _Steer_ (the user's words, via the backlog session): redraft the card with them and send it once more; a second _Steer_ goes to the backlog session.
+- _Don't build it_: add `hold` to the row with the reason (the user, the date, the ask's id), leave the items to the backlog session and `{{prd}} rm` your worktree.
+
+An answer in the user's own words that names added parts by number builds with them; any other wording is _Steer_.
 
 ## The Decisions table
 
@@ -41,6 +57,8 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 ## The skeptic pass
 
 Before landing, `{{prd}} prompt skeptic plan --evidence <file>` briefs a fresh Opus agent (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list. The brief it prints holds the checklist of the reasons most plans are sent back: the planner reads it and checks its draft against it before handing it over.
+
+**After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, its _Notes_ quote both word for word, and the evidence file names that section; the card's _Won't do_ is the PRD's _Out of scope_ word for word. A slice or decision that builds something the card doesn't name, or an added part the user didn't keep, is a send-back.
 
 The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 

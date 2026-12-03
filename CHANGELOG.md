@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **The card is standard:** every project's planner now sends a one-screen card and waits for the user's answer before it writes a PRD. The card rules (its fields, its options, the skip list, the skeptic's card checks) moved from Risa's own `docs/planner.md` into the generic `loops/docs/planner.md`, which gains a `## The card` heading after _What to ask_. A project does nothing to get it. To change the card's fields, options or when it is skipped, or to turn it off, say so in the project's planner additions (`roles.planner.additions`).
+
 ## v0.7.1
 
 - **Risa's ship relinks only in its notify step:** the smoke step's install of the new release passes `--no-link`, so it installs and checks the folder and leaves the `risa` link and the autostart job to notify. `loops/fleet-brief.mjs`'s `runClaude` takes a `model` option (opus by default), and `release/ship.mjs` gains the changelog draft's pure parts (`draftPrompt`, `placeDraft`), not yet called. A project does nothing (RISA-1800).
