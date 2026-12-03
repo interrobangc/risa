@@ -185,9 +185,11 @@ describe("prompt.sh backlog's hotfix line", () => {
     const out = renderPrompts(SAMPLE_CONFIG, { cases: [["backlog"]] });
     expect(out).toMatch(/^===== backlog \(exit 0\)\n/);
     const line = out.split("\n").find((l) => l.startsWith("- You're in the main checkout")) ?? "";
-    expect(line).toContain("A code fix is a hotfix session (`risa hotfix <name> --open`)");
     expect(line).toContain(
-      "on the user's own ask, add `--by user` (`risa hotfix <name> --open --by user`), so it works to their word; with no ask of theirs, leave it.",
+      "A code fix is a hotfix session: while a coordinator is live, the coordinator opens it (_The coordinator_, below); with none, `risa hotfix <name> --open`",
+    );
+    expect(line).toContain(
+      "adding `--by user` on the user's own ask (`risa hotfix <name> --open --by user`), so it works to their word; with no ask of theirs, leave it.",
     );
   }, 60_000);
 });

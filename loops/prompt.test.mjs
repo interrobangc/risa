@@ -196,8 +196,18 @@ describe("orchestrator", () => {
         /With none there \(it is reopening\), or when that SendMessage fails \(any error, a 409 `session is not active` included\), send them with `pnpm prd message \S+ "<choice and recommendation>"`/,
       );
     }
-    // The backlog session SendMessages the coordinator: the same rule.
-    expect(ok("backlog", "--guide", "run")).toMatch(fallback);
+    // The backlog session SendMessages the coordinator: the same rule, in its opening (role-lines).
+    expect(ok("backlog")).toMatch(fallback);
+    // The lines: the coordinator's work passes to it while it is live; holds in conversation stay.
+    const coordinatorLine =
+      ok("backlog")
+        .split("\n")
+        .find((l) => l.startsWith("- **The coordinator**")) ?? "";
+    expect(coordinatorLine).toContain("coordinating is its job, never yours");
+    expect(coordinatorLine).toContain("holds the user sets or lifts in conversation");
+    expect(coordinatorLine).toContain("check none is open on the same fault");
+    expect(ok("coordinator")).toContain("acknowledge each with the report's id");
+    expect(ok("coordinator")).toContain("tell the backlog session in a line by SendMessage first");
   });
 
   it("runs the status trim after each landing, in every variant (B-598)", () => {
