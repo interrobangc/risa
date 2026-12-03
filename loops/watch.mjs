@@ -33,7 +33,9 @@
 // runner alive, dispatch-stuck.mjs liveJobs) counts as a running command: a slice check
 // runs outside the agent's process tree, so an agent whose stop is recorded while it
 // waits on one is ok (`running job <id>`), not stopped (RISA-1496). A headless slice
-// whose record has ended is still stopped.
+// whose record has ended is still stopped. A running wait it declared (`risa job watch`,
+// RISA-1708; a lost one reads running, liveJobs) is kept apart: a known wait, ok with no
+// action ahead of the busy-stale and no-progress rules, its reason naming the wait.
 //
 // Never acted on: a worker running a command or holding or queuing for a lease;
 // a slice _Status_ marks handed off or merged; a stopped or unknown agent (shown
@@ -159,7 +161,8 @@ const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.
  * The watch's facts for TOPIC, from the worker reader's. Pure.
  * @param {{ topic: string, facts: ReturnType<typeof workerFacts>, plan: Record<string, string>,
  *   asks: any[], merging?: Record<string, boolean>, handoffs?: Record<string, any>,
- *   handoffsMerged?: Record<string, boolean>, jobs?: { id: string, owner?: string, state: string }[] }} input
+ *   handoffsMerged?: Record<string, boolean>, jobs?: { id: string, owner?: string, state: string,
+ *   watch?: { condition: string, tell: string } }[] }} input
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
  *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
  *   `jobs`: the job records, each one's state read (dispatch-stuck.mjs liveJobs)
@@ -201,7 +204,12 @@ export function watchFacts({
     const migration = f.changes.find(isMigration);
     // The slice's own running job (RISA-1496): its id is named after the worktree, or its owner is.
     const jobId = new RegExp(`^${escapeRe(f.name)}-\\d{8}-\\d{6}-[0-9a-f]+$`);
-    const job = jobs.find((j) => j.state === "running" && (j.owner === f.name || jobId.test(j.id)));
+    const ours = (/** @type {(typeof jobs)[number]} */ j) =>
+      j.state === "running" && (j.owner === f.name || jobId.test(j.id));
+    const job = jobs.find((j) => !j.watch && ours(j));
+    // Its running wait (RISA-1708), apart: a known wait, not a busy command.
+    const waitJob = jobs.find((j) => j.watch && ours(j));
+    const wait = waitJob ? { id: waitJob.id, condition: waitJob.watch?.condition ?? "?" } : null;
     workers.push({
       n,
       name: f.name,
@@ -209,7 +217,7 @@ export function watchFacts({
       unknown: f.unknown,
       stopped: f.headless
         ? f.stopped
-        : !job && agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
+        : !job && !wait && agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
       headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
       handoff: handoffs[n] ?? null,
       handoffMerged: handoffsMerged[n] === true,
@@ -219,6 +227,7 @@ export function watchFacts({
       lastActivityAt: f.lastActivityAt,
       lastProgressAt: f.lastProgressAt,
       running: [...(job ? [`job ${job.id}`] : []), ...f.running.map((r) => r.command ?? r.tool ?? "?")],
+      wait,
       leases: f.leases.map((l) => `${l.kind}${l.waiting ? " (queued)" : ""}`),
       dirty: f.changes.length > 0,
       risky: migration ? `a changed migration (${migration})` : merging[f.name] ? "a merge under way" : null,
@@ -276,6 +285,9 @@ export function decide({
     let s;
     if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
     else if (w.stopped) s = { state: "stopped", since: last, reason: "its stop is recorded" };
+    else if (w.wait)
+      // A wait it declared (RISA-1708): a known wait, ahead of the busy and no-progress rules.
+      s = { state: "ok", since: null, reason: `waiting on wait ${w.wait.id} (${w.wait.condition})` };
     else if (busy.length && progress !== null && now - progress >= settings.busyStaleMin * MIN)
       // A live child past the busy limit with no commit or change: likely a hung run.
       s = {
