@@ -61,6 +61,15 @@
 //                                             claude's cwd (adoptRecord), set to
 //                                             its pid as target's reopen does,
 //                                             saying so on stderr
+//   node sessions.mjs claim <name> <pid>      the start claim (RISA-1961): wrapper PID
+//                                             (session.sh's own) takes <name>.pending,
+//                                             before its slow steps; exit 3, naming
+//                                             the other pid, when another live wrapper
+//                                             holds it or a live record started since
+//                                             PID did (a second start lost the race)
+//   node sessions.mjs release <name> <pid>    drops the claim while PID holds it
+//   node sessions.mjs pending <name>          the pid of a live wrapper still starting
+//                                             NAME (exit 1: none)
 // The claude name is basename($RISA_CLAUDE_BIN), default claude (host.mjs).
 //
 // Under Vitest (VITEST set, and inherited by every script a test runs), a write
@@ -75,6 +84,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -364,6 +374,105 @@ export function readRecord(/** @type {string} */ dir, /** @type {string} */ name
   }
 }
 
+/**
+ * The start claim (RISA-1961): `<name>.pending` beside the record, {pid, started}, written by
+ * session.sh's wrapper as it begins and dropped once its claude's record is written (just
+ * before the exec). Between the two the wrapper may stall for minutes (2026-12-03: ~8), and
+ * the record alone shows no session: the claim is what tells the opener, its tab retry and the
+ * keep-alive that one is starting, and a second wrapper for the name exits on it.
+ */
+const pendingFileOf = (/** @type {string} */ dir, /** @type {string} */ name) => {
+  if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
+  return join(dir, `${name}.pending`);
+};
+
+/** NAME's claim as written, or null. @returns {{ pid: number, started: string } | null} */
+export function readPending(/** @type {string} */ dir, /** @type {string} */ name) {
+  try {
+    const c = JSON.parse(readFileSync(pendingFileOf(dir, name), "utf8"));
+    return Number.isInteger(c?.pid) && typeof c?.started === "string" ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The pid of a live wrapper still starting NAME (its claim's pid, started when the claim says), or null. */
+export function pendingPid(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  procOf = processOf,
+  now = Date.now(),
+) {
+  const c = readPending(dir, name);
+  return c && isLive({ pid: c.pid, started: c.started }, procOf(c.pid, now), now) ? c.pid : null;
+}
+
+/**
+ * Claims NAME's start for wrapper PID: {ok: true}, or {held: pid} when another live wrapper
+ * holds the claim, or when NAME's record is live with a session started since PID began (both
+ * wrappers stalled before the claim, and the other got through first). A dead claim is taken over.
+ * @returns {{ ok: true } | { held: number }}
+ */
+export function claimPending(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {number} */ pid,
+  procOf = processOf,
+  now = Date.now(),
+) {
+  const refusal = liveDirRefusal(dir);
+  if (refusal) throw new Error(refusal);
+  mkdirSync(dir, { recursive: true });
+  const own = procOf(pid, now);
+  const startedMs = own ? own.startedMs : now;
+  const r = readRecord(dir, name);
+  // ps gives PID's start to the second, rounded late (startedMs is never before it), and the
+  // record's `started` is cut to the second (never after it): so a record later than startedMs
+  // surely began after PID, and a session already running when PID began never reads so.
+  if (
+    r?.pid &&
+    r.pid !== pid &&
+    isLive(r, procOf(r.pid, now), now) &&
+    Date.parse(r.started ?? "") > startedMs
+  )
+    return { held: r.pid };
+  const f = pendingFileOf(dir, name);
+  const body = `${JSON.stringify({ pid, started: new Date(startedMs).toISOString() })}\n`;
+  for (let tries = 0; tries < 3; tries++) {
+    try {
+      writeFileSync(f, body, { flag: "wx" });
+      return { ok: true };
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+    }
+    const other = pendingPid(dir, name, procOf, now);
+    if (other === pid) return { ok: true };
+    if (other !== null) return { held: other };
+    try {
+      unlinkSync(f);
+    } catch {
+      /* another wrapper took it over first */
+    }
+  }
+  const other = pendingPid(dir, name, procOf, now);
+  return other !== null && other !== pid ? { held: other } : { ok: true };
+}
+
+/** Drops NAME's claim while PID holds it; true when it did. */
+export function releasePending(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {number} */ pid,
+) {
+  if (readPending(dir, name)?.pid !== pid) return false;
+  try {
+    unlinkSync(pendingFileOf(dir, name));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Every record in DIR, by name. */
 export function readRecords(/** @type {string} */ dir) {
   if (!existsSync(dir)) return [];
@@ -581,8 +690,26 @@ if (isMain(import.meta.url)) {
         else console.log([hit.name, hit.record?.kind || "unknown", p, hit.record?.topic ?? ""].join("\t"));
         break;
       }
+      case "claim":
+      case "release": {
+        const [name, p] = args;
+        const pid = Number(p);
+        if (!name || !Number.isInteger(pid) || pid <= 0) fail(`usage: sessions.mjs ${cmd} <name> <pid>`, 2);
+        if (cmd === "release") releasePending(dir, name, pid);
+        else {
+          const c = claimPending(dir, name, pid);
+          if ("held" in c) fail(String(c.held), 3);
+        }
+        break;
+      }
+      case "pending": {
+        const pid = args[0] ? pendingPid(dir, args[0]) : null;
+        if (!pid) fail("");
+        console.log(pid);
+        break;
+      }
       default:
-        fail("usage: sessions.mjs set|get|list|live|ancestor|self|target|caller …", 2);
+        fail("usage: sessions.mjs set|get|list|live|ancestor|self|target|caller|claim|release|pending …", 2);
     }
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e));

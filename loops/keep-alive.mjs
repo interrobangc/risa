@@ -9,7 +9,8 @@
 // would stop there). dispatch.mjs reads that from Claude Code's own files,
 // never writing them.
 //
-// A kind is live with a live record under its name, a record `rotating` within
+// A kind is live with a live record under its name (or one whose session.sh is still
+// starting it: its start claim, which dispatch.mjs reads as live, RISA-1961), a record `rotating` within
 // ROTATING_GRACE_MS, or a claude process with `--remote-control <kind>` (a
 // session opened by hand that has no record, or lost it to a newer one; for
 // backlog also a captain's name, captain.mjs, the main session's display name). An

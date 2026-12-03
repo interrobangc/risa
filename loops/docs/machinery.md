@@ -24,7 +24,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for quick/slice checks, sta
 
 ## Recorded sessions
 
-A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid). Console mail (not backlog): `.loops/.messages-to/<name>/`. `{{prd}} bye` reads the role there: ends it, or lists what's open (exit 3).
+A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending` while it starts Console mail (not backlog): `.loops/.messages-to/<name>/`. `{{prd}} bye` reads the role there: ends it, or lists what's open (exit 3).
 
 **`{{prd}} activity --json`**: live ones' state, commands, subagents, jobs, `userAt`. Headless (`--bg`): `headless.mjs`.
 

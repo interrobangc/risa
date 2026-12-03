@@ -92,6 +92,32 @@ describe("the keep-alive tick", () => {
     expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: (T0 + 360) * 1000 });
   });
 
+  it("counts a session whose session.sh is still starting it (its start claim) as live (RISA-1961)", async () => {
+    deadRecord("backlog", { kind: "backlog", model: "opus", bye: "2026-01-01T01:00:00Z" });
+    const wrapper = spawn("sleep", ["30"], { stdio: "ignore" });
+    try {
+      await until(() => {
+        try {
+          return (
+            execFileSync("ps", ["-o", "etime=", "-p", String(wrapper.pid)], { encoding: "utf8" }).trim() !==
+            ""
+          );
+        } catch {
+          return false;
+        }
+      });
+      writeFileSync(
+        join(sessions, "backlog.pending"),
+        JSON.stringify({ pid: wrapper.pid, started: new Date().toISOString() }),
+      );
+      expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
+      expect(keptOpens()).toEqual([]);
+    } finally {
+      wrapper.kill("SIGKILL");
+      rmSync(join(sessions, "backlog.pending"), { force: true });
+    }
+  });
+
   it("counts an unrecorded --remote-control backlog process as live", () => {
     writeFileSync(join(root, "processes"), `${CLAUDE} --model opus --remote-control backlog You are\n`);
     ok(["--once"], on);

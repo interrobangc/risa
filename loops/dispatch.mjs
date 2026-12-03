@@ -462,6 +462,7 @@ import {
 import {
   cwdOf,
   isLive,
+  pendingPid,
   processOf,
   processTable,
   readRecord,
@@ -1622,7 +1623,10 @@ export function gather(
       } catch {
         /* gone */
       }
-    return { name, record, live: isLive(record, processOf(record.pid ?? 0)), rotatingAt };
+    const live = isLive(record, processOf(record.pid ?? 0));
+    // A session.sh still starting it (its start claim, RISA-1961): live to the pick and the
+    // keep-alive, so neither opens a second one while its wrapper is slow to reach claude.
+    return { name, record, live, starting: !live && pendingPid(p.sessions, name) !== null, rotatingAt };
   });
   // ps refused (a sandbox): no record's liveness is known, and the pick reads none as a death (RISA-1193).
   const psFailed = processOf(process.pid) === null;
@@ -1662,7 +1666,7 @@ export function gather(
       landed: readBacklog ? withItemsLanded(p.main, landedTopics(p.main, [...candidates])) : {},
       sessions: records.map((r) => ({
         name: r.name,
-        live: r.live,
+        live: r.live || r.starting,
         managed: r.record.managed === true,
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,

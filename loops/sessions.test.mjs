@@ -22,13 +22,18 @@ import { namesOf } from "./flavor.mjs";
 import { displayName } from "./session-names.mjs";
 import {
   ancestorClaude,
+  claimPending,
   endTarget,
   isLive,
   liveDirRefusal,
   parseEtime,
   parseFields,
+  pendingPid,
+  processOf,
+  readPending,
   readRecord,
   readRecords,
+  releasePending,
   runs,
   START_SLACK_MS,
   wrappedAs,
@@ -403,7 +408,85 @@ afterEach(() => {
     }
 });
 
+describe("the start claim (RISA-1961)", () => {
+  const now = Date.parse("2026-12-03T19:10:00Z");
+  /** A process table: pid → its start (ISO), else none. */
+  const procs = (/** @type {Record<number, string>} */ t) => (/** @type {number} */ pid) =>
+    t[pid] ? { startedMs: Date.parse(t[pid]) } : null;
+
+  it("one wrapper holds it; a second gets the holder's pid until it is released", () => {
+    const dir = testTempDir("sessions-claim-");
+    const ps = procs({ 100: "2026-12-03T19:07:24Z", 200: "2026-12-03T19:08:06Z" });
+    expect(claimPending(dir, "coordinator", 100, ps, now)).toEqual({ ok: true });
+    expect(readPending(dir, "coordinator")).toEqual({ pid: 100, started: "2026-12-03T19:07:24.000Z" });
+    expect(pendingPid(dir, "coordinator", ps, now)).toBe(100);
+    expect(claimPending(dir, "coordinator", 200, ps, now)).toEqual({ held: 100 });
+    // Its own claim again is fine; another's release leaves it.
+    expect(claimPending(dir, "coordinator", 100, ps, now)).toEqual({ ok: true });
+    expect(releasePending(dir, "coordinator", 200)).toBe(false);
+    expect(releasePending(dir, "coordinator", 100)).toBe(true);
+    expect(pendingPid(dir, "coordinator", ps, now)).toBeNull();
+    expect(claimPending(dir, "coordinator", 200, ps, now)).toEqual({ ok: true });
+  });
+
+  it("takes over a dead wrapper's claim, or one whose pid another process reuses", () => {
+    const dir = testTempDir("sessions-claim-");
+    expect(claimPending(dir, "prd-t", 100, procs({ 100: "2026-12-03T19:00:00Z" }), now)).toEqual({
+      ok: true,
+    });
+    expect(claimPending(dir, "prd-t", 200, procs({ 200: "2026-12-03T19:05:00Z" }), now)).toEqual({
+      ok: true,
+    });
+    expect(readPending(dir, "prd-t")?.pid).toBe(200);
+    const reused = procs({ 200: "2026-12-03T19:09:00Z", 300: "2026-12-03T19:09:30Z" });
+    expect(pendingPid(dir, "prd-t", reused, now)).toBeNull();
+    expect(claimPending(dir, "prd-t", 300, reused, now)).toEqual({ ok: true });
+  });
+
+  it("refuses a wrapper whose name's live session started after it began; one already running when it began is no bar", () => {
+    const dir = testTempDir("sessions-claim-");
+    // Both wrappers stalled before the claim; the other got through first and exec'd its claude (pid 300).
+    writeRecord(dir, "coordinator", { pid: 300, started: "2026-12-03T19:15:28Z" });
+    const ps = procs({ 200: "2026-12-03T19:08:06Z", 300: "2026-12-03T19:15:28Z" });
+    expect(claimPending(dir, "coordinator", 200, ps, Date.parse("2026-12-03T19:15:29Z"))).toEqual({
+      held: 300,
+    });
+    // A session that was already running when this wrapper began (a second start by hand) isn't refused.
+    const later = procs({ 400: "2026-12-03T19:16:00Z", 300: "2026-12-03T19:15:28Z" });
+    expect(claimPending(dir, "coordinator", 400, later, Date.parse("2026-12-03T19:16:01Z"))).toEqual({
+      ok: true,
+    });
+  });
+});
+
 describe("session.sh", () => {
+  it("exits before claude while another live wrapper is still starting the name, and leaves no claim of its own (RISA-1961)", async () => {
+    // A live process stands in for the first wrapper, stalled before its exec.
+    const other = start("sleep", ["30"]);
+    const proc = processOf(/** @type {number} */ (other.child.pid));
+    expect(proc).not.toBeNull();
+    mkdirSync(sessions, { recursive: true });
+    const claim = { pid: other.child.pid, started: new Date(proc?.startedMs ?? 0).toISOString() };
+    writeFileSync(join(sessions, "coordinator.pending"), JSON.stringify(claim));
+    const r = run("session.sh", ["coordinator", "--", "x"], { STUB_NAME: "coordinator" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(
+      new RegExp(`coordinator is already starting or started \\(pid ${other.child.pid}\\)`),
+    );
+    expect(existsSync(join(state, "pid"))).toBe(false);
+    expect(existsSync(join(sessions, "coordinator.json"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(sessions, "coordinator.pending"), "utf8"))).toEqual(claim);
+    // Once that wrapper is gone, its claim is stale: the next start takes it, and drops it at the exec.
+    process.kill(/** @type {number} */ (other.child.pid), "SIGKILL");
+    await other.done;
+    const first = start("bash", [scripts("session.sh"), "coordinator", "--", "x"], { STUB_MODE: "wait" });
+    await until(() => existsSync(join(state, "ready")));
+    expect(existsSync(join(sessions, "coordinator.pending"))).toBe(false);
+    expect(record("coordinator")).toMatchObject({ pid: stubPid() });
+    process.kill(stubPid(), "SIGTERM");
+    await first.done;
+  });
+
   it("records the session at start and after it exits, passing its exit code on", () => {
     // A rotation's leftovers in the record are cleared at start.
     mkdirSync(sessions, { recursive: true });
