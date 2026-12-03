@@ -2,7 +2,8 @@
 // leaves a slice worktree whose slice-<topic>-<n> record is live and headless
 // out of the slices that die, contextHold never holds one, and prompt.sh slice
 // refuses a second agent while it runs. A merged slice's clean worktree doesn't
-// stop a rotation either (RISA-1338), untracked files and all (RISA-1420). Against rotate-fixture.mjs's throwaway
+// stop a rotation either (RISA-1338), untracked files and all (RISA-1420), nor
+// does one whose _Status_ row reads `held` (RISA-1711). Against rotate-fixture.mjs's throwaway
 // repo; the headless record's pid is a real sleeping process of the test's, so
 // `ps` has a start to read. No claude runs.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -11,12 +12,15 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { contextHold } from "./rotate.mjs";
+import { runGroup } from "./test-temp.mjs";
 import {
   env,
   git,
   liveSession,
   loops,
   main,
+  plan,
+  MERGED,
   run,
   scripts,
   sessions,
@@ -211,6 +215,44 @@ describe("rotate.sh with a merged slice's worktree (RISA-1338)", () => {
         git(wt, "reset", "-q", "--hard", before);
       }
     });
+  });
+});
+
+describe("rotate.sh with a slice the plan holds unmerged (RISA-1711)", () => {
+  it("rotates past a held slice's unmerged commits, naming it held, and refuses the same worktree handed off", async () => {
+    const sh = (/** @type {string} */ cwd, /** @type {string[]} */ a) => {
+      const r = runGroup("git", ["-C", cwd, ...a], { encoding: "utf8", env });
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+    };
+    const rotate = () =>
+      runGroup("bash", [scripts("prd.sh"), "rotate", "w"], { cwd: main, encoding: "utf8", env });
+    const state = (/** @type {string} */ s) => {
+      writeFileSync(join(wt, "plans/w-plan.md"), plan(`${MERGED}\n| 7 | 2 | ${s} | |`));
+      sh(wt, ["commit", "-q", "-am", `chore(w): slice 7 ${s}`]);
+    };
+    const before = git(wt, "rev-parse", "HEAD").trim();
+    const d = join(loops, "w-7");
+    sh(main, ["worktree", "add", "-q", "-b", "slice/w/7", d, "prd/w"]);
+    try {
+      writeFileSync(join(d, "seven.mjs"), "export const seven = 7;\n");
+      sh(d, ["add", "seven.mjs"]);
+      sh(d, ["commit", "-q", "-m", "feat(w): seven"]);
+      state("handed off");
+      let r = rotate();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("slice worktrees of w still exist (w-7: unmerged commits)");
+      state("held");
+      await withOrchestrator((pid) => {
+        r = rotate();
+        expect([r.status, r.stderr]).toEqual([0, ""]);
+        expect(r.stdout).toContain(`pid ${pid} (from its record), leaving w-7 held unmerged`);
+        expect(r.stdout).not.toContain("mid-wave");
+      });
+    } finally {
+      sh(wt, ["reset", "-q", "--hard", before]);
+      sh(main, ["worktree", "remove", "--force", d]);
+      sh(main, ["branch", "-D", "slice/w/7"]);
+    }
   });
 });
 

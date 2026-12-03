@@ -392,6 +392,16 @@ plan_text() {
 # branch goes to origin (never forced), and a
 # landing past its PR check reads the PR again (pr_ready).
 LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
+# land_again → how a sync-and-retry hint ends: on the PR path the synced tip must
+# reach the PR and get its review first, or the next land refuses on a stale PR
+# head (RISA-1600).
+land_again() {
+  if [[ $path == pr ]]; then
+    echo "then \`${prd_cmd} pr $what\` to push the synced tip, \`${prd_cmd} review $what --wait\` for the new head, and land again"
+  else
+    echo "then land again"
+  fi
+}
 land_sync() {
   local why=$1 out
   resync_why=""
@@ -405,7 +415,7 @@ land_sync() {
   out=$(cd "$dir" && bash "$land_here/prd.sh" sync --force 2>&1) || {
     printf '%s\n' "$out" >&2
     refuse_cause=drift
-    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), then land again"
+    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), $(land_again)"
   }
   land_syncs=$((land_syncs + 1))
   unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
@@ -564,7 +574,7 @@ if [[ -z $resume ]]; then
   drift_refusal() {
     local back tail_kind="" line
     if [[ -d $dir ]]; then
-      line="$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` in $dir, then land again: the CI gate tests the synced tip"
+      line="$drift_ref has moved since $branch last synced${1:+ ($1)}: run \`${prd_cmd} sync --force\` in $dir, $(land_again): the CI gate tests the synced tip"
     else
       case $branch in
         "$plan_prefix"*) back="${prd_cmd} plan $topic" ;;
@@ -577,7 +587,7 @@ if [[ -z $resume ]]; then
       case $tail_kind in
         empty | plan | docs)
           line="$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone; all it has past its last landing is Markdown, which rm lands: from the main checkout, run \`cd $main && ${prd_cmd} rm $topic\`" ;;
-        *) line="$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` in it, and land again: the CI gate tests the synced tip" ;;
+        *) line="$drift_ref has moved since $branch last synced${1:+ ($1)}, and its worktree is gone: from the main checkout, run \`cd $main && $back\` to put it back, then \`${prd_cmd} sync --force\` in it, $(land_again): the CI gate tests the synced tip" ;;
       esac
     fi
     refuse_cause=${refuse_cause:-drift} # a brake's refusal set brake first
@@ -673,13 +683,28 @@ if [[ -z $resume ]]; then
   # synced tip (land_sync), else today's refusal.
   [[ -n $queue_live || -z $resync_why ]] || land_sync "$resync_why"
 fi
+# fetch_trunk → fetch origin's trunk into the main checkout. Another process fetching
+# the same ref at that moment fails it with git's "cannot lock ref": that tries
+# again, 5 tries 0.5 s apart (RISA-1586); any other failure fails at once. git's
+# stderr passes on.
+fetch_trunk() {
+  local err try
+  for try in 1 2 3 4 5; do
+    err=$(git -C "$main" fetch --quiet origin "$trunk" 2>&1 >/dev/null) && return 0
+    [[ $err == *"cannot lock ref"* ]] && ((try < 5)) || {
+      printf '%s\n' "$err" >&2
+      return 1
+    }
+    sleep 0.5
+  done
+}
 # trunk_needs_sync → whether the trunk has moved, since the last look, in a way only
 # a sync fixes (judge_unsynced's verdict); sets resync_why. A fetch first when the
 # drift is measured against origin.
 watch_seen="" watch_conflict=""
 trunk_needs_sync() {
   local now go why
-  if [[ $drift_ref == origin/* ]]; then git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null || return 1; fi
+  if [[ $drift_ref == origin/* ]]; then fetch_trunk 2>/dev/null || return 1; fi
   now=$(git -C "$main" rev-parse "$drift_ref")
   [[ $now != "$watch_seen" ]] || return 1
   watch_seen=$now
@@ -950,7 +975,7 @@ land_unsynced() {
     [[ -z $unsynced_tc ]] || typecheck_merge "$now" "$lint"
     [[ -z $resync_why ]] || return 0
     if [[ $drift_ref == origin/* ]]; then
-      git -C "$main" fetch --quiet origin "$trunk" || drift_refusal "couldn't read origin/$trunk again"
+      fetch_trunk || drift_refusal "couldn't read origin/$trunk again"
     fi
     [[ $(git -C "$main" rev-parse "$drift_ref") != "$now" ]] && {
       if ((pass > 1)); then resync_why="it moved again during the typecheck"; return 0; fi
@@ -1082,7 +1107,7 @@ queue_reenter() {
 # the gate runs next, on the synced tip.
 queue_head() {
   if [[ $drift_ref == origin/* ]]; then
-    git -C "$main" fetch --quiet origin "$trunk" || {
+    fetch_trunk || {
       refuse_cause=queue
       die "couldn't fetch origin/$trunk at the landing queue's head: nothing landed"
     }
@@ -1458,6 +1483,20 @@ quarantine_resume() {
   quarantine_commit "$branch at the landing queue's head" || true
   queue_leave
 }
+# mark_hotfix_items → after a hotfix/ landing, each in-progress item its commit subjects
+# name lands with the commit naming it, its owner cleared (backlog hotfix-landed,
+# RISA-1744): the item may be another topic's, which no sweep of this branch reaches.
+# Never fails the landing; a resume runs it again.
+mark_hotfix_items() {
+  [[ $branch == "$hotfix_prefix"* ]] || return 0
+  local out
+  if out=$(cd "$main" && backlog_run hotfix-landed "$branch" "${tip:-$branch}" 2>&1); then
+    out=${out##*$'\n'}
+    [[ $out == "landed: none" ]] || echo "Hotfix items $out"
+  else
+    echo "warning: couldn't mark the items $branch names landed (${out##*$'\n'}): \`$(tool_command backlog) hotfix-landed $branch ${tip:-$branch}\`" >&2
+  fi
+}
 # mark_topic_done → after a prd/ landing, the topic's done flag when this was its
 # last landing (B-431): its plan (the landed tip's) has no slice left, its row
 # isn't standing or done already, and every one of its items is landed. So a
@@ -1557,6 +1596,7 @@ finish_from() {
     esac
   done
   [[ -n $go ]] || { refuse_cause=resume; die "no step $1 to finish from on the $path path"; }
+  mark_hotfix_items
   mark_topic_done
   # A landing that changes dependencies brings the main checkout's install up to
   # date when that's safe, else posts a notice (install_main; B-432).
