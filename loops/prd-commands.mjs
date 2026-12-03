@@ -8,6 +8,11 @@ import { basename } from "node:path";
 
 /** The script whose help lines and case arms narrow its tests. */
 export const PRD_SH = "loops/prd.sh";
+/**
+ * The route table and its lookup (ddd-command-router-1): a change to either counts as
+ * prd.sh changed outside any arm, so every test running prd.sh is selected.
+ */
+export const ROUTE_FILES = ["loops/routes.ts", "loops/route.ts"];
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 

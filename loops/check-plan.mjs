@@ -79,7 +79,7 @@ import {
   sliceSections,
 } from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
-import { PRD_SH, namesCommand, repoPrdChange } from "./prd-commands.mjs";
+import { PRD_SH, ROUTE_FILES, namesCommand, repoPrdChange } from "./prd-commands.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -502,7 +502,8 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * runs makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
  * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
  * loops/prd.sh with PRD (the commands its diff touches, prd-commands.mjs's prdChange)
- * keeps only its tests naming them (prdTests, RISA-1570).
+ * keeps only its tests naming them (prdTests, RISA-1570). A changed route table or lookup
+ * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh.
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * @param {{ test: string, reads: RegExp }[]} [guards]
@@ -535,6 +536,8 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null) {
     if (!runs.length) unnamed.push(script);
     for (const t of hits) if (!own.has(t.file)) picked.add(t.file);
   }
+  if (changed.some((f) => ROUTE_FILES.includes(f)))
+    for (const t of tests) if (!own.has(t.file) && runsScript(t, PRD_SH)) picked.add(t.file);
   for (const f of guardTests(
     changed,
     tests.map((t) => t.file),
