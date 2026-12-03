@@ -81,6 +81,14 @@ const parseSwitch = (/** @type {string} */ text) => {
 };
 
 /**
+ * The snapshot a switch names, as the hub stores an import's (backlog.import, .confirm,
+ * .write): its two files' hashes; undefined for a switch with no backlog hash.
+ * @param {{ backlog?: unknown, archive?: unknown } | null | undefined} sw
+ */
+export const snapshotOf = (sw) =>
+  typeof sw?.backlog === "string" ? JSON.stringify([sw.backlog, sw.archive ?? null]) : undefined;
+
+/**
  * The switch as read: from the clone with no fetch first (a moved project never moves
  * back), then, absent there and with FETCH, from a fetched tip. `fetched` says whether a
  * fetch ran, so the read that follows needn't fetch again.
@@ -384,6 +392,9 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
   /** @type {string | null | undefined} */
   let inboxAfter;
   let stored = false;
+  // The first write on a project not yet live confirms it, over the switch's snapshot only.
+  const snapshot = snapshotOf(switchOf(config, { fetch: false, env }).value);
+  let restored = false;
   for (let tries = 1; tries <= TRIES && !stored; tries++) {
     const read = hubRead(call, project, true, queue?.key);
     // A replay the hub applied before (its answer lost): not run again, so a change since
@@ -407,8 +418,26 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
     const changed =
       diff.put.length || diff.drop.length || Object.keys(diff).some((k) => k !== "put" && k !== "drop");
     if (!changed && !queue) break;
-    const r = call("backlog.write", { project, rev: read.rev, ...diff, ...(queue ? { queue } : {}) });
-    if (r?.ok) {
+    const r = call("backlog.write", {
+      project,
+      rev: read.rev,
+      ...diff,
+      ...(queue ? { queue } : {}),
+      ...(snapshot ? { snapshot } : {}),
+    });
+    if (r?.stale && !restored) {
+      // A crash between the move's switch and its confirm, and another move's import since:
+      // the rows are imported again from the switch's frozen files and confirmed, once.
+      restored = true;
+      /** @type {typeof import("./backlog-to-hub.mjs")} */ (require("./backlog-to-hub.mjs")).restoreMove(
+        config,
+        {
+          env,
+          hub: call,
+        },
+      );
+      tries--;
+    } else if (r?.ok) {
       stored = true;
       // A replay the hub had stored before (its answer lost): the caller hears it here.
       if (r.already && queue) queue.already = true;

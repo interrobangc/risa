@@ -105,12 +105,16 @@
 //   topic rows (archived ones included) with TOPICS when given, sets the texts when given
 //   (ARCHIVEPREAMBLE given as null: no archive file),
 //   raises rev by one, sets live_at when null and queues[key] to n: { ok: true, rev }.
-// - backlog.import({ project, items, topics, preamble, archivePreamble }): { ok: false,
-//   live: true } for a live project; else in one transaction replaces PROJECT's items,
-//   topics and texts with these, rev 1, live_at left null: { ok: true, items, topics }
-//   (counts).
-// - backlog.confirm({ project }): sets live_at when null: { ok: true }; { ok: false }
-//   without a row.
+//   With SNAPSHOT, on a project not live whose stored snapshot isn't SNAPSHOT:
+//   { ok: false, stale: true }, nothing stored (a live project ignores it).
+// - backlog.import({ project, items, topics, preamble, archivePreamble, snapshot? }):
+//   { ok: false, live: true } for a live project; else in one transaction replaces
+//   PROJECT's items, topics and texts with these and records SNAPSHOT (the copied files'
+//   hashes, as the switch file holds them), rev 1, live_at left null: { ok: true, items,
+//   topics } (counts).
+// - backlog.confirm({ project, snapshot? }): in one transaction, sets live_at when null:
+//   { ok: true }; with SNAPSHOT not the stored one on a project not live, { ok: false,
+//   stale: true }, not live (the mover imports again); { ok: false } without a row.
 //   Each refuses a missing project and answers HubOld on a hub below the backlog migration.
 //   No history is kept: rev is a counter, a write stores no message.
 // - store.moved({ store }): notifies the channel `store` with STORE (the inbox store's
@@ -895,15 +899,19 @@ async function backlogWrite(db, a) {
   if (queue && (typeof queue.key !== "string" || !queue.key || !Number.isSafeInteger(queue.n)))
     throw new Error("backlog.write: a queue is { key, n }");
   return db.tx(async (t) => {
-    let [p] = await t.query("select rev, queues from backlog_projects where project = $1 for update", [
-      project,
-    ]);
+    let [p] = await t.query(
+      "select rev, queues, live_at, snapshot from backlog_projects where project = $1 for update",
+      [project],
+    );
     if (!p && a.rev === 0)
       [p] = await t.query(
-        "insert into backlog_projects (project) values ($1) on conflict do nothing returning rev, queues",
+        "insert into backlog_projects (project) values ($1) on conflict do nothing returning rev, queues, live_at, snapshot",
         [project],
       );
     if (!p) return { ok: false };
+    // The first write on a project not live confirms it: only over the switch's snapshot.
+    if (p.live_at == null && typeof a.snapshot === "string" && p.snapshot !== a.snapshot)
+      return { ok: false, stale: true };
     // A replay is answered before the rev: a write the hub stored but never answered comes
     // back read at the rev it raised, or at the old one.
     const applied = queue ? Number(jsonOf(p.queues)?.[queue.key] ?? 0) : 0;
@@ -953,9 +961,14 @@ async function backlogImport(db, a) {
     if (items.length) await t.query(INSERT_ITEMS, [project, JSON.stringify(items)]);
     if (topics.length) await t.query(INSERT_TOPICS, [project, JSON.stringify(topics)]);
     await t.query(
-      `update backlog_projects set rev = 1, preamble = $2, archive_preamble = $3, queues = '{}'
+      `update backlog_projects set rev = 1, preamble = $2, archive_preamble = $3, queues = '{}', snapshot = $4
          where project = $1`,
-      [project, String(a.preamble ?? ""), a.archivePreamble == null ? null : String(a.archivePreamble)],
+      [
+        project,
+        String(a.preamble ?? ""),
+        a.archivePreamble == null ? null : String(a.archivePreamble),
+        typeof a.snapshot === "string" ? a.snapshot : null,
+      ],
     );
     return { ok: true, items: items.length, topics: topics.length };
   });
@@ -963,11 +976,17 @@ async function backlogImport(db, a) {
 
 async function backlogConfirm(db, a) {
   const project = await backlogProject(db, "backlog.confirm", a);
-  const rows = await db.query(
-    "update backlog_projects set live_at = coalesce(live_at, now()) where project = $1 returning project",
-    [project],
-  );
-  return { ok: rows.length > 0 };
+  return db.tx(async (t) => {
+    const [p] = await t.query(
+      "select live_at, snapshot from backlog_projects where project = $1 for update",
+      [project],
+    );
+    if (!p) return { ok: false };
+    if (p.live_at != null) return { ok: true };
+    if (typeof a.snapshot === "string" && p.snapshot !== a.snapshot) return { ok: false, stale: true };
+    await t.query("update backlog_projects set live_at = now() where project = $1", [project]);
+    return { ok: true };
+  });
 }
 
 /** The landing-queue migration's number, from the release's files (renumbered at landing). */

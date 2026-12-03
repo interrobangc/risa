@@ -1,8 +1,8 @@
 // The move (fleet-backlog slice 7): a fictional project whose backlog and archive are in
 // the inbox store moves to an empty PGlite hub. moveToHub runs in this process on the real
 // hub (hubCall, a child per call) and on fakes that wrap it for the failures; the command
-// runs as a child, once from a fake installed release (HOME/.risa/releases/v9.9.9, a copy
-// of this checkout's backlog/, loops/ and db/). A hub folder is migrated once for the file
+// runs as a child, once from a fake installed release (HOME/.risa/releases/v9.9.9: the
+// command's backlog/ and loops/ modules, found by copyBacklog and copyLoops, and db/). A hub folder is migrated once for the file
 // and copied for each test, never open while a child runs.
 import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,10 +11,12 @@ import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { loadConfig } from "../loops/config.mjs";
 import { HubDown, HubOld, connect, migrate } from "../loops/hub-db.mjs";
 import { hubCall } from "../loops/hub.mjs";
+import { copyBacklog } from "../loops/test-backlog-files.mjs";
+import { copyLoops } from "../loops/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
-import { ON_HUB, archiveText, backlogText, writeBacklog } from "./backlog-home.mjs";
-import { normal } from "./backlog-rows.mjs";
+import { ON_HUB, archiveText, backlogText, rowsOf, snapshotOf, writeBacklog } from "./backlog-home.mjs";
+import { normal, toTexts } from "./backlog-rows.mjs";
 import { moveToHub, refreeze } from "./backlog-to-hub.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
@@ -102,6 +104,25 @@ const move = (/** @type {Record<string, any>} */ opts = {}, /** @type {Record<st
 const fake =
   (/** @type {Record<string, (args: any) => any>} */ override) =>
   (/** @type {string} */ op, /** @type {any} */ args) => (override[op] ? override[op](args) : real(op, args));
+/** The live hub's rows, rendered, equal the frozen files the switch on the tip names. */
+function hubIsSwitch() {
+  expect(state().live).toBe(true);
+  const files = { backlog: tipOf(BACKLOG_FILE), archive: tipOf(ARCHIVE_FILE) };
+  const sw = JSON.parse(/** @type {string} */ (tipOf(SWITCH)));
+  expect({ backlog: sw.backlog, archive: sw.archive }).toEqual({
+    backlog: hashOf(files.backlog),
+    archive: hashOf(files.archive),
+  });
+  expect(toTexts(rowsOf(real("backlog.read", { project: "sample", archived: true })))).toEqual(files);
+}
+/** A newer backlog on the store's tip: B-4 added. */
+const pushNewer = () =>
+  elsewhere().write(
+    BACKLOG_FILE,
+    (t) => fmt.render(fmt.parse(`${t}\n${ITEM(4, "Moles under the lawn")}`)),
+    "newer",
+    quiet,
+  );
 /** Nothing moved: no switch on the store's tip, the project not live. */
 function notMoved() {
   expect(tipOf(SWITCH)).toBeNull();
@@ -344,6 +365,96 @@ describe("moveToHub", () => {
     expect(hubIds()).toContain("B-4");
   }, 60_000);
 
+  // Two machines move while the backlog changes: B read the older tip, A imports the newer
+  // one and pushes its switch, then B's older import lands before any confirm.
+  it("an older import landing after another machine's switch is never confirmed: A confirms first", () => {
+    const second = { RISA_INBOX_STORE: join(side.base, "second-clones") };
+    /** @type {any} */ let a;
+    let stale = false;
+    const b = move(
+      {
+        hub: fake({
+          "backlog.import": (bArgs) => {
+            if (stale) return real("backlog.import", bArgs);
+            stale = true;
+            pushNewer();
+            /** @type {any} */ let staleImport;
+            a = move({
+              hub: fake({
+                "backlog.confirm": (args) => {
+                  // B's older import, between A's switch and A's confirm.
+                  staleImport ??= real("backlog.import", bArgs);
+                  return real("backlog.confirm", args);
+                },
+              }),
+            });
+            return staleImport;
+          },
+        }),
+      },
+      second,
+    );
+    expect(a).toMatchObject({ moved: { items: 3 } });
+    // B reads back A's live rows, not its older files: refused, nothing written.
+    expect(b).toEqual({ refused: expect.stringMatching(/first at B-4/) });
+    hubIsSwitch();
+    expect(hubIds()).toContain("B-4");
+  }, 120_000);
+
+  it("an older import landing after another machine's switch is never confirmed: B confirms first", () => {
+    const second = { RISA_INBOX_STORE: join(side.base, "second-clones") };
+    let stale = false;
+    const b = move(
+      {
+        hub: fake({
+          "backlog.import": (bArgs) => {
+            if (!stale) {
+              stale = true;
+              pushNewer();
+              // A imports the newer tip and pushes its switch, then stops before its confirm.
+              const paused = fake({
+                "backlog.confirm": () => {
+                  throw new Error("paused");
+                },
+              });
+              expect(() => move({ hub: paused })).toThrow("paused");
+              expect(state().live).toBe(false);
+            }
+            return real("backlog.import", bArgs);
+          },
+        }),
+      },
+      second,
+    );
+    // B's push lost to A's switch; its confirm found its own older rows stale, imported the
+    // switch's files again and confirmed those.
+    expect(b).toEqual({ already: true });
+    hubIsSwitch();
+    expect(hubIds()).toContain("B-4");
+    // A's own confirm, run again, confirms the same rows.
+    expect(move()).toEqual({ already: true });
+    hubIsSwitch();
+  }, 120_000);
+
+  it("a confirm or a first write naming another snapshot leaves the project not live", () => {
+    const rows = { preamble: "", archivePreamble: null, items: [], topics: [] };
+    real("backlog.import", {
+      project: "sample",
+      ...rows,
+      snapshot: snapshotOf({ backlog: "a", archive: null }),
+    });
+    const other = snapshotOf({ backlog: "b", archive: null });
+    expect(real("backlog.confirm", { project: "sample", snapshot: other })).toEqual({
+      ok: false,
+      stale: true,
+    });
+    expect(real("backlog.write", { project: "sample", rev: 1, put: [], snapshot: other })).toEqual({
+      ok: false,
+      stale: true,
+    });
+    expect(state()).toMatchObject({ live: false, rev: 1 });
+  }, 60_000);
+
   it("refreeze records the frozen files' new hashes; on a project not moved it is refused", () => {
     expect(refreeze(config(), { env: envOf() })).toEqual({
       refused: expect.stringMatching(/not on the hub/),
@@ -368,8 +479,10 @@ describe("backlog to-hub, as a child", () => {
   it("from an installed release moves and names the machines not checked; again, already; a dead hub on a fresh store refuses", () => {
     const home = join(root, "home");
     const rel = join(home, ".risa", "releases", "v9.9.9");
-    for (const d of ["backlog", "loops", "db"])
-      cpSync(join(ROOT, d), join(rel, d), { recursive: true, filter: (p) => !p.includes("node_modules") });
+    // The command and what it loads (the move lazily), and the hub child hubCall spawns.
+    copyBacklog(rel, { roots: ["backlog/backlog.mjs", "backlog/backlog-to-hub.mjs"] });
+    copyLoops(rel, { roots: ["loops/hub-ops.mjs", "loops/hub.mjs"] });
+    cpSync(join(ROOT, "db"), join(rel, "db"), { recursive: true });
     cpSync(join(ROOT, "package.json"), join(rel, "package.json"));
     symlinkSync(join(ROOT, "node_modules"), join(rel, "node_modules"));
     const cli = join(rel, "backlog", "backlog.mjs");
