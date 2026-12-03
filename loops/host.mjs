@@ -53,7 +53,8 @@
 //       variable that gives the session's claude its config folder (`NAME=<dir>`:
 //       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
 //       nothing names one, leave it as it is), then the settings its kind runs with
-//       as one line of JSON (sessionSettings; empty: none), then `hooks` when they
+//       as one line of JSON (sessionSettings, a side's with its job result Stop hook;
+//       empty: none), then `hooks` when they
 //       carry Risa's hooks (settingsFor; empty: not). SESSION: the session's name, whose record's `account`
 //       (a listed one) comes before the current account. Exit 2 on a machine config
 //       that doesn't load or a bad RISA_CLAUDE_CONFIG_DIR.
@@ -1088,9 +1089,25 @@ export function sessionSettings(
   /** @type {string | null} */ session = null,
 ) {
   const file = settingsFor(kind);
-  const settings = withSettings(file ? jsonOr(file) : null, dropsFor(dropRoleOf(kind, session), { env }));
+  let settings = withSettings(file ? jsonOr(file) : null, dropsFor(dropRoleOf(kind, session), { env }));
+  // A side agent in a tab (RISA-1926) carries its job's result writer, as a headless one does.
+  if (kind === "side") {
+    const hooks = settings?.hooks ?? {};
+    settings = { ...settings, hooks: { ...hooks, Stop: [...(hooks.Stop ?? []), JOB_RESULT_HOOK] } };
+  }
   return settings ? JSON.stringify(settings) : "";
 }
+
+/** A side session's Stop hook (RISA-1202): the job's result writer, which never fails the hook. */
+export const JOB_RESULT_HOOK = Object.freeze({
+  hooks: [
+    {
+      type: "command",
+      command: `node ${JSON.stringify(join(HERE, "job-agent.mjs"))} stop-hook 2>/dev/null || true`,
+      timeout: 10,
+    },
+  ],
+});
 
 /** session.sh's three lines for a session of KIND in MAIN's repo, named SESSION (the CLI's claude-session). */
 export function sessionLines(

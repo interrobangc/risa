@@ -53,7 +53,9 @@
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
 # slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
-# tender, coordinator, recover: kind recovery). A side's host kind is its own (side), so no
+# tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
+# RISA-1926) gets its job result Stop hook in its settings and RISA_SESSION_NAME.
+# A side's host kind is its own (side), so no
 # account choice moves it off the folder it is given (RISA_CLAUDE_CONFIG_DIR). The
 # pid is the claude process itself: a shell that records its own pid, then
 # execs claude. Outside any repo, the project is RISA_MAIN's (RISA-1038).
@@ -299,6 +301,9 @@ if [[ -n $hooks ]] && ! $headless; then
     export RISA_CONTEXT_LINK=$risa_link
   fi
 fi
+# A side agent in a tab (RISA-1926): its job result Stop hook (host.mjs sessionSettings)
+# reads its name; it runs no context watch.
+if [[ $kind == side ]] && ! $headless; then export RISA_SESSION_NAME=$name; fi
 # The settings as JSON (claude --settings takes it as is): the hooks above, and what a
 # managed session drops of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
 if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
