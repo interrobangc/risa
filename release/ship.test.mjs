@@ -421,15 +421,16 @@ describe("check", () => {
     expect(hook("check", "0.2.1")).toMatchObject({ status: 1, err: expect.stringMatching(/no CI run on/) });
   });
 
-  it("refuses an empty ## Unreleased over a fix since the tag, before any CI (RISA-1228)", () => {
-    commit({ "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n## v0.2.0\n" }, "fix(tool): a sample fix");
-    git("push", "-q", "origin", "main");
-    const r = hook("check", "0.2.1");
-    expect(r.status).toBe(1);
-    expect(r.err).toMatch(
-      /2 feat\/fix commits came since v0\.2\.0: "fix\(tool\): a sample fix", "feat: a change"/,
+  it("passes an empty ## Unreleased over a fix since the tag, saying it will draft (RISA-1228, RISA-1800)", () => {
+    const tip = commit(
+      { "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n## v0.2.0\n" },
+      "fix(tool): a sample fix",
     );
-    expect(r.err).not.toMatch(/CI/);
+    git("push", "-q", "origin", "main");
+    green(tip);
+    const r = hook("check", "0.2.1");
+    expect(r.status).toBe(0);
+    expect(r.out).toBe(`changelog=will draft: 2 feat/fix commits since v0.2.0\ntip=${tip}\n`);
   });
 
   it("passes a green commit followed only by a backlog commit", () => {
@@ -547,17 +548,26 @@ describe("ship: a release branch (RISA-1165)", () => {
   const tagOn = () => bare("for-each-ref", "--format=%(*objectname)", "refs/tags/v0.2.1");
   const worktrees = () => git("worktree", "list", "--porcelain").match(/^worktree /gm)?.length;
 
-  it("refuses an empty ## Unreleased over a feat since the tag, committing and tagging nothing (RISA-1228)", async () => {
+  it("drafts an empty ## Unreleased over a feat since the tag before the release commit (RISA-1228, RISA-1800)", async () => {
     commit({ "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n## v0.2.0\n" }, "docs: no notes");
     git("push", "-q", "origin", "main");
     green(git("rev-parse", "HEAD"));
     const ci = fakeCi();
-    await expect(ship("0.2.1", ci.deps)).rejects.toThrow(
-      /1 feat\/fix commit came since v0\.2\.0: "feat: a change"/,
+    /** @type {string[]} */
+    const prompts = [];
+    ci.deps.draft = (/** @type {string} */ p) => {
+      prompts.push(p);
+      return "- **A change:** it changed.\n";
+    };
+    ci.deps.mdChecks = () => {};
+    await ship("0.2.1", ci.deps);
+    expect(prompts).toEqual([expect.stringContaining("feat: a change")]);
+    const release = branchOn();
+    expect(bare("log", "-2", "--format=%s", release)).toBe(
+      "chore(release): v0.2.1\ndocs(release): changelog for v0.2.1",
     );
-    expect(branchOn()).toBe("");
-    expect(tagOn()).toBe("");
-    expect(ci.requests).toEqual([]);
+    expect(bare("show", `${release}:CHANGELOG.md`)).toContain("## v0.2.1\n\n- **A change:** it changed.\n");
+    expect(tagOn()).toBe(release);
   });
 
   it("tags the branch's bump commit CI ran on and merges it into main, leaving the main checkout alone", async () => {
