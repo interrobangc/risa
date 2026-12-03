@@ -46,6 +46,21 @@ export class NoHub extends Error {
 }
 
 /**
+ * Whether this machine has a hub URL (machine config or RISA_HUB_URL).
+ * @param {Record<string, any>} _config @param {Record<string, string | undefined>} [env]
+ */
+export const hubConfigured = (_config, env = process.env) =>
+  !!hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR];
+
+/**
+ * NoHub when this machine has no hub URL: a moved project's commands check it first.
+ * @param {Record<string, any>} config @param {Record<string, string | undefined>} [env]
+ */
+export function checkHub(config, env = process.env) {
+  if (!hubConfigured(config, env)) throw new NoHub(storeNameOf(config));
+}
+
+/**
  * The switch file's store path (`<folder>/backlog-on-hub.json`), or null without a
  * planning store.
  * @param {Record<string, any>} config a valid config
@@ -197,11 +212,35 @@ export const backlogText = (config, main, opts = {}) => textOf(config, main, "ba
 export const archiveText = (config, main, opts = {}) => textOf(config, main, "archive", opts);
 
 /**
+ * The backlog's and archive's texts together: on the hub from one read (one state, one
+ * call); else backlogText's, then archiveText's with no second fetch.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} main the project's main checkout
+ * @param {HubOpts} [opts]
+ * @returns {{ backlog: string | null, archive: string | null }}
+ */
+export function backlogTexts(config, main, { fetch = true, env = process.env, hub } = {}) {
+  if (planningStore(config)) {
+    const s = switchOf(config, { fetch, env });
+    if (s.value) {
+      const project = storeNameOf(config);
+      return rowsModule().toTexts(rowsOf(hubRead(hubOf(config, env, hub), project, true)));
+    }
+  }
+  return {
+    backlog: textOf(config, main, "backlog", { fetch, env, hub }),
+    archive: textOf(config, main, "archive", { fetch: false, env, hub }),
+  };
+}
+
+/**
  * @typedef {(texts: { backlog: string | null, archive: string | null, inbox?: string | null }) =>
  *   { backlog?: string | null, archive?: string | null, inbox?: string | null }} Edit
  * @typedef {{ log?: (line: string) => void, env?: Record<string, string | undefined>,
- *   inbox?: boolean, hub?: Hub, queue?: { key: string, n: number },
- *   sleep?: (ms: number) => void }} WriteOpts
+ *   inbox?: boolean, hub?: Hub, queue?: { key: string, n: number, already?: boolean },
+ *   sleep?: (ms: number) => void }} WriteOpts `queue` (a filing queue's entry,
+ *   backlog-queue.mjs): the hub stores its number once; a replay it had stored before sets
+ *   `queue.already`
  */
 
 /**
@@ -220,9 +259,9 @@ export const archiveText = (config, main, opts = {}) => textOf(config, main, "ar
  * BacklogError names the first item or topic that differs and nothing is written. Then one
  * backlog.write of the difference at the read rev (`queue` passed through); a stale rev
  * reads and edits again, TRIES times in all, then a StoreError as a refused push gives.
- * MESSAGE is called and not stored. With `inbox`, the lines EDIT took out of the store
- * inbox's text are then removed from the store's tip in one store write under MESSAGE (a
- * line already gone skipped). Returns null. No lock, and no fetch but the inbox's.
+ * MESSAGE is called and not stored. With `inbox`, the entries EDIT took out of the store
+ * inbox's text are then removed by their key (format.mjs lineKey), whole, from the store's tip in one store write under MESSAGE, as backlog.mjs dropFiled
+ * removes them (one already gone skipped). Returns null. No lock, and no fetch but the inbox's.
  * @param {Record<string, any>} config a valid config
  * @param {Edit} edit
  * @param {string | (() => string)} message the commit message
@@ -270,23 +309,36 @@ const sleepSync = (/** @type {number} */ ms) => {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
+/** @returns {typeof import("./inbox-edit.mjs")} */
+const editsModule = () => require("./inbox-edit.mjs");
+
 /**
- * The non-blank lines of BEFORE that AFTER lacks (counted, so a repeated line goes once
- * per copy gone).
+ * The keys (format.mjs lineKey) of the store inbox entries EDIT took out of BEFORE (AFTER
+ * lacks them): what the cleanup drops from the tip.
  * @param {string} before @param {string} after
  */
-function goneLines(before, after) {
-  /** @type {Map<string, number>} */
-  const left = new Map();
-  for (const l of after.split("\n")) left.set(l, (left.get(l) ?? 0) + 1);
-  /** @type {string[]} */
-  const gone = [];
-  for (const l of before.split("\n")) {
-    const n = left.get(l) ?? 0;
-    if (n) left.set(l, n - 1);
-    else if (l.trim()) gone.push(l);
-  }
-  return gone;
+function takenKeys(before, after) {
+  const fmt = fmtModule();
+  const kept = new Set(fmt.newInboxEntries(after).map(fmt.lineKey));
+  return new Set(
+    fmt
+      .newInboxEntries(before)
+      .map(fmt.lineKey)
+      .filter((k) => !kept.has(k)),
+  );
+}
+
+/**
+ * TEXT (the store inbox's tip) without its whole entries (bullet and details) whose key is
+ * in KEYS, as backlog.mjs dropFiled drops them; null stays null.
+ * @param {string | null} text @param {Set<string>} keys
+ */
+function dropKeys(text, keys) {
+  if (text === null) return text;
+  const fmt = fmtModule();
+  const drop = fmt.newInboxEntries(text).filter((e) => keys.has(fmt.lineKey(e)));
+  // Bottom up: a removal never moves the lines above it.
+  return drop.reduceRight((acc, e) => editsModule().removeEntry(acc, e.line), text);
 }
 
 /**
@@ -326,8 +378,11 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
       diff.put.length || diff.drop.length || Object.keys(diff).some((k) => k !== "put" && k !== "drop");
     if (!changed && !queue) break;
     const r = call("backlog.write", { project, rev: read.rev, ...diff, ...(queue ? { queue } : {}) });
-    if (r?.ok) stored = true;
-    else if (tries < TRIES) {
+    if (r?.ok) {
+      stored = true;
+      // A replay the hub had stored before (its answer lost): the caller hears it here.
+      if (r.already && queue) queue.already = true;
+    } else if (tries < TRIES) {
       log?.("the hub's backlog moved; building the edit on its new state");
       sleep(backoffMs(tries, base === undefined ? {} : { base }));
     } else
@@ -336,21 +391,9 @@ function hubWrite(config, edit, message, { env = process.env, inbox, hub, queue,
       );
   }
   if (inboxFile && typeof inboxText === "string" && typeof inboxAfter === "string") {
-    const gone = goneLines(inboxText, inboxAfter);
-    if (gone.length)
-      store.write(
-        inboxFile,
-        (t) => {
-          if (t === null) return t;
-          const lines = t.split("\n");
-          for (const g of gone) {
-            const at = lines.indexOf(g);
-            if (at >= 0) lines.splice(at, 1);
-          }
-          return lines.join("\n");
-        },
-        typeof message === "function" ? message() : message,
-      );
+    const keys = takenKeys(inboxText, inboxAfter);
+    if (keys.size)
+      store.write(inboxFile, (t) => dropKeys(t, keys), typeof message === "function" ? message() : message);
   }
   return null;
 }
