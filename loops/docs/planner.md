@@ -58,7 +58,7 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 Before landing, `{{prd}} prompt skeptic plan --evidence <file>` briefs a fresh Opus agent (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list. The brief it prints holds the checklist of the reasons most plans are sent back: the planner reads it and checks its draft against it before handing it over.
 
-**After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, its _Notes_ quote both word for word, and the evidence file names that section; the card's _Won't do_ is the PRD's _Out of scope_ word for word. A slice or decision that builds something the card doesn't name, or an added part the user didn't keep, is a send-back.
+**After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, its **Notes** quote both word for word, and the evidence file names that section; the card's **Won't do** is the PRD's **Out of scope** word for word. A slice or decision that builds something the card doesn't name, or an added part the user didn't keep, is a send-back.
 
 The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 
