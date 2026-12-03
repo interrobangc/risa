@@ -79,6 +79,7 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -446,6 +447,20 @@ export function claimPending(
 }
 
 /**
+ * Creates FILE holding BODY whole, or throws EEXIST when it exists: written to a temp file and
+ * linked into place, so a reader never sees it empty and takes it for a dead claim.
+ */
+function createWhole(/** @type {string} */ file, /** @type {string} */ body, /** @type {number} */ pid) {
+  const tmp = `${file}.${pid}.new`;
+  writeFileSync(tmp, body);
+  try {
+    linkSync(tmp, file);
+  } finally {
+    unlinkSync(tmp);
+  }
+}
+
+/**
  * Takes NAME's claim file for PID (claimPending's): {ok: true}, or {held: pid} for another live
  * wrapper's.
  * @returns {{ ok: true } | { held: number }}
@@ -466,7 +481,7 @@ function takeClaim(
   const guard = `${f}.takeover`;
   for (let tries = 0; tries < 100; tries++) {
     try {
-      writeFileSync(f, body, { flag: "wx" });
+      createWhole(f, body, pid);
       return { ok: true };
     } catch (e) {
       if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
@@ -476,7 +491,7 @@ function takeClaim(
     if (other !== null) return { held: other };
     let guarded = false;
     try {
-      writeFileSync(guard, body, { flag: "wx" });
+      createWhole(guard, body, pid);
       guarded = true;
     } catch (e) {
       if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
