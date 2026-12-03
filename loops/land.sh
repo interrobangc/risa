@@ -18,8 +18,8 @@
 #                  the backlog files there refuses: land_push_trunk); then
 #                  dev-sync (lib.sh) brings the main checkout's dev up to origin/dev.
 #   the local path plan/ branches, and hotfix/ ones with --local: one
-#                  `git merge --no-ff` in the main checkout, as before; pushing
-#                  dev stays the dev keeper's.
+#                  `git merge --no-ff` in the main checkout, as before, then
+#                  dev pushed to origin (push_local_landing, fast-forward only).
 # A hotfix must say which: the user chooses ("PR or local?") only for one they
 # started (prd.sh hotfix --by), its own session otherwise; a prd/ branch takes
 # --local only as the fallback when the PR path fails, on the user's word.
@@ -100,7 +100,8 @@
 # A local landing pushes the trunk to origin itself, after its merge and
 # before it leaves, fast-forward only under the backlog lock: refused, dev-sync once
 # and one push more; refused again, the merge stays local, the coordinator gets a note
-# and the report says so. With the queue live no `publish it with` line is printed.
+# and the report says so. Not live, it pushes the same way, with no queue note
+# (RISA-1563); a `publish it with` line is printed only when the merge stayed local.
 # The hub can't answer: the landing exits 75 with the fence's line, unless --force
 # --by-user, which lands without the queue and says so in the report. --resume makes
 # no queue call, but for a PR landing's quarantine commit still owed (no `quarantined`
@@ -981,11 +982,11 @@ land_unsynced() {
   unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, $shared; $ran"
   echo "$unsynced_report"
 }
-# flake_args → the `ci file` arguments for this landing. A local landing outside the
-# landing queue never pushes: publishing dev stays the keeper's.
+# flake_args → the `ci file` arguments for this landing. A local landing whose merge
+# origin refused (local_only) files without a push, like its trunk.
 flake_args() {
   printf '%s\n' file "$branch" --base "$gate_base" --run "$gate_run"
-  if [[ $path == local && -z $queue_id ]]; then echo --no-push; fi
+  if [[ $path == local && -n $local_only ]]; then echo --no-push; fi
 }
 flake_retry() {
   [[ $gate_flakes == 1 ]] || return 0
@@ -1131,27 +1132,29 @@ hot_line() {
   [[ -n $hot_by && -n $queue_id ]] || return 0
   if [[ $hot_by == user ]]; then echo "hot lane: by the user"; else echo "hot lane: by a coordinator"; fi
 }
-# push_local_landing → in the landing queue, a local landing's push of the trunk to
-# origin after its merge and before it leaves: fast-forward only (never forced), under
-# the backlog lock, never fatal. Refused: dev-sync once and one push more. Refused
-# again: the merge stays local (local_only, for the report) and the coordinator gets a note.
+# push_local_landing → a local landing's push of the trunk to origin after its merge
+# (in the landing queue, before it leaves; RISA-1563: queue or not): fast-forward only
+# (never forced), under the backlog lock, never fatal. Refused: dev-sync once and one
+# push more. Refused again: the merge stays local (local_only, for the report) and, in
+# the queue, the coordinator gets a note.
 push_local_landing() {
   local machine
   if (with_backlog_lock git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk"); then
-    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")), holding the landing queue"
+    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk"))"
     return 0
   fi
   echo "origin refused the push of $trunk: dev-sync, then one push more"
   if (dev_sync "$branch") &&
     (with_backlog_lock git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk"); then
-    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")) after dev-sync, holding the landing queue"
+    echo "pushed $trunk to origin ($(git -C "$main" rev-parse --short "refs/heads/$trunk")) after dev-sync"
     return 0
   fi
+  local_only="the merge is in the main checkout's $trunk only: origin refused its push twice, and the next push of $trunk publishes it"
+  echo "$local_only" >&2
+  [[ -n $queue_id ]] || return 0
   machine=$(node --input-type=module -e 'const { thisMachine } = await import(process.argv[1]); console.log(thisMachine())' \
     "$land_here/live-backend.mjs" 2> /dev/null) || machine=""
   [[ -n $machine ]] || machine=$(hostname -s 2> /dev/null || echo "?")
-  local_only="the merge is in the main checkout's $trunk only: origin refused its push twice, and the next push of $trunk publishes it"
-  echo "$local_only" >&2
   node "$queue_cli" note "$branch landed on $machine in the local $trunk only: the local $trunk holds a merge origin has not got (origin refused its push twice); the next push of $trunk publishes it" ||
     echo "warning: couldn't tell the coordinator that the merge is local only (ignored)" >&2
   return 0
@@ -1502,9 +1505,9 @@ announce_checkpoints() {
 next_steps() {
   # Already after the landing: the hook's notes (shared with ready.sh's report) drop their "after landing".
   landing_hook notes <<< "$changed" | sed 's/ after landing$//; s/^/  /'
-  # In the landing queue the landing pushed it (push_local_landing): a push by hand
-  # would be outside the lock.
-  [[ $path == local && -z $queue_id ]] && echo "  publish it with: git -C $main push origin $trunk"
+  # The landing pushed it (push_local_landing): a push by hand only when origin refused
+  # it twice (local_only).
+  [[ $path == local && -n $local_only ]] && echo "  publish it with: git -C $main push origin $trunk"
   [[ -z $local_only ]] || echo "  $local_only"
   if [[ $branch == "$prd_prefix"* ]]; then echo "  when the whole PRD is done: ${prd_cmd} rm $name"; else echo "  then: ${prd_cmd} rm $name"; fi
 }
@@ -1643,7 +1646,7 @@ if [[ $path == local ]]; then
   }
   landed=true
   drop_quarantine amend
-  [[ -z $queue_id ]] || push_local_landing
+  push_local_landing
   queue_leave
   echo
   echo "Landed $branch in $trunk as $(git -C "$main" rev-parse --short HEAD): $msg"
