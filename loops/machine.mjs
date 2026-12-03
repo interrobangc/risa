@@ -351,7 +351,20 @@ export function machineProblems(raw) {
   /** @type {string[]} */
   const problems = [];
   for (const k of Object.keys(top))
-    if (!["repos", "flavor", "accounts", "headless", "lanes", "tags", "hub", "usage", "sessions"].includes(k))
+    if (
+      ![
+        "repos",
+        "flavor",
+        "accounts",
+        "headless",
+        "lanes",
+        "tags",
+        "hub",
+        "usage",
+        "sessions",
+        "followReleases",
+      ].includes(k)
+    )
       problems.push(`${k}: unknown key`);
   if ("flavor" in top && !FLAVORS.includes(/** @type {string} */ (top.flavor)))
     problems.push(`flavor: must be one of ${FLAVORS.join(", ")}`);
@@ -361,6 +374,8 @@ export function machineProblems(raw) {
     !(Number.isInteger(top.lanes) && Number(top.lanes) >= 1 && Number(top.lanes) <= MAX_LANES)
   )
     problems.push(`lanes: must be a whole number from 1 to ${MAX_LANES} (the machine's lane cap)`);
+  if ("followReleases" in top && typeof top.followReleases !== "boolean")
+    problems.push("followReleases: must be true or false");
   if ("tags" in top) problems.push(...tagProblems(top.tags));
   if ("hub" in top) problems.push(...hubProblems(top.hub));
   if ("usage" in top) problems.push(...usageProblems(top.usage));
@@ -424,7 +439,7 @@ export function machineConfigPath(env = process.env) {
  * @typedef {{ name: string, dir: string }} MachineAccount
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
  *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
- *   hub?: { url: string }, usage?: MachineUsage,
+ *   hub?: { url: string }, usage?: MachineUsage, followReleases?: boolean,
  *   sessions?: { permissionMode?: string, inboxModel?: string } }} Machine
  */
 
@@ -465,6 +480,7 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...("hub" in raw ? { hub: raw.hub } : {}),
     ...("usage" in raw ? { usage: raw.usage } : {}),
     ...("sessions" in raw ? { sessions: raw.sessions } : {}),
+    ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
   };
 }
 

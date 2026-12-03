@@ -102,6 +102,8 @@
 //   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit notify waits
 //                                            --note (or a note=TEXT pair, alone too): each item gets the note, in the same commit;
 //                                            waits=<id> blocks the item (status blocked), waits= or another status unblocks it
+//                                            notify+=<project> adds one to the notify list once, keeping the others;
+//                                            notify-=<project> removes it (the last one gone, the field is dropped)
 //   backlog note B-n [B-n…] <text…> [--archived]   ids after the first need the B- prefix
 //                                            --archived: change archived items in place (they stay archived)
 //   backlog reopen B-n --why <text>     a finished item (archived too: moved back) to triaged, commit

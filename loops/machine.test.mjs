@@ -203,6 +203,15 @@ describe("the sessions' permission mode (RISA-1391)", () => {
   });
 });
 
+describe("followReleases", () => {
+  it("false is fine; a non-boolean is one problem", () => {
+    expect(machineProblems({ repos: [], followReleases: false })).toEqual([]);
+    expect(machineProblems({ repos: [], followReleases: "no" })).toEqual([
+      "followReleases: must be true or false",
+    ]);
+  });
+});
+
 describe("the inbox session's model (RISA-1823)", () => {
   it("is sessions.inboxModel, a model name, else opus; machine.mjs inbox-model prints it", () => {
     const sonnet = { repos: [], sessions: { inboxModel: "sonnet" } };

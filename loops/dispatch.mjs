@@ -418,6 +418,7 @@ import {
 import { readLoadGate } from "./load-gate.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.mjs";
 import { listReleases } from "./releases.mjs";
+import { tagHere, tagStep } from "./tag-proposal.mjs";
 import { listHubRecords, putHubRecord } from "./hub-kinds.mjs";
 import {
   PIN_BUMP_KIND,
@@ -4968,6 +4969,8 @@ export function tick(
   // backlog session can open; a pause lifted this tick (the hold step) bumps the same tick.
   if (!dryRun && pinRecords && !homeBlocked)
     pinStep(p, g, { env, out, list: releases, marks: pinMarks, records: pinRecords });
+  // The tag proposal (self-healing-3): Risa's own repo, at its home, with the work switch on.
+  if (!dryRun && !homeBlocked && !workOffWhy(g.facts.work) && tagHere(env)) tagStep(p, g, { env, out });
   // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
   // The message watcher (message-pickup.mjs), after the home step and paused or not.
