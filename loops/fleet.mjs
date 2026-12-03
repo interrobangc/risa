@@ -53,6 +53,7 @@ import {
   KEEP_MS,
   addAnswer,
   answersFileFor,
+  byHere,
   byText,
   onHubAnswers,
   parseAnswers,
@@ -721,11 +722,7 @@ function answer({ main, args, env }) {
       throw new FleetError(`not filed: ${project}'s digest can't be read: ${e.message}`);
     }
   }
-  const by = {
-    machine: machineName(env),
-    project: config ? storeNameOf(config) : null,
-    session: env.RISA_SESSION || null,
-  };
+  const by = byHere(env, config ? storeNameOf(config) : null);
   const file = answersFileFor(project);
   const kind = /** @type {"answer" | "done"} */ (done ? "done" : "answer");
   const reply = words.join(" ");
@@ -848,11 +845,7 @@ function recordsStore(/** @type {string} */ main, /** @type {Record<string, stri
     throw new FleetError(
       `no inbox store: no repo in the machine config has an \`inbox\` group (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
     );
-  const by = {
-    machine: machineName(env),
-    project: config ? storeNameOf(config) : null,
-    session: env.RISA_SESSION || null,
-  };
+  const by = byHere(env, config ? storeNameOf(config) : null);
   return { store: storeFor(repo, { env }), by };
 }
 

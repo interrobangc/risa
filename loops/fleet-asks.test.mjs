@@ -18,6 +18,8 @@ import {
   addAnswer,
   answersFileFor,
   answersStep,
+  byHere,
+  byText,
   parseAnswers,
   renderAnswers,
 } from "./fleet-asks.mjs";
@@ -58,6 +60,52 @@ const d = digest([question, report, answered, defaulted]);
 const empty = parseAnswers(null);
 const add = (/** @type {any} */ answers, /** @type {Record<string, any>} */ e) =>
   addAnswer(answers, d, { kind: "answer", reply: "1", by: BY, now: NOW, project: "bakery", ...e });
+
+describe("who wrote a record (RISA-1840)", () => {
+  const here = (/** @type {string | undefined} */ session) =>
+    byHere({ RISA_MACHINE_NAME: "mac-b", ...(session ? { RISA_SESSION: session } : {}) }, "bakery");
+
+  it("names a coordinator's role, from either name order, in place of its session", () => {
+    for (const name of ["Cdr Vale · coordinator (bakery)", "coordinator (bakery) · Commander Vale"]) {
+      const by = here(name);
+      expect(by.role).toBe("coordinator");
+      expect(byText(by)).toBe("mac-b (bakery, coordinator)");
+    }
+  });
+
+  it("tells a backlog session's record from a coordinator's", () => {
+    expect(here("Adm Morrow · backlog (bakery)").role).toBe("backlog");
+  });
+
+  it("reads the role of the session Risa started (RISA_SESSION_NAME) from its record", () => {
+    const dir = tempDir("fleet-by-");
+    try {
+      writeFileSync(join(dir, "coordinator.json"), JSON.stringify({ kind: "coordinator" }));
+      writeFileSync(join(dir, "backlog.json"), JSON.stringify({ kind: "backlog" }));
+      const env = (/** @type {string} */ name) => ({
+        RISA_MACHINE_NAME: "mac-b",
+        RISA_SESSION_NAME: name,
+        RISA_SESSIONS_DIR: dir,
+      });
+      const coordinator = byHere(env("coordinator"), "bakery");
+      expect(coordinator).toEqual({
+        machine: "mac-b",
+        project: "bakery",
+        session: "coordinator",
+        role: "coordinator",
+      });
+      expect(byText(coordinator)).toBe("mac-b (bakery, coordinator)");
+      expect(byHere(env("backlog"), "bakery").role).toBe("backlog");
+    } finally {
+      removeTemp(dir);
+    }
+  });
+
+  it("gives no role without a session, and reads an old record as before", () => {
+    expect(here(undefined)).toEqual({ machine: "mac-b", project: "bakery", session: null, role: null });
+    expect(byText(BY)).toBe("mac-b (orchard, backlog)");
+  });
+});
 
 describe("the answers codec", () => {
   it("reads an absent file as the empty value and round-trips a file", () => {

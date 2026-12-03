@@ -106,6 +106,9 @@ ${prd_cmd} <command>
                               a failed ship resumes where it stopped (.loops/.ships/<version>.json), --from reruns
                               from a phase; --dry-run runs only the checks; --at sets RISA_SHIP_AT for every hook
                               (else check's tip= sets it for the later ones); one report when it ends. Only on your word
+    release safe <version> [--project P] [--by WHO]   mark a shipped release safe on the hub (project risa,
+                              by backlog by default): only a safe release is a project's pin-bump target
+    release list [--project P]   each shipped release: its ship time and safe (when, by whom) or not safe
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
@@ -415,7 +418,7 @@ known_cmds=" status ls status-watch ready watch metrics land serve browser rm st
   open end bye rotate context session review pr tier dev-sync plan inbox slice home hotfix start check sync ask asks
   answer skeptic notice notices usage ship help tend "
 known_cmds+=" message messages fleet job db activity "
-known_cmds+=" coordinator "
+known_cmds+=" coordinator release "
 self_help=" browser down end open reclaim recover rotate bye dispatch finish queue tidy watchdog doc "
 # cmd_usage <command> → its lines from usage(): each entry that starts with the
 # command's name, and the indented lines that carry it on. None: the whole text.
@@ -1021,6 +1024,19 @@ $item_notes}"
       fi
       git -C "$dir" commit -q --no-edit
     }
+    # sync_aside → plans_moved: plan files the trunk moved to the store and this
+    # branch still tracks (backlog/plan-sync.mjs aside), the branch's changed copies
+    # set aside. The merge or fast-forward takes the deletion; restore brings the
+    # copies back as the worktree's pulled copy, saved to the store.
+    sync_aside() {
+      sync_topic=${branch#*/} plans_moved=""
+      local plans
+      plans=$(config_get paths.plans)
+      if [[ -n $(git -C "$dir" diff --name-only --diff-filter=D "HEAD...$trunk" -- \
+        "$plans/$sync_topic-prd.md" "$plans/$sync_topic-plan.md" "$plans/$sync_topic-history.md") ]]; then
+        plans_moved=$(node "$bin/../backlog/plan-sync.mjs" aside "$sync_topic" "$dir" "$trunk")
+      fi
+    }
     if [[ -z $(trunk_drift "$branch") && -z $lists ]]; then
       echo "$branch is up to date with $trunk (only backlog commits are newer, if any)"
     elif [[ -z $(trunk_drift "$branch") ]]; then
@@ -1032,7 +1048,14 @@ $item_notes}"
       # there: land merges with --no-ff, so its tip is in the trunk's history and a
       # fast-forward brings it level (RISA-1592).
       if git -C "$dir" merge-base --is-ancestor "$branch" "$trunk"; then
-        git -C "$dir" merge -q --ff-only "$trunk" || die "the fast-forward of $branch to $trunk failed"
+        sync_aside
+        if ! git -C "$dir" merge -q --ff-only "$trunk"; then
+          [[ -z $plans_moved ]] || node "$bin/../backlog/plan-sync.mjs" drop "$sync_topic" "$dir"
+          die "the fast-forward of $branch to $trunk failed"
+        fi
+        # The fast-forward took the trunk's deletion of the moved plan files: the
+        # store's copy comes back as the worktree's pulled copy (RISA-1846).
+        [[ -z $plans_moved ]] || node "$bin/../backlog/plan-sync.mjs" restore "$sync_topic" "$dir"
         echo "$branch had nothing unlanded: fast-forwarded it to $trunk. No recheck needed"
         exit 0
       fi
@@ -1049,14 +1072,7 @@ $item_notes}"
         # shellcheck disable=SC2086
         echo "$trunk took $(echo $unquarantined | tr ' ' ',') out of quarantine and changed it since $branch last merged: merging"
       fi
-      # Plan files the trunk moved to the store and this branch still tracks
-      # (backlog/plan-sync.mjs): the merge takes the deletion, the branch's copies
-      # stay as the worktree's pulled copy and are saved to the store.
-      sync_topic=${branch#*/} sync_plans=$(config_get paths.plans) plans_moved=""
-      if [[ -n $(git -C "$dir" diff --name-only --diff-filter=D "HEAD...$trunk" -- \
-        "$sync_plans/$sync_topic-prd.md" "$sync_plans/$sync_topic-plan.md" "$sync_plans/$sync_topic-history.md") ]]; then
-        plans_moved=$(node "$bin/../backlog/plan-sync.mjs" aside "$sync_topic" "$dir" "$trunk")
-      fi
+      sync_aside
       sync_merge "chore(${branch#*/}): merge $trunk into $branch" "$plans_moved"
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
@@ -1104,6 +1120,7 @@ $item_notes}"
     exec node "$bin/fleet.mjs" "$@" --main "$main"
     ;;
   db) exec node "$bin/db-cli.mjs" "$@" --main "$main" ;;
+  release) exec node "$bin/release-cmd.mjs" "$@" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 1 ;;
 esac
