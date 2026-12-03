@@ -1,6 +1,6 @@
 // context-report.mjs: the imports that cross contexts (RISA-1901), read from the map
-// in docs/context-map.json (loops/context-map.mjs). Each mapped .mjs module (and each
-// .mjs in a folder entry: backlog/, ci/, release/) has its relative imports resolved
+// in docs/context-map.json (loops/context-map.mjs). Each mapped .mjs or .ts module (and
+// each in a folder entry: backlog/, ci/, release/, types/) has its relative imports resolved
 // and both ends given their context; an import between two contexts is a crossing,
 // one into `shared` is not, and one leaving `shared` is listed on its own. Shell
 // calls (a .sh running a module) aren't read.
@@ -13,7 +13,15 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, posix } from "node:path";
-import { FOLDERS, MAP_PATH, contextOf, loadMap, mapProblems, moduleFiles } from "./context-map.mjs";
+import {
+  FOLDERS,
+  MAP_PATH,
+  contextOf,
+  isCodeModule,
+  loadMap,
+  mapProblems,
+  moduleFiles,
+} from "./context-map.mjs";
 import { isMain } from "./is-main.mjs";
 import { relativeImports } from "./test-backlog-files.mjs";
 
@@ -23,7 +31,7 @@ const PAIR_CAP = 10;
 const PROBLEM_CAP = 15;
 
 /** True for a test file. @param {string} path */
-const isTest = (path) => /\.test\.mjs$/.test(path);
+const isTest = (path) => /\.test\.(mjs|ts)$/.test(path);
 
 /**
  * @typedef {{ from: string, to: string, fromContext: string, toContext: string }} Edge
@@ -32,7 +40,7 @@ const isTest = (path) => /\.test\.mjs$/.test(path);
  */
 
 /**
- * The non-test .mjs files in ROOT's folder entries DIRS: tracked, or new and not
+ * The .mjs and .ts modules (isCodeModule) in ROOT's folder entries DIRS: tracked, or new and not
  * ignored, and present.
  * @param {string} root
  * @param {string[]} dirs
@@ -45,7 +53,7 @@ function folderModules(root, dirs) {
     ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--", ...dirs],
     { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   );
-  return out.split("\n").filter((f) => f.endsWith(".mjs") && !isTest(f) && existsSync(join(root, f)));
+  return out.split("\n").filter((f) => isCodeModule(f) && existsSync(join(root, f)));
 }
 
 /**
@@ -64,7 +72,7 @@ export function crossImports(map, root) {
   const problems = mapProblems(map, moduleFiles(root), { folders });
   const entries = map.contexts.flatMap((c) => c.modules);
   const sources = new Set([
-    ...entries.filter((m) => m.endsWith(".mjs") && !isTest(m) && existsSync(join(root, m))),
+    ...entries.filter((m) => isCodeModule(m) && existsSync(join(root, m))),
     ...folderModules(
       root,
       entries.filter((m) => m.endsWith("/") && folders.includes(m)),
