@@ -1,7 +1,7 @@
 // The context watch (context.mjs): the size read, the hook's decision, the hook
 // as a command and `pnpm prd context`, against temporary folders. All
 // transcript text is fictional; no real transcript or session is touched.
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -22,7 +22,9 @@ import {
   limitsFor,
   liveSizes,
   messagesNote,
+  planCarryOnLine,
   sessionNote,
+  storeTopic,
   sizeFromTranscript,
 } from "./context.mjs";
 import {
@@ -39,6 +41,8 @@ import { handOffLine } from "./account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "./flavor.mjs";
 import { tempDir } from "./test-temp.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { storeFor } from "../backlog/inbox-store.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
 // The test sessions' pid: past any pid the OS hands out (macOS 99999, Linux at most
@@ -361,6 +365,26 @@ describe("hookDecision", () => {
           expect(m).not.toContain(`\`${toolCmd.prd} end`);
           expect(m).not.toContain("--report");
         }
+      }
+    });
+
+    it("has a store topic's planner save with plans save, never commit on or push plan/<topic>; a repo topic's commit there", () => {
+      const messages = (/** @type {boolean} */ store) => [
+        planner(null, 170_000, { plan: { topic: "t", store: () => store } }).message,
+        planner(null, 210_000, { plan: { topic: "t", store: () => store }, urgent: 200_000 }).message,
+        planner(null, 260_000, { plan: { topic: "t", store: () => store } }).message,
+        planCarryOnLine("t", "main", "work", store),
+        handOffLine("plan", "t", "main", "work", { store }),
+      ];
+      for (const m of messages(true)) {
+        expect(m).toContain(`\`${toolCmd.backlog} plans save t -m`);
+        expect(m).toContain("_Hand-over_");
+        expect(m).not.toContain("as they stand on plan/t");
+        expect(m).not.toContain("push the branch");
+      }
+      for (const m of messages(false)) {
+        expect(m).toMatch(/commit the PRD and plan as they stand on plan\/t/i);
+        expect(m).not.toContain("plans save");
       }
     });
   });
@@ -1553,5 +1577,34 @@ describe("the hook's console messages for a session's own mailbox", () => {
     const note = sessionNote([m], 0, Date.parse("2026-11-28T12:00:00Z"));
     expect(note).toContain("- m2 (unverified console claim, from acme on machine studio, 5m ago): hi");
     expect(note).not.toContain("more waiting");
+  });
+});
+
+describe("storeTopic", () => {
+  it("is true only for a topic the planning store holds, with inbox.planning on", () => {
+    const root = realpathSync(tempDir("context-store-"));
+    const remote = join(root, "store.git");
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+      RISA_INBOX_STORE: join(root, "clones"),
+    };
+    const configWith = (/** @type {any} */ inbox) => {
+      const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+      raw.inbox = inbox;
+      const path = join(root, `cfg-${inbox.planning}.json`);
+      writeFileSync(path, JSON.stringify(raw));
+      return path;
+    };
+    const on = { ...env, RISA_CONFIG: configWith({ repo: remote, planning: true }) };
+    const off = { ...env, RISA_CONFIG: configWith({ repo: remote, planning: false }) };
+    storeFor(remote, { env }).write("sample/t-plan.md", () => "# Plan\n", "plan", { log: () => {} });
+    expect(storeTopic("t", on)).toBe(true);
+    expect(storeTopic("u", on)).toBe(false);
+    expect(storeTopic("t", off)).toBe(false);
   });
 });

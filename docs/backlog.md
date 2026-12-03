@@ -24,6 +24,8 @@ A new topic made from another topic's leftovers, findings or audit is added held
 - _Continue with all of it_, or _Continue with the items I name_: release the hold; items not picked move to a held "later" row.
 - _Steer_: talk it through with the user in this tab.
 
+**The safe mark.** Beside that check, at each landing and catch-up, run `risa release list`. Once R's lanes have landed on the newest release with no refusal it caused, mark it: `risa release safe <version>`. No project gets a pin bump onto a release before its mark.
+
 A held row without the marker (`planning-gate-later`) gets no checkpoint. A follow-on gets no card of its own unless its scope changed since the checkpoint.
 
 ## The test line

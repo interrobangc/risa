@@ -206,8 +206,18 @@ describe("orchestrator", () => {
         /With none there \(it is reopening\), or when that SendMessage fails \(any error, a 409 `session is not active` included\), send them with `pnpm prd message \S+ "<choice and recommendation>"`/,
       );
     }
-    // The backlog session SendMessages the coordinator: the same rule.
-    expect(ok("backlog", "--guide", "run")).toMatch(fallback);
+    // The backlog session SendMessages the coordinator: the same rule, in its opening (role-lines).
+    expect(ok("backlog")).toMatch(fallback);
+    // The lines: the coordinator's work passes to it while it is live; holds in conversation stay.
+    const coordinatorLine =
+      ok("backlog")
+        .split("\n")
+        .find((l) => l.startsWith("- **The coordinator**")) ?? "";
+    expect(coordinatorLine).toContain("coordinating is its job, never yours");
+    expect(coordinatorLine).toContain("holds the user sets or lifts in conversation");
+    expect(coordinatorLine).toContain("check none is open on the same fault");
+    expect(ok("coordinator")).toContain("acknowledge each with the report's id");
+    expect(ok("coordinator")).toContain("tell the backlog session in a line by SendMessage first");
   });
 
   it("runs the status trim after each landing, in every variant (B-598)", () => {
@@ -318,7 +328,8 @@ describe("orchestrator", () => {
       );
       expect(out).toContain("The tool, never you, puts the recommendation in place of an answer");
       expect(out).toContain("`to-test/<date>-<time>-<topic>.md`");
-      expect(out).toContain("names the topic, what landed and that to-test file, and stands alone");
+      expect(out).toContain("`pnpm prd landings show <name>`");
+      expect(out).toContain("names the topic, what landed and that landing report, and stands alone");
       expect(out).not.toContain("AskUserQuestion");
     }
     for (const flags of [[], ["--resume"]]) {
@@ -1122,17 +1133,17 @@ describe("plan and backlog", () => {
     expect(filed).toContain("**When `--wait` exits 76**");
     expect(filed).toContain("Land nothing before `--wait` prints an answer.");
     expect(filed.split("use no AskUserQuestion:")[1]).not.toContain("AskUserQuestion");
-    // The second send-back: held and filed on live, AskUserQuestion on none.
+    // The second send-back: held first, attended or not (land takes a send-back only
+    // on a held row), then filed on live, AskUserQuestion on none.
     const send = plan.slice(plan.indexOf("A second **send-back** is the user's."));
+    const hold = send.indexOf("`pnpm backlog prd set T flags+=hold`");
     const sendLive = send.indexOf(
-      "Run `pnpm prd asks --go-between` again: on `live`, hold the plan for them:",
+      "run `pnpm prd asks --go-between` again: on `live`, file it as a `--waits` question",
     );
-    expect(sendLive).toBe(send.indexOf("Run"));
-    expect(send).toContain("`pnpm backlog prd set T flags+=hold`");
+    expect(hold).toBeGreaterThan(0);
+    expect(sendLive).toBeGreaterThan(hold);
     expect(send).toContain("`--waits` question with `--skeptic <that record's id>`");
-    expect(send.indexOf("flags+=hold")).toBeLessThan(
-      send.indexOf("On `none`, put it to them with AskUserQuestion"),
-    );
+    expect(send.indexOf("On `none`, put it to them with AskUserQuestion")).toBeGreaterThan(sendLive);
   });
 
   it("plan --auto: questions and the report through pnpm prd ask with a push, never AskUserQuestion", () => {
