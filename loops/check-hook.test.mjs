@@ -227,7 +227,8 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 5: a command\n\nStack: no · Reads: a · Tests: unit · Check: pnpm docs:budget\n\n" +
     "## Slice 6: none, with a note\n\nStack: no · Reads: a · Tests: unit · Check: none (Markdown only: pnpm format:check, pnpm docs:budget)\n\n" +
-    "## Slice 9: a file with a note\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs (new)\n";
+    "## Slice 9: a file with a note\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs (new)\n\n" +
+    "## Slice 10: a backticked command\n\nStack: no · Reads: a · Tests: unit · Check: `echo made > ../made.marker && pnpm docs:budget`\n";
   let own;
   beforeAll(() => {
     own = join(root, "own");
@@ -284,6 +285,17 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(f.step).toBe("unit");
     expect(f.failed).toEqual(["pnpm docs:budget"]);
     expect(f.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+  });
+
+  it("runs a backticked command Check as the command, not its output (RISA-1987)", () => {
+    const marker = join(root, "made.marker");
+    rmSync(marker, { force: true });
+    const r = onSlice(10, "0", { PATH: `${join(root, "bin")}:${process.env.PATH}` });
+    expect(r.status, r.err).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+    expect(r.out).toContain(`pnpm ran: docs:budget in ${own}\n`);
+    expect(r.step).toBe("unit");
+    expect(r.failed).toEqual([]);
   });
 
   it("runs the whole tooling suite after a command Check, having no Check files to narrow to", () => {

@@ -12,7 +12,8 @@
 // `Check: loops/x.test.mjs` the one test file the slice's narrow check runs,
 // (a Check of `none`, or `none` then a parenthesised note, as
 // `none (Markdown only: pnpm format:check, …)`, names no check: RISA-1176;
-// an entry's trailing parenthesised note, as `a.test.mjs (new)`, is dropped),
+// an entry's trailing parenthesised note, as `a.test.mjs (new)`, is dropped,
+// and one pair of backticks around the value or an entry, RISA-1987),
 // and an optional `Model: opus|sonnet` the model its agent runs on (opus when
 // left out; any other model is an error, and the command exits 1); leaving any
 // of them out is fine here (check-plan.mjs's planBudget warns on a missing
@@ -84,6 +85,16 @@ export function stripNote(/** @type {string} */ entry) {
     s = s.slice(0, i).trim();
   }
   return /^\S+$/.test(s) ? s : whole;
+}
+
+/**
+ * A value without one pair of surrounding Markdown backticks, when they are its
+ * only ones: "`pnpm x`" → "pnpm x"; inner backticks stay. check-hook.sh evals a
+ * command Check, and bash would run a backticked one's output (RISA-1987).
+ */
+export function unquote(/** @type {string} */ value) {
+  const s = value.trim();
+  return /^`[^`]+`$/.test(s) ? s.slice(1, -1).trim() : s;
 }
 
 /** Is this line a fields line (it starts with a known field name and a colon)? */
@@ -187,8 +198,8 @@ export function sliceFields(planText, n) {
     }
   }
   if ("check" in values && !NO_CHECK.test(values.check.trim()))
-    result.check = splitList(values.check)
-      .map(stripNote)
+    result.check = splitList(unquote(values.check))
+      .map((s) => unquote(stripNote(s)))
       .filter((s) => s && s.toLowerCase() !== "none");
   if ("model" in values) {
     const v = values.model.toLowerCase();
