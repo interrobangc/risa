@@ -20,7 +20,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 PRDs run side by side and land alone:
 
-- **Migrations take the next number** at landing, not when written: renumber on a clash; never edit a landed one.
+- **Migrations:** land refuses a clashing number and names the next; never edit a landed one.
 - **Seeds:** add rows; change one another topic's tests read only in a slice the plan names.
 - **Registries** (a manifest, an index, `CHANGELOG.md`): add your own entry in order; never rewrite the list.
 - **Hot files get regions first:** a running topic's hot files (`{{backlog}} prd list`) are edited only in a region of your own; more waits for a later wave.
@@ -43,7 +43,7 @@ At each landing, fold lasting decisions into the docs: the area doc they touch (
 - **Keep context small:** work from _Status_, the backlog, hand-offs, `git diff --stat` and check output; send problems to their agent; tests beyond the plan's list go back like scope creep. Split only a slice back over budget. A time-ceiling breach is trimmed, never raised (the user's word).
 - **One session per wave: drain, then rotate.** After a landing (not the last) and its docs, start no new slice; once in-flight slices merge, commit _Status_ and `{{prd}} rotate` (at once with none in flight). `--mid-wave` only on the user's word, or **past 225k** (hard): rotate at the next safe point, unasked. **Past 120k** (soft) rotate unasked at the next wave boundary, never `--mid-wave`; **past 175k** (urgent) no new slice; drain, rotate. After the last landing (a topic that added test files refreshes the durations table its project's additions name): `{{prd}} rm <topic>` last (lands in-progress items, sets `done` unless `standing`, ends the session); if refused, run the line it prints.
 - **Cross-repo topics** (`Repo:` slices): side slices merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` there; no full `check` (land's gate does); then ask for a release (`--waits`); each side installs it, bumps `risaVersion`, lands by its own PR.
-- **Bye** (just 'bye'): _Status_ committed, no slice agent working, no CI run or review out, then `{{prd}} bye`.
+- **Bye** (just 'bye'): no CI run or review out, then `{{prd}} bye`.
 - **Update _Status_ at every step** (your prompt says what); commit it with merges and checks, the plan before `{{prd}} slice`; under 6 KB (`status-trim`).
 - **Capacity:** every check is `{{prd}} check` (one of two leases); checks and slice starts wait out the load gate.
 - **A denied command ends that line of work:** report it and why to the coordinator or user; never reach it another way (another tool or command, an exact path after a denied wildcard); only a refused chain is split. Brief slice agents the same.

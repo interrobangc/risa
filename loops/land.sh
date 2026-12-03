@@ -436,6 +436,19 @@ land_fence() {
   fence_skipped=$skip
   echo "$fence_skipped"
 }
+# land_migrations → the migration clash check (land-migrations.mjs) against the trunk
+# as the landing sees it (drift_ref), in the project's paths.migrations (else its
+# default): a migration the branch adds must number above every one there. A clash
+# refuses with its lines and the next free number; --force never skips it. Run beside
+# the last land_fence, so the queue's go comes after it.
+land_migrations() {
+  local rc=0 out dir
+  dir=$(config_get paths.migrations 2>/dev/null || true)
+  out=$(node "$land_here/land-migrations.mjs" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
+  ((rc)) || return 0
+  refuse_cause=precondition
+  die "${out:-the migration check (land-migrations.mjs) failed (exit $rc)}"
+}
 # merge_conflicts → whether merging the trunk (drift_ref) into the branch stops on
 # a conflict (git merge-tree: no worktree touched). Dev-brought's verdict can go
 # ahead over one (Markdown both sides changed isn't shared; a file on one side and
@@ -1107,6 +1120,7 @@ gate_to_commit() {
   while :; do
     gate_then_unsynced
     land_fence
+    land_migrations
     queue_commit && return 0
     queue_reenter
   done
@@ -1461,9 +1475,28 @@ mark_topic_done() {
   fi
   if (cd "$main" && backlog_run prd set "$topic" "flags=$flags" >/dev/null); then
     echo "Marked $topic done in the PRD registry (its last landing: no slice left, every item landed)"
+    announce_checkpoints
   else
     echo "warning: couldn't mark $topic done ($(tool_command backlog) prd set $topic flags=$flags)" >&2
   fi
+}
+# announce_checkpoints → once mark_topic_done marked $topic done (once per topic, so
+# once per row): the held follow-on rows after it now due their checkpoint
+# (checkpoint-due.mjs, on the backlog's config as backlog_run reads it), echoed and
+# messaged to this project's backlog session. Never fails the landing.
+announce_checkpoints() {
+  local lines
+  lines=$(
+    # shellcheck source=backlog-config.sh
+    source "$loops_lib_dir/backlog-config.sh"
+    backlog_config "$loops_lib_dir/.." || exit 2
+    cd "$main" && node "$loops_lib_dir/checkpoint-due.mjs" --followed "$topic" 2>/dev/null
+  ) || return 0
+  [[ -n $lines ]] || return 0
+  echo "$lines"
+  node "$loops_lib_dir/message.mjs" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
+    echo "warning: couldn't message the backlog session the checkpoints due above" >&2
+  return 0
 }
 # next_steps → what the main checkout needs after the landing.
 next_steps() {

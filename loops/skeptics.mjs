@@ -546,6 +546,22 @@ export function readRules(root, config = loadConfig({ path: configIn(root) ?? ro
  */
 export const SLICE_SIZE_RULE = `**A slice too big for one agent:** judge its scope, not its counts. Work one agent can't build and check in one sitting, or two changes that could land apart, is a send-back: split it into slices that each land on their own. The plan's fields, budget and hot files are a script's (\`check-plan --plan\`), which the planner ran clean on this draft: don't recount them.`;
 
+/**
+ * The eight reasons most plans are sent back (RISA-1774): the plan brief carries them
+ * as its own text, and the planner reads them there to check its draft before
+ * briefing the skeptic. The planner handbook's _The skeptic pass_ points here.
+ */
+export const SKEPTIC_CHECKLIST = `Most send-backs are one of these; check the PRD and plan against each:
+
+1. **A real run, not the test's:** env vars a child inherits, projects on older releases, other machines, every project (Risa's own too), a down hub.
+2. **Premises in today's code:** each function, export and reader the plan uses does what it says.
+3. **Failure paths:** a crash mid-step, a refusal, a race, a stuck entry; each new state says how it ends.
+4. **Every promise built:** each item's need, user story and \`assumed\` row has a slice; each later step a command or gate, not memory.
+5. **Not a slice too big:** two changes that could land apart are two slices.
+6. **Neighbours:** running topics' After and plans, and the rules across PRDs (\`${toolCmd.prd} doc orchestrator "Rules across PRDs"\`).
+7. **Asked, not assumed:** a decision _What to ask_ says to ask (scope, existing data, a new default-on behaviour).
+8. **One story:** PRD, plan and role docs agree; a slice names the tests and goldens pinning a shape it changes.`;
+
 const JOB = {
   ask: (r) =>
     `A session wants to ask the user the question in the evidence. Decide whether it is really the user's.
@@ -567,6 +583,8 @@ Answer **go** when they hold up. Answer **send-back** when they don't. The plann
 What to look for:
 
 ${r.skepticPass}
+
+${SKEPTIC_CHECKLIST}
 
 ${SLICE_SIZE_RULE}
 
