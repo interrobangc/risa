@@ -38,6 +38,7 @@
         "loops/check-times.mjs",
         "loops/check-tooling.mjs",
         "loops/context-map.mjs",
+        "loops/context-report.mjs",
         "loops/docs-budget.mjs",
         "loops/docs-headings.mjs",
         "loops/format-check.mjs",
@@ -50,7 +51,8 @@
         "loops/project-check.mjs",
         "loops/time-gate.mjs",
         "loops/tooling-lint.mjs",
-        "loops/tooling-tests.mjs"
+        "loops/tooling-tests.mjs",
+        "loops/typecheck.mjs"
       ]
     },
     {

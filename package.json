@@ -29,6 +29,7 @@
     "docs:budget": "node loops/docs-budget.mjs",
     "docs:headings": "node loops/docs-headings.mjs",
     "typecheck": "node loops/typecheck.mjs",
+    "contexts": "node loops/context-report.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm test"
   },
   "devDependencies": {
