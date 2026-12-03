@@ -72,7 +72,7 @@ describe("prompt.sh coordinator", () => {
     for (const name of [
       "`pnpm prd messages --wait`",
       "`pnpm prd messages --done <id>`",
-      "`pnpm prd coordinator`",
+      "`pnpm prd coordinator --notes`",
       '`pnpm prd coordinator note "<text>"`',
       "`pnpm prd coordinator done <id>`",
       "`pnpm prd job list --mine`",
@@ -177,13 +177,13 @@ describe("prompt.sh coordinator", () => {
     writeFileSync(config, JSON.stringify(sample, null, 2));
     const t = text({ RISA_CONFIG: config });
     expect(t).toContain("This project adds rules of its own: read handbook/roles/coordinator.md first.");
-    expect(t).toContain("`risa coordinator`");
+    expect(t).toContain("`risa coordinator --notes`");
   });
 
   it("takes no flavor line and no arguments", () => {
     const t = text();
     expect(t.trimEnd().split("\n").at(-1)).toBe(
-      "Run `pnpm prd coordinator`, re-attach your jobs, then start the mailbox watch.",
+      "Run `pnpm prd coordinator --notes`, re-attach your jobs, then start the mailbox watch.",
     );
     const r = prompt(["coordinator", "extra"]);
     expect(r.status).not.toBe(0);
