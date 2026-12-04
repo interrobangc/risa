@@ -104,7 +104,8 @@ describe("risa workspace add", () => {
           ask: () => {
             seen = [...f.lines];
             expect(existsSync(f.root) ? readdirSync(f.root) : []).toEqual([]);
-            expect(existsSync(join(f.h, ".risa", "incoming", "acme", "README.md"))).toBe(true);
+            const [own] = readdirSync(join(f.h, ".risa", "incoming"));
+            expect(existsSync(join(f.h, ".risa", "incoming", String(own), "acme", "README.md"))).toBe(true);
             return "y";
           },
         }),
@@ -148,7 +149,7 @@ describe("risa workspace add", () => {
     ]);
   });
 
-  it("refuses a taken folder name and removes the clone; replaces a leftover holding folder", () => {
+  it("refuses a taken folder name and removes the clone; never takes up a leftover holding folder", () => {
     const f = home({ repos: [] });
     const url = source(join(f.h, "src", "acme"), { name: "acme" });
     mkdirSync(join(f.root, "acme"), { recursive: true });
@@ -163,6 +164,24 @@ describe("risa workspace add", () => {
     expect(f.add([url, "--name", "acme-b", "--yes"])).toBe(0);
     expect(existsSync(join(f.root, "acme-b", "stale"))).toBe(false);
     expect(existsSync(join(f.root, "acme-b", "README.md"))).toBe(true);
+    expect(existsSync(join(leftover, "stale"))).toBe(true);
+  });
+
+  it("gives two adds whose URLs end alike their own holding folders: one's removal leaves the other's clone (RISA-2006)", () => {
+    const f = home({ repos: [] });
+    const first = source(join(f.h, "src", "one", "acme"), { hooks: HOOKS });
+    const second = source(join(f.h, "src", "two", "acme"));
+    expect(
+      f.add([first, "--name", "acme-one"], {
+        ask: () => {
+          expect(f.add([second, "--name", "acme-two"], { ask: () => "n" })).toBe(1);
+          return "y";
+        },
+      }),
+    ).toBe(0);
+    expect(existsSync(join(f.root, "acme-one", ".claude", "settings.json"))).toBe(true);
+    expect(existsSync(join(f.root, "acme-two"))).toBe(false);
+    expect(readdirSync(join(f.h, ".risa", "incoming"))).toEqual([]);
   });
 
   it("fails a clone that fails with git's message, leaving nothing", () => {
