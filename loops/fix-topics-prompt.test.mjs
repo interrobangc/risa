@@ -49,7 +49,7 @@ const GENERIC = [
   "`fixes-nit` (a small tidy users won't notice)",
 ];
 const POINTER =
-  "this project's own fix topics replace the generic list: file into the one _Fix topics_ in `pnpm prd doc backlog` names";
+  'this project\'s own fix topics replace the generic list: file into the one _Fix topics_ in `pnpm prd doc backlog "Fix topics"` names';
 
 /**
  * A throwaway repo with the prompt scripts copied in, and its config: the fixture
@@ -123,6 +123,7 @@ describe("the fix-topic lines", () => {
         for (const topic of GENERIC) expect(line).toContain(topic);
         expect(line).toContain("a tie-break for triage only (plans/fixes-rules.md)");
         expect(out).not.toContain("_Fix topics_");
+        expect(out).not.toContain('doc backlog "Fix topics"');
       }
     }
   });

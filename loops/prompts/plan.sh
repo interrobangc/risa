@@ -61,7 +61,7 @@ cat <<EOF
 You are the planning agent for "$topic".
 
 - Your worktree is $loops/plan-$topic, $on_what, with no Docker stack. Work only there; never in the main checkout ($main). $no_enter_worktree
-- $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it. Read your handbook and the backlog's ($(role_doc planner) and $(role_doc backlog) print them), then the area docs the topic touches (_Area index_). Then \`$backlog_cmd list\` and \`$backlog_cmd show ${backlog_id_prefix}<n>\` for the items behind "$topic"${items:+ ($items)}.
+- $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it. Read your handbook ($(role_doc planner) prints it), then the area docs the topic touches (_Area index_). Then \`$backlog_cmd list\` and \`$backlog_cmd show ${backlog_id_prefix}<n>\` for the items behind "$topic"${items:+ ($items)}.
 $ask_line
 $explore_line
 - **Taking over from an earlier planner** (a _Hand-over_ section at the top of $plans_dir/$topic-plan.md, left when the context watch had it hand over): read what it committed and carry on from the note instead of starting over; delete the section before landing. Past the context watch's soft limit head for landing. **Past its hard limit** (a hook reminds you), at the next safe point and without asking: commit the PRD and plan with that _Hand-over_ section, run \`$prd_cmd rotate --self --brief-path\` for where to write a brief, write it there (what's in hand and what's next; it points at the _Hand-over_ section), then run \`$prd_cmd rotate --self --brief <that file>\`. A fresh planner opens on this worktree under the same name and model and this one ends, so say nothing after it.

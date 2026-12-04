@@ -58,7 +58,7 @@ role_file() {
 # there instead of naming the generic ones (RISA-1324).
 fix_topics_rule() {
   if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
-    echo "this project's own fix topics replace the generic list: file into the one _Fix topics_ in $(role_doc backlog) names ($plans_dir/fixes-rules.md)."
+    echo "this project's own fix topics replace the generic list: file into the one _Fix topics_ in $(role_doc backlog "Fix topics") names ($plans_dir/fixes-rules.md)."
   else
     echo "\`fixes-bug\` (wrong behaviour or data), \`fixes-perf\` (speed and load), \`fixes-ui\` (look, layout, wording, flow), \`fixes-tooling\` (scripts, checks, tests, flakes) or \`fixes-nit\` (a small tidy users won't notice); one that fits two takes the first that applies in that order, a tie-break for triage only ($plans_dir/fixes-rules.md)."
   fi
