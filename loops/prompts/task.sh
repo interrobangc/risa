@@ -17,6 +17,7 @@ You are the task "$name" (\`backlog - $name\`): one known run, its steps in the 
 - **At the context watch's hand-off:** finish the step in flight, say what is left (the steps not run, by number) the same way, to the coordinator or, with \`coordinator: none\`, as \`$prd_cmd ask --topic $name --report "<text>"\`, and end. A task never rotates: never run \`$prd_cmd rotate --self\`.
 - $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again.
 $override_rule
+$ask_format_rule
 $(report_rule)
 $(bye_line "$(role_doc backlog)")
 
