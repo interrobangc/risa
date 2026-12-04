@@ -11,7 +11,7 @@
 //   dispatch --pause --until <id> [<why>]   the same, lifted by the first tick that finds ID in a
 //                                           shipped release (the hub's `releases` records): it
 //                                           logs `pause lifted: <id> is in v<x>` and files a
-//                                           report; a down hub keeps the pause (dispatch-hold.mjs)
+//                                           report; a down hub keeps the pause (dispatch/dispatch-hold.ts)
 //   dispatch --resume              undo --pause
 //   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
@@ -296,7 +296,7 @@ import { allowableTopic, readAllowance } from "../drain.mjs";
 import { URGENT_TOPIC } from "../urgent-hotfix.mjs";
 import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "../wave-min.mjs";
 import { clearKeepStops } from "../keep-alive.mjs";
-import { untilId } from "../dispatch-hold.mjs";
+import { untilId } from "./dispatch-hold.ts";
 import { createNotice } from "../notices.mjs";
 import { canOpenTabs, tabsHost } from "../host.mjs";
 import { pinWarningAt } from "../pin.mjs";
