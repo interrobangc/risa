@@ -10,6 +10,7 @@
         "loops/asks-queue.mjs",
         "loops/asks-store.mjs",
         "loops/asks.mjs",
+        "loops/card.ts",
         "loops/message-pickup.mjs",
         "loops/message.mjs",
         "loops/messages.mjs",

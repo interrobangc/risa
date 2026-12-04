@@ -320,6 +320,13 @@ arg <root>/repo
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
+===== risa card alpha --beta (exit 0)
+file loops/card.ts
+arg alpha
+arg --beta
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
 ===== risa activity alpha --beta (exit 0)
 file loops/sessions/activity.ts
 arg alpha

@@ -205,6 +205,7 @@ export const routes: Route[] = [
   bash("answer", "asks", { gone: true }),
   bash("skeptic", "asks"),
   bash("notice", "asks", { spellings: ["notices"], gone: true }),
+  node("card", "asks", "loops/card.ts"),
   node("activity", "sessions", "loops/sessions/activity.ts", { defaults: [sessionsDir] }),
   node("usage", "cost", "loops/usage.mjs", { defaults: [usageDir], gone: true }),
   node("account", "config", "loops/account.mjs", { defaults: [usageDir] }),
