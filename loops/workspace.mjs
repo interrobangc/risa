@@ -7,6 +7,16 @@
 //       (the plan's problems and blockers, each ending with the command that clears it)
 //       and the other files that name an old path; changes nothing, exit 0
 //   risa workspace migrate             not in this release: refused, exit 2
+//   risa workspace add <git url> [--name <name>] [--yes]
+//       clone a project into a holding folder (~/.risa/incoming/, on the fleet folder's
+//       filesystem), show its Claude hooks, and on a yes (typed at a terminal, or
+//       --yes, never --yes inside a Claude session) rename it into the fleet folder,
+//       register it in the machine config ({ path, work: true }) and rewrite the fleet
+//       folder's CLAUDE.md; a refusal or a no removes the holding folder, exit 1
+//
+// - fleetDoc(projects) / writeFleetDoc(root, { machine, env }): the fleet folder's
+//   CLAUDE.md, listing the machine config's repos inside the root. A CLAUDE.md whose
+//   first line isn't FLEET_DOC_MARKER is the user's: never overwritten (`kept`).
 //
 // Run it from the home folder: there no project's pin applies, so the release the `risa`
 // link points at runs; inside a project pinned to an older release the word is unknown.
@@ -38,12 +48,19 @@ import { servicesPath } from "./service-config.mjs";
 import { stateOf } from "./service-state.mjs";
 import { cwdOf as sessionCwdOf, processTable, runs } from "./sessions.mjs";
 import { isInside, migratePlan, realish } from "./workspace-steps.mjs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { relative } from "node:path";
+import { configIn } from "./config.mjs";
+import { editJsonFile, projectName, workspaceRoot } from "./workspace-steps.mjs";
 
 /** This release's root: the folder the running command comes from. */
 const TOOL_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export const USAGE = `usage: risa workspace migrate --dry-run
+       risa workspace add <git url> [--name <name>] [--yes]
   migrate --dry-run   show every move and rewrite, and what would refuse a real run now; changes nothing
+  add                 clone a project, show its Claude hooks, and on your yes put it in the fleet folder and register it
   Run it from the home folder, where no project's pin applies.`;
 
 /** The refusal of a real run until the move lands. */
@@ -266,20 +283,256 @@ export function dryRunLines({ plan, blocked, mentions }) {
   return lines;
 }
 
+/** The fleet folder's CLAUDE.md's first line: Risa wrote it, so Risa may rewrite it. */
+export const FLEET_DOC_MARKER = "<!-- Written by Risa (risa workspace): edits here are lost. -->";
+
+/**
+ * The fleet folder's CLAUDE.md: 9 lines, plus one per project.
+ * @param {{ name: string, folder: string }[]} projects
+ */
+export function fleetDoc(projects) {
+  return [
+    FLEET_DOC_MARKER,
+    "# The fleet folder",
+    "",
+    "Risa writes this file when a project moves here or is added (`risa workspace`); edits are lost.",
+    "",
+    projects.length ? "Projects here:" : "No projects here yet.",
+    ...projects.map((p) => `- ${p.name}: \`${p.folder}/\``),
+    "",
+    "Inside a project, its own docs (its CLAUDE.md, AGENTS.md) govern.",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Write the fleet folder's CLAUDE.md for the machine config's repos inside ROOT, unless a
+ * CLAUDE.md there is the user's (its first line isn't the marker): then `kept`.
+ * @param {string} root
+ * @param {{ machine: { repos: { path: string }[] } | null, env?: Env }} opts
+ * @returns {"written" | "kept"}
+ */
+export function writeFleetDoc(root, { machine, env = process.env }) {
+  const file = join(root, "CLAUDE.md");
+  try {
+    if (readFileSync(file, "utf8").split("\n", 1)[0] !== FLEET_DOC_MARKER) return "kept";
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+  }
+  const realRoot = realish(root);
+  const projects = (machine?.repos ?? [])
+    .map((r) => resolve(r.path))
+    .filter((p) => {
+      const at = realish(p);
+      return at !== realRoot && isInside(at, realRoot);
+    })
+    .map((p) => ({ name: projectName(p, env), folder: relative(realRoot, realish(p)) }))
+    .sort((a, b) => a.folder.localeCompare(b.folder));
+  mkdirSync(root, { recursive: true });
+  writeFileSync(file, fleetDoc(projects));
+  return "written";
+}
+
+/** @typedef {((prompt: string) => string) | null} Ask */
+
+/** The terminal's question: the prompt on stdout, one line read from stdin; null with no terminal. */
+function terminalAsk() {
+  if (!process.stdin.isTTY) return null;
+  return (/** @type {string} */ prompt) => {
+    process.stdout.write(prompt);
+    const byte = Buffer.alloc(1);
+    /** @type {number[]} */
+    const line = [];
+    for (;;) {
+      let n;
+      try {
+        n = readSync(0, byte, 0, 1, null);
+      } catch (e) {
+        if (/** @type {NodeJS.ErrnoException} */ (e).code === "EAGAIN") continue;
+        throw e;
+      }
+      if (n === 0 || byte[0] === 10) break;
+      line.push(/** @type {number} */ (byte[0]));
+    }
+    return Buffer.from(line).toString("utf8");
+  };
+}
+
+/** A git URL's last part, without `.git` (`git@host:o/acme.git` -> acme), or "". */
+export function urlName(/** @type {string} */ url) {
+  const last =
+    url
+      .replace(/[/\\]+$/, "")
+      .split(/[/\\:]/)
+      .pop() ?? "";
+  return last.replace(/\.git$/, "");
+}
+
+/** A name that is one plain folder name. */
+const plainName = (/** @type {string} */ n) => !!n && n !== "." && n !== ".." && !/[/\\\0]/.test(n);
+
+/** The hooks a clone's Claude settings declare: one block per file that has them. */
+function hookLines(/** @type {string} */ dir) {
+  /** @type {string[]} */
+  const lines = [];
+  for (const n of ["settings.json", "settings.local.json"]) {
+    const file = join(dir, ".claude", n);
+    let text;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    let hooks;
+    try {
+      hooks = JSON.parse(text)?.hooks;
+    } catch {
+      lines.push(`.claude/${n} is not JSON; its text:`, ...text.split("\n").map((l) => `  ${l}`));
+      continue;
+    }
+    if (hooks === undefined) continue;
+    lines.push(
+      `.claude/${n} hooks:`,
+      ...JSON.stringify(hooks, null, 2)
+        .split("\n")
+        .map((l) => `  ${l}`),
+    );
+  }
+  return lines;
+}
+
+/**
+ * `risa workspace add`. Returns its exit code.
+ * @param {string[]} args
+ * @param {{ env: Env, out: (s: string) => void, err: (s: string) => void, ask: Ask }} io
+ */
+function addMain(args, { env, out, err, ask }) {
+  /** @type {string | undefined} */
+  let url;
+  /** @type {string | undefined} */
+  let name;
+  let yes = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--yes") yes = true;
+    else if (a === "--name" && args[i + 1] !== undefined) name = args[++i];
+    else if (!a?.startsWith("-") && url === undefined) url = a;
+    else {
+      err(USAGE);
+      return 2;
+    }
+  }
+  if (!url) {
+    err(USAGE);
+    return 2;
+  }
+  const fail = (/** @type {string} */ why) => (err(`risa workspace add: ${why}`), 1);
+  if (name !== undefined && !plainName(name)) return fail(`--name ${name} is not a folder name`);
+  const held = urlName(url);
+  if (!plainName(held)) return fail(`${url} has no last part to name a folder by: pass --name`);
+  const machineFile = machineConfigPath(env);
+  if (!machineFile) return fail("RISA_MACHINE_CONFIG is empty: there is no machine config to register in");
+  try {
+    loadMachineConfig({ env });
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    return fail(`the machine config doesn't load: ${e.message}`);
+  }
+  const root = workspaceRoot(env);
+  const incoming = join(env.HOME || homedir(), ".risa", "incoming");
+  mkdirSync(incoming, { recursive: true });
+  let up = root;
+  while (!existsSync(up) && dirname(up) !== up) up = dirname(up);
+  if (statSync(incoming).dev !== statSync(up).dev)
+    return fail(
+      `${incoming} is on another filesystem than ${root} (the project goes in by a rename): set RISA_WORKSPACE to a folder on its filesystem`,
+    );
+  const hold = join(incoming, held);
+  const drop = () => rmSync(hold, { recursive: true, force: true });
+  drop();
+  const clone = spawnSync("git", ["clone", url, hold], {
+    env: /** @type {NodeJS.ProcessEnv} */ (env),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (clone.stdout?.trim()) out(clone.stdout.trimEnd());
+  if (clone.status !== 0) {
+    drop();
+    return fail(`git clone ${url} failed: ${(clone.stderr || String(clone.error ?? "")).trim()}`);
+  }
+  if (clone.stderr?.trim()) out(clone.stderr.trimEnd());
+  const project = name ?? projectName(hold, env);
+  if (!plainName(project)) {
+    drop();
+    return fail(`the project's configured name ${project} is not a folder name: pass --name`);
+  }
+  const dest = join(root, project);
+  if (existsSync(dest)) {
+    drop();
+    return fail(`${dest} exists: the clone is removed; pass --name for another folder`);
+  }
+  const hooks = hookLines(hold);
+  out(`${project}: its Claude hooks run in every session in it once it is in ${root}.`);
+  for (const l of hooks.length ? hooks : ["no Claude hooks"]) out(l);
+  if (yes && env.CLAUDECODE) {
+    drop();
+    return fail(
+      "--yes inside a Claude session: the yes to a project's hooks is the user's; run it in a terminal",
+    );
+  }
+  if (!yes) {
+    if (!ask) {
+      drop();
+      return fail("no terminal to ask: run it in a terminal, or pass --yes");
+    }
+    if (!/^\s*y(es)?\s*$/i.test(ask(`Put ${project} in ${dest} and register it? [y/N] `))) {
+      drop();
+      err(`risa workspace add: not added; the clone is removed`);
+      return 1;
+    }
+  }
+  mkdirSync(root, { recursive: true });
+  renameSync(hold, dest);
+  if (!existsSync(machineFile)) {
+    mkdirSync(dirname(machineFile), { recursive: true });
+    writeFileSync(machineFile, `${JSON.stringify({ repos: [] }, null, 2)}\n`);
+  }
+  editJsonFile(machineFile, (m) => {
+    if (!Array.isArray(m.repos)) m.repos = [];
+    if (!m.repos.some((/** @type {any} */ r) => typeof r?.path === "string" && resolve(r.path) === dest))
+      m.repos.push({ path: dest, work: true });
+  });
+  out(`${project}: in ${dest}, registered in ${machineFile}`);
+  if (writeFleetDoc(root, { machine: loadMachineConfig({ env }), env }) === "kept")
+    out(`${join(root, "CLAUDE.md")} is not Risa's (no marker line): left as it is`);
+  out("next:");
+  let config;
+  try {
+    config = configIn(dest);
+  } catch {
+    config = "both forms";
+  }
+  if (!config) out(`  cd ${dest} && risa init   (it has no Risa config)`);
+  out(`  open Claude once in ${root} to trust the fleet folder`);
+  return 0;
+}
+
 /**
  * The command. Returns its exit code.
  * @param {string[]} argv the words after `workspace`
- * @param {{ env?: Env, out?: (s: string) => void, err?: (s: string) => void }} [io]
+ * @param {{ env?: Env, out?: (s: string) => void, err?: (s: string) => void, ask?: Ask }} [io]
+ *   ASK: `add`'s question at the terminal (null: no terminal)
  */
 export function main(
   argv,
-  { env = process.env, out = (s) => console.log(s), err = (s) => console.error(s) } = {},
+  { env = process.env, out = (s) => console.log(s), err = (s) => console.error(s), ask = terminalAsk() } = {},
 ) {
   const [verb, ...rest] = argv;
   if (verb === "help" || verb === "--help" || verb === "-h") {
     out(USAGE);
     return 0;
   }
+  if (verb === "add") return addMain(rest, { env, out, err, ask });
   if (verb !== "migrate" || rest.some((a) => a !== "--dry-run")) {
     err(USAGE);
     return 2;
