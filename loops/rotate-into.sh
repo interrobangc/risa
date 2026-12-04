@@ -59,7 +59,7 @@
 # its live record of kind plan at that pid. Step 3 is `prd plan <topic> --open`'s
 # session in .loops/plan-<topic>: session.sh plan-<topic> with the planning prompt
 # (prompt.sh plan <topic>, --auto when the record was run-through), --managed when
-# the record is the dispatcher's, on the record's model (none: planner-model.mjs's)
+# the record is the dispatcher's, on the record's model (none: sessions/planner-model.ts's)
 # and Remote Control name: always fresh, never --continue. --brief leads the prompt
 # under "Brief from the session before" and is deleted once read. A headless one
 # rotates headless, as an orchestrator does.
@@ -264,7 +264,7 @@ fi
 model=$(field "$before" model)
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
-  [[ -n $model ]] || model=$(node "$bin/planner-model.mjs" "$topic" "$main" 2>/dev/null) || model=""
+  [[ -n $model ]] || model=$(node "$bin/sessions/planner-model.ts" "$topic" "$main" 2>/dev/null) || model=""
   prompt=$("$bin/prompt.sh" plan "$topic" ${auto:+--auto})
   if [[ -n $brief ]]; then
     if text=$(cat "$brief") && [[ -n ${text//[[:space:]]/} ]]; then

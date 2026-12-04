@@ -41,7 +41,7 @@ import { answerStep, tagHere, tagStep } from "../tag-proposal.mjs";
 import { moveStep } from "../machine-move.mjs";
 import { claudeName } from "../host.mjs";
 import { inboxDirOf, inboxUntrusted } from "../open-session.mjs";
-import { plannerModel } from "../planner-model.mjs";
+import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "../lander-model.mjs";
 import { heldText } from "../../backlog/registry.mjs";
 import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";

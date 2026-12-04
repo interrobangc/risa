@@ -141,7 +141,7 @@ case $cmd in
     done
     set -- ${rest[@]+"${rest[@]}"}
     if [[ -z $model && -n ${1:-} && $1 != --open ]]; then
-      model=$(node "$bin/planner-model.mjs" "$1" "$main" 2>/dev/null) || model=""
+      model=$(node "$bin/sessions/planner-model.ts" "$1" "$main" 2>/dev/null) || model=""
     fi
     model=${model:-$agent_model}
     model_args=(--model "$model")

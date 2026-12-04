@@ -367,7 +367,7 @@ beforeAll(() => {
       "host.mjs",
       "machine.mjs",
       "config.mjs",
-      "planner-model.mjs",
+      "sessions/planner-model.ts",
     ].map((f) => `loops/${f}`),
     extra: ["prd.sh", "lib.sh", "session.sh", "end-session.sh", "prompt.sh", "inbox-settings.json"],
   });

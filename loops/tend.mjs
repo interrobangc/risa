@@ -38,7 +38,7 @@
 // REPORT_MIN minutes, RISA_REPORT_MIN), the oldest message there left undone past
 // UNDONE_MIN minutes with a coordinator live (messages.mjs staleUndone, RISA_UNDONE_MIN;
 // not one leftToTender holds) and the inbox lines an ingest would still file
-// (tend-inbox.mjs inboxPending). It reads the dispatcher's files and never writes them.
+// (sessions/tend-inbox.ts inboxPending). It reads the dispatcher's files and never writes them.
 //
 // The steps:
 //   - nudge: a stall (key `stall:<session>:<since>`) whose question is open, not an idle
@@ -89,7 +89,7 @@ import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { thisMachine } from "./live-backend.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { lockPid } from "./status-extra.mjs";
-import { inboxPending } from "./tend-inbox.mjs";
+import { inboxPending } from "./sessions/tend-inbox.ts";
 
 /** Whether a tender is live: asks.mjs tenderLive, exported here for tend's readers. */
 export { tenderLive };
