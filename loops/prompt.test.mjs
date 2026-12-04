@@ -914,6 +914,17 @@ describe("plan and backlog", () => {
     }
   });
 
+  it("plan: the planner reads its own handbook alone, which carries the triage command (RISA-2088)", () => {
+    for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
+      expect(plan).toMatch(/Read your handbook \(`[^`]+ doc planner` prints it\)/);
+      expect(plan).not.toContain("doc backlog");
+    }
+    const config = { tool: { prd: "pnpm prd", backlog: "pnpm backlog" } };
+    const text = roleDoc("planner", { config, root });
+    expect(text).toContain('`pnpm backlog set <id> prd=<topic> status=triaged --note "<why>"`');
+    expect(text).not.toContain("doc backlog");
+  });
+
   it("plan: past the hard context limit the planner rotates itself with a brief (RISA-1405)", () => {
     for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
       expect(plan).toMatch(
