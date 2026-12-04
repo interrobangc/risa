@@ -41,8 +41,10 @@
 # the unit step runs it, as written, from the checkout's top in testFile's place,
 # and a failure goes into `failed` as the command's text; the tooling step then
 # has no Check files to narrow to and runs only the tooling tests the slice's diff
-# reaches (RISA-1515: check-tooling.mjs --diff; one it can't place, all). No such
-# field or no testFile: the hook, as above. The full check stays at the wave's
+# reaches (RISA-1515: check-tooling.mjs --diff; one it can't place, all). A Check
+# field of prose, neither files nor a command whose first word runs, counts as
+# none, with a line (hotfix check-hook-127). No such field or no testFile: the
+# hook, as above. The full check stays at the wave's
 # gate. With commands.affectedTests set too (RISA-1404), a Check field of files
 # runs, as its `unit` step, affectedTests with the Check files and the changed
 # files (and the tests naming changed scripts, below) appended, each once: a
@@ -133,9 +135,9 @@ config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
   exit 2
 }
-# slice_field → the slice's Check field (empty for none), when this is a slice
-# check on a slice branch whose plan reads; false otherwise.
-slice_field() {
+# slice_field_raw → the slice's Check field as written (empty for none), when
+# this is a slice check on a slice branch whose plan reads; false otherwise.
+slice_field_raw() {
   local branch rest plans
   [[ $mode == slice ]] || return 1
   branch=$(git branch --show-current 2>/dev/null)
@@ -143,6 +145,34 @@ slice_field() {
   rest=${branch#"$slice_prefix"}
   plans=$(config_get paths.plans) || return 1
   node "$here/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get check 2>/dev/null
+}
+# slice_field → the Check field, or empty when it is prose: neither files nor a
+# command whose first word runs from the checkout's top (a builtin or function,
+# a command on PATH, an executable path, or an assignment). A prose Check (`the
+# land and check-tooling test files you touch`) was eval'd as a command, and its
+# first word failed the unit step with exit 127 (hotfix check-hook-127).
+slice_field() {
+  local raw
+  raw=$(slice_field_raw) || return 1
+  if [[ -n $raw ]] && prose_field "$raw"; then echo; else echo "$raw"; fi
+}
+# names_files ENTRY…: whether every entry is a file in the checkout or a test
+# file's path (a deleted or not yet written one): a Check field of files, not a
+# command (RISA-1143).
+names_files() {
+  local f
+  for f in "$@"; do
+    [[ -e $top/$f || $f == *.test.* || $f == *.spec.* ]] || return 1
+  done
+}
+# prose_field FIELD: whether a Check field is neither files nor a command.
+prose_field() {
+  local entries first
+  IFS=', ' read -r -a entries <<< "$1"
+  ! names_files "${entries[@]}" || return 1
+  read -r first _ <<< "$1"
+  [[ $first != *=* ]] || return 1
+  ! (cd "$top" && type -t "$first" > /dev/null 2>&1)
 }
 # slice_check → the slice's Check files, comma-separated, when this is a slice
 # check on a slice branch with commands.testFile set; false otherwise.
@@ -199,15 +229,6 @@ timed() {
 in_top() ( cd "$top" && "$@" )
 static_check() {
   if config_get commands.staticCheck > /dev/null 2>&1; then in_top run_project staticCheck; else in_top run_project typecheck; fi
-}
-# names_files ENTRY…: whether every entry is a file in the checkout or a test
-# file's path (a deleted or not yet written one): a Check field of files, not a
-# command (RISA-1143).
-names_files() {
-  local f
-  for f in "$@"; do
-    [[ -e $top/$f || $f == *.test.* || $f == *.spec.* ]] || return 1
-  done
 }
 # changed_files: the files the slice changed against BASE into `changed`, deleted
 # ones too (RISA-1574), and those into `gone`; the tests naming the scripts among
@@ -443,6 +464,9 @@ fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
 narrow=0 by_diff=0 own_files=() unit=()
+if raw=$(slice_field_raw) && [[ -n $raw ]] && prose_field "$raw"; then
+  echo "The slice's Check field, $raw, is neither files nor a command: the slice check runs as for a slice with no Check field."
+fi
 if own=$(slice_check); then
   IFS=', ' read -r -a entries <<< "$own"
   if names_files "${entries[@]}"; then
