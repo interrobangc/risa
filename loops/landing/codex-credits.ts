@@ -11,7 +11,7 @@
 // landings since `since` when the run log can be read (land-end events that
 // landed a PR). Anything else (waiting, stale, a carried clean) leaves it be.
 //
-//   node codex-credits.mjs --mark <file> --asks <dir> --log <run log> --cmd <risa>
+//   node landing/codex-credits.ts --mark <file> --asks <dir> --log <run log> --cmd <risa>
 //     --branch <b> --pr <n>   the verdict's JSON on stdin
 //
 // It prints a line when it files a report; a failure warns on stderr and exits 0:
@@ -20,15 +20,26 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { topicOfBranch } from "./run-log.mjs";
+import { isMain } from "../is-main.mjs";
+import { topicOfBranch } from "../run-log.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** Did Codex itself answer on the head: a findings verdict, or a clean one not carried from an older head? */
-export const realReview = (v) => v.state === "findings" || (v.state === "clean" && !v.carriedFrom);
+/** The verdict fields the mark reads (codex-review.mjs's verdict). */
+export type Verdict = {
+  state?: string;
+  carriedFrom?: string | null;
+  outOfCreditsAt?: string | null;
+  headSha?: string | null;
+};
 
-const readMark = (file) => {
+/** The mark file's content: {} when it can't be parsed. */
+type Mark = { since?: string; pr?: number; head?: string | null; branch?: string };
+
+/** Did Codex itself answer on the head: a findings verdict, or a clean one not carried from an older head? */
+export const realReview = (v: Verdict) => v.state === "findings" || (v.state === "clean" && !v.carriedFrom);
+
+const readMark = (file: string): Mark | null => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {
@@ -37,8 +48,8 @@ const readMark = (file) => {
 };
 
 /** PR landings in the run log at or after since, or null when the log can't be read. */
-export function landingsSince(log, since) {
-  let text;
+export function landingsSince(log: string, since: string) {
+  let text: string;
   try {
     text = readFileSync(log, "utf8");
   } catch {
@@ -62,7 +73,17 @@ export function landingsSince(log, since) {
  * What a verdict does to the mark: { report, topic } to file, or null. Writes or
  * removes the mark file as it goes; file(text, topic) files the report.
  */
-export function noteVerdict(v, { mark, log, cmd = "risa", branch, pr, now = new Date() }) {
+export function noteVerdict(
+  v: Verdict,
+  {
+    mark,
+    log,
+    cmd = "risa",
+    branch,
+    pr,
+    now = new Date(),
+  }: { mark: string; log: string; cmd?: string; branch: string; pr: number; now?: Date },
+) {
   const topic = topicOfBranch(branch) || "review";
   if (v.state === "out-of-credits") {
     const since = v.outOfCreditsAt || now.toISOString();
@@ -72,7 +93,7 @@ export function noteVerdict(v, { mark, log, cmd = "risa", branch, pr, now = new 
         flag: "wx",
       });
     } catch (e) {
-      if (e.code === "EEXIST") return null; // There already: this outage is reported.
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") return null; // There already: this outage is reported.
       throw e;
     }
     return {
@@ -97,7 +118,7 @@ export function noteVerdict(v, { mark, log, cmd = "risa", branch, pr, now = new 
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
-  const opt = (name) => {
+  const opt = (name: string) => {
     const i = args.indexOf(`--${name}`);
     return i >= 0 ? args[i + 1] : undefined;
   };
@@ -113,7 +134,7 @@ if (isMain(import.meta.url)) {
     if (out) {
       const r = spawnSync(
         process.execPath,
-        [join(HERE, "ask.mjs"), "ask", "--topic", out.topic, "--report", out.report],
+        [join(HERE, "..", "ask.mjs"), "ask", "--topic", out.topic, "--report", out.report],
         {
           stdio: ["ignore", "ignore", "inherit"],
           env: { ...process.env, RISA_ASKS_DIR: process.env.RISA_ASKS_DIR || opt("asks") },
@@ -123,6 +144,6 @@ if (isMain(import.meta.url)) {
       else console.error(`review: told the user: ${out.report}`);
     }
   } catch (e) {
-    console.error(`review: the out-of-credits mark failed (${e.message}); ignored`);
+    console.error(`review: the out-of-credits mark failed (${(e as Error).message}); ignored`);
   }
 }

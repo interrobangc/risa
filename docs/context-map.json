@@ -206,7 +206,6 @@
       "name": "landing",
       "purpose": "Landing a branch and shipping a release: land.sh and its gates, the landing queue and journal, PRs and Codex review, ships, pins, releases and installs.",
       "modules": [
-        "loops/codex-credits.mjs",
         "loops/codex-review.mjs",
         "loops/cross-gate.mjs",
         "loops/cross.mjs",
@@ -226,6 +225,7 @@
         "loops/land-skeptic.mjs",
         "loops/land.sh",
         "loops/landed.mjs",
+        "loops/landing/codex-credits.ts",
         "loops/landing/land-quarantine.ts",
         "loops/landing/pin-bump.ts",
         "loops/landing/release-cmd.ts",
