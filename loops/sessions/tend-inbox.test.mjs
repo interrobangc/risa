@@ -6,12 +6,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { inboxPending } from "./tend-inbox.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { inboxPending } from "./tend-inbox.ts";
+import { testTempDir } from "../test-temp.mjs";
 
-const BACKLOG = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",

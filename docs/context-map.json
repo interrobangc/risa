@@ -304,10 +304,10 @@
         "loops/session-requests.mjs",
         "loops/session.sh",
         "loops/sessions.mjs",
+        "loops/sessions/tend-inbox.ts",
         "loops/slice-context.mjs",
         "loops/slice-handoff.mjs",
         "loops/slice-session.mjs",
-        "loops/tend-inbox.mjs",
         "loops/tend.mjs",
         "loops/watch.mjs"
       ]
