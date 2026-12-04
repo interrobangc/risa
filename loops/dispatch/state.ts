@@ -25,6 +25,7 @@ import type { MachineState } from "../fleet-machine.mjs";
 import type { Claim } from "../resume.mjs";
 import type { LandIdleState } from "../land-idle.mjs";
 import type { StandingRun } from "../dispatch-pick.mjs";
+import type { Offer } from "../fleet-claims.mjs";
 
 /**
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
@@ -184,6 +185,8 @@ export type DispatchState = {
   stopRequest?: { pid: number; by: string } | null;
   designSent?: Record<string, string>;
   standing?: Record<string, StandingRun>;
+  hubDown?: boolean;
+  offer?: Offer | null;
 };
 
 export function readState(file: string): DispatchState {
