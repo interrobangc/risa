@@ -21,6 +21,8 @@ export const ROUTE_FILES = [
   "loops/cli.ts",
   "loops/here.ts",
   "loops/commands.ts",
+  // the converted commands' module (ddd-command-router-1-3)
+  "loops/arms.ts",
 ];
 /**
  * The help-text module (ddd-command-router-1-2): prd.sh's usage text, word for word, as

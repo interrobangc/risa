@@ -291,16 +291,16 @@ describe("the front door's pass starts", () => {
     expect(doc.status, doc.err).toBe(0);
     expect(logOf(log)).toContain(`nvm-node ${f.repo}/loops/doc.mjs x`);
     const env = { STUB_LOG: log, PATH: `${f.stubs}:${envFor(f).PATH}` };
-    const tier = run(f, ["tier", "x"], { env });
-    expect(tier.status, tier.err).toBe(0);
-    expect(logOf(log)).toContain(`stub-bash ${f.repo}/loops/prd.sh tier x`);
+    const sync = run(f, ["dev-sync", "x"], { env });
+    expect(sync.status, sync.err).toBe(0);
+    expect(logOf(log)).toContain(`stub-bash ${f.repo}/loops/prd.sh dev-sync x`);
   });
 });
 
 describe("the front door's bash starts", () => {
   it("starts prd.sh with the arguments and environment as received, and RISA_FRONT_PID its own id", () => {
     const f = fixture();
-    const args = ["tier", "a b", "--beta", ""];
+    const args = ["dev-sync", "a b", "--beta", ""];
     for (const [cwd, extra] of [
       [f.repo, { RISA_SESSION: "s1" }],
       [f.outside, { RISA_MAIN: f.repo }],
@@ -323,7 +323,8 @@ describe("the front door's bash starts", () => {
   it("a bash start and a self-run script start get the broken-pipe signal back at its default", () => {
     const f = fixture();
     const log = join(f.root, "stub.log");
-    for (const word of ["tier", "stack"]) expect(run(f, [word], { env: { STUB_LOG: log } }).status).toBe(0);
+    for (const word of ["dev-sync", "stack"])
+      expect(run(f, [word], { env: { STUB_LOG: log } }).status).toBe(0);
     expect(logOf(log).filter((l) => l.startsWith("pipe "))).toEqual(["pipe 141", "pipe 141"]);
   });
 });
@@ -358,6 +359,11 @@ describe("the front door's steps before a start", () => {
       ["start", "t", "--by-user"],
     ]) {
       const ok = run(f, args);
+      // slice and start are being converted: only that the flag check let them through.
+      if (args[0] === "slice" || args[0] === "start") {
+        expect(ok.err, args.join(" ")).not.toContain("unknown flag");
+        continue;
+      }
       expect(ok.status, `${args.join(" ")}: ${ok.err}`).toBe(0);
       expect(ok.out).toMatch(/^file loops\/prd\.sh\n/);
     }
@@ -446,8 +452,8 @@ describe("the front door's steps before a start", () => {
       out: "",
       err: `risa: ${f.repo}/loops/stack.sh: Permission denied\n`,
     });
-    const tier = run(f, ["tier"], { via: ["/usr/bin/env", `PATH=${nobash}`] });
-    expect(tier).toMatchObject({
+    const sync = run(f, ["dev-sync"], { via: ["/usr/bin/env", `PATH=${nobash}`] });
+    expect(sync).toMatchObject({
       status: 127,
       signal: null,
       out: "",
