@@ -790,6 +790,52 @@ describe("Codex's fixes to wave 1", () => {
     expect(only(w, fresh)).toMatchObject({ kind: "merge", slice: 1, head: "a2" });
   });
 
+  it("dropping a slice already merged into the topic branch hands the wave back, never lands it (RISA-2070)", () => {
+    let w = wave([1, 2]);
+    const f = facts({ slices: { 1: ready("a1") } });
+    w = apply(w, only(w, f), { sha: "m1" });
+    expect(w.slices[0]).toMatchObject({ state: "merged", mergeSha: "m1" });
+    w = structuredClone(w);
+    w.exceptions.push({ id: "e1", case: "send-back", slice: 1, state: "open", wakes: [], tries: 0 });
+    w = apply(w, { kind: "resolve", exception: "e1", by: "drop" }, {}, 12);
+    expect(w.slices[0].state).toBe("dropped");
+    expect(w.backAsked).toMatchObject({ by: "lander" });
+    expect(w.backAsked.why).toMatch(/slice 1 was dropped after its merge m1/);
+    const steps = nextSteps(w, f);
+    expect(kinds(steps)).toEqual(["hand-back"]);
+    expect(kinds(steps)).not.toContain("pr");
+  });
+
+  it("dropping a slice sent back after its merge hands the wave back too (RISA-2070)", () => {
+    let { w, f } = landing(true);
+    w = structuredClone(w);
+    w.landing.pr = true;
+    w.landing.noReview = true;
+    w.slices[0].head = "a1";
+    const sent = {
+      ...f,
+      slices: { 1: ready("a1", { review: { head: "a1", verdict: "send-back", at: at(6) } }) },
+    };
+    w = apply(w, only(w, sent));
+    w = apply(w, { kind: "resolve", exception: "e1", by: "send-back", reason: "knead longer" }, {}, 12);
+    expect(w.slices[0].state).toBe("working");
+    w = structuredClone(w);
+    w.exceptions.push({ id: "e2", case: "stalled", slice: 1, state: "open", wakes: [], tries: 0 });
+    w = apply(w, { kind: "resolve", exception: "e2", by: "drop" }, {}, 14);
+    expect(w.backAsked?.why).toMatch(/after its merge/);
+    expect(kinds(nextSteps(w, sent))).toEqual(["hand-back"]);
+  });
+
+  it("dropping a slice never merged lets the wave go on without a hand-back", () => {
+    let w = wave([1, 2]);
+    const f = facts({ slices: { 1: ready("a1") } });
+    w = structuredClone(apply(w, only(w, f), { sha: "m1" }));
+    w.exceptions.push({ id: "e1", case: "stalled", slice: 2, state: "open", wakes: [], tries: 0 });
+    w = apply(w, { kind: "resolve", exception: "e1", by: "drop" }, {}, 12);
+    expect(w.slices[1].state).toBe("dropped");
+    expect(w.backAsked).toBeNull();
+  });
+
   it("a wave whose slices are all dropped asks for a hand-back, then goes back (RISA-2053)", () => {
     let w = structuredClone(wave([1, 2]));
     for (const s of w.slices) s.state = "dropped";
