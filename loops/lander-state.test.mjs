@@ -75,6 +75,14 @@ function fullWave(machine = "oven-a") {
   w.slices[2].head = "c3c3c3c3c3";
   w.slices[2].mergeSha = "m3m3m3m3m3";
   w.slices[3].state = "dropped";
+  w.lines.push({
+    at: iso(T0),
+    step: "verdict",
+    slice: 3,
+    head: "c3c3c3c3c3",
+    verdict: "pass",
+    why: "does what BAKE-3 asks",
+  });
   w.slices[4].limited = true;
   w.exceptions = [
     ex(1, "red-check", 1, { exit: 1, head: "a1a1a1a1a1" }),
@@ -126,6 +134,7 @@ describe("digest", () => {
       expect(out).toContain(bit);
     for (const e of endings("crust")) expect(out).toContain(e);
     expect(out).toContain("m3m3m3m");
+    expect(out).toMatch(/^slice 3 .*review pass at c3c3c3c \(does what BAKE-3 asks\)/m);
   });
 
   it("keeps every open exception and stays under 61 lines with 30 closed ones", () => {

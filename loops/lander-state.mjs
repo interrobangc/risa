@@ -70,9 +70,26 @@ function sliceLine(/** @type {any} */ wave, /** @type {any} */ s, /** @type {any
   const item = [s.id, s.title ? `"${s.title}"` : null].filter(Boolean).join(" ") || "no item";
   const head = s.head ?? facts.slices?.[s.n]?.handoff?.head ?? facts.slices?.[s.n]?.tip ?? null;
   const limited = s.limited ? ", limited" : "";
+  const v = lastVerdict(wave, s.n);
+  const review = v ? `, review ${v.verdict} at ${short(v.head)}${v.why ? ` (${text(v.why)})` : ""}` : "";
   return clip(
-    `slice ${s.n} ${item}: ${s.state}${limited}, head ${short(head)}, merge ${short(s.mergeSha)}, waits on ${waitsOn(wave, s, facts)}`,
+    `slice ${s.n} ${item}: ${s.state}${limited}, head ${short(head)}, merge ${short(s.mergeSha)}, waits on ${waitsOn(wave, s, facts)}${review}`,
   );
+}
+
+/** Slice N's last verdict as data, or null. */
+function verdictOf(/** @type {any} */ wave, /** @type {number} */ n) {
+  const v = lastVerdict(wave, n);
+  return v ? { verdict: v.verdict, head: v.head ?? null, why: v.why ?? null } : null;
+}
+
+/** Slice N's last diff review verdict, from the step lines (slice 5's `verdict` line), or null. */
+function lastVerdict(/** @type {any} */ wave, /** @type {number} */ n) {
+  for (let i = (wave.lines?.length ?? 0) - 1; i >= 0; i--) {
+    const l = wave.lines[i];
+    if (l.step === "verdict" && l.slice === n && l.verdict) return l;
+  }
+  return null;
 }
 
 /** An open exception's evidence, as lines (the first indented once). */
@@ -210,6 +227,7 @@ export function digestJson(wave, facts = {}, { fromUser = [], head = [] } = {}) 
       mergeSha: s.mergeSha ?? null,
       limited: Boolean(s.limited),
       reason: s.reason ?? null,
+      review: verdictOf(wave, s.n),
       waits: waitsOn(wave, s, facts),
     })),
     exceptions: wave.exceptions.map((/** @type {any} */ e) => ({
