@@ -147,7 +147,7 @@ export const routes: Route[] = [
   front("workspace", "landing", "loops/workspace.mjs"),
   // prd.sh's case
   script("status", "commands", "loops/ls.sh", { spellings: ["ls"], gone: true }),
-  bash("status-watch", "commands"),
+  ts("status-watch", "commands", "loops/arms.ts"),
   script("ready", "landing", "loops/ready.sh", { notices: true }),
   ts("watch", "sessions", "loops/arms.ts"),
   ts("metrics", "cost", "loops/arms.ts"),
@@ -199,7 +199,7 @@ export const routes: Route[] = [
   ts("slice", "commands", "loops/arms.ts", { notices: true }),
   node("home", "fleet", "loops/home.mjs"),
   bash("hotfix", "sessions", { gone: true }),
-  bash("start", "commands", { gone: true }),
+  ts("start", "commands", "loops/arms.ts", { gone: true }),
   bash("check", "checks", { notices: true }),
   bash("sync", "commands", { notices: true }),
   node("tend", "sessions", "loops/tend.mjs", { defaults: [asksDir], gone: true }),
