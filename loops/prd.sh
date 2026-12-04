@@ -57,8 +57,6 @@ use_node || true
 # setup, so only a bash command arrives here.
 if [[ ${1:-} == --route && $# -ge 2 ]]; then shift 2; fi
 cmd=${1:-help}; (($#)) && shift
-# The notice board's folder, for the notice arm (the board itself runs in the front door).
-notices_dir=${RISA_NOTICES_DIR:-$loops/.notices}
 case $cmd in
   status-watch)
     every=${1:-5}
@@ -73,23 +71,8 @@ case $cmd in
       sleep "$every"
     done
     ;;
-  watch)
-    t=""
-    [[ ${1:-} == "" || ${1:-} == -* ]] || { t=$1; shift; }
-    if [[ -z $t ]]; then h=$(here_name); [[ -n $h ]] || die "watch: name a topic, or run it inside its worktree"; t=$(topic_of "$h"); fi
-    RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-      exec node "$bin/watch.mjs" "$t" "$@" ;;
-  metrics)
-    exec node "$bin/metrics.mjs" --main "$main" --run-log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
-      --check-log "${RISA_CHECK_LOG:-$loops/.check-times.log}" \
-      --flake-log "${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}" "$@" ;;
   # The project's dev server and test database, through the config's hooks.
   serve) serve_stack "$@"; exit $? ;;
-  wait)
-    kind=check
-    [[ ${1:-} == "" || ${1:-} == -* ]] || { kind=$1; shift; }
-    exec "$bin/lease.sh" wait "$kind" "$@"
-    ;;
   test-db | testdb)
     # The hook runs from the main checkout, so `use`/`create` with no name name the
     # .loops worktree the shell is in (RISA-1582).
@@ -98,19 +81,6 @@ case $cmd in
       [[ -z $here ]] || set -- "$1" "$here"
     fi
     stack_hook testDb "$@"; exit $?
-    ;;
-  queue) work_switch queue; exec node "$bin/queue.mjs" "$@" ;;
-  status-trim)
-    t=""
-    [[ ${1:-} == "" || ${1:-} == -* ]] || { t=$1; shift; }
-    if [[ -z $t ]]; then h=$(here_name); [[ -n $h ]] || die "status-trim: name a topic, or run it inside its worktree"; t=$(topic_of "$h"); fi
-    exec node "$bin/status-trim.mjs" "$t" "$@"
-    ;;
-  anchors)
-    t=""
-    [[ ${1:-} == "" || ${1:-} == -* ]] || { t=$1; shift; }
-    if [[ -z $t ]]; then h=$(here_name); [[ -n $h ]] || die "anchors: name a topic, or run it inside its worktree"; t=$(topic_of "$h"); fi
-    exec node "$bin/anchors.mjs" "$t" --base "$trunk" --plans "$(config_get paths.plans)" "$@"
     ;;
   tier)
     tbase=$trunk
@@ -243,7 +213,6 @@ case $cmd in
     prompt_text=$("$bin/prompt.sh" inbox)
     cd "$dir" && RISA_MAIN=$main exec "$wrapper" inbox --kind inbox ${managed[@]+"${managed[@]}"} -- --model "$model" --remote-control inbox "$prompt_text"
     ;;
-  slice) work_switch slice; exec "$bin/new.sh" slice "$@" ;;
   hotfix)
     name=${1:?"usage: ${prd_cmd} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] [\"<the fix>\"]"}; shift
     open=0 fix="" model=$agent_model by="" item=""
@@ -623,36 +592,6 @@ $item_notes}"
       echo "Merged $trunk into $branch. If seeds or migrations changed: $(project_command datastoreReset). Then: ${prd_cmd} check"
     fi
     relink_types "$dir" "$sync_before"
-    ;;
-  ask | asks | answer)
-    # The asking session and topic default to the worktree's: plan-<t> → plan-<t>, else prd-<topic>.
-    export RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks}
-    export RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
-    here=$(here_name) here_args=()
-    if [[ $cmd == ask && -n $here ]]; then
-      if [[ $here == plan-* ]]; then here_args=(--here-topic "${here#plan-}" --here-session "$here")
-      else here_topic=$(topic_of "$here"); here_args=(--here-topic "$here_topic" --here-session "prd-$here_topic"); fi
-    fi
-    exec node "$bin/ask.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
-    ;;
-  skeptic)
-    # The recording session and topic default to the worktree's, as for ask.
-    export RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
-    here=$(here_name) here_args=()
-    if [[ ${1:-} == record && -n $here ]]; then
-      if [[ $here == plan-* ]]; then here_args=(--here-topic "${here#plan-}" --here-session "$here")
-      else here_topic=$(topic_of "$here"); here_args=(--here-topic "$here_topic" --here-session "prd-$here_topic"); fi
-    fi
-    exec node "$bin/skeptic.mjs" "$@" ${here_args[@]+"${here_args[@]}"}
-    ;;
-  notice | notices)
-    # The posting session and topic default to the worktree's, as for ask.
-    here=$(here_name) here_args=()
-    if [[ $cmd == notice && -n $here ]]; then
-      if [[ $here == plan-* ]]; then here_args=(--here-topic "${here#plan-}" --here-session "$here")
-      else here_topic=$(topic_of "$here"); here_args=(--here-topic "$here_topic" --here-session "prd-$here_topic"); fi
-    fi
-    RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
   # The route table names a bash command this case has no arm for.
   *) echo "risa: $cmd: the front door sent a command prd.sh has no arm for" >&2; exit 1 ;;
