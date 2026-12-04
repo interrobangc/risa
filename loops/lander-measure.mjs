@@ -3,7 +3,9 @@
 // files one report (`risa ask --report`): for each topic with lander waves, its orchestration
 // messages since its first lander wave (`risa cost <topic> --json --since <day>`) over its
 // waves, its wakes per wave from the events, the two targets and the checkpoint line; then
-// one `lander-measure` event, written `once`, keeps it to one report.
+// one `lander-measure` event, written `once`, keeps it to one report. Before filing, a
+// project-wide claim (one atomic create beside the run log) keeps two topics' after-land jobs
+// due at once to one report: the loser files none and says so.
 //
 //   measureDue(events)   true at ten or more `lander` events and no `lander-measure`
 //   fileMeasure(deps)    the report and the event (nothing when not due)
@@ -12,6 +14,8 @@
 // come from DEPS: `run` is this release's own prd.sh (tests pass a fake); `appendEvent` may
 // be replaced. A cost command that fails puts the command in the report where its number
 // would be.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { readRunLog } from "./report.mjs";
 import { appendEvent, runLogPath } from "./run-log.mjs";
 
@@ -33,8 +37,19 @@ export function measureDue(events) {
 }
 
 /**
- * The topics of EVENTS' `lander` events, in order of their first: each with the day of its
- * first event (YYYY-MM-DD), its waves and its wakes.
+ * The UTC day (YYYY-MM-DD) event E's wave started: its `startedAt`, else its own `time`.
+ * @param {any} e
+ */
+function startDay(e) {
+  const at = Date.parse(String(e.startedAt ?? ""));
+  if (Number.isFinite(at)) return new Date(at).toISOString().slice(0, 10);
+  return String(e.time ?? "").slice(0, 10);
+}
+
+/**
+ * The topics of EVENTS' `lander` events, in order of their first: each with the day its
+ * earliest wave started (YYYY-MM-DD; an event without `startedAt` counts its own time, so a
+ * wave crossing midnight keeps its earlier messages), its waves and its wakes.
  * @param {any[]} events @returns {{ topic: string, since: string, waves: number, wakes: number }[]}
  */
 export function landerTopics(events) {
@@ -42,9 +57,10 @@ export function landerTopics(events) {
   const by = new Map();
   for (const e of events) {
     if (e?.kind !== "lander" || !e.topic) continue;
+    const day = startDay(e);
     let t = by.get(e.topic);
-    if (!t)
-      by.set(e.topic, (t = { topic: e.topic, since: String(e.time ?? "").slice(0, 10), waves: 0, wakes: 0 }));
+    if (!t) by.set(e.topic, (t = { topic: e.topic, since: day, waves: 0, wakes: 0 }));
+    else if (day && (!t.since || day < t.since)) t.since = day;
     t.waves++;
     t.wakes += Number(e.wakes) || 0;
   }
@@ -93,6 +109,24 @@ export function measureText(topics) {
 }
 
 /**
+ * Claim the project's one measure for TOPIC: one atomic create of a file beside the run log
+ * LOG, holding the claiming topic. Returns the topic holding the claim, TOPIC when it won (or
+ * held it already: its own job run again after a kill files the report it claimed).
+ * @param {string} log @param {string} topic
+ */
+export function claimMeasure(log, topic) {
+  const file = `${log}.measure-claim`;
+  mkdirSync(dirname(file), { recursive: true });
+  try {
+    writeFileSync(file, topic, { flag: "wx" });
+    return topic;
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+  }
+  return readFileSync(file, "utf8").trim() || "?";
+}
+
+/**
  * File the measure when due: one report and one `lander-measure` event. TOPIC is the topic
  * the report is filed under (the wave that made it due). Returns what it did, in a few words.
  * @param {{ run: (args: string[]) => { status: number | null, stdout: string, stderr: string },
@@ -103,6 +137,8 @@ export function fileMeasure(deps) {
   const log = runLogPath(deps.env, deps.mainDir);
   const events = readRunLog(log);
   if (!measureDue(events)) return { filed: false, said: "no measure due" };
+  const holder = claimMeasure(log, deps.topic);
+  if (holder !== deps.topic) return { filed: false, said: `measure already claimed by ${holder}` };
   const topics = landerTopics(events).map((t) => {
     const args = ["cost", t.topic, "--json", "--since", t.since];
     const cmd = `risa ${args.join(" ")}`;

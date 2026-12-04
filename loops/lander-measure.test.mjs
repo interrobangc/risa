@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as landSeam from "./lander-land.mjs";
-import { CHECKPOINT_LINE, fileMeasure, measureDue } from "./lander-measure.mjs";
+import { CHECKPOINT_LINE, fileMeasure, landerTopics, measureDue } from "./lander-measure.mjs";
 import { newWave, nextSteps, applyResult } from "./lander-plan.mjs";
 import { readWave, writeWave } from "./lander-store.mjs";
 import { doJob } from "./lander.mjs";
@@ -83,6 +83,30 @@ describe("measureDue", () => {
   });
 });
 
+describe("landerTopics", () => {
+  it("since is the day the earliest wave started, so a wave crossing midnight keeps its first day", () => {
+    const events = [
+      {
+        kind: "lander",
+        topic: "crust",
+        time: "2026-12-05T00:20:00.000Z",
+        startedAt: "2026-12-04T23:10:00.000Z",
+      },
+      {
+        kind: "lander",
+        topic: "crust",
+        time: "2026-12-06T10:00:00.000Z",
+        startedAt: "2026-12-06T09:00:00.000Z",
+      },
+      { kind: "lander", topic: "crumb", time: "2026-12-07T08:00:00.000Z" },
+    ];
+    expect(landerTopics(events).map((t) => [t.topic, t.since])).toEqual([
+      ["crust", "2026-12-04"],
+      ["crumb", "2026-12-07"],
+    ]);
+  });
+});
+
 describe("fileMeasure", () => {
   it("nine events: not due, nothing filed; ten: one report and one lander-measure event; again: none", () => {
     const { log } = runLog(9, { wakes: (i) => (i === 0 ? 3 : 0) });
@@ -136,6 +160,36 @@ describe("fileMeasure", () => {
     );
     expect(text).toContain("crumb: 8 orchestrator messages per wave (40 over 5)");
     expect(events(log).filter((e) => e.kind === "lander-measure")).toHaveLength(1);
+  });
+
+  it("two topics' jobs at once: the second, after the first's claim and before its event, files none", () => {
+    const { log } = runLog(10, { topic: (i) => (i < 5 ? "crust" : "crumb") });
+    const env = { RISA_RUN_LOG: log };
+    const f = runner({ crust: 50, crumb: 40 });
+    // crust's job claims, then is overtaken while its report is filing: crumb's job runs whole.
+    let second;
+    const run = (/** @type {string[]} */ args) => {
+      if (args[0] === "ask" && !second) second = fileMeasure({ run: f.run, env, topic: "crumb" });
+      return f.run(args);
+    };
+    expect(fileMeasure({ run, env, topic: "crust" }).filed).toBe(true);
+    expect(second?.filed).toBe(false);
+    expect(f.reports).toHaveLength(1);
+    expect(events(log).filter((e) => e.kind === "lander-measure")).toHaveLength(1);
+  });
+
+  it("a job killed after its claim files the report when run again; another topic still files none", () => {
+    const { log } = runLog(10);
+    const env = { RISA_RUN_LOG: log };
+    const f = runner({ crust: 50 });
+    const dying = (/** @type {string[]} */ args) => {
+      if (args[0] === "ask") throw new Error("killed while filing");
+      return f.run(args);
+    };
+    expect(() => fileMeasure({ run: dying, env, topic: "crust" })).toThrow("killed");
+    expect(fileMeasure({ run: f.run, env, topic: "crumb" }).filed).toBe(false);
+    expect(fileMeasure({ run: f.run, env, topic: "crust" }).filed).toBe(true);
+    expect(f.reports).toHaveLength(1);
   });
 });
 
@@ -248,6 +302,7 @@ describe("the after-landing job's measure part", () => {
       "measure",
     ]);
     expect(parts[5].result).toBe("measure report a2");
+    expect(events(x.log).at(-2)).toMatchObject({ kind: "lander", wave: 10, startedAt: x.read().startedAt });
     expect(x.tick().state).toBe("landed");
   }, 30_000);
 
