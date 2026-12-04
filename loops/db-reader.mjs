@@ -1,5 +1,5 @@
 // `risa db reader [--dry-run] [--rotate]` (hub-readonly): the hub's read-only role
-// `fleet_read` (hub-reader.mjs) made on the hub's machine, and its URL handed over.
+// `fleet_read` (store/hub-reader.ts) made on the hub's machine, and its URL handed over.
 //
 // Built as `risa db setup` is (db-setup.mjs): the facts are read first (readFacts), through
 // psql on the server's local socket as its owner, in the hub URL's database; readerSteps
@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isHubHost } from "./db-dump.mjs";
 import { READER_HBA_LINE, appendHba, hbaHas, realRun } from "./db-setup.mjs";
-import { READER, readerStatements } from "./hub-reader.mjs";
+import { READER, readerStatements } from "./store/hub-reader.ts";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
 

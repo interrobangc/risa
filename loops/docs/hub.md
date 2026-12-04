@@ -96,7 +96,7 @@ After 03:00 the hub's tender runs `risa db dump` (`pg_dump -Fc` to `~/.risa/hub-
 
 A reader (risa-console) logs in as `fleet_read`: read-only, 5 s statements, 8 connections, `select` on schema `fleet_read` alone.
 
-`risa db reader [--dry-run] [--rotate]` (hub's machine, after `risa db migrate`, as the server's owner): the role (generated password), grants, `host fleet fleet_read 100.64.0.0/10 scram-sha-256` in `pg_hba.conf` and a reload, the URL in `~/.risa/hub-read-url` (0600). `--rotate`: a new password. Till then `risa db status` and `db migrate` end `reader: missing (…)`. Elsewhere: that line, a reload, `readerStatements`' SQL (`hub-reader.mjs`).
+`risa db reader [--dry-run] [--rotate]` (hub's machine, after `risa db migrate`, as the server's owner): the role (generated password), grants, `host fleet fleet_read 100.64.0.0/10 scram-sha-256` in `pg_hba.conf` and a reload, the URL in `~/.risa/hub-read-url` (0600). `--rotate`: a new password. Till then `risa db status` and `db migrate` end `reader: missing (…)`. Elsewhere: that line, a reload, `readerStatements` (`store/hub-reader.ts`).
 
 The views and their columns: `db/migrations/007-read-views.sql` (`sessions`, `accounts`: unexpired). JSON values are text but `pid`, `headroom`, `sessions` (numeric), `logged_in` (boolean).
 
