@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "no
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { makeRepo } from "./sample-project/repo.mjs";
+import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
@@ -95,5 +95,78 @@ describe("prd.sh <command> --help and an unknown command", () => {
     expect(none.status).toBe(0);
     expect(none.out).toBe(run(f, "loops/prd.sh", ["help"]).out);
     expect(none.out).toMatch(/^ {4}report "<what>"/m);
+  });
+});
+
+// The help text, byte for byte (ddd-command-router-1-2): `help` in the sample project, and
+// in a copy whose config changes each of the eight names the text prints, with TRUNK set
+// to a ninth that wins over the config's trunk. Taken from prd.sh's heredoc before the
+// text moved to loops/usage.ts; after a deliberate help change only, regenerate with
+// `pnpm exec vitest run --project tooling:unit loops/prd-help.test.mjs -u` and review the diff.
+const GOLDEN = fileURLToPath(new URL("./sample-project/usage-golden.txt", import.meta.url));
+const NAMES_GOLDEN = fileURLToPath(new URL("./sample-project/usage-names-golden.txt", import.meta.url));
+/** The changed config's eight names, and TRUNK's value. */
+const CHANGED = {
+  tool: { prd: "acme", backlog: "acme queue" },
+  idPrefix: "ACM",
+  prefixes: { prd: "feat/", slice: "piece/", plan: "sketch/", hotfix: "patch/" },
+  trunk: "stem",
+  TRUNK: "mainline",
+};
+
+/** A sample repo (CONFIG: another config file) and an empty HOME; its paths. */
+function sample(/** @type {string | undefined} */ config) {
+  const root = realpathSync(testTempDir("prd-help-sample-"));
+  const repo = join(root, "repo");
+  makeRepo(repo, config ? { config } : {});
+  const home = join(root, "home");
+  mkdirSync(home);
+  return { root, repo, home };
+}
+
+/** The sample config with CHANGED's names, written in a temp folder; its path. */
+function changedConfig() {
+  const c = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  c.tool = { ...c.tool, ...CHANGED.tool };
+  c.backlog.idPrefix = CHANGED.idPrefix;
+  c.branches.prefixes = CHANGED.prefixes;
+  c.branches.trunk = CHANGED.trunk;
+  const dir = realpathSync(testTempDir("prd-help-config-"));
+  const file = join(dir, "risa.json");
+  writeFileSync(file, `${JSON.stringify(c, null, 2)}\n`);
+  return file;
+}
+
+/** `prd.sh ARGS` in S's repo, no RISA_* or TRUNK inherited (EXTRA: more variables). */
+function inSample(
+  /** @type {ReturnType<typeof sample>} */ s,
+  /** @type {string[]} */ args,
+  /** @type {Record<string, string>} */ extra = {},
+) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_") && k !== "TRUNK"),
+  );
+  const r = runGroup("bash", [join(s.repo, "loops/prd.sh"), ...args], {
+    cwd: s.repo,
+    encoding: "utf8",
+    env: { ...env, HOME: s.home, RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1", ...extra },
+    limit: 30,
+  });
+  return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
+}
+
+describe("the help text, byte for byte", () => {
+  it("help prints the golden text in the sample project", async () => {
+    const r = inSample(sample(), ["help"]);
+    expect(r.status, r.err).toBe(0);
+    await expect(r.out).toMatchFileSnapshot(GOLDEN);
+  });
+
+  it("help prints the changed config's names and TRUNK's value, not the config's trunk", async () => {
+    const r = inSample(sample(changedConfig()), ["help"], { TRUNK: CHANGED.TRUNK });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(CHANGED.TRUNK);
+    expect(r.out).not.toMatch(new RegExp(`\\b${CHANGED.trunk}\\b`));
+    await expect(r.out).toMatchFileSnapshot(NAMES_GOLDEN);
   });
 });
