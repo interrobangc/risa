@@ -39,7 +39,7 @@ import {
   swapActions,
   swapGraceMs,
 } from "./drain.mjs";
-import { resumeDecision } from "./resume.mjs";
+import { resumeDecision } from "./dispatch/resume-decision.ts";
 import { markStalled, mergeReadings, readReadings } from "./usage.mjs";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";

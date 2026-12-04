@@ -24,34 +24,61 @@
 //     the branch and `land --resume <branch>`) and records it (`journalReported`: the journal's
 //     branch and start), so that journal is never reported again; a live journal only waits, and
 //     a new journal for the branch (another start) reports again.
-import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "./drain.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
-import { stallHolds, timeOf } from "./usage.mjs";
-import { branchKinds, toolCmd } from "./config.mjs";
+import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "../drain.mjs";
+import { ROTATING_GRACE_MS } from "../dispatch-pick.mjs";
+import { stallHolds, timeOf } from "../usage.mjs";
+import { branchKinds, toolCmd } from "../config.mjs";
 
+/** a landing journal: the session its branch belongs to, its start, whether its pid runs */
+export type ResumeJournal = { session: string; branch: string; started: string | null; live: boolean };
+export type ResumeMark = {
+  session: string;
+  stalled: {
+    at?: string | number | null;
+    error?: string;
+    resetsAt?: string | number | null;
+    pid?: number | null;
+  };
+};
+export type ResumeSession = {
+  name: string;
+  live: boolean;
+  managed: boolean;
+  pid?: number | null;
+  started?: string | null;
+  rotating?: boolean;
+  rotatingAt?: number | string | null;
+};
 /**
- * @typedef {{ session: string, branch: string, started: string | null, live: boolean }} ResumeJournal
- *   a landing journal: the session its branch belongs to, its start, whether its pid runs
- * @typedef {{ session: string, stalled: { at?: string | number | null, error?: string,
- *   resetsAt?: string | number | null, pid?: number | null } }} ResumeMark
- * @typedef {{ name: string, live: boolean, managed: boolean, pid?: number | null,
- *   started?: string | null, rotating?: boolean, rotatingAt?: number | string | null }} ResumeSession
- * @typedef {{ at: number, since: number | null, pid: number | null, error: string,
- *   termPid?: number | null, termAt?: number | null,
- *   journalReported?: { branch: string, started: string | null } }} Claim
- *   at: when it was claimed; since: when it stalled; pid: the stalled session's; termPid,
- *   termAt: the TERM this resume sent a live one; journalReported: the dead landing journal
- *   already reported for it
- * @typedef {{ type: "end", session: string, pid: number } | { type: "kill", session: string, pid: number }
- *   | { type: "open", session: string, worktree: string, why: string }} ResumeAct
- * @typedef {{ claim: { session: string, claim: Claim }[], clear: string[],
- *   report: { sessions: string[], text: string } | null, drop: { session: string, why: string }[],
- *   acts: ResumeAct[], waits: { session: string, why: string }[],
- *   reports: { session: string, text: string, journal: { branch: string, started: string | null } }[] }} ResumeDecision
+ * at: when it was claimed; since: when it stalled; pid: the stalled session's; termPid,
+ * termAt: the TERM this resume sent a live one; journalReported: the dead landing journal
+ * already reported for it
  */
+export type Claim = {
+  at: number;
+  since: number | null;
+  pid: number | null;
+  error: string;
+  termPid?: number | null;
+  termAt?: number | null;
+  journalReported?: { branch: string; started: string | null };
+};
+export type ResumeAct =
+  | { type: "end"; session: string; pid: number }
+  | { type: "kill"; session: string; pid: number }
+  | { type: "open"; session: string; worktree: string; why: string };
+export type ResumeDecision = {
+  claim: { session: string; claim: Claim }[];
+  clear: string[];
+  report: { sessions: string[]; text: string } | null;
+  drop: { session: string; why: string }[];
+  acts: ResumeAct[];
+  waits: { session: string; why: string }[];
+  reports: { session: string; text: string; journal: { branch: string; started: string | null } }[];
+};
 
 /** prd/<topic> or plan/<topic> → its session (prd-<topic>, plan-<topic>), else null. */
-export const sessionOfBranch = (/** @type {string} */ branch) => {
+export const sessionOfBranch = (branch: string) => {
   const kind = branchKinds().kindOf(branch);
   const topic = kind === "prd" || kind === "plan" ? branchKinds().nameOf(branch, kind) : null;
   return kind && topic && !topic.includes("/") ? `${kind}-${topic}` : null;
@@ -59,15 +86,9 @@ export const sessionOfBranch = (/** @type {string} */ branch) => {
 
 /**
  * This tick's resume. Pure.
- * @param {{ marks: ResumeMark[], sessions: ResumeSession[], worktrees: { name: string, branch: string }[],
- *   rows?: { topic: string, state?: string, flags?: string[] }[], claimed?: Record<string, Claim>,
- *   landing?: Set<string>, journals?: ResumeJournal[], commands?: Set<string> | null,
- *   drain: { state: "normal" | "draining" | "limited", why: string, allow?: string | null }, paused?: boolean, now: number,
- *   endWaitMs?: number }} facts
- *   landing: sessions with a landing marker or a landing under them; commands: live sessions
+ * facts.landing: sessions with a landing marker or a landing under them; commands: live sessions
  *   running a `prd` command (null: the process table couldn't be read); journals: the landing
  *   journals, each with its session and whether its pid runs
- * @returns {ResumeDecision}
  */
 export function resumeDecision({
   marks,
@@ -82,24 +103,41 @@ export function resumeDecision({
   paused = false,
   now,
   endWaitMs = END_WAIT_MS,
-}) {
-  /** @type {ResumeDecision} */
-  const out = { claim: [], clear: [], report: null, drop: [], acts: [], waits: [], reports: [] };
+}: {
+  marks: ResumeMark[];
+  sessions: ResumeSession[];
+  worktrees: { name: string; branch: string }[];
+  rows?: { topic: string; state?: string; flags?: string[] }[];
+  claimed?: Record<string, Claim>;
+  landing?: Set<string>;
+  journals?: ResumeJournal[];
+  commands?: Set<string> | null;
+  drain: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
+  paused?: boolean;
+  now: number;
+  endWaitMs?: number;
+}): ResumeDecision {
+  const out: ResumeDecision = {
+    claim: [],
+    clear: [],
+    report: null,
+    drop: [],
+    acts: [],
+    waits: [],
+    reports: [],
+  };
   const records = new Map(sessions.map((s) => [s.name, s]));
-  /** @type {Map<string, string>} session → its worktree */
-  const trees = new Map();
+  /** session → its worktree */
+  const trees = new Map<string, string>();
   for (const w of worktrees) {
     const s = sessionOfBranch(w.branch);
     if (s) trees.set(s, w.name);
   }
-  const rowOf = (/** @type {string} */ session) =>
-    rows.find((r) => r.topic === session.replace(/^(prd|plan)-/, ""));
-  /** @type {Record<string, Claim>} */
-  const claims = { ...claimed };
+  const rowOf = (session: string) => rows.find((r) => r.topic === session.replace(/^(prd|plan)-/, ""));
+  const claims: Record<string, Claim> = { ...claimed };
 
   // ---- the marks whose reset has passed ----
-  /** @type {string[]} */
-  const hand = [];
+  const hand: string[] = [];
   if (drain.state !== "limited")
     for (const m of [...marks].sort((a, b) => a.session.localeCompare(b.session))) {
       // A swap's mark is reset at once: the session moves to the current account.
@@ -126,8 +164,7 @@ export function resumeDecision({
     };
 
   // ---- each claim ----
-  /** @type {{ session: string, worktree: string, at: number, swap: boolean }[]} */
-  const ready = [];
+  const ready: { session: string; worktree: string; at: number; swap: boolean }[] = [];
   for (const [session, c] of Object.entries(claims)) {
     const rec = records.get(session);
     const worktree = trees.get(session);
@@ -187,7 +224,7 @@ export function resumeDecision({
 }
 
 /** The sessions the pick must leave to the resume: claimed now or before. Pure. */
-export function resumingOf(/** @type {Record<string, Claim>} */ claimed, /** @type {ResumeDecision} */ d) {
+export function resumingOf(claimed: Record<string, Claim>, d: ResumeDecision) {
   const dropped = new Set(d.drop.map((x) => x.session));
   return new Set([...Object.keys(claimed), ...d.claim.map((x) => x.session)].filter((s) => !dropped.has(s)));
 }
