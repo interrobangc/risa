@@ -20,7 +20,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/routes.ts`: each command's kind (front, pass, bash: README) and `--help`, gone-folder, notice facts; a new one is an entry.
+`loops/routes.ts`: each command's kind (front, pass, bash, ts) and `--help`, gone-folder, notice facts; a new one is an entry.
 
 ## The load gate
 
