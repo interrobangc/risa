@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { listMessages, ownMailbox } from "../messages.mjs";
 import { loadConfig, toolCmd } from "../config.mjs";
 import { staleCode } from "./base.ts";
-import type { ContextEntry } from "../dispatch-context.mjs";
+import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "../dispatch-stuck.mjs";
 import type { KeepState } from "../keep-alive.mjs";
 import type { HomeState } from "../home.mjs";

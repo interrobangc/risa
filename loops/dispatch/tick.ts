@@ -121,7 +121,7 @@ import type { Release } from "../releases.mjs";
 import type { PinMark } from "../pin-bump.mjs";
 import type { Ranks } from "../fleet-records.mjs";
 import type { Pick as DispatchPick } from "../dispatch-pick.mjs";
-import type { RotationGates } from "../dispatch-context.mjs";
+import type { RotationGates } from "./dispatch-context.ts";
 
 /** The project's config, or null when it doesn't load (the orchestrator's model: today's). */
 function configOrNull(env: NodeJS.ProcessEnv) {

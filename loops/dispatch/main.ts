@@ -74,7 +74,7 @@
 // with the work switch off, and none is ended where no terminal backend can reopen it.
 //
 // Each tick also follows up on managed orchestrators, backlog and inbox sessions that
-// stay over the context limit (dispatch-context.mjs): a nudge, a defaulting
+// stay over the context limit (dispatch-context.ts): a nudge, a defaulting
 // question, the rotation. RISA_CONTEXT_NUDGE_MIN (15); RISA_CONTEXT_WATCH=off stops it.
 //
 // Each tick also catches a stuck managed, run-through orchestrator (dispatch-stuck.mjs):

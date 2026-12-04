@@ -7,7 +7,7 @@ import { dismissAsk, getAsk, listAsks, markPushed, pushText, toPush } from "../a
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../captain.mjs";
 import { sessionLabel } from "../session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../context.mjs";
-import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "../dispatch-context.mjs";
+import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch-pick.mjs";
 import {
   STUCK_SESSION,
@@ -42,7 +42,7 @@ import { run } from "./run.ts";
 import { noPushWhy, pushLineOf } from "./facts.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
-import type { RotationGates } from "../dispatch-context.mjs";
+import type { RotationGates } from "./dispatch-context.ts";
 
 /** Gathers the context facts and applies the decision. Returns whether it did anything. */
 export function contextStep(

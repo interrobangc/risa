@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DISPATCHER_SESSIONS } from "./asks.mjs";
 import { loadConfig } from "./config.mjs";
-import { CONTEXT_SESSION } from "./dispatch-context.mjs";
+import { CONTEXT_SESSION } from "./dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import { STUCK_SESSION } from "./dispatch-stuck.mjs";
 import { recordVerdict } from "./skeptics.mjs";

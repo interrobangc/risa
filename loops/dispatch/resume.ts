@@ -2,7 +2,7 @@
 // after a limit, the finish of a landed topic, and the land-idle backstop.
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { commandUnder } from "../dispatch-context.mjs";
+import { commandUnder } from "./dispatch-context.ts";
 import { SWAP_ERROR, landingUnder } from "../drain.mjs";
 import { listRecords as listLandings } from "../land-journal.mjs";
 import {
@@ -39,7 +39,7 @@ import { DRAIN_SESSION } from "./drain.ts";
 import type { pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
 import type { Drain } from "../drain.mjs";
-import type { RotationGates } from "../dispatch-context.mjs";
+import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../land-idle.mjs";
 import type { PinMark } from "../pin-bump.mjs";
 import type { Release } from "../releases.mjs";
