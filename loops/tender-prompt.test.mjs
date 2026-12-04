@@ -184,7 +184,7 @@ describe("prompt.sh tender", () => {
     expect(inside).not.toContain('report "<what>" --risa');
     expect(inside).toContain("a fault in Risa itself is filed here like any other");
     expect(inside).toContain("`risa backlog similar <what>`");
-    expect(inside).toContain("(_Fix topics_ in `risa doc backlog`)");
+    expect(inside).toContain('(_Fix topics_ in `risa doc backlog "Fix topics"`)');
   });
 
   it("takes no flavor line and no arguments", () => {
