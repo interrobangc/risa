@@ -25,29 +25,40 @@
 //                         next tick tries again.
 //   tagHere(env)          whether this checkout's config is Risa's own (`tool.self`)
 //
-//   shipBrief(version, ids, answered)   the brief of the session a yes opens, its directive
+//   shipBrief(version, ids, answered)   the brief of the ship task a yes opens, its directive
 //                         under `## From the user` (the yes quoted, dated): `risa ship <x> --by user`
 //                         from the main checkout, the version re-derived if a breaking commit
-//                         landed since, `risa doc ship` on a refusal, and the drafted
-//                         _Unreleased_ lines quoted in its report (the yes tags them unread)
+//                         landed since, `risa doc ship` on a refusal, anything else off the path
+//                         to the coordinator, and the drafted _Unreleased_ lines quoted in its
+//                         report (the yes tags them unread)
 //   answerStep(p, g, opts)   the answer, beside tagStep under the same conditions: the open
 //                         proposal's ask (asks.mjs getAsk). "Not yet" (or a dismissal, or any
-//                         other text) keeps its ids as `notYet` and clears it; "Tag v<x>" files
-//                         a `backlog ship-v<x-y-z>` session request (session-requests.mjs
-//                         createRequest, shipBrief) and keeps `ship: { version, request, at,
-//                         refiles }` until a `v*` tag at or above <x> exists; while none does,
-//                         its request is settled (readRequests; one pruned counts as settled)
-//                         and its session isn't live, it refiles an hour after the last filing,
-//                         at most twice; an hour after the second, a signal report (signal.mjs,
-//                         key `ship-v<x>`) and `ship` cleared, so the next proposal starts
-//                         afresh. An open proposal a hand-cut tag passed is dismissed (as
-//                         `risa asks --done` does) and cleared. A refused createRequest or a
-//                         down hub logs one line and changes nothing: the next tick tries again.
+//                         other text) keeps its ids as `notYet` and clears it; "Tag v<x>" writes
+//                         shipBrief to a per-version file beside the dispatcher's state and routes
+//                         the ship task (session-roles, US 9): with a coordinator live
+//                         (coordinator-live.mjs coordinatorLiveIn) one message to the project's own
+//                         mailbox (messages.mjs createMessage, store id `ship-v<x>-<refiles>`, so a
+//                         step repeated before the state write posts once) asking it to run
+//                         `risa session request task ship-v<x-y-z> --brief <file> --model sonnet`;
+//                         with none, that `task` request filed here (session-requests.mjs
+//                         createRequest). It keeps `ship: { version, via, brief, request, at,
+//                         refiles }` (`via`: coordinator or request) until a `v*` tag at or above
+//                         <x> exists; while none does and the task isn't in hand (its session
+//                         `backlog-ship-v<x-y-z>` live, a request for it pending or opened within
+//                         START_GRACE_MS), it routes again by liveness an hour after the last
+//                         route, at most twice; an hour after the second, a signal report
+//                         (signal.mjs, key `ship-v<x>`) and `ship` cleared, so the next proposal
+//                         starts afresh. The brief file goes when `ship` clears. An open proposal
+//                         a hand-cut tag passed is dismissed (as `risa asks --done` does) and
+//                         cleared. A refused post or request, or a down hub, logs one line and
+//                         changes nothing: the next tick tries again.
 //
-// Git, the items, the sessions, the asks, the requests and the signal are injected in tests.
+// Git, the items, the sessions, the asks, the requests, the coordinator's liveness, the
+// message and the signal are injected in tests.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { hostname } from "node:os";
+import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
 import { parse } from "../backlog/format.mjs";
 import {
@@ -56,16 +67,20 @@ import {
   dismissAsk as dismissAskDefault,
   getAsk as getAskDefault,
 } from "./asks.mjs";
-import { backlogIds, loadConfig } from "./config.mjs";
+import { backlogIds, loadConfig, storeNameOf } from "./config.mjs";
+import { coordinatorLiveIn } from "./coordinator-live.mjs";
 import { DISPATCH_SESSION } from "./dispatch-pick.mjs";
+import { START_GRACE_MS } from "./keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
 import { pinRequestName } from "./landing/pin-bump.ts";
+import { createMessage, ownMailbox } from "./messages.mjs";
 import { itemsBetween } from "./releases.mjs";
 import {
   createRequest as createRequestDefault,
   readRequests as readRequestsDefault,
   sessionNameOf,
 } from "./session-requests.mjs";
+import { sessionsDirOf } from "./sessions.mjs";
 import { signalReport } from "./signal.mjs";
 
 /** The proposal's asks topic. */
@@ -302,9 +317,9 @@ export const shipRequestName = (/** @type {string} */ version) =>
   pinRequestName(version).replace(/^pin-/, "ship-");
 
 /**
- * The brief of the backlog session a "Tag v<VERSION>" answer opens, for the fixes IDS, the
- * yes given at ANSWERED (ISO). Its directive sits under `## From the user`: the backlog
- * prompt reads only that heading's lines as the user's word, the rest as context.
+ * The brief of the ship task a "Tag v<VERSION>" answer opens, for the fixes IDS, the yes
+ * given at ANSWERED (ISO). Its directive sits under `## From the user`: the task prompt reads
+ * only that heading's lines as the user's word, the rest as context.
  * @param {string} version @param {string[]} ids @param {string | null} [answered]
  */
 export function shipBrief(version, ids, answered = null) {
@@ -313,7 +328,7 @@ export function shipBrief(version, ids, answered = null) {
     `# Ship Risa v${version}`,
     "",
     `The tag proposal (asks topic \`${TAG_TOPIC}\`) asked to tag the fixes ${ids.join(", ")};`,
-    "your dispatcher filed this session on the user's yes.",
+    "on the user's yes the coordinator opened this task (or, with none live, the dispatcher).",
     "",
     "## From the user",
     "",
@@ -321,18 +336,40 @@ export function shipBrief(version, ids, answered = null) {
     "",
     `Ship Risa v${version} now, unattended; this yes is the user's word to ship:`,
     "",
-    "1. Work in the main checkout, never a worktree, with `main` up to date.",
+    "1. Work in the main checkout, never a worktree, with `main` up to date (`git pull --ff-only`).",
     "2. Re-derive the version: if a commit since the newest `v*` tag is breaking (`!` or",
     `   \`BREAKING CHANGE:\`), ship the next minor (the next major from 1.0) instead of ${version},`,
     "   and say so in your report.",
     `3. \`risa ship ${version} --by user\` (or the re-derived version). It drafts an empty`,
     "   _Unreleased_ from the commits since the last tag.",
-    "4. On a refusal or a failure, follow `risa doc ship` (a rerun resumes); what stops you, report.",
+    "4. On a refusal or a failure, follow `risa doc ship` (a rerun resumes). Anything that",
+    "   doesn't clear by its steps, or any question, goes to the coordinator (with",
+    "   `coordinator: none`, a `risa ask`): stop and wait for its answer; never edit a file.",
     '5. Report the outcome (`risa ask --topic ship --report "…"`), quoting the drafted',
     "   _Unreleased_ lines of the release's CHANGELOG.md: the yes tags them unread, and a wrong",
-    "   line is fixed in the next release. Then end.",
+    "   line is fixed in the next release. Then `risa bye`.",
     "",
   ].join("\n");
+}
+
+/** The ship brief's file for VERSION, kept beside the dispatcher's state FILE until the ship clears. */
+export const shipBriefFile = (/** @type {string} */ state, /** @type {string} */ version) =>
+  join(dirname(state), `.${shipRequestName(version)}-brief.md`);
+
+/** The coordinator's message's store id: one per version and route, so a repeat posts once. */
+export const shipStoreId = (/** @type {string} */ version, /** @type {number} */ refiles) =>
+  `ship-v${version}-${refiles}`;
+
+/**
+ * The message asking the coordinator to open the ship task: the user's yes quoted, the
+ * exact request line. @param {string} version @param {string} brief @param {string | null} answered
+ */
+export function shipMessage(version, brief, answered) {
+  const day = answered ? ` (${String(answered).slice(0, 10)})` : "";
+  return (
+    `The user answered the tag proposal${day}: "Tag v${version}". Open the ship task, ` +
+    `unless one is open: risa session request task ${shipRequestName(version)} --brief ${brief} --model sonnet`
+  );
 }
 
 /** Whether a `v*` tag at or above VERSION exists. @param {(args: string[]) => string} git @param {string} version */
@@ -348,13 +385,15 @@ function tagged(git, version) {
 
 /**
  * The dispatcher's answer step (see the header). Run it beside tagStep, under its conditions.
- * @param {{ main: string, asks: string, state: string, requests: string }} p
+ * @param {{ main: string, asks: string, state: string, requests: string, sessions?: string }} p
  * @param {{ state: Record<string, any>, records?: { name: string, record: Record<string, any>, live: boolean }[],
  *   facts: { now: number } }} g
  * @param {{ env?: NodeJS.ProcessEnv, out: (l: string) => void, git?: (args: string[]) => string,
  *   now?: number, sessions?: { name: string, live: boolean }[],
  *   getAsk?: typeof getAskDefault, dismissAsk?: typeof dismissAskDefault,
  *   createRequest?: typeof createRequestDefault, readRequests?: typeof readRequestsDefault,
+ *   coordinatorLive?: () => boolean,
+ *   message?: (m: { storeId: string, text: string, now: number }) => unknown,
  *   signal?: typeof signalReport,
  *   update?: (fn: (s: Record<string, any>) => void) => void }} opts
  */
@@ -370,6 +409,19 @@ export function answerStep(p, g, opts) {
     update = (/** @type {(s: Record<string, any>) => void} */ fn) => updateStateFile(p.state, fn),
   } = opts;
   const now = opts.now ?? g.facts.now;
+  const coordinatorLive =
+    opts.coordinatorLive ?? (() => coordinatorLiveIn(p.sessions ?? sessionsDirOf(p.main), now));
+  const message =
+    opts.message ??
+    ((/** @type {{ storeId: string, text: string, now: number }} */ m) => {
+      const project = storeNameOf(loadConfig({ env }).config);
+      const machine = env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
+      return createMessage(ownMailbox(p.main, env), {
+        from: { project, machine, session: DISPATCH_SESSION },
+        to: project,
+        ...m,
+      });
+    });
   const prior = g.state.tagProposal ?? null;
   if (!prior?.ask && !prior?.ship) return;
   const git =
@@ -383,61 +435,89 @@ export function answerStep(p, g, opts) {
       s.tagProposal = { ...(notYet ? { notYet } : {}), ...extra };
       if (!Object.keys(s.tagProposal).length) delete s.tagProposal;
     });
-  /** Files the ship request; null (one line said) when it is refused. @param {string} version @param {string[]} ids @param {string | null} answered */
-  const file = (version, ids, answered) => {
-    const tmp = `${p.state}.ship-brief-${process.pid}-${now}.md`;
+  /** Clears the ship (and its brief file). @param {string} version */
+  const clear = (version) => {
+    keep({});
+    rmSync(shipBriefFile(p.state, version), { force: true });
+  };
+  /**
+   * Routes the ship task by the coordinator's liveness now: a message for it to open the task,
+   * or the task's request filed here. Null (one line said) when refused.
+   * @param {string} version @param {string[]} ids @param {string | null} answered @param {number} refiles
+   * @returns {{ via: "coordinator" | "request", brief: string, request: string | null } | null}
+   */
+  const route = (version, ids, answered, refiles) => {
+    const brief = shipBriefFile(p.state, version);
     try {
-      writeFileSync(tmp, shipBrief(version, ids, answered));
-      return createRequest(p.requests, { name: shipRequestName(version), brief: tmp, from: null, now });
+      mkdirSync(dirname(brief), { recursive: true });
+      writeFileSync(brief, shipBrief(version, ids, answered));
+      if (coordinatorLive()) {
+        message({ storeId: shipStoreId(version, refiles), text: shipMessage(version, brief, answered), now });
+        return { via: "coordinator", brief, request: null };
+      }
+      // A request for it already pending (a repeated step, or the coordinator's) is the route.
+      const pending = readRequests(p.requests).find(
+        (r) => r.name === shipRequestName(version) && r.state === "pending",
+      );
+      if (pending) return { via: "request", brief, request: pending.id };
+      const r = createRequest(p.requests, {
+        name: shipRequestName(version),
+        role: "task",
+        model: "sonnet",
+        brief,
+        from: null,
+        now,
+      });
+      return { via: "request", brief, request: r.id };
     } catch (e) {
-      out(`tag v${version}: the ship's request wasn't filed (${e instanceof Error ? e.message : String(e)})`);
+      out(`tag v${version}: the ship task wasn't routed (${e instanceof Error ? e.message : String(e)})`);
       return null;
-    } finally {
-      rmSync(tmp, { force: true });
     }
+  };
+  const routed = (/** @type {{ via: string, request: string | null }} */ r) =>
+    r.via === "coordinator" ? "the coordinator asked to open it" : `request ${r.request} filed`;
+  /** Whether the ship task is in hand: its session live, a request for it pending or just opened. @param {string} version */
+  const inHand = (version) => {
+    const name = shipRequestName(version);
+    const reqs = readRequests(p.requests).filter((r) => r.name === name);
+    if (reqs.some((r) => r.state === "pending")) return true;
+    if (reqs.some((r) => r.state === "opened" && now - Date.parse(r.doneAt ?? "") < START_GRACE_MS))
+      return true;
+    const sessions = opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, live: r.live }));
+    return sessions.some((s) => s.name === sessionNameOf(name) && s.live);
   };
   try {
     if (prior.ship) {
-      const { version, request, at, ids = [], answered = null, refiles = 0 } = prior.ship;
+      const { version, via = "request", request, at, ids = [], answered = null, refiles = 0 } = prior.ship;
       if (tagged(git, version)) {
-        keep({});
+        clear(version);
         out(`tag v${version}: tagged; the ship is done`);
         return;
       }
-      const req = readRequests(p.requests).find((r) => r.id === request);
-      if (req?.state === "pending") return;
-      const sessions = opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, live: r.live }));
-      if (sessions.some((s) => s.name === sessionNameOf(shipRequestName(version)) && s.live)) return;
+      if (inHand(version)) return;
       if (now - Date.parse(at) < REFILE_MS) return;
       if (refiles >= MAX_REFILES) {
         signal(
           {
             source: "tag",
             key: `ship-v${version}`,
-            what: `the ship of v${version} the user said yes to didn't tag after ${MAX_REFILES + 1} sessions`,
-            evidence: `request ${request} settled ${req?.state ?? "and pruned"} with no tag v${version}`,
+            what: `the ship of v${version} the user said yes to didn't tag after ${MAX_REFILES + 1} routes`,
+            evidence: `the last route (${via}${request ? `, request ${request}` : ""}) left no tag v${version} and no ship task in hand`,
           },
           { env, cwd: p.main, now },
         );
-        keep({});
+        clear(version);
         out(
           `tag v${version}: no tag after ${MAX_REFILES} refiles; reported, the next proposal starts afresh`,
         );
         return;
       }
-      const again = file(version, ids, answered);
+      const again = route(version, ids, answered, refiles + 1);
       if (!again) return;
       keep({
-        ship: {
-          version,
-          ids,
-          answered,
-          request: again.id,
-          at: new Date(now).toISOString(),
-          refiles: refiles + 1,
-        },
+        ship: { version, ids, answered, ...again, at: new Date(now).toISOString(), refiles: refiles + 1 },
       });
-      out(`tag v${version}: no tag yet; request ${again.id} filed again (${refiles + 1} of ${MAX_REFILES})`);
+      out(`tag v${version}: no tag yet; ${routed(again)} again (${refiles + 1} of ${MAX_REFILES})`);
       return;
     }
     const { ask: id, version, ids = [] } = prior;
@@ -456,14 +536,10 @@ export function answerStep(p, g, opts) {
     if (ask && !ask.answeredAt && !ask.doneAt) return; // still awaits the user
     if (ask?.answeredAt && ask.answer === `Tag v${version}`) {
       const answered = ask.answeredAt ?? null;
-      const request = file(version, ids, answered);
-      if (!request) return;
-      keep({
-        ship: { version, ids, answered, request: request.id, at: new Date(now).toISOString(), refiles: 0 },
-      });
-      out(
-        `tag v${version}: the user said yes; request ${request.id} filed (backlog ${shipRequestName(version)})`,
-      );
+      const first = route(version, ids, answered, 0);
+      if (!first) return;
+      keep({ ship: { version, ids, answered, ...first, at: new Date(now).toISOString(), refiles: 0 } });
+      out(`tag v${version}: the user said yes; ${routed(first)} (task ${shipRequestName(version)})`);
       return;
     }
     // "Not yet", a dismissal, any other answer or a vanished ask: no yes, so no tag.
