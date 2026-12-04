@@ -10,6 +10,9 @@
 //
 // Run as a file, `node loops/arms.ts status-watch-loop <seconds> <command>` is status-watch's
 // loop, started by its function in a process of its own, so a signal can end it at once.
+// `node loops/arms.ts parity <rule> <arg>…` prints the answer of a rule copied from the bash
+// library (use-node, work-switch, propose-tier, stack-hook) for loops/arms-parity.test.mjs,
+// which holds it to the bash function's until the bash library goes (ddd-command-router-1-4).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -30,7 +33,7 @@ import { isatty } from "node:tty";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command, Start } from "./commands.ts";
-import { LOOPS_DIR, hereName, nodeDir, topicOf } from "./here.ts";
+import { HereError, LOOPS_DIR, here, hereName, nodeDir, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "./config.mjs";
 import { onPath } from "./host.mjs";
@@ -514,21 +517,40 @@ const testDb: Command = (_word, args, h, start) => {
     const name = hereName(h.dir, h.loops);
     if (name) argv = [argv[0], name];
   }
-  const hook = getValue(h.config, "hooks.testDb").value;
-  if (hook === undefined) return refuse("risa.json: no value for hooks.testDb", 127);
+  const hook = stackHook(h, env, "testDb");
+  if (!hook) return refuse("risa.json: no value for hooks.testDb", 127);
+  const bash = onPath("bash", env);
+  if (!bash) return refuse("risa: bash: command not found", 127);
+  process.chdir(hook.top);
+  return start(bash, hookArgv(hook.command, "testDb", argv), hookEnv(env, hook.top, h));
+};
+
+/**
+ * The config's hook NAME as `stack_hook` (lib.sh) finds it: its command, and the folder it
+ * runs in, the main checkout of the config's root (the root when it is in no checkout); null
+ * when the config sets none.
+ */
+function stackHook(h: Here, env: Env, name: string): { command: string; top: string } | null {
+  const hook = getValue(h.config, `hooks.${name}`).value;
+  if (hook === undefined) return null;
   const command = Array.isArray(hook) ? hook.join("\n") : String(hook);
   const root = loadConfig({ path: configPath(h.env, h.dir, join(LOOPS_DIR, "..")), env: h.env }).root;
   const list = child("git", ["-C", root, "worktree", "list", "--porcelain"], h.dir, env, "ignore");
   const first = list.status === 0 ? /^worktree (.*)$/.exec(list.out.split("\n")[0] ?? "")?.[1] : undefined;
-  const top = first || root;
-  const bash = onPath("bash", env);
-  if (!bash) return refuse("risa: bash: command not found", 127);
-  process.chdir(top);
+  return { command, top: first || root };
+}
+
+/** A fresh bash's arguments running COMMAND, as hook NAME, with ARGS, under the strict options. */
+const hookArgv = (command: string, name: string, args: string[]): string[] =>
+  // The hook on a line of its own: bash names the line of an error past the first, as it did.
+  ["bash", "-c", `set -euo pipefail\n${command} "$@"`, name, ...args];
+
+/** ENV with PWD at TOP and OLDPWD where it was, as bash's `cd` leaves them (changes ENV). */
+function hookEnv(env: Env, top: string, h: Here): Env {
   env.OLDPWD = env.PWD ?? h.dir;
   env.PWD = top;
-  // The hook on a line of its own: bash names the line of an error past the first, as it did.
-  return start(bash, ["bash", "-c", `set -euo pipefail\n${command} "$@"`, "testDb", ...argv], env);
-};
+  return env;
+}
 
 /** Each command's name (its route entry's) to its function. */
 export const arms: [string, Command][] = [
@@ -550,9 +572,68 @@ export const arms: [string, Command][] = [
   ["test-db", testDb],
 ];
 
+/** The first word of `node arms.ts` that prints a rule's answer for the parity test (no command's name). */
+const PARITY = "parity";
+
+/**
+ * Each rule copied from the bash library, its answer printed as loops/arms-parity.test.mjs
+ * compares it with the bash function's, sourced, in the same folder and environment. Each
+ * starts from the environment handed on, as the commands do (its Node line on stderr).
+ */
+const parityRules: Record<string, (h: Here, args: string[]) => number> = {
+  /** `use_node`: the folder put first on PATH, or `path same`. */
+  "use-node": (h) => {
+    const before = h.env.PATH ?? "";
+    const after = handedOn(h).PATH ?? "";
+    put(1, after === before ? "path same\n" : `path first ${after.slice(0, -before.length - 1)}\n`);
+    return 0;
+  },
+  /** `work_switch WHO`: `on`, else its line and code. */
+  "work-switch": (h, [who = ""]) => workOff(who, h, handedOn(h)) ?? (put(1, "on\n"), 0),
+  /** `propose_tier BASE TIP "" BRANCH`: the plan checker's arguments, one `arg` line each. */
+  "propose-tier": (h, [base = "", tip = "", branch = ""]) => {
+    put(
+      1,
+      proposeArgs(h, handedOn(h), base, tip, branch)
+        .map((a) => `arg ${a}\n`)
+        .join(""),
+    );
+    return 0;
+  },
+  /** `stack_hook NAME ARG…`: the hook run where and as test-db runs it, its code; none: 127. */
+  "stack-hook": (h, [name = "", ...args]) => {
+    const env = handedOn(h);
+    const hook = stackHook(h, env, name);
+    if (!hook) return refuse(`risa.json: no value for hooks.${name}`, 127);
+    const r = spawnSync("bash", hookArgv(hook.command, name, args).slice(1), {
+      cwd: hook.top,
+      env: hookEnv(env, hook.top, h),
+      stdio: "inherit",
+    });
+    return r.status ?? 1;
+  },
+};
+
+/** `node arms.ts parity <rule> <arg>…`: the setup as lib.sh's, then the rule's answer; its code. */
+function parity([rule = "", ...args]: string[]): number {
+  const run = parityRules[rule];
+  if (!run) return refuse(`arms.ts parity: the rules are ${Object.keys(parityRules).join(", ")}`, 2);
+  const pwd = process.env.PWD;
+  const dir = pwd && realpathSync(pwd) === process.cwd() ? pwd : process.cwd();
+  try {
+    return run(here(dir, process.env), args);
+  } catch (e) {
+    if (!(e instanceof HereError)) throw e;
+    return refuse(e.message, e.code);
+  }
+}
+
 /** Run as a file (`node loops/arms.ts <word> …`): the word's work; imported, nothing runs. */
 const asFile: Record<string, (args: string[]) => void> = {
   [WATCH_LOOP]: ([every = "5", prd = ""]) => watchLoop(every, prd),
+  [PARITY]: (args) => {
+    process.exitCode = parity(args);
+  },
 };
 /** Whether this module is the file Node was started on. */
 function runAsFile(): boolean {
