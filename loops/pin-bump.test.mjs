@@ -131,7 +131,7 @@ describe("a dispatcher tick files the pin bump", () => {
   useDispatchRepo();
 
   // The tick reads some facts through process.env and the current folder, as a dispatcher
-  // in the fixture's main checkout would (dispatch-hold.test.mjs does the same).
+  // in the fixture's main checkout would (dispatch/dispatch-hold.test.mjs does the same).
   /** @type {NodeJS.ProcessEnv} */
   let saved = {};
   let cwd = "";
