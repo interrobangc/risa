@@ -90,6 +90,9 @@ export function usage(n: Names): string {
                               ${n.backlog} prd set <topic> flags+=hold why="<reason>" holds it with its reason)
     dispatch --restart        stop it (as --stop) and start one on the release the tool's command points to now,
                               in a background tab, keeping its --every and keep-alive state; none running: starts one
+    lander state <topic> [--json]   a lander wave (code steps a fix topic's wave): its state, each slice, each open
+                              exception with its evidence, the landing, the plan's From the user lines and the
+                              endings a wake runs; on another machine's wave its record alone; no wave: exit 1
     queue <topic>             put the topic first in the PRD registry and return: the dispatcher takes it next
                               (or, with none running, says to start one or ${n.prd} start <topic>)
     plan <topic> [--open] [${n.idPrefix}n …]   a docs-only worktree for writing a PRD and plan; --open starts its
