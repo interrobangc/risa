@@ -23,9 +23,10 @@
 //   node lander.mjs tick [--drain <state>] [--dry-run]
 //   node lander.mjs <seam command> …
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { HubDown } from "./hub-db.mjs";
 import { isMain } from "./is-main.mjs";
 import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.mjs";
@@ -80,7 +81,7 @@ export class RowUnread extends Error {
  *   job: { start: (a: { label: string, cmd: string[], cwd: string }) => string,
  *     list: () => { id: string, state: string, exit?: number | null }[], stop: (id: string) => void },
  *   agent?: any, hub: Record<string, any>, seams: any[], lockWaitMs?: number, partLockMs?: number,
- *   drain?: string | null, dryRun?: boolean, judgment?: string[] | null,
+ *   drain?: string | null, dryRun?: boolean, judgment?: string[] | null, config?: Record<string, any>,
  *   watch?: (topic: string) => Record<number, { action: string, since?: any }>,
  *   session?: (topic: string, n: number) => any, limitMark?: (topic: string, n: number) => boolean,
  *   asks?: (wave: any) => Record<string, any>, handlers?: Record<string, Function>,
@@ -105,6 +106,19 @@ const readJson = (/** @type {string} */ file) => {
     return null;
   }
 };
+
+/** The project's config (loops/config.mjs loadConfig: RISA_CONFIG, `.risa/config.json` or
+ * risa.json, from the main checkout), read once per deps; DEPS.config when given. */
+const configs = new WeakMap();
+export function configOf(/** @type {Deps} */ deps) {
+  if (deps.config) return deps.config;
+  let c = configs.get(deps);
+  if (!c) {
+    c = loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env }).config;
+    configs.set(deps, c);
+  }
+  return c;
+}
 
 /** The main checkout of CWD (its git common dir's parent). */
 function mainOf(/** @type {string} */ cwd) {
@@ -162,7 +176,13 @@ export function defaultDeps(over = {}) {
   };
   if (!("project" in over))
     Object.defineProperty(d, "project", {
-      get: () => readJson(join(mainDir, "risa.json"))?.name ?? basename(mainDir),
+      get: () => {
+        try {
+          return configOf(d).name ?? basename(mainDir);
+        } catch {
+          return basename(mainDir);
+        }
+      },
       enumerable: true,
     });
   if (!("machine" in over))
@@ -223,13 +243,28 @@ async function watchOf(/** @type {Deps} */ deps, /** @type {string} */ topic) {
 function sessionOf(/** @type {Deps} */ deps, /** @type {string} */ topic, /** @type {number} */ n) {
   if (deps.session) return deps.session(topic, n);
   const dir = deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
-  const rec = readJson(join(dir, `slice-${topic}-${n}.json`));
+  const file = join(dir, `slice-${topic}-${n}.json`);
+  const rec = readJson(file);
   if (!rec) return null;
   return {
     live: Boolean(rec.pid && alive(Number(rec.pid))),
     started: rec.started ?? rec.startedAt ?? null,
-    rotating: rec.rotating ?? null,
+    rotating: rec.rotating ? rotatingAt(rec, file) : null,
   };
+}
+
+/**
+ * When a record went rotating (ms or ISO), as the dispatcher reads it (loops/dispatch/facts.ts):
+ * its own rotatingAt, else the file's mtime (the last write is rotate-into.sh's marking), so an
+ * old marking reads as old; null when neither can be read.
+ */
+function rotatingAt(/** @type {any} */ rec, /** @type {string} */ file) {
+  if (rec.rotatingAt != null) return rec.rotatingAt;
+  try {
+    return statSync(file).mtimeMs;
+  } catch {
+    return null;
+  }
 }
 
 /** Whether slice N's session holds a usage stall (the usage module's stalled mark). */
@@ -240,10 +275,10 @@ function limitOf(/** @type {Deps} */ deps, /** @type {string} */ topic, /** @typ
   return Boolean(r && stallHolds(r.stalled, deps.now()));
 }
 
-/** paths.judgment from the project's config, or []. */
+/** paths.judgment from the project's config, or []; a config that can't be read throws. */
 function judgmentOf(/** @type {Deps} */ deps) {
   if (deps.judgment) return deps.judgment;
-  const j = readJson(join(deps.mainDir, "risa.json"))?.paths?.judgment;
+  const j = configOf(deps).paths?.judgment;
   return Array.isArray(j) ? j : [];
 }
 
@@ -257,7 +292,8 @@ export async function gatherFacts(wave, deps, { back } = {}) {
   const git = (/** @type {string[]} */ args, /** @type {string} */ cwd) =>
     existsSync(cwd) ? out(deps.git(args, cwd)) : null;
   const topicDir = deps.topicDir(topic);
-  const base = `prd/${topic}`;
+  const branches = branchKinds(configOf(deps));
+  const base = branches.branch("prd", topic);
   /** @type {Record<string, any>} */
   const jobs = {};
   /** @type {Record<string, any>} */
@@ -274,7 +310,10 @@ export async function gatherFacts(wave, deps, { back } = {}) {
   for (const s of working) {
     const dir = deps.sliceDir(topic, s.n);
     const h = readHandoff(deps.mainDir, topic, s.n);
-    const tip = git(["rev-parse", "--verify", "--quiet", `slice/${topic}/${s.n}^{commit}`], topicDir);
+    const tip = git(
+      ["rev-parse", "--verify", "--quiet", `${branches.branch("slice", topic, s.n)}^{commit}`],
+      topicDir,
+    );
     const status = git(["status", "--porcelain"], dir);
     const gitDir = git(["rev-parse", "--absolute-git-dir"], dir);
     const checked = gitDir ? readFileSync_(join(gitDir, `${deps.project}-checked`)) : null;
@@ -291,7 +330,7 @@ export async function gatherFacts(wave, deps, { back } = {}) {
       limitMark: limitOf(deps, topic, s.n),
     };
   }
-  const changed = git(["diff", "--name-only", `main...${base}`], topicDir);
+  const changed = git(["diff", "--name-only", `${branches.trunk}...${base}`], topicDir);
   const list = changed ? changed.split("\n").filter(Boolean) : [];
   /** @type {Record<string, any>} */
   const facts = {
@@ -332,7 +371,8 @@ function mergeHalfDone(/** @type {Deps} */ deps, /** @type {string} */ dir) {
 
 /**
  * The handlers slice 2 owns, by step kind: (step, ctx) → the result applyResult reads.
- * ctx: { wave, topic, deps, record(result) } (record applies and writes a result at once).
+ * ctx: { wave, topic, deps, record(result), line(line) } (record applies and writes a result at
+ * once; line writes one step line as it is).
  * @type {Record<string, (step: any, ctx: any) => any>}
  */
 export const HANDLERS = {
@@ -349,13 +389,17 @@ export const HANDLERS = {
     if (r.status !== 0) throw new Error(`risa slice ${topic} ${step.slice} --restart exited ${r.status}`);
     return {};
   },
-  merge(step, { topic, deps, record, wave }) {
+  merge(step, { topic, deps, record, line, wave }) {
     const dir = deps.topicDir(topic);
     const git = (/** @type {string[]} */ args) => deps.git(args, dir);
     if (step.abort) {
       git(["merge", "--abort"]);
       return { id: step.id, aborted: true };
     }
+    // A begun line a kill left open (no merge stands half done, or the abort step would have
+    // come first) is closed before its replacement begins, so only one merge is ever open.
+    const stale = openMerge(wave);
+    if (stale) line({ step: "merge", slice: stale.slice, merge: stale.id, result: "interrupted" });
     const id = `m${wave.lines.length + 1}-${deps.now().toString(36)}`;
     record({ begun: id });
     const r = git(["merge", "--no-ff", "-m", step.subject, step.head]);
@@ -450,6 +494,10 @@ async function stepLocked(/** @type {string} */ topic, /** @type {Deps} */ deps)
           l.step === "hand-back" && l.at >= req.at && /^hand-back asked/.test(l.result),
       )
     ) {
+      if (deps.dryRun) {
+        said.push(`lander ${topic}: would take the hand-back asked by ${req.by ?? "?"}: ${req.why}`);
+        break;
+      }
       save(
         applyResult(
           wave,
@@ -496,6 +544,7 @@ async function stepLocked(/** @type {string} */ topic, /** @type {Deps} */ deps)
             topic,
             deps,
             record: (/** @type {any} */ r) => save(applyResult(wave, step, r, deps.now())),
+            line: (/** @type {any} */ l) => save(withLine(wave, l, deps.now())),
           };
           const result = await handler(step, ctx);
           save(applyResult(wave, step, result ?? {}, deps.now()));
