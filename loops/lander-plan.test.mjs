@@ -733,3 +733,73 @@ describe("the context map", () => {
     expect(r.status, String(r.stdout) + String(r.stderr)).toBe(0);
   });
 });
+
+describe("Codex's fixes to wave 1", () => {
+  it("a failed check raises with the head it ran on, not a newer hand-off's (RISA-2050)", () => {
+    let w = wave([1]);
+    const f = facts({ slices: { 1: ready("a1", { check: null }) } });
+    w = apply(w, only(w, f), { job: "j1" });
+    const newer = ready("a2", { handoff: { final: true, head: "a2", at: at(7) }, check: null });
+    for (const exit of [1, 125]) {
+      const s = only(w, { ...f, slices: { 1: newer }, jobs: { j1: { state: "ended", exit } } });
+      expect(s).toMatchObject({ kind: "raise", evidence: { head: "a1" } });
+      const passed = apply(apply(w, s), { kind: "resolve", exception: "e1", by: "pass" });
+      expect(passed.slices[0].passed.check).toBe("a1");
+    }
+  });
+
+  it("after-land failing during a hand-back raises once, drops the request, and isn't retried; asked again, the wave goes back (RISA-2051)", () => {
+    let { w, f } = landing(true);
+    w = structuredClone(w);
+    w.landing.pr = true;
+    w.landing.landed = true;
+    w = apply(w, { kind: "hand-back", record: true, ask: "the user asked", by: "user" });
+    w = apply(w, only(w, f), { job: "a1" });
+    f = { ...f, jobs: { a1: { state: "lost" } } };
+    w = apply(w, only(w, f), { job: "a2" });
+    f = { ...f, jobs: { ...f.jobs, a2: { state: "lost" } } };
+    const r = only(w, f);
+    expect(r).toMatchObject({ kind: "raise", case: "unrecognised" });
+    w = apply(w, r);
+    expect(w.backAsked).toBeNull();
+    expect(w.lines.at(-1).result).toMatch(/dropped/);
+    expect(nextSteps(w, f)).toMatchObject([{ kind: "wake", exception: "e1" }]);
+    expect(() => apply(w, { kind: "resolve", exception: "e1", by: "retry" })).not.toThrow();
+
+    const again = apply(w, { kind: "hand-back", record: true, ask: "a ninth wake", by: "lander" });
+    const back = only(again, f);
+    expect(back).toMatchObject({ kind: "force-back" });
+    expect(apply(again, back).state).toBe("back");
+  });
+
+  it("a fallback send-back on a merged slice reopens it, and its corrected hand-off is merged again (RISA-2052)", () => {
+    let { w, f } = landing(true);
+    w = structuredClone(w);
+    w.landing.pr = true;
+    w.landing.noReview = true;
+    w.slices[0].head = "a1";
+    const sent = {
+      ...f,
+      slices: { 1: ready("a1", { review: { head: "a1", verdict: "send-back", at: at(6) } }) },
+    };
+    w = apply(w, only(w, sent));
+    w = apply(w, { kind: "resolve", exception: "e1", by: "send-back", reason: "knead longer" }, {}, 12);
+    expect(w.slices[0].state).toBe("working");
+    expect(nextSteps(w, sent)).toEqual([]);
+    const fresh = { ...f, slices: { 1: ready("a2", { handoff: { final: true, head: "a2", at: at(15) } }) } };
+    expect(only(w, fresh)).toMatchObject({ kind: "merge", slice: 1, head: "a2" });
+  });
+
+  it("a wave whose slices are all dropped asks for a hand-back, then goes back (RISA-2053)", () => {
+    let w = structuredClone(wave([1, 2]));
+    for (const s of w.slices) s.state = "dropped";
+    const f = facts();
+    const s = only(w, f);
+    expect(s).toMatchObject({ kind: "hand-back", record: true, by: "lander" });
+    expect(s.ask).toMatch(/dropped/);
+    w = apply(w, s);
+    w = apply(w, only(w, f), { job: "h1" });
+    w = apply(w, only(w, { ...f, jobs: { h1: { state: "ended", exit: 0 } } }));
+    expect(w.state).toBe("back");
+  });
+});

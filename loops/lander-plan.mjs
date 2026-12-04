@@ -300,9 +300,11 @@ function slicePath(/** @type {Wave} */ wave, /** @type {any} */ slice, /** @type
     if (g.start) return { steps: [step] };
     if (g.steps) return { steps: g.steps };
     const { exit, rec } = g.ended;
-    if (exit === 0) return { steps: [{ ...step, head: rec.head ?? head, record: true, ended: { exit } }] };
-    if (exit === 125) return { steps: [raise("time-gate", n, { exit, head }, { jobKey: key })] };
-    return { steps: [raise("red-check", n, { exit, head }, { jobKey: key })] };
+    // The head the check ran on, not the newest hand-off's: a pass on the raise passes that head.
+    const ran = rec.head ?? head;
+    if (exit === 0) return { steps: [{ ...step, head: ran, record: true, ended: { exit } }] };
+    if (exit === 125) return { steps: [raise("time-gate", n, { exit, head: ran }, { jobKey: key })] };
+    return { steps: [raise("red-check", n, { exit, head: ran }, { jobKey: key })] };
   }
 
   const hits = judgmentHits(f.files ?? [], facts.judgment ?? []);
@@ -430,6 +432,8 @@ function afterLand(/** @type {Wave} */ wave, /** @type {Facts} */ facts, more = 
 
 // ---- a hand-back asked for -----------------------------------------------------------
 
+const AFTER_LAND_BACK = "after-land@back";
+
 function backSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
   /** @type {{ kind: string, id: string, slice: number | null }[]} */
   const live = [];
@@ -451,8 +455,20 @@ function backSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
   /** @type {Step[]} */
   const steps = live.length ? [{ kind: "stop", slice: null, ids: live.map((l) => l.id), what: live }] : [];
   const land = jobStand(wave, facts, "land");
-  if (wave.landing.landed || (land.status === "ended" && land.exit === 0))
-    return [...steps, ...afterLand(wave, facts, { dropBack: true })];
+  if (wave.landing.landed || (land.status === "ended" && land.exit === 0)) {
+    // The work after the landing failed once already and a hand-back was asked again: code
+    // can't finish it, so the wave goes back, not round again.
+    if (wave.exceptions.some((/** @type {any} */ e) => e.state === "open" && e.key === AFTER_LAND_BACK))
+      return [
+        ...steps,
+        { kind: "force-back", key: "hand-back", slice: null, why: "the work after the landing failed" },
+      ];
+    // Its raise drops the request (the wave landed), so the exception path takes it.
+    const after = afterLand(wave, facts, { dropBack: true }).map((s) =>
+      s.kind === "raise" ? { ...s, key: AFTER_LAND_BACK } : s,
+    );
+    return [...steps, ...after];
+  }
   if (land.status === "live" || live.length) return steps;
   const step = { kind: "hand-back", slice: null, why: wave.backAsked.why };
   const g = jobGate(wave, facts, "hand-back", step);
@@ -511,6 +527,17 @@ export function nextSteps(wave, facts) {
   const settled = wave.slices.every((/** @type {any} */ s) => s.state === "done" || s.state === "dropped");
   const merged = wave.slices.some((/** @type {any} */ s) => s.state === "done");
   if (settled && merged && open.length === 0) steps.push(...landingSteps(wave, facts));
+  // Every slice dropped: nothing to land, so the wave goes back to the orchestrator.
+  if (settled && !merged && open.length === 0)
+    return [
+      ...steps,
+      {
+        kind: "hand-back",
+        record: true,
+        ask: "every slice of the wave was dropped: nothing to land",
+        by: "lander",
+      },
+    ];
 
   if (steps.length === 0 && stuck(wave, facts)) {
     const key = `stuck@${wave.lastStepAt}`;
@@ -634,6 +661,10 @@ export function applyResult(wave, step, result = {}, now = Date.now()) {
         at,
       );
       said = `${step.case} ${ex.id}`;
+      if (step.key === AFTER_LAND_BACK && w.backAsked) {
+        w.backAsked = null;
+        said += "; the wave landed: the hand-back asked for is dropped";
+      }
       break;
     }
     case "wake": {
@@ -715,7 +746,7 @@ export function applyResult(wave, step, result = {}, now = Date.now()) {
       delete w.jobs["hand-back"];
       w.state = "back";
       w.backAsked = null;
-      said = "back: the hand-back's job was lost twice; Status not written";
+      said = `back: ${step.why ?? "the hand-back's job was lost twice"}; Status not written`;
       break;
     case "resolve":
       said = resolve(w, step, at);
@@ -792,6 +823,9 @@ function resolve(/** @type {Wave} */ w, /** @type {Step} */ step, /** @type {str
         slice.reason = step.reason ?? null;
         slice.reviewSince = at;
         slice.reviewEnds = 0;
+        // A merged slice (the fallback review at the landing) is reopened: its next hand-off
+        // goes through from the start and is merged again.
+        if (slice.state === "done" || slice.state === "merged") slice.state = "working";
       }
       break;
     case "drop":
