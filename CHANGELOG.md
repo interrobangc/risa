@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Memory sync, on by default:** every project with a private store now syncs its Claude memory folder through the store (one `memory.json` beside its plans) before each session starts and after a tab session ends, so every machine reads the same memories; never the hub or the public repo. `RISA_MEMORY_SYNC=off` turns it off for a shell. A file two machines both changed keeps both, the other as `<name>.<machine>.md`; `risa backlog memory status` lists those copies. A project does nothing to get it; a machine on an older release syncs nothing (RISA-1384).
+- **`risa workspace migrate`** moves a machine's projects into the fleet folder, `~/git/risa-fleet` (`RISA_WORKSPACE` overrides it), and rewrites every path that named the old place; `--dry-run` shows it all and changes nothing. Run it from the home folder, after `risa down --stay` in each project. **`risa workspace add <git url>`** clones a new project there after showing its Claude hooks and taking your yes. No config key changes: `machine.json` keeps its shape, only its paths change, and only where the migrate runs (RISA-1334).
+
 ## v0.9.0
 
 - **`risa <command> --help` and an unknown command:** `--help` now prints help for every command the help text covers (`risa account --help` and `risa lease --help` ran the command); an unknown command prints one line naming the nearest, `risa: unknown command '<word>' (nearest: <command>); risa help lists them`, and exits 1, in place of the whole usage. A project does nothing (RISA-1902).
