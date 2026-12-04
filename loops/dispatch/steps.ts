@@ -18,7 +18,7 @@ import {
   stuckDecision,
   stuckSettings,
   transcriptNotifiedAt,
-} from "../dispatch-stuck.mjs";
+} from "./dispatch-stuck.ts";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "../job.mjs";
 import { standingIdleWhy } from "../land-idle.mjs";

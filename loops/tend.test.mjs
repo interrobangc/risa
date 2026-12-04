@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { STUCK_SESSION } from "./dispatch-stuck.mjs";
+import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { createMessage } from "./messages.mjs";
 import { NUDGE_MIN, formatPlan, markState, tendPlan, tenderLive } from "./tend.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";

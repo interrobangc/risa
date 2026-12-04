@@ -12,9 +12,9 @@ import {
   stuckSettings,
   topicJob,
   transcriptNotifiedAt,
-} from "./dispatch-stuck.mjs";
-import { applyHeartbeat, heartbeatEvent } from "./heartbeat.mjs";
-import { testTempDir } from "./test-temp.mjs";
+} from "./dispatch-stuck.ts";
+import { applyHeartbeat, heartbeatEvent } from "../heartbeat.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const LIMIT = 30 * 60_000;

@@ -22,7 +22,7 @@ import {
   relayOverdue,
   relayPlan,
 } from "./asks.mjs";
-import { STUCK_SESSION } from "./dispatch-stuck.mjs";
+import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { listMessages } from "./messages.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { testTempDir } from "./test-temp.mjs";
