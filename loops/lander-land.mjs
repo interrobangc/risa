@@ -17,6 +17,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { lastLanding } from "./landed.mjs";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.mjs";
 import { writeWave } from "./lander-store.mjs";
@@ -25,13 +26,24 @@ import { appendEvent, runLogPath } from "./run-log.mjs";
 /** This release's own command (loops/lander.mjs PRD_SH; not imported, which would be a cycle). */
 const PRD_SH = join(dirname(fileURLToPath(import.meta.url)), "prd.sh");
 
-const readJson = (/** @type {string} */ file) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
+/** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
+ * the main checkout), read once per deps; DEPS.config when given (as loops/lander.mjs configOf). */
+const configs = new WeakMap();
+function configOf(/** @type {any} */ deps) {
+  if (deps.config) return deps.config;
+  let c = configs.get(deps);
+  if (!c) {
+    c = loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env }).config;
+    configs.set(deps, c);
   }
-};
+  return c;
+}
+
+/** The trunk (DEPS.trunk, else the config's `branches.trunk`). */
+const trunkOf = (/** @type {any} */ deps) => deps.trunk ?? branchKinds(configOf(deps)).trunk;
+/** The topic's PRD branch, by the config's prefix. */
+const prdOf = (/** @type {any} */ deps, /** @type {string} */ topic) =>
+  branchKinds(configOf(deps)).branch("prd", topic);
 
 /** The run log's events, oldest first ([] with none). */
 function events(/** @type {any} */ deps) {
@@ -88,7 +100,7 @@ export function facts(wave, f, deps) {
   const list = events(deps);
   const jobs = { ...f.jobs };
   if (wantLand && land) {
-    const e = landEndOf(list, `prd/${wave.topic}`, startOf(wave, land));
+    const e = landEndOf(list, prdOf(deps, wave.topic), startOf(wave, land));
     jobs[land] = {
       ...jobs[land],
       cause: e?.cause ?? null,
@@ -143,12 +155,12 @@ function prOf(/** @type {any} */ wave) {
   return null;
 }
 
-/** The wave's landing SHA on the trunk (its merge of prd/<topic>), or null. */
+/** The wave's landing SHA on the trunk (its merge of the PRD branch), or null. */
 function landedSha(/** @type {any} */ deps, /** @type {string} */ topic) {
   if (deps.landedSha) return deps.landedSha(topic);
-  const trunk = deps.trunk ?? "main";
+  const trunk = trunkOf(deps);
   for (const ref of [trunk, `origin/${trunk}`]) {
-    const l = lastLanding(deps.mainDir, `prd/${topic}`, ref);
+    const l = lastLanding(deps.mainDir, prdOf(deps, topic), ref);
     if (l?.sha) return l.sha;
   }
   return null;
@@ -183,7 +195,7 @@ export function reportText(wave, { pr, sha }) {
 
 /** The plan file of TOPIC in its worktree (paths.plans, else plans/). */
 function planFile(/** @type {any} */ deps, /** @type {string} */ topic) {
-  const plans = readJson(join(deps.mainDir, "risa.json"))?.paths?.plans ?? "plans";
+  const plans = configOf(deps).paths?.plans ?? "plans";
   return join(deps.topicDir(topic), plans, `${topic}-plan.md`);
 }
 
@@ -294,7 +306,7 @@ const AFTER_LAND = [
       const report = wave.lines.find((/** @type {any} */ l) => l.key === "after-land" && l.part === "report");
       const id = /report (\S+)/.exec(report?.result ?? "")?.[1] ?? null;
       const pr = prOf(wave);
-      const line = `**Wave ${wave.wave}:** landed in ${deps.trunk ?? "main"} as \`${sha ? sha.slice(0, 7) : "?"}\`${
+      const line = `**Wave ${wave.wave}:** landed in ${trunkOf(deps)} as \`${sha ? sha.slice(0, 7) : "?"}\`${
         pr || id ? ` (${[pr, id ? `report ${id}` : null].filter(Boolean).join(", ")})` : ""
       }, by the lander.`;
       const text = readFileSync(file, "utf8");

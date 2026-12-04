@@ -3,8 +3,9 @@
 // repo whose slices are already merged into the topic branch, an in-memory hub, fake `risa`
 // commands, fake jobs and a temp run log. All fictional: a bakery project, topic `crust`.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import * as landSeam from "./lander-land.mjs";
 import { newWave } from "./lander-plan.mjs";
 import { readWave, writeWave } from "./lander-store.mjs";
@@ -67,17 +68,31 @@ let projects = 0;
 /**
  * A bakery repo whose two slices are merged into prd/crust (in .loops/crust), their worktrees
  * still there, and a wave record with both slices done. EXT: the slices' file extension
- * (".md" makes the wave Markdown only).
- * @param {{ ext?: string }} [o]
+ * (".md" makes the wave Markdown only). The project's config is a file RISA_CONFIG names (not
+ * a risa.json), with TRUNK (default main) and PLANS (the plans folder, default plans).
+ * @param {{ ext?: string, trunk?: string, plans?: string }} [o]
  */
 function fixture(o = {}) {
   const root = testTempDir("lander-land-");
   const main = join(root, "bakery");
-  mkdirSync(join(main, "plans"), { recursive: true });
-  git(main, ["init", "-q", "-b", "main"]);
+  const trunk = o.trunk ?? "main";
+  const plans = o.plans ?? "plans";
+  const base = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  const configFile = join(root, "config", "bakery.json");
+  mkdirSync(dirname(configFile));
+  writeFileSync(
+    configFile,
+    JSON.stringify({
+      ...base,
+      paths: { ...base.paths, plans },
+      branches: { ...base.branches, trunk, protected: ["release"] },
+    }),
+  );
+  mkdirSync(join(main, plans), { recursive: true });
+  git(main, ["init", "-q", "-b", trunk]);
   writeFileSync(join(main, "README.md"), "bakery\n");
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
-  writeFileSync(join(main, "plans", "crust-plan.md"), PLAN);
+  writeFileSync(join(main, plans, "crust-plan.md"), PLAN);
   git(main, ["add", "-A"]);
   git(main, ["commit", "-q", "-m", "init"]);
   git(main, ["branch", "prd/crust"]);
@@ -115,6 +130,7 @@ function fixture(o = {}) {
     RISA_JOBS_DIR: join(root, "jobs"),
     RISA_WATCH_DIR: join(root, "watch"),
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
+    RISA_CONFIG: configFile,
   };
   const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
   writeWave(wave, hub);
@@ -231,6 +247,8 @@ function fixture(o = {}) {
           .map((l) => JSON.parse(l))
       : [];
   return {
+    trunk,
+    plans,
     main,
     topicDir,
     sliceDir,
@@ -367,8 +385,8 @@ describe("the landing's refusals", () => {
 
 describe("after the landing", () => {
   /** A fixture landed: prd/crust merged into main, the land job ended 0, the after-land job started. */
-  async function landed() {
-    const f = fixture();
+  async function landed(/** @type {Parameters<typeof fixture>[0]} */ o = {}) {
+    const f = fixture(o);
     await f.throughPr();
     f.end(f.last().id, 0);
     await stepWave("crust", f.deps);
@@ -376,7 +394,7 @@ describe("after the landing", () => {
     f.end(f.last().id, 0);
     await stepWave("crust", f.deps);
     expect(f.cmdOf(f.last())).toBe("risa lander do crust after-land");
-    return { f, sha: gitOut(f.main, ["rev-parse", "main"]) };
+    return { f, sha: gitOut(f.main, ["rev-parse", f.trunk]) };
   }
 
   /** Each part's effect, checked once the job ended 0 and the tick recorded it. */
@@ -388,9 +406,9 @@ describe("after the landing", () => {
     const text = f.asks[0].text;
     for (const want of ["BAKE-1 loaf 1", "BAKE-2 loaf 2", "PR #7", sha]) expect(text).toContain(want);
     expect(existsSync(f.sliceDir(1)) || existsSync(f.sliceDir(2))).toBe(false);
-    const plan = readFileSync(join(f.topicDir, "plans", "crust-plan.md"), "utf8");
+    const plan = readFileSync(join(f.topicDir, f.plans, "crust-plan.md"), "utf8");
     expect(plan).toMatch(/\| 1 +\| 1 +\| landed +\| `[0-9a-f]{7}` +\|/);
-    expect(plan).toContain(`**Wave 1:** landed in main as \`${sha.slice(0, 7)}\``);
+    expect(plan).toContain(`**Wave 1:** landed in ${f.trunk} as \`${sha.slice(0, 7)}\``);
     expect(gitOut(f.topicDir, ["status", "--porcelain"])).toBe("");
     expect(gitOut(f.topicDir, ["log", "-1", "--format=%s"])).toBe(
       "docs(crust): wave 1 landed (BAKE-1, BAKE-2)",
@@ -420,6 +438,12 @@ describe("after the landing", () => {
     const { f, sha } = await landed();
     f.inject.crash = "event";
     expect(await doJob("crust", "after-land", f.deps)).toBe(1);
+    expect(await doJob("crust", "after-land", f.deps)).toBe(0);
+    await finished(f, sha);
+  }, 60_000);
+
+  it("reads the trunk and the plans folder from the config RISA_CONFIG names (RISA-2062)", async () => {
+    const { f, sha } = await landed({ trunk: "bake", plans: "notes/plans" });
     expect(await doJob("crust", "after-land", f.deps)).toBe(0);
     await finished(f, sha);
   }, 60_000);
