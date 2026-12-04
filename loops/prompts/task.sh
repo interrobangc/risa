@@ -19,7 +19,7 @@ You are the task "$name" (\`backlog - $name\`): one known run, its steps in the 
 $override_rule
 $ask_format_rule
 $(report_rule)
-$(bye_line "$(role_doc backlog)")
+- **A message of just 'bye'** (from the phone too): first check that each command of your brief is finished, or its state reported to the coordinator, then run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then run it again.
 
 **When the last step is done:** file \`$prd_cmd ask --topic $name --report "<what ran and its result>"\`, then run \`$prd_cmd bye\`.
 
