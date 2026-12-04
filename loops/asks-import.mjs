@@ -24,13 +24,18 @@
 // moveNote(dir) is what the dispatcher says (slice 6): `{ unmoved: true }` for an unmarked
 // folder with a hub configured, `{ strays: [ids] }` for a marked one with strays, else null.
 // Neither it nor strayAsks calls the hub.
-import { realpathSync } from "node:fs";
+//
+// clearableAsks(dir) sorts a marked folder's sent ask files for deletion, and clearSentAsks(dir)
+// deletes those the hub holds (fleet-state-3-5): see each. Neither lists the archive, the
+// outage queue, the marker or a lock, and neither rewrites the marker.
+import { realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError, storeFor as inboxStoreFor } from "../backlog/inbox-store.mjs";
 import {
   AskError,
   MOVE_WAIT_MS,
+  RENUMBERED_MS,
   askFileIds,
   asksConfigOf,
   highestNumber,
@@ -40,6 +45,7 @@ import {
   takeAskLock,
   takeMoveLock,
   updateMarker,
+  withAskLock,
   withSent,
 } from "./asks-store.mjs";
 import { factsPaths } from "./asks.mjs";
@@ -376,6 +382,113 @@ function moveStrays(dir, { call, project, machine, restart }) {
     return { moved: false, imported: r.imported ?? 0, renumbered, strays: ids.length, restart: restart() };
   } finally {
     for (const r of held) r();
+    release();
+  }
+}
+
+/** How long the delete of sent files waits for the move's folder lock before calling it a move. */
+const CLEAR_LOCK_WAIT_MS = 1000;
+
+/** The send time (ms) of the sent id ID in MARKER: its `sentAt` when recorded, else AT. */
+function sentTime(/** @type {any} */ marker, /** @type {string} */ id, /** @type {number} */ at) {
+  const t = Date.parse(marker?.sentAt?.[id] ?? "");
+  return Number.isNaN(t) ? at : t;
+}
+
+/**
+ * The sent ask files of the asks folder DIR that may be deleted (`go`: last written at or
+ * before their send time) and those kept (`kept`: written after it), at NOW. All empty
+ * unless DIR is marked moved, the marker's `at` is readable and more than RENUMBERED_MS past,
+ * and no stray waits (strayAsks). Only the folder's own `a<n>.json` files whose ids the marker
+ * lists as sent are sorted. Calls no hub.
+ * @param {string} dir @param {{ now?: number }} [opts]
+ * @returns {{ at: string | null, go: string[], kept: string[] }}
+ */
+export function clearableAsks(dir, { now = Date.now() } = {}) {
+  const none = { at: null, go: [], kept: [] };
+  if (!onHub(dir)) return none;
+  const marker = readMarker(dir);
+  const at = Date.parse(marker?.at ?? "");
+  if (Number.isNaN(at) || now - at <= RENUMBERED_MS || strayAsks(dir).length) return none;
+  const sent = new Set(Array.isArray(marker.sent) ? marker.sent : []);
+  /** @type {string[]} */
+  const go = [];
+  /** @type {string[]} */
+  const kept = [];
+  for (const id of askFileIds(dir)) {
+    if (!sent.has(id)) continue;
+    const f = readAskFile(dir, id);
+    if (!f) continue;
+    (Math.floor(f.mtimeMs) <= sentTime(marker, id, at) ? go : kept).push(id);
+  }
+  return { at: marker.at, go, kept };
+}
+
+/** Whether the hub's ask ROW is the same ask as the file's ASK (asks.import's test). */
+const sameAsk = (/** @type {any} */ row, /** @type {any} */ ask) =>
+  Boolean(row) &&
+  (row.ask?.askedAt ?? null) === (ask?.askedAt ?? null) &&
+  (row.ask?.session ?? null) === (ask?.session ?? null);
+
+/**
+ * Delete the sent ask files of the asks folder DIR that clearableAsks lets go and whose ask the
+ * hub holds, under the move's folder lock (a dead holder's taken over; a live one: nothing
+ * deleted, `moving: true`). The project's asks are read from the hub once, archived included;
+ * a file goes only when the hub's row under its number (for one the marker lists as renumbered,
+ * under its new number only) has the file's askedAt and session, and, under the ask's own lock,
+ * the file was still last written by its send time. A file whose ask the hub lacks, or written
+ * after its send time, is returned in `kept`. The hub down or behind: nothing deleted,
+ * `hub: "down"`.
+ * @param {string} dir
+ * @param {{ now?: number, env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
+ * @returns {{ deleted: number, kept: string[], moving?: true, hub?: "down" }}
+ */
+export function clearSentAsks(dir, { now = Date.now(), env = process.env, hub } = {}) {
+  if (!onHub(dir)) return { deleted: 0, kept: [] };
+  let release;
+  try {
+    release = takeMoveLock(dir, { waitMs: CLEAR_LOCK_WAIT_MS });
+  } catch (e) {
+    if (e instanceof AskError) return { deleted: 0, kept: [], moving: true };
+    throw e;
+  }
+  try {
+    const { go, kept } = clearableAsks(dir, { now });
+    if (!go.length) return { deleted: 0, kept };
+    const project = storeNameOf(asksConfigOf(dir, env));
+    /** @type {any[]} */
+    let rows;
+    try {
+      rows = (hub ?? defaultHub(env))("asks.list", { project, archived: true }) ?? [];
+    } catch (e) {
+      if (hubRefusal(e)) return { deleted: 0, kept, hub: "down" };
+      throw e;
+    }
+    const byId = new Map(rows.map((r) => [r?.ask?.id, r]));
+    const marker = readMarker(dir);
+    const at = Date.parse(marker?.at ?? "");
+    const renumbered = Array.isArray(marker?.renumbered) ? marker.renumbered : [];
+    let deleted = 0;
+    const left = [...kept];
+    for (const id of go) {
+      const to = renumbered.find((/** @type {any} */ r) => r?.from === id)?.to ?? id;
+      try {
+        const done = withAskLock(dir, id, () => {
+          const f = readAskFile(dir, id);
+          if (!f) return "gone";
+          if (!sameAsk(byId.get(to), f.ask) || Math.floor(f.mtimeMs) > sentTime(marker, id, at))
+            return "kept";
+          rmSync(join(dir, `${id}.json`));
+          return "deleted";
+        });
+        if (done === "deleted") deleted++;
+        else if (done === "kept") left.push(id);
+      } catch (e) {
+        if (!(e instanceof AskError)) throw e; // busy: left for the next run
+      }
+    }
+    return { deleted, kept: left.sort((x, y) => Number(x.slice(1)) - Number(y.slice(1))) };
+  } finally {
     release();
   }
 }
