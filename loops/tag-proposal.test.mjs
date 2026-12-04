@@ -1,13 +1,21 @@
 // The tag proposal (tag-proposal.mjs): the version, the breaking rule, when it is due, and the
 // step against a throwaway git repo, a temp asks folder and fictional items.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, getAsk } from "./asks.mjs";
 import { gitInit } from "./git-init.mjs";
-import { readRequests, settleRequest } from "./session-requests.mjs";
-import { answerStep, breakingSince, nextVersion, proposalDue, tagStep } from "./tag-proposal.mjs";
+import { createMessage, listMessages } from "./messages.mjs";
+import { createRequest, readRequests, settleRequest } from "./session-requests.mjs";
+import {
+  answerStep,
+  breakingSince,
+  nextVersion,
+  proposalDue,
+  shipBriefFile,
+  tagStep,
+} from "./tag-proposal.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const HOUR = 3_600_000;
@@ -214,15 +222,20 @@ describe("answerStep", () => {
     tick(r, T0);
     const [req] = readRequests(r.p.requests);
     expect(readRequests(r.p.requests)).toHaveLength(1);
-    expect(req.name).toBe("ship-v0-1-1");
+    expect(req).toMatchObject({ name: "ship-v0-1-1", role: "task", model: "sonnet" });
     const brief = readFileSync(/** @type {string} */ (req.brief), "utf8");
     expect(brief).toContain("risa ship 0.1.1 --by user");
     expect(brief).toContain("Unreleased");
+    // A task brief: off-path questions to the coordinator, no backlog session's duty.
+    expect(brief).toContain("coordinator");
+    expect(brief).not.toMatch(/backlog/i);
     // The backlog prompt takes only a `## From the user` heading's lines as the user's word.
     const word = brief.split(/^## From the user\s*$/m)[1] ?? "";
     expect(word).toContain("risa ship 0.1.1 --by user");
     expect(word).toContain("Tag v0.1.1");
-    expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.1.1", request: req.id });
+    expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.1.1", via: "request", request: req.id });
+    const kept = shipBriefFile(r.p.state, "0.1.1");
+    expect(existsSync(kept)).toBe(true);
     expect(r.g().state.tagProposal.ask).toBeUndefined();
 
     tick(r, T0 + 2 * HOUR); // still pending: nothing filed
@@ -253,6 +266,7 @@ describe("answerStep", () => {
     expect(signals).toHaveLength(1);
     expect(signals[0].key).toBe("ship-v0.1.1");
     expect(r.g().state.tagProposal).toBeUndefined();
+    expect(existsSync(kept)).toBe(false);
     tick(r, at + 3 * HOUR, { signal });
     expect(signals).toHaveLength(1);
     expect(readRequests(r.p.requests)).toHaveLength(3);
@@ -266,10 +280,70 @@ describe("answerStep", () => {
     const createAsk = (/** @type {any} */ _d, /** @type {any} */ a) => (filed.push(a.text), { id: "a99" });
     tagStep(r.p, r.g(), { env: {}, out: () => {}, config, items, sessions: [], createAsk });
     expect(filed).toEqual([]);
+    expect(existsSync(shipBriefFile(r.p.state, "0.1.1"))).toBe(true);
     r.git(T0, ["tag", "v0.1.1"]);
     tick(r, T0 + 2 * HOUR);
     expect(r.g().state.tagProposal).toBeUndefined();
     expect(readRequests(r.p.requests)).toHaveLength(1);
+    expect(existsSync(shipBriefFile(r.p.state, "0.1.1"))).toBe(false);
+  });
+
+  /** A mailbox seam over a real mailbox folder in R's temp dir; the posts it saw. */
+  const mailbox = (/** @type {ReturnType<typeof proposed>} */ r) => {
+    const dir = join(r.p.main, "..", "mailbox");
+    const from = { project: "acme", machine: "m1", session: "dispatch" };
+    const message = (/** @type {any} */ m) => createMessage(dir, { from, to: "acme", ...m });
+    return { message, posts: () => listMessages(dir) };
+  };
+
+  it("a yes with the coordinator live posts it one message and files no request, once on a repeat", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const box = mailbox(r);
+    const live = { coordinatorLive: () => true, message: box.message };
+    // A crash between the post and the state write: the step runs again.
+    const crash = () => {
+      throw new Error("the state wasn't written");
+    };
+    tick(r, T0, { ...live, update: crash });
+    tick(r, T0, live);
+    expect(readRequests(r.p.requests)).toEqual([]);
+    const posts = box.posts();
+    expect(posts).toHaveLength(1);
+    const brief = shipBriefFile(r.p.state, "0.1.1");
+    expect(posts[0].text).toContain('"Tag v0.1.1"');
+    expect(posts[0].text).toContain(`risa session request task ship-v0-1-1 --brief ${brief} --model sonnet`);
+    expect(readFileSync(brief, "utf8")).toContain("risa ship 0.1.1 --by user");
+    expect(r.g().state.tagProposal.ship).toMatchObject({ via: "coordinator", brief, refiles: 0 });
+  });
+
+  it("a refile routes by liveness then, and a task in hand (just opened) is never routed twice", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const box = mailbox(r);
+    tick(r, T0, { coordinatorLive: () => false, message: box.message });
+    const [req] = readRequests(r.p.requests);
+    settleRequest(r.p.requests, req.id, { state: "opened", now: T0 });
+    // An hour on, no tag and no task: the coordinator is live now, so it is asked.
+    const live = { coordinatorLive: () => true, message: box.message };
+    tick(r, T0 + HOUR, live);
+    expect(readRequests(r.p.requests)).toHaveLength(1);
+    expect(box.posts()).toHaveLength(1);
+    expect(r.g().state.tagProposal.ship).toMatchObject({ via: "coordinator", request: null, refiles: 1 });
+    // The coordinator files the task; opened a minute ago, it is in hand.
+    const theirs = createRequest(r.p.requests, {
+      name: "ship-v0-1-1",
+      role: "task",
+      brief: shipBriefFile(r.p.state, "0.1.1"),
+      now: T0 + 2 * HOUR,
+    });
+    settleRequest(r.p.requests, theirs.id, { state: "opened", now: T0 + 2 * HOUR });
+    tick(r, T0 + 2 * HOUR + 60_000, live);
+    expect(box.posts()).toHaveLength(1);
+    // Past the start grace with no session up: the coordinator gone, the request route.
+    tick(r, T0 + 2 * HOUR + 5 * 60_000, { coordinatorLive: () => false, message: box.message });
+    expect(readRequests(r.p.requests)).toHaveLength(3);
+    expect(r.g().state.tagProposal.ship).toMatchObject({ via: "request", refiles: 2 });
   });
 
   it("a down hub logs one line, changes no state, and the next tick acts on the answer", () => {

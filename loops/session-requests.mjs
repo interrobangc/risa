@@ -323,7 +323,9 @@ export function requestLine(
   const briefed = r.brief ? `${plain} --brief ${sh(r.brief)}` : plain;
   const prompt = r.brief && r.role !== "task" ? `${briefed} || ${plain}` : briefed;
   const role = r.role ? ` --role ${r.role}` : "";
-  return `cd ${sh(main)} && ${sh(wrapper)} ${r.session} --kind backlog${role} --managed -- --model ${sh(r.model)} --remote-control ${sh(r.remote)} "$(${prompt})"`;
+  // The prompt is rendered in a checked assignment first: as an argument, a failing
+  // "$(…)" doesn't stop the wrapper, so a task with a bad brief would open with none.
+  return `cd ${sh(main)} && prompt="$(${prompt})" && ${sh(wrapper)} ${r.session} --kind backlog${role} --managed -- --model ${sh(r.model)} --remote-control ${sh(r.remote)} "$prompt"`;
 }
 
 /** `s` in at most `n` characters, its end cut to an ellipsis. */
