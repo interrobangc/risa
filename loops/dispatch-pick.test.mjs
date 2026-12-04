@@ -25,6 +25,7 @@ import {
   spentRow,
   standingMemory,
   standingRun,
+  waitedItems,
   worktreeKind,
 } from "./dispatch-pick.mjs";
 import { parseWorktrees } from "./dispatch.mjs";
@@ -1457,5 +1458,43 @@ describe("the planner checkout: the pick goes by the row and the session, not th
       });
       expect(p).toMatchObject({ action: "plan", topic: "b" });
     }
+  });
+});
+
+describe("a standing topic whose waiting items wait outside it (RISA-1972)", () => {
+  const fixes = (ids) =>
+    row("fixes-tooling", "planned", { flags: ["standing"], waiting: ids.length, waitingIds: ids });
+  const ciWait = {
+    id: "j7",
+    label: "components runs",
+    watch: { condition: "cmd -- ./runs-in.sh", note: "B-1552: 2-3 components runs since af0c6e2" },
+  };
+  const waited = waitedItems([ciWait]);
+
+  it("reads the item ids a live wait names", () => {
+    expect(waited).toEqual({ "B-1552": "wait j7 (cmd -- ./runs-in.sh)" });
+  });
+
+  it("isn't started when its only triaged item waits on a CI run, even on a go, and the dry run says why", () => {
+    const p = go({
+      rows: [fixes(["B-1552"])],
+      waited,
+      waveGo: { "fixes-tooling": { by: "user", why: "t", at: "2026-12-03T08:00:00Z" } },
+    });
+    expect(p.action).toBe("none");
+    const why = whyOf(p, "fixes-tooling");
+    expect(why).toMatch(/^nothing startable/);
+    expect(why).toContain("B-1552 on wait j7");
+    expect(formatPick(p).join("\n")).toContain("B-1552 on wait j7");
+  });
+
+  it("counts only the startable items against the wave minimum, and starts once enough are startable", () => {
+    const short = go({ rows: [fixes(["B-1552", "B-1562", "B-1563"])], waited });
+    expect(short.action).toBe("none");
+    expect(whyOf(short, "fixes-tooling")).toMatch(
+      /^2 waiting \(1 more on a declared wait\), under the wave minimum/,
+    );
+    const starts = go({ rows: [fixes(["B-1552", "B-1562", "B-1563", "B-1565"])], waited });
+    expect(starts).toMatchObject({ action: "start", topic: "fixes-tooling" });
   });
 });
