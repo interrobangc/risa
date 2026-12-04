@@ -30,6 +30,7 @@ import { dispatcherRunning } from "./lander.mjs";
 import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "./machine.mjs";
 import { runLogPath } from "./run-log.mjs";
 import { readHandoff } from "./slice-handoff.mjs";
+import { isHeadless } from "./slice-session.mjs";
 import { isLive, processOf, readRecord, writeRecord } from "./sessions.mjs";
 
 export const steps = {};
@@ -143,7 +144,7 @@ function sliceSession(/** @type {any} */ deps, /** @type {string} */ topic, /** 
   const rec = readRecord(sessionsDir(deps), `slice-${topic}-${n}`);
   if (!rec?.pid) return { live: false, headless: false };
   const now = deps.now();
-  return { live: isLive(rec, processOf(Number(rec.pid), now), now), headless: rec.headless === true };
+  return { live: isLive(rec, processOf(Number(rec.pid), now), now), headless: isHeadless(rec) };
 }
 
 /** Whether slice N's hand-off is final. */
