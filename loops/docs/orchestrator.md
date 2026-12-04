@@ -14,8 +14,6 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 `{{prd}} down` before a planned restart, `{{prd}} recover` after a restart, crash or usage limit: `{{prd}} doc recovery`.
 
-- **Resuming as orchestrator:** its `--resume` prompt first runs `{{prd}} land --resume prd/<topic>`; **git wins** over _Status_.
-
 ## Rules across PRDs
 
 PRDs run side by side and land alone:
@@ -29,7 +27,7 @@ PRDs run side by side and land alone:
 
 `{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait. Tier none (docs, tooling) runs tooling tests (`land` does, queued); the tier data's `toolingTier` makes tooling propose that tier. A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift itself, even mid-wait: CI retests. `waveTier` caps a wave before the PRD's last, which takes its highest.
 
-**With a landing queue** (`{{prd}} land --queue` shows it or none; look before the first landing): no wave CI run or sync. Land once the slices are merged and reviewed: the job waits its turn and runs the tier once at the head. No later wave's slice starts while it waits; a refusal at the head is fixed and lands again, at the back.
+**With a landing queue** (`{{prd}} land --queue`): no wave CI run or sync; your prompt says the rest.
 
 ## Docs at landing
 
@@ -41,9 +39,17 @@ At each landing, fold lasting decisions into the docs: the area doc they touch (
 - **The dispatcher** (`{{prd}} doc machinery "The dispatcher"`) starts topics in row order as run-through sessions; `{{prd}} queue <topic>` moves a row first. A run-through start approves its landings.
 - **A headless slice** (`started headless`) gets no agent: its hand-off is the watch's `handoff`, acknowledged by `{{prd}} watch <topic> --handoff <n>` (or the `--wait` return); a restart: the line the watch prints.
 - **Keep context small:** work from _Status_, the backlog, hand-offs, `git diff --stat` and check output; send problems to their agent; tests beyond the plan's list go back like scope creep. Split only a slice back over budget. A time-ceiling breach is trimmed, never raised (the user's word).
-- **One session per wave: drain, then rotate.** After a landing (not the last) and its docs, start no new slice; once in-flight slices merge (or one held on purpose: State `held`), commit _Status_ and `{{prd}} rotate` (at once with none in flight). `--mid-wave` only on the user's word, or **past 225k** (hard): rotate at the next safe point, unasked. **Past 120k** (soft) rotate unasked at the next wave boundary, never `--mid-wave`; **past 175k** (urgent) no new slice; drain, rotate. After the last landing (a topic that added test files refreshes the durations table its project's additions name): `{{prd}} rm <topic>` last (lands in-progress items, sets `done` unless `standing`, ends the session); if refused, run the line it prints.
+- **One session per wave: drain, then rotate** (your prompt says when; a slice held on purpose: State `held`). **Past 175k** no new slice; drain, rotate. After the last landing (a topic that added test files refreshes the durations table its project's additions name): `{{prd}} rm <topic>` last; if refused, run the line it prints.
 - **Cross-repo topics** (`Repo:` slices): side slices merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` there; no full `check` (land's gate does); then ask for a release (`--waits`); each side installs it, bumps `risaVersion`, lands by its own PR.
 - **Bye** (just 'bye'): no CI run or review out, then `{{prd}} bye`.
-- **Update _Status_ at every step** (your prompt says what); commit it with merges and checks, the plan before `{{prd}} slice`; under 6 KB (`status-trim`).
+- **Update _Status_ at every step** (your prompt says what), committing the plan before `{{prd}} slice`; under 6 KB.
 - **Capacity:** every check is `{{prd}} check` (one of two leases); checks and slice starts wait out the load gate.
-- **A denied command ends that line of work:** report it and why to the coordinator or user; never reach it another way (another tool or command, an exact path after a denied wildcard); only a refused chain is split. Brief slice agents the same.
+- **A denied command ends that line of work** (`{{prd}} doc loop "Reads and turns"`): report it and why to the coordinator or user. Brief slice agents the same.
+
+## A lander topic
+
+A `lander` row (`standing` only) hands each wave to code once its slices start. Yours: **cut the wave, judge the exceptions, close the wave.**
+
+- **Start:** after starting the slices, `{{prd}} lander start <topic> --wave <n> --slices <n>:<id>,… [-m <subject>]`; refused, run the wave by hand.
+- **On opening,** `{{prd}} lander state <topic>`: `running`/`landing`, touch nothing of the wave, answer, `{{prd}} end` (take it over only by `lander back <topic> --why "<text>"`, acting once it reads `back`); `landed` with no later wave cut, close it (docs, `status-trim`, save), then rotate if held or under the wave minimum, else cut the next; `landed` or none with a later wave started, `lander start` it; `back`, finish it as today.
+- **A wake** (one per exception) ends with `{{prd}} lander resolve`: `--by pass`, `retry`, `send-back --reason`, `drop` or `ask --ask <id>`.

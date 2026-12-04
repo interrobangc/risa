@@ -29,7 +29,7 @@ export const LAST_HEADINGS = {
   "loop.md": "## Loop rules",
   "machinery.md": "## Worktrees and leases",
   "orchestration.md": "# How work gets done",
-  "orchestrator.md": "## Starting and steering",
+  "orchestrator.md": "## A lander topic",
   "planner.md": "## The plan's shape",
   "project-config.md": "# The project config and the core's line",
   "recovery.md": "# Recovery",
