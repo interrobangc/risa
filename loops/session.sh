@@ -118,14 +118,25 @@ start_line "begun (pid $$)"
 # (default 30): past that CMD is killed, one line naming STEP and NOTE (what the start
 # does instead) goes to stderr and the trace, and it returns 124. The bound
 # interrupts the wait itself (USR1 from the watchdog), so even a CMD that a kill
-# can't stop holds the start no longer.
+# can't stop holds the start no longer. CMD runs in a process group of its own (job
+# control on for its fork only), so the kill reaches all it started: a function's
+# subshells and the node they exec (memory_run's backlog_run), not just CMD's shell,
+# which would leave them holding a lock and working on after claude starts
+# (RISA-2007). A group, not a walk of the children: it holds on macOS and Linux
+# alike, and catches a grandchild whose parent has already died. Out of the
+# terminal's group, CMD gets no Ctrl-C of its own, so an INT or TERM to this shell
+# kills the group before it ends the shell.
 bounded() {
   local step=$1 note=$2 secs=${RISA_START_STEP_TIMEOUT:-30} pid watch code=0 out
   shift 2
   bounded_out="" bounded_late=""
   out=$(mktemp "${TMPDIR:-/tmp}/risa-start.XXXXXX") || out=/dev/null
+  set -m
   "$@" < /dev/null > "$out" &
   pid=$!
+  set +m
+  trap 'kill -KILL -- "-$pid" 2> /dev/null; trap - INT; kill -INT $$' INT
+  trap 'kill -KILL -- "-$pid" 2> /dev/null; trap - TERM; kill -TERM $$' TERM
   trap 'bounded_late=1' USR1
   (
     trap 'kill "$s" 2> /dev/null; exit 0' TERM
@@ -138,8 +149,10 @@ bounded() {
   watch=$!
   wait "$pid" || code=$?
   if [[ -n $bounded_late ]] && ((code > 128)); then
-    kill -KILL "$pid" 2> /dev/null || true
-    trap - USR1
+    # The whole group; disowned, no "Killed" line from the shell later.
+    kill -KILL -- "-$pid" 2> /dev/null || kill -KILL "$pid" 2> /dev/null || true
+    disown "$pid" 2> /dev/null || true
+    trap - USR1 INT TERM
     [[ $out == /dev/null ]] || rm -f "$out"
     echo "session.sh: ${start_name:-?}'s start step $step gave no answer in ${secs}s; $note" >&2
     start_line "$step gave no answer in ${secs}s; $note"
@@ -147,7 +160,7 @@ bounded() {
   fi
   kill -TERM "$watch" 2> /dev/null || true
   wait "$watch" 2> /dev/null || true
-  trap - USR1
+  trap - USR1 INT TERM
   if [[ $out != /dev/null ]]; then
     bounded_out=$(< "$out")
     rm -f "$out"
