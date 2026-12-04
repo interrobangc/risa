@@ -60,6 +60,7 @@
       "purpose": "The risa front door and its worktree commands: prd.sh, new, rm, ls, stacks, status, recovery and cleanup.",
       "modules": [
         "loops/browser.sh",
+        "loops/cli.ts",
         "loops/down.sh",
         "loops/gc.sh",
         "loops/here.ts",
