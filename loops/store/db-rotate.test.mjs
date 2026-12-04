@@ -1,4 +1,4 @@
-// `risa db rotate` (loops/db-rotate.mjs, fleet-state-3-3 slice 3) on a fictional hub's
+// `risa db rotate` (loops/store/db-rotate.ts, fleet-state-3-3 slice 3) on a fictional hub's
 // machine. One migrated in-memory PGlite stands in for the hub: the command's connect is
 // hub-db's own, its opener mapping fictional `postgres://` URLs onto the PGlite, accepting
 // those the hub's role currently takes and refusing the rest for their password. RUN stands
@@ -9,10 +9,10 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { POLL_MS, rotate } from "./db-rotate.mjs";
-import { URL_FILE } from "./db-setup.mjs";
-import { connect, migrate } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
+import { POLL_MS, rotate } from "./db-rotate.ts";
+import { URL_FILE } from "../db-setup.mjs";
+import { connect, migrate } from "../hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
 import {
   NEXT_KEY,
   NEXT_KIND,
@@ -22,12 +22,12 @@ import {
   stage,
   stagedUrl,
   withPassword,
-} from "./hub-rotate.mjs";
-import { markerText } from "./live-backend.mjs";
-import { hubUrlOf, loadMachineConfig } from "./machine.mjs";
-import { urlParts } from "./pg-tools.mjs";
-import { publishFacts } from "./state-facts.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+} from "../hub-rotate.mjs";
+import { markerText } from "../live-backend.mjs";
+import { hubUrlOf, loadMachineConfig } from "../machine.mjs";
+import { urlParts } from "../pg-tools.mjs";
+import { publishFacts } from "../state-facts.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -475,8 +475,8 @@ describe("risa db rotate as a child", () => {
     const mod = (f) => pathToFileURL(join(HERE, f)).href;
     writeFileSync(
       file,
-      `import { rotate } from ${JSON.stringify(mod("db-rotate.mjs"))};
-import { connect } from ${JSON.stringify(mod("hub-db.mjs"))};
+      `import { rotate } from ${JSON.stringify(mod("db-rotate.ts"))};
+import { connect } from ${JSON.stringify(mod("../hub-db.mjs"))};
 const pg = await connect("pglite:" + process.argv[2]);
 const conn = { ...pg, end: async () => {} };
 let said = false;
@@ -545,7 +545,7 @@ process.exit(code);
 });
 
 describe("risa db rotate's arguments", () => {
-  const CLI = join(HERE, "db-cli.mjs");
+  const CLI = join(HERE, "../db-cli.mjs");
 
   it("refuses an unknown argument with the usage, exit 2", () => {
     const m = hubHome();
