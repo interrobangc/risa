@@ -214,7 +214,7 @@ if [[ $kind == slice ]]; then
   if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
 fi
 
-# The slice budget (slice-budget.mjs; RISA-1279): a new slice waits while the
+# The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
 # machine's live slices, across every repo its machine config names, reach the
 # budget (the check slots times 3, or RISA_MAX_SLICES), polling every
 # RISA_LOAD_POLL seconds for at most RISA_SLICE_WAIT (1800), then goes ahead and
@@ -223,7 +223,7 @@ fi
 if [[ $kind == slice ]] && ! ((restart || continuing)); then
   slice_budget() {
     local out
-    out=$(node "$(dirname "$0")/slice-budget.mjs" --main "$main" 2>/dev/null || true)
+    out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" 2>/dev/null || true)
     echo "${out:-unread - -}"
   }
   sb_max=${RISA_SLICE_WAIT:-1800}

@@ -146,6 +146,7 @@
         "loops/dispatch/resume-decision.ts",
         "loops/dispatch/resume.ts",
         "loops/dispatch/run.ts",
+        "loops/dispatch/slice-budget.ts",
         "loops/dispatch/state.ts",
         "loops/dispatch/steps.ts",
         "loops/dispatch/tick-steps.ts",
@@ -172,7 +173,6 @@
         "loops/load-gate.mjs",
         "loops/queue.mjs",
         "loops/ready.mjs",
-        "loops/slice-budget.mjs",
         "loops/urgent-hotfix.mjs",
         "loops/watchdog.mjs",
         "loops/wave-min.mjs"

@@ -19,7 +19,7 @@ import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
-import { budgetState, countLiveSlices, liveSlices, sayBudget, sliceBudget } from "./slice-budget.mjs";
+import { budgetState, countLiveSlices, liveSlices, sayBudget, sliceBudget } from "./dispatch/slice-budget.ts";
 import { stubHookConfig } from "./config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -255,7 +255,7 @@ describe("the scripts that wait or warn", () => {
     ])
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
-    // Every module (slice-budget.mjs reads sessions, heartbeats and the machine config).
+    // Every module (dispatch/slice-budget.ts reads sessions, heartbeats and the machine config).
     for (const f of readdirSync(HERE).filter(loopsCopyFilter))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     copyLoopsFolders(join(main, "loops"));
