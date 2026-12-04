@@ -1369,7 +1369,8 @@ export function formatMachines(files, { now }) {
 /**
  * `machines drop <machine>` and `digest drop <project>`: one hub row of KIND deleted by
  * NAME, after the refusals in order: MARKERKIND not on the hub (the record is a store
- * file), the hub can't serve it, no such row, a row written inside STALE (a live writer's).
+ * file), the hub can't serve it, no such row, a row written inside STALE (a live writer's),
+ * and a row rewritten between that check and the delete (the delete takes the time checked).
  * Each refusal is one FleetError line; the success line says what is left.
  * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
  * @param {{ verb: string, word: string, markerKind: string, kind: string, stale: number,
@@ -1407,11 +1408,15 @@ function dropRow({ main, args, env }, { verb, word, markerKind, kind, stale, nou
     );
   let r;
   try {
-    r = dropRecord({ ...opts, key: name });
+    r = dropRecord({ ...opts, key: name, ...(age === null ? {} : { notAfter: row.record.at }) });
   } catch (e) {
     if (unserved(e)) throw down(e);
     throw e;
   }
+  if ("newer" in r)
+    throw new FleetError(
+      `nothing dropped: ${what(name)} was rewritten since; not dropped, so something still writes it; stop that dispatcher, then run ${again} after ${stale / 60_000} minutes`,
+    );
   if (!("deleted" in r) || r.deleted === null)
     throw new FleetError(`nothing dropped: the hub holds no ${noun} for ${name}`);
   console.log(`dropped ${what(name)}; its claims and other rows are left (${toolCmd.prd} fleet claims)`);
