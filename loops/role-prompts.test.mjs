@@ -84,6 +84,24 @@ const run = (/** @type {string} */ key) =>
 const FLAVOR = /^- You are .+: let a light touch/m;
 const OVERRIDE = "When the user tells you to do one of the backlog session's jobs";
 
+// Neither role has a handbook (role-docs, RISA-2088): each prompt writes its own bye
+// checks in place, never the backlog handbook's, and keeps bye's run-then-ask steps.
+const BYE_STEPS =
+  "then run `risa bye`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists";
+describe("the bye line", () => {
+  it("holds each role's own checks and names no backlog handbook", () => {
+    const checks = {
+      researcher: "first check that what you found is saved (`risa research`) and reported to whoever asked,",
+      task: "first check that each command of your brief is finished, or its state reported to the coordinator,",
+    };
+    for (const [key, own] of Object.entries(checks)) {
+      const { out } = run(key);
+      expect(out, key).not.toContain("`risa doc backlog`");
+      expect(out, key).toContain(`- **A message of just 'bye'** (from the phone too): ${own} ${BYE_STEPS}`);
+    }
+  });
+});
+
 describe("prompt.sh researcher", () => {
   it("names the research notes, the index layout, the read-only bans and the override rule, and wears a flavor line", () => {
     const { code, out } = run("researcher");

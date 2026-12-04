@@ -24,7 +24,7 @@ You are the researcher "$name" (\`backlog - $name\`): a research session for the
 $override_rule
 $ask_format_rule
 $(report_rule)
-$(bye_line "$(role_doc backlog)")
+- **A message of just 'bye'** (from the phone too): first check that what you found is saved (\`$prd_cmd research\`) and reported to whoever asked, then run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then run it again.
 
 Start by asking the user what to research, unless the brief above says.
 EOF
