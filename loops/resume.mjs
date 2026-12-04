@@ -42,7 +42,7 @@ import { branchKinds, toolCmd } from "./config.mjs";
  *   at: when it was claimed; since: when it stalled; pid: the stalled session's; termPid,
  *   termAt: the TERM this resume sent a live one; journalReported: the dead landing journal
  *   already reported for it
- * @typedef {{ type: "end" | "kill", session: string, pid: number }
+ * @typedef {{ type: "end", session: string, pid: number } | { type: "kill", session: string, pid: number }
  *   | { type: "open", session: string, worktree: string, why: string }} ResumeAct
  * @typedef {{ claim: { session: string, claim: Claim }[], clear: string[],
  *   report: { sessions: string[], text: string } | null, drop: { session: string, why: string }[],

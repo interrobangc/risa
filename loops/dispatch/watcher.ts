@@ -1,0 +1,103 @@
+// The dispatcher's message watcher (moved from loops/dispatch.mjs): its lock and inbox
+// record, the decision, and the real watcher started and stopped.
+import { spawn } from "node:child_process";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { HERE } from "./base.ts";
+import { lockHolder } from "./state.ts";
+import type { pathsOf } from "./state.ts";
+
+// ---- the message watcher ---------------------------------------------------------
+
+/** The message watcher's lock in `.loops/` (message-pickup.mjs takes it): its pid. */
+export const WATCH_LOCK = ".messages-watch.lock";
+
+/** Beside the lock: the inbox store (`{ repo, file }`) the live watcher was started on. */
+export const WATCH_INBOX = ".messages-watch.json";
+
+/**
+ * What the dispatcher does with the message watcher: start one when this machine holds
+ * the project's home and none is live, stop the live one when it doesn't (or the project
+ * has no inbox: holds false), restart the live one when its inbox store changed since
+ * its start (RISA-1107), else nothing.
+ */
+export const watcherAction = ({
+  holds,
+  alive,
+  changed = false,
+}: {
+  holds: boolean;
+  alive: boolean;
+  changed?: boolean;
+}): "start" | "stop" | "restart" | "none" =>
+  holds && !alive ? "start" : !holds && alive ? "stop" : alive && changed ? "restart" : "none";
+
+/**
+ * An inbox store as the record keeps it: `{ repo, file }`, with `away: true` for a watcher
+ * in away mode; or null.
+ */
+export const inboxKey = (s: any, away: boolean = Boolean(s?.away)) =>
+  s
+    ? JSON.stringify(away ? { repo: s.repo, file: s.file, away: true } : { repo: s.repo, file: s.file })
+    : null;
+
+/** The inbox store the live watcher's record names (inboxKey), or null: none recorded or unreadable. */
+export function watchedInbox(p: ReturnType<typeof pathsOf>) {
+  try {
+    return inboxKey(JSON.parse(readFileSync(join(p.loops, WATCH_INBOX), "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+/** Records the inbox store a watcher was started on (KEY: inboxKey's), or removes the record (null). */
+export function recordWatchedInbox(p: ReturnType<typeof pathsOf>, key: string | null) {
+  const file = join(p.loops, WATCH_INBOX);
+  if (key !== null) return writeFileSync(file, `${key}\n`);
+  try {
+    unlinkSync(file);
+  } catch {
+    /* none */
+  }
+}
+
+/** AWAY starts it in away mode (`--away`): only this machine's own live sessions' messages. */
+export type Watcher = {
+  spawn: (main: string, env: NodeJS.ProcessEnv, opts?: { away?: boolean }) => number | undefined;
+  kill: (pid: number) => void;
+};
+
+/**
+ * The real watcher, for the long-running loop alone: `message-pickup.mjs watch` started
+ * detached by path (never imported here), without RISA_MESSAGES_DIR (the mailbox is the
+ * main checkout's own), with `--away` in away mode; stopped with TERM.
+ */
+export const realWatcher: Watcher = {
+  spawn: (main, env, { away = false } = {}) => {
+    const { RISA_MESSAGES_DIR: _dir, ...rest } = env;
+    const args = [join(HERE, "message-pickup.mjs"), "watch", "--main", main, ...(away ? ["--away"] : [])];
+    const child = spawn(process.execPath, args, {
+      cwd: main,
+      detached: true,
+      stdio: "ignore",
+      env: rest,
+    });
+    child.on("error", () => {});
+    child.unref();
+    return child.pid;
+  },
+  kill: (pid) => process.kill(pid, "SIGTERM"),
+};
+
+/** Stops a live watcher (the loop's start and each re-exec's): the next tick starts one on the current code. */
+export function stopWatcher(p: ReturnType<typeof pathsOf>, kill = realWatcher.kill) {
+  const live = lockHolder(join(p.loops, WATCH_LOCK));
+  if (!live) return null;
+  try {
+    kill(live);
+  } catch {
+    /* gone already */
+  }
+  recordWatchedInbox(p, null);
+  return live;
+}
