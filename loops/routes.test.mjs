@@ -1,16 +1,20 @@
 // The route table and its lookup (RISA-1902): the table held to this checkout's
 // loops/prd.sh and bin/risa, read as text (every case label has an entry, and bin/risa's
 // exceptions are named and are its only command words), the lookup's pure part, the record as
-// bash's `read` splits it, and the lookup run as a command.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// bash's `read` splits it, and the lookup run as a command; the ts entries held to the map
+// of their functions (loops/commands.ts), and `help`, the first, run end to end.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { commands } from "./commands.ts";
 import { loadMap } from "./context-map.mjs";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf } from "./route.ts";
 import { routes } from "./routes.ts";
-import { runGroup } from "./test-temp.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 import { NAME_ORDER, usage as usageText } from "./usage.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -102,7 +106,22 @@ describe("the route table", () => {
         problems.push(
           `routes: ${r.name} is front but prd.sh still has an arm for it (remove the arm: bin/risa starts it from the table)`,
         );
+      if (r.kind === "ts" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
+        problems.push(
+          `routes: ${r.name} is ts but prd.sh still has an arm for it (remove the arm: the front door calls its function)`,
+        );
+      if (r.kind === "ts" && !commands.has(r.name))
+        problems.push(
+          `routes: ${r.name} is ts but loops/commands.ts has no function for it (add it to the map)`,
+        );
+      if (r.kind === "ts" && !r.file.endsWith(".ts"))
+        problems.push(`routes: ${r.name} is ts but its file ${r.file} isn't a .ts module (name the module)`);
     }
+    for (const name of commands.keys())
+      if (findRoute(name)?.kind !== "ts" || findRoute(name)?.name !== name)
+        problems.push(
+          `routes: loops/commands.ts maps ${name} but the table has no ts entry by that name (make its entry kind ts, or drop it from the map)`,
+        );
     expect(problems).toEqual([]);
   });
 
@@ -203,5 +222,61 @@ describe("the lookup run as a command", () => {
 
   it("is a usage error with no word, exit 2", () => {
     expect(run().status).toBe(2);
+  });
+});
+
+describe("help, the first ts command", () => {
+  const GOLDEN = readFileSync(join(ROOT, "loops/sample-project/usage-golden.txt"), "utf8");
+  const trunk = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).branches.trunk;
+
+  /** A temp git repo with the sample config, bin/risa and the loops/ files prd.sh reaches; its lib.sh records each source. */
+  function fixture() {
+    const root = realpathSync(testTempDir("routes-help-"));
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "bin"), { recursive: true });
+    expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
+    copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
+    copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
+    const sourced = join(root, "sourced");
+    const lib = join(repo, "loops/lib.sh");
+    writeFileSync(lib, `${readFileSync(lib, "utf8")}\necho "lib $$" >>${JSON.stringify(sourced)}\n`);
+    const home = join(root, "home");
+    mkdirSync(home);
+    return { repo, home, sourced };
+  }
+
+  it("prints the help text through bin/risa and prd.sh by path, sourcing no shell library", () => {
+    const f = fixture();
+    const env = {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([k]) => !k.startsWith("RISA_") && !["TRUNK", "CDPATH"].includes(k),
+        ),
+      ),
+      HOME: f.home,
+      PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+      NVM_DIR: join(f.home, "nvm"),
+      RISA_MACHINE_CONFIG: "",
+      RISA_NO_PIN: "1",
+    };
+    const problems = [];
+    for (const [via, start] of [
+      ["bin/risa", [join(f.repo, "bin/risa")]],
+      ["prd.sh", ["bash", join(f.repo, "loops/prd.sh")]],
+    ])
+      for (const args of [[], ["help"], ["-h"], ["--help"]]) {
+        const r = runGroup(start[0], [...start.slice(1), ...args], {
+          cwd: f.repo,
+          env,
+          encoding: "utf8",
+          limit: 30,
+        });
+        const what = `${via} ${args.join(" ")}`.trim();
+        if (r.status !== 0) problems.push(`${what}: exit ${r.status}: ${r.stderr}`);
+        else if (r.stdout !== GOLDEN) problems.push(`${what}: stdout isn't usage-golden.txt`);
+      }
+    expect(problems).toEqual([]);
+    expect(existsSync(f.sourced) ? readFileSync(f.sourced, "utf8") : "").toBe("");
   });
 });

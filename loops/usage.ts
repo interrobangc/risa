@@ -5,11 +5,17 @@
 // and prd-commands.mjs reads the text's lines to narrow the tests a change to them runs:
 // keep it one template literal, opened on its first line and closed on a line of its own.
 //
-// Run as a file (prd.sh's usage and cmd_usage):
+// `risa help` is a ts command (routes.ts): the front door calls `help` here, through
+// loops/commands.ts, and `<command> --help` reads commandUsage.
+//
+// Run as a file:
 //   node loops/usage.ts <prd> <backlog> <idPrefix> <prdPrefix> <slicePrefix> <planPrefix> \
 //     <hotfixPrefix> <trunk> [<command>]
 //   the whole text, or with a command its lines (commandUsage).
 import { writeSync } from "node:fs";
+import type { Command } from "./commands.ts";
+import { getValue } from "./config.mjs";
+import type { Here } from "./here.ts";
 import { isMain } from "./is-main.mjs";
 
 /** The names the text prints: lib.sh's prd_cmd, backlog_cmd, backlog_id_prefix (with its dash), the branch prefixes, and the trunk (TRUNK over the config's). */
@@ -469,16 +475,38 @@ export function commandUsage(n: Names, command: string): string {
   return out.length ? `${out.join("\n")}\n` : usage(n);
 }
 
-/** Writes TEXT to standard output by descriptor; a closed pipe ends quietly with 141, as cat's would. */
-function print(text: string): void {
+/** The eight names for H's config (TRUNK over the config's trunk). */
+export function namesOf(h: Here): Names {
+  const value = (key: string): string => {
+    const v = getValue(h.config, key).value;
+    return Array.isArray(v) ? v.join("\n") : (v ?? "");
+  };
+  return {
+    prd: value("tool.prd"),
+    backlog: value("tool.backlog"),
+    idPrefix: `${value("backlog.idPrefix")}-`,
+    prdPrefix: value("branches.prefixes.prd"),
+    slicePrefix: value("branches.prefixes.slice"),
+    planPrefix: value("branches.prefixes.plan"),
+    hotfixPrefix: value("branches.prefixes.hotfix"),
+    trunk: h.env.TRUNK || value("branches.trunk"),
+  };
+}
+
+/** Writes TEXT whole to standard output by descriptor; false when the reader has gone (a closed pipe). */
+function print(text: string): boolean {
   const buf = Buffer.from(text);
   try {
     for (let at = 0; at < buf.length;) at += writeSync(1, buf, at);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "EPIPE") process.exit(141);
+    if ((e as NodeJS.ErrnoException).code === "EPIPE") return false;
     throw e;
   }
+  return true;
 }
+
+/** `risa help`, `-h`, `--help` (any arguments): the whole text; 141 when the reader has gone, as cat's would. */
+export const help: Command = (_word, _args, facts) => (print(usage(namesOf(facts))) ? 0 : 141);
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
@@ -490,5 +518,5 @@ if (isMain(import.meta.url)) {
   }
   const n = Object.fromEntries(NAME_ORDER.map((k, i) => [k, args[i] ?? ""])) as unknown as Names;
   const command = args[8];
-  print(command === undefined ? usage(n) : commandUsage(n, command));
+  if (!print(command === undefined ? usage(n) : commandUsage(n, command))) process.exit(141);
 }

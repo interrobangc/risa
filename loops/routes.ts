@@ -6,14 +6,16 @@
 //   pass   prd.sh starts the file after its setup: runner, variable defaults (a folder
 //          under the project's .loops, set only when unset), words put first, --main
 //   bash   prd.sh keeps an arm for it; the file is loops/prd.sh
+//   ts     the front door (cli.ts) calls its function, in its own process: the file is the
+//          TypeScript module that holds it, and loops/commands.ts maps the name to it
 // Written from bin/risa's chain and prd.sh's case as they stand; route.ts reads it, and
 // loops/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
 // (`install`, `--root`, and the lines that depend on more than the command word).
 
 /** How a command is started (see the header). */
-export type Kind = "front" | "pass" | "bash";
+export type Kind = "front" | "pass" | "bash" | "ts";
 
-/** What starts a pass or front file: Node, or the script itself; none for bash. */
+/** What starts a pass or front file: Node, or the script itself; none for bash or ts. */
 export type Runner = "node" | "script" | "";
 
 /** A variable set to `$loops/<dir>` when it is unset. */
@@ -31,7 +33,7 @@ export interface Route {
   /** The context that owns it: a name docs/context-map.json defines. */
   context: string;
   kind: Kind;
-  /** The file that runs it, repo-relative (loops/prd.sh for a bash entry). */
+  /** The file that runs it, repo-relative (loops/prd.sh for a bash entry, the module for a ts one). */
   file: string;
   runner: Runner;
   /** pass: variable defaults, in the order they are set. */
@@ -110,6 +112,16 @@ const bash = (name: string, context: string, facts: Facts = {}): Route => ({
   kind: "bash",
   context,
   file: "loops/prd.sh",
+});
+
+/** A ts entry: the front door calls its function (loops/commands.ts); FILE is its module. */
+const ts = (name: string, context: string, file: string, facts: Facts = {}): Route => ({
+  ...base,
+  ...facts,
+  name,
+  kind: "ts",
+  context,
+  file,
 });
 
 /** `VAR=${VAR:-$loops/<dir>}`. */
@@ -204,5 +216,5 @@ export const routes: Route[] = [
   node("fleet", "fleet", "loops/fleet.mjs", { defaults: [skepticDir], main: "after", gone: true }),
   node("db", "store", "loops/db-cli.mjs", { main: "after" }),
   node("release", "landing", "loops/release-cmd.mjs"),
-  bash("help", "commands", { spellings: ["-h", "--help"], help: "self", gone: true }),
+  ts("help", "commands", "loops/usage.ts", { spellings: ["-h", "--help"], help: "self", gone: true }),
 ];
