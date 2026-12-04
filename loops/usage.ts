@@ -270,7 +270,7 @@ export function usage(n: Names): string {
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-        [--blocks now|soon|no]
+        [--blocks now|soon|no] [--card [--no-wait]]
                               file a question past a skeptic (the dispatcher's own need none); --blocks: blocked
                               now (the default), soon, or not; prints its id and the PushNotification line to send,
                               or, while the main backlog session is live, the relay line (it relays it: send no
@@ -279,6 +279,8 @@ export function usage(n: Names): string {
                               (failures ignored). With a recommendation, --defaults takes it after
                               $RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live
                               deploy, a destructive step, a new dependency, compliance) waits however long
+                              --card (with --waits): the topic's card; --no-wait: one no plan waits on
+                              (a no-card-wait row)
     ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>   file what a
                               skeptic decided: settled, never pushed, listed under decided for you
     ask --topic <t> --report <text>   file a report (a landed wave, what to try); never pushed (no
