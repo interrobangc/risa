@@ -112,11 +112,10 @@ role_brief() {
 }
 # Every fault and inefficiency goes to the backlog through prd report (report.mjs).
 # report_rule [command] → the line; with a command (the inbox's, run in the main
-# checkout) it names that one and no doc, since that prompt reads none.
+# checkout) it names that one.
 report_rule() {
-  local c=${1:-$prd_cmd} more=" $(role_doc recovery) says more."
-  (($#)) && more=""
-  echo "- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): \`$c report \"<what>\" [--kind inefficiency] --evidence \"<text>\" --workaround \"<text>\"\`. A fault in Risa itself, outside Risa's own repository, adds \`--risa\`; one whose fix lies upstream adds \`--upstream\` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.$more"
+  local c=${1:-$prd_cmd}
+  echo "- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): \`$c report \"<what>\" [--kind inefficiency] --evidence \"<text>\" --workaround \"<text>\"\`. A fault in Risa itself, outside Risa's own repository, adds \`--risa\`; one whose fix lies upstream adds \`--upstream\` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on."
 }
 # watches_line SESSION → the live waits that will tell SESSION (dispatch/job-watch.ts told,
 # RISA-1708): one bullet naming each, with the `job wait` to run in the background for

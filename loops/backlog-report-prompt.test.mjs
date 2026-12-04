@@ -76,7 +76,7 @@ describe("the backlog prompt's receiver rule", () => {
     expect(line).not.toContain('report "<what>" --risa');
     expect(line).toContain("`risa backlog similar <what>`");
     expect(line).toContain("`risa backlog reopen <id> --why");
-    expect(line).toContain("(_Fix topics_ in `risa doc backlog`)");
+    expect(line).toContain('(_Fix topics_ in `risa doc backlog "Fix topics"`)');
   });
 
   it.each([
