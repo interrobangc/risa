@@ -11,7 +11,7 @@
 //     which --continue doesn't pick though the folder has its transcript
 //     (RISA-1186).
 //   - otherwise a fresh session with the resume prompt:
-//       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <recorded, else opus> --permission-mode <p> --remote-control prd-<topic> \
+//       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <orchestratorModelFor's> --permission-mode <p> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
 //       plan: cd <dir> && loops/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design` row> --permission-mode <p> --remote-control plan-<topic> \
 //               "$(loops/prompt.sh plan <topic> [--auto])"
@@ -55,6 +55,12 @@
 // with any `lander` mark (fix-lander, PRD _The switch_): the closer after a lander wave, or a
 // restart of it, starts fresh with the resume prompt, never the conversation the start ended.
 //
+// An orchestrator's model (orchestratorModelFor, lander-model.mjs, RISA-1884): opus for a record
+// with `landerBack` (a wave handed back); else, when the project's `lander.model` or the machine's
+// `sessions.landerModel` is set, its row's answer (read time-limited, as plannerModelFor reads a
+// planner's: a `lander` row takes the keys); else, or when the row can't be read, the recorded
+// model, else opus. With neither key set the row is never read.
+//
 // session.sh is named by absolute path from the checkout running the opener, so
 // a worktree older than the wrapper (not yet synced with dev) still reopens.
 //
@@ -96,9 +102,12 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
 import { plannerModelFor } from "./planner-model.mjs";
+import { orchestratorModel } from "./lander-model.mjs";
+import { backlogText } from "../backlog/backlog-home.mjs";
+import { parseRegistry } from "../backlog/registry.mjs";
 import { isLive, pendingPid, processOf, readRecord } from "./sessions.mjs";
 import { branchKinds, configIn, loadConfig, toolCmd } from "./config.mjs";
-import { DEFAULT_PERMISSION_MODE, loadMachineConfig, permissionModeOf } from "./machine.mjs";
+import { DEFAULT_PERMISSION_MODE, landerModelOf, loadMachineConfig, permissionModeOf } from "./machine.mjs";
 import {
   claudeChoiceFor,
   claudeEnv,
@@ -209,7 +218,9 @@ export const isHeadless = (/** @type {{ headless?: unknown } | null | undefined}
  * @param {{ dir: string, branch: string, conversation: boolean, runThrough: boolean,
  *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, lander?: string, model?: string, session?: string,
  *     headless?: unknown, sessionId?: string, configDir?: string } | null, wrapper?: string,
- *   plannerModel?: string, carryOn?: boolean, headless?: HeadlessFacts, permissionMode?: string }} w
+ *   plannerModel?: string, orchestrator?: string, carryOn?: boolean, headless?: HeadlessFacts,
+ *   permissionMode?: string }} w
+ *   orchestrator: a prd session's model (orchestratorModelFor), else the record's, else opus
  * @returns {{ session: string, kind: "prd" | "plan" | "hotfix", topic: string,
  *   mode: "continue" | "fresh" | "attach" | "resume", auto: boolean, managed: boolean, command: string,
  *   headless?: true, fallback?: string }}
@@ -222,6 +233,7 @@ export function chooseCommand({
   record = null,
   wrapper = ownSessionSh,
   plannerModel = DEFAULT_MODEL,
+  orchestrator = undefined,
   carryOn = false,
   headless = undefined,
   permissionMode = DEFAULT_PERMISSION_MODE,
@@ -240,9 +252,12 @@ export function chooseCommand({
   // A hotfix or orchestrator keeps the model it was started on (prd.sh's default when none
   // is recorded, so a model-less orchestrator comes back on opus, not the account default).
   // A planner runs on its row's model, continued or fresh (opus, or Fable for a `design` row).
-  const modelArg =
-    (kind === "plan" ? `--model ${sh(plannerModel)} ` : `--model ${sh(record?.model ?? DEFAULT_MODEL)} `) +
-    `--permission-mode ${sh(permissionMode)} `;
+  // An orchestrator on orchestratorModelFor's answer when given (a lander topic's keys).
+  const model =
+    kind === "plan"
+      ? plannerModel
+      : ((kind === "prd" ? orchestrator : undefined) ?? record?.model ?? DEFAULT_MODEL);
+  const modelArg = `--model ${sh(model)} --permission-mode ${sh(permissionMode)} `;
   const wrap = `cd ${sh(dir)} && ${sh(wrapper)} ${session}${auto ? " --auto" : ""}${managed ? " --managed" : ""} -- `;
   // A hotfix resumes its own recorded conversation by id; any other, or one with none recorded, --continue.
   const resume = kind === "hotfix" && record?.session ? `--resume ${sh(record.session)}` : "--continue";
@@ -423,6 +438,63 @@ export function chooseMainFor(
   });
 }
 
+/** The registry row of TOPIC in MAIN's backlog (backlog-home.mjs, a hub read time-limited), else null. */
+function registryRow(
+  /** @type {string} */ topic,
+  /** @type {string} */ main,
+  /** @type {{ config: Record<string, any>, env: Record<string, string | undefined> }} */ { config, env },
+) {
+  const text = backlogText(config, main, { env });
+  const registry = text === null ? null : parseRegistry(text);
+  return registry?.format === "new" ? (registry.rows.find((r) => r.topic === topic) ?? null) : null;
+}
+
+/** The project's config in MAIN, else ENV's (loadConfig), else null. */
+function configOrNull(/** @type {string} */ main, /** @type {NodeJS.ProcessEnv} */ env) {
+  try {
+    const file = configIn(main);
+    return loadConfig(file ? { path: file, env } : { env }).config;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The model TOPIC's orchestrator reopens on (lander-model.mjs, RISA-1884). The row is read
+ * (READROW) only when the answer can depend on it: never for a record with `landerBack`, never
+ * when neither `lander.model` nor the machine's `sessions.landerModel` is set. A read that
+ * throws gives today's answer: the record's model, else opus.
+ * @param {string} topic @param {string} main
+ * @param {{ model?: string, landerBack?: number } | null} record
+ * @param {{ config?: Record<string, any> | null, machine?: import("./machine.mjs").Machine | null,
+ *   readRow?: (topic: string, main: string, o: { config: Record<string, any>, env: NodeJS.ProcessEnv }) => unknown,
+ *   env?: NodeJS.ProcessEnv }} [opts] config and machine: default the project's and the machine's
+ */
+export function orchestratorModelFor(
+  topic,
+  main,
+  record,
+  { config, machine, readRow = registryRow, env = process.env } = {},
+) {
+  if (record?.landerBack != null) return orchestratorModel({ record });
+  const cfg = config === undefined ? configOrNull(main, env) : config;
+  let mach = machine;
+  if (mach === undefined)
+    try {
+      mach = loadMachineConfig({ env });
+    } catch {
+      mach = null;
+    }
+  if (!cfg?.lander?.model && !landerModelOf(mach)) return orchestratorModel({ record });
+  let row = null;
+  try {
+    if (cfg) row = readRow(topic, main, { config: cfg, env });
+  } catch {
+    row = null;
+  }
+  return orchestratorModel({ row, config: cfg, machine: mach, record });
+}
+
 /** The main checkout of DIR's repository: its first worktree. */
 const mainOf = (/** @type {string} */ dir) =>
   execFileSync("git", ["-C", dir, "worktree", "list", "--porcelain"], { encoding: "utf8" })
@@ -514,6 +586,7 @@ export function chooseFor(
     runThrough: existsSync(plan) && runThrough(readFileSync(plan, "utf8")),
     record,
     plannerModel: kind === "plan" ? plannerModelFor(topic, main) : DEFAULT_MODEL,
+    ...(kind === "prd" ? { orchestrator: orchestratorModelFor(topic, main, record) } : {}),
     carryOn,
     permissionMode: permissionModeOf(loadMachineConfig()),
     headless:
