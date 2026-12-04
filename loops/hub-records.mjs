@@ -1,19 +1,20 @@
 // The fleet's records on the hub (fleet-state-2-2): digests and machine records, each a
 // whole JSON document replaced on each write, in the hub's `records` table (loops/hub-ops.mjs
-// records.put, records.list).
+// records.put, records.list, records.delete).
 //
-// putRecord and listRecords ask live-backend.mjs liveBackend(store, MARKERKIND) (`digests`,
-// `machines`): on "git" they return { backend: "git" } and call nothing, so the caller runs
-// its store code unchanged. On "hub" a put returns { written: true } and a list { rows }
-// ([{ key, record }]). Nothing stands in for a down hub: the call goes through viaHub for
-// its one log line and its quiet period, and viaHub's `down` answer (a HubDown or a HubOld)
-// is thrown as HubDown. No file is written for the records, and nothing is returned in the
-// hub's place.
+// putRecord, listRecords and dropRecord ask live-backend.mjs liveBackend(store, MARKERKIND)
+// (`digests`, `machines`): on "git" they return { backend: "git" } and call nothing, so the
+// caller runs its store code unchanged. On "hub" a put returns { written: true }, a list
+// { rows } ([{ key, record }]) and a drop { deleted } (the row's time, or null when there
+// was none). Nothing stands in for a down hub: the call goes through viaHub for its one log
+// line and its quiet period, and viaHub's `down` answer (a HubDown or a HubOld) is thrown
+// as HubDown. No file is written for the records, and nothing is returned in the hub's
+// place.
 //
 // A list is remembered in this process's memory for FRESH ms (default 5 s) per store and
-// kind, so a tick reading one kind twice makes one hub call; a put forgets its kind's. OPTS
-// inject the hub call, the logger, the cache folder (viaHub's state), the clock, FRESH and
-// the env; callers pass none.
+// kind, so a tick reading one kind twice makes one hub call; a put or a drop forgets its
+// kind's. OPTS inject the hub call, the logger, the cache folder (viaHub's state), the
+// clock, FRESH and the env; callers pass none.
 import { HubDown } from "./hub-db.mjs";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
 
@@ -79,4 +80,19 @@ export function listRecords({ store, markerKind, kind, ...opts }) {
   const rows = onHub(() => hub("records.list", { kind }), markerKind, { ...opts, now });
   memo.set(k, { at: now, rows });
   return { rows };
+}
+
+/**
+ * Delete one record row (a digest or a machine record, by name): on the hub, or
+ * { backend: "git" } when MARKERKIND isn't there (nothing is deleted: the record is a store
+ * file). Forgets KIND's remembered list.
+ * @param {{ store: Store, markerKind: string, kind: string, key: string } & RecordOpts} args
+ * @returns {{ backend: "git" } | { deleted: string | null }}
+ */
+export function dropRecord({ store, markerKind, kind, key, ...opts }) {
+  if (liveBackend(store, markerKind) !== "hub") return { backend: "git" };
+  memo.delete(memoKey(store, kind));
+  const hub = opts.hub ?? defaultHub(opts.env);
+  const r = onHub(() => hub("records.delete", { kind, key }), markerKind, opts);
+  return { deleted: r?.deleted ?? null };
 }

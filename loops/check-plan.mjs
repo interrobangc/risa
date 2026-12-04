@@ -79,7 +79,14 @@ import {
   sliceSections,
 } from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
-import { PRD_SH, ROUTE_FILES, namesCommand, repoPrdChange } from "./prd-commands.mjs";
+import {
+  PRD_SH,
+  ROUTE_FILES,
+  USAGE_TS,
+  namesCommand,
+  repoPrdChange,
+  repoUsageChange,
+} from "./prd-commands.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -503,7 +510,9 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
  * loops/prd.sh with PRD (the commands its diff touches, prd-commands.mjs's prdChange)
  * keeps only its tests naming them (prdTests, RISA-1570). A changed route table or lookup
- * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh. A test importing
+ * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh; a changed help-text
+ * module (USAGE_TS) with USAGE (its usage text's commands, usageChange) the tests prdTests
+ * picks for them, without it every test running prd.sh. A test importing
  * a fixture module (FIXTURE, `recover-fixture.mjs`) that runs the script
  * (helperRuns) runs it too (RISA-1404).
  * @param {string[]} changed files changed against the base
@@ -512,9 +521,10 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * @param {import("./prd-commands.mjs").PrdChange | null} [prd]
  * @param {{ file: string, text: string }[]} [helpers] the fixture modules the tests import
  *   (helperImports), each with its text
+ * @param {import("./prd-commands.mjs").PrdChange | null} [usage]
  * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[] }}
  */
-export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, helpers = []) {
+export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, helpers = [], usage = null) {
   const own = new Set(changed);
   const imports = new Map(tests.map((t) => [t, helperImports(t)]));
   /** The tests running SCRIPT themselves or through a helper they import (helperRuns). */
@@ -548,6 +558,9 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, he
   }
   if (changed.some((f) => ROUTE_FILES.includes(f)))
     for (const t of running(PRD_SH)) if (!own.has(t.file)) picked.add(t.file);
+  if (changed.includes(USAGE_TS))
+    for (const t of usage ? prdTests(tests, usage) : running(PRD_SH))
+      if (!own.has(t.file)) picked.add(t.file);
   for (const f of guardTests(
     changed,
     tests.map((t) => t.file),
@@ -773,7 +786,7 @@ const callee = (/** @type {string} */ text, /** @type {number} */ open) =>
 
 /**
  * `--script-tests`: scriptTests on the repo's tracked test files, read once each; with
- * BASE, loops/prd.sh's diff since its merge base read for prdTests.
+ * BASE, loops/prd.sh's and the help-text module's diffs since its merge base read for prdTests.
  */
 function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ changed, base = "") {
   const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
@@ -803,7 +816,13 @@ function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ chan
       // not in the checkout
     }
   const prd = base && changed.includes(PRD_SH) ? repoPrdChange(repo, base) : null;
-  const { mode, tests: picked, unnamed, mentioned } = scriptTests(changed, tests, GUARD_TESTS, prd, helpers);
+  const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
+  const {
+    mode,
+    tests: picked,
+    unnamed,
+    mentioned,
+  } = scriptTests(changed, tests, GUARD_TESTS, prd, helpers, usage);
   for (const { script, count } of mentioned)
     console.error(`${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`);
   console.log([mode, picked.join(" "), unnamed.join(" ")].join("\n"));

@@ -21,6 +21,7 @@ import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import {
   BACKOFF_CAP_MS,
   BRANCH,
+  REMOVE,
   StoreError,
   TRIES,
   WRITE_LOCK,
@@ -306,6 +307,81 @@ describe("read and write", () => {
     expect(a.write(FILE, (t) => t, "m")).toBeNull();
     expect(store("b").write("none.md", () => null, "m")).toBeNull();
     expect(commits()).toBe(1);
+  });
+
+  it("removes a file at the tip in one commit deleting only it; another clone then reads none", () => {
+    const a = store("a");
+    a.write(FILE, add("kept"), "m");
+    a.write("other.md", add("gone"), "m");
+    const sha = a.write("other.md", () => REMOVE, "inbox: remove other");
+    expect(sha).toBe(onRemote("rev-parse", BRANCH));
+    expect(onRemote("diff-tree", "--no-commit-id", "--name-status", "-r", sha)).toBe("D\tother.md");
+    const b = store("b");
+    expect(b.read("other.md")).toBeNull();
+    expect(b.names()).toEqual([FILE]);
+    expect(b.read(FILE)).toBe(`${HEAD}- kept\n`);
+  });
+
+  it("makes no commit removing an absent file, and null still leaves a file", () => {
+    const a = store();
+    a.write(FILE, add("one"), "m");
+    expect(a.write("absent.md", () => REMOVE, "m")).toBeNull();
+    expect(a.writeFiles([FILE, "absent.md"], () => ({ [FILE]: null, "absent.md": REMOVE }), "m")).toBeNull();
+    expect(commits()).toBe(1);
+    expect(a.read(FILE)).toBe(`${HEAD}- one\n`);
+  });
+
+  it("removes one file and changes another in one commit", () => {
+    const a = store();
+    a.write(FILE, add("one"), "m");
+    a.write("other.md", add("gone"), "m");
+    const sha = a.writeFiles(
+      [FILE, "other.md"],
+      (t) => ({ [FILE]: add("two")(t[FILE]), "other.md": REMOVE }),
+      "both",
+    );
+    expect(commits()).toBe(3);
+    expect(onRemote("diff-tree", "--no-commit-id", "--name-status", "-r", sha ?? "")).toBe(
+      `D\tother.md\nM\t${FILE}`,
+    );
+    expect(store("b").read(FILE)).toBe(`${HEAD}- one\n- two\n`);
+    expect(store("b").read("other.md")).toBeNull();
+  });
+
+  it("lands a remove racing another clone's write of another file: the refused push retries", () => {
+    const a = store("a");
+    const b = store("b");
+    a.write("other.md", add("gone"), "m");
+    let raced = false;
+    const sha = b.write(
+      "other.md",
+      () => {
+        if (!raced) {
+          raced = true;
+          a.write(FILE, add("from a"), "a's line");
+        }
+        return REMOVE;
+      },
+      "b removes",
+      fast,
+    );
+    expect(raced).toBe(true);
+    expect(sha).toBe(onRemote("rev-parse", BRANCH));
+    expect(commits()).toBe(3);
+    const c = store("c");
+    expect(c.read("other.md")).toBeNull();
+    expect(c.read(FILE)).toBe(`${HEAD}- from a\n`);
+  });
+
+  it("removes a folder's only file, and a later write to that folder works", () => {
+    const a = store();
+    a.write(FILE, add("x"), "m");
+    a.write("research/x.md", () => "# X\n", "m");
+    a.write("research/x.md", () => REMOVE, "m");
+    expect(store("b").names()).toEqual([FILE]);
+    expect(store("b").notes("research")).toEqual([]);
+    a.write("research/y.md", () => "# Y\n", "m");
+    expect(store("b").notes("research", { dates: false })).toEqual([{ name: "y.md", changed: "" }]);
   });
 
   it("makes no fetch for a read with fetch: false: the clone's last fetched copy", () => {

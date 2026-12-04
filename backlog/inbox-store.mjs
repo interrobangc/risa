@@ -9,7 +9,8 @@
 // renamed into place, so two processes making it at once both end on one clone. It reads and writes the remote's BRANCH
 // through its remote-tracking ref: a read shows the file at that ref; a write builds
 // a commit on the ref's tip from a temporary index, changing only its file, and
-// pushes it without force. A refused push waits a backoff (BACKOFF_MS doubling, plus
+// pushes it without force. A write can remove a file: its edit gives REMOVE in place of
+// text, and a file at the tip is deleted in the commit (one absent is unchanged). A refused push waits a backoff (BACKOFF_MS doubling, plus
 // up to as much again at random, capped at BACKOFF_CAP_MS; RISA_INBOX_STORE_BACKOFF_MS
 // sets the first wait, 0 none) and is fetched and rebuilt on the new tip, TRIES times
 // in all; then it fails, naming git's last push error, and nothing was written. A
@@ -65,6 +66,9 @@ export const FETCH_TRIES = 4;
 export const FETCH_BACKOFF_MS = 100;
 /** The write lock's folder in the clone. */
 export const WRITE_LOCK = "write.lock";
+/** A write's edit gives this in place of a file's text to remove the file. */
+export const REMOVE = Symbol("inbox-store.remove");
+/** @typedef {string | null | typeof REMOVE} EditedText a file's new text, null to leave it, or REMOVE */
 /** The store's one branch. */
 export const BRANCH = "main";
 const REMOTE = "origin";
@@ -273,14 +277,15 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
   /**
    * `write` for several files at once: EDIT gets the tip's copy of each of FILES
    * (`{ [file]: text | null }`, null: no file yet) and returns the same keys' new
-   * texts (null, or the same text: unchanged). One commit, built on the tip, changes
+   * texts (null, or the same text: unchanged; REMOVE: delete the file, unchanged when it
+   * is already absent). One commit, built on the tip, changes
    * every file that changed; a refused push is fetched and EDIT run again on the new
    * tip, TRIES times in all, as `write` does. Returns the commit, or null when nothing
    * changed. A MESSAGE function is called after each EDIT, so it can name what that
    * run of the edit did. A refused push waits `backoffMs` first (SLEEP and RANDOM
    * are seams for a test); the whole loop runs under the clone's write lock.
    * @param {string[]} files
-   * @param {(texts: Record<string, string | null>) => Record<string, string | null>} edit
+   * @param {(texts: Record<string, string | null>) => Record<string, EditedText>} edit
    * @param {string | (() => string)} message the commit message
    * @param {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number }} [opts]
    * @returns {string | null}
@@ -329,7 +334,7 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
   /** writeFiles' fetch-edit-push loop, under the write lock. */
   const writeLocked = (
     /** @type {string[]} */ files,
-    /** @type {(texts: Record<string, string | null>) => Record<string, string | null>} */ edit,
+    /** @type {(texts: Record<string, string | null>) => Record<string, EditedText>} */ edit,
     /** @type {string | (() => string)} */ message,
     {
       log = (line) => console.error(line),
@@ -353,6 +358,7 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
         const next = edit({ ...texts }) ?? {};
         const changed = files.filter((file) => {
           const text = next[file];
+          if (text === REMOVE) return texts[file] !== null;
           return typeof text === "string" && text !== texts[file];
         });
         if (!changed.length) return null;
@@ -360,7 +366,14 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
         rmSync(tmpIndex, { force: true });
         if (base) run(["read-tree", base], { extraEnv });
         for (const file of changed) {
-          const blob = run(["hash-object", "-w", "--stdin"], { input: next[file] }).trim();
+          if (next[file] === REMOVE) {
+            // Mode 0 drops the entry; --force-remove would want a work tree, and the clone is bare.
+            run(["update-index", "--index-info"], { extraEnv, input: `0 ${"0".repeat(40)}\t${file}\n` });
+            continue;
+          }
+          const blob = run(["hash-object", "-w", "--stdin"], {
+            input: /** @type {string} */ (next[file]),
+          }).trim();
           run(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], { extraEnv });
         }
         const tree = run(["write-tree"], { extraEnv }).trim();
@@ -494,12 +507,12 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
     },
     /**
      * Applies EDIT to the tip's copy of FILE (null: no file yet) and pushes the result
-     * as one commit changing only that file. Returns the commit, or null when the edit
-     * changed nothing. Throws a StoreError, naming git's error, when the store can't
+     * as one commit changing only that file (REMOVE from EDIT deletes it). Returns the
+     * commit, or null when the edit changed nothing. Throws a StoreError, naming git's error, when the store can't
      * be fetched or after TRIES refused pushes; nothing was written then. A throw from
      * EDIT stops it.
      * @param {string} file
-     * @param {(text: string | null) => string | null} edit
+     * @param {(text: string | null) => EditedText} edit
      * @param {string} message the commit message
      * @param {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number }} [opts]
      * @returns {string | null}

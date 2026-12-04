@@ -8,7 +8,7 @@ One Postgres the machines share for state git carries badly. No hub and no marke
 - **Migrations:** `db/migrations/NNN-<name>.sql`, add-only, each in a transaction, advisory-locked; one headed `-- contract: <version>` waits, with every later one, for every project's pin. Below `LOWEST_SCHEMA`: `HubOld`.
 - **The bridge:** sync callers use `hub.mjs` `hubCall(op, args)` into `hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
-- **Records** (`hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. Hub-only kinds (`hub-kinds.mjs`) skip the marker. Cost rows: `hub-cost.mjs`.
+- **Records** (`hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete one row; `nothing dropped:` when the kind is not on the hub, the hub can't serve it, no row, or it is inside its stale limit (45, 60 min). Hub-only kinds (`hub-kinds.mjs`) skip the marker. Cost rows: `hub-cost.mjs`.
 - **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` and drains (unsent: dropped at 7 days).
 - **The watcher** listens on `messages` and `store`: drains the outbox (on a notification, every 60 s), fetches the store on `store.moved`.
 
@@ -33,7 +33,7 @@ One per machine (`state-tender.mjs`, from the watchdog) scans every 5 s, publish
 One queue per project: `asks` rows by project and filing machine. No hub or not moved: files.
 
 - **The store** (`asks-store.mjs`): `.on-hub` in the folder: on the hub.
-- **The move** (`asks-import.mjs`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, hub down or old, home not moved, claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread (RISA-1407). Rerun: sends strays. Restart the older-release waits and watchdog it names.
+- **The move** (`asks-import.mjs`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, hub down or old, home not moved, claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; a day after the move tidy deletes the sent ones the hub holds, naming any written after its send; `archive/` stays. Rerun: sends strays. Restart the older-release waits and watchdog it names.
 - **The dispatcher** moves nothing. Once, with a report: `asks: still in files; run risa asks --move in this checkout`; per stray file, a line naming it. Hub down: the outage tick.
 - **Waits** wake on `asks` notifications (60 s check), reconnecting if it's down; on files they poll. No drill step till RISA-1540.
 
@@ -45,7 +45,8 @@ One queue per project: `asks` rows by project and filing machine. No hub or not 
 - **`messages [--back]`**: the same, from `FIRST_MESSAGES_RELEASE`, outboxes empty; `--back` writes untaken rows back.
 - **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's running claim holds it or the hub's down; `--force --by-user` skips it.
 - **The re-claim:** each tick re-claims the dispatcher's topics: stop a lane before `risa fleet claims drop`.
-- **`digests`, `machines`, `answers`**: one-way; need `claims` listed, every project on `FIRST_RECORDS_RELEASE`. Each imports the store's files (kept, unread).
+- **`digests`, `machines`, `answers`**: one-way; need `claims` listed, every project on `FIRST_RECORDS_RELEASE`. Each imports the store's files (kept until `risa db clear`).
+- **`risa db clear <kind> [--dry-run]`**: one store commit removes a listed kind's imported files (`they remain in the store's history`). Refused, nothing cleared: the kind not listed, the hub can't read it, a project below its first release (or the store's remote silent). `db status`: `leftover files: <kind> <n> (risa db clear <kind>)`.
 
 ## The landing queue
 

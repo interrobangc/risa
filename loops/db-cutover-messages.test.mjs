@@ -248,7 +248,7 @@ describe("cutover messages", () => {
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.out).toMatch(
-      /moved 1 claim to the hub \(bakery\/oven-timer fence \d+\): claims is live on the hub; fleet-claims\.json stays as it was/,
+      /moved 1 claim to the hub \(bakery\/oven-timer fence \d+\): claims is live on the hub; fleet-claims\.json stays as it was \(risa db clear claims removes them\)/,
     );
     expect(parseMarker(store.read(MARKER_FILE)).kinds).toEqual(["claims"]);
     expect(await hubRows()).toEqual([]);
