@@ -11,6 +11,8 @@
 //          [--topic <t>] [--session <s>]                    prints the id
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
+//   brief plan --topic <t> --evidence <file>               adds the PRD's card (the worktree's
+//                                                          PRD, else plans show's)
 //   brief design --topic <t> --evidence <file>             a design topic's plan review
 //   brief plan|design … --earlier <file>                   a later round: the last one's findings and fixes
 //   brief design … [--by-user]                             prints its round on stderr (RISA-1598); past
@@ -36,7 +38,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { loadConfig, toolCmd } from "./config.mjs";
+import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
 import { listAsks } from "./asks.mjs";
 import { designBlock, designFindings } from "./dispatch-pick.mjs";
 import {
@@ -210,6 +212,15 @@ function gate(argv) {
   }
 }
 
+/**
+ * TOPIC's PRD in the worktree this runs in (a repo topic's PRD is only there and on its
+ * plan branch, card-gate), or null when it has none there.
+ */
+const prdHere = (topic, config) => {
+  const file = join(checkoutRoot(process.cwd()) ?? process.cwd(), config.paths.plans, `${topic}-prd.md`);
+  return existsSync(file) ? readFileSync(file, "utf8") : null;
+};
+
 function brief(argv) {
   const { opts, rest } = parse(argv, ["evidence", "topic", "earlier"], ["by-user"]);
   if (rest.length !== 1)
@@ -240,9 +251,11 @@ function brief(argv) {
           text: planOf(opts.topic, "plan"),
           prd: planOf(opts.topic, "prd"),
         }
-      : opts.topic
-        ? { topic: opts.topic, text: null }
-        : undefined;
+      : rest[0] === "plan" && opts.topic
+        ? { topic: opts.topic, text: null, prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd") }
+        : opts.topic
+          ? { topic: opts.topic, text: null }
+          : undefined;
   if (rest[0] === "design" && opts.topic) rounds(opts.topic, opts["by-user"]);
   process.stdout.write(skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier }));
 }

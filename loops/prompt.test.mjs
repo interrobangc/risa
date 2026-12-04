@@ -876,7 +876,7 @@ describe("plan and backlog", () => {
       expect(plan).toContain(HEAD);
       expect(plan.indexOf(HEAD)).toBeLessThan(plan.indexOf(SLICE_SIZE_RULE));
       expect(plan.indexOf(SLICE_SIZE_RULE)).toBeLessThan(plan.indexOf("- Write the PRD as"));
-      expect(plan).toContain("prompt skeptic plan --evidence <file>");
+      expect(plan).toContain("prompt skeptic plan --topic T --evidence <file>");
     }
     // The checklist verb failing (no preferences doc beside the config) drops the bullet only.
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -892,7 +892,7 @@ describe("plan and backlog", () => {
       expect(r.status).toBe(0);
       expect(r.stdout).not.toContain("Write to this checklist");
       expect(r.stdout).toContain("- Write the PRD as");
-      expect(r.stdout).toContain("prompt skeptic plan --evidence <file>");
+      expect(r.stdout).toContain("prompt skeptic plan --topic T --evidence <file>");
     }
   });
 
@@ -1093,7 +1093,7 @@ describe("plan and backlog", () => {
 
   it("both planner prompts run the skeptic from the plan brief, with send-back and one retry", () => {
     for (const plan of [ok("plan", "T"), ok("plan", "T", "--auto")]) {
-      expect(plan).toContain("`pnpm prd prompt skeptic plan --evidence <file>`");
+      expect(plan).toContain("`pnpm prd prompt skeptic plan --topic T --evidence <file>`");
       expect(plan).toContain('`model: "opus"`');
       expect(plan).toContain("`pnpm prd skeptic record --kind plan --verdict go|send-back");
       expect(plan).toContain("run a fresh skeptic **once more** (one retry)");

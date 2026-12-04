@@ -43,6 +43,7 @@ import {
 import { join } from "node:path";
 import { configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
+import { cardSection, readCard } from "./card.ts";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
 export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -653,10 +654,11 @@ Check the plan against each of these:
 5. **Fallbacks, modes and options nobody asked for.**
 6. **Where each piece of data lives, and for how long.**
 7. **Clashes with neighbouring topics:** their After, hot files and plans.
+8. **The card:** a plan that builds what the PRD's \`## Card\` does not name, or what its _Won't do_ names, is a finding.
 
 Judge the design only: modules, interfaces, data, the slice breakdown, risks. Naming, build detail and test mechanics are the slice's.
 
-Answer **go** when the plan holds up against all seven. Answer **findings** when it doesn't, each finding naming the plan section, the problem and the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. A conflict goes to the user.
+Answer **go** when the plan holds up against all eight. Answer **findings** when it doesn't, each finding naming the plan section, the problem and the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. A conflict goes to the user.
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
   hard: (r) =>
@@ -680,11 +682,32 @@ const ANSWER = {
 };
 
 /**
+ * A plan brief's card block (card-gate): the PRD's \`## Card\` section as the tool wrote it
+ * (card.ts) and the send-back line, or the line saying it has none and when that is right.
+ * @param {string} topic @param {string | null | undefined} prd the topic's PRD text
+ */
+function cardBlock(topic, prd) {
+  const card = prd ? readCard(prd) : null;
+  const body = card
+    ? `\`${topic}\`'s PRD carries this card, attached by the tool (\`${toolCmd.prd} card ${topic}\`):
+
+${cardSection(card, { unwaited: card.state === "not waited" })}
+Judge the plan against it, not against the planner's account of it: a slice or decision that builds what the card does not name, or an added part the user did not keep, is a send-back.`
+    : `\`${topic}\`'s PRD carries no card${prd && /^## Card\s*$/m.test(prd) ? " the tool can read" : ""}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (\`planning.card: false\`); otherwise it is a send-back: the planner attaches the card with \`${toolCmd.prd} card ${topic}\`.`;
+  return `
+## The card
+
+${body}
+`;
+}
+
+/**
  * The brief for a fresh skeptic. Pure.
  * @param {"ask" | "land" | "plan" | "design" | "stall" | "hard"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null } }} input
- *   plan: a design brief's topic and the texts it judges (its hash is the one a go records)
+ *   plan: a design brief's topic and the texts it judges (its hash is the one a go records);
+ *     a plan brief's topic and PRD (text null), for its card block
  *   earlier: a plan or design review's later round: the last round's findings and their fixes
  */
 export function skepticBrief(kind, { evidence, rules, plan, earlier }) {
@@ -697,7 +720,9 @@ export function skepticBrief(kind, { evidence, rules, plan, earlier }) {
     throw new SkepticError("a design brief names its topic: --topic <t>");
   if (kind === "design" && !plan.text?.trim())
     throw new SkepticError(`a design brief needs ${plan.topic}'s plan, and it has none`);
-  if (kind !== "design" && plan) throw new SkepticError("only a design brief names a topic");
+  if (kind === "plan" && plan && !plan.topic) throw new SkepticError("a plan brief's topic: --topic <t>");
+  if (kind !== "design" && kind !== "plan" && plan)
+    throw new SkepticError("only a design or plan brief names a topic");
   const review = kind === "plan" || kind === "design";
   if (earlier?.trim() && !review) throw new SkepticError("only a plan or design brief has an earlier round");
   const lastRound = earlier?.trim()
@@ -727,6 +752,7 @@ ${rules.preferences}
 ${plan.text.trim()}
 ${plan.prd?.trim() ? `\n## The PRD\n\n${plan.prd.trim()}\n` : ""}`
       : "";
+  const card = kind === "plan" && plan ? cardBlock(plan.topic, plan.prd) : "";
   return `You are a skeptic: a fresh second opinion, with no stake in the work. Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names. Change nothing: no edits, commits, landings or asks.
 
 ## Your job
@@ -746,7 +772,7 @@ ${rules.fixesRules}
 ## The evidence
 
 ${evidence.trim()}
-${planned}${lastRound}
+${planned}${card}${lastRound}
 ## Your answer
 
 The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second line is one line of why.${review ? ` ${EVERY_FAULT}` : ""} The session records it with \`${toolCmd.prd} skeptic record\`.
