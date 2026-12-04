@@ -506,6 +506,14 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     expect(scriptTests(["loops/usage.ts"], TESTS, GUARDS, null, [], null).tests).toEqual(RUNS);
   });
 
+  it("selects every test running prd.sh for the converted commands' module, loops/arms.ts (ddd-command-router-1-3)", () => {
+    expect(repoDiff({ "loops/prd.sh": PRD() }, { "loops/arms.ts": "export {};\n" })).toEqual({
+      mode: "narrow",
+      tests: GUARDED,
+    });
+    expect(scriptTests(["loops/arms.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
+  });
+
   it("reads a prd.sh with no heredoc as no help lines: one changed arm selects its command's tests", () => {
     const bare = PRD().replace(/usage\(\) \{[\s\S]*?\n\}\n/, 'usage() { node "$bin/usage.ts"; }\n');
     expect(bare).not.toContain("USAGE");
