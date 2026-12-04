@@ -758,12 +758,11 @@ function makeBranches(config) {
     kindOf,
     /** Whether the branch has the kind's prefix. @param {string | null | undefined} branch @param {(typeof BRANCH_KINDS)[number]} kind */
     is: (branch, kind) => rest(branch, kind) !== null,
-    /** The branch of a kind: branch("prd", "x") → "prd/x"; branch("slice", "x", 2) → "slice/x/2". */
-    branch: (
-      /** @type {(typeof BRANCH_KINDS)[number]} */ kind,
-      /** @type {string} */ topic,
-      /** @type {string | number} [n] */ n,
-    ) => `${prefixes[kind]}${topic}${n === undefined ? "" : `/${n}`}`,
+    /**
+     * The branch of a kind: branch("prd", "x") → "prd/x"; branch("slice", "x", 2) → "slice/x/2".
+     * @param {(typeof BRANCH_KINDS)[number]} kind @param {string} topic @param {string | number} [n]
+     */
+    branch: (kind, topic, n) => `${prefixes[kind]}${topic}${n === undefined ? "" : `/${n}`}`,
     /** The name after a kind's prefix (prd/x, plan/x, hotfix/x → x), else null. */
     nameOf: rest,
     sliceOf,
