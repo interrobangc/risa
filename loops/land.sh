@@ -1713,7 +1713,7 @@ mark_topic_done() {
 }
 # announce_checkpoints → once mark_topic_done marked $topic done (once per topic, so
 # once per row): the held follow-on rows after it now due their checkpoint
-# (checkpoint-due.mjs, on the backlog's config as backlog_run reads it), echoed and
+# (store/checkpoint-due.ts, on the backlog's config as backlog_run reads it), echoed and
 # messaged to this project's backlog session. Never fails the landing.
 announce_checkpoints() {
   local lines
@@ -1721,7 +1721,7 @@ announce_checkpoints() {
     # shellcheck source=backlog-config.sh
     source "$loops_lib_dir/backlog-config.sh"
     backlog_config "$loops_lib_dir/.." || exit 2
-    cd "$main" && node "$loops_lib_dir/checkpoint-due.mjs" --followed "$topic" 2>/dev/null
+    cd "$main" && node "$loops_lib_dir/store/checkpoint-due.ts" --followed "$topic" 2>/dev/null
   ) || return 0
   [[ -n $lines ]] || return 0
   echo "$lines"
