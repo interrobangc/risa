@@ -18,7 +18,7 @@ import { worktreeKind } from "./dispatch-pick.mjs";
 import { parentOf } from "./inventory-facts.mjs";
 import { classify } from "./inventory.mjs";
 import { branchKind } from "./metrics.mjs";
-import { sessionOfBranch } from "./resume.mjs";
+import { sessionOfBranch } from "./dispatch/resume-decision.ts";
 import { topicOfBranch } from "./run-log.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { protectedBranches } from "./tidy.mjs";

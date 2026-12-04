@@ -22,7 +22,7 @@ import type { KeepState } from "../keep-alive.mjs";
 import type { HomeState } from "../home.mjs";
 import type { DigestState } from "../fleet-digest.mjs";
 import type { MachineState } from "../fleet-machine.mjs";
-import type { Claim } from "../resume.mjs";
+import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../land-idle.mjs";
 import type { StandingRun } from "../dispatch-pick.mjs";
 import type { Offer } from "../fleet-claims.mjs";

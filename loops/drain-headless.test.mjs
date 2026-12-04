@@ -1,5 +1,5 @@
 // The drain on headless sessions and side agents (drain.mjs limitActions and swapActions,
-// resume.mjs resumeDecision), pure: a headless slice or a side agent (headless or in a tab)
+// dispatch/resume-decision.ts resumeDecision), pure: a headless slice or a side agent (headless or in a tab)
 // has no managed record, yet the usage kill ends it and the swap holds a slice; the resume
 // only clears a slice's mark. And a tab side's settings (host.mjs sessionSettings) carry the
 // context watch. Every session and reading here is made up.
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain.mjs";
 import { sessionSettings } from "./host.mjs";
-import { resumeDecision } from "./resume.mjs";
+import { resumeDecision } from "./dispatch/resume-decision.ts";
 import { testTempDir } from "./test-temp.mjs";
 
 const MIN = 60_000;
