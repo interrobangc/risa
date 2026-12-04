@@ -3,15 +3,11 @@
 // PRD carries it as a `## Card` section this module writes. Everything about a card after it
 // is filed lives here, behind a small interface:
 //
-//   - asksDir(env, cwd): the asks folder every asks reader uses: RISA_ASKS_DIR first (as
-//     ask.mjs reads it), else the main checkout's `.loops/.asks` (the first entry of
-//     `git worktree list`, as plan-finish.mjs finds its skeptic folder).
+//   - asksDir(env, cwd), isGo(ask), verifyCard and stampCard: card-gate.mjs's (a plan's
+//     finish, which Node starts, reaches them without a .ts file).
 //   - findCard(dir, topic, { id }): the topic's card, the newest by `askedAt` of the asks
 //     marked `card` on that topic, archived ones included; with ID, that ask (any question,
 //     archived or not). Null when there is none.
-//   - isGo(ask): the user's go: a question answered, not defaulted, its answer not starting
-//     _Steer_, _Don't build it_ or _Stop here_. Whether words of the user's own are a go stays
-//     the planner's and the plan skeptic's call.
 //   - cardSection(ask, { unwaited }): the section's text: a state line (`Ask a12 · answered:
 //     "<answer>"`, or `Ask a12 · not waited (no-card-wait)` with UNWAITED), then the ask's
 //     text word for word as a block quote.
@@ -28,11 +24,12 @@
 //                             before the card mark
 //   card <topic> --show       print the PRD's `## Card` section; exit 1 with none
 // It writes nothing to any ask.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { awaitsAnswer, getAsk, listAsks } from "./asks.mjs";
+import { asksDir, isGo, stampCard, verifyCard } from "./card-gate.mjs";
 import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
 import {
   HEADING,
@@ -48,13 +45,11 @@ import { isMain } from "./is-main.mjs";
 // The section's text is card-section.mjs's: plain JavaScript, so a script Node starts under
 // node_modules (the skeptic's brief) reaches it without a .ts file.
 export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };
+export { asksDir, isGo, stampCard, verifyCard };
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
 const USAGE = "usage: risa card <topic> [--ask <id> | --show]";
-
-/** The answers that are no go: the card's own options for a steer or a stop. */
-const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];
 
 /** An ask as the store keeps it (the fields this module reads). */
 export interface Ask {
@@ -69,6 +64,8 @@ export interface Ask {
   doneAt?: string | null;
   card?: boolean;
   unwaited?: boolean;
+  /** Stamped by a plan's finish on an unanswered card (card-gate.mjs stampCard). */
+  planned?: { at: string } | null;
   archived?: boolean;
 }
 
@@ -82,13 +79,6 @@ export interface Card {
   text: string;
 }
 
-/** The asks folder: RISA_ASKS_DIR, else the main checkout's `.loops/.asks`. */
-export function asksDir(env: Record<string, string | undefined> = process.env, cwd = process.cwd()): string {
-  if (env.RISA_ASKS_DIR) return env.RISA_ASKS_DIR;
-  const out = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8" });
-  return join(out.split("\n")[0].replace(/^worktree /, ""), ".loops", ".asks");
-}
-
 /** The topic's card (newest marked ask of TOPIC, archived ones too), or ask ID; null for none. */
 export function findCard(dir: string, topic: string, { id }: { id?: string | null } = {}): Ask | null {
   if (id) return getAsk(dir, id);
@@ -97,17 +87,6 @@ export function findCard(dir: string, topic: string, { id }: { id?: string | nul
   );
   const num = (a: Ask) => Number(a.id.slice(1));
   return cards.sort((x, y) => Date.parse(y.askedAt) - Date.parse(x.askedAt) || num(y) - num(x))[0] ?? null;
-}
-
-/** Whether ASK carries the user's go (see the header). */
-export function isGo(ask: Ask): boolean {
-  return (
-    ask.kind === "question" &&
-    Boolean(ask.answeredAt) &&
-    ask.defaulted !== true &&
-    typeof ask.answer === "string" &&
-    !NO_GO.some((re) => re.test(ask.answer!.trim()))
-  );
 }
 
 /** A refusal: the command's exit 1 with its reason. */

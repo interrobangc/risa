@@ -306,8 +306,8 @@ pr_seam "$branch"
 # land_log_end is re-armed after it anyway, should that ever change.
 # A landing that exits non-zero without landing is a refusal: land-end also carries its
 # cause (refuse_cause, set just before each refusal path: drift, ci, brake, time-gate,
-# fence, usage, stale-head, codex, docs-budget, precondition, resume, skeptic, tier,
-# tip-moved, queue, gh) and why (refuse_why, the refusal's first line, 200 characters
+# fence, usage, stale-head, codex, docs-budget, precondition, resume, skeptic, card,
+# tier, tip-moved, queue, gh) and why (refuse_why, the refusal's first line, 200 characters
 # at most). die keeps its message as the why (lib.sh's, plus that). Every die after the
 # EXIT trap below follows a refuse_cause= (land-causes.test.mjs); a die before it
 # (argument parsing: no land-end is logged), a die inside a lib.sh helper and a set -e
@@ -396,7 +396,8 @@ plan_text() {
 # plan_finish [ARG…] → plan-finish.mjs for this topic (a plan/ landing: the skeptic's
 # verdict on a draft row, a store topic's plans leak; then the row loses draft; with
 # --check it only judges), on the backlog's config as backlog_run reads it. Refuses
-# (dies, cause skeptic) with its reason.
+# (dies, cause skeptic) with its reason; its exit 3 (CARD_EXIT) is the card gate's
+# refusal, cause card.
 plan_finish() {
   local out rc=0
   out=$(
@@ -406,7 +407,11 @@ plan_finish() {
     cd "$main" && node "$land_here/plan-finish.mjs" "$topic" --repo "$main" --trunk "$drift_ref" \
       --skeptic-dir "$skeptic_dir" "$@" 2>&1
   ) || rc=$?
-  ((rc == 0)) || { refuse_cause=skeptic; die "${out:-plan-finish.mjs failed (exit $rc)}"; }
+  ((rc == 0)) || {
+    refuse_cause=skeptic
+    ((rc != 3)) || refuse_cause=card
+    die "${out:-plan-finish.mjs failed (exit $rc)}"
+  }
   [[ -z $out ]] || echo "$out"
 }
 
