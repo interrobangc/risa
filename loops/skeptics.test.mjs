@@ -507,7 +507,7 @@ describe("the brief", () => {
     expect(skepticBrief("design", { evidence: "x", rules: rules(), plan })).not.toContain(list);
   });
 
-  it("the design brief carries the plan, its hash, the preferences, all seven checks and the Fable rerun", () => {
+  it("the design brief carries the plan, its hash, the preferences, all eight checks and the Fable rerun", () => {
     const plan = { topic: "d", text: "# d plan\n\nPLAN-LINE\n", prd: "# d PRD\n\nPRD-LINE\n" };
     const brief = skepticBrief("design", { evidence: "EVIDENCE-LINE", rules: rules(), plan });
     for (const word of [
@@ -580,6 +580,48 @@ describe("the brief", () => {
         /only a plan or design brief/,
       );
     }
+  });
+
+  it("a plan brief with a topic carries the PRD's card, or says it has none; without one it is as before (card-gate)", () => {
+    const CARD =
+      '## Card\n\nAsk a12 · answered: "Build it as carded"\n\n> CARD-LINE one\n>\n> CARD-LINE two\n';
+    const prd = `# t PRD\n\nPRD-LINE\n\n${CARD}`;
+    const brief = (plan) => skepticBrief("plan", { evidence: "x", rules: rules(), plan });
+    const sendBack = "builds what the card does not name";
+    const carded = brief({ topic: "t", text: null, prd });
+    expect(carded).toContain("## The card");
+    expect(carded).toContain(CARD);
+    expect(carded).toContain(sendBack);
+    expect(carded.indexOf("## The card")).toBeLessThan(carded.indexOf("## Your answer"));
+    const unwaited = brief({
+      topic: "t",
+      text: null,
+      prd: prd.replace(/answered: .*/, "not waited (no-card-wait)"),
+    });
+    expect(unwaited).toContain("Ask a12 · not waited (no-card-wait)");
+    for (const none of [
+      { topic: "t", text: null, prd: "# t PRD\n" },
+      { topic: "t", text: null, prd: null },
+    ]) {
+      const b = brief(none);
+      expect(b).toContain("PRD carries no card");
+      expect(b).toContain("a standing row");
+      expect(b).not.toContain(sendBack);
+    }
+    const plain = skepticBrief("plan", { evidence: "x", rules: rules() });
+    expect(plain).not.toContain("## The card");
+    expect(plain).toContain(planChecklist(rules()));
+    for (const kind of ["ask", "land"])
+      expect(() =>
+        skepticBrief(kind, { evidence: "x", rules: rules(), plan: { topic: "t", text: null } }),
+      ).toThrow(/only a design or plan brief/);
+  });
+
+  it("the design brief checks the plan against the PRD's card", () => {
+    const plan = { topic: "d", text: "# d plan\n", prd: null };
+    expect(skepticBrief("design", { evidence: "x", rules: rules(), plan })).toMatch(
+      /\*\*The card:\*\* a plan that builds what the PRD's `## Card` does not name, or what its _Won't do_ names, is a finding/,
+    );
   });
 
   it("refuses an empty evidence or another kind", () => {
@@ -714,6 +756,31 @@ describe("the commands", () => {
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/answers decide or ask/);
     expect(listRecords(dir)).toEqual([]);
+  });
+
+  it("a plan brief with --topic shows the card of the PRD in the worktree it runs in: a repo topic, no store, nothing on the trunk", () => {
+    const wt = mkdtempSync(join(root, "wt-"));
+    spawnSync("git", ["-C", wt, "init", "-q"]);
+    mkdirSync(join(wt, "plans"));
+    writeFileSync(
+      join(wt, "plans/t-prd.md"),
+      '# t PRD\n\n## Card\n\nAsk a7 · answered: "Build it as carded"\n\n> WORKTREE-CARD\n',
+    );
+    const file = join(dir, "evidence.md");
+    writeFileSync(file, "the plan\n");
+    const env = { ...process.env, RISA_SKEPTIC_DIR: dir, RISA_CONFIG: join(FIXTURE, "risa.json") };
+    const r = spawnSync(
+      process.execPath,
+      [join(HERE, "skeptic.mjs"), "brief", "plan", "--topic", "t", "--evidence", file],
+      {
+        cwd: wt,
+        encoding: "utf8",
+        env,
+      },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain('Ask a7 · answered: "Build it as carded"');
+    expect(r.stdout).toContain("> WORKTREE-CARD");
   });
 
   it("prints a brief from an evidence file and refuses a missing one", () => {

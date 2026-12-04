@@ -317,9 +317,29 @@ export const openNotice = (ask) =>
 /** What still waits to reach the user: a question awaiting its answer, or an open notice. */
 const awaitsUser = (ask) => awaitsAnswer(ask) || openNotice(ask);
 
-/** Still shown to the user: an awaiting question, an undismissed report or defaulted question. */
+/** The card's answer that keeps a finished plan standing: the one late answer that holds nothing. */
+export const AS_CARDED = "Build it as carded";
+
+/**
+ * A late card: a card stamped `planned` (its plan finished unwaited), since answered with
+ * anything but exactly AS_CARDED, and not dismissed. It holds its topic's row from starting.
+ */
+export const isLateCard = (ask) =>
+  ask.card === true &&
+  ask.planned != null &&
+  !!ask.answeredAt &&
+  !ask.doneAt &&
+  String(ask.answer ?? "").trim() !== AS_CARDED;
+
+/** A question that holds its topic: one awaiting its answer, less a card filed `unwaited`. */
+export const holdsTopic = (ask) => awaitsAnswer(ask) && !(ask.card === true && ask.unwaited === true);
+
+/**
+ * Still shown to the user: an awaiting question, an undismissed report or defaulted question,
+ * or a late card (isLateCard), so it is listed, reaches the dispatcher and is not archived.
+ */
 export const isListed = (ask) =>
-  !ask.doneAt && (ask.kind === "report" || !ask.answeredAt || ask.defaulted === true);
+  (!ask.doneAt && (ask.kind === "report" || !ask.answeredAt || ask.defaulted === true)) || isLateCard(ask);
 
 /** An awaiting question that may default and whose time has come. */
 export const isDue = (ask, now = Date.now()) =>
@@ -1223,6 +1243,7 @@ export function formatAsk(a, now = Date.now()) {
   if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
     lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
   if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
+  if (isLateCard(a)) lines[0] += `, late answer: "${shorten(a.answer ?? "", 80)}"`;
   for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
   (a.options ?? []).forEach((o, i) =>
     lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),

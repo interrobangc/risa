@@ -105,7 +105,7 @@
 // other, as plain text (`loops/session` and
 // `loops/session.sh`); a topic with no hot files collides with nothing.
 
-import { awaitsAnswer, fromHere } from "./asks.mjs";
+import { fromHere, holdsTopic, isLateCard } from "./asks.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { WORK_VAR } from "./machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
@@ -265,11 +265,12 @@ export function spentRow(row, worktrees = []) {
 
 /**
  * The asks that hold a topic (the pick's questionOf; land-idle.mjs's too): questions that
- * await an answer (a defaulted one has its answer), the keep-alive's own left out.
+ * await an answer (a defaulted one has its answer), less a card filed unwaited (asks.mjs
+ * holdsTopic) and the keep-alive's own.
  * @template {{ kind?: string, session?: string }} A @param {A[]} asks @returns {A[]}
  */
 export const openQuestions = (asks) =>
-  asks.filter((a) => awaitsAnswer(/** @type {any} */ (a)) && a.session !== KEEP_SESSION);
+  asks.filter((a) => holdsTopic(/** @type {any} */ (a)) && a.session !== KEEP_SESSION);
 
 /** The reason a design row waits on its review starts so (designNotes reads it back). */
 export const DESIGN_WHY = "design review:";
@@ -438,6 +439,9 @@ export function pick(facts) {
 
   // An open question is one that awaits an answer: a defaulted one has its answer.
   const asks = openQuestions(facts.asks ?? []);
+  // A late card (asks.mjs isLateCard) holds its row from starting until a replan or a dismissal.
+  const lateOf = (/** @type {string} */ topic) =>
+    (facts.asks ?? []).find((a) => a.topic === topic && isLateCard(/** @type {any} */ (a)));
   const questionOf = (/** @type {string} */ topic) => asks.find((a) => a.topic === topic);
   const reopenAskOf = (/** @type {string} */ topic) =>
     asks.find((a) => a.topic === topic && a.session === DISPATCH_SESSION && fromHere(a, facts.machine));
@@ -578,6 +582,9 @@ export function pick(facts) {
   const startBlock = (r) => {
     const q = questionOf(r.topic);
     if (q) return `has an open question (${q.id})`;
+    const late = lateOf(r.topic);
+    if (late)
+      return `its card ${late.id} was answered late: "${/** @type {any} */ (late).answer}" (\`${toolCmd.backlog} prd set ${r.topic} flags+=replan\` for a new card, or \`${toolCmd.prd} asks --done ${late.id}\` on the user's word that the plan stands)`;
     const waits = unmet(r);
     if (waits.length) return `waits for ${waits.join(", ")}`;
     // A plan/<topic> branch worktree blocks (a repo topic's, or one from before the draft flag);

@@ -34,17 +34,24 @@ import { join, relative } from "node:path";
 
 import { awaitsAnswer, getAsk, listAsks } from "./asks.mjs";
 import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
+import {
+  HEADING,
+  NO_CARD_WAIT,
+  cardSection,
+  oneLine,
+  readCard,
+  sectionOf,
+  withCard,
+} from "./card-section.mjs";
 import { isMain } from "./is-main.mjs";
+
+// The section's text is card-section.mjs's: plain JavaScript, so a script Node starts under
+// node_modules (the skeptic's brief) reaches it without a .ts file.
+export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
 const USAGE = "usage: risa card <topic> [--ask <id> | --show]";
-
-/** The section's heading. */
-export const HEADING = "## Card";
-
-/** The row flag that lets a topic's card be asked without the plan waiting on it. */
-export const NO_CARD_WAIT = "no-card-wait";
 
 /** The answers that are no go: the card's own options for a steer or a stop. */
 const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];
@@ -101,79 +108,6 @@ export function isGo(ask: Ask): boolean {
     typeof ask.answer === "string" &&
     !NO_GO.some((re) => re.test(ask.answer!.trim()))
   );
-}
-
-/** One line: the answer with its white space collapsed, as the state line carries it. */
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
-
-/** The `## Card` section for ASK, ending in a newline. */
-export function cardSection(ask: Ask, { unwaited = false }: { unwaited?: boolean } = {}): string {
-  const state = unwaited
-    ? `Ask ${ask.id} · not waited (${NO_CARD_WAIT})`
-    : `Ask ${ask.id} · answered: "${oneLine(ask.answer ?? "")}"`;
-  const quote = ask.text
-    .replace(/\s+$/, "")
-    .split("\n")
-    .map((l) => (l.trim() ? `> ${l}` : ">"))
-    .join("\n");
-  return `${HEADING}\n\n${state}\n\n${quote}\n`;
-}
-
-/** Whether LINE is a level-2 heading (the end of a section). */
-const isH2 = (line: string) => /^## /.test(line);
-
-/** Where the `## Card` section is in LINES: [start, end) (end at the next `## ` or the end), or null. */
-function sectionAt(lines: string[]): [number, number] | null {
-  let fence = false;
-  let start = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (/^(```|~~~)/.test(lines[i])) fence = !fence;
-    if (fence) continue;
-    if (start < 0 && lines[i].trimEnd() === HEADING) start = i;
-    else if (start >= 0 && isH2(lines[i])) return [start, i];
-  }
-  return start < 0 ? null : [start, lines.length];
-}
-
-/** The raw `## Card` section of PRD, without its trailing blank lines; null with none. */
-export function sectionOf(prd: string): string | null {
-  const lines = prd.split("\n");
-  const at = sectionAt(lines);
-  return at ? lines.slice(at[0], at[1]).join("\n").replace(/\s+$/, "") + "\n" : null;
-}
-
-/** The `## Card` section of PRD, read back; null with none or one not in the shape cardSection writes. */
-export function readCard(prd: string): Card | null {
-  const raw = sectionOf(prd);
-  if (!raw) return null;
-  const body = raw.split("\n").slice(1);
-  const stateAt = body.findIndex((l) => l.trim() !== "");
-  if (stateAt < 0) return null;
-  const line = body[stateAt].trim();
-  const answered = /^Ask (a\d+) · answered: "(.*)"$/.exec(line);
-  const waitless = /^Ask (a\d+) · not waited \(no-card-wait\)$/.exec(line);
-  if (!answered && !waitless) return null;
-  const text = body
-    .slice(stateAt + 1)
-    .map((l) => l.replace(/^> ?/, ""))
-    .join("\n")
-    .replace(/^\s*\n/, "")
-    .replace(/\s+$/, "");
-  return answered
-    ? { id: answered[1], state: "answered", answer: answered[2], text }
-    : { id: waitless![1], state: "not waited", answer: null, text };
-}
-
-/** PRD with its `## Card` section replaced by SECTION, or SECTION appended; the rest byte for byte. */
-export function withCard(prd: string, section: string): string {
-  const lines = prd.split("\n");
-  const at = sectionAt(lines);
-  if (!at) return `${prd.replace(/\n*$/, "")}${prd.trim() ? "\n\n" : ""}${section}`;
-  const [start, end] = at;
-  const before = lines.slice(0, start).join("\n");
-  const after = lines.slice(end).join("\n");
-  const head = start > 0 ? `${before}\n` : "";
-  return end < lines.length ? `${head}${section}\n${after}` : `${head}${section}`;
 }
 
 /** A refusal: the command's exit 1 with its reason. */
