@@ -1,13 +1,13 @@
-// The commit, CI and review conditions of a wait (job-watch-conditions.mjs): the commit
+// The commit, CI and review conditions of a wait (job-watch-conditions.ts): the commit
 // reader against a temp repo and bare origin, the CI and review readers with stubs, and
 // the three condition forms parsed.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NO_REVIEW_CHECKS, WAIT_REF, ciMet, commitMet, reviewMet } from "./job-watch-conditions.mjs";
-import { parseCondition } from "./job-watch.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { NO_REVIEW_CHECKS, WAIT_REF, ciMet, commitMet, reviewMet } from "./job-watch-conditions.ts";
+import { parseCondition } from "../job-watch.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 describe("commitMet", () => {
   const sh = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
