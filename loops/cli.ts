@@ -6,6 +6,9 @@
 // `lines` entry (usage.ts); a shell whose folder is gone; the flag check of plan, start,
 // slice and hotfix; the notice board; the start.
 //
+// A ts entry starts nothing: its function (commands.ts) runs here, with the command word,
+// its arguments, where it runs and `start`, and its exit code ends this process.
+//
 // Every start replaces this process (process.execve): a pass entry starts its file, through
 // the `node` on the start's PATH or by itself, with lib.sh's exports, the route's variable
 // defaults (set only when unset), the project's Node first on PATH and CDPATH gone; a bash
@@ -25,7 +28,6 @@
 // Run as a file:  node loops/cli.ts [--route <record>] [<command> [<argument>…]]
 import type { Route } from "./routes.ts";
 import type { Env, Here } from "./here.ts";
-import type { Names } from "./usage.ts";
 
 // An old Node runs nothing: no process.execve, or a major version under 24.
 if (typeof process.execve !== "function" || Number(String(process.versions.node).split(".")[0]) < 24)
@@ -67,8 +69,7 @@ const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
 const { findRoute, parseRecord, unknownLine } = await import("./route.ts");
 const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
-const { commandUsage } = await import("./usage.ts");
-const { getValue } = await import("./config.mjs");
+const { commandUsage, namesOf } = await import("./usage.ts");
 const { onPath } = await import("./host.mjs");
 
 /** Ends the command: TEXT as one line on stderr, exit CODE. */
@@ -94,24 +95,6 @@ function shellDir(): string {
     real = null;
   }
   return pwd && real === cwd ? pwd : cwd;
-}
-
-/** The eight names the help text prints, from H's config (TRUNK over the config's trunk). */
-function namesOf(h: Here): Names {
-  const value = (key: string): string => {
-    const v = getValue(h.config, key).value;
-    return Array.isArray(v) ? v.join("\n") : (v ?? "");
-  };
-  return {
-    prd: value("tool.prd"),
-    backlog: value("tool.backlog"),
-    idPrefix: `${value("backlog.idPrefix")}-`,
-    prdPrefix: value("branches.prefixes.prd"),
-    slicePrefix: value("branches.prefixes.slice"),
-    planPrefix: value("branches.prefixes.plan"),
-    hotfixPrefix: value("branches.prefixes.hotfix"),
-    trunk: process.env.TRUNK || value("branches.trunk"),
-  };
 }
 
 /** The flag check's first refused argument of COMMAND's ARGS (plan, start, slice, hotfix), or null. */
@@ -272,5 +255,11 @@ if (route.kind === "bash") {
   const file = pathOf(route.file);
   if (!fs.existsSync(file)) fail(`risa: ${file}: No such file or directory`, 127);
   start(bash, ["bash", file, ...received], { ...process.env, RISA_FRONT_PID: String(process.pid) });
+}
+if (route.kind === "ts") {
+  const { commands } = await import("./commands.ts");
+  const run = commands.get(route.name);
+  if (!run) fail(`risa: ${route.name} is a ts command with no function in loops/commands.ts`, 1);
+  process.exit(run(word, rest, h, start));
 }
 fail(`risa: ${word}: a ${route.kind} command has no start here yet`, 1);

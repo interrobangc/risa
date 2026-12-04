@@ -52,12 +52,6 @@ agent_model=opus
 # Every command runs on .nvmrc's Node, whatever shell called it.
 use_node || true
 
-# The usage text (loops/usage.ts) for the eight names it prints.
-usage() {
-  node "$bin/usage.ts" "$prd_cmd" "$backlog_cmd" "$backlog_id_prefix" "$prd_prefix" "$slice_prefix" \
-    "$plan_prefix" "$hotfix_prefix" "$trunk"
-}
-
 # The command word, past the `--route <record>` bin/risa hands the front door, which
 # passes it on: the front door has looked it up, refused what it refuses and run the
 # setup, so only a bash command arrives here.
@@ -660,7 +654,6 @@ $item_notes}"
     fi
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
-  help | -h | --help) usage ;;
   # The route table names a bash command this case has no arm for.
   *) echo "risa: $cmd: the front door sent a command prd.sh has no arm for" >&2; exit 1 ;;
 esac
