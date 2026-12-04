@@ -159,8 +159,13 @@ export function validateAsk({
   blocks = null,
   for: forWhom = null,
   notice = false,
+  card = false,
+  unwaited = false,
 }) {
   if (kind !== "question" && kind !== "report") throw new AskError(`unknown kind ${kind}`);
+  if (card && kind !== "question") throw new AskError("only a question is a card");
+  if (card && defaults) throw new AskError("a card waits for the user: it never defaults");
+  if (unwaited && !card) throw new AskError("only a card is filed unwaited");
   if (notice && kind !== "report") throw new AskError("only a report is a notice");
   if (forWhom != null && kind !== "question") throw new AskError("only a question is addressed to someone");
   if (forWhom != null && !FOR.includes(forWhom))
@@ -205,6 +210,8 @@ export function validateAsk({
  * for: "tender" for a stall question held for a live tender, "coordinator" for one the tender
  * handed on (heldFor; handToCoordinator sets it with `handedAt`).
  * notice: a report that is pushed, then dismissed (openNotice).
+ * card: the question is its topic's card (`ask --card`); unwaited: a card no plan waits on
+ * (`--no-wait`, a `no-card-wait` row). Each stored only when set.
  * queue: on a folder on the hub that can't reach it (HubDown), queue the ask on this machine
  * (asks-queue.mjs) and return it with its q<n> id and `queued: true`; off by default.
  * @param {{ kind: "question" | "report", topic: string, text: string, session?: string | null,
@@ -212,7 +219,7 @@ export function validateAsk({
  *   skeptic?: { id: string, verdict: string, why: string, kind?: string, trigger?: string } | null,
  *   chose?: string | null, push?: "dispatcher" | "go-between" | null,
  *   blocks?: "now" | "soon" | "no" | null, for?: "tender" | "coordinator" | null, notice?: boolean,
- *   queue?: boolean, now?: number }} ask
+ *   card?: boolean, unwaited?: boolean, queue?: boolean, now?: number }} ask
  */
 export function createAsk(
   dir,
@@ -231,6 +238,8 @@ export function createAsk(
     blocks = null,
     for: forWhom = null,
     notice = false,
+    card = false,
+    unwaited = false,
     queue = false,
     now,
   },
@@ -247,6 +256,8 @@ export function createAsk(
     blocks,
     for: forWhom,
     notice,
+    card,
+    unwaited,
   });
   const rec = valid.recommended;
   if (valid.chose != null && skeptic?.verdict !== "decide")
@@ -266,6 +277,8 @@ export function createAsk(
     ...(push ? { push } : {}),
     ...(forWhom ? { for: forWhom } : {}),
     ...(notice ? { notice: true } : {}),
+    ...(card ? { card: true } : {}),
+    ...(unwaited ? { unwaited: true } : {}),
     ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
   };
   const settled =

@@ -10,6 +10,9 @@
 //                                     It needs --skeptic <id>: a skeptic's `ask` verdict on this
 //                                     question, or a land `no` or plan `send-back` (each used once).
 //                                     The dispatcher's own sessions (--session dispatch…) are exempt
+//   ask … --waits --card [--no-wait]  file a question as its topic's card (needs --topic; not with
+//                                     --report, --decided or --defaults): the record gets `card: true`;
+//                                     --no-wait (a no-card-wait row) adds `unwaited: true`
 //   ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>
 //                                     file what a skeptic decided: settled, never pushed, listed
 //                                     under "decided for you"
@@ -347,7 +350,7 @@ async function ask(argv) {
       "chose",
       "blocks",
     ],
-    ["defaults", "waits", "decided"],
+    ["defaults", "waits", "decided", "card", "no-wait"],
   );
   if (rest.length) fail(`ask: unexpected ${rest.join(" ")} (quote the text)`);
   const dir = dirOf();
@@ -356,6 +359,14 @@ async function ask(argv) {
     fail("ask needs one of --question <text> or --report <text>");
   const kind = opts.question != null ? "question" : "report";
   const waitMin = waitMinutes();
+  if (opts["no-wait"] && !opts.card) fail("--no-wait goes with --card: only a card is filed unwaited");
+  if (opts.card) {
+    if (opts.topic == null) fail("a card names its topic: add --topic <topic>");
+    if (kind === "report") fail("a card is a question: drop --report");
+    if (opts.decided) fail("a card is the user's to answer: drop --decided");
+    if (opts.defaults) fail("a card never defaults: drop --defaults");
+    if (!opts.waits) fail("a card waits for the user: add --waits");
+  }
   if (kind === "report" && (opts.defaults || opts.waits))
     fail("a report neither defaults nor waits: drop --defaults/--waits");
   if (opts.defaults && opts.waits) fail("a question takes --defaults or --waits, not both");
@@ -381,6 +392,8 @@ async function ask(argv) {
     waitMin,
     chose: opts.chose ?? null,
     blocks: opts.blocks ?? null,
+    card: Boolean(opts.card),
+    unwaited: Boolean(opts["no-wait"]),
   };
   // Everything that can refuse the question comes first: using the record spends it.
   const { chose } = validateAsk(input);
