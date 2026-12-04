@@ -700,4 +700,34 @@ describe("the door's goldens", () => {
     }
     expect(missing, `imports that resolve to no file:\n${missing.join("\n")}`).toEqual([]);
   });
+
+  it("the door declares nothing: imports, re-exports and the entry guard only", () => {
+    const code = readFileSync(join(here, "dispatch.mjs"), "utf8")
+      .replace(/^#!.*\n/, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    const rest = code
+      .replace(/^\s*import\s[\s\S]*?\sfrom\s*"[^"]+";/gm, "")
+      .replace(/^\s*export\s[\s\S]*?\sfrom\s*"[^"]+";/gm, "")
+      .replace(/^\s*if \(isMain\(import\.meta\.url\)\) runMain\(\);/m, "")
+      .trim();
+    const names = [...code.matchAll(/\b(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/g)].map(
+      (m) => m[1],
+    );
+    const dir = join(here, "dispatch");
+    const from =
+      names
+        .map((n) =>
+          readdirSync(dir).find((f) =>
+            new RegExp(`\\b(?:function\\*?|const|let|class|type)\\s+${n.replace("$", "\\$")}\\b`).test(
+              readFileSync(join(dir, f), "utf8"),
+            ),
+          ),
+        )
+        .find(Boolean) ?? "main.ts";
+    expect(
+      rest,
+      `loops/dispatch.mjs declares nothing: the dispatcher's code lives in loops/dispatch/. A merge most likely put code back from loops/dispatch/${from}: re-apply the change there and take it out of the door`,
+    ).toBe("");
+  });
 });
