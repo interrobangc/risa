@@ -11,6 +11,7 @@ import { loadMap } from "./context-map.mjs";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf } from "./route.ts";
 import { routes } from "./routes.ts";
 import { runGroup } from "./test-temp.mjs";
+import { NAME_ORDER, usage as usageText } from "./usage.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PRD = readFileSync(join(ROOT, "loops/prd.sh"), "utf8");
@@ -49,11 +50,11 @@ function chainWords() {
   return out;
 }
 
-/** The usage text's entry words, by cmd_usage's rule: an indent of 2 to 4, the first word. */
+/** The usage text's entry words (loops/usage.ts), by cmd_usage's rule: an indent of 2 to 4, the first word. */
 function usageWords() {
-  const text = PRD.slice(PRD.indexOf("cat <<USAGE\n"), PRD.indexOf("\nUSAGE\n"));
+  const names = /** @type {import("./usage.ts").Names} */ (Object.fromEntries(NAME_ORDER.map((k) => [k, k])));
   const words = new Set();
-  for (const line of text.split("\n").slice(1)) {
+  for (const line of usageText(names).split("\n")) {
     const ind = /^ */.exec(line)?.[0].length ?? 0;
     if (ind >= 2 && ind <= 4 && line.length > ind) words.add(line.slice(ind).split(" ")[0]);
   }
