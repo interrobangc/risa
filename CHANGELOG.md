@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.9.2
+
 ### Changes a project may need to act on
 
 - **prd.sh by path starts the front door:** a project running `prd.sh` by path now gets the front door, `loops/cli.ts`, which replaces the node on PATH (24 or newer, else nvm's Node 24). The lookup, front refusal, `--help`, gone refusal, flag check, notice board and pass start are gone from `prd.sh`. (RISA-1984)
