@@ -26,7 +26,13 @@
 //      or `replan`: a finished one is tidy's, never reopened. A planner's restarts (this rule's
 //      reopens and rule 6's plans of a `draft` row) share one per-topic count, facts.planRestarts,
 //      kept in the dispatcher's state and reset when the row's `draft` clears: past MAX_REOPENS,
-//      an ask.
+//      an ask. A lander topic's orchestrator (fix-lander, PRD _The switch_) is read first, ahead of
+//      the landed, hold and not-managed cases: marked `running` (its wave is the lander's) and not
+//      live, never reopened; marked `open` (its wave landed or was handed back) and not live,
+//      reopened on a held row and on an idle standing one too, managed or not, with `counted:
+//      false` (no reopen limit, no "died again" ask for that one reopen); a drain or a usage
+//      limit passes it over as any reopen. Marked `opened` (that reopen taken) it is an ordinary
+//      dead session.
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
 //      (drain.mjs, facts.drain): no start, plan, reopen or reopen ask, except that
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
@@ -136,10 +142,11 @@ export const SHARE_WHY = "fixes topics hold";
  *   detached plan-<topic> checkout (a store topic's planner; branch "")
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
  *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean,
- *   removing?: string }} PickSession
+ *   removing?: string, lander?: string }} PickSession
  *   a session record (prd-<topic>, plan-<topic>) with its liveness; rotatingAt
  *   is when it was marked rotating (ms or ISO; none counts as just now); removing: when
  *   `rm` began taking its worktree down (RISA-1571), so its end is no death;
+ *   lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
  *   resuming: the resume after a limit has claimed it (resume.mjs); stalled: its stall mark's
  *   reset is still ahead (drain.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
@@ -168,7 +175,8 @@ export const SHARE_WHY = "fixes topics hold";
  * @typedef {{ topic?: string, why: string }} Reason
  * @typedef {{ action: "start" | "plan" | "hotfix" | "reopen" | "ask" | "resume" | "none", topic?: string,
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
- *   item?: string, name?: string, reasons: Reason[] }} Pick
+ *   item?: string, name?: string, counted?: false, reasons: Reason[] }} Pick
+ *   counted: false on the planned reopen of a lander topic's closer (rule 2): neither counted nor limited;
  *   hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.mjs loneUrgent)
  */
 
@@ -475,7 +483,29 @@ export function pick(facts) {
     if (finished && w.kind === "plan") continue;
     const landed = w.kind === "prd" ? landedWhy(w.topic) : null;
     if (finished) why = "done; its worktree is left over";
-    else if (landed && !s?.live) why = `${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`;
+    // The lander's wave (fix-lander): its orchestrator was ended on purpose, and comes back once.
+    else if (w.kind === "prd" && s?.lander === "running" && !s.live)
+      why = `its wave is run by the lander (\`${toolCmd.prd} lander state ${w.topic}\`): not reopened`;
+    else if (w.kind === "prd" && s?.lander === "open" && !s.live) {
+      if (s.unknown) why = `${what}'s liveness unknown (ps failed): not reopened`;
+      else if (s.resuming) why = `${what} stopped on a usage limit: the resume brings it back (not counted)`;
+      else if (s.stalled)
+        why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
+      else if (holds(w.topic)) why = `its wave is done; ${what} isn't reopened while ${heldWhy}`;
+      else {
+        why = `its wave is done: ${what} comes back to close it`;
+        reopen ??= {
+          action: "reopen",
+          topic: w.topic,
+          session: w.session,
+          worktree: w.name,
+          why: `${w.session}'s wave is done: the closer (not counted)`,
+          counted: false,
+          reasons: [],
+        };
+      }
+    } else if (landed && !s?.live)
+      why = `${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`;
     // The user's brake (or the answer "hold the topic"): a dead session stays down.
     else if (flags(row).includes("hold") && !s?.live) why = `on hold; ${what} isn't live (not reopened)`;
     // Closed on purpose (RISA-1571): rm marked the record before its teardown, so a session that
