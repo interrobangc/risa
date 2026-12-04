@@ -1013,7 +1013,7 @@ describe("backlog CLI: a broken project config", () => {
     const cfg = join(dir, "risa.json");
     writeFileSync(cfg, "{ not json");
     for (const [script, who] of [
-      ["../loops/planner-model.mjs", "planner-model"],
+      ["../loops/sessions/planner-model.ts", "planner-model"],
       ["../loops/open-session.mjs", "open-session"],
     ]) {
       const r = spawnSync("node", [new URL(script, import.meta.url).pathname, "x", dir], {
