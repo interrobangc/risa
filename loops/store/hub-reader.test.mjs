@@ -1,11 +1,11 @@
-// The reader role's SQL (hub-readonly, loops/hub-reader.mjs) on one PGlite folder for the
+// The reader role's SQL (hub-readonly, loops/store/hub-reader.ts) on one PGlite folder for the
 // file, migrated from the release's own migrations by a fictional hub role `fleet`, as the
 // real hub is; the statements then run as the server's owner, as `risa db reader` runs them.
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, migrate } from "./hub-db.mjs";
-import { READER, readerState, readerStatements, schemaOwner } from "./hub-reader.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { connect, migrate } from "../hub-db.mjs";
+import { READER, readerState, readerStatements, schemaOwner } from "./hub-reader.ts";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 
 const VIEWS = ["claims", "messages", "digests", "machines", "answers", "sessions", "accounts"];
 const OWNER = "fleet";

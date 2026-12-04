@@ -14,7 +14,7 @@ import {
   tidyAsks,
 } from "../asks.mjs";
 import { onHub as asksOnHub } from "../asks-store.mjs";
-import { check as outageCheck } from "../hub-outage.mjs";
+import { check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
@@ -184,7 +184,7 @@ export function tick(
     out(`asks: the hub went down mid-tick (${(e as Error).message}); this tick ends here`);
     return ended();
   };
-  // The hub outage check (hub-outage.mjs, RISA-1460), first, in every checkout: a notice
+  // The hub outage check (store/hub-outage.ts, RISA-1460), first, in every checkout: a notice
   // only, its result read for nothing but these lines. A dry run probes nothing.
   if (!dryRun && outage) outageStep(outage, { env, out });
   // The asks queue (RISA-1826): a marked checkout's queued asks filed before the gather, so

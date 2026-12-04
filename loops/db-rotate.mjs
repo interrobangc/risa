@@ -45,7 +45,7 @@ import { isHubHost } from "./db-dump.mjs";
 import { URL_FILE, realRun } from "./db-setup.mjs";
 import { connect as connectHub, redact, versionBelow } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
-import { ident, literal } from "./hub-reader.mjs";
+import { ident, literal } from "./store/hub-reader.ts";
 import {
   NEXT_KEY,
   NEXT_KIND,

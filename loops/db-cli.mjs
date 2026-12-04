@@ -74,7 +74,7 @@ import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfig
 import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.mjs";
 import { reader } from "./db-reader.mjs";
-import { readerState } from "./hub-reader.mjs";
+import { readerState } from "./store/hub-reader.ts";
 // autostart.mjs, db-cutover.mjs, db-drill.mjs and db-rotate.mjs are imported by the verbs
 // that use them, not here: at import they load the project's config (autostart's LABEL,
 // backlog/format.mjs's ids, skeptics.mjs's toolCmd), which `migrate --db` never reads, so it

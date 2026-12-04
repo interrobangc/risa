@@ -25,7 +25,7 @@ import type { AccountsNow } from "./drain.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Pick as DispatchPick } from "../dispatch-pick.mjs";
 import type { Claims } from "../fleet-claims.mjs";
-import type { check as outageCheck } from "../hub-outage.mjs";
+import type { check as outageCheck } from "../store/hub-outage.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------
 
@@ -195,7 +195,7 @@ export function moveNoticeStep(
 // ---- the hub outage check and the asks queue (fleet-state-3-2) ----------------------
 
 /**
- * The hub outage check (hub-outage.mjs check): a raise or a clear is one line, as the
+ * The hub outage check (store/hub-outage.ts check): a raise or a clear is one line, as the
  * watchdog says it; an error is one line and the tick goes on.
  */
 export function outageStep(
