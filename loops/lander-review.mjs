@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { HubDown } from "./hub-db.mjs";
 import { LINES_KEPT } from "./lander-plan.mjs";
 import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWave } from "./lander-store.mjs";
@@ -35,6 +36,19 @@ export const WHY_MAX = 600;
 export const VERDICT_LOCK_MS = 60_000;
 const FINAL = ["landed", "back"];
 const USAGE = 'usage: risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>"';
+
+/** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
+ * the main checkout), read once per deps; DEPS.config when given (as loops/lander.mjs configOf). */
+const configs = new WeakMap();
+function configOf(/** @type {any} */ deps) {
+  if (deps.config) return deps.config;
+  let c = configs.get(deps);
+  if (!c) {
+    c = loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env }).config;
+    configs.set(deps, c);
+  }
+  return c;
+}
 
 // ---- the prompt ------------------------------------------------------------------------
 
@@ -154,17 +168,20 @@ export function startAgent(deps, a) {
 
 export const steps = {
   /**
-   * One review agent for STEP's slice at its head: the slice against prd/<topic>, or a merged
+   * One review agent for STEP's slice at its head: the slice against the topic's PRD branch (by
+   * the config's prefix), or a merged
    * slice's merge against its first parent. Reports `{ agent }`.
    * @param {any} step @param {{ wave: any, topic: string, deps: any }} ctx
    */
   async review(step, { wave, topic, deps }) {
     const slice = wave.slices.find((/** @type {any} */ s) => s.n === step.slice);
     const merged = (slice.state === "done" || slice.state === "merged") && slice.mergeSha;
+    const config = configOf(deps);
     const diff = merged
       ? `git diff ${slice.mergeSha}^1 ${slice.mergeSha}`
-      : `git diff prd/${topic}...${step.head}`;
-    const plan = readText(join(deps.topicDir(topic), "plans", `${topic}-plan.md`));
+      : `git diff ${branchKinds(config).branch("prd", topic)}...${step.head}`;
+    const plans = config.paths?.plans ?? "plans";
+    const plan = readText(join(deps.topicDir(topic), plans, `${topic}-plan.md`));
     const prompt = reviewPrompt({
       topic,
       n: slice.n,
@@ -313,7 +330,12 @@ function verdictHead(/** @type {any} */ wave, /** @type {any} */ slice, /** @typ
   if (slice.reviewAgent?.head) return slice.reviewAgent.head;
   if ((slice.state === "done" || slice.state === "merged") && slice.head) return slice.head;
   const r = deps.git(
-    ["rev-parse", "--verify", "--quiet", `slice/${wave.topic}/${slice.n}^{commit}`],
+    [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${branchKinds(configOf(deps)).branch("slice", wave.topic, slice.n)}^{commit}`,
+    ],
     deps.topicDir(wave.topic),
   );
   return r.status === 0 ? r.stdout.trim() || null : null;

@@ -1,9 +1,10 @@
 // The diff review record (fix-lander slice 5): the review agent, `risa lander review` and the
 // verdict's facts, on a throwaway repo with a topic worktree and one slice, an in-memory hub,
 // fake `risa` commands, jobs and agents. All fictional: a bakery project, topic `crust`.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { applyResult, newWave } from "./lander-plan.mjs";
 import * as reviewSeam from "./lander-review.mjs";
 import { BIN, commands, sliceCriteria } from "./lander-review.mjs";
@@ -355,6 +356,29 @@ describe("the diff review record", () => {
     expect(p).toContain(`git diff prd/crust...${f.head}`);
     expect(p).toContain(`risa lander review crust 1 --head ${f.head} --verdict pass|send-back`);
     expect(p).not.toContain(PRD_LINE);
+  }, 60_000);
+});
+
+describe("the project's branches", () => {
+  it("diffs against the topic's PRD branch by the config's prefix and reads its plans folder (RISA-2067)", async () => {
+    const f = fixture();
+    const base = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    f.deps.config = {
+      ...base,
+      paths: { ...base.paths, plans: "notes" },
+      branches: { ...base.branches, prefixes: { ...base.branches.prefixes, prd: "topic/" } },
+    };
+    mkdirSync(join(f.main, ".loops", "crust", "notes"));
+    writeFileSync(join(f.main, ".loops", "crust", "notes", "crust-plan.md"), PLAN.replace("220", "230"));
+    const wave = f.read();
+    const r = await reviewSeam.steps.review(
+      { kind: "review", slice: 1, head: f.head },
+      { wave, topic: "crust", deps: f.deps },
+    );
+    expect(r).toEqual({ agent: "a1" });
+    expect(f.agents[0].prompt).toContain(`git diff topic/crust...${f.head}`);
+    expect(f.agents[0].prompt).not.toContain("prd/crust");
+    expect(f.agents[0].prompt).toContain("The crust browns at 230 degrees.");
   }, 60_000);
 });
 
