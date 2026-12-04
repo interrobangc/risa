@@ -281,7 +281,7 @@ const KIND_OF_NAME = [
 function pushLabel(/** @type {string | null} */ session) {
   const name = process.env.RISA_SESSION_NAME;
   if (!name || DISPATCHER_SESSIONS.includes(session ?? "") || DISPATCHER_SESSIONS.includes(name)) return "";
-  /** @type {{ kind?: string, remote?: string } | null} */
+  /** @type {{ kind?: string, remote?: string, by?: string, role?: string } | null} */
   let record = null;
   try {
     record = readRecord(defaultDir(), name);
@@ -291,7 +291,7 @@ function pushLabel(/** @type {string | null} */ session) {
   const kind = record?.kind || KIND_OF_NAME.find(([re]) => re.test(name))?.[1];
   if (!kind) return "";
   const lab = sessionLabel(
-    { name, kind, remote: record?.remote ?? null, by: record?.by ?? null },
+    { name, kind, remote: record?.remote ?? null, by: record?.by ?? null, role: record?.role ?? null },
     machineFlavor(),
   );
   return lab ? `${lab} · ` : "";
@@ -797,7 +797,13 @@ function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ sess
   const kind = record?.kind || KIND_OF_NAME.find(([re]) => re.test(session))?.[1];
   if (!kind) return "";
   const lab = sessionLabel(
-    { name: session, kind, remote: record?.remote ?? null, by: record?.by ?? null },
+    {
+      name: session,
+      kind,
+      remote: record?.remote ?? null,
+      by: record?.by ?? null,
+      role: record?.role ?? null,
+    },
     machineFlavor(),
   );
   return lab ? `${lab} · ` : "";
