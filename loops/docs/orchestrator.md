@@ -23,7 +23,7 @@ PRDs run side by side and land alone:
 - **Migrations:** land refuses a clashing number and names the next; never edit a landed one.
 - **Seeds:** add rows; change one another topic's tests read only in a slice the plan names.
 - **Registries** (a manifest, an index, `CHANGELOG.md`): add your own entry in order; never rewrite the list.
-- **Hot files get regions first:** a running topic's hot files (`{{backlog}} prd list`) are edited only in a region of your own; more waits for a later wave.
+- **Hot files get regions first:** a running topic's hot files (`{{backlog}} prd list`; a long list, whole in `{{backlog}} prd show <topic>`) are edited only in a region of your own; more waits for a later wave.
 
 ## The check gate
 

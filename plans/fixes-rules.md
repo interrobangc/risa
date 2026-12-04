@@ -9,7 +9,7 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 - **A lone urgent item goes to a hotfix:** with exactly one `fixes-urgent` item waiting, the dispatcher opens an agent-started hotfix for it, and a running urgent orchestrator closes at its hand-over; `risa dispatch --wave-go fixes-urgent` forces a wave instead (RISA-1659).
 - **A topic flagged `lander` hands each wave to code** after its slices start (`risa lander start`; `risa doc orchestrator "A lander topic"`).
 - **Split a big item.** A fix likely to touch more than 12 files becomes two or more slices, each its own item.
-- **Hot files.** A fix that would touch a running topic's hot files (`risa backlog prd list`) waits for a later wave. Once a wave's slices are written, the orchestrator sets its row's hot files to the path prefixes they will touch (`risa backlog prd set fixes-tooling hot=<prefixes>`); removing the topic's worktree clears them.
+- **Hot files.** A fix that would touch a running topic's hot files (`risa backlog prd list`; a long list whole in `risa backlog prd show <topic>`) waits for a later wave. Once a wave's slices are written, the orchestrator sets its row's hot files to the path prefixes they will touch (`risa backlog prd set fixes-tooling hot=<prefixes>`); removing the topic's worktree clears them.
 - **Fields line** under each slice heading: `Stack: no · Reads: <docs> · Tests: unit`. Risa has no stack; `Reads` names this file and the role docs the fix touches. No `Model:` field until the installed release reads it (v0.1.8 calls it unknown and drops Reads and Check); the plan's _Status_ table carries each slice's model.
 
 ## Tests
