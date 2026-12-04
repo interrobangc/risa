@@ -85,14 +85,15 @@ export function listRecords({ store, markerKind, kind, ...opts }) {
 /**
  * Delete one record row (a digest or a machine record, by name): on the hub, or
  * { backend: "git" } when MARKERKIND isn't there (nothing is deleted: the record is a store
- * file). Forgets KIND's remembered list.
- * @param {{ store: Store, markerKind: string, kind: string, key: string } & RecordOpts} args
- * @returns {{ backend: "git" } | { deleted: string | null }}
+ * file). Forgets KIND's remembered list. Given NOTAFTER (the time the caller checked), a row
+ * written later stays: { deleted: null, newer: <its time> }.
+ * @param {{ store: Store, markerKind: string, kind: string, key: string, notAfter?: string } & RecordOpts} args
+ * @returns {{ backend: "git" } | { deleted: string | null, newer?: string }}
  */
-export function dropRecord({ store, markerKind, kind, key, ...opts }) {
+export function dropRecord({ store, markerKind, kind, key, notAfter, ...opts }) {
   if (liveBackend(store, markerKind) !== "hub") return { backend: "git" };
   memo.delete(memoKey(store, kind));
   const hub = opts.hub ?? defaultHub(opts.env);
-  const r = onHub(() => hub("records.delete", { kind, key }), markerKind, opts);
-  return { deleted: r?.deleted ?? null };
+  const r = onHub(() => hub("records.delete", { kind, key, notAfter }), markerKind, opts);
+  return r?.newer ? { deleted: null, newer: r.newer } : { deleted: r?.deleted ?? null };
 }

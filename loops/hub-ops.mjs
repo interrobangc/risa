@@ -35,8 +35,10 @@
 // - records.list({ kind }): KIND's rows, ordered by key: [{ key, record }].
 // - records.import({ kind, rows }): puts each of ROWS ([{ key, record, at }]) in one
 //   transaction; returns { imported }.
-// - records.delete({ kind, key }): deletes the one row of KIND (digest or machine only; any
-//   other kind refused) and KEY; returns { deleted: <its at> | null }.
+// - records.delete({ kind, key, notAfter? }): deletes the one row of KIND (digest or machine
+//   only; any other kind refused) and KEY, given NOTAFTER only where its at is no later (one
+//   statement, so a row rewritten since the caller's stale check stays); returns
+//   { deleted: <its at> | null }, and { deleted: null, newer: <its at> } for a row kept so.
 //   Each refuses a hub below the fleet-records migration with HubOld, as the notes do.
 // - answers.add({ project, entry, now?, keepMs? }): in one transaction, raises PROJECT's
 //   answer_seq row (which locks it) and inserts ENTRY (an answers file's entry, its n and
@@ -419,8 +421,18 @@ async function deleteRecord(db, a) {
     throw new Error(`records.delete: a ${kind} row is not deleted by name (${DELETABLE_KINDS.join(", ")})`);
   const key = a?.key;
   if (typeof key !== "string" || !key) throw new Error("records.delete: a record needs a key");
-  const [r] = await db.query("delete from records where kind = $1 and key = $2 returning at", [kind, key]);
-  return { deleted: r ? iso(r.at) : null };
+  const notAfter = a?.notAfter ?? null;
+  if (notAfter !== null && Number.isNaN(Date.parse(notAfter)))
+    throw new Error(`records.delete: no time: ${notAfter}`);
+  const [r] = await db.query(
+    `delete from records where kind = $1 and key = $2
+       and ($3::timestamptz is null or at <= $3::timestamptz) returning at`,
+    [kind, key, notAfter === null ? null : iso(notAfter)],
+  );
+  if (r) return { deleted: iso(r.at) };
+  if (notAfter === null) return { deleted: null };
+  const [kept] = await db.query("select at from records where kind = $1 and key = $2", [kind, key]);
+  return kept ? { deleted: null, newer: iso(kept.at) } : { deleted: null };
 }
 
 async function importRecords(db, a) {

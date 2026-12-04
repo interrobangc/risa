@@ -42,6 +42,19 @@ describe("records.delete on PGlite", () => {
     expect(await list(db, "machine")).toEqual([]);
   });
 
+  it("given notAfter, keeps a row rewritten since (saying when) and drops an unchanged one", async () => {
+    const T1 = "2026-12-01T10:00:00.000Z";
+    await put(db, "machine", "scullery", { machine: "scullery" });
+    await put(db, "machine", "scullery", { machine: "scullery" }, T1);
+    await put(db, "digest", "cellar", { project: "cellar" });
+    const delAt = (kind, key) => OPS["records.delete"](db, { kind, key, notAfter: T0 });
+    expect(await delAt("machine", "scullery")).toEqual({ deleted: null, newer: T1 });
+    expect((await list(db, "machine")).map((r) => r.key)).toEqual(["scullery"]);
+    expect(await delAt("digest", "cellar")).toEqual({ deleted: T0 });
+    expect((await list(db, "digest")).map((r) => r.key)).not.toContain("cellar");
+    await OPS["records.delete"](db, { kind: "machine", key: "scullery" });
+  });
+
   it("refuses any kind but digest and machine, deleting nothing", async () => {
     await put(db, "releases", "fleet", { v: 1 });
     await put(db, "tender", "galley", { v: 1 });
