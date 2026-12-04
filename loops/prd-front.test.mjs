@@ -2,7 +2,7 @@
 // the dispatcher, land and the login job run it: `bash loops/prd.sh <arguments>` in a temp git
 // repo with the sample project's config and the loops/ files prd.sh reaches (copyLoops), every
 // pass entry's file and the notice board a stub, lib.sh logging each source, and a stub arm
-// for check and start put first in prd.sh's command case. A pass command must start as the
+// for check and hotfix put first in prd.sh's command case. A pass command must start as the
 // route record (sample-project/route-golden.txt) says, in the bash the test started; a bash
 // command must reach its arm once, as typed, with the RISA_* variables the bash file gave it
 // before the front door (sample-project/prd-arm-env-golden.txt, written from it).
@@ -49,7 +49,7 @@ if (process.env.STUB_LOG) appendFileSync(process.env.STUB_LOG, \`notice \${proce
  * stdout; with STUB_LOG, its pid, command line, whether a child sees RISA_FRONT_PID, the
  * blocking flag of descriptors 0 to 2 and the exit status of `yes | head -1`.
  */
-const ARM = `  check | start)
+const ARM = `  check | hotfix)
     set +eu +o pipefail
     printf 'file arm\\n'
     for a in "$@"; do printf 'arg %s\\n' "$a"; done
@@ -269,7 +269,7 @@ describe("prd.sh run by path, through the front door", () => {
       { name: "an installed copy", cwd: f.repo, prd: join(release, "loops", "prd.sh") },
     ];
     const blocks = cases.map((c) => {
-      const out = run(f, ["start", "x"], { cwd: c.cwd, env: c.env ?? {}, prd: c.prd });
+      const out = run(f, ["hotfix", "x"], { cwd: c.cwd, env: c.env ?? {}, prd: c.prd });
       expect(out.status, `${c.name}: ${out.err}`).toBe(0);
       const vars = out.out.split("\n").filter((l) => l.startsWith("env RISA_"));
       return `===== ${c.name}\n${vars.join("\n").replaceAll(f.root, "<root>")}\n`;
@@ -318,10 +318,10 @@ describe("prd.sh run by path, through the front door", () => {
       );
       return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
     };
-    const start = fromGone(["start", "x"]);
-    expect(start.status, start.err).toBe(0);
-    expect(start.out).toContain(`env RISA_GONE_CWD=${gone}\n`);
-    expect(start.out).toContain(`pwd ${f.root}\n`);
+    const hotfix = fromGone(["hotfix", "x"]);
+    expect(hotfix.status, hotfix.err).toBe(0);
+    expect(hotfix.out).toContain(`env RISA_GONE_CWD=${gone}\n`);
+    expect(hotfix.out).toContain(`pwd ${f.root}\n`);
     const stack = fromGone(["stack", "x"]);
     expect(stack).toMatchObject({ status: 1, out: "" });
     // Before it, bash's own lines on the folder it can't read, as today.
