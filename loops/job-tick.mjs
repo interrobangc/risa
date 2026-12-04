@@ -11,12 +11,12 @@
 //       `reported`. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
 //       on a lost one, stamps `rearmedAt` (ISO), and spawns the runner as `start` does. --dry-run prints the
 //       lines and acts on nothing. The dispatcher runs it once a tick in each project.
-//       A wait (a record with `watch`, job-watch.mjs) is re-armed whenever its runner
+//       A wait (a record with `watch`, dispatch/job-watch.ts) is re-armed whenever its runner
 //       and group are gone, however often, and is never reported lost nor signalled:
 //       when its runner is gone but its poll's group runs, the tick ends that group
 //       (`reap`: TERM, stamping `watch.reapAt`; KILL when a later tick finds the stamp
 //       and the group still there), and re-arms it once the group is gone. An ended wait
-//       nobody was told of (job-watch.mjs `untold`) is told: the tell runs as a child,
+//       nobody was told of (dispatch/job-watch.ts `untold`) is told: the tell runs as a child,
 //       limited to TELL_LIMIT_MS (30 s), each failed try counted in `watch.tellTries`;
 //       the third stamps `watch.tellGaveUp` and files one report under `jobs`.
 //       A wait stamped `watch.stopAsked` (job stop) is never re-armed, reaped or told;
@@ -345,7 +345,7 @@ function sendSignal(record, what, why, dir, env, cwd) {
 }
 
 /**
- * One tick's tell of an ended wait: runs `job-watch.mjs tell <id>` as a child (its cwd the
+ * One tick's tell of an ended wait: runs `dispatch/job-watch.ts tell <id>` as a child (its cwd the
  * record's main checkout) within the limit; a try that leaves no `watch.toldAt` counts in
  * `watch.tellTries`, and the TELL_TRIES-th stamps `watch.tellGaveUp` once its report is
  * filed (a report that couldn't be filed is tried again next tick, the tell not).
@@ -357,7 +357,7 @@ function tellOnce(r, dir, env, cwd, out, probes) {
   if (tries < TELL_TRIES) {
     const [cmd, ...args] = probes.tellCmd?.(r.id) ?? [
       process.execPath,
-      join(HERE, "job-watch.mjs"),
+      join(HERE, "dispatch", "job-watch.ts"),
       "tell",
       r.id,
     ];

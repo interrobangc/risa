@@ -45,7 +45,7 @@
 //                                          wait for its result with `risa job wait <id>` (its
 //                                          final message, in the log). Refused where no tab opens
 //   risa job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]
-//                                          a wait (RISA-1708, job-watch.mjs declares it): a
+//                                          a wait (RISA-1708, dispatch/job-watch.ts declares it): a
 //                                          re-arm job whose command polls the condition and
 //                                          whose follow-up tells the role; runs from the main
 //                                          checkout (its id named after the declarer's
@@ -177,7 +177,7 @@ export function newId(owner, now, hex = randomBytes(2).toString("hex")) {
  * A new record, before its runner starts; THEN, a follow-up, is kept as `then.cmd`; AT
  * (an ISO time) writes it `waiting` until then; REARM lets `tick` start it again once.
  * HEAD is the checkout's commit at start (null outside a repo), so a twin is one made
- * at the same commit (RISA-1488). WATCH and TOPIC, a wait's (job-watch.mjs declare), are kept.
+ * at the same commit (RISA-1488). WATCH and TOPIC, a wait's (dispatch/job-watch.ts declare), are kept.
  * @param {{ id: string, label: string, cmd: string[], cwd: string, owner: string, now: Date, then?: string, at?: string | null, rearm?: boolean, head?: string | null, watch?: object | null, topic?: string | null }} o
  */
 export const newRecord = ({
@@ -487,7 +487,7 @@ function branchOf(cwd) {
 }
 
 /**
- * `watch`: a wait (job-watch.mjs `declare`). Attaches to a live twin (`sameWatch`: same
+ * `watch`: a wait (dispatch/job-watch.ts `declare`). Attaches to a live twin (`sameWatch`: same
  * condition, role and note, also one whose runner is lost), else writes the record (its
  * id, owner and checkout the declarer's, as `start`'s; its `cwd` the main checkout) and
  * starts its runner there, so removing the declarer's worktree leaves the wait running.

@@ -8,7 +8,7 @@
 // agent, each with its age, its usual time (metrics.mjs) and its state. The sessions,
 // asks and workers parts print nothing, heading included, when they have nothing to
 // show; the dispatcher's always prints. After the workers, the waits part (watchesPart,
-// RISA-1708): one line per live wait (job-watch.mjs's `live`) in the jobs folder: id,
+// RISA-1708): one line per live wait (dispatch/job-watch.ts's `live`) in the jobs folder: id,
 // condition, role, age, and "restarting" on one whose runner is gone; nothing, heading
 // included, when there is none. Last, the link part (link-check.mjs's linkPart):
 // a flag while an installed release is newer than the one the `risa` link runs, and the
@@ -59,7 +59,7 @@ import { pendingPart } from "./session-requests.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { linkPart } from "./link-check.mjs";
 import { jobState, readRecords as readJobs, runnerAlive } from "./job.mjs";
-import { live as liveWait } from "./job-watch.mjs";
+import { live as liveWait } from "./dispatch/job-watch.ts";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { serviceHost } from "./host.mjs";

@@ -1,6 +1,6 @@
 // The readers of a wait's world conditions (RISA-1708): `commit:<text>`, `ci:<sha>` and
 // `review:<topic>`. Each takes its reader as an argument (a git runner, the CI lookups,
-// the review runner), so tests stub them; job-watch.mjs's READERS hands in the real ones
+// the review runner), so tests stub them; job-watch.ts's READERS hands in the real ones
 // (`runner`, `reviewRunner`, ci/ci-runs.mjs over ci-io's realIo). Each returns its result
 // line when met, else null; a reader that fails is not met.
 //
