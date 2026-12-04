@@ -15,7 +15,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design-fable` row (`--model` overrides).
 
-**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix, a replan of unchanged scope, or a card ask `{{prd}} asks` shows answered (a planner reopened after a rotation or a crash plans to that answer, citing its id; never a second card). A waiting card holds its planner, counted in the planner cap: two unanswered cards can stop automatic planning. A project's planner additions may change the card (its fields, its options, when it is skipped) or turn it off.
+**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix or a replan of unchanged scope; a topic talked through gets one too, or the `no-card-wait` flag. A planner reopened after a rotation or a crash plans to its answered card, never a second. A waiting card holds its planner, counted in the planner cap: two unanswered cards can stop automatic planning. A project's planner additions may change the card or turn it off.
 
 **A `design` topic** (`design-fable` too) waits on a fresh Fable's go for its plan as saved (the prompt's `prompt skeptic design`). Findings: revise, re-ask (`--earlier`); a third round's are the user's, a fourth needs their answer or `--by-user`. Conflict: the user's.
 
@@ -29,13 +29,15 @@ Only what is costly to undo or the user's alone: scope, who can see or change wh
 
 Plain text, at most about 25 lines, in this order: **Problem**; **How we'll know it's solved**; **Smallest thing that passes** (a rough slice count); **Parts added beyond your words** (numbered, one line each; "none" when none); **Later, if you want it**; **Won't do**; **Risky part**. Plan the smallest thing that passes; a topic that can't be small says "cannot be small, because …" for the user to approve; an ask the user specified in detail is the scope as worded. Write it for a reader who forgot the topic, in the user's terms, no name the topic invented.
 
-Send it as one `{{prd}} ask --waits` past the ask skeptic, waited on in the background; other questions go on it or after, never before. Options, in order:
+Send it as one `{{prd}} ask --card --waits` past the ask skeptic, waited on in the background; other questions go on it or after, never before. Options, in order:
 
 - _Build it as carded_ (recommended), _Build it without the added parts_: write the PRD to that.
 - _Steer_ (the user's words, via the backlog session): redraft the card with them and send it once more; a second _Steer_ goes to the backlog session.
 - _Don't build it_: add `hold` to the row with the reason (the user, the date, the ask's id), leave the items to the backlog session and `{{prd}} rm` your worktree.
 
 An answer in the user's own words that names added parts by number builds with them; any other wording is _Steer_.
+
+Answered, `{{prd}} card <topic>` attaches it to the PRD before saving (`--ask <id>`: one answered before this release, or a checkpoint's answer). A `no-card-wait` row: `--card --no-wait`, attach, don't wait.
 
 ## The Decisions table
 
@@ -56,9 +58,9 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file>` briefs a fresh Opus agent (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list. The brief it prints holds the checklist of the reasons most plans are sent back: the planner reads it and checks its draft against it before handing it over.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file> --topic <topic>` briefs a fresh Opus agent (`model: "opus"`). It reads the PRD, plan and items cold and returns **go** or **send-back** with a list. Check your draft against the checklist its brief prints (why most plans are sent back) before handing it over.
 
-**After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, its **Notes** quote both word for word, and the evidence file names that section; the card's **Won't do** is the PRD's **Out of scope** word for word. A slice or decision that builds something the card doesn't name, or an added part the user didn't keep, is a send-back.
+**After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, and its `## Card` section carries both; the card's **Won't do** is the PRD's **Out of scope** word for word. Building past the card (a part it doesn't name, an added part not kept) is a send-back.
 
 The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic record --kind plan --verdict go|send-back --why "…"`.
 
@@ -68,9 +70,9 @@ The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic rec
 
 ## Landing a plan branch
 
-After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate: no `--tier`, `--why` or `--fixes`) and never needs `--force`; the docs budget still applies. It finishes the plan (clears the row's `draft`) only on the topic's newest plan skeptic record since the draft began: a `go`, or a `send-back` on a held row. Show only its `Landed …` line, or its whole log (outside the worktree) on a refusal. Then the report, then `{{prd}} rm`.
+After the commit, the triage and the topic's PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate, no `--force`); the docs budget still applies. It finishes the plan (clears the row's `draft`) only on the topic's newest plan skeptic record since the draft began: a `go`, or a `send-back` on a held row. Show only its `Landed …` line, or its whole log (outside the worktree) on a refusal. Then the report, then `{{prd}} rm`.
 
-A store topic's checkout is detached at the trunk, with no branch: `plans save` in place of the commit, then the same `land plan/<topic>`, which finishes the plan in the store and lands a docs branch only if there is one (`git switch -c plan/<topic>`, made only to change area docs).
+A store topic's checkout is detached at the trunk: `plans save` in place of the commit, then the same `land plan/<topic>`, which finishes the plan in the store and lands a docs branch only if there is one (`git switch -c plan/<topic>`, for area docs only).
 
 ## The plan's shape
 
