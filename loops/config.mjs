@@ -143,6 +143,7 @@ export const SHAPE = [
   // The project's tooling files and folders: a change only to these, Markdown and the tool's own
   // folders needs no check.
   ["paths.tooling", "path[]"],
+  ["paths.judgment", "path[]?"],
   // A role's doc: additions read after the generic doc, or a replacement of it.
   ["roles.*.additions", "path?"],
   ["roles.*.replacement", "path?"],
