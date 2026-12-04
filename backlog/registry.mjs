@@ -39,9 +39,12 @@ const { config } = loadConfigOrExit(commandName("backlog"));
 /**
  * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its planner runs on Fable;
  * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
- * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts.
+ * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
+ * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only.
  */
-export const FLAGS = ["hold", "done", "standing", "alone", "design", "replan", "draft"];
+export const FLAGS = ["hold", "done", "standing", "alone", "design", "replan", "draft", "lander"];
+/** The refusal of `lander` on a row without `standing` (setRow, wherever the table is kept). */
+export const LANDER_STANDING = "lander is for standing topics only";
 /** The worked-out states, as `prd list` prints them. */
 export const STATES = ["to-write", "planned", "running", "idle", "hold", "draft", "replan", "done"];
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
@@ -373,7 +376,7 @@ const localDate = (d = new Date()) =>
  * `flags+=a,b` adds flags and `flags-=a,b` removes them, keeping the others
  * (a hold keeps `standing`). `why=` records its reason with `today`; it needs
  * the row held once the pairs are applied. A hold that stays keeps its reason;
- * clearing the hold clears it.
+ * clearing the hold clears it. `lander` needs `standing` once the pairs are applied.
  * @param {Row} row @param {string[]} pairs @param {{ today?: string }} [opts] @returns {Row}
  */
 export function setRow(row, pairs, opts = {}) {
@@ -415,6 +418,12 @@ export function setRow(row, pairs, opts = {}) {
       }
     } else throw new BacklogError(`can't set "${key}" (use flags, after, hot, notes, why or review)`);
   }
+  if (r.flags.includes("lander") && !r.flags.includes("standing"))
+    throw new BacklogError(
+      row.flags.includes("lander") && row.flags.includes("standing")
+        ? `${LANDER_STANDING}: ${r.topic} keeps standing while it has lander (flags-=lander first)`
+        : `${LANDER_STANDING}: ${r.topic} isn't standing`,
+    );
   if (!r.flags.includes("hold")) {
     if (why) throw new BacklogError(`why= is a hold's reason: ${r.topic} isn't held (add flags+=hold)`);
     delete r.held;
