@@ -22,7 +22,7 @@
 //   markdownOnly: the wave's diff is Markdown only; mergeHalfDone: a merge stands half done in
 //   the topic's worktree; jobs: { [id]: { state, exit, cause, why } };
 //   agents: { [id]: { state: "live" | "ended" } } (wakes, review agents; an id not there is live);
-//   asks: { [id]: { open, answer } };
+//   asks: { [id]: { open, answer } }; drain: the drain's state (draining, limited: no wake starts);
 //   slices: { [n]: { handoff: { final, head, at }, tip, clean, check: { head, pass },
 //     review: { head, verdict: "pass" | "send-back", at }, files: [...],
 //     session: { live, started, rotating }, watch: { action, since }, limitMark } }.
@@ -342,6 +342,8 @@ function exceptionSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
           : `a wake ended twice without resolving ${ex.id} (${ex.case})`;
       return [{ kind: "hand-back", record: true, ask: why, by: "lander" }];
     }
+    // While the drain says draining or limited no wake starts; the exception stays open.
+    if (facts.drain === "draining" || facts.drain === "limited") continue;
     wakes++;
     steps.push({
       kind: "wake",
@@ -550,6 +552,8 @@ export function nextSteps(wave, facts) {
 /** Whether the wave has had no step for STUCK_MS with nothing running, no ask open and no slice limited. */
 function stuck(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
   if (facts.now - (ms(wave.lastStepAt) ?? facts.now) < STUCK_MS) return false;
+  // A wave waiting through a drain (no wake or review agent starts) isn't stuck.
+  if (facts.drain === "draining" || facts.drain === "limited") return false;
   const working = wave.slices.filter((/** @type {any} */ s) => !["done", "dropped"].includes(s.state));
   if (working.some((/** @type {any} */ s) => sliceFacts(facts, s.n).session?.live)) return false;
   if (working.some((/** @type {any} */ s) => s.limited || sliceFacts(facts, s.n).limitMark)) return false;
