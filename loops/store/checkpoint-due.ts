@@ -9,7 +9,7 @@
 //     topic is done or archived (`archived`, the archived topics' names); with
 //     `followed`, only those whose `after` names that topic. Pure.
 //
-//   node checkpoint-due.mjs [--followed <topic>]
+//   node checkpoint-due.ts [--followed <topic>]
 //     reads the registry in the current checkout (`backlog prd list --json`; each held
 //     follow-on's stored `after` and the archived topics in it with `prd show <topic>
 //     --json`, since list drops an archived topic from an `after`) and prints `checkpoint due: <row> (follows <after>)` per due row;
@@ -19,28 +19,31 @@
 // messages its lines to the backlog session; catch-up runs it bare for any missed.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "../is-main.mjs";
 
 /** The words a follow-on topic's hold reason carries (`risa doc backlog "Follow-on topics"`). */
 export const CHECKPOINT_MARKER = "waits for the user's pick at its checkpoint";
 
-/**
- * @typedef {{ topic: string, flags: string[], held?: { date: string, why: string }, after: string[], state?: string }} Row
- */
+export type Row = {
+  topic: string;
+  flags: string[];
+  held?: { date: string; why: string };
+  after: string[];
+  state?: string;
+};
 
-/** Whether R is a held follow-on: its hold reason carries the marker. @param {Row} r */
-export const isFollowOn = (r) => r.flags.includes("hold") && (r.held?.why ?? "").includes(CHECKPOINT_MARKER);
+/** Whether R is a held follow-on: its hold reason carries the marker. */
+export const isFollowOn = (r: Row) =>
+  r.flags.includes("hold") && (r.held?.why ?? "").includes(CHECKPOINT_MARKER);
 
-/** @param {Row} r */
-const isDone = (r) => r.state === "done" || r.flags.includes("done");
+const isDone = (r: Row) => r.state === "done" || r.flags.includes("done");
 
-/**
- * The held follow-on rows now due their checkpoint.
- * @param {Row[]} rows @param {string[]} archived the archived topics' names
- * @param {{ followed?: string }} [opts]
- * @returns {Row[]}
- */
-export function dueCheckpoints(rows, archived, { followed } = {}) {
+/** The held follow-on rows now due their checkpoint; ARCHIVED, the archived topics' names. */
+export function dueCheckpoints(
+  rows: Row[],
+  archived: string[],
+  { followed }: { followed?: string } = {},
+): Row[] {
   const done = new Set([...rows.filter(isDone).map((r) => r.topic), ...archived]);
   return rows.filter(
     (r) =>
@@ -51,12 +54,11 @@ export function dueCheckpoints(rows, archived, { followed } = {}) {
   );
 }
 
-/** The line printed for a due row. @param {Row} r */
-export const dueLine = (r) => `checkpoint due: ${r.topic} (follows ${r.after.join(", ")})`;
+/** The line printed for a due row. */
+export const dueLine = (r: Row) => `checkpoint due: ${r.topic} (follows ${r.after.join(", ")})`;
 
-const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
-/** @param {string[]} args */
-const backlog = (args) =>
+const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const backlog = (args: string[]) =>
   spawnSync(process.execPath, [BACKLOG, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 if (isMain(import.meta.url)) {
@@ -64,12 +66,11 @@ if (isMain(import.meta.url)) {
   const at = args.indexOf("--followed");
   const followed = at >= 0 ? args[at + 1] : undefined;
   if ((at >= 0 && !followed) || args.length !== (at >= 0 ? 2 : 0)) {
-    console.error("usage: checkpoint-due.mjs [--followed <topic>]");
+    console.error("usage: checkpoint-due.ts [--followed <topic>]");
     process.exit(2);
   }
   const listed = backlog(["prd", "list", "--json"]);
-  /** @type {Row[]} */
-  let rows;
+  let rows: Row[];
   try {
     if (listed.status !== 0) throw new Error();
     rows = JSON.parse(listed.stdout);
@@ -77,8 +78,7 @@ if (isMain(import.meta.url)) {
     console.error(`checkpoint-due: couldn't read the registry: ${(listed.stderr ?? "").trim() || "no JSON"}`);
     process.exit(2);
   }
-  /** @param {string} topic @returns {(Row & { archived?: boolean }) | null} */
-  const show = (topic) => {
+  const show = (topic: string): (Row & { archived?: boolean }) | null => {
     const r = backlog(["prd", "show", topic, "--json"]);
     try {
       return r.status === 0 ? JSON.parse(r.stdout) : null;

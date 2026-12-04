@@ -18,7 +18,7 @@ The fixes topics together hold at most the lane cap - 1 lanes, so one stays for 
 
 A new topic made from another topic's leftovers, findings or audit is added held: `hold` with `why=` naming the topic it follows and the marker "waits for the user's pick at its checkpoint". Only the user releases that hold.
 
-**The checkpoint.** When land marks a topic done it messages you the follow-ons now due (`checkpoint due: …`); at catch-up, `node loops/checkpoint-due.mjs` lists any missed. One whose ask is open isn't asked again. For each, write the checkpoint for a reader who has forgotten the topic, with no name the topic invented: what was asked; what was built; solved or not; what the follow-on would build, by item; what is left if it stops. Send it as one `risa ask --waits` question:
+**The checkpoint.** When land marks a topic done it messages you the follow-ons now due (`checkpoint due: …`); at catch-up, `node loops/store/checkpoint-due.ts` lists any missed. One whose ask is open isn't asked again. For each, write the checkpoint for a reader who has forgotten the topic, with no name the topic invented: what was asked; what was built; solved or not; what the follow-on would build, by item; what is left if it stops. Send it as one `risa ask --waits` question:
 
 - _Stop here_ (recommended when the card's test passes): the row stays held, its `why=` rewritten to the user's stop without the marker, so no second checkpoint is sent.
 - _Continue with all of it_, or _Continue with the items I name_: release the hold; items not picked move to a held "later" row.
