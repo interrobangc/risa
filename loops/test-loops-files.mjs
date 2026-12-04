@@ -40,8 +40,8 @@ export const SESSION_SH = {
   extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
-/** The lookup prd.sh runs on every command; its imports (the table) follow. */
-const PRD_SH_ROOTS = ["loops/route.ts"];
+/** The lookup prd.sh runs on every command and its help text; their imports (the table) follow. */
+const PRD_SH_ROOTS = ["loops/route.ts", "loops/usage.ts"];
 
 /**
  * Whether a fixture copying loops/ by listing it keeps NAME: a non-test module
@@ -56,7 +56,7 @@ export function loopsCopyFilter(name) {
 
 /**
  * The loops/ files (paths from loops/, sorted, a subfolder's kept) reachable from
- * opts.roots, with opts.extra (and, when it names prd.sh, the route lookup and table).
+ * opts.roots, with opts.extra (and, when it names prd.sh, the route lookup and table and the help text).
  * @param {{ roots?: string[], extra?: string[], root?: string }} [opts]
  * @returns {string[]}
  */

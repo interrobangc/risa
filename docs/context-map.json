@@ -79,6 +79,7 @@
         "loops/status-extra.mjs",
         "loops/tidy-cli.mjs",
         "loops/tidy.mjs",
+        "loops/usage.ts",
         "loops/workers.mjs"
       ]
     },
