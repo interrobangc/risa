@@ -93,13 +93,16 @@ const recordLive = (/** @type {import("./sessions.mjs").SessionRecord} */ record
 
 /**
  * The name the session NAME, whose record is RECORD, wears: its kept `persona`, the
- * main backlog's admiral (its Remote Control name), none for another backlog session,
- * else its role's hashed one; null for none.
+ * main backlog's admiral (its Remote Control name), a researcher's (a backlog
+ * session with role researcher) the researcher role's hashed one, none for another
+ * backlog session, else its role's hashed one; null for none.
  * @param {string} name @param {import("./sessions.mjs").SessionRecord} record
  */
 export function wornBy(name, record, flavor = DEFAULT_FLAVOR) {
   if (typeof record?.persona === "string" && record.persona) return record.persona;
   const kind = record?.kind ?? "";
+  if (kind === "backlog" && record.role === "researcher")
+    return personaFor("researcher", name, flavor)?.name ?? null;
   if (kind === "backlog")
     return name === CAPTAIN_SESSION && isCaptain(record.remote)
       ? /** @type {string} */ (record.remote)
