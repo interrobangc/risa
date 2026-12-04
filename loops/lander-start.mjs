@@ -4,7 +4,8 @@
 //   startProblems(facts)   the refusals, one line each naming what to change; none: [] (pure)
 //   commands.start         lander.mjs start <topic> --wave <n> --slices <n[:id],…> [-m <subject>]
 //
-// With no problem, under the topic's lock and in this order: the marker, the session record
+// With no problem, under the topic's lock (the wave read again there: one running refuses) and
+// in this order: the marker, the session record
 // prd-<topic> marked `lander=running` (its `landerBack` cleared), the wave record on the hub.
 // A wave write that fails takes the marker and the mark back and refuses. Then, for the
 // project's first start here (no `lander` event in the run log), one coordinator note (its
@@ -12,9 +13,10 @@
 //
 // Effects come from DEPS (loops/lander.mjs defaultDeps): `run` (this release's prd.sh), `hub`,
 // `env`, `now`, `log`, `mainDir`, `project`, `machine`; tests may also pass `dispatcher()`
-// ({ running, why }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
+// ({ running, why }), `tabs()` (host.mjs tabsHost's { kind, where }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { tabsHost } from "./host.mjs";
 import { HubDown } from "./hub-db.mjs";
 import { newWave } from "./lander-plan.mjs";
 import {
@@ -47,6 +49,7 @@ const USAGE = "usage: risa lander start <topic> --wave <n> --slices <n[:id],…>
  *   dispatcher: { running: boolean, why: string },
  *   hub: { ok: boolean, why?: string },
  *   machine: { headless: string[] } | { error: string },
+ *   tabs: { kind: string | null, where: string },
  *   slices: SliceFact[],
  *   current: Record<string, any> | null, here: string,
  * }} StartFacts
@@ -79,19 +82,31 @@ export function startProblems(f) {
         `the machine config's headless lacks ${lacking.join(" and ")}: add ${lacking.map((k) => `"${k}"`).join(" and ")} to headless`,
       );
   }
+  // Wakes and review agents start through `risa job agent`, which opens a terminal tab: a
+  // machine with none can't wake or review, so the wave would stand (RISA-2065).
+  if (!f.tabs.kind)
+    out.push(
+      `no terminal tab can open here for the lander's wakes and review agents (iTerm2, else tmux; ${f.tabs.where}): run the lander where one can, or the wave by hand`,
+    );
   const idle = f.slices.filter((s) => !s.live && !s.final).map((s) => s.n);
   if (idle.length)
     out.push(
       `slice${idle.length > 1 ? "s" : ""} ${idle.join(", ")} of ${t} ha${idle.length > 1 ? "ve" : "s"} neither a live headless session nor a final hand-off: start or restart ${idle.length > 1 ? "them" : "it"} headless`,
     );
-  const w = f.current;
-  if (w && (w.state === "running" || w.state === "landing"))
-    out.push(
-      w.machine === f.here
-        ? `${t} wave ${w.wave} is ${w.state} here: let it finish or \`risa lander back ${t} --why …\``
-        : `${t} wave ${w.wave} is ${w.state} on ${w.machine}: let it finish there`,
-    );
+  const busy = waveBusy(t, f.current, f.here);
+  if (busy) out.push(busy);
   return out;
+}
+
+/**
+ * The refusal for a wave W of topic T still running or landing (HERE: this machine), or null.
+ * @param {string} t @param {Record<string, any> | null} w @param {string} here
+ */
+export function waveBusy(t, w, here) {
+  if (!w || (w.state !== "running" && w.state !== "landing")) return null;
+  return w.machine === here
+    ? `${t} wave ${w.wave} is ${w.state} here: let it finish or \`risa lander back ${t} --why …\``
+    : `${t} wave ${w.wave} is ${w.state} on ${w.machine}: let it finish there`;
 }
 
 // ---- the command ---------------------------------------------------------------------------
@@ -234,6 +249,7 @@ async function start(argv, deps) {
     dispatcher: deps.dispatcher ? deps.dispatcher() : dispatcherRunning(deps.env, deps.now()),
     hub,
     machine: machineFact(deps),
+    tabs: deps.tabs ? deps.tabs() : tabsHost(deps.env),
     slices: a.slices.map((s) => {
       const ss = sliceSession(deps, topic, s.n);
       return { n: s.n, live: ss.live && ss.headless, final: finalHandoff(deps, topic, s.n) };
@@ -269,6 +285,21 @@ async function start(argv, deps) {
     withLock(
       topic,
       () => {
+        // The wave read before the lock may be stale: a start racing this one may have written
+        // its wave since. Read again under the lock, and refuse over a running one.
+        let latest;
+        try {
+          latest = readWave(deps.project, topic, deps.hub);
+        } catch (e) {
+          if (!(e instanceof HubDown)) throw e;
+          refused = "the hub is down: the wave wasn't written; nothing changed";
+          return;
+        }
+        const busy = waveBusy(topic, latest, here);
+        if (busy) {
+          refused = busy;
+          return;
+        }
         /** @type {any} */
         const before = readRecord(dir, name) ?? {};
         const hadMarker = readMarker(topic, at);
