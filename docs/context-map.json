@@ -141,6 +141,7 @@
         "loops/dispatch/state.ts",
         "loops/dispatch/steps.ts",
         "loops/dispatch/tick-steps.ts",
+        "loops/dispatch/tick.ts",
         "loops/dispatch/watcher.ts",
         "loops/drain.mjs",
         "loops/job-agent.mjs",
