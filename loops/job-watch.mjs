@@ -22,7 +22,7 @@
 // Conditions: `time:<when>` (HH:MM, an ISO time or +<n>m, as `job --at` reads them,
 // fixed to an ISO time when declared), `cmd -- <command>` (the command exits 0; its
 // last output line is the result), and `commit:<text>`, `ci:<sha>` and `review:<topic>`
-// (job-watch-conditions.mjs; the poll's `--since` is the declarer's head, for `commit`). Roles: `backlog` (the project's mailbox, which the
+// (dispatch/job-watch-conditions.ts; the poll's `--since` is the declarer's head, for `commit`). Roles: `backlog` (the project's mailbox, which the
 // coordinator reads while one is live, else the backlog session), `orchestrator:<topic>`
 // (`prd-<topic>`), `planner:<topic>` (`plan-<topic>`).
 //
@@ -58,7 +58,7 @@ import {
   declare,
 } from "./job-watch-rules.mjs";
 import { createMessage, sessionMailbox } from "./messages.mjs";
-import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.mjs";
+import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./dispatch/job-watch-conditions.ts";
 
 const SELF = fileURLToPath(import.meta.url);
 /** How often a poll checks its condition. */
@@ -125,7 +125,7 @@ const cmdMet = (cond, { signal, cwd }) =>
     });
   });
 
-/** `commit`: job-watch-conditions.mjs's commitMet, with git run in CWD. @type {Reader} */
+/** `commit`: dispatch/job-watch-conditions.ts's commitMet, with git run in CWD. @type {Reader} */
 const commitReader = (cond, { signal, cwd, since }) =>
   commitMet(cond.value, {
     git: (args) => runner("git", args, { cwd, signal }),

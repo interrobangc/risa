@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, getAsk } from "./asks.mjs";
 import { gitInit } from "./git-init.mjs";
-import { createMessage, listMessages } from "./messages.mjs";
+import { createMessage, listMessages, markDone } from "./messages.mjs";
 import { createRequest, readRequests, settleRequest } from "./session-requests.mjs";
 import {
   answerStep,
@@ -315,6 +315,28 @@ describe("answerStep", () => {
     expect(posts[0].text).toContain(`risa session request task ship-v0-1-1 --brief ${brief} --model sonnet`);
     expect(readFileSync(brief, "utf8")).toContain("risa ship 0.1.1 --by user");
     expect(r.g().state.tagProposal.ship).toMatchObject({ via: "coordinator", brief, refiles: 0 });
+  });
+
+  // RISA-2105: the mailbox dedups a store id against its done messages too.
+  it("a later proposal's yes for the same version, after three spent routes, posts afresh", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const box = mailbox(r);
+    const dir = join(r.p.main, "..", "mailbox");
+    const signal = () => ({ outcome: "sent", lines: [] });
+    const live = { coordinatorLive: () => true, message: box.message, signal };
+    for (let n = 0; n < 3; n++) tick(r, T0 + n * HOUR, live);
+    for (const m of box.posts()) markDone(dir, m.id, T0 + 3 * HOUR);
+    tick(r, T0 + 3 * HOUR, live); // no tag: reported and cleared
+    expect(r.g().state.tagProposal).toBeUndefined();
+    tagStep(r.p, r.g(T0 + 4 * HOUR), { env: {}, out: () => {}, config, items, sessions: [] });
+    const again = r.g().state.tagProposal.ask;
+    expect(again).toBeTruthy();
+    expect(again).not.toBe(r.id);
+    answerAsk(r.p.asks, again, "Tag v0.1.1");
+    tick(r, T0 + 4 * HOUR, live);
+    expect(r.g().state.tagProposal.ship).toMatchObject({ via: "coordinator", refiles: 0 });
+    expect(box.posts()).toHaveLength(1);
   });
 
   it("a refile routes by liveness then, and a task in hand (just opened) is never routed twice", () => {

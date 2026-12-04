@@ -28,6 +28,10 @@ A new topic made from another topic's leftovers, findings or audit is added held
 
 A held row without the marker (`planning-gate-later`) gets no checkpoint. A follow-on gets no card of its own unless its scope changed since the checkpoint.
 
+## Row flags
+
+`no-card-wait` is set on the user's word only, and only once every machine running the project is on the release that carries the whole card gate (all seven card-gate slices); set earlier, an unwaited card holds nothing and a late answer is not caught.
+
 ## The test line
 
 At triage, draft a feature ask's test line (how we'll know it's solved) and write it in the item's note. When you can't, ask the user that one question before the item goes to a topic.

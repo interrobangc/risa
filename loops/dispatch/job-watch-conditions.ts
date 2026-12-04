@@ -23,29 +23,29 @@ export const WAIT_REF = "refs/risa/wait-trunk";
 export const NO_REVIEW_CHECKS = 10;
 /** The commits on the trunk past `since` a commit wait reads, newest first. */
 const MAX_COMMITS = 500;
-const REVIEW_SH = join(dirname(fileURLToPath(import.meta.url)), "review.sh");
+const REVIEW_SH = join(dirname(fileURLToPath(import.meta.url)), "../review.sh");
 
-/** @typedef {{ code: number | null, out: string }} Ran */
-/** @typedef {(args: string[]) => Promise<Ran> | Ran} Git */
+export type Ran = { code: number | null; out: string };
+export type Git = (args: string[]) => Promise<Ran> | Ran;
 
-const short = (/** @type {string} */ sha) => String(sha ?? "").slice(0, 8);
-const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const short = (sha: string) => String(sha ?? "").slice(0, 8);
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Whether SUBJECT holds TEXT as a whole word: no letter, digit or `-` right before or
  * after it (`RISA-150` is not in `RISA-1500`).
- * @param {string} subject @param {string} text
  */
-export const holdsWord = (subject, text) =>
+export const holdsWord = (subject: string, text: string) =>
   !!text && new RegExp(`(?<![A-Za-z0-9-])${escape(text)}(?![A-Za-z0-9-])`).test(subject);
 
 /**
  * `commit:<text>`: the short SHA and subject of a commit on origin's TRUNK, not in SINCE,
  * whose subject holds TEXT as a whole word; null when there is none or a read fails.
- * @param {string} text
- * @param {{ git: Git, trunk: string, since?: string | null }} o
  */
-export async function commitMet(text, { git, trunk, since = null }) {
+export async function commitMet(
+  text: string,
+  { git, trunk, since = null }: { git: Git; trunk: string; since?: string | null },
+) {
   const remote = await git(["ls-remote", "origin", `refs/heads/${trunk}`]);
   const tip = remote.code === 0 ? (remote.out.trim().split(/\s+/)[0] ?? "") : "";
   if (!/^[0-9a-f]{7,}$/.test(tip)) return null;
@@ -85,11 +85,20 @@ export async function commitMet(text, { git, trunk, since = null }) {
  * Io: `findVerdict` (a requested run), `findTrunkVerdict` (the trunk's own) and
  * `commitRuns` (every run on the commit). The result is the verdict, or a completed,
  * not cancelled run's conclusion; null while none is, or GitHub can't be read.
- * @param {string} sha
- * @param {{ findVerdict: (r: { sha: string }) => { verdict: any, run: any } | null, findTrunkVerdict: (r: { sha: string }) => { verdict: any, run: any } | null, commitRuns: (sha: string) => any[] | null }} readers
  */
-export function ciMet(sha, { findVerdict, findTrunkVerdict, commitRuns }) {
-  const verdictOf = (/** @type {{ verdict: any, run: any }} */ found, /** @type {string} */ whose) =>
+export function ciMet(
+  sha: string,
+  {
+    findVerdict,
+    findTrunkVerdict,
+    commitRuns,
+  }: {
+    findVerdict: (r: { sha: string }) => { verdict: any; run: any } | null;
+    findTrunkVerdict: (r: { sha: string }) => { verdict: any; run: any } | null;
+    commitRuns: (sha: string) => any[] | null;
+  },
+) {
+  const verdictOf = (found: { verdict: any; run: any }, whose: string) =>
     `${found.verdict.kind} (${found.verdict.tier}, ${whose}) on ${short(sha)}${found.run?.url ? ` ${found.run.url}` : ""}`;
   const requested = findVerdict({ sha });
   if (requested === null) return null;
@@ -112,18 +121,19 @@ export function ciMet(sha, { findVerdict, findTrunkVerdict, commitRuns }) {
  * (stale, waiting: no review under way) it counts the line in SEEN, a different line
  * starting at 1, and ends the wait at NO_REVIEW_CHECKS in a row: "no review coming".
  * SEEN is the running poll's own object; nothing stores it.
- * @param {string} topic
- * @param {(topic: string) => Promise<Ran> | Ran} run
- * @param {{ line?: string, count?: number }} seen
  */
-export async function reviewMet(topic, run, seen) {
+export async function reviewMet(
+  topic: string,
+  run: (topic: string) => Promise<Ran> | Ran,
+  seen: { line?: string; count?: number },
+) {
   const { code, out } = await run(topic);
   const lines = String(out ?? "")
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
   const line = lines.find((l) => l.startsWith("codex: ")) ?? lines.at(-1) ?? "";
-  const said = (/** @type {string} */ what) => (line ? `${what}: ${line}` : what);
+  const said = (what: string) => (line ? `${what}: ${line}` : what);
   if (code === 0) return said("clean");
   if (code === 1) return said("findings");
   if (code === 4) return said("out of credits");
@@ -148,10 +158,12 @@ export async function reviewMet(topic, run, seen) {
 /**
  * A command run in its own process group in CWD: its exit code and its stdout and stderr
  * together (the last 64 KiB). An abort of SIGNAL ends the group and reads as exit null.
- * @param {string} bin @param {string[]} args @param {{ cwd: string, signal: AbortSignal }} o
- * @returns {Promise<Ran>}
  */
-export const runner = (bin, args, { cwd, signal }) =>
+export const runner = (
+  bin: string,
+  args: string[],
+  { cwd, signal }: { cwd: string; signal: AbortSignal },
+): Promise<Ran> =>
   new Promise((resolve) => {
     let out = "";
     const child = spawn(bin, args, { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -165,7 +177,7 @@ export const runner = (bin, args, { cwd, signal }) =>
     };
     if (signal.aborted) return kill();
     signal.addEventListener("abort", kill, { once: true });
-    const take = (/** @type {Buffer} */ d) => {
+    const take = (d: Uint8Array) => {
       out = (out + d).slice(-65_536);
     };
     child.stdout?.on("data", take);
@@ -177,5 +189,6 @@ export const runner = (bin, args, { cwd, signal }) =>
     });
   });
 
-/** The review script, run plainly on a topic in CWD. @param {{ cwd: string, signal: AbortSignal }} o */
-export const reviewRunner = (o) => (/** @type {string} */ topic) => runner("bash", [REVIEW_SH, topic], o);
+/** The review script, run plainly on a topic in CWD. */
+export const reviewRunner = (o: { cwd: string; signal: AbortSignal }) => (topic: string) =>
+  runner("bash", [REVIEW_SH, topic], o);

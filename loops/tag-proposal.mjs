@@ -37,12 +37,14 @@
 //                         shipBrief to a per-version file beside the dispatcher's state and routes
 //                         the ship task (session-roles, US 9): with a coordinator live
 //                         (coordinator-live.mjs coordinatorLiveIn) one message to the project's own
-//                         mailbox (messages.mjs createMessage, store id `ship-v<x>-<refiles>`, so a
-//                         step repeated before the state write posts once) asking it to run
+//                         mailbox (messages.mjs createMessage, store id
+//                         `ship-v<x>-<proposal>-<refiles>`, so a step repeated before the state
+//                         write posts once, and a later proposal's yes for the same version
+//                         posts afresh) asking it to run
 //                         `risa session request task ship-v<x-y-z> --brief <file> --model sonnet`;
 //                         with none, that `task` request filed here (session-requests.mjs
-//                         createRequest). It keeps `ship: { version, via, brief, request, at,
-//                         refiles }` (`via`: coordinator or request) until a `v*` tag at or above
+//                         createRequest). It keeps `ship: { version, proposal, via, brief,
+//                         request, at, refiles }` (`proposal`: the proposal's ask id) (`via`: coordinator or request) until a `v*` tag at or above
 //                         <x> exists; while none does and the task isn't in hand (its session
 //                         `backlog-ship-v<x-y-z>` live, a request for it pending or opened within
 //                         START_GRACE_MS), it routes again by liveness an hour after the last
@@ -356,9 +358,12 @@ export function shipBrief(version, ids, answered = null) {
 export const shipBriefFile = (/** @type {string} */ state, /** @type {string} */ version) =>
   join(dirname(state), `.${shipRequestName(version)}-brief.md`);
 
-/** The coordinator's message's store id: one per version and route, so a repeat posts once. */
-export const shipStoreId = (/** @type {string} */ version, /** @type {number} */ refiles) =>
-  `ship-v${version}-${refiles}`;
+/**
+ * The coordinator's message's store id: one per version, proposal and route, so a repeat posts
+ * once and a later proposal's yes for the same version posts afresh (the mailbox dedups a store
+ * id against its done messages too). @param {string} version @param {string} proposal @param {number} refiles
+ */
+export const shipStoreId = (version, proposal, refiles) => `ship-v${version}-${proposal}-${refiles}`;
 
 /**
  * The message asking the coordinator to open the ship task: the user's yes quoted, the
@@ -443,16 +448,21 @@ export function answerStep(p, g, opts) {
   /**
    * Routes the ship task by the coordinator's liveness now: a message for it to open the task,
    * or the task's request filed here. Null (one line said) when refused.
-   * @param {string} version @param {string[]} ids @param {string | null} answered @param {number} refiles
+   * @param {string} version @param {string} proposal @param {string[]} ids @param {string | null} answered
+   * @param {number} refiles
    * @returns {{ via: "coordinator" | "request", brief: string, request: string | null } | null}
    */
-  const route = (version, ids, answered, refiles) => {
+  const route = (version, proposal, ids, answered, refiles) => {
     const brief = shipBriefFile(p.state, version);
     try {
       mkdirSync(dirname(brief), { recursive: true });
       writeFileSync(brief, shipBrief(version, ids, answered));
       if (coordinatorLive()) {
-        message({ storeId: shipStoreId(version, refiles), text: shipMessage(version, brief, answered), now });
+        message({
+          storeId: shipStoreId(version, proposal, refiles),
+          text: shipMessage(version, brief, answered),
+          now,
+        });
         return { via: "coordinator", brief, request: null };
       }
       // A request for it already pending (a repeated step, or the coordinator's) is the route.
@@ -489,6 +499,8 @@ export function answerStep(p, g, opts) {
   try {
     if (prior.ship) {
       const { version, via = "request", request, at, ids = [], answered = null, refiles = 0 } = prior.ship;
+      // A ship from before the proposal id: its answer's time stands in.
+      const proposal = prior.ship.proposal ?? String(answered ?? at);
       if (tagged(git, version)) {
         clear(version);
         out(`tag v${version}: tagged; the ship is done`);
@@ -512,10 +524,18 @@ export function answerStep(p, g, opts) {
         );
         return;
       }
-      const again = route(version, ids, answered, refiles + 1);
+      const again = route(version, proposal, ids, answered, refiles + 1);
       if (!again) return;
       keep({
-        ship: { version, ids, answered, ...again, at: new Date(now).toISOString(), refiles: refiles + 1 },
+        ship: {
+          version,
+          proposal,
+          ids,
+          answered,
+          ...again,
+          at: new Date(now).toISOString(),
+          refiles: refiles + 1,
+        },
       });
       out(`tag v${version}: no tag yet; ${routed(again)} again (${refiles + 1} of ${MAX_REFILES})`);
       return;
@@ -536,9 +556,11 @@ export function answerStep(p, g, opts) {
     if (ask && !ask.answeredAt && !ask.doneAt) return; // still awaits the user
     if (ask?.answeredAt && ask.answer === `Tag v${version}`) {
       const answered = ask.answeredAt ?? null;
-      const first = route(version, ids, answered, 0);
+      const first = route(version, id, ids, answered, 0);
       if (!first) return;
-      keep({ ship: { version, ids, answered, ...first, at: new Date(now).toISOString(), refiles: 0 } });
+      keep({
+        ship: { version, proposal: id, ids, answered, ...first, at: new Date(now).toISOString(), refiles: 0 },
+      });
       out(`tag v${version}: the user said yes; ${routed(first)} (task ${shipRequestName(version)})`);
       return;
     }

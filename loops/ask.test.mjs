@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DISPATCHER_SESSIONS } from "./asks.mjs";
+import { DISPATCHER_SESSIONS, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "./config.mjs";
 import { CONTEXT_SESSION } from "./dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
@@ -195,6 +195,45 @@ describe("pnpm prd ask", () => {
     const r = prd(["ask", "--topic", "d", "--question", "q", "--option", "a", "--recommend", "b", "--waits"]);
     expect(r.stderr).toMatch(/isn't one of the options/);
     expect(existsSync(join(dir, "a1.json"))).toBe(false);
+  });
+});
+
+describe("ask --card", () => {
+  const card = (...flags) => prd(["ask", "--topic", "t", "--question", "The card: build it?", ...flags]);
+
+  it("marks a card, and an unwaited one, only when asked", () => {
+    expect(card("--waits", "--card").status).toBe(0);
+    expect(card("--waits").status).toBe(0);
+    expect(card("--waits", "--card", "--no-wait").status).toBe(0);
+    expect(stored("a1")).toMatchObject({ card: true });
+    expect(stored("a1")).not.toHaveProperty("unwaited");
+    expect(stored("a2")).not.toHaveProperty("card");
+    expect(stored("a3")).toMatchObject({ card: true, unwaited: true });
+  });
+
+  it("refuses --no-wait alone and each flag a card can't take, filing nothing", () => {
+    for (const r of [
+      card("--waits", "--no-wait"),
+      prd(["ask", "--here-topic", "t", "--question", "q", "--waits", "--card"]),
+      card("--card"),
+      prd(["ask", "--topic", "t", "--report", "r", "--card"]),
+      card("--waits", "--card", "--decided", "--skeptic", "s1", "--chose", "a"),
+      card("--option", "a", "--recommend", "a", "--defaults", "--card"),
+    ]) {
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/card/);
+    }
+    expect(existsSync(join(dir, "a1.json"))).toBe(false);
+  });
+
+  it("is listed, relayed and answered as any --waits question", () => {
+    card("--waits", "--card", "--option", "Build it as carded", "--option", "Steer");
+    expect(awaitsAnswer(stored("a1"))).toBe(true);
+    expect(JSON.parse(prd(["asks", "--json"]).stdout).map((a) => a.id)).toEqual(["a1"]);
+    expect(JSON.parse(prd(["asks", "--relay", "--json"]).stdout).questions.map((q) => q.id)).toEqual(["a1"]);
+    expect(prd(["answer", "a1", "1"]).status).toBe(0);
+    expect(stored("a1")).toMatchObject({ card: true, answer: "Build it as carded" });
+    expect(awaitsAnswer(stored("a1"))).toBe(false);
   });
 });
 

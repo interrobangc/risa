@@ -195,6 +195,7 @@ describe("the blockers", () => {
       [103, { ppid: 1, args: "/bin/bash /rel/loops/prd.sh watchdog" }],
       [104, { ppid: 1, args: "node /rel/loops/watchdog.mjs --main /x" }],
       [105, { ppid: 1, args: "/usr/bin/vim notes" }],
+      [106, { ppid: 1, args: "node /rel/loops/dispatch/watchdog.ts --main /x" }],
     ]);
     const lines = blockers({
       ...quiet,
@@ -212,12 +213,13 @@ describe("the blockers", () => {
     expect(has("103")).toBe(true);
     expect(has("104")).toBe(true);
     expect(has("105")).toBe(false);
+    expect(has("106")).toBe(true);
     expect(has(f.acme, "risa down --stay")).toBe(true);
     expect(has(f.console, "risa down --stay")).toBe(false);
     expect(has("4242", "risa dispatch --stop")).toBe(true);
     expect(has("a check runs")).toBe(true);
     expect(has("risa service stop web")).toBe(true);
-    expect(lines).toHaveLength(8);
+    expect(lines).toHaveLength(9);
   });
 
   it("checks a project found only at its destination there", () => {

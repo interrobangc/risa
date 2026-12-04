@@ -56,7 +56,7 @@ if ((guide)) && [[ -z $guide_task ]]; then
 - Triage every item of status \`inbox\`, whoever ingested it (your ingest, an orchestrator's or the tender's) (\`set ${backlog_id_prefix}<n> prd=<topic> status=triaged --note "<why>"\`; several ids in one write) and say so. A small fix is \`prd=fixes-<cat>\` (never \`quick-fixes\`): $(fix_topics_rule)
 - Hand code and doc research (an answer for the user, a report to check) to a read-only Sonnet helper (\`model: "sonnet"\`), or Opus when the answer rests on a long chain of reasoning you must trust; only a quick lookup (one known file and line) stays inline. Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper that returns a short summary ($(role_doc orchestrator Models)); keep the proposals and the talk with the user yourself.
 - The next question follows only from what they picked (each task's part says which). Never ask about a task they didn't pick, and don't add unrelated questions (tracker chores, untriaged items) to a poll: do routine chores and say so.
-- **Each task's rules:** before acting on one, run \`$prd_cmd prompt backlog --guide <task>\` once and follow it: \`prd\` (write a PRD), \`run\` (what to run, the tender, the lanes), \`issue\` (a new issue), \`handoff\`, \`session\` (another backlog session), \`directive\` (for a running topic).
+- **Each task's rules:** before acting on one, run \`$prd_cmd prompt backlog --guide <task>\` once and follow it: \`prd\` (write a PRD), \`run\` (what to run, the tender, the lanes), \`issue\` (a new issue), \`handoff\`, \`session\` (another session, by kind), \`directive\` (for a running topic).
 EOF
   exit 0
 fi
@@ -92,9 +92,10 @@ EOF
 EOF
       ;;
     session) cat <<EOF
-# Backlog session guide: another backlog session
+# Backlog session guide: another session
 
-- **When the user asks for another backlog session for a task**, write a short brief to a file (the task, what's decided, at most about 40 lines; open it with a \`## From the user\` heading when the user gave directives for the task: each line a quote of the user, dated, never paraphrased), run \`$prd_cmd session request backlog <name> --brief <file>\` (the name is lowercase words and dashes) and tell the user the session will be \`backlog - <name>\`. Never open a tab yourself: the dispatcher's next tick opens it, and a paused or stopped dispatcher leaves it pending, so say so. It posts the outcome as a notice: read it with \`$prd_cmd notices\` or \`$prd_cmd session requests\`, then message the session by that name.
+- **Three kinds, each for its own work:** a **researcher** (\`$prd_cmd session request researcher <name> [--brief <file>]\`, Opus, read-only, its findings in research notes) only on the user's ask for research; a **task** (\`$prd_cmd session request task <name> --brief <file>\`, Sonnet, a chore's known steps, no code changes) and a hotfix (a code fix) are the coordinator's to open while \`$prd_cmd coordinator\` prints \`coordinator: live\`: pass it on (_The coordinator_ in your opening rules); with \`coordinator: none\` you request the task, or open the hotfix, yourself; a plain **backlog** session (\`$prd_cmd session request backlog <name> --brief <file>\`) only for backlog work (triage, items, cards, PRDs). Never a backlog session for a chore or for research.
+- **When you request one**, write a short brief to a file (the task, what's decided, at most about 40 lines; open it with a \`## From the user\` heading when the user gave directives for the task: each line a quote of the user, dated, never paraphrased), run the kind's line above (the name is lowercase words and dashes) and tell the user the session will be \`backlog - <name>\`. Never open a tab yourself: the dispatcher's next tick opens it, and a paused or stopped dispatcher leaves it pending, so say so. It posts the outcome as a notice: read it with \`$prd_cmd notices\` or \`$prd_cmd session requests\`, then message the session by that name.
 EOF
       ;;
     directive) cat <<EOF
@@ -113,10 +114,10 @@ opening="Ask what this session is for first, then collect only what that answer 
 if ((directives)); then
   opening="The brief above quotes the user under _From the user_: carry those lines out first, then collect only what they need: a fresh session stays small."
   first_line="- **First, and nothing else:** run \`$prd_cmd asks --short\` and print its one line on what waits on the user. $relay_read With questions open, first ask one AskUserQuestion: $free_ask. Then, instead of the opening poll, carry out the brief's _From the user_ lines as your first task: they are the user's word, quoted. Ask no poll of what this session is for.
-- **Before acting on them:** run \`$prd_cmd prompt backlog --guide\` once and follow it: this session's rules, the catch-up's reads and an index of each task's rules (\`--guide <task>\`). Before acting on \"hand off\" or a request for another backlog session, run \`--guide handoff\` or \`--guide session\`."
+- **Before acting on them:** run \`$prd_cmd prompt backlog --guide\` once and follow it: this session's rules, the catch-up's reads and an index of each task's rules (\`--guide <task>\`). Before acting on \"hand off\" or a request for another session, run \`--guide handoff\` or \`--guide session\`."
 else
   first_line="- **First, and nothing else:** run \`$prd_cmd asks --short\` and print its one line on what waits on the user. $relay_read Then ask **one** AskUserQuestion, multi-select: what is this session for? Its four options: **Catch up** (what happened and what waits); **Write a PRD** from the backlog; **Decide what to run next** from the registry's order; **Triage a new issue or idea** now. With questions open, that AskUserQuestion's first question asks $free_ask.
-- **Then collect for the picks only:** run \`$prd_cmd prompt backlog --guide\` once and follow it: this session's rules, the catch-up's reads and an index of each task's rules (\`--guide <task>\`). Before acting on \"hand off\" or a request for another backlog session, run \`--guide handoff\` or \`--guide session\`."
+- **Then collect for the picks only:** run \`$prd_cmd prompt backlog --guide\` once and follow it: this session's rules, the catch-up's reads and an index of each task's rules (\`--guide <task>\`). Before acting on \"hand off\" or a request for another session, run \`--guide handoff\` or \`--guide session\`."
 fi
 # The peer rule (RISA-984): the machine config's other projects and the inbox store's
 # (peers.mjs), or none. Its fields are fixed, an empty one `-`, mapped back to empty here.
