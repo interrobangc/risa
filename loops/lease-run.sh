@@ -19,13 +19,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/lease.sh"
 
 lease_run_usage() { sed -n '2,4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
-# lease_run_tree PID → PID and every process under it, one per line.
-lease_run_tree() {
-  local c
-  echo "$1"
-  for c in $(pgrep -P "$1" 2>/dev/null || true); do lease_run_tree "$c"; done
-}
-
 # lease_run_left PGID PIDS… → the processes still running (not zombies) in
 # group PGID or among PIDS, one per line.
 lease_run_left() {
@@ -55,7 +48,7 @@ lease_run_stop() {
   local c=$lease_run_child pids p
   [[ -n $c ]] || return 0
   lease_run_child=""
-  pids=$(lease_run_tree "$c")
+  pids=$(pid_tree "$c")
   lease_kill_tree "$c"
   kill -TERM -- "-$c" 2>/dev/null || true
   # shellcheck disable=SC2086 # pids is a list
