@@ -19,6 +19,10 @@
 # A slice's --brief is put the same way before its start and dropped once the start
 # succeeded; a failed start keeps both copies for --restart (slice-session.mjs reads
 # the local draft, else the store's copy, on any machine).
+# A backlog-<name> whose record has role researcher (session-roles, RISA-2082) reopens
+# the same way with --role researcher and the researcher prompt (prompt.sh researcher
+# <name>), the brief leading it; --no-brief adds nothing there. One whose role is task
+# refuses before anything ends: a task never rotates.
 # The main one (backlog) reopens under a new captain's name (captain.mjs): the
 # --captain its opener titled the tab with, else one drawn here, unlike the last.
 # The inbox session (its live record at that pid, too) reopens through `prd.sh
@@ -129,6 +133,12 @@ if [[ $kind == backlog || $kind == inbox || $kind == slice || $kind == plan ]]; 
     why=$(node "$bin/rotate.mjs" brief-check "$brief") || die "rotate-into: $why; nothing was ended"
   fi
 fi
+# A backlog session's role (session-roles, RISA-2082): a task never rotates (one short known
+# run); a researcher reopens with its role and prompt. Only backlog-<name> carries one.
+role=""
+[[ $kind != backlog || $name == backlog ]] || role=$(field "$before" role)
+[[ $role != task ]] ||
+  die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
 [[ $(field "$before" managed) == true ]] && managed=1
 # A headless orchestrator's record at that pid: its end is headless.mjs stop's, not a signal's.
@@ -146,7 +156,7 @@ case $kind in
   inbox) what="the inbox prompt" ;;
   slice) what="the --continue prompt${brief:+ and the brief}, headless" ;;
   plan) what="the planning prompt${brief:+ and the brief}" ;;
-  *) what="the backlog prompt${brief:+ and the brief}" ;;
+  *) what="the ${role:-backlog} prompt${brief:+ and the brief}" ;;
 esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${auto:+ (run-through)}."
 
@@ -243,22 +253,25 @@ if [[ $kind == backlog ]]; then
   [[ -z $brief ]] || ! put_brief || stored=1
   # The old session is gone, so a brief that went bad now costs the brief, never the session.
   prompt=""
+  # A researcher's prompt (prompt.sh researcher <name>); its brief leads it as the backlog's does.
+  pkind=(backlog)
+  [[ $role != researcher ]] || pkind=(researcher "${name#backlog-}") no_brief=""
   if [[ -n $brief ]]; then
-    if prompt=$("$bin/prompt.sh" backlog --brief "$brief"); then
+    if prompt=$("$bin/prompt.sh" "${pkind[@]}" --brief "$brief"); then
       rm -f "$brief"
     else
       echo "rotate-into: couldn't read the brief $brief: starting without it" >&2
       prompt=""
     fi
   fi
-  [[ -n $prompt ]] || prompt=$("$bin/prompt.sh" backlog ${no_brief:+--no-brief})
+  [[ -n $prompt ]] || prompt=$("$bin/prompt.sh" "${pkind[@]}" ${no_brief:+--no-brief})
   # The prompt is built and the start replaces this shell: the store's copy goes now, as the local file did.
   [[ -z $stored ]] || drop_brief
   unset RISA_CAPTAIN
   args=()
   [[ -z $model ]] || args+=(--model "$model")
   args+=(--remote-control "${remote:-$name}" "$prompt")
-  exec "$bin/session.sh" "$name" --kind backlog ${managed:+--managed} -- "${args[@]}"
+  exec "$bin/session.sh" "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} -- "${args[@]}"
 fi
 # The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
 model=$(field "$before" model)

@@ -172,6 +172,79 @@ describe("pnpm prd rotate --self", () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  describe("a researcher or a task (session-roles, RISA-2082)", () => {
+    /** A backlog-<name> session recorded with ROLE, on opus under its own Remote Control name. */
+    const roleSession = async (name, role, mode = "wait", args = "") => {
+      const s = start(
+        "bash",
+        [
+          scripts("session.sh"),
+          `backlog-${name}`,
+          "--role",
+          role,
+          "--",
+          "--model",
+          "opus",
+          "--remote-control",
+          `backlog - ${name}`,
+          "x",
+        ],
+        { STUB_MODE: mode, STUB_STAY: "1", STUB_NAME: `backlog-${name}`, STUB_ARGS: args },
+      );
+      await until(() => existsSync(join(state, "ready")));
+      return { s, pid: stubPid() };
+    };
+
+    it("reopens a researcher with its role, model, Remote Control and prompt, the brief leading it", async () => {
+      const text = "Fictional hand-over: the lab topic's index is written.";
+      const file = join(root, "lab-brief.md");
+      writeFileSync(file, `${text}\n`);
+      const old = await roleSession("lab", "researcher", "self", `--brief ${file}`);
+      expect(stateFile("rotate.code").trim()).toBe("0");
+      const line = printedLine(stateFile("rotate.out"));
+      expect(runInto(line, "backlog-lab").status).toBe(0);
+      expect((await old.s.done).code).toBe(143);
+      expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ kind: "backlog", role: "researcher" });
+      const args = newArgs();
+      expect(args.slice(4, 7)).toEqual(["--model", "opus", "--remote-control"]);
+      expect(args[7]).toContain("backlog - lab");
+      const prompt = promptOf(args);
+      expect(prompt.indexOf(text)).toBeGreaterThan(-1);
+      expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the researcher "lab"'));
+      expect(prompt).not.toContain("backlog/inbox planning agent");
+      expect(existsSync(file)).toBe(false);
+    });
+
+    it("keeps a researcher's role through the dispatcher's --no-brief hand-off", async () => {
+      const old = await roleSession("lab", "researcher");
+      const line = `cd ${main} && ${scripts("rotate-into.sh")} backlog-lab ${old.pid} --reason context --no-brief`;
+      expect(runInto(line, "backlog-lab").status).toBe(0);
+      await old.s.done;
+      expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ role: "researcher" });
+      expect(promptOf(newArgs())).toContain('You are the researcher "lab"');
+    });
+
+    it("refuses a task's rotate --self and its rotate-into, ending nothing", async () => {
+      const self = await roleSession("ship-v1", "task", "self");
+      expect(stateFile("rotate.code").trim()).toBe("1");
+      expect(stateFile("rotate.out")).toContain("backlog-ship-v1 is a task session, which never rotates");
+      expect(stateFile("rotate.out")).not.toContain("rotate-into.sh");
+      await finish(self);
+
+      rmSync(state, { recursive: true, force: true });
+      const old = await roleSession("ship-v1", "task");
+      const r = runInto(
+        `cd ${main} && ${scripts("rotate-into.sh")} backlog-ship-v1 ${old.pid}`,
+        "backlog-ship-v1",
+      );
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("backlog-ship-v1 is a task session, which never rotates");
+      expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
+      expect(record("backlog-ship-v1")).not.toHaveProperty("rotating");
+      await finish(old);
+    });
+  });
+
   describe("with an inbox store (private-briefs)", () => {
     /** A temp bare repo as the private store, the fixture config with it as `inbox`, and clones of the test's own. */
     const store = () => {
