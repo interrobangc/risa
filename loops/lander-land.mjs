@@ -365,6 +365,7 @@ const AFTER_LAND = [
         {
           topic: wave.topic,
           wave: wave.wave,
+          startedAt: wave.startedAt,
           slices: wave.slices.filter((/** @type {any} */ s) => s.state === "done").length,
           wakes: wave.wakes,
           exceptions: byCase(wave),
