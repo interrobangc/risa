@@ -323,13 +323,11 @@
       "modules": [
         "backlog/",
         "loops/brief-home.mjs",
-        "loops/checkpoint-due.mjs",
         "loops/db-cli.mjs",
         "loops/db-cutover.mjs",
         "loops/db-drill.mjs",
         "loops/db-dump.mjs",
         "loops/db-reader.mjs",
-        "loops/db-rotate.mjs",
         "loops/db-setup.mjs",
         "loops/hub-db.mjs",
         "loops/hub-kinds.mjs",
@@ -340,6 +338,8 @@
         "loops/live-backend.mjs",
         "loops/pg-tools.mjs",
         "loops/status-trim.mjs",
+        "loops/store/checkpoint-due.ts",
+        "loops/store/db-rotate.ts",
         "loops/store/hub-outage.ts",
         "loops/store/hub-reader.ts",
         "types/"

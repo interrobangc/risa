@@ -39,7 +39,7 @@
 //       (db-reader.mjs); --rotate sets a new password.
 //   node db-cli.mjs rotate [--wait <seconds>] [--without <machine>]…   on the hub's machine:
 //       a new password for the hub's role, staged on every machine through the hub before
-//       the role changes (db-rotate.mjs); --wait (default 120) bounds the wait for the
+//       the role changes (store/db-rotate.ts); --wait (default 120) bounds the wait for the
 //       machines, --without leaves a retired one out.
 //   node db-cli.mjs state [--json]   the machines' facts (hub facts.list) as the fleet's
 //       machines, sessions, accounts, shared logins and problems (state-view.mjs), as text
@@ -75,7 +75,7 @@ import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.mjs";
 import { reader } from "./db-reader.mjs";
 import { readerState } from "./store/hub-reader.ts";
-// autostart.mjs, db-cutover.mjs, db-drill.mjs and db-rotate.mjs are imported by the verbs
+// autostart.mjs, db-cutover.mjs, db-drill.mjs and store/db-rotate.ts are imported by the verbs
 // that use them, not here: at import they load the project's config (autostart's LABEL,
 // backlog/format.mjs's ids, skeptics.mjs's toolCmd), which `migrate --db` never reads, so it
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
@@ -285,7 +285,7 @@ export async function dbMain(
         return 2;
       }
     }
-    const { rotate } = await import("./db-rotate.mjs");
+    const { rotate } = await import("./store/db-rotate.ts");
     return rotate({ env, out, err, hubHost, connect: open, wait, without });
   }
   if (!["migrate", "status", "state", "cutover", "clear", "dump", "drill"].includes(verb)) {

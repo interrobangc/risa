@@ -1,13 +1,13 @@
-// checkpoint-due.mjs: the held follow-on rows due their checkpoint, pure and as a command
+// checkpoint-due.ts: the held follow-on rows due their checkpoint, pure and as a command
 // on a throwaway repo's registry (the fixture project's config, RISA_CONFIG).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CHECKPOINT_MARKER, dueCheckpoints } from "./checkpoint-due.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { CHECKPOINT_MARKER, dueCheckpoints } from "./checkpoint-due.ts";
+import { testTempDir } from "../test-temp.mjs";
 
-const CLI = new URL("./checkpoint-due.mjs", import.meta.url).pathname;
+const CLI = new URL("./checkpoint-due.ts", import.meta.url).pathname;
 
 /** A row in the `prd list --json` shape. */
 const row = (topic, { after = [], state = "planned", hold, why } = {}) => ({
@@ -108,7 +108,7 @@ const run = (dir, ...args) =>
     env: { ...process.env, BACKLOG_BY: "" },
   });
 
-describe("node checkpoint-due.mjs", () => {
+describe("node checkpoint-due.ts", () => {
   it("prints one line per due row on a fixture registry, archived after topics too", () => {
     const dir = repo([
       "| `alpha` | done | — | — | — |",
