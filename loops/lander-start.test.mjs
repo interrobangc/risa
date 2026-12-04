@@ -1,8 +1,16 @@
 // The lander's start and the flag (fix-lander slice 7): `lander.mjs start`'s refusals and its
 // writes in order, the registry's `lander` flag, and session.sh clearing the mark. All
 // fictional: a bakery project, topic `crust`, machines oven-a and oven-b.
-import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as reg from "../backlog/registry.mjs";
@@ -13,11 +21,28 @@ import { commands } from "./lander-start.mjs";
 import { readMarker, readWave, writeWave } from "./lander-store.mjs";
 import { claimPending, processOf, readRecord, writeRecord } from "./sessions.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const PROJECT = "bakery";
+
+/** A command through runGroup (its process group killed when it returns): status, stdout, stderr. */
+function run(
+  /** @type {string} */ cmd,
+  /** @type {string[]} */ args,
+  /** @type {{ cwd?: string, env?: NodeJS.ProcessEnv }} */ opts = {},
+) {
+  const r = runGroup(cmd, args, { ...opts, encoding: "utf8" });
+  return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
+}
+
+/** A git command that must succeed; its stdout. */
+function gitOk(/** @type {string[]} */ args) {
+  const r = run("git", args);
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} exited ${r.status}: ${r.stderr.trim()}`);
+  return r.stdout;
+}
 
 /** The hub's records.put and records.list in memory; BEFORE runs ahead of each put. */
 function memoryHub(/** @type {(a: any) => void} */ before = () => {}) {
@@ -42,7 +67,7 @@ function memoryHub(/** @type {(a: any) => void} */ before = () => {}) {
  * a machine config with headless slice and side, a live dispatcher and fake `risa` commands.
  * @param {{ headless?: string[], auto?: boolean, row?: { status: number, flags?: string[] },
  *   dispatcher?: boolean, hubUrl?: string, hubDown?: boolean, final?: number[], note?: number,
- *   logged?: boolean, putFails?: boolean, record?: Record<string, unknown> }} [o]
+ *   logged?: boolean, putFails?: boolean, record?: Record<string, unknown>, tabs?: boolean }} [o]
  */
 function fixture(o = {}) {
   const root = testTempDir("lander-start-");
@@ -104,6 +129,10 @@ function fixture(o = {}) {
         ? { running: false, why: "no dispatcher is running here (no lock)" }
         : { running: true, why: "the dispatcher runs (pid 1)" },
     sliceSession: () => ({ live: false, headless: false }),
+    tabs: () =>
+      o.tabs === false
+        ? { kind: null, where: "/Applications/iTerm.app, and no tmux on the PATH" }
+        : { kind: "tmux", where: "/Applications/iTerm.app" },
     run: (/** @type {string[]} */ args) => {
       if (args[0] === "backlog" && args[1] === "prd")
         return {
@@ -140,6 +169,11 @@ describe("risa lander start's refusals", () => {
     ["no hub configured", { hubUrl: "" }, /no hub/],
     ["a down hub", { hubDown: true }, /hub is down/],
     ["headless without side", { headless: ["slice"] }, /headless lacks side/],
+    [
+      "a machine where no terminal tab can open (RISA-2065)",
+      { tabs: false },
+      /no terminal tab can open here/,
+    ],
     ["a slice with neither a live headless session nor a final hand-off", { final: [1] }, /slice 2 /],
     [
       "a wave running here",
@@ -177,6 +211,29 @@ describe("risa lander start's refusals", () => {
       if (!o?.hubDown && o?.hubUrl !== "") expect(f.wave()).toEqual(wave);
       expect(f.order).toEqual([]);
     });
+
+  it("rereads the wave under the lock: one a racing start wrote after the first read refuses, changing nothing (RISA-2071)", async () => {
+    const f = fixture();
+    const run = f.deps.run;
+    f.deps.run = (/** @type {string[]} */ args) => {
+      // Between the first read and the lock, another start writes its wave.
+      if (args[0] === "backlog" && args[1] === "list" && !f.wave())
+        writeWave(
+          newWave({ project: PROJECT, topic: "crust", wave: 2, slices: [1], machine: "oven-b", now: T0 }),
+          { ...f.hub, hub: f.call },
+        );
+      return run(args);
+    };
+    f.order.length = 0;
+    const rec = f.rec();
+    expect(await f.start()).toBe(1);
+    expect(f.lines.at(-1)).toMatch(/wave 2 is running on oven-b/);
+    expect(f.wave()).toMatchObject({ wave: 2, machine: "oven-b" });
+    expect(readMarker("crust", f.at)).toBeNull();
+    expect(f.rec()).toEqual(rec);
+    // Only the racer's own write: none of this start's, no note, no end.
+    expect(f.order).toEqual(["wave marker=false mark=undefined"]);
+  });
 
   it("takes a live headless session for a slice with no hand-off", async () => {
     const f = fixture({ final: [1] });
@@ -276,7 +333,7 @@ describe("the lander flag", () => {
 
   it("prd set keeps it on a standing row, prd list shows it, and doctor finds nothing", () => {
     const root = realpathSync(testTempDir("lander-flag-"));
-    const git = (/** @type {string[]} */ a) => execFileSync("git", ["-C", root, ...a], { encoding: "utf8" });
+    const git = (/** @type {string[]} */ a) => gitOk(["-C", root, ...a]);
     git(["init", "-q", "-b", "dev"]);
     git(["config", "user.email", "baker@example.test"]);
     git(["config", "user.name", "Baker"]);
@@ -306,9 +363,8 @@ describe("the lander flag", () => {
     git(["add", "."]);
     git(["commit", "-q", "-m", "init"]);
     const cli = (/** @type {string[]} */ a) =>
-      spawnSync("node", [join(HERE, "../backlog/backlog.mjs"), ...a], {
+      run(process.execPath, [join(HERE, "../backlog/backlog.mjs"), ...a], {
         cwd: root,
-        encoding: "utf8",
         env: { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Baker", GIT_COMMITTER_NAME: "Baker" },
       });
     const refused = cli(["prd", "set", "rye", "flags+=lander"]);
@@ -332,7 +388,7 @@ describe("session.sh and the mark", () => {
       [project, "bakery"],
     ]) {
       mkdirSync(dir, { recursive: true });
-      execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+      gitOk(["init", "-q", "-b", "dev", dir]);
       const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
       writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...config, name }, null, 2));
     }
@@ -354,20 +410,16 @@ describe("session.sh and the mark", () => {
     ])
       delete env[k];
     const sessions = join(project, ".loops/.sessions");
-    const run = () =>
-      spawnSync("bash", [join(tool, "loops/session.sh"), "prd-crust", "--", "a prompt"], {
-        cwd: project,
-        encoding: "utf8",
-        env,
-      });
+    const start = () =>
+      run("bash", [join(tool, "loops/session.sh"), "prd-crust", "--", "a prompt"], { cwd: project, env });
     writeRecord(sessions, "prd-crust", { kind: "prd", topic: "crust", lander: "running", landerBack: 2 });
     // Another live wrapper holds the start claim (this test's own process): the start exits.
     expect(claimPending(sessions, "prd-crust", process.pid, processOf, Date.now())).toEqual({ ok: true });
-    expect(run().status).not.toBe(0);
+    expect(start().status).not.toBe(0);
     expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");
     expect(existsSync(join(sessions, "prd-crust.pending"))).toBe(true);
-    execFileSync("rm", [join(sessions, "prd-crust.pending")]);
-    const r = run();
+    rmSync(join(sessions, "prd-crust.pending"));
+    const r = start();
     expect(r.status, r.stderr).toBe(0);
     const rec = readRecord(sessions, "prd-crust");
     expect(rec).not.toHaveProperty("lander");
