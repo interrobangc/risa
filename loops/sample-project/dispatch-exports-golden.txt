@@ -5,6 +5,7 @@ HOLD_SESSION
 HOME_SESSION
 HUB_DOWN_LINE
 HUB_OLD_LINE
+LANDER_TIMEOUT_MS
 MAX_CAP
 PICKUP_EVERY_S
 PICKUP_TIMEOUT_MS
@@ -32,6 +33,7 @@ followsLink
 gather
 helperLine
 helperPrompt
+landerStep
 laneAccountsTick
 laneTick
 launchBin

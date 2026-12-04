@@ -51,7 +51,9 @@
 // planner is the unattended one (prompt.sh plan --auto). `managed` (the
 // dispatcher started it) is carried over from the record the same way. A record
 // marked `rotating` (a rotation cut short) always gets a fresh session, never
-// --continue, so the long conversation it was replacing doesn't come back.
+// --continue, so the long conversation it was replacing doesn't come back. So does one
+// with any `lander` mark (fix-lander, PRD _The switch_): the closer after a lander wave, or a
+// restart of it, starts fresh with the resume prompt, never the conversation the start ended.
 //
 // session.sh is named by absolute path from the checkout running the opener, so
 // a worktree older than the wrapper (not yet synced with dev) still reopens.
@@ -205,7 +207,7 @@ export const isHeadless = (/** @type {{ headless?: unknown } | null | undefined}
 
 /**
  * @param {{ dir: string, branch: string, conversation: boolean, runThrough: boolean,
- *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, model?: string, session?: string,
+ *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, lander?: string, model?: string, session?: string,
  *     headless?: unknown, sessionId?: string, configDir?: string } | null, wrapper?: string,
  *   plannerModel?: string, carryOn?: boolean, headless?: HeadlessFacts, permissionMode?: string }} w
  * @returns {{ session: string, kind: "prd" | "plan" | "hotfix", topic: string,
@@ -253,6 +255,8 @@ export function chooseCommand({
         ? `${ps} hotfix ${sh(topic)}`
         : `${ps} plan ${sh(topic)}${auto ? " --auto" : ""}`;
   const fresh = `${wrap}${modelArg}--remote-control ${session} "$(${prompt})"`;
+  // A rotation cut short, or a lander mark: never the old conversation.
+  const freshOnly = !!record?.rotating || !!record?.lander;
   if (kind !== "hotfix" && isHeadless(record)) {
     const base = { session, kind, topic, auto, managed };
     if (headless?.live) {
@@ -261,7 +265,7 @@ export function chooseCommand({
     }
     const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
     const own =
-      !record?.rotating &&
+      !freshOnly &&
       !!record?.sessionId &&
       !!headless?.transcript &&
       !!headless.configDir &&
@@ -282,7 +286,7 @@ export function chooseCommand({
       fallback: fresh,
     };
   }
-  if (conversation && !record?.rotating)
+  if (conversation && !freshOnly)
     return {
       session,
       kind,

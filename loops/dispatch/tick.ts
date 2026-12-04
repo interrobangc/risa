@@ -74,6 +74,7 @@ import {
 import {
   contextStep,
   inboxReportStep,
+  landerStep,
   processLines,
   pushStep,
   requestStep,
@@ -742,6 +743,8 @@ export function tick(
 
   // The drain's actions and the job tick: beside the pick; a failure is one line each.
   let watched = drainJobsStep(p, g, { drain, swap, swapError, auto, acct }, { dryRun, env, out });
+  // The lander tick (fix-lander): right after the job tick, never on a paused tick (nor the outage tick's).
+  if (!facts.paused) landerStep(p, drain.state, { dryRun, env, out });
 
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
   // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
@@ -1130,12 +1133,16 @@ export function tick(
       const session = choice.session as string;
       // A live claude the dead record no longer names is ended first (RISA-1249).
       if (!endSuperseded(p, env, session, out)) break;
+      // A lander topic's closer (counted: false): marked `opened` as it is taken, managed from now
+      // on, so a launch that fails or a session that dies after it is an ordinary death.
+      const planned = choice.counted === false;
+      if (planned) writeRecord(p.sessions, session, { lander: "opened", managed: true });
       const r = run("bash", [join(bin, "open-session.sh"), choice.worktree as string, "--background"], {
         cwd: p.main,
       });
       // Counted only once its tab opened: one that never did is retried uncounted. A planner's
       // reopen counts against its topic's restarts (shared with rule 6's plan of a draft).
-      if (r.ok)
+      if (r.ok && !planned)
         updateState(p.state, (s) => {
           if (session.startsWith("plan-")) countRestart(s, session.slice(5));
           else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
