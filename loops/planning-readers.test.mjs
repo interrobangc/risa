@@ -131,7 +131,7 @@ describe("with inbox.planning, the readers see the store's registry", () => {
     trunkBacklog(REGISTRY([["old", "—"]]));
     storeBacklog(
       REGISTRY([
-        ["drawn", "design"],
+        ["drawn", "design-fable"],
         ["plain", "—"],
         ["later", "—", "`drawn`"],
       ]),
@@ -155,13 +155,13 @@ describe("without the setting, the readers read the main checkout's file as befo
     useConfig({ repo: remote });
     storeBacklog(
       REGISTRY([
-        ["stored", "design"],
+        ["stored", "design-fable"],
         ["later", "—", "`other`"],
       ]),
     );
     trunkBacklog(
       REGISTRY([
-        ["drawn", "design"],
+        ["drawn", "design-fable"],
         ["later", "—", "`drawn`"],
       ]),
     );
@@ -175,7 +175,7 @@ describe("without the setting, the readers read the main checkout's file as befo
   it("with no inbox group at all, and opus when there is no backlog", () => {
     useConfig(undefined);
     expect(plannerModelFor("drawn", main)).toBe("opus");
-    trunkBacklog(REGISTRY([["drawn", "design"]]));
+    trunkBacklog(REGISTRY([["drawn", "design-fable"]]));
     expect(plannerModelFor("drawn", main)).toBe("fable");
   });
 });

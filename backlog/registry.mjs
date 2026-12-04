@@ -37,12 +37,23 @@ import { BacklogError } from "./format.mjs";
 const { config } = loadConfigOrExit(commandName("backlog"));
 
 /**
- * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its planner runs on Fable;
+ * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its plan waits on a fresh Fable reviewer's go, its planner on opus;
+ * design-fable: design, with its planner on Fable too (setRow adds design with it);
  * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
  * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only.
  */
-export const FLAGS = ["hold", "done", "standing", "alone", "design", "replan", "draft", "lander"];
+export const FLAGS = [
+  "hold",
+  "done",
+  "standing",
+  "alone",
+  "design",
+  "design-fable",
+  "replan",
+  "draft",
+  "lander",
+];
 /** The refusal of `lander` on a row without `standing` (setRow, wherever the table is kept). */
 export const LANDER_STANDING = "lander is for standing topics only";
 /** The worked-out states, as `prd list` prints them. */
@@ -192,8 +203,8 @@ function locate(lines) {
   return { start, end, tableStart, tableEnd };
 }
 
-/** The model a row's planner runs on: Fable when flagged `design`, else opus. @param {{ flags?: string[] } | undefined} row */
-export const plannerModel = (row) => (row?.flags?.includes("design") ? "fable" : "opus");
+/** The model a row's planner runs on: Fable when flagged `design-fable`, else opus (a `design` row too). @param {{ flags?: string[] } | undefined} row */
+export const plannerModel = (row) => (row?.flags?.includes("design-fable") ? "fable" : "opus");
 
 /** @param {string} preamble @returns {Registry} */
 export function parseRegistry(preamble) {
@@ -376,7 +387,8 @@ const localDate = (d = new Date()) =>
  * `flags+=a,b` adds flags and `flags-=a,b` removes them, keeping the others
  * (a hold keeps `standing`). `why=` records its reason with `today`; it needs
  * the row held once the pairs are applied. A hold that stays keeps its reason;
- * clearing the hold clears it. `lander` needs `standing` once the pairs are applied.
+ * clearing the hold clears it. `lander` needs `standing` once the pairs are applied;
+ * `design-fable` brings `design` with it.
  * @param {Row} row @param {string[]} pairs @param {{ today?: string }} [opts] @returns {Row}
  */
 export function setRow(row, pairs, opts = {}) {
@@ -418,6 +430,7 @@ export function setRow(row, pairs, opts = {}) {
       }
     } else throw new BacklogError(`can't set "${key}" (use flags, after, hot, notes, why or review)`);
   }
+  if (r.flags.includes("design-fable") && !r.flags.includes("design")) r.flags = [...r.flags, "design"];
   if (r.flags.includes("lander") && !r.flags.includes("standing"))
     throw new BacklogError(
       row.flags.includes("lander") && row.flags.includes("standing")

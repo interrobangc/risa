@@ -129,7 +129,7 @@ case $cmd in
   dev-sync) (($# <= 1)) || die "dev-sync: at most one branch name"; dev_sync "${1:-}" ;;
   plan)
     # --model <m> (or --model=<m>), anywhere: this one session's model, passed to claude --model
-    # (default: $agent_model, opus; a topic's planner on Fable when its row is flagged design).
+    # (default: $agent_model, opus; a topic's planner on Fable when its row is flagged design-fable).
     model="" rest=()
     while (($#)); do
       case $1 in

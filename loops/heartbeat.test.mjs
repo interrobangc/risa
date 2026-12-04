@@ -2,7 +2,7 @@
 // from fixture hook input in temporary folders: no real session, transcript or .loops.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { activityOf } from "./activity.mjs";
+import { activityOf } from "./sessions/activity.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {

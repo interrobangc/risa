@@ -36,7 +36,7 @@
 //     in a background terminal tab (iTerm2, else tmux; the opener's
 //     --command … --background);
 //   - plan: `new.sh plan <topic>`, then a managed, run-through planner
-//     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design` row, prompt.sh plan <t>
+//     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design-fable` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
 //   - a start or plan of a kind the machine config's `headless` lists (machine.mjs
 //     headlessKinds; RISA-438): the same line with --headless after --managed, run by the

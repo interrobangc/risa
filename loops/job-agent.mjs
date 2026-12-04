@@ -81,8 +81,8 @@ export const AGENT_USAGE =
   'usage: risa job agent [--label L] [--model M] [--planner card|prd] [--then "<cmd>"] -- "<prompt>"';
 /** The model an agent job runs on unless told otherwise. */
 export const DEFAULT_MODEL = "opus";
-/** The model `--planner <kind>` gives (RISA-1825): a card planner on Opus, a PRD planner on Fable. */
-export const PLANNER_MODELS = Object.freeze({ card: "opus", prd: "fable" });
+/** The model `--planner <kind>` gives (RISA-1825): both on Opus (a PRD planner on Fable only for a `design-fable` row, through `plan`). */
+export const PLANNER_MODELS = Object.freeze({ card: "opus", prd: "opus" });
 /** The refusal where no terminal tab can open. @param {string} where host.mjs tabsHost's */
 export const noTabLine = (where) =>
   `side agents open in a terminal tab, and none can open here (iTerm2, else tmux; ${where}): use a subagent`;

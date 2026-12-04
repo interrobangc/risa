@@ -23,7 +23,7 @@
 //                the latest started on a tie. Gives project (the repo's), name,
 //                kind, topic, dir and risa: true; none: all null, risa: false
 //       state    the record's own heartbeat (pid equal to the process's) by
-//                activity.mjs's rule: working or waiting on the user is `busy`,
+//                sessions/activity.ts's rule: working or waiting on the user is `busy`,
 //                idle `idle`, since when that began; no heartbeat or no record:
 //                `unknown`, since null
 //       dir      the record's dir, else the process's working folder (cwd)
@@ -33,7 +33,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { activityOf } from "./activity.mjs";
+import { activityOf } from "./sessions/activity.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { accountsOf } from "./machine.mjs";
 import {
