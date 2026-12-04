@@ -186,14 +186,14 @@ case $cmd in
     echo "  $cmd_line"
     ;;
   inbox)
-    # The inbox session (prompt.sh inbox): Opus at low effort, fast mode off
+    # The inbox session (prompt.sh inbox): Sonnet at low effort, fast mode off
     # (session.sh gives the inbox kind inbox-settings.json: the context hook,
     # effortLevel and fastMode in one file), opened bare: in its own directory
     # outside the repository, so neither AGENTS.md nor the project's memory loads.
     # --dir and --managed are the reopen's and rotation's (open-session.mjs,
     # rotate-into.sh): the recorded directory, and the dispatcher's record. They
     # pass no --model, so a reopen or rotation is always on the machine config's
-    # sessions.inboxModel (machine.mjs inbox-model: opus without it; low effort,
+    # sessions.inboxModel (machine.mjs inbox-model: sonnet without it; low effort,
     # for fast, accurate replies); a hand start's --model wins.
     # With an inbox store (the config's inbox group) it is one session for every
     # project on this machine: opened from the main checkout of the inbox keeper

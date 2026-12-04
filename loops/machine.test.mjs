@@ -213,9 +213,9 @@ describe("followReleases", () => {
 });
 
 describe("the inbox session's model (RISA-1823)", () => {
-  it("is sessions.inboxModel, a model name, else opus; machine.mjs inbox-model prints it", () => {
-    const sonnet = { repos: [], sessions: { inboxModel: "sonnet" } };
-    expect(machineProblems(sonnet)).toEqual([]);
+  it("is sessions.inboxModel, a model name, else sonnet; machine.mjs inbox-model prints it", () => {
+    const opus = { repos: [], sessions: { inboxModel: "opus" } };
+    expect(machineProblems(opus)).toEqual([]);
     expect(
       machineProblems({ repos: [], sessions: { permissionMode: "auto", inboxModel: "claude-sonnet-5-5" } }),
     ).toEqual([]);
@@ -223,15 +223,17 @@ describe("the inbox session's model (RISA-1823)", () => {
       expect(machineProblems({ repos: [], sessions: { inboxModel } })).toEqual([
         "sessions.inboxModel: must be a model name (letters, digits, . _ : -)",
       ]);
-    expect(inboxModelOf(loadMachineConfig({ path: machineFile(sonnet) }))).toBe("sonnet");
-    expect(inboxModelOf(null)).toBe("opus");
-    expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [] }) }))).toBe("opus");
-    expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [], sessions: {} }) }))).toBe("opus");
+    expect(inboxModelOf(loadMachineConfig({ path: machineFile(opus) }))).toBe("opus");
+    expect(inboxModelOf(null)).toBe("sonnet");
+    expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [] }) }))).toBe("sonnet");
+    expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [], sessions: {} }) }))).toBe(
+      "sonnet",
+    );
     const r = runGroup(process.execPath, [join(HERE, "machine.mjs"), "inbox-model"], {
-      env: { ...process.env, RISA_MACHINE_CONFIG: machineFile(sonnet) },
+      env: { ...process.env, RISA_MACHINE_CONFIG: machineFile(opus) },
       encoding: "utf8",
     });
-    expect([r.status, r.stdout]).toEqual([0, "sonnet\n"]);
+    expect([r.status, r.stdout]).toEqual([0, "opus\n"]);
   });
 });
 
