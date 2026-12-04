@@ -3,7 +3,10 @@
 // landing asks, a detached waiter acts once the landings stop coming.
 //
 // - request({ main, sha, env, spawn, skip, notify }): this machine's services for MAIN
-//   with `restartOnLand`. None: nothing, not a word. With SKIP (the landing can't
+//   with `restartOnLand`, read from MAIN's config (a pinned RISA_CONFIG stands; a found
+//   one, the worktree the landing ran in, doesn't: RISA-2019). One the services file
+//   opts in that isn't among them (undeclared, a wrong entry, an unreadable config): a
+//   notice naming why. None: nothing, not a word. With SKIP (the landing can't
 //   restart them: the main checkout is off the trunk or lacks the commit): a notice,
 //   "services not restarted after the landing: <skip>". Otherwise it writes
 //   <main>/.loops/.services/landed.json ({ id, sha, at }, atomically), starts `wait`
@@ -33,7 +36,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, configIn, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, configIn, configPath, loadConfig } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.mjs";
@@ -68,14 +71,45 @@ export function readLanded(/** @type {string} */ main) {
 }
 
 /**
- * This machine's services for MAIN that opt into the restart after a landing.
+ * The config a landing's restart reads: a pinned RISA_CONFIG (not its found mark,
+ * RISA_CONFIG_FOUND), else MAIN's own. A found one is the checkout the landing ran
+ * in, a hotfix or PRD worktree whose config may predate a service the trunk declares
+ * (RISA-2019), so it gives way to MAIN's (configPath with MAIN as the directory).
  * @param {string} main @param {NodeJS.ProcessEnv} env
  */
+function landingConfig(main, env) {
+  if (env.RISA_CONFIG) return configPath(env, main);
+  return configIn(main) || join(main, CONFIG_NAME);
+}
+
+/**
+ * This machine's services for MAIN that opt into the restart after a landing, and
+ * why any the services file opts in isn't among them (its config doesn't declare it
+ * or can't be read, its entry is wrong), or null.
+ * @param {string} main @param {NodeJS.ProcessEnv} env
+ * @returns {{ services: import("./service-config.mjs").Service[], lost: string | null }}
+ */
 function optedIn(main, env) {
-  const path = env.RISA_CONFIG || configIn(main) || join(main, CONFIG_NAME);
-  const { config } = loadConfig({ path, env });
-  const { services } = servicesFor({ config, file: loadServicesFile({ env }), main });
-  return services.filter((s) => s.restartOnLand);
+  const file = loadServicesFile({ env });
+  const wanted = file.repos
+    .filter((r) => resolve(r.path) === main)
+    .flatMap((r) => Object.entries(r.services))
+    .filter(([, e]) => e && typeof e === "object" && e.restartOnLand === true)
+    .map(([name]) => name);
+  let found;
+  try {
+    found = servicesFor({ config: loadConfig({ path: landingConfig(main, env), env }).config, file, main });
+  } catch (e) {
+    if (!wanted.length) throw e;
+    return { services: [], lost: `${wanted.join(", ")}: ${e instanceof Error ? e.message : e}` };
+  }
+  const services = found.services.filter((s) => s.restartOnLand);
+  const missing = wanted.filter((n) => !services.some((s) => s.name === n));
+  const lost = missing.map((n) => {
+    const why = found.problems.filter((p) => p.includes(`services.${n}`));
+    return `${n}: ${(why.length ? why : found.problems).join("; ") || "not a service here"}`;
+  });
+  return { services, lost: lost.length ? lost.join("; ") : null };
 }
 
 /** The notice board for MAIN: RISA_NOTICES_DIR, else <main>/.loops/.notices. */
@@ -127,11 +161,16 @@ export function request({
   log = console.log,
 }) {
   const home = resolve(main);
-  const services = optedIn(home, env);
+  const { services, lost } = optedIn(home, env);
+  const post = notify ?? noticeTo(home, env);
+  if (lost) {
+    post(`services not restarted after the landing: ${lost}`);
+    log(`service-landed: not restarted: ${lost}`);
+  }
   if (!services.length) return null;
   const names = services.map((s) => s.name);
   if (skip) {
-    (notify ?? noticeTo(home, env))(`services not restarted after the landing: ${skip}`);
+    post(`services not restarted after the landing: ${skip}`);
     log(`service-landed: ${names.join(", ")} not restarted: ${skip}`);
     return null;
   }
@@ -241,7 +280,7 @@ export async function wait({
     return { restarted, stopped: true };
   }
   const sha7 = String(readLanded(home)?.sha ?? "").slice(0, 7);
-  const services = optedIn(home, env);
+  const { services } = optedIn(home, env);
   const h = host ?? (services.length ? serviceHost(env) : null);
   for (const svc of services) {
     const before = stateOf(svc, { host: h, env });
