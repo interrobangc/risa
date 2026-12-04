@@ -98,6 +98,40 @@ it only once every project on the machine pins a release that reads it.
 watchdog's notice line: once per account and window, at or over its line, it pushes you a
 notice, kept on the hub so two machines don't both tell.
 
+**The fleet folder** is `~/git/risa-fleet` (`RISA_WORKSPACE` overrides it): every project
+lives in it under its configured name, the same on every machine. To move a machine's
+projects in, run from the home folder, where no project's pin applies:
+
+```sh
+cd ~ && risa workspace migrate --dry-run   # every move and rewrite, and what would refuse now
+cd /path/to/project && risa down --stay    # in each project; end every Claude session too
+cd ~ && risa workspace migrate
+```
+
+The dry run changes nothing. The real run refuses while anything runs (a Claude process
+anywhere on the machine, a dispatcher, a loaded service, a check, a project with no
+stay-down mark), each line ending with the command that clears it; it stops the watchdog's
+autostart job itself and installs it again at the end. It renames each checkout, repairs
+its worktrees, rewrites the paths in its `.loops/` state, `machine.json` and
+`services.json`, and renames Claude's history folders and trust entries. Then it prints
+what is left: `risa recover` and `risa service restart <name>` in each project, your own
+files that still name an old path, and the one trust prompt Claude asks in the fleet
+folder. A run that stops part way keeps its journal (`~/.risa/workspace-migrate.json`):
+run it again and it carries on.
+
+`risa workspace add <git url> [--name <name>] [--yes]` adds a project: it clones into a
+holding folder, prints the project's Claude hooks, and only on your yes (typed, or
+`--yes`, never from inside a Claude session) puts it in the fleet folder and registers it
+with `work: true`. Risa writes and owns the fleet folder's short CLAUDE.md naming the
+projects; one it didn't write is left alone.
+
+**Memory sync:** a project with a private store shares its Claude memory folder (the `.md`
+files in it) between machines through one file in the store, never the hub or the public
+repo. It syncs both ways before each session starts and after a tab session ends;
+`RISA_MEMORY_SYNC=off` turns it off for a shell. Two machines changing one file keep both:
+the other copy lands beside it as `<name>.<machine>.md` with an index line, and
+`risa backlog memory status` lists those copies for a session to fold in.
+
 ## A first project
 
 In a repo with no config, `risa init --name <slug> [--trunk <branch>] [--check <command>]

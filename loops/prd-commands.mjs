@@ -1,6 +1,8 @@
 // prd-commands.mjs: the commands a diff of loops/prd.sh touches, for the slice check
 // to narrow prd.sh's tests to those naming them (RISA-1515, RISA-1570): its help
-// lines (the usage text) and its dispatch's case arms. check-tooling.mjs's tooling
+// lines (the usage text) and its dispatch's case arms, and of the help-text module
+// (loops/usage.ts, ddd-command-router-1-2), whose text holds those lines once moved
+// out of prd.sh's heredoc. check-tooling.mjs's tooling
 // step (diffTests) and check-plan.mjs's --script-tests (check-hook.sh's `named`)
 // read it the same way; check-plan.mjs's prdTests picks the tests.
 import { spawnSync } from "node:child_process";
@@ -12,7 +14,20 @@ export const PRD_SH = "loops/prd.sh";
  * The route table and its lookup (ddd-command-router-1): a change to either counts as
  * prd.sh changed outside any arm, so every test running prd.sh is selected.
  */
-export const ROUTE_FILES = ["loops/routes.ts", "loops/route.ts"];
+export const ROUTE_FILES = [
+  "loops/routes.ts",
+  "loops/route.ts",
+  // the front door, the facts it reads and the map of converted commands (ddd-command-router-1-2)
+  "loops/cli.ts",
+  "loops/here.ts",
+  "loops/commands.ts",
+];
+/**
+ * The help-text module (ddd-command-router-1-2): prd.sh's usage text, word for word, as
+ * one template literal. A change confined to that text narrows prd.sh's tests as a
+ * change to the heredoc's lines does (usageChange); any other change selects them all.
+ */
+export const USAGE_TS = "loops/usage.ts";
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 
@@ -48,6 +63,22 @@ function usageRange(lines) {
   return close < 0 ? null : { first: open + 2, last: close };
 }
 
+/** A line holding a backtick no backslash escapes. */
+const BACKTICK = /(^|[^\\])(\\\\)*`/;
+
+/**
+ * The 1-based line range of the help-text module's usage text: the lines after the one
+ * opening its template literal (whose text starts with the prd command's name and
+ * ` <command>`, as the heredoc's does) up to the line closing it, or null.
+ * @param {string[]} lines
+ */
+function moduleUsageRange(lines) {
+  const open = lines.findIndex((l) => /`\$\{[^}]+\} <command>\s*$/.test(l));
+  if (open < 0) return null;
+  const close = lines.findIndex((l, i) => i > open && BACKTICK.test(l));
+  return close < 0 ? null : { first: open + 2, last: close };
+}
+
 /** Whether a hunk side (START, COUNT) lies within R; an empty side does. */
 const within = (
   /** @type {number} */ start,
@@ -62,13 +93,15 @@ const within = (
  * @param {string} before prd.sh at the base
  * @param {string} after prd.sh at the head
  * @param {Hunk[]} hunks
+ * @param {(lines: string[]) => { first: number, last: number } | null} [range] where the
+ *   usage text lies (default: prd.sh's heredoc)
  * @returns {string[] | null}
  */
-export function helpCommands(before, after, hunks) {
+export function helpCommands(before, after, hunks, range = usageRange) {
   const old = before.split("\n");
   const now = after.split("\n");
-  const was = usageRange(old);
-  const is = usageRange(now);
+  const was = range(old);
+  const is = range(now);
   if (!was || !is || !hunks.length) return null;
   if (!hunks.every((h) => within(h.oldStart, h.oldCount, was) && within(h.newStart, h.newCount, is)))
     return null;
@@ -170,23 +203,57 @@ export function prdChange(before, after, hunks) {
 }
 
 /**
+ * What a diff of the help-text module (USAGE_TS) touched, as prdChange reads the heredoc:
+ * `help` the commands whose lines changed, no cases. Null when any changed line lies
+ * outside its usage text (its functions, its imports) or there's no hunk.
+ * @param {string} before the module at the base
+ * @param {string} after the module at the head
+ * @param {Hunk[]} hunks
+ * @returns {PrdChange | null}
+ */
+export function usageChange(before, after, hunks) {
+  const help = helpCommands(before, after, hunks, moduleUsageRange);
+  return help ? { help, cases: [] } : null;
+}
+
+/**
+ * READ on FILE of ROOT between the merge base with BASE and HEAD; null when git can't
+ * tell (FILE new or gone) or the change can't be narrowed.
+ * @param {string} root
+ * @param {string} base
+ * @param {string} file
+ * @param {(before: string, after: string, hunks: Hunk[]) => PrdChange | null} read
+ * @returns {PrdChange | null}
+ */
+function repoChange(root, base, file, read) {
+  const git = (/** @type {string[]} */ ...args) =>
+    spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
+  const since = git("merge-base", base, "HEAD").stdout.trim();
+  if (!since) return null;
+  const before = git("show", `${since}:${file}`);
+  const after = git("show", `HEAD:${file}`);
+  const hunks = git("diff", "-U0", "--no-renames", since, "HEAD", "--", file);
+  if (before.status !== 0 || after.status !== 0 || hunks.status !== 0) return null;
+  return read(before.stdout, after.stdout, diffHunks(hunks.stdout));
+}
+
+/**
  * prdChange on ROOT's prd.sh between the merge base with BASE and HEAD; null when git
  * can't tell or the change can't be narrowed.
  * @param {string} root
  * @param {string} base
  * @returns {PrdChange | null}
  */
-export function repoPrdChange(root, base) {
-  const git = (/** @type {string[]} */ ...args) =>
-    spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
-  const since = git("merge-base", base, "HEAD").stdout.trim();
-  if (!since) return null;
-  const before = git("show", `${since}:${PRD_SH}`);
-  const after = git("show", `HEAD:${PRD_SH}`);
-  const hunks = git("diff", "-U0", "--no-renames", since, "HEAD", "--", PRD_SH);
-  if (before.status !== 0 || after.status !== 0 || hunks.status !== 0) return null;
-  return prdChange(before.stdout, after.stdout, diffHunks(hunks.stdout));
-}
+export const repoPrdChange = (root, base) => repoChange(root, base, PRD_SH, prdChange);
+
+/**
+ * usageChange on ROOT's help-text module between the merge base with BASE and HEAD;
+ * null when git can't tell or the change can't be narrowed.
+ * @param {string} root
+ * @param {string} base
+ * @returns {PrdChange | null}
+ */
+export const repoUsageChange = (root, base) => repoChange(root, base, USAGE_TS, usageChange);
 
 /** @param {string} s */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

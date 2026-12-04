@@ -13,6 +13,7 @@ import {
   prdChange,
   repoDiffTests,
   toolingStep,
+  usageChange,
 } from "./check-tooling.mjs";
 import { scriptTests } from "./check-plan.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -430,5 +431,84 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     } finally {
       removeTemp(dir);
     }
+  });
+
+  // ddd-command-router-1-2: the help text moves into a module (loops/usage.ts), the
+  // setup into a front door (loops/cli.ts), and prd.sh loses its heredoc.
+  const USAGE = (extra = "", code = "") =>
+    [
+      "// usage.ts: the help text",
+      'import type { Names } from "./names.ts";',
+      "",
+      "export function usage(n: Names): string {",
+      "  return `${n.prd} <command>",
+      "    status                    every worktree",
+      "    db dump                   pg_dump the hub",
+      `                              the newest 7 kept${extra}`,
+      "    widget make <name>        a \\`widget\\`",
+      "`;",
+      "}",
+      "",
+      "export function commandUsage(n: Names, command: string): string {",
+      `  return usage(n).split("\\n").filter((l) => l.includes(command)).join("\\n");${code}`,
+      "}",
+      "",
+    ].join("\n");
+  const RUNS = ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"];
+  /** A repo committing BEFORE (path to text) then AFTER over it: repoDiffTests against the first commit. */
+  const repoDiff = (before, after) => {
+    const dir = realpathSync(tempDir("check-tooling-usage-"));
+    try {
+      const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+      const commit = (files, m) => {
+        for (const [f, text] of Object.entries(files)) {
+          mkdirSync(join(dir, f, ".."), { recursive: true });
+          writeFileSync(join(dir, f), text);
+        }
+        git("add", "-A");
+        git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", m);
+      };
+      git("init", "-q", "-b", "main");
+      commit({ ...Object.fromEntries(TESTS.map((t) => [t.file, t.text])), ...before }, "base");
+      commit(after, "change");
+      return repoDiffTests(dir, "HEAD~1");
+    } finally {
+      removeTemp(dir);
+    }
+  };
+
+  it("selects for one command's lines in the help-text module the tests reading help or naming it, no other prd.sh test", () => {
+    expect(usageChange(USAGE(), USAGE(READER), hunksOf(USAGE(), USAGE(READER)))).toEqual({
+      help: ["db reader"],
+      cases: [],
+    });
+    expect(
+      repoDiff({ "loops/prd.sh": PRD(), "loops/usage.ts": USAGE() }, { "loops/usage.ts": USAGE(READER) }),
+    ).toEqual({ mode: "narrow", tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs"] });
+  });
+
+  it("selects every test running prd.sh for the help-text module changed outside its text, or loops/cli.ts", () => {
+    const code = USAGE("", "\n  // one line a command");
+    expect(usageChange(USAGE(), code, hunksOf(USAGE(), code))).toBeNull();
+    expect(
+      repoDiff({ "loops/prd.sh": PRD(), "loops/usage.ts": USAGE() }, { "loops/usage.ts": code }),
+    ).toEqual({ mode: "narrow", tests: RUNS });
+    expect(repoDiff({ "loops/prd.sh": PRD() }, { "loops/cli.ts": "export {};\n" })).toEqual({
+      mode: "narrow",
+      tests: RUNS,
+    });
+    expect(scriptTests(["loops/cli.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
+    expect(scriptTests(["loops/usage.ts"], TESTS, GUARDS, null, [], null).tests).toEqual(RUNS);
+  });
+
+  it("reads a prd.sh with no heredoc as no help lines: one changed arm selects its command's tests", () => {
+    const bare = PRD().replace(/usage\(\) \{[\s\S]*?\n\}\n/, 'usage() { node "$bin/usage.ts"; }\n');
+    expect(bare).not.toContain("USAGE");
+    const arm = bare.replace('exec node "$bin/queue.mjs" "$@"', 'exec node "$bin/queue.mjs" --all "$@"');
+    expect(prdChange(bare, arm, hunksOf(bare, arm))).toEqual({ help: null, cases: ["queue"] });
+    expect(repoDiff({ "loops/prd.sh": bare }, { "loops/prd.sh": arm })).toEqual({
+      mode: "narrow",
+      tests: ["loops/queue.test.mjs"],
+    });
   });
 });
