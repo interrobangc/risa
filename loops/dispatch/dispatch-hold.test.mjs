@@ -5,11 +5,11 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { backlogIds } from "./config.mjs";
-import { holdLifts, untilId } from "./dispatch-hold.mjs";
-import { parse } from "./dispatch.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { asks, dstate, env, loops, main, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { backlogIds } from "../config.mjs";
+import { holdLifts, untilId } from "./dispatch-hold.ts";
+import { parse } from "../dispatch.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { asks, dstate, env, loops, main, scripts, useDispatchRepo } from "../dispatch-fixture.mjs";
 
 const IDS = backlogIds({ backlog: { idPrefix: "RISA", formerIdPrefix: "B" } });
 
