@@ -6,7 +6,15 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks.mjs";
 import { thisMachine } from "../live-backend.mjs";
-import { DISPATCH_SESSION, designFindings, designNotes, standingMemory } from "../dispatch-pick.mjs";
+import {
+  DISPATCH_SESSION,
+  designFindings,
+  designNotes,
+  standingMemory,
+  waitedItems,
+} from "../dispatch-pick.mjs";
+import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "../job.mjs";
+import { live as liveWait } from "../job-watch-rules.mjs";
 import { listRecords, planHash } from "../skeptics.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { workSwitch } from "../machine.mjs";
@@ -410,8 +418,25 @@ export function gather(
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       design: readBacklog ? designFacts(p, rows, env) : {},
+      waited: waitedOf(p.main, env),
     },
   };
+}
+
+/**
+ * The items the live declared waits in MAIN's jobs name (RISA-1972, dispatch-pick.mjs
+ * waitedItems): a standing topic whose waiting items are all among them doesn't start.
+ * Unreadable jobs: none.
+ */
+function waitedOf(main: string, env: NodeJS.ProcessEnv) {
+  try {
+    const waits = readJobRecords(jobsDir(env, main)).filter((r: any) =>
+      liveWait(r, jobState(r, runnerAlive(r))),
+    );
+    return waitedItems(waits);
+  } catch {
+    return {};
+  }
 }
 
 /**
