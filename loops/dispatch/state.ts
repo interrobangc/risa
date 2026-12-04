@@ -159,6 +159,9 @@ export type DispatchState = {
   planRestarts?: Record<string, number>;
   asked?: Record<string, { id: string; topic: string }>;
   lastTidy?: number;
+  lastUnblock?: number;
+  lastPickup?: number;
+  moveNotice?: { kind: string; key: string; report?: { id: string; at: number; hub?: boolean } };
   context?: Record<string, ContextEntry>;
   stuck?: {
     lastTickAt?: number;
