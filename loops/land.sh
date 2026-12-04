@@ -1592,7 +1592,7 @@ closing_items() {
   ' 2>/dev/null || true
 }
 # drop_quarantine amend|commit → the quarantine lines naming the items this landing
-# closes ($closing) leave the main checkout's trunk (RISA-1416; land-quarantine.mjs,
+# closes ($closing) leave the main checkout's trunk (RISA-1416; landing/land-quarantine.ts,
 # the list read as tidy reads it): `amend` folds them into the local merge commit
 # just made, `commit` (the PR path, after dev-sync) is a trunk commit of the list
 # alone, pushed (never forced; a refused push leaves it for the next push of the
@@ -1606,7 +1606,7 @@ drop_quarantine() {
     echo "warning: $list has uncommitted edits in $main: its lines for $closing stay (remove them by hand)" >&2
     return 0
   fi
-  removed=$(node "$(dirname "$0")/land-quarantine.mjs" "$main/$list" "$closing") || {
+  removed=$(node "$(dirname "$0")/landing/land-quarantine.ts" "$main/$list" "$closing") || {
     echo "warning: couldn't read $list for the lines of $closing (ignored)" >&2
     return 0
   }
@@ -1625,13 +1625,13 @@ drop_quarantine() {
   sed 's/^/  /' <<< "$removed"
 }
 # quarantine_owed → whether the main checkout's quarantine list has lines naming the
-# items this landing closes (land-quarantine.mjs on a copy: nothing changes).
+# items this landing closes (landing/land-quarantine.ts on a copy: nothing changes).
 quarantine_owed() {
   local list tmp out=""
   list=$(config_get paths.quarantine 2>/dev/null || true)
   [[ -n $list && -n $closing && -e $main/$list ]] || return 1
   tmp=$(mktemp "${TMPDIR:-/tmp}/risa-land-quarantine.XXXXXX")
-  cp "$main/$list" "$tmp" && out=$(node "$(dirname "$0")/land-quarantine.mjs" "$tmp" "$closing" 2>/dev/null) || out=""
+  cp "$main/$list" "$tmp" && out=$(node "$(dirname "$0")/landing/land-quarantine.ts" "$tmp" "$closing" 2>/dev/null) || out=""
   rm -f "$tmp"
   [[ -n $out ]]
 }
