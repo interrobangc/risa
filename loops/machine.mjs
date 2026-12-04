@@ -58,8 +58,10 @@
 // (RISA-1823): the model the inbox session opens on (`prd.sh inbox`, a reopen and a
 // rotation alike; a hand start's --model wins), an alias (`sonnet`, `opus`) or a full
 // model id; inboxModelOf reads it, INBOX_MODEL (`opus`) without it. The same caveat as
-// hub's: set either key only once every project on the machine pins a release that reads
-// it, as an older one refuses the unknown key.
+// hub's. Its `landerModel` (RISA-1884): the machine-wide model of a lander topic's
+// orchestrator (lander-model.mjs; a project's `lander.model` wins), checked as `inboxModel`;
+// landerModelOf reads it, undefined without it. Set any of these keys only once every
+// project on the machine pins a release that reads it, as an older one refuses the unknown key.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -301,7 +303,8 @@ function sessionsProblems(v) {
   /** @type {string[]} */
   const problems = [];
   for (const k of Object.keys(o))
-    if (k !== "permissionMode" && k !== "inboxModel") problems.push(`sessions.${k}: unknown key`);
+    if (k !== "permissionMode" && k !== "inboxModel" && k !== "landerModel")
+      problems.push(`sessions.${k}: unknown key`);
   if (
     "permissionMode" in o &&
     !(/** @type {readonly unknown[]} */ (PERMISSION_MODES).includes(o.permissionMode))
@@ -309,6 +312,8 @@ function sessionsProblems(v) {
     problems.push(`sessions.permissionMode: must be one of ${PERMISSION_MODES.join(", ")}`);
   if ("inboxModel" in o && !(typeof o.inboxModel === "string" && MODEL_NAME.test(o.inboxModel)))
     problems.push("sessions.inboxModel: must be a model name (letters, digits, . _ : -)");
+  if ("landerModel" in o && !(typeof o.landerModel === "string" && MODEL_NAME.test(o.landerModel)))
+    problems.push("sessions.landerModel: must be a model name (letters, digits, . _ : -)");
   return problems;
 }
 
@@ -440,7 +445,7 @@ export function machineConfigPath(env = process.env) {
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
  *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
  *   hub?: { url: string }, usage?: MachineUsage, followReleases?: boolean,
- *   sessions?: { permissionMode?: string, inboxModel?: string } }} Machine
+ *   sessions?: { permissionMode?: string, inboxModel?: string, landerModel?: string } }} Machine
  */
 
 /**
@@ -525,6 +530,14 @@ export const permissionModeOf = (machine) => machine?.sessions?.permissionMode ?
  * @returns {string}
  */
 export const inboxModelOf = (machine) => machine?.sessions?.inboxModel ?? INBOX_MODEL;
+
+/**
+ * The machine-wide model of a lander topic's orchestrator (`sessions.landerModel`), undefined
+ * without one (lander-model.mjs gives the default).
+ * @param {Machine | null | undefined} machine
+ * @returns {string | undefined}
+ */
+export const landerModelOf = (machine) => machine?.sessions?.landerModel;
 
 /** The variable that names the hub's URL over the machine config's `hub.url`. */
 export const HUB_VAR = "RISA_HUB_URL";

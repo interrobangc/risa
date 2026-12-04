@@ -1,0 +1,108 @@
+// The orchestrator's model (lander-model.mjs) and its two keys: the project's `lander.model`
+// (config.mjs) and the machine's `sessions.landerModel` (machine.mjs). Configs are temp files.
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { ConfigError, loadConfig } from "./config.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { orchestratorModel } from "./lander-model.mjs";
+import { MachineConfigError, landerModelOf, loadMachineConfig } from "./machine.mjs";
+import { testTempDir } from "./test-temp.mjs";
+
+const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };
+const PLAIN = { topic: "crust", flags: ["standing"] };
+const project = (/** @type {string} */ model) => ({ lander: { model } });
+const machine = (/** @type {string} */ landerModel) => ({ repos: [], path: "", sessions: { landerModel } });
+
+describe("orchestratorModel", () => {
+  it("on a flagged row: the project's key, else the machine's, else opus; over the record's model", () => {
+    const record = { model: "opus" };
+    expect(orchestratorModel({ row: FLAGGED, config: project("sonnet"), machine: null, record })).toBe(
+      "sonnet",
+    );
+    expect(
+      orchestratorModel({ row: FLAGGED, config: project("sonnet"), machine: machine("haiku"), record }),
+    ).toBe("sonnet");
+    expect(orchestratorModel({ row: FLAGGED, config: {}, machine: machine("haiku"), record })).toBe("haiku");
+    expect(orchestratorModel({ row: FLAGGED, config: {}, machine: null, record: { model: "sonnet" } })).toBe(
+      "opus",
+    );
+    expect(
+      orchestratorModel({ row: { lander: true }, config: project("sonnet"), machine: null, record: null }),
+    ).toBe("sonnet");
+  });
+
+  it("a wave handed back is finished on opus, whatever the keys, the saved model and the flag say", () => {
+    const back = { model: "sonnet", landerBack: 2 };
+    for (const row of [FLAGGED, PLAIN])
+      for (const [config, mach] of [
+        [project("sonnet"), null],
+        [{}, machine("sonnet")],
+        [project("sonnet"), machine("haiku")],
+      ])
+        expect(orchestratorModel({ row, config, machine: /** @type {any} */ (mach), record: back })).toBe(
+          "opus",
+        );
+    expect(
+      orchestratorModel({
+        row: FLAGGED,
+        config: project("sonnet"),
+        machine: null,
+        record: { model: "sonnet" },
+      }),
+    ).toBe("sonnet");
+  });
+
+  it("a row without the flag, or none, or no config: the record's model, else opus, whatever the keys", () => {
+    for (const row of [PLAIN, null]) {
+      expect(
+        orchestratorModel({
+          row,
+          config: project("sonnet"),
+          machine: machine("haiku"),
+          record: { model: "fable" },
+        }),
+      ).toBe("fable");
+      expect(
+        orchestratorModel({ row, config: project("sonnet"), machine: machine("haiku"), record: null }),
+      ).toBe("opus");
+    }
+    expect(orchestratorModel({ row: FLAGGED, config: null, machine: null, record: { model: "fable" } })).toBe(
+      "opus",
+    );
+  });
+});
+
+describe("the keys", () => {
+  it("a project's lander.model loads as a name and is refused as a list", () => {
+    const dir = testTempDir("lander-model-");
+    const base = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const write = (/** @type {unknown} */ model) => {
+      const f = join(dir, `risa-${typeof model}.json`);
+      writeFileSync(f, JSON.stringify({ ...base, lander: { model } }));
+      return f;
+    };
+    expect(loadConfig({ path: write("sonnet") }).config.lander).toEqual({ model: "sonnet" });
+    expect(() => loadConfig({ path: write(["sonnet"]) })).toThrow(ConfigError);
+  });
+
+  it("a machine's sessions.landerModel loads as a name; a list or a space is refused as inboxModel is", () => {
+    const dir = testTempDir("lander-model-");
+    let n = 0;
+    const file = (/** @type {unknown} */ raw) => {
+      const f = join(dir, `machine-${n++}.json`);
+      writeFileSync(f, JSON.stringify(raw));
+      return f;
+    };
+    const loaded = loadMachineConfig({ path: file({ repos: [], sessions: { landerModel: "sonnet" } }) });
+    expect(landerModelOf(loaded)).toBe("sonnet");
+    expect(
+      landerModelOf(loadMachineConfig({ path: file({ repos: [], sessions: { inboxModel: "opus" } }) })),
+    ).toBe(undefined);
+    for (const landerModel of [["sonnet"], "claude sonnet"]) {
+      const bad = () => loadMachineConfig({ path: file({ repos: [], sessions: { landerModel } }) });
+      expect(bad).toThrow(MachineConfigError);
+      expect(bad).toThrow("sessions.landerModel: must be a model name (letters, digits, . _ : -)");
+    }
+  });
+});
