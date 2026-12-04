@@ -1,14 +1,14 @@
-// Session activity (activity.mjs): activityOf over fictional heartbeat records, and
+// Session activity (sessions/activity.ts): activityOf over fictional heartbeat records, and
 // activityRows and the CLI over temp sessions, heartbeat and jobs dirs. The live
 // session is this test process itself (its own pid and start), so it needs no child
 // process of its own; every other session sits under a pid past any the OS hands out.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { activityOf, activityRows } from "./activity.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { activityOf, activityRows } from "./activity.ts";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
-const ACTIVITY = new URL("./activity.mjs", import.meta.url).pathname;
+const ACTIVITY = new URL("./activity.ts", import.meta.url).pathname;
 const DEAD = 99_999_999;
 const LIVE = 4242;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
