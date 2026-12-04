@@ -93,7 +93,8 @@ function run(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string | un
   /** @type {string[]} */
   const log = [];
   runSteps(f.plan(), { env: f.env, stopAfter, log: (l) => log.push(l) });
-  return log;
+  // The fleet folder's CLAUDE.md is the command's (no writeDoc here): its step does nothing.
+  return log.filter((l) => !l.startsWith("doc:"));
 }
 
 /** What the move leaves, with the temp home's path as <h>. */
@@ -170,7 +171,10 @@ describe("the move", () => {
 
   it("finishes a run stopped after any step, doing no step's work twice", () => {
     const whole = fixture();
-    const ids = whole.plan().steps.map((s) => s.id);
+    const ids = whole
+      .plan()
+      .steps.map((s) => s.id)
+      .filter((id) => id !== "doc");
     expect(ids).toEqual(["move:acme", "worktrees:acme", "state:acme", "config:machine", "config:services"]);
     run(whole);
     const expected = endState(whole);
