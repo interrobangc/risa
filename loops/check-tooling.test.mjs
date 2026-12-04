@@ -2,7 +2,6 @@
 // and its rerun get, by a stub vitest that works them out as vitest.config.mjs does
 // (test-limits.mjs's testLimits of testLoad) and fails a file once. The load is a
 // stand-in file (RISA_LOAD_FILE) and an injected reading, never the machine's.
-import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -255,8 +254,9 @@ const hunksOf = (before, after) => {
   try {
     writeFileSync(join(dir, "a"), before);
     writeFileSync(join(dir, "b"), after);
-    const r = spawnSync("git", ["diff", "--no-index", "-U0", join(dir, "a"), join(dir, "b")], {
+    const r = runGroup("git", ["diff", "--no-index", "-U0", join(dir, "a"), join(dir, "b")], {
       encoding: "utf8",
+      limit: 60,
     });
     return diffHunks(r.stdout);
   } finally {
@@ -386,7 +386,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   it("reads a repo's diff against its base: help lines and a doc select only the help tests; a bad base, null", () => {
     const dir = realpathSync(tempDir("check-tooling-diff-"));
     try {
-      const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       git("init", "-q", "-b", "main");
       mkdirSync(join(dir, "loops/docs"), { recursive: true });
       writeFileSync(join(dir, "loops/prd.sh"), PRD());
@@ -412,7 +412,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   it("keeps deleted paths: a deleted module selects its importer's test, a deleted test nothing (RISA-1574)", () => {
     const dir = realpathSync(tempDir("check-tooling-gone-"));
     try {
-      const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       const commit = (m) => git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", m);
       git("init", "-q", "-b", "main");
       mkdirSync(join(dir, "loops"), { recursive: true });
