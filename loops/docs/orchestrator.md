@@ -1,6 +1,6 @@
 # Orchestrator handbook
 
-For a PRD orchestrator: a top-level session, one per PRD, in the integration worktree `.loops/<topic>` on `prd/<topic>`, steered by the user. It reads the trunk, never works in the main checkout, and runs loops (`{{prd}} doc loop`). **At most four PRDs run at once** (`{{prd}} dispatch --cap`).
+For a PRD orchestrator: a top-level session, one per PRD, in the integration worktree `.loops/<topic>` on `prd/<topic>`, steered by the user. It reads the trunk, never works in the main checkout, and runs loops (`{{prd}} doc loop "Hand-off"`). **At most four PRDs run at once** (`{{prd}} dispatch --cap`).
 
 ## Commands
 
@@ -12,7 +12,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 ## Recovery
 
-`{{prd}} down` before a planned restart, `{{prd}} recover` after a restart, crash or usage limit: `{{prd}} doc recovery`.
+`{{prd}} down` before a planned restart, `{{prd}} recover` after a restart, crash or usage limit.
 
 - **Resuming as orchestrator:** its `--resume` prompt first runs `{{prd}} land --resume prd/<topic>`; **git wins** over _Status_.
 
