@@ -8,7 +8,7 @@
 //   from the repo root) through relative imports, the same walk as backlogFiles
 //   (reachable), plus opts.extra: the files no import reaches that a fixture names
 //   itself (shell scripts, JSON, a module a command spawns). An extra naming prd.sh
-//   brings the route lookup and table (route.ts, routes.ts) it runs (RISA-1902). A file
+//   brings the front door (cli.ts) it starts and what that imports (RISA-1902). A file
 //   in a subfolder keeps its path (dispatch/base.ts); one under node_modules never counts.
 // - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:
 //   a non-test module (JavaScript or TypeScript) or a shell script, never a test or a
@@ -40,8 +40,8 @@ export const SESSION_SH = {
   extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
-/** The lookup prd.sh runs on every command and its help text; their imports (the table) follow. */
-const PRD_SH_ROOTS = ["loops/route.ts", "loops/usage.ts"];
+/** The front door prd.sh starts on every command; its imports (the lookup, the table, the help text) follow. */
+const PRD_SH_ROOTS = ["loops/cli.ts"];
 
 /**
  * Whether a fixture copying loops/ by listing it keeps NAME: a non-test module
@@ -56,7 +56,7 @@ export function loopsCopyFilter(name) {
 
 /**
  * The loops/ files (paths from loops/, sorted, a subfolder's kept) reachable from
- * opts.roots, with opts.extra (and, when it names prd.sh, the route lookup and table and the help text).
+ * opts.roots, with opts.extra (and, when it names prd.sh, the front door and its imports).
  * @param {{ roots?: string[], extra?: string[], root?: string }} [opts]
  * @returns {string[]}
  */

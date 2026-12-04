@@ -2,6 +2,47 @@
 # prd <command>: one front door for running PRDs in parallel worktrees.
 # Run it from any worktree. Each command is a thin wrapper; the scripts beside
 # this one document the details.
+
+# Run by path, this file starts the front door (loops/cli.ts), which does every
+# command's setup (the route, where it runs, --help, the gone-folder rule, the flag
+# check, the notice board) and starts the command: a bash one by starting this file
+# again with the arguments as received and RISA_FRONT_PID set to its own process id.
+# That value is this process ($$: the front door replaced itself with bash) or its
+# parent ($PPID: a `bash` on PATH that starts the real one as a child): it goes, before
+# anything is sourced, and the arm runs. Any other value (a nested call's, stale) goes
+# too, and the front door runs once more. Bash 3.2 syntax: the login job uses /bin/bash.
+if [[ -n ${RISA_FRONT_PID:-} && (${RISA_FRONT_PID} == "$$" || ${RISA_FRONT_PID} == "$PPID") ]]; then
+  unset RISA_FRONT_PID
+else
+  unset RISA_FRONT_PID
+  front=$(dirname "$0")/cli.ts
+  # From a folder that's gone Node can't start: name it and move up, as bin/risa does.
+  if [[ ! -d $PWD ]]; then
+    export RISA_GONE_CWD=$PWD
+    front_at=$PWD
+    while [[ -n $front_at && ! -d $front_at ]]; do front_at=${front_at%/*}; done
+    cd "${front_at:-/}" || exit 1
+  fi
+  # The node on PATH when it is 24 or newer, else nvm's Node 24 first on PATH.
+  front_node=$(node -v 2> /dev/null || true)
+  front_major=${front_node#v}
+  front_major=${front_major%%.*}
+  if [[ $front_major =~ ^[0-9]+$ ]] && ((front_major >= 24)); then
+    exec node "$front" "$@"
+  fi
+  front_dir=$(node "$(dirname "$0")/host.mjs" node-dir 24 2> /dev/null || true)
+  if [[ -n $front_dir ]]; then
+    export PATH=$front_dir:$PATH
+    exec node "$front" "$@"
+  fi
+  # Neither: the old Node prints its own error, or the front door's first statement
+  # refuses it before any step runs; then the one line.
+  node "$front" "$@" || true
+  if [[ $front_major =~ ^[0-9]+$ ]]; then
+    echo "risa: the route lookup needs Node 24 or newer (this is $front_node)" >&2
+  fi
+  exit 1
+fi
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -17,129 +58,13 @@ usage() {
     "$plan_prefix" "$hotfix_prefix" "$trunk"
 }
 
-# bin/risa hands over the route it looked up as a leading `--route <record>`; called
-# directly (the service job, the dispatcher, land.sh, the rotation scripts), prd.sh
-# looks it up itself below.
-route= route_given=0
-if [[ ${1:-} == --route && $# -ge 2 ]]; then
-  route=$2 route_given=1
-  shift 2
-fi
+# The command word, past the `--route <record>` bin/risa hands the front door, which
+# passes it on: the front door has looked it up, refused what it refuses and run the
+# setup, so only a bash command arrives here.
+if [[ ${1:-} == --route && $# -ge 2 ]]; then shift 2; fi
 cmd=${1:-help}; (($#)) && shift
-
-# The command's route (route.ts over the table in routes.ts, RISA-1902): one line, its
-# fields split on the unit separator, read and never evaluated. An unknown word (exit 3)
-# prints the lookup's one line naming the nearest command and exits 1; any other failure
-# is the command's: there is no second route.
-route_rc=0 route_err=
-if ((!route_given)); then
-  route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
-  route=$(node "$bin/route.ts" "$cmd" 2>"$route_errf") || route_rc=$?
-  route_err=$(cat "$route_errf"); rm -f "$route_errf"
-fi
-if ((route_rc == 3)); then
-  printf '%s\n' "$route_err" >&2
-  exit 1
-elif ((route_rc != 0)); then
-  [[ -z $route_err ]] || printf '%s\n' "$route_err" >&2
-  route_node=$(node -v 2>/dev/null || true); route_major=${route_node#v}; route_major=${route_major%%.*}
-  if [[ $route_major =~ ^[0-9]+$ ]] && ((route_major < 24)); then
-    echo "risa: the route lookup needs Node 24 or newer (this is $route_node)" >&2
-  fi
-  exit 1
-fi
-IFS=$'\x1f' read -r route_name route_spellings route_kind route_context route_file route_runner \
-  route_defaults route_pass_word route_words route_main route_help route_gone route_notices \
-  route_config <<<"$route" || true
-# A front command runs through bin/risa, before this script and its setup.
-if [[ $route_kind == front ]]; then
-  echo "risa: $cmd runs through bin/risa (risa $cmd)" >&2
-  exit 1
-fi
-
-# cmd_usage <command> → its lines of the usage text (loops/usage.ts's commandUsage): each
-# entry that starts with the command's name, and the indented lines that carry it on.
-# None: the whole text.
-cmd_usage() {
-  node "$bin/usage.ts" "$prd_cmd" "$backlog_cmd" "$backlog_id_prefix" "$prd_prefix" "$slice_prefix" \
-    "$plan_prefix" "$hotfix_prefix" "$trunk" "$1"
-}
-# <command> --help (or -h) as the first argument prints that command's lines
-# from usage(), or the whole text when it has none, and exits 0 before the
-# command runs: nothing made or changed (RISA-1086). A command whose route's help
-# is "self" answers --help itself.
-if [[ $route_help == lines && (${1:-} == --help || ${1:-} == -h) ]]; then
-  cmd_usage "$cmd"; exit 0
-fi
-# From a shell whose folder is gone (lib.sh's RISA_GONE_CWD: a worktree `rm` removed,
-# RISA-1200), only the commands that never act on the current worktree run; any
-# other would act on the folder lib.sh moved to instead, so it refuses in one line.
-# Which may run is its route's gone field.
-if [[ -n ${RISA_GONE_CWD:-} && -z $route_gone ]]; then
-  die "$cmd: this shell's folder $RISA_GONE_CWD is gone (its worktree was removed): run it from the main checkout (cd $main)"
-fi
-# The commands that wrap new.sh and take a topic or name first refuse an
-# argument that starts with a dash and isn't one of their own flags, before any
-# worktree, branch or session (new.sh's topic rule stays the backstop).
-case $cmd in
-  plan | start | slice | hotfix)
-    skip=0
-    for a in "$@"; do
-      if ((skip)); then skip=0; continue; fi
-      case $cmd:$a in
-        plan:--open | plan:--model=* | hotfix:--open | hotfix:--model=* | hotfix:--by=* | hotfix:--item=*) ;;
-        slice:--restart | slice:--continue | start:--by-user) ;;
-        plan:--model | hotfix:--model | hotfix:--by | hotfix:--item) skip=1 ;;
-        *:-*) { echo "$cmd: unknown flag $a"; cmd_usage "$cmd"; } >&2; exit 1 ;;
-      esac
-    done
-    ;;
-esac
-# The notice board (notice.mjs): other sessions' live notices on stderr, newest
-# first, five lines at most and each once per session, before the commands that
-# touch shared work. It never fails the command (an unreadable board prints
-# nothing).
+# The notice board's folder, for the notice arm (the board itself runs in the front door).
 notices_dir=${RISA_NOTICES_DIR:-$loops/.notices}
-here_session() {
-  local h; h=$(here_name)
-  if [[ -n ${RISA_SESSION:-} ]]; then echo "$RISA_SESSION"
-  elif [[ $h == plan-* ]]; then echo "$h"
-  elif [[ -n $h ]]; then echo "prd-$(topic_of "$h")"; fi
-}
-# Which commands is its route's notices field.
-if [[ -n $route_notices ]]; then
-  [[ $cmd == check && " $* " == *" --times "* ]] ||
-    RISA_NOTICES_DIR=$notices_dir node "$bin/notice.mjs" gate --self "$(here_session 2>/dev/null)" 1>&2 2>/dev/null || true
-fi
-# A pass command (its route's kind) starts its file here, with its route's variable
-# defaults (each set to a folder under .loops when unset), the words its route puts
-# first, the user's, and --main where its route says.
-if [[ $route_kind == pass ]]; then
-  route_list=()
-  [[ -z $route_defaults ]] || IFS=, read -ra route_list <<<"$route_defaults"
-  for route_def in ${route_list[@]+"${route_list[@]}"}; do
-    route_var=${route_def%%=*}
-    route_dir=$loops/${route_def#*=}
-    export "$route_var=${!route_var:-$route_dir}"
-  done
-  route_args=()
-  [[ -z $route_pass_word ]] || route_args+=("$cmd")
-  if [[ -n $route_words ]]; then
-    IFS=, read -ra route_list <<<"$route_words"
-    route_args+=("${route_list[@]}")
-  fi
-  [[ $route_main != before ]] || route_args+=(--main "$main")
-  route_args+=("$@")
-  [[ $route_main != after ]] || route_args+=(--main "$main")
-  case $route_file in
-    loops/*) route_path=$bin/${route_file#loops/} ;;
-    *) route_path=$bin/../$route_file ;;
-  esac
-  if [[ $route_runner == node ]]; then
-    exec node "$route_path" ${route_args[@]+"${route_args[@]}"}
-  fi
-  exec "$route_path" ${route_args[@]+"${route_args[@]}"}
-fi
 case $cmd in
   status-watch)
     every=${1:-5}
@@ -736,5 +661,6 @@ $item_notes}"
     RISA_NOTICES_DIR=$notices_dir exec node "$bin/notice.mjs" "$cmd" "$@" ${here_args[@]+"${here_args[@]}"}
     ;;
   help | -h | --help) usage ;;
-  *) usage >&2; exit 1 ;;
+  # The route table names a bash command this case has no arm for.
+  *) echo "risa: $cmd: the front door sent a command prd.sh has no arm for" >&2; exit 1 ;;
 esac
