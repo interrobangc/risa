@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { activityRows } from "./activity.mjs";
+import { activityRows } from "./sessions/activity.ts";
 import { createAsk, handToCoordinator, listAsks, markPushed, markRelayed, rankAsks } from "./asks.mjs";
 import { declaredFields, fieldDrift } from "./test-type-fields.mjs";
 import { testTempDir } from "./test-temp.mjs";

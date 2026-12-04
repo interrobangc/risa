@@ -21,48 +21,58 @@
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_JOBS_DIR as
 // job.mjs):
-//   node activity.mjs [--json] [--session <name>]
+//   node activity.ts [--json] [--session <name>]
 //     --json: the rows as a JSON array (--session: that session's row alone, [] when
 //     it isn't live); without it, one line a session: `<name> <state> <since>`
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { isMain } from "./is-main.mjs";
-import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "./job.mjs";
-import { machineFlavor } from "./captain.mjs";
-import { sessionLabel } from "./session-names.mjs";
-import { defaultDir, isLive, processOf, readRecords } from "./sessions.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { isMain } from "../is-main.mjs";
+import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../job.mjs";
+import { machineFlavor } from "../captain.mjs";
+import { sessionLabel } from "../session-names.mjs";
+import { defaultDir, isLive, processOf, readRecords } from "../sessions.mjs";
 
 const USAGE = "usage: risa activity [--json] [--session <name>]";
 
 /** The job states a row lists. */
 const OPEN_JOBS = ["waiting", "running"];
 
-const ms = (/** @type {unknown} */ t) => (typeof t === "string" ? Date.parse(t) : NaN);
+const ms = (t: unknown) => (typeof t === "string" ? Date.parse(t) : NaN);
 
 /** The earliest of TIMES (ISO strings; nulls skipped), or null. */
-const earliest = (/** @type {(string | null | undefined)[]} */ times) =>
+const earliest = (times: (string | null | undefined)[]) =>
   times.filter((t) => typeof t === "string" && !Number.isNaN(ms(t))).sort((a, b) => ms(a) - ms(b))[0] ?? null;
 
 /** A record map's object entries, oldest (`at`) first. */
-const entries = (/** @type {unknown} */ map) =>
+const entries = (map: unknown): any[] =>
   Object.values(map && typeof map === "object" ? map : {})
     .filter((e) => e && typeof e === "object")
     .sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
 /**
  * One heartbeat record's activity. Pure.
- * @param {any} record the session's own heartbeat record, or null
- * @param {{ now?: number }} [_opts] the reader's clock (no rule reads it yet)
- * @returns {{ state: "working" | "idle" | "waiting-on-user" | "unknown", since: string | null,
- *   commands: { text: string, startedAt: string, background: boolean }[],
- *   subagents: { label: string | null, type: string | null, model: string | null, startedAt: string,
- *     background: boolean }[] }}
+ * @param record the session's own heartbeat record, or null
+ * @param _opts the reader's clock (no rule reads it yet)
  */
-export function activityOf(record, _opts = {}) {
+export function activityOf(
+  record: any,
+  _opts: { now?: number } = {},
+): {
+  state: "working" | "idle" | "waiting-on-user" | "unknown";
+  since: string | null;
+  commands: { text: string; startedAt: string; background: boolean }[];
+  subagents: {
+    label: string | null;
+    type: string | null;
+    model: string | null;
+    startedAt: string;
+    background: boolean;
+  }[];
+} {
   if (!record || typeof record !== "object")
     return { state: "unknown", since: null, commands: [], subagents: [] };
   const running = Object.values(
     record.running && typeof record.running === "object" ? record.running : {},
-  ).filter((c) => c && typeof c === "object");
+  ).filter((c: any) => c && typeof c === "object") as any[];
   const commands = running
     .filter((c) => c.tool === "Bash" && typeof c.command === "string")
     .sort((a, b) => String(a.at).localeCompare(String(b.at)))
@@ -76,7 +86,7 @@ export function activityOf(record, _opts = {}) {
     startedAt: s.at,
     background: s.background === true,
   }));
-  const out = (/** @type {any} */ state, /** @type {string | null} */ since) => ({
+  const out = (state: any, since: string | null) => ({
     state,
     since,
     commands,
@@ -94,13 +104,10 @@ export function activityOf(record, _opts = {}) {
 
 /**
  * One row per live session in SESSIONS (the records' folder), in name order.
- * @param {string} sessions
- * @param {{ heartbeatDir?: string, jobsDir?: string | null, now?: number, flavor?: string, session?: string | null,
- *   proc?: (pid: number) => { startedMs: number } | null, jobAlive?: (job: any) => boolean }} [opts]
- *   session: that one session alone; proc, jobAlive: the process and job-runner checks (tests fake them)
+ * @param opts session: that one session alone; proc, jobAlive: the process and job-runner checks (tests fake them)
  */
 export function activityRows(
-  sessions,
+  sessions: string,
   {
     heartbeatDir = heartbeatDirOf(sessions),
     jobsDir = null,
@@ -109,6 +116,14 @@ export function activityRows(
     session = null,
     proc = processOf,
     jobAlive = runnerAlive,
+  }: {
+    heartbeatDir?: string;
+    jobsDir?: string | null;
+    now?: number;
+    flavor?: string;
+    session?: string | null;
+    proc?: (pid: number) => { startedMs: number } | null;
+    jobAlive?: (job: any) => boolean;
   } = {},
 ) {
   const live = readRecords(sessions).filter(
@@ -117,12 +132,10 @@ export function activityRows(
   );
   if (!live.length) return [];
   const pids = new Map(live.map(({ name, record }) => [name, Number(record.pid)]));
-  /** @type {Map<string, any>} */
-  const beats = new Map();
+  const beats = new Map<string, any>();
   for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.get(s) === Number(pid)))
     if (!r.agent) beats.set(r.session, r);
-  /** @type {any[]} */
-  const jobs = [];
+  const jobs: any[] = [];
   if (jobsDir)
     for (const j of readJobs(jobsDir)) {
       if (!pids.has(j.owner) || !OPEN_JOBS.includes(j.state)) continue;
@@ -151,11 +164,10 @@ export function activityRows(
   });
 }
 
-/** The CLI; returns the exit code. @param {string[]} args */
-export function cli(args, env = process.env, cwd = process.cwd()) {
+/** The CLI; returns the exit code. */
+export function cli(args: string[], env = process.env, cwd = process.cwd()) {
   let json = false;
-  /** @type {string | null} */
-  let session = null;
+  let session: string | null = null;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--json") json = true;
     else if (args[i] === "--session" && args[i + 1]) session = args[++i];
@@ -164,8 +176,7 @@ export function cli(args, env = process.env, cwd = process.cwd()) {
       return 2;
     }
   }
-  /** @type {string | null} */
-  let jobs = null;
+  let jobs: string | null = null;
   try {
     jobs = jobsDirOf(env, cwd);
   } catch {
