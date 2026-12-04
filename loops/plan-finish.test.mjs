@@ -2,15 +2,23 @@
 // fixture: a store topic flagged draft lands only on the plan skeptic's verdict made
 // since its draft began (a go, or a send-back on a held row), with or without a
 // plan branch, and a branch carrying plan files refuses. The stub backlog's one row
-// has $ROW_FLAGS; each `prd set` is logged.
+// has $ROW_FLAGS; each `prd set` is logged. Those landings run with the card gate off
+// (`planning.card: false`) but one; the gate itself (card-gate.mjs's verify and stamp) is
+// judged on finishPlan with its rows, PRD text and asks folder (a temp files store) injected.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../backlog/inbox-store.mjs";
+import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "./asks.mjs";
+import { storeHooks } from "./asks-store.mjs";
+import { cardSection } from "./card-section.mjs";
+import { HubDown } from "./hub-db.mjs";
 import { root, repo, config, git, commit, useLandRepo } from "./land-fixture.mjs";
+import { finishPlan } from "./plan-finish.mjs";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "./skeptics.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 useLandRepo();
 
@@ -88,7 +96,10 @@ beforeEach(() => {
     { log: () => {} },
   );
   const cfg = JSON.parse(readFileSync(config, "utf8"));
-  writeFileSync(config, JSON.stringify({ ...cfg, inbox: { repo: store, planning: true } }, null, 2));
+  writeFileSync(
+    config,
+    JSON.stringify({ ...cfg, inbox: { repo: store, planning: true }, planning: { card: false } }, null, 2),
+  );
   markPlanStart(skeptics, "throwaway-x", Date.now() - 120 * MIN);
 });
 
@@ -144,6 +155,24 @@ describe("finishing a store topic's plan", () => {
     expect(set()).toBe("throwaway-x flags-=draft\n");
   });
 
+  it("refuses a draft whose PRD carries no card with the gate on, under the cause card", () => {
+    const cfg = JSON.parse(readFileSync(config, "utf8"));
+    delete cfg.planning;
+    writeFileSync(config, JSON.stringify(cfg, null, 2));
+    checkout(null);
+    verdict("go", 5 * MIN);
+    const r = land(["draft"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("card throwaway-x");
+    expect(set()).toBe("");
+    const ends = readFileSync(join(root, "run-log.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.kind === "land-end");
+    expect(ends.at(-1)?.cause).toBe("card");
+  });
+
   it("lands a plan branch of area docs, and refuses one carrying plan files", () => {
     verdict("go", 5 * MIN);
     const wt = checkout("plan/throwaway-x", { "docs-area.md": "# Area\n" });
@@ -171,5 +200,221 @@ describe("finishing a store topic's plan", () => {
     const r = landAs("throwaway-y", []);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(git("log", "-1", "--format=%s", "dev")).toBe("docs(throwaway-y): t");
+  });
+});
+
+describe("the card gate at a plan's finish", () => {
+  const T0 = Date.parse("2026-11-20T09:00:00Z");
+  const DAY = 86_400_000;
+  const TEXT = "**Build:** the gate.\n\n1. Mark the card.\n\n**Won't do:** a fourth plan file.";
+  const PRD = "# PRD: demo\n\n## Problem\n\nNo gate.\n";
+  const CONFIG = { branches: { trunk: "main" }, paths: { plans: "plans" } };
+  let asks, sk, sets;
+
+  beforeEach(() => {
+    const tmp = testTempDir("card-gate-finish-");
+    asks = join(tmp, "asks");
+    sk = join(tmp, "skeptic");
+    sets = [];
+    markPlanStart(sk, "demo", T0 - 60 * MIN);
+    recordVerdict(sk, { kind: "plan", verdict: "go", why: "read it", topic: "demo", now: T0 - 5 * MIN });
+  });
+
+  const card = (extra = {}, at = T0) =>
+    createAsk(asks, { kind: "question", topic: "demo", text: TEXT, card: true, now: at, ...extra });
+  const withSection = (ask, opts) => `${PRD}\n${cardSection(ask, opts)}`;
+  /** finishPlan on DEMO's row with FLAGS and PRD text TEXT; seams overridable. */
+  const finish = (flags, text, extra = {}) =>
+    finishPlan({
+      topic: "demo",
+      config: CONFIG,
+      skepticDir: sk,
+      rows: () => [{ topic: "demo", flags }],
+      prdSet: (t, change) => sets.push(`${t} ${change}`),
+      planText: () => text,
+      asksDir: () => asks,
+      now: T0 + 30 * MIN,
+      ...extra,
+    });
+  const refusedCard = (r, words) => {
+    expect(r.ok).toBe(false);
+    expect(r.cause).toBe("card");
+    expect(r.reason).toContain(words);
+    expect(sets).toEqual([]);
+  };
+  const fileOf = (id, archived = false) => join(asks, ...(archived ? ["archive"] : []), `${id}.json`);
+
+  it("refuses a draft with no card, naming risa card, after the skeptic's verdict passes", () => {
+    refusedCard(finish(["draft"], PRD), "card demo");
+  });
+
+  it("refuses a section whose ask is missing, differs in text, is unanswered, or was answered Steer or by default", () => {
+    const missing = cardSection({ id: "a99", text: TEXT, answer: AS_CARDED });
+    refusedCard(finish(["draft"], `${PRD}\n${missing}`), "a99");
+
+    const other = card();
+    answerAsk(asks, other.id, AS_CARDED, { now: T0 + MIN });
+    const differs = cardSection({ ...getAsk(asks, other.id), text: `${TEXT} And more.` });
+    refusedCard(finish(["draft"], `${PRD}\n${differs}`), "text");
+
+    const open = card();
+    refusedCard(finish(["draft"], withSection(open)), "unanswered");
+
+    const steered = card();
+    answerAsk(asks, steered.id, "Steer: smaller", { now: T0 + MIN });
+    refusedCard(finish(["draft"], withSection(getAsk(asks, steered.id))), "no go");
+
+    // A card never defaults: a question named by id (`risa card --ask`) may.
+    const defaulted = card({
+      card: false,
+      options: [AS_CARDED, "Steer"],
+      recommended: AS_CARDED,
+      defaults: true,
+      waitMin: 1,
+    });
+    settleDue(asks, { now: T0 + 5 * MIN });
+    expect(getAsk(asks, defaulted.id).defaulted).toBe(true);
+    refusedCard(finish(["draft"], withSection(getAsk(asks, defaulted.id))), "defaulted");
+  });
+
+  it("passes an answered go, leaving its file untouched, archived or not", () => {
+    const go = card();
+    answerAsk(asks, go.id, AS_CARDED, { now: T0 + MIN });
+    const text = withSection(getAsk(asks, go.id));
+    const before = readFileSync(fileOf(go.id), "utf8");
+    expect(finish(["draft"], text)).toMatchObject({ ok: true, cleared: true });
+    expect(readFileSync(fileOf(go.id), "utf8")).toBe(before);
+    expect(sets).toEqual(["demo flags-=draft"]);
+
+    archiveAsks(asks, { now: T0 + 3 * DAY });
+    const archived = readFileSync(fileOf(go.id, true), "utf8");
+    expect(finish(["draft"], text).ok).toBe(true);
+    expect(readFileSync(fileOf(go.id, true), "utf8")).toBe(archived);
+  });
+
+  it("on a no-card-wait row passes an unwaited card and stamps it, and refuses one without the flag or the mark", () => {
+    const flagged = ["draft", "no-card-wait"];
+    const plain = card();
+    refusedCard(finish(flagged, withSection(plain, { unwaited: true })), "unwaited");
+
+    const open = card({ unwaited: true });
+    const text = withSection(open, { unwaited: true });
+    refusedCard(finish(["draft"], text), "no-card-wait");
+    expect(getAsk(asks, open.id).planned).toBeUndefined();
+
+    expect(finish(flagged, text)).toMatchObject({ ok: true, cleared: true });
+    expect(getAsk(asks, open.id).planned).toEqual({ at: new Date(T0 + 30 * MIN).toISOString() });
+  });
+
+  it("passes an unwaited card answered exactly as carded since, and refuses one answered Steer or a part kept out", () => {
+    const flagged = ["draft", "no-card-wait"];
+    const kept = card({ unwaited: true });
+    const text = withSection(kept, { unwaited: true });
+    answerAsk(asks, kept.id, AS_CARDED, { now: T0 + MIN });
+    expect(finish(flagged, text).ok).toBe(true);
+
+    for (const answer of ["Steer: smaller", "Build it without the added parts"]) {
+      sets = [];
+      const later = card({ unwaited: true });
+      answerAsk(asks, later.id, answer, { now: T0 + MIN });
+      refusedCard(finish(flagged, withSection(later, { unwaited: true })), "card demo");
+    }
+  });
+
+  it("refuses with draft still set when the card is answered Steer between the verify and the stamp", () => {
+    const open = card({ unwaited: true });
+    storeHooks.changeChecked = () => {
+      delete storeHooks.changeChecked;
+      answerAsk(asks, open.id, "Steer: smaller", { now: T0 + MIN });
+    };
+    try {
+      refusedCard(finish(["draft", "no-card-wait"], withSection(open, { unwaited: true })), "card demo");
+    } finally {
+      delete storeHooks.changeChecked;
+    }
+    expect(getAsk(asks, open.id).planned).toBeUndefined();
+  });
+
+  it("dismisses a late card when its own answer is attached again as answered, and a replan's section is verified", () => {
+    const flagged = ["draft", "no-card-wait"];
+    const open = card({ unwaited: true });
+    expect(finish(flagged, withSection(open, { unwaited: true })).ok).toBe(true);
+    answerAsk(asks, open.id, "Build it without the added parts", { now: T0 + 40 * MIN });
+    expect(isLateCard(getAsk(asks, open.id))).toBe(true);
+
+    // check verifies only: the late card stays.
+    const again = withSection(getAsk(asks, open.id));
+    expect(finish(flagged, again, { check: true })).toMatchObject({ ok: true, cleared: false });
+    expect(isLateCard(getAsk(asks, open.id))).toBe(true);
+
+    // A replan row (not a draft) is verified: a bad section is refused, a good one dismisses.
+    sets = [];
+    refusedCard(
+      finish(["replan"], `${PRD}\n${cardSection({ id: "a99", text: TEXT, answer: AS_CARDED })}`),
+      "a99",
+    );
+    expect(finish(["replan"], again)).toMatchObject({ ok: true, cleared: false });
+    expect(getAsk(asks, open.id).doneAt).toBeTruthy();
+    expect(isLateCard(getAsk(asks, open.id))).toBe(false);
+  });
+
+  it("reads the RISA_ASKS_DIR folder by default", () => {
+    const go = card();
+    answerAsk(asks, go.id, AS_CARDED, { now: T0 + MIN });
+    const was = process.env.RISA_ASKS_DIR;
+    process.env.RISA_ASKS_DIR = asks;
+    try {
+      expect(finish(["draft"], withSection(getAsk(asks, go.id)), { asksDir: undefined }).ok).toBe(true);
+    } finally {
+      if (was === undefined) delete process.env.RISA_ASKS_DIR;
+      else process.env.RISA_ASKS_DIR = was;
+    }
+  });
+
+  it("passes standing, replan and non-draft rows and a project with the gate off, with no section", () => {
+    const off = { ...CONFIG, planning: { card: false } };
+    for (const [flags, extra] of [
+      [["draft", "standing"], {}],
+      [["draft", "replan"], {}],
+      [[], {}],
+      [["draft"], { config: off }],
+    ])
+      expect(finish(flags, PRD, extra).ok, flags.join(",")).toBe(true);
+  });
+
+  it("refuses with a rerun when the hub can't be reached", () => {
+    const down = () => {
+      throw new HubDown("no answer");
+    };
+    const go = card();
+    answerAsk(asks, go.id, AS_CARDED, { now: T0 + MIN });
+    refusedCard(finish(["draft"], withSection(getAsk(asks, go.id)), { asksDir: down }), "rerun");
+    refusedCard(finish(["draft"], null, { planText: down }), "rerun");
+  });
+
+  it("stamps nothing on check, and a finish stopped before the clear stamps again and clears", () => {
+    const flagged = ["draft", "no-card-wait"];
+    const open = card({ unwaited: true });
+    const text = withSection(open, { unwaited: true });
+    expect(finish(flagged, text, { check: true }).ok).toBe(true);
+    expect(getAsk(asks, open.id).planned).toBeUndefined();
+    expect(sets).toEqual([]);
+
+    const stop = () => {
+      throw new Error("stopped");
+    };
+    expect(() => finish(flagged, text, { prdSet: stop })).toThrow("stopped");
+    expect(getAsk(asks, open.id).planned).toEqual({ at: new Date(T0 + 30 * MIN).toISOString() });
+
+    expect(finish(flagged, text, { now: T0 + 50 * MIN })).toMatchObject({ ok: true, cleared: true });
+    expect(getAsk(asks, open.id).planned).toEqual({ at: new Date(T0 + 50 * MIN).toISOString() });
+  });
+
+  it("refuses a failed skeptic verdict first, with no card cause", () => {
+    recordVerdict(sk, { kind: "plan", verdict: "send-back", why: "no", topic: "demo", now: T0 });
+    const r = finish(["draft"], PRD);
+    expect(r.ok).toBe(false);
+    expect(r.cause).toBeUndefined();
+    expect(r.reason).toContain("prompt skeptic plan");
   });
 });

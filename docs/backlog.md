@@ -32,6 +32,8 @@ A held row without the marker (`planning-gate-later`) gets no checkpoint. A foll
 
 `no-card-wait` is set on the user's word only, and only once every machine running the project is on the release that carries the whole card gate (all seven card-gate slices); set earlier, an unwaited card holds nothing and a late answer is not caught.
 
+**A late card answer** (an unwaited card answered after its plan finished, anything but "Build it as carded") holds its row from starting, shown in `risa asks`: it is yours to resolve with the user, by `flags+=replan` for a new card or `risa asks --done <id>` on the user's word that the plan stands. On a topic already running it stops nothing by tool: relay it to that topic's orchestrator at once, as any directive.
+
 ## The test line
 
 At triage, draft a feature ask's test line (how we'll know it's solved) and write it in the item's note. When you can't, ask the user that one question before the item goes to a topic.
