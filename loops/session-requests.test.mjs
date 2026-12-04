@@ -1,6 +1,6 @@
 // Named backlog sessions on request (session-requests.mjs): the store, the pure
 // decision and the command, against temporary folders. All text is fictional.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -403,23 +403,47 @@ describe("the open line", () => {
 
   it("opens a record with no role as a plain backlog session, its brief falling back to none", () => {
     expect(line({ brief: "/b.md" })).toBe(
-      `cd '/m' && '/t/loops/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)"`,
+      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && '/t/loops/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
     );
   });
 
   it("passes a researcher's role to the wrapper and renders its prompt, the brief optional", () => {
     const opened = line({ role: "researcher" });
     expect(opened).toContain("backlog-tides --kind backlog --role researcher --managed --");
-    expect(opened).toContain(`"$('/t/loops/prompt.sh' researcher 'tides')"`);
+    expect(opened).toContain(`prompt="$('/t/loops/prompt.sh' researcher 'tides')"`);
     expect(line({ role: "researcher", brief: "/b.md" })).toContain(
-      `"$('/t/loops/prompt.sh' researcher 'tides' --brief '/b.md' || '/t/loops/prompt.sh' researcher 'tides')"`,
+      `prompt="$('/t/loops/prompt.sh' researcher 'tides' --brief '/b.md' || '/t/loops/prompt.sh' researcher 'tides')"`,
     );
   });
 
   it("renders a task's prompt from its brief alone: no brief-less fallback", () => {
     const opened = line({ role: "task", model: "sonnet", brief: "/b.md" });
     expect(opened).toContain("--kind backlog --role task --managed -- --model 'sonnet'");
-    expect(opened).toContain(`"$('/t/loops/prompt.sh' task 'tides' --brief '/b.md')"`);
+    expect(opened).toContain(`prompt="$('/t/loops/prompt.sh' task 'tides' --brief '/b.md')"`);
+  });
+
+  it("opens nothing when the prompt fails, and passes the rendered prompt when it renders", () => {
+    // Stub scripts: the wrapper keeps its last argument (the prompt); the prompt prints, then exits CODE.
+    const bin = join(root, "open-line");
+    mkdirSync(bin, { recursive: true });
+    const marker = join(bin, "opened");
+    const wrapper = join(bin, "session.sh");
+    writeFileSync(wrapper, `#!/usr/bin/env bash\nprintf '%s' "\${@: -1}" > '${marker}'\n`);
+    chmodSync(wrapper, 0o755);
+    const prompt = (/** @type {number} */ code) => {
+      writeFileSync(join(bin, "prompt.sh"), `#!/usr/bin/env bash\necho "the steps"\nexit ${code}\n`);
+      chmodSync(join(bin, "prompt.sh"), 0o755);
+    };
+    const open = () => {
+      const request = req("r1", "tides", { role: "task", model: "sonnet", brief: "/b.md" });
+      return runGroup("bash", ["-c", requestLine({ request, main: bin, wrapper, sh })], { encoding: "utf8" });
+    };
+    prompt(1);
+    expect(open().status).not.toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    prompt(0);
+    expect(open().status).toBe(0);
+    expect(readFileSync(marker, "utf8")).toBe("the steps");
   });
 });
 
@@ -513,7 +537,8 @@ describe("session.sh's role (through the wrapper)", () => {
   beforeAll(() => {
     tool = join(root, "tool");
     mkdirSync(join(tool, "loops"), { recursive: true });
-    execFileSync("git", ["init", "-q", "-b", "dev", tool]);
+    const init = runGroup("git", ["init", "-q", "-b", "dev", tool], { encoding: "utf8" });
+    if (init.status !== 0) throw new Error(`git init failed: ${init.stderr}`);
     writeFileSync(join(tool, "risa.json"), readFileSync(FIXTURE_CONFIG, "utf8"));
     copyLoops(tool, SESSION_SH);
     const stub = join(root, "claude-stub");

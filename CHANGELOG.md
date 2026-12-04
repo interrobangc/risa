@@ -4,7 +4,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
-- **Session roles, part 1:** two new prompt kinds, `prompt.sh researcher <name> [--brief <file>]` (read-only, notes through `risa research`, a flavor persona) and `prompt.sh task <name> --brief <file>` (the brief's steps only, off-path questions to the coordinator); no session opens with them yet. A hotfix's run-through mode sends every question past its own code to its asker; the user's hotfix runs through on the user's word; both carry the override rule. A project does nothing (RISA-2082).
+- **Session roles:** two new prompt kinds, `prompt.sh researcher <name> [--brief <file>]` (read-only, notes through `risa research`, a flavor persona) and `prompt.sh task <name> --brief <file>` (the brief's steps only, off-path questions to the coordinator); no session opens with them yet. A hotfix's run-through mode sends every question past its own code to its asker; the user's hotfix runs through on the user's word; both carry the override rule. Part 2: `risa session request researcher|task <name>` opens them (a task needs its brief and defaults to sonnet; the role is kept in the session's record), and the roles the user talks to (backlog, task, researcher, coordinator, the user's hotfix) share one ask format rule in `loops/prompts/shared.sh`. Part 3: a researcher wears its persona on the tab and in pushed questions, and rotates as a researcher; a task never rotates; a yes to a tag proposal goes to the live coordinator, which opens a ship task (with none, the dispatcher files it); a task whose prompt fails opens no session. A project does nothing (RISA-2081, RISA-2082, RISA-2095, RISA-2098).
 
 ## v0.9.3
 

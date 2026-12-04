@@ -18,10 +18,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
-import { label, personaFor, shortLabel } from "./flavor.mjs";
+import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.mjs";
+import { label, personaFor, poolOf, shortLabel } from "./flavor.mjs";
 import { hasRemoteControl, remoteNamesOf } from "./keep-alive.mjs";
 import { backlogRemoteOf } from "./session-requests.mjs";
-import { displayName, personaOf, readDisplayName, sessionLabel } from "./session-names.mjs";
+import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
@@ -39,6 +40,7 @@ printf '%s\\n' "$@" > "$STUB_STATE/args"
 let root, main, sessions, state, stub, noneConfig, env;
 const scripts = (f) => join(main, "loops", f);
 const record = (name) => JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8"));
+const record_ = (dir, name) => JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"));
 const argsSeen = () => readFileSync(join(state, "args"), "utf8").replace(/\n$/, "").split("\n");
 /** The value after FLAG in ARGS, or undefined. */
 const after = (args, flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
@@ -195,6 +197,100 @@ describe("session.sh names the session for the outside", () => {
     expect(r.args.slice(-3)).toEqual(["--model", "sonnet", "x"]);
     expect(r.args).not.toContain("--name");
     expect(record("prd-t").remote).toBeUndefined();
+  });
+});
+
+describe("a researcher wears the researcher persona; a task none (RISA-2082)", () => {
+  const roled = (name, role, remote) => {
+    const r = spawnSync(
+      "bash",
+      [
+        scripts("session.sh"),
+        name,
+        "--kind",
+        "backlog",
+        "--role",
+        role,
+        "--",
+        "--remote-control",
+        remote,
+        "x",
+      ],
+      { cwd: main, encoding: "utf8", env },
+    );
+    expect(r.status, r.stderr).toBe(0);
+    return argsSeen();
+  };
+
+  it("a researcher's display name, label and record; a task's plain name", () => {
+    const p = personaFor("researcher", "backlog-dig");
+    expect(p).not.toBeNull();
+    const shown = `${shortLabel(p)} · backlog - dig (${PROJECT})`;
+    const args = roled("backlog-dig", "researcher", "backlog - dig");
+    expect(after(args, "--remote-control")).toBe(shown);
+    expect(after(args, "--name")).toBe(shown);
+    expect(record("backlog-dig")).toMatchObject({
+      kind: "backlog",
+      role: "researcher",
+      remote: "backlog - dig",
+    });
+    const rec = { name: "backlog-dig", kind: "backlog", remote: "backlog - dig", role: "researcher" };
+    expect(sessionLabel(rec)).toBe(label(p));
+    expect(wornBy("backlog-dig", { kind: "backlog", role: "researcher" })).toBe(p.name);
+
+    const task = roled("backlog-ship-v1", "task", "backlog - ship-v1");
+    expect(after(task, "--remote-control")).toBe(`backlog - ship-v1 (${PROJECT})`);
+    expect(personaOf({ name: "backlog-ship-v1", kind: "backlog", role: "task" })).toBeNull();
+    expect(wornBy("backlog-ship-v1", { kind: "backlog", role: "task" })).toBeNull();
+    // The main backlog and a plain request, as before.
+    expect(personaOf({ name: "backlog", kind: "backlog", remote: "Morrow" })).toEqual({
+      rank: "Admiral",
+      name: "Morrow",
+    });
+    expect(personaOf({ name: "backlog-triage", kind: "backlog", remote: "backlog - triage" })).toBeNull();
+    expect(wornBy("backlog-triage", { kind: "backlog" })).toBeNull();
+  });
+
+  it("two researchers on one machine wear different names: a live one's is held", () => {
+    const pool = poolOf("researcher", "starfleet");
+    expect(pool.length).toBeGreaterThan(1);
+    // Two names whose hashed researchers are the same.
+    const first = "backlog-r0";
+    const want = personaFor("researcher", first).name;
+    let second = "";
+    for (let i = 1; !second; i++)
+      if (personaFor("researcher", `backlog-r${i}`).name === want) second = `backlog-r${i}`;
+    const repo = join(root, "machine-repo");
+    const dir = join(repo, ".loops", ".sessions");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, `${first}.json`),
+      JSON.stringify({ kind: "backlog", role: "researcher", pid: 1 }),
+    );
+    writeFileSync(
+      join(dir, `${second}.json`),
+      JSON.stringify({ kind: "backlog", role: "researcher", pid: 2 }),
+    );
+    const machine = { repos: [{ path: repo }] };
+    const live = (r) => r.pid === 1;
+    expect(machineHeld({ machine, live, flavor: "starfleet" })).toEqual([want]);
+    const p = machinePersona("researcher", second, "starfleet", { sessions: dir, machine, live });
+    expect(p.name).not.toBe(want);
+    // The stepped one is kept, in its record and by startName's keep.
+    expect(keptPersona("researcher", second, p, "starfleet")).toBe(p.name);
+    expect(record_(dir, second).persona).toBe(p.name);
+    // A task's record holds no name.
+    writeFileSync(join(dir, `${first}.json`), JSON.stringify({ kind: "backlog", role: "task", pid: 1 }));
+    expect(machineHeld({ machine, live, flavor: "starfleet" })).toEqual([]);
+    expect(
+      startName({
+        name: "backlog-ship",
+        kind: "backlog",
+        role: "task",
+        remote: "backlog - ship",
+        project: "p",
+      }),
+    ).toEqual({ display: "backlog - ship (p)", persona: "" });
   });
 });
 
@@ -374,6 +470,19 @@ describe("a pushed question carries the asking session's label", () => {
     expect(ask({ RISA_SESSION_NAME: "backlog" })).toBe(
       `Now send a PushNotification: Admiral Ross · demo: ${Q}`,
     );
+  });
+
+  it("a researcher's push leads with its persona; a task's has none (RISA-2082)", () => {
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, "backlog-dig.json"),
+      JSON.stringify({ kind: "backlog", role: "researcher" }),
+    );
+    writeFileSync(join(sessions, "backlog-ship.json"), JSON.stringify({ kind: "backlog", role: "task" }));
+    expect(ask({ RISA_SESSION_NAME: "backlog-dig" })).toBe(
+      `Now send a PushNotification: ${label(personaFor("researcher", "backlog-dig"))} · demo: ${Q}`,
+    );
+    expect(ask({ RISA_SESSION_NAME: "backlog-ship" })).toBe(`Now send a PushNotification: demo: ${Q}`);
   });
 
   it("no label under none, without a session, or for a request session", () => {
