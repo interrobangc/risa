@@ -73,6 +73,9 @@ if [[ -n $brief ]]; then
 else
   read_line="Then read ${prd_read}slice $n in $plans_dir/$topic-plan.md${no_prd:-}, then the docs its Reads field names."
 fi
+# How a commit subject ends: the slice's backlog ids from its Build lead, or, the
+# plan naming none, to ask the orchestrator (slice-brief.mjs --commit, RISA-2002).
+commit_tail=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" --commit <<<"$plan_text" 2>/dev/null || true)
 # Once the worktree exists, what it really has wins (new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
@@ -119,7 +122,7 @@ $stack_line Delete any scratch scripts before you commit.
 - **After a failed check:** fix what its digest names, rerun only the commands it names (the failing test file, the formatter, the lint), then run the slice check once more. Read \`.loops/.check-last.log\` only when the digest isn't enough; never re-read the plan, PRD or handbook for a check failure.
 - **Never end your turn before your hand-off is written:** a turn that ends while a check runs stops you with no hand-off.
 - **Past about 10 reads into unfamiliar code, hand the exploration to one Explore helper** and take back only its conclusion (your handbook's _Loop rules_).
-- Commit subjects are Conventional Commits with the topic as scope: \`feat($scope): …\`, \`fix($scope): …\`, \`test($scope): …\`. The commit-msg hook refuses anything else.
+- Commit subjects are Conventional Commits with the topic as scope: \`feat($scope): …\`, \`fix($scope): …\`, \`test($scope): …\`$commit_tail. The commit-msg hook refuses anything else.
 - You may update your backlog items' notes (\`$note_cmd\`). Don't claim, land or reassign items; your orchestrator does that.
 - **Your hand-off releases your stack:** run \`$prd_cmd stack down\` before your final message (with no stack it does nothing), then wait: the orchestrator may send back a failure from the wave's CI run.
 $(report_rule)

@@ -3,7 +3,9 @@
 // (prompts/slice.sh) so it never reads the whole files (B-595):
 //
 //   - the intro of the wave the slice sits under (a "Wave N" heading above it);
-//   - the plan's _Architectural decisions_, which every slice follows;
+//   - the plan's _Architectural decisions_, which every slice follows, and any
+//     section (any level) above the first slice headed "Rules…" or naming
+//     "every slice" (RISA-2002);
 //   - the slice's own section, from its heading to the next of its level;
 //   - from the PRD, what the section cites: a heading or a bold-led bullet it
 //     (or the architecture) names in italics (_The skeptic store_), and the
@@ -17,12 +19,17 @@
 //
 //   node slice-brief.mjs <n> <topic> [--prd <file>]   (the plan on stdin)
 //     prints the blocks, or nothing (exit 1) when the plan has no such slice
+//   node slice-brief.mjs <n> <topic> --commit            (the plan on stdin)
+//     prints what the prompt's commit-subject line ends with: the slice's backlog
+//     ids, or, naming none, to ask the orchestrator (RISA-2002)
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { backlogIds } from "./config.mjs";
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const SLICE = /^Slice\s+(\d+)\b/i;
+/** A plan section every slice follows: "Rules every slice follows", "What every slice keeps". */
+const RULES = /^rules\b|\bevery slice\b/i;
 
 /** A name as cited and as headed: no backticks, case, trailing colon or stop. */
 const norm = (s) =>
@@ -66,7 +73,8 @@ export const squeezeTables = (text) =>
 
 /**
  * Slice n's section of a plan and what surrounds it.
- * → null, or { heading, text, wave: { name, intro } | null, architecture: text | null }
+ * → null, or { heading, text, wave: { name, intro } | null, architecture: text | null,
+ *   rules: [{ name, text }] } (the sections above the first slice every slice follows)
  */
 export function sliceSection(planText, n) {
   const lines = planText.split(/\r?\n/);
@@ -83,7 +91,43 @@ export function sliceSection(planText, n) {
   }
   const arch = hs.find((o) => o.level === 2 && norm(o.text) === "architectural decisions");
   const architecture = arch ? block(lines, arch.at + 1, sectionEnd(lines, hs, arch)) || null : null;
-  return { heading: h.text, text, wave, architecture };
+  // The rules sections: any level, above the first slice.
+  const first = hs.find((o) => o.level >= 2 && SLICE.test(o.text));
+  const rules = hs
+    .filter((o) => o.level >= 2 && o.at < first.at && RULES.test(o.text.trim()))
+    .map((o) => ({ name: o.text, text: block(lines, o.at + 1, sectionEnd(lines, hs, o)) }))
+    .filter((r) => r.text);
+  return { heading: h.text, text, wave, architecture, rules };
+}
+
+/**
+ * The backlog ids a slice's section builds: those in its Build lead
+ * ("**Build (RISA-12):**"), else on its Build line; none without one.
+ * @param {string} sectionText
+ * @param {{ pattern: string, lookupPattern?: string, normalize?: (id: string) => string }} [ids] the backlog's
+ *   ids (default: this repo's config, read only when there is a Build line)
+ * @returns {string[]}
+ */
+export function sliceItems(sectionText, ids) {
+  const line = sectionText.split("\n").find((l) => /^\s*(?:[-*]\s+)?\*\*Build\b/i.test(l));
+  if (!line) return [];
+  ids ??= backlogIds();
+  const find = (text) => [
+    ...new Set(
+      (text.match(new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g")) ?? []).map((id) =>
+        ids.normalize ? ids.normalize(id) : id,
+      ),
+    ),
+  ];
+  const lead = /\*\*Build\b(.*?)\*\*/i.exec(line)?.[1] ?? "";
+  const inLead = find(lead);
+  return inLead.length ? inLead : find(line);
+}
+
+/** What the prompt's commit-subject line ends with, for slice n and its items. */
+export function commitTail(n, items) {
+  if (items.length) return `, ending \`(slice ${n}, ${items.join(", ")})\``;
+  return `, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice ${n}: ask your orchestrator for it before your first commit, never a placeholder`;
 }
 
 /**
@@ -227,6 +271,7 @@ export function sliceBrief({ planText, prdText, n, topic }) {
   const add = (label, text) => out.push(`----- ${label}\n${text}`);
   if (s.wave) add(`${plan}: ${s.wave.name}, its intro`, s.wave.intro);
   if (s.architecture) add(`${plan}: _Architectural decisions_`, s.architecture);
+  for (const r of s.rules) add(`${plan}: _${r.name}_`, r.text);
   add(`${plan}: slice ${n}'s section`, s.text);
   if (prdText) {
     // The section's citations, plus the names the architecture cites for every slice.
@@ -246,12 +291,20 @@ function main(argv) {
     prd = args[pi + 1];
     args.splice(pi, 2);
   }
+  const ci = args.indexOf("--commit");
+  if (ci >= 0) args.splice(ci, 1);
   const [n, topic] = args;
   if (!n || !/^\d+$/.test(n) || !topic) {
-    process.stderr.write("usage: slice-brief.mjs <n> <topic> [--prd <file>]  (the plan on stdin)\n");
+    process.stderr.write(
+      "usage: slice-brief.mjs <n> <topic> [--prd <file> | --commit]  (the plan on stdin)\n",
+    );
     return 2;
   }
   const planText = readFileSync(0, "utf8");
+  if (ci >= 0) {
+    process.stdout.write(`${commitTail(n, sliceItems(sliceSection(planText, n)?.text ?? ""))}\n`);
+    return 0;
+  }
   let prdText = "";
   if (prd) {
     try {

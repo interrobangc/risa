@@ -139,6 +139,37 @@ describe("request", () => {
     request({ main, sha: head(), env, ...quiet, skip: "off the trunk" });
     expect(quiet.r.notices).toEqual([]);
   });
+
+  it("run in a hotfix worktree whose config predates the service, still restarts it from the main checkout's", async () => {
+    // RISA-2019: land.sh exports the worktree's config as a found RISA_CONFIG; the
+    // service was declared on the trunk after the hotfix branched.
+    const worktree = join(root, "hotfix");
+    mkdirSync(worktree);
+    const { services: _, ...older } = config;
+    writeFileSync(join(worktree, "risa.json"), JSON.stringify(older));
+    const found = join(worktree, "risa.json");
+    const landing = { ...env, RISA_CONFIG: found, RISA_CONFIG_FOUND: found };
+    mkdirSync(landedDir(main), { recursive: true });
+    writeFileSync(join(landedDir(main), "web.json"), JSON.stringify({ startedAt: 1, sha: "0".repeat(40) }));
+    const t = recorder();
+    const host = fakeHost([label]);
+    const req = request({ main, sha: head(), env: landing, ...t });
+    expect(req?.names).toEqual(["web"]);
+    const r = await wait({ main, id: /** @type {string} */ (req?.id), env: landing, ...t, host });
+    expect(r.restarted).toEqual(["web"]);
+    expect(host.loads).toBe(1);
+    expect(t.r.notices).toEqual([`restarted web on ${head().slice(0, 7)}`]);
+  });
+
+  it("with an opted-in service the config doesn't declare, posts a notice naming it", () => {
+    const { services: _, ...older } = config;
+    writeFileSync(join(main, "risa.json"), JSON.stringify(older));
+    const t = recorder();
+    expect(request({ main, sha: head(), env, ...t })).toBeNull();
+    expect(readLanded(main)).toBeNull();
+    expect(t.r.notices).toHaveLength(1);
+    expect(t.r.notices[0]).toMatch(/^services not restarted after the landing: web: /);
+  });
 });
 
 describe("wait", () => {
