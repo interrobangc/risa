@@ -5,7 +5,7 @@
 // list, its questions (to the coordinator while one is live) and how it ends. Nothing
 // here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
@@ -27,7 +27,7 @@ beforeAll(() => {
   root = realpathSync(tempDir("tender-prompt-"));
   main = join(root, "main");
   copyLoops(main, {
-    roots: ["config.mjs", "cross.mjs", "machine.mjs", "flavor.mjs"].map((f) => `loops/${f}`),
+    roots: ["config.mjs", "cross.mjs", "machine.mjs", "flavor.mjs", "doc.mjs"].map((f) => `loops/${f}`),
     extra: ["prompt.sh", "lib.sh"],
   });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
@@ -135,7 +135,36 @@ describe("prompt.sh tender", () => {
       /stopped or lost, file it at normal urgency and send the coordinator one line opening `The tender: `/,
     );
     expect(t).toMatch(/SendMessage to `coordinator \(\S+\)`/);
-    expect(t).toContain("`pnpm prd doc backlog`");
+  });
+
+  it("carries the fix-topic rule, naming the backlog doc only by its _Fix topics_ section", () => {
+    const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    const configIn = (name, raw, additions) => {
+      const dir = join(root, name);
+      mkdirSync(join(dir, "docs"), { recursive: true });
+      if (additions) writeFileSync(join(dir, "docs/backlog.md"), additions);
+      writeFileSync(join(dir, "risa.json"), JSON.stringify(raw, null, 2));
+      const r = promptIn(join(dir, "risa.json"));
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      return r.stdout;
+    };
+    const section = 'doc backlog "Fix topics"';
+    const generic = text();
+    expect(generic).toContain("`fixes-tooling` (scripts, checks, tests, flakes)");
+    expect(generic).not.toMatch(/doc backlog(?! "Fix topics")/);
+    expect(generic).not.toContain(section);
+    const own = { ...sample, roles: { ...sample.roles, backlog: { additions: "docs/backlog.md" } } };
+    const additions = "# Backlog: this project\n\n## Fix topics\n\n- **`fixes-bug`:** any fix.\n";
+    const withSection = configIn("own", own, additions);
+    expect(withSection).toContain(section);
+    expect(withSection).not.toContain("`fixes-tooling`");
+    const self = configIn("self", { ...own, tool: { ...own.tool, self: true } }, additions);
+    expect(self.split(section)).toHaveLength(2);
+    for (const t of [generic, withSection, self]) {
+      expect(t).toContain("the lower urgency when unsure, never an urgent topic yourself");
+      expect(t).toMatch(/stopped or lost, file it at normal urgency and send the coordinator one line/);
+    }
   });
 
   it("sends a question of its own to the live coordinator, else past the skeptic", () => {
