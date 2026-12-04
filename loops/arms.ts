@@ -5,11 +5,28 @@
 // refusals, then the front door's start of its program, named under this loops/ folder as
 // the bash named it beside itself. Before the start it writes only by descriptor.
 //
-// The record (loops/arms-starts.test.mjs, sample-project/arm-starts-golden.txt) holds what
-// each starts to what the bash arm started.
-import { execFileSync } from "node:child_process";
-import { readFileSync, statSync, writeSync } from "node:fs";
+// The records (loops/arms-starts.test.mjs and loops/arms-logic.test.mjs, their golden files
+// under sample-project/) hold what each starts and prints to what the bash arm did.
+//
+// Run as a file, `node loops/arms.ts status-watch-loop <seconds> <command>` is status-watch's
+// loop, started by its function in a process of its own, so a signal can end it at once.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { isatty } from "node:tty";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Command, Start } from "./commands.ts";
 import { LOOPS_DIR, hereName, nodeDir, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
@@ -232,6 +249,121 @@ const slice: Command = (_word, args, h, start) => {
   return workOff("slice", h, env) ?? startScript(start, "new.sh", ["slice", ...args], env);
 };
 
+/** The model the hint's orchestrator runs on (prd.sh's `agent_model`). */
+const AGENT_MODEL = "opus";
+
+/**
+ * start: the topic as typed first, `--by-user` taken out, the work switch; the topic's
+ * worktree there: the hint; else the design gate (a child, its stdout read) and new.sh's prd.
+ */
+const startTopic: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  const topic = args[0] ?? "";
+  if (topic === "") return refuse("start: name a topic");
+  // --by-user: the user starts a design topic its review hasn't cleared (RISA-1412).
+  const byUser = args.includes("--by-user");
+  const rest = args.filter((a) => a !== "--by-user");
+  const off = workOff("start", h, env);
+  if (off !== null) return off;
+  const dir = `${h.loops}/${topic}`;
+  if (existsSync(dir) && statSync(dir).isDirectory()) {
+    put(
+      1,
+      `Worktree ${topic} already exists at ${dir}.\n\nOpen its orchestrator in a new terminal:\n` +
+        `  cd ${dir} && ${LOOPS_DIR}/session.sh prd-${topic} -- --model ${AGENT_MODEL} --remote-control prd-${topic} "$(${LOOPS_DIR}/prompt.sh orchestrator ${topic})"\n`,
+    );
+    return 0;
+  }
+  // A design topic starts only on a design review's go for its current plan.
+  const node = onPath("node", env);
+  const gate = node
+    ? spawnSync(node, [join(LOOPS_DIR, "skeptic.mjs"), "gate", topic], {
+        env: { ...env, RISA_SKEPTIC_DIR: folder(env, "RISA_SKEPTIC_DIR", ".skeptic", h) },
+        stdio: ["inherit", "pipe", "inherit"],
+        encoding: "utf8",
+      })
+    : null;
+  if (!node) put(2, "risa: node: command not found\n");
+  if (gate?.status !== 0) {
+    const why = (gate?.stdout ?? "").replace(/\n+$/, "");
+    if (why === "")
+      return refuse(`start: the design review gate failed for ${topic} (above), so it didn't start`);
+    if (!byUser) return refuse(`start: ${topic}: ${why} (--by-user starts it anyway, on the user's word)`);
+    put(1, `${topic}: ${why}: starting it anyway, on the user's word (--by-user).\n`);
+  }
+  return startScript(start, "new.sh", ["prd", ...rest], env);
+};
+
+/** The first word of `node arms.ts` that runs the status-watch loop (no command's name). */
+const WATCH_LOOP = "status-watch-loop";
+
+/** status-watch: the seconds checked, then the loop in a Node process of its own (this file). */
+const statusWatch: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  const every = args[0] || "5";
+  if (!/^[0-9]+$/.test(every) || Number(every) <= 0)
+    return refuse("status-watch takes a whole number of seconds (default 5)");
+  const tool = getValue(h.config, "tool.prd").value;
+  const prd = typeof tool === "string" ? tool : "";
+  // The front door's own Node: the project's may be too old to run TypeScript.
+  return start(process.execPath, ["node", fileURLToPath(import.meta.url), WATCH_LOOP, every, prd], env);
+};
+
+/**
+ * The status-watch loop: ls.sh's output (both streams) collected, then the screen cleared
+ * (a terminal only), the output and the time line, then the sleep. SIGINT or SIGTERM: a new
+ * line and exit 0, at once, the status script stopped (SIGTERM adds the line bash gave for
+ * the child it ended).
+ */
+function watchLoop(every: string, prd: string): void {
+  let child: ReturnType<typeof spawn> | null = null;
+  const stop = (signal: NodeJS.Signals) => {
+    child?.kill(signal);
+    if (signal === "SIGTERM") put(2, "Terminated: 15\n");
+    put(1, "\n");
+    process.exit(0);
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  const ls = join(LOOPS_DIR, "ls.sh");
+  const tick = () => {
+    // Both streams to one unlinked file, so their lines keep the order they were written in.
+    const path = join(tmpdir(), `risa-status-watch-${process.pid}`);
+    const fd = openSync(path, "w+");
+    unlinkSync(path);
+    const done = (failed: boolean) => {
+      child = null;
+      const buf = Buffer.alloc(fstatSync(fd).size);
+      for (let at = 0; at < buf.length;) {
+        const n = readSync(fd, buf, at, buf.length - at, at);
+        if (n === 0) break;
+        at += n;
+      }
+      closeSync(fd);
+      let out = buf.toString("utf8").replace(/\n+$/, "");
+      if (failed) out += `\n(${prd} status failed; retrying)`;
+      if (isatty(1)) put(1, "\u001b[H\u001b[2J\u001b[3J");
+      put(1, `${out}\n\n${clock()}  ·  every ${every}s  ·  Ctrl-C to stop\n`);
+      setTimeout(tick, Number(every) * 1000);
+    };
+    try {
+      child = spawn(ls, [], { stdio: ["inherit", fd, fd] });
+    } catch {
+      done(true);
+      return;
+    }
+    child.on("error", () => done(true));
+    child.on("exit", (code) => done(code !== 0));
+  };
+  tick();
+}
+
+/** The local time, as `date '+%H:%M:%S'`. */
+function clock(): string {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
 /** Each command's name (its route entry's) to its function. */
 export const arms: [string, Command][] = [
   ["ask", ask],
@@ -246,4 +378,29 @@ export const arms: [string, Command][] = [
   ["wait", wait],
   ["queue", queue],
   ["slice", slice],
+  ["start", startTopic],
+  ["status-watch", statusWatch],
 ];
+
+/** Run as a file (`node loops/arms.ts <word> …`): the word's work; imported, nothing runs. */
+const asFile: Record<string, (args: string[]) => void> = {
+  [WATCH_LOOP]: ([every = "5", prd = ""]) => watchLoop(every, prd),
+};
+/** Whether this module is the file Node was started on. */
+function runAsFile(): boolean {
+  try {
+    return (
+      !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+}
+if (runAsFile()) {
+  const run = asFile[process.argv[2] ?? ""];
+  if (!run) {
+    put(2, `arms.ts: run as a file it takes one of: ${Object.keys(asFile).join(", ")}\n`);
+    process.exit(2);
+  }
+  run(process.argv.slice(3));
+}
