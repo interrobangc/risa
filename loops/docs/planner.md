@@ -15,7 +15,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design` row (`--model` overrides).
 
-**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix, a replan of unchanged scope, a card the user answered in talk with the backlog session (the item's note quotes them), or a card ask `{{prd}} asks` shows answered (a planner reopened after a rotation or a crash plans to that answer, citing its id; never a second card). A waiting card holds its planner, counted in the planner cap: two unanswered cards can stop automatic planning. A project's planner additions may change the card (its fields, its options, when it is skipped) or turn it off.
+**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix, a replan of unchanged scope, or a card ask `{{prd}} asks` shows answered (a planner reopened after a rotation or a crash plans to that answer, citing its id; never a second card). A waiting card holds its planner, counted in the planner cap: two unanswered cards can stop automatic planning. A project's planner additions may change the card (its fields, its options, when it is skipped) or turn it off.
 
 **A `design` topic** waits on a fresh Opus's go for its plan as saved (the prompt's `prompt skeptic design`). Findings: revise, re-ask (`--earlier`); a third round's are the user's, a fourth needs their answer or `--by-user`. Conflict: rerun on Fable.
 
