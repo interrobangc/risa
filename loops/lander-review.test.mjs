@@ -124,6 +124,8 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
   const jobs = {};
   /** @type {string[]} */
   const lines = [];
+  /** @type {string[]} */
+  const stops = [];
   const deps = /** @type {any} */ ({
     env,
     now: () => (t += 1000),
@@ -145,7 +147,11 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
       return { status: 0, stdout: "", stderr: "" };
     },
     git: (/** @type {string[]} */ args, /** @type {string} */ cwd) => git(cwd, args),
-    job: { start: () => "j0", list: () => Object.values(jobs), stop: () => {} },
+    job: {
+      start: () => "j0",
+      list: () => Object.values(jobs),
+      stop: (/** @type {string} */ id) => stops.push(id),
+    },
     agent: (/** @type {any} */ a) => {
       agents.push(a);
       return `a${agents.length}`;
@@ -161,8 +167,26 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
   const read = () => readWave(project, "crust", hub);
   const end = (/** @type {string} */ id) => (jobs[id] = { id, state: "done", exit: 0 });
   const merged = () => gitOut(topicDir, ["log", "--format=%s", "prd/crust"]).includes("(slice 1, BAKE-1)");
-  const review = (/** @type {string[]} */ more) => commands.review(["crust", "1", ...more], deps);
-  return { main, sliceDir, project, head, hub, deps, read, agents, jobs, lines, end, merged, review, commit };
+  /** A verdict as the agent gives it, for HEAD (default the first commit's). */
+  const review = (/** @type {string[]} */ more, at = head) =>
+    commands.review(["crust", "1", "--head", at, ...more], deps);
+  return {
+    main,
+    sliceDir,
+    project,
+    head,
+    hub,
+    deps,
+    read,
+    agents,
+    jobs,
+    lines,
+    stops,
+    end,
+    merged,
+    review,
+    commit,
+  };
 }
 
 const open = (/** @type {any} */ w) => w.exceptions.filter((/** @type {any} */ e) => e.state === "open");
@@ -214,6 +238,30 @@ describe("the diff review record", () => {
     expect(f.merged()).toBe(false);
   }, 60_000);
 
+  it("a stale agent's verdict for an older head is refused and doesn't count for the new head; the old agent is stopped (RISA-2069)", async () => {
+    const f = fixture();
+    await stepWave("crust", f.deps);
+    const head2 = f.commit("crisper\n");
+    await stepWave("crust", f.deps);
+    expect(f.agents).toHaveLength(2);
+    expect(f.stops).toEqual(["a1"]);
+    expect(f.agents[1].prompt).toContain(`--head ${head2}`);
+    const before = JSON.stringify(f.read());
+    expect(f.review(["--verdict", "pass", "--why", "fine"], f.head)).toBe(1);
+    expect(f.lines.at(-1)).toMatch(/stale review/);
+    expect(JSON.stringify(f.read())).toBe(before);
+    await stepWave("crust", f.deps);
+    expect(f.merged()).toBe(false);
+    expect(f.review(["--verdict", "pass", "--why", "fine"], head2.slice(0, 10))).toBe(0);
+    await stepWave("crust", f.deps);
+    expect(f.merged()).toBe(true);
+  }, 60_000);
+
+  it("a verdict with no --head is a usage error", () => {
+    const f = fixture();
+    expect(commands.review(["crust", "1", "--verdict", "pass", "--why", "fine"], f.deps)).toBe(2);
+  }, 60_000);
+
   it("with no mark, no agent starts and the slice merges", async () => {
     const f = fixture({ codexOut: false });
     await stepWave("crust", f.deps);
@@ -260,14 +308,37 @@ describe("the diff review record", () => {
         },
       },
       { machine: "oven-b" },
-      { args: ["crust", "2", "--verdict", "pass", "--why", "fine"] },
-      { args: ["crust", "1", "--verdict", "pass", "--why", "x".repeat(601)] },
+      {
+        args: (/** @type {any} */ f) => [
+          "crust",
+          "2",
+          "--head",
+          f.head,
+          "--verdict",
+          "pass",
+          "--why",
+          "fine",
+        ],
+      },
+      {
+        args: (/** @type {any} */ f) => [
+          "crust",
+          "1",
+          "--head",
+          f.head,
+          "--verdict",
+          "pass",
+          "--why",
+          "x".repeat(601),
+        ],
+      },
     ];
     for (const c of cases) {
       const f = fixture({ machine: c.machine });
       c.set?.(f);
       const before = JSON.stringify(f.read());
-      const code = commands.review(c.args ?? ["crust", "1", "--verdict", "pass", "--why", "fine"], f.deps);
+      const args = c.args?.(f) ?? ["crust", "1", "--head", f.head, "--verdict", "pass", "--why", "fine"];
+      const code = commands.review(args, f.deps);
       expect(code).not.toBe(0);
       expect(f.lines).toHaveLength(1);
       expect(JSON.stringify(f.read())).toBe(before);
@@ -282,7 +353,7 @@ describe("the diff review record", () => {
     expect(p).toContain("the crust comes out pale");
     expect(p).toContain("The crust browns at 220 degrees.");
     expect(p).toContain(`git diff prd/crust...${f.head}`);
-    expect(p).toContain("risa lander review crust 1 --verdict pass|send-back");
+    expect(p).toContain(`risa lander review crust 1 --head ${f.head} --verdict pass|send-back`);
     expect(p).not.toContain(PRD_LINE);
   }, 60_000);
 });

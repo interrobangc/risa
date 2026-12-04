@@ -3,15 +3,18 @@
 // and ends with `risa lander review`; the verdict is kept in the wave record with the head it
 // read, and a new commit on the slice voids it (loops/lander-plan.mjs `reviewFor` decides).
 //
-//   steps.review                 starts the review agent (`risa job agent --model sonnet`)
-//   commands.review              risa lander review <topic> <n> --verdict pass|send-back --why "<text>"
+//   steps.review                 starts the review agent (`risa job agent --model sonnet`), and
+//                                stops the slice's review agent of an older head
+//   commands.review              risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>"
 //   facts(wave, facts)           each slice's newest verdict, as `facts.slices[n].review`
-//   reviewPrompt({ topic, n, item, criteria, diff })   the agent's prompt
+//   reviewPrompt({ topic, n, head, item, criteria, diff })   the agent's prompt
 //   sliceCriteria(planText, n)   slice N's acceptance criteria in a plan, or null
 //   agentEnv(env, bin)           the agent's env: this release's bin first, the current account's folder
 //
 // A verdict is one step line `{ step: "verdict", slice, head, verdict, why }` (the record's
-// content is applyResult's; a line is the runner's, as lander.mjs writes its own).
+// content is applyResult's; a line is the runner's, as lander.mjs writes its own). The agent
+// names the head it read (`--head`, from its prompt); a verdict for any head but the one the
+// lander now waits on is refused, so a stale agent's verdict never counts for a newer head.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,7 +34,7 @@ export const WHY_MAX = 600;
 /** The command's wait for the topic's lock. */
 export const VERDICT_LOCK_MS = 60_000;
 const FINAL = ["landed", "back"];
-const USAGE = 'usage: risa lander review <topic> <n> --verdict pass|send-back --why "<text>"';
+const USAGE = 'usage: risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>"';
 
 // ---- the prompt ------------------------------------------------------------------------
 
@@ -56,10 +59,10 @@ export function sliceCriteria(planText, n) {
 /**
  * The review agent's prompt: the item, the slice's criteria, the diff command, the three
  * questions and the one ending.
- * @param {{ topic: string, n: number, item: { id?: string | null, title?: string | null, notes?: string[] },
+ * @param {{ topic: string, n: number, head: string, item: { id?: string | null, title?: string | null, notes?: string[] },
  *   criteria?: string | null, diff: string }} a
  */
-export function reviewPrompt({ topic, n, item, criteria, diff }) {
+export function reviewPrompt({ topic, n, head, item, criteria, diff }) {
   const notes = (item.notes ?? []).filter(Boolean);
   return [
     `Review the diff of slice ${n} of ${topic} before the lander merges it (Codex has no credits).`,
@@ -79,7 +82,7 @@ export function reviewPrompt({ topic, n, item, criteria, diff }) {
     "3. Is the regression test there?",
     "",
     "Change nothing. End by running exactly one:",
-    `\`risa lander review ${topic} ${n} --verdict pass|send-back --why "<at most ${WHY_MAX} characters>"\``,
+    `\`risa lander review ${topic} ${n} --head ${head} --verdict pass|send-back --why "<at most ${WHY_MAX} characters>"\``,
     "pass when all three hold; send-back otherwise, the why naming what fails.",
   ].join("\n");
 }
@@ -165,10 +168,19 @@ export const steps = {
     const prompt = reviewPrompt({
       topic,
       n: slice.n,
+      head: step.head,
       item: { id: slice.id, title: slice.title, notes: itemNotes(deps, slice.id) },
       criteria: plan ? sliceCriteria(plan, slice.n) : null,
       diff,
     });
+    // A review of an older head is stale: its verdict would be refused, so it is stopped.
+    const old = slice.reviewAgent;
+    if (old?.id && old.head !== step.head)
+      try {
+        deps.job.stop(old.id);
+      } catch {
+        /* ended already, or gone: its verdict is refused either way */
+      }
     const dir = deps.sliceDir(topic, slice.n);
     const agent = await startAgent(deps, {
       label: `review-${topic}-${slice.n}`,
@@ -201,31 +213,35 @@ export function facts(wave, facts) {
   return { slices };
 }
 
-/** Parse the command's args: { topic, n, verdict, why } or { error }. */
+/** Parse the command's args: { topic, n, head, verdict, why } or { error }. */
 export function parseReview(/** @type {string[]} */ args) {
   const [topic, nText, ...rest] = args;
   /** @type {Record<string, string>} */
   const opts = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
-    if ((a === "--verdict" || a === "--why") && i + 1 < rest.length) opts[a.slice(2)] = rest[++i];
+    if ((a === "--verdict" || a === "--why" || a === "--head") && i + 1 < rest.length)
+      opts[a.slice(2)] = rest[++i];
     else return { error: `unknown argument ${a}` };
   }
   const n = Number(nText);
   if (!topic || !Number.isInteger(n) || n < 1) return { error: USAGE };
+  const head = (opts.head ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{7,40}$/.test(head)) return { error: "--head is the reviewed commit's SHA (7 to 40 hex)" };
   if (opts.verdict !== "pass" && opts.verdict !== "send-back")
     return { error: `--verdict is pass or send-back, not ${opts.verdict ?? "missing"}` };
   const why = (opts.why ?? "").trim();
   if (!why) return { error: "--why is needed" };
   if (why.length > WHY_MAX) return { error: `--why is ${why.length} characters; at most ${WHY_MAX}` };
-  return { topic, n, verdict: opts.verdict, why };
+  return { topic, n, head, verdict: opts.verdict, why };
 }
 
 export const commands = {
   /**
-   * risa lander review <topic> <n> --verdict pass|send-back --why "<text>": the verdict, with
-   * the head the review read, kept in the wave record under the topic's lock (a minute's wait).
-   * Exit 0 recorded, 1 refused, 2 usage, 75 the lock busy.
+   * risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>": the
+   * verdict, with the head the review read, kept in the wave record under the topic's lock (a
+   * minute's wait); refused when --head isn't the head the lander's review waits on (a stale
+   * agent's). Exit 0 recorded, 1 refused, 2 usage, 75 the lock busy.
    * @param {string[]} args @param {any} deps
    */
   review(args, deps) {
@@ -235,7 +251,7 @@ export const commands = {
       say(p.error ?? USAGE);
       return 2;
     }
-    const { topic, n, verdict, why } = p;
+    const { topic, n, head: read, verdict, why } = p;
     try {
       return withLock(
         topic,
@@ -251,6 +267,11 @@ export const commands = {
           if (!slice) return refuse(say, `slice ${n} is not in the ${topic} wave`);
           const head = verdictHead(wave, slice, deps);
           if (!head) return refuse(say, `slice ${n} has no head to bind the verdict to`);
+          if (!head.startsWith(read))
+            return refuse(
+              say,
+              `the verdict is for ${read.slice(0, 7)}, but slice ${n}'s review is at ${head.slice(0, 7)}: a stale review, not recorded; stop here`,
+            );
           const now = deps.now();
           const w = structuredClone(wave);
           w.lines.push({
