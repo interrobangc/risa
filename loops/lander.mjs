@@ -117,7 +117,9 @@ function mainOf(/** @type {string} */ cwd) {
   return common && basename(common) === ".git" ? dirname(common) : cwd;
 }
 
-const spawnOut = (/** @type {import("node:child_process").SpawnSyncReturns<string>} */ r) => ({
+const spawnOut = (
+  /** @type {{ status: number | null, stdout?: string | null, stderr?: string | null, error?: Error }} */ r,
+) => ({
   status: r.status,
   stdout: r.stdout ?? "",
   stderr: r.stderr ?? (r.error ? String(r.error.message) : ""),
