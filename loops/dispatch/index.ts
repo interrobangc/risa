@@ -1,0 +1,96 @@
+// The dispatcher's entry module: by name, exactly the names loops/dispatch.mjs (the door)
+// exports, from the file of the folder each lives in, and the types its importers name.
+// The other files' exports are for their neighbours only.
+export {
+  HELPER_SESSION,
+  HOLD_SESSION,
+  HOME_SESSION,
+  PICKUP_EVERY_S,
+  PICKUP_TIMEOUT_MS,
+  REOPEN_RESET_MS,
+  RUN_TIMEOUT_MS,
+  SETUP_TIMEOUT_MS,
+  TIDY_EVERY_MS,
+  UNBLOCK_EVERY_MS,
+  answerAction,
+  codeHash,
+  codeTarget,
+  followsLink,
+  helperLine,
+  helperPrompt,
+  launchBin,
+  linkedRoot,
+  mainCheckout,
+  pickupDue,
+  pickupEvery,
+  sessionLine,
+  sh,
+  staleCode,
+  staleness,
+  tidyDue,
+  unblockDue,
+} from "./base.ts";
+export {
+  MAX_CAP,
+  TAKEOVER_STALE_MS,
+  everyOf,
+  firstLine,
+  lockHolder,
+  newMail,
+  pathsOf,
+  prdCapOf,
+  readState,
+  runLoop,
+  storedCap,
+  takeLock,
+  undeliveredIds,
+  updateState,
+} from "./state.ts";
+export { RUN_OUTPUT_CAP, configStamp, loadHome, refreshHome, run } from "./run.ts";
+export {
+  designStep,
+  doneTopicsFor,
+  gather,
+  noRowLines,
+  parseWorktrees,
+  supersededOf,
+  urgentItemsOf,
+  withItemsLanded,
+  worktreesOf,
+} from "./facts.ts";
+export { processLines } from "./steps.ts";
+export { DRAIN_SESSION, accountsNow } from "./drain.ts";
+export {
+  WATCH_INBOX,
+  WATCH_LOCK,
+  realWatcher,
+  recordWatchedInbox,
+  stopWatcher,
+  watchedInbox,
+  watcherAction,
+} from "./watcher.ts";
+export {
+  branchMerged,
+  laneAccountsTick,
+  laneTick,
+  listedOf,
+  placeStep,
+  publishedPlan,
+  startAccountOf,
+  unblockStep,
+} from "./lanes.ts";
+export {
+  BACKLOG_HUB_DOWN_LINE,
+  HUB_DOWN_LINE,
+  HUB_OLD_LINE,
+  backlogOutageLine,
+  moveNoticeStep,
+} from "./tick-steps.ts";
+export { tick } from "./tick.ts";
+export { parse, startLines } from "./main.ts";
+
+export type { DispatchState } from "./state.ts";
+export type { FleetDigest } from "./run.ts";
+export type { AccountsNow } from "./drain.ts";
+export type { PinMarks } from "./resume.ts";
+export type { Watcher } from "./watcher.ts";
