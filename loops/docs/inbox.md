@@ -10,7 +10,7 @@ Edits only the inbox's lines (`plans/inbox.md`), from a terminal or phone; the r
 
 ## Starting it
 
-`{{prd}} inbox [--model <m>]` opens a session named `inbox` on Remote Control, Opus, low effort.
+`{{prd}} inbox [--model <m>]` opens a session named `inbox` on Remote Control, Sonnet, low effort.
 
 - **Trust once:** answer Yes to Claude Code's folder trust; until then the dispatcher reports it.
 - **Always on:** the dispatcher reopens a dead one and the context watch rotates it (`{{prd}} rotate --self`), on `prd.sh`'s inbox model.

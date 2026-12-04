@@ -668,9 +668,9 @@ describe("pnpm prd rotate --self", () => {
           "inbox",
           "--managed",
           "--",
-          // Recorded on the old default: the new session must come up on prd.sh's Opus.
+          // Recorded on the old default: the new session must come up on prd.sh's Sonnet.
           "--model",
-          "sonnet",
+          "opus",
           "--remote-control",
           "inbox",
           "x",
@@ -681,12 +681,12 @@ describe("pnpm prd rotate --self", () => {
       await until(() => existsSync(join(state, "ready")));
       return { s, pid: stubPid(), out: stateFile("rotate.out"), code: stateFile("rotate.code").trim() };
     };
-    /** The new session: in the recorded directory, on Opus with the low-effort settings, managed. */
+    /** The new session: in the recorded directory, on Sonnet with the low-effort settings, managed. */
     const expectFresh = (oldPid) => {
       const atStart = JSON.parse(stateFile("record-at-start"));
       expect(atStart).toMatchObject({
         kind: "inbox",
-        model: "opus",
+        model: "sonnet",
         remote: "inbox",
         managed: true,
         dir: inboxDir(),
@@ -700,7 +700,7 @@ describe("pnpm prd rotate --self", () => {
         "--permission-mode",
         "auto",
         "--model",
-        "opus",
+        "sonnet",
         "--remote-control",
         shown("inbox", "inbox", "inbox"),
       ]);
@@ -708,10 +708,10 @@ describe("pnpm prd rotate --self", () => {
     };
     beforeEach(() => rmSync(join(root, "home"), { recursive: true, force: true }));
 
-    it("rotates itself into a fresh one in its own directory, on Opus at low effort though recorded on Sonnet", async () => {
+    it("rotates itself into a fresh one in its own directory, on Sonnet at low effort though recorded on Opus", async () => {
       const old = await startInbox();
       expect(old.code).toBe("0");
-      expect(JSON.parse(stateFile("record-at-start")).model).toBe("sonnet");
+      expect(JSON.parse(stateFile("record-at-start")).model).toBe("opus");
       expect(old.out).toContain(
         `Rotating inbox: pid ${old.pid} (the calling session): the fresh session opens as "${shown("inbox", "inbox", "inbox")}" on Remote Control.`,
       );
@@ -796,7 +796,7 @@ describe("pnpm prd rotate --self", () => {
         expect((await old.s.done).code).toBe(143);
         expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
         const atStart = JSON.parse(stateFile("record-at-start"));
-        expect(atStart).toMatchObject({ kind: "inbox", model: "opus", remote: "inbox", managed: true });
+        expect(atStart).toMatchObject({ kind: "inbox", model: "sonnet", remote: "inbox", managed: true });
         expect(atStart.dir).toBe(inboxDir());
         expect(atStart.pid).not.toBe(old.pid);
         expect(atStart).not.toHaveProperty("rotating");
@@ -841,10 +841,10 @@ describe("pnpm prd rotate --self", () => {
       expect(r.stderr).toContain("the inbox session hands off with no brief");
     });
 
-    it("the keep-alive's opener reopens a dead Sonnet one the same way: its directory, Opus low, managed", async () => {
+    it("the keep-alive's opener reopens a dead Opus one the same way: its directory, Sonnet low, managed", async () => {
       const old = await startInbox();
       await finish(old);
-      expect(record("inbox").model).toBe("sonnet");
+      expect(record("inbox").model).toBe("opus");
       rmSync(join(state, "record-at-start"), { force: true });
       const r = run("open-session.sh", ["inbox", "--print"], inboxEnv());
       expect(r.status).toBe(0);

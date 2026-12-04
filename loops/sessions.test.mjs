@@ -1012,7 +1012,7 @@ describe("the inbox session", () => {
     run("prd.sh", ["inbox", ...args], { RISA_INBOX_DIR: inboxDir(), ...extra });
   beforeEach(() => rmSync(home(), { recursive: true, force: true }));
 
-  it("starts in its own directory outside the repository, creating it, on Opus at low effort", () => {
+  it("starts in its own directory outside the repository, creating it, on Sonnet at low effort", () => {
     const r = inbox();
     expect(r.status).toBe(0);
     expect(r.stderr).toContain(`Made ${inboxDir()} for the inbox session.`);
@@ -1020,7 +1020,7 @@ describe("the inbox session", () => {
     expect(record("inbox")).toMatchObject({
       pid: stubPid(),
       kind: "inbox",
-      model: "opus",
+      model: "sonnet",
       remote: "inbox",
       exit: 0,
     });
@@ -1033,7 +1033,7 @@ describe("the inbox session", () => {
       "--permission-mode",
       "auto",
       "--model",
-      "opus",
+      "sonnet",
       "--remote-control",
       shown("inbox", "inbox", "inbox"),
     ]);
@@ -1043,9 +1043,9 @@ describe("the inbox session", () => {
     expect(inbox().stderr).not.toContain("Made ");
   });
 
-  it("--model overrides Opus; the low-effort settings stay", () => {
-    expect(inbox(["--model", "sonnet"]).status).toBe(0);
-    expect(record("inbox")).toMatchObject({ kind: "inbox", model: "sonnet" });
+  it("--model overrides the default; the low-effort settings stay", () => {
+    expect(inbox(["--model", "opus"]).status).toBe(0);
+    expect(record("inbox")).toMatchObject({ kind: "inbox", model: "opus" });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 6)).toEqual([
       "--settings",
@@ -1053,7 +1053,7 @@ describe("the inbox session", () => {
       "--permission-mode",
       "auto",
       "--model",
-      "sonnet",
+      "opus",
     ]);
     expect(inbox(["--model=haiku"]).status).toBe(0);
     expect(record("inbox").model).toBe("haiku");
@@ -1068,7 +1068,7 @@ describe("the inbox session", () => {
     const other = join(home(), "other-inbox");
     expect(inbox(["--dir", other, "--managed"], { RISA_INBOX_DIR: "" }).status).toBe(0);
     expect(readFileSync(join(state, "cwd"), "utf8").trim()).toBe(other);
-    expect(record("inbox")).toMatchObject({ kind: "inbox", dir: other, managed: true, model: "opus" });
+    expect(record("inbox")).toMatchObject({ kind: "inbox", dir: other, managed: true, model: "sonnet" });
     expect(inbox(["--dir", join(main, "scripts")]).stderr).toContain("where AGENTS.md would load");
   });
 
