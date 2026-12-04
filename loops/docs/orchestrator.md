@@ -14,6 +14,8 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 `{{prd}} down` before a planned restart, `{{prd}} recover` after a restart, crash or usage limit: `{{prd}} doc recovery`.
 
+- **Resuming as orchestrator:** its `--resume` prompt first runs `{{prd}} land --resume prd/<topic>`; **git wins** over _Status_.
+
 ## Rules across PRDs
 
 PRDs run side by side and land alone:
@@ -35,16 +37,15 @@ At each landing, fold lasting decisions into the docs: the area doc they touch (
 
 ## Starting and steering
 
-- **The landing mode:** unless _Status_ records one, ask: run everything through (start every ready slice, land each green wave, ask only real questions), or auto-land chosen waves or slices; record it.
+- **The landing mode:** unless _Status_ records one, ask: run everything through, ask before each landing, or auto-land chosen waves or slices; record it.
 - **The dispatcher** (`{{prd}} doc machinery "The dispatcher"`) starts topics in row order as run-through sessions; `{{prd}} queue <topic>` moves a row first. A run-through start approves its landings.
-- **A headless slice** (`started headless`) gets no agent: its hand-off is the watch's `handoff`, acknowledged by `{{prd}} watch <topic> --handoff <n>` (or the `--wait` return); a restart: the line the watch prints.
 - **Keep context small:** work from _Status_, the backlog, hand-offs, `git diff --stat` and check output; send problems to their agent; tests beyond the plan's list go back like scope creep. Split only a slice back over budget. A time-ceiling breach is trimmed, never raised (the user's word).
 - **One session per wave: drain, then rotate** (your prompt says when; a slice held on purpose: State `held`). **Past 175k** no new slice; drain, rotate. After the last landing (a topic that added test files refreshes the durations table its project's additions name): `{{prd}} rm <topic>` last; if refused, run the line it prints.
 - **Cross-repo topics** (`Repo:` slices): side slices merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` there; no full `check` (land's gate does); then ask for a release (`--waits`); each side installs it, bumps `risaVersion`, lands by its own PR.
 - **Bye** (just 'bye'): no CI run or review out, then `{{prd}} bye`.
 - **Update _Status_ at every step** (your prompt says what), committing the plan before `{{prd}} slice`; under 6 KB.
 - **Capacity:** every check is `{{prd}} check` (one of two leases); checks and slice starts wait out the load gate.
-- **A denied command ends that line of work** (`{{prd}} doc loop "Reads and turns"`): report it and why to the coordinator or user. Brief slice agents the same.
+- **A denied command ends that line of work:** report it and why to the coordinator or user; never reach it another way (another tool or command, an exact path after a denied wildcard); only a refused chain is split. Brief slice agents the same.
 
 ## A lander topic
 
