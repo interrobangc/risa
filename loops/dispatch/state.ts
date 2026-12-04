@@ -168,6 +168,7 @@ export type DispatchState = {
   };
   keepAlive?: KeepState;
   drain?: { state?: string; unknownReported?: boolean; reported?: string[]; allow?: string | null };
+  swap?: { at?: string | number | null; reported?: string[] };
   inboxReported?: boolean;
   home?: HomeState;
   fleet?: DigestState;
