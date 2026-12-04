@@ -16,6 +16,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+// Imported, not run here: a change to arms.ts selects this test (vitest related).
+import "./arms.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { spawnGroup, testTempDir } from "./test-temp.mjs";
