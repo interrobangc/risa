@@ -170,6 +170,13 @@
 //                                            commit it on the branch
 //   backlog prefs show [--dir D]   the doc by its home: the store's, else D's file (exit 1: none)
 //
+// The project's Claude memory through its store (backlog/memory-copy.mjs): the memory
+// folder of the main checkout, as one file in the store; RISA_MEMORY_SYNC=off: nothing.
+//   backlog memory sync [--config-dir D] [--quiet]   both ways under a lock: the store's file in one
+//                                            commit, then the local files, then the base; --quiet
+//                                            prints only a failure
+//   backlog memory status [--config-dir D]   what a sync would do, and the conflict copies open
+//
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
 //   backlog prd list [--json] [--fetch] [--pending]   each topic with its worked-out state (not the
 //                                            archived ones), from the store's last fetched copy (--fetch:
@@ -246,6 +253,8 @@ const hubMover = process.argv[2] === "to-hub" ? await import("./backlog-to-hub.m
 const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") : null;
 // Loaded only for the prefs commands.
 const prefsCopy = process.argv[2] === "prefs" ? await import("./prefs-copy.mjs") : null;
+// Loaded only for the memory commands.
+const memoryCopy = process.argv[2] === "memory" ? await import("./memory-copy.mjs") : null;
 // Loaded only for unblock: the pass, the fleet's digest reader and the message sender.
 const unblocking =
   process.argv[2] === "unblock"
@@ -363,6 +372,7 @@ function parseArgs(argv) {
         "tell",
         "refreeze",
         "pending",
+        "quiet",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -2182,6 +2192,23 @@ function prefs(pos, opts) {
   if (r.code) process.exitCode = r.code;
 }
 
+/** `memory sync|status`: the project's Claude memory through its store (memory-copy.mjs). */
+function memory(pos, opts) {
+  const c = /** @type {NonNullable<typeof memoryCopy>} */ (memoryCopy);
+  const [sub] = pos;
+  const how = opts["config-dir"] ? { configDir: resolve(opts["config-dir"]) } : {};
+  const r =
+    sub === "sync"
+      ? c.sync(config, mainCheckout, how)
+      : sub === "status"
+        ? c.status(config, mainCheckout, how)
+        : null;
+  if (!r) throw new fmt.BacklogError(`unknown memory command "${sub ?? ""}" (sync, status)`);
+  // A skipped sync (busy) is the one line --quiet still prints.
+  if (opts.quiet && r.status !== "busy") return;
+  for (const line of r.lines) console.log(line);
+}
+
 // ---- usage -----------------------------------------------------------------
 
 /**
@@ -2988,6 +3015,8 @@ function main() {
       return plans(pos, opts);
     case "prefs":
       return prefs(pos, opts);
+    case "memory":
+      return memory(pos, opts);
     case "unblock":
       return unblock(opts);
     case "archive": {

@@ -1,6 +1,7 @@
 // The slice fields parser, through its exports and its command line.
 import { execFileSync, spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { runGroup } from "./test-temp.mjs";
 import {
   formatFields,
   lineAnchors,
@@ -73,6 +74,14 @@ Stack: no · Reads: none · Tests: unit · Check: a.test.mjs (new), b.test.mjs
 ## Slice 18: Check a command with a subshell
 
 Stack: no · Reads: none · Tests: unit · Check: pnpm format:check && (pnpm docs:budget)
+
+## Slice 19: Check a backticked command
+
+Stack: no · Reads: none · Tests: unit · Check: \`pnpm exec tsc --noEmit\`
+
+## Slice 20: Check backticked files
+
+Stack: no · Reads: none · Tests: unit · Check: \`loops/x.test.mjs\`, \`loops/y.test.mjs\` (new)
 
 ## Slice 13: Sonnet
 
@@ -164,6 +173,15 @@ describe("sliceFields", () => {
     expect(sliceFields(plan, 18).check).toEqual(["pnpm format:check && (pnpm docs:budget)"]);
     const none = spawnSync("node", [CLI, "15", "--get", "check"], { input: plan, encoding: "utf8" });
     expect([none.status, none.stdout, none.stderr]).toEqual([0, "\n", ""]);
+  });
+
+  it("reads a backticked Check as its bare command or files, inner backticks kept (RISA-1987)", () => {
+    expect(sliceFields(plan, 19).check).toEqual(["pnpm exec tsc --noEmit"]);
+    expect(sliceFields(plan, 20).check).toEqual(["loops/x.test.mjs", "loops/y.test.mjs"]);
+    const get = runGroup("node", [CLI, "19", "--get", "check"], { input: plan, encoding: "utf8" });
+    expect([get.stdout, get.stderr]).toEqual(["pnpm exec tsc --noEmit\n", ""]);
+    const inner = "## Slice 1: x\n\nStack: no · Reads: a · Tests: unit · Check: echo `date` done\n";
+    expect(sliceFields(inner, 1).check).toEqual(["echo `date` done"]);
   });
 
   it("knows Model: sonnet parses, no field reads opus, any other model is an error", () => {

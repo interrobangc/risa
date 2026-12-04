@@ -1027,6 +1027,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       text:
         "// The permission mode session.sh gives claude.\n" +
         'for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), join(main, "loops", f));\n' +
+        'copyLoopsFolders(join(main, "loops"));\n' +
         'spawnSync("bash", [join(main, "loops/prd.sh"), "recover"]);\n',
     },
   ];

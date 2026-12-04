@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.9.0
+
 - **`risa <command> --help` and an unknown command:** `--help` now prints help for every command the help text covers (`risa account --help` and `risa lease --help` ran the command); an unknown command prints one line naming the nearest, `risa: unknown command '<word>' (nearest: <command>); risa help lists them`, and exits 1, in place of the whole usage. A project does nothing (RISA-1902).
 - **Docs:** machinery.md gains _The route table_, a new command's one entry in `loops/routes.ts`; README's _Develop_ gives the TypeScript rules (RISA-1902).
 

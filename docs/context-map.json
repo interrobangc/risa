@@ -224,6 +224,8 @@
         "loops/sync-changelog.mjs",
         "loops/tag-proposal.mjs",
         "loops/unsynced.sh",
+        "loops/workspace-steps.mjs",
+        "loops/workspace.mjs",
         "release/"
       ]
     },
