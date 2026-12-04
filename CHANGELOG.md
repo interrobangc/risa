@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **Command router, part 3:** 16 small commands of `loops/prd.sh` (ask, asks, answer, skeptic, notice, watch, status-trim, anchors, metrics, wait, queue, slice, start, status-watch, tier, test-db) now run in TypeScript (`loops/arms.ts`). No command, flag or output changes. A project does nothing (RISA-1985).
+
 ## v0.11.0
 
 - **Role prompts no longer send a role to another role's whole handbook** (the planner's reading, the report rule, the fix-topic pointers): no command or config change. A project's backlog additions no longer reach its planner, so a rule there meant for planners (a triage note, how the tracker is changed) moves into its planner additions; a project that keeps a prompt golden regenerates it (`node loops/project-check.mjs --write-golden`) at its next release (RISA-2088).
