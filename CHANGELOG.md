@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.11.2
+
 ### Changes a project may need to act on
 
 - **`tier` and `test-db` are TypeScript:** their glue moves into `loops/arms.ts`, their `prd.sh` arms are removed and their routes become `ts`; `tier` proposes as `propose_tier` did, with the backlog run on `backlog_config`'s environment, and `test-db` runs the `testDb` hook in a fresh strict bash from the config's main checkout, so check that the `testDb` hook runs there (RISA-1985)
