@@ -8,12 +8,14 @@ import { backlogIds } from "./config.mjs";
 import {
   citations,
   citedParts,
+  commitTail,
   DECISIONS_WHOLE,
   sliceBrief,
+  sliceItems,
   sliceSection,
   squeezeTables,
 } from "./slice-brief.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./slice-brief.mjs", import.meta.url).pathname;
 
@@ -69,6 +71,50 @@ describe("sliceSection", () => {
   it("carries the plan's architectural decisions", () => {
     const s = sliceSection("# P\n\n## Architectural decisions\n\n- One rule.\n\n## Slice 1: A\n\nText.\n", 1);
     expect(s.architecture).toBe("- One rule.");
+  });
+});
+
+describe("the plan's rules every slice follows (RISA-2002)", () => {
+  const rulesPlan =
+    "# P\n\n## Rules every slice follows\n\n- Use the shared helper.\n\n## Slice 1: A\n\nText.\n";
+
+  it("embeds a rules section above the slices in the brief", () => {
+    const out = sliceBrief({ planText: rulesPlan, prdText: "", n: 1, topic: "P" });
+    expect(out).toContain("----- plans/P-plan.md: _Rules every slice follows_\n- Use the shared helper.");
+  });
+
+  it("leaves a plan without one unchanged", () => {
+    expect(sliceBrief({ planText: plan, prdText: "", n: 2, topic: "P" })).toBe(
+      "----- plans/P-plan.md: Wave 1, its intro\nWave one's intro.\n\n" +
+        "----- plans/P-plan.md: slice 2's section\n### Slice 2: Second\n\nSlice two's text.\n\n----- end\n",
+    );
+  });
+});
+
+describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
+  const ids = backlogIds({ backlog: { idPrefix: "RISA" } });
+
+  it("reads the Build lead's ids, not those its text cites", () => {
+    expect(sliceItems("**Build (RISA-12):** like RISA-7 did.", ids)).toEqual(["RISA-12"]);
+    expect(sliceItems("Stack: no\n\n**Build:** the fix (RISA-12).", ids)).toEqual(["RISA-12"]);
+    expect(sliceItems("No build lead (RISA-12).", ids)).toEqual([]);
+  });
+
+  it("names the ids for the subject, or says to ask the orchestrator", () => {
+    expect(commitTail(3, ["RISA-12"])).toBe(", ending `(slice 3, RISA-12)`");
+    const none = commitTail(3, []);
+    expect(none).toMatch(/ask your orchestrator/);
+    expect(none).not.toMatch(/-n\b|<n>/);
+  });
+
+  it("prints the commit line's end from the command line", () => {
+    const id = `${backlogIds().prefix}12`;
+    const fixes = `# P\n\n## Slice 1: A\n\n**Build (${id}):** x.\n\n## Slice 2: B\n\nNo id.\n`;
+    const one = runGroup("node", [CLI, "1", "P", "--commit"], { input: fixes, encoding: "utf8" });
+    expect(one.status).toBe(0);
+    expect(one.stdout).toContain(`(slice 1, ${id})`);
+    const two = runGroup("node", [CLI, "2", "P", "--commit"], { input: fixes, encoding: "utf8" });
+    expect(two.stdout).toMatch(/ask your orchestrator/);
   });
 });
 
