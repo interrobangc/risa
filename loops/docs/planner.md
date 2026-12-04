@@ -1,6 +1,6 @@
 # Planner handbook
 
-For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/plan-<topic>` (stackless, from the trunk). Read `{{prd}} doc backlog` too: you triage items into the topic.
+For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/plan-<topic>` (stackless, from the trunk). You triage the topic's items into it with `{{backlog}} set <id> prd=<topic> status=triaged --note "<why>"`, the note saying why.
 
 ## From idea to plan
 
@@ -11,7 +11,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 3. **PRD:** `plans/<topic>-prd.md`, opening with a _Decisions_ table (below), then _The PRD's shape_. No GitHub issues.
 4. **Plan:** cut it into tracer-bullet slices in `plans/<topic>-plan.md`.
 5. **The skeptic pass** (below), then land and report.
-6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator (`{{prd}} doc orchestrator`). When it's done, its decisions move into the area docs.
+6. **Loops** run the slices, one agent per slice, under the PRD's orchestrator. When it's done, its decisions move into the area docs.
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on opus, or Fable for a `design-fable` row (`--model` overrides).
 
