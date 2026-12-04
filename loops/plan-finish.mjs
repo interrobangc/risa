@@ -10,10 +10,20 @@
 // (`prd set <topic> flags-=draft`), keeping its other flags. A row without `draft`
 // (planned before the flag) is judged only for the leak.
 //
+// The card gate (card-gate): after the skeptic's verdict passes, a `draft` row neither
+// `standing` nor `replan`, with `planning.card` not false, needs its PRD as saved to carry
+// a `## Card` section that verifies (card-gate.mjs verifyCard, on the asks folder every asks
+// reader uses); a draft or `replan` row whose PRD carries one anyway is verified the same
+// way. Unless --check, a verified card is stamped (stampCard: `planned` on an unanswered
+// card, the topic's late cards dismissed) before draft is cleared; a finish stopped between
+// the two is simply run again. A card refusal, the hub unreachable included, has its own
+// cause (`cause: "card"`, exit CARD_EXIT).
+//
 // CLI:
 //   node plan-finish.mjs <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check]
 //       finish TOPIC's plan; --check judges only, clearing nothing. Exit 1 with the
-//       reason on stderr on a refusal, 2 on a usage or read failure.
+//       reason on stderr on a refusal, 3 (CARD_EXIT) on a card refusal, 2 on a usage or
+//       read failure.
 //   node plan-finish.mjs --start <topic> [--skeptic-dir D]   stamp the draft's start
 //       (skeptics.mjs markPlanStart).
 // The skeptic dir is --skeptic-dir, else RISA_SKEPTIC_DIR, else the main checkout's
@@ -22,12 +32,20 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { asksDir as mainAsksDir, stampCard, verifyCard } from "./card-gate.mjs";
+import { NO_CARD_WAIT, sectionOf } from "./card-section.mjs";
 import { loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
-import { planHome } from "../backlog/plan-home.mjs";
+import { planHome, planText as savedPlanText } from "../backlog/plan-home.mjs";
 import { SkepticError, markPlanStart, planVerdict } from "./skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
+
+/** The CLI's exit code for a card refusal (land.sh records it under the cause `card`). */
+export const CARD_EXIT = 3;
+
+/** A thrown hub failure (hub-db.mjs's HubDown or HubOld), by name: the card couldn't be read. */
+const hubFailed = (e) => e instanceof Error && (e.name === "HubDown" || e.name === "HubOld");
 
 /** Run the backlog in REPO; its stdout, or throws with its stderr. */
 const backlog = (repo, args) => {
@@ -56,10 +74,14 @@ export function plansLeak(repo, trunk, branch, plans) {
  * Judge, and unless CHECK finish, TOPIC's plan.
  * @param {{ topic: string, branch?: string | null, config: Record<string, any>, repo?: string,
  *   trunk?: string, skepticDir: string, check?: boolean,
- *   rows?: () => { topic: string, flags?: string[] }[], prdSet?: (topic: string, change: string) => void }} input
+ *   rows?: () => { topic: string, flags?: string[] }[], prdSet?: (topic: string, change: string) => void,
+ *   home?: () => string, planText?: () => string | null, asksDir?: () => string, now?: number }} input
  *   rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
- *   to plan-home.mjs's planHome (the leak check is only a store topic's).
- * @returns {{ ok: true, cleared: boolean, verdict: object | null } | { ok: false, reason: string }}
+ *   to plan-home.mjs's planHome (the leak check is only a store topic's); planText to the
+ *   PRD as saved (plan-home.mjs's planText: the store's copy, or BRANCH's for a repo topic);
+ *   asksDir to card-gate.mjs's.
+ * @returns {{ ok: true, cleared: boolean, verdict: object | null, card?: object | null }
+ *   | { ok: false, reason: string, cause?: "card" }}
  */
 export function finishPlan({
   topic,
@@ -72,6 +94,9 @@ export function finishPlan({
   rows = () => JSON.parse(backlog(repo, ["prd", "list", "--json"])),
   prdSet = (t, change) => backlog(repo, ["prd", "set", t, change]),
   home = () => planHome(config, topic),
+  planText = () => savedPlanText(config, repo, topic, "prd", branch ? { ref: branch } : {}),
+  asksDir = () => mainAsksDir(process.env, repo),
+  now = Date.now(),
 }) {
   const row = rows().find((r) => r.topic === topic) ?? null;
   if (!row && !branch) return { ok: false, reason: `${topic} has no registry row and no plan branch` };
@@ -84,10 +109,10 @@ export function finishPlan({
       };
   }
   const flags = row?.flags ?? [];
-  if (!flags.includes("draft")) return { ok: true, cleared: false, verdict: null };
-  const verdict = planVerdict(skepticDir, topic);
+  const draft = flags.includes("draft");
+  const verdict = draft ? planVerdict(skepticDir, topic) : null;
   const passes = verdict?.verdict === "go" || (verdict?.verdict === "send-back" && flags.includes("hold"));
-  if (!passes) {
+  if (draft && !passes) {
     const said = !verdict
       ? "no plan skeptic verdict since its draft began"
       : `the plan skeptic's newest verdict is ${verdict.id}'s ${verdict.verdict}, and the row isn't held`;
@@ -96,9 +121,46 @@ export function finishPlan({
       reason: `${topic}'s plan is a draft: ${said}. Run the skeptic (\`${toolCmd.prd} prompt skeptic plan\`) and record its verdict, then land`,
     };
   }
-  if (check) return { ok: true, cleared: false, verdict };
+  const gate = row && config.planning?.card !== false && (draft || flags.includes("replan"));
+  const required = gate && draft && !flags.includes("standing") && !flags.includes("replan");
+  /** @param {string} reason */
+  const refuse = (reason) => ({
+    ok: /** @type {const} */ (false),
+    reason,
+    cause: /** @type {const} */ ("card"),
+  });
+  const unread = (/** @type {Error} */ e) =>
+    refuse(
+      `${topic}'s card could not be read (${e.message}): the hub must be reachable to finish a plan, so rerun once it is`,
+    );
+  let card = null;
+  if (gate) {
+    try {
+      const text = planText();
+      if (required || (text != null && sectionOf(text))) {
+        const dir = asksDir();
+        const v = verifyCard(text, { dir, topic, unwaitedOk: () => flags.includes(NO_CARD_WAIT) });
+        if (!v.ok) return refuse(v.reason);
+        card = { dir, ask: v.ask };
+      }
+    } catch (e) {
+      if (hubFailed(e)) return unread(/** @type {Error} */ (e));
+      throw e;
+    }
+  }
+  if (check) return { ok: true, cleared: false, verdict, card: card?.ask ?? null };
+  if (card) {
+    try {
+      const stamped = stampCard(card.dir, card.ask, { topic, now });
+      if (!stamped.ok) return refuse(stamped.reason);
+    } catch (e) {
+      if (hubFailed(e)) return unread(/** @type {Error} */ (e));
+      throw e;
+    }
+  }
+  if (!draft) return { ok: true, cleared: false, verdict: null, card: card?.ask ?? null };
   prdSet(topic, "flags-=draft");
-  return { ok: true, cleared: true, verdict };
+  return { ok: true, cleared: true, verdict, card: card?.ask ?? null };
 }
 
 /** The main checkout's .loops/.skeptic, from the worktree list of the current directory. */
@@ -143,10 +205,11 @@ function main(argv) {
   });
   if (!result.ok) {
     console.error(result.reason);
-    return 1;
+    return result.cause === "card" ? CARD_EXIT : 1;
   }
   if (result.verdict)
     console.log(`${topic}'s plan: skeptic ${result.verdict.id} said ${result.verdict.verdict}`);
+  if (result.card) console.log(`${topic}'s card: ${result.card.id}`);
   if (result.cleared) console.log(`${topic}: no longer a draft in the PRD registry`);
   return 0;
 }

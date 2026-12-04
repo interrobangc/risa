@@ -24,6 +24,7 @@ const CAUSES = [
   "precondition",
   "resume",
   "skeptic",
+  "card",
   "tier",
   "tip-moved",
   "queue",
