@@ -6,9 +6,10 @@
 // entry must start as the route record (sample-project/route-golden.txt) says, replacing
 // the front door's process; a bash entry gets prd.sh with the arguments and environment
 // as received.
-import { execFileSync } from "node:child_process";
 import {
+  accessSync,
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -17,7 +18,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { recordOf, unknownLine } from "./route.ts";
@@ -86,15 +87,34 @@ if (process.env.NOTICE_FAIL) { process.stderr.write("the board broke\\n"); proce
 process.stdout.write("notice: a line from the board\\n");
 `;
 
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
-  execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" });
+/** git in a process group of its own (runGroup); throws on a non-zero exit, as execFileSync did. */
+const gitRun = (/** @type {string[]} */ a) => {
+  const r = runGroup("git", a, { encoding: "utf8", limit: 60 });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.status ?? r.signal}\n${r.stderr}`);
+  return String(r.stdout);
+};
+const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => gitRun(["-C", cwd, ...a]);
+
+/** The first executable NAME on PATH, as `which` finds it, with no child process. */
+function onPath(/** @type {string} */ name) {
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    try {
+      accessSync(join(dir, name), constants.X_OK);
+      return join(dir, name);
+    } catch {
+      // Not here.
+    }
+  }
+  throw new Error(`${name}: not on PATH`);
+}
 
 /** A temp root: `repo` (the fixture repo), `home`, `outside` (no repo), `stubs` (an empty bin folder). */
 function fixture({ warn = false } = {}) {
   const root = realpathSync(testTempDir("cli-"));
   const repo = join(root, "repo");
   mkdirSync(repo);
-  execFileSync("git", ["init", "-q", "-b", NAMES.trunk, repo]);
+  gitRun(["init", "-q", "-b", NAMES.trunk, repo]);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
@@ -411,7 +431,7 @@ describe("the front door's steps before a start", () => {
     const nobash = join(f.root, "nobash");
     mkdirSync(nobash);
     symlinkSync(process.execPath, join(nobash, "node"));
-    symlinkSync(execFileSync("which", ["git"], { encoding: "utf8" }).trim(), join(nobash, "git"));
+    symlinkSync(onPath("git"), join(nobash, "git"));
     const doc = run(f, ["doc", "x"]);
     expect(doc).toMatchObject({
       status: 127,

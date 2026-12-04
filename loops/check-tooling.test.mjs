@@ -16,7 +16,7 @@ import {
   usageChange,
 } from "./check-tooling.mjs";
 import { scriptTests } from "./check-plan.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
 
@@ -459,7 +459,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   const repoDiff = (before, after) => {
     const dir = realpathSync(tempDir("check-tooling-usage-"));
     try {
-      const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       const commit = (files, m) => {
         for (const [f, text] of Object.entries(files)) {
           mkdirSync(join(dir, f, ".."), { recursive: true });

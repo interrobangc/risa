@@ -2,7 +2,6 @@
 // loops/, each fixture runs `source loops/lib.sh` and here.ts in the same folder with the
 // same environment, and every fact (and every failure's stderr and exit code) must agree.
 // The parity test goes when lib.sh does.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -11,7 +10,13 @@ import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = dirname(new URL(import.meta.url).pathname);
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+/** git in a process group of its own (runGroup); throws on a non-zero exit, as execFileSync did. */
+const gitRun = (/** @type {string[]} */ a) => {
+  const r = runGroup("git", a, { encoding: "utf8", limit: 60 });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.status ?? r.signal}\n${r.stderr}`);
+  return String(r.stdout);
+};
+const git = (cwd, ...a) => gitRun(["-C", cwd, ...a]).trim();
 
 // here_session as prd.sh defines it, read from its text (slice 5 deletes it: then null).
 const SESSION_FN =
@@ -96,7 +101,7 @@ beforeAll(() => {
     RISA_MACHINE_CONFIG: machine,
     SHLVL: "1",
   };
-  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  gitRun(["init", "-q", "-b", "dev", main]);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
