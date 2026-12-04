@@ -89,6 +89,7 @@ describe("the plan", () => {
       "state",
       "state",
       "config",
+      "doc",
     ]);
     const moved = migratePlan({
       machine: loadMachineConfig({ env: f.env }),
@@ -312,7 +313,7 @@ describe("the command, run through bin/risa", () => {
     return out;
   };
 
-  it("prints the moves from a folder that is no repo and changes nothing; the real run refuses, exit 2", () => {
+  it("prints the moves from a folder that is no repo and changes nothing; a wrong word exits 2", () => {
     const f = home();
     writeFileSync(
       f.env.RISA_SERVICES_CONFIG ?? "",
@@ -336,8 +337,7 @@ describe("the command, run through bin/risa", () => {
     expect(dry.status, String(dry.stderr)).toBe(0);
     expect(dry.stdout).toContain(`${f.acme} -> ${join(f.root, "acme")}`);
     expect(dry.stdout).toContain(`${f.console} -> ${join(f.root, "acme-console")}`);
-    const real = run("migrate");
-    expect(real.status).toBe(2);
+    expect(run("migrate", "--bogus").status).toBe(2);
     expect(run().status).toBe(2);
     expect(run("nosuch").status).toBe(2);
     expect(snapshot(f.h)).toEqual(before);

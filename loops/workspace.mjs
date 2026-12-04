@@ -6,7 +6,15 @@
 //       `from -> to` or `already there`, each step, what would refuse a real run now
 //       (the plan's problems and blockers, each ending with the command that clears it)
 //       and the other files that name an old path; changes nothing, exit 0
-//   risa workspace migrate             not in this release: refused, exit 2
+//   risa workspace migrate             the move: with any problem or blocker (with a
+//       journal, the plan is the journal's and each project is checked at whichever of its
+//       paths exists) each is printed and nothing changes, exit 1; else every step runs (a
+//       failure names the step and its error, the journal stays, exit 1), then what is left
+//       for the user: per moved project `risa recover` and `risa service restart <name>`
+//       per service, the Claude folders left behind or not moved, the files still naming an
+//       old path, the fleet folder's one trust prompt; the journal goes, exit 0. Nothing to
+//       move: the fleet folder's CLAUDE.md alone is written, exit 0.
+//       RISA_WORKSPACE_STOP_AFTER=<step id> (tests): exit 3 after that step, journal kept.
 //   risa workspace add <git url> [--name <name>] [--yes]
 //       clone a project into a holding folder (~/.risa/incoming/, on the fleet folder's
 //       filesystem), show its Claude hooks, and on a yes (typed at a terminal, or
@@ -29,14 +37,13 @@
 //   a landing); Risa running from a checkout to move (this command's own folder, or the
 //   autostart job's). Every reader is injectable.
 // - otherMentions(plan, env): files no step rewrites that name an old path: the JSON
-//   files directly under ~/.risa but the machine config and the services file, the user's
-//   own Claude doc, each Claude home's settings file, each checkout's local Claude
-//   settings.
+//   files directly under ~/.risa but the machine config, the services file and the
+//   journal, the user's own Claude doc, each Claude home's settings file, each
+//   checkout's local Claude settings.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { folderPath } from "./account-links.mjs";
 import { jobToolOf, where } from "./autostart.mjs";
 import { lockHolder } from "./dispatch.mjs";
 import { claudeName as hostClaudeName, serviceHost } from "./host.mjs";
@@ -47,7 +54,17 @@ import { servicesHere } from "./service-cli.mjs";
 import { servicesPath } from "./service-config.mjs";
 import { stateOf } from "./service-state.mjs";
 import { cwdOf as sessionCwdOf, processTable, runs } from "./sessions.mjs";
-import { isInside, migratePlan, realish } from "./workspace-steps.mjs";
+import {
+  autostartState,
+  claudeHomes,
+  dropJournal,
+  isInside,
+  journalPath,
+  migratePlan,
+  readJournal,
+  realish,
+  runSteps,
+} from "./workspace-steps.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
@@ -57,14 +74,12 @@ import { editJsonFile, projectName, workspaceRoot } from "./workspace-steps.mjs"
 /** This release's root: the folder the running command comes from. */
 const TOOL_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-export const USAGE = `usage: risa workspace migrate --dry-run
+export const USAGE = `usage: risa workspace migrate [--dry-run]
        risa workspace add <git url> [--name <name>] [--yes]
   migrate --dry-run   show every move and rewrite, and what would refuse a real run now; changes nothing
+  migrate             move every project into the fleet folder (refused while anything runs)
   add                 clone a project, show its Claude hooks, and on your yes put it in the fleet folder and register it
   Run it from the home folder, where no project's pin applies.`;
-
-/** The refusal of a real run until the move lands. */
-export const NOT_YET = "risa workspace migrate: not in this release: use --dry-run";
 
 /** @typedef {Record<string, string | undefined>} Env */
 /** @typedef {import("./workspace-steps.mjs").Plan} Plan */
@@ -203,23 +218,16 @@ export function blockers({
   return out;
 }
 
-/** The Claude homes: ~/.claude, the machine's accounts' folders, the repos' claudeConfigDirs. */
-function claudeHomes(/** @type {Env} */ env) {
-  const home = env.HOME || homedir();
-  const dirs = [join(home, ".claude")];
-  if (env.CLAUDE_CONFIG_DIR) dirs.push(resolve(env.CLAUDE_CONFIG_DIR));
+/** The Claude homes (workspace-steps.mjs's claudeHomes), with the machine config when it loads. */
+function claudeHomesOf(/** @type {Env} */ env) {
+  /** @type {any} */
+  let machine = null;
   try {
-    const m = loadMachineConfig({ env });
-    for (const a of m?.accounts ?? []) dirs.push(folderPath(a.dir, /** @type {NodeJS.ProcessEnv} */ (env)));
-    for (const r of m?.repos ?? []) {
-      const c = r.claudeConfigDir;
-      for (const d of typeof c === "string" ? [c] : c ? Object.values(c) : [])
-        dirs.push(folderPath(d, /** @type {NodeJS.ProcessEnv} */ (env)));
-    }
+    machine = loadMachineConfig({ env });
   } catch {
-    // No machine config to read: the default home alone.
+    // No machine config to read: the homes the environment names.
   }
-  return [...new Set(dirs)];
+  return claudeHomes({ machine, env });
 }
 
 const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -237,7 +245,7 @@ export function otherMentions(plan, env = process.env) {
   const home = env.HOME || homedir();
   const risaDir = join(home, ".risa");
   const skip = new Set(
-    [machineConfigPath(env), servicesPath(env)].filter(Boolean).map((p) => real(String(p))),
+    [machineConfigPath(env), servicesPath(env), journalPath(env)].filter(Boolean).map((p) => real(String(p))),
   );
   /** @type {string[]} */
   const files = [];
@@ -248,7 +256,7 @@ export function otherMentions(plan, env = process.env) {
     // No ~/.risa.
   }
   files.push(join(home, ".claude", "CLAUDE.md"));
-  for (const d of claudeHomes(env)) files.push(join(d, "settings.json"));
+  for (const d of claudeHomesOf(env)) files.push(join(d, "settings.json"));
   for (const r of moving)
     for (const dir of [r.from, r.to]) files.push(join(dir, ".claude", "settings.local.json"));
   return [...new Set(files)].filter((f) => {
@@ -520,12 +528,19 @@ function addMain(args, { env, out, err, ask }) {
 /**
  * The command. Returns its exit code.
  * @param {string[]} argv the words after `workspace`
- * @param {{ env?: Env, out?: (s: string) => void, err?: (s: string) => void, ask?: Ask }} [io]
- *   ASK: `add`'s question at the terminal (null: no terminal)
+ * @param {{ env?: Env, out?: (s: string) => void, err?: (s: string) => void, ask?: Ask,
+ *   readers?: Partial<Parameters<typeof blockers>[0]> }} [io]
+ *   ASK: `add`'s question at the terminal (null: no terminal); READERS: blockers' readers
  */
 export function main(
   argv,
-  { env = process.env, out = (s) => console.log(s), err = (s) => console.error(s), ask = terminalAsk() } = {},
+  {
+    env = process.env,
+    out = (s) => console.log(s),
+    err = (s) => console.error(s),
+    ask = terminalAsk(),
+    readers = {},
+  } = {},
 ) {
   const [verb, ...rest] = argv;
   if (verb === "help" || verb === "--help" || verb === "-h") {
@@ -537,10 +552,6 @@ export function main(
     err(USAGE);
     return 2;
   }
-  if (!rest.includes("--dry-run")) {
-    err(NOT_YET);
-    return 2;
-  }
   let machine;
   try {
     machine = loadMachineConfig({ env });
@@ -549,11 +560,113 @@ export function main(
     err(`risa workspace: the machine config doesn't load: ${e.message}`);
     return 2;
   }
-  const plan = migratePlan({ machine, env });
-  const moving = plan.repos.some((r) => r.state === "move");
-  const blocked = moving ? blockers({ plan, env }) : [];
-  const mentions = otherMentions(plan, env);
-  for (const l of dryRunLines({ plan, blocked, mentions })) out(l);
+  const autostart = () => autostartState(env);
+  if (rest.includes("--dry-run")) {
+    const plan = migratePlan({ machine, env, autostart });
+    const moving = plan.repos.some((r) => r.state === "move");
+    const blocked = moving ? blockers({ ...readers, plan, env }) : [];
+    const mentions = otherMentions(plan, env);
+    for (const l of dryRunLines({ plan, blocked, mentions })) out(l);
+    return 0;
+  }
+  return migrateMain({ machine, env, out, err, readers, autostart });
+}
+
+/** The fleet folder's CLAUDE.md written, with the line for one that is the user's. */
+function writeDocFor(
+  /** @type {string} */ root,
+  /** @type {Env} */ env,
+  /** @type {(s: string) => void} */ out,
+) {
+  let machine = null;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch {
+    // Read as none: the doc lists no project.
+  }
+  const result = writeFleetDoc(root, { machine, env });
+  if (result === "kept") out(`${join(root, "CLAUDE.md")} is not Risa's (no marker line): left as it is`);
+  return result;
+}
+
+/** The services the services file opts the project at DIR into, by name, or []. */
+function serviceNames(/** @type {string} */ dir, /** @type {Env} */ env) {
+  try {
+    const file = servicesPath(env);
+    const repos = file ? JSON.parse(readFileSync(file, "utf8"))?.repos : null;
+    const entry = Array.isArray(repos)
+      ? repos.find((/** @type {any} */ r) => typeof r?.path === "string" && resolve(r.path) === dir)
+      : null;
+    return entry?.services && typeof entry.services === "object" ? Object.keys(entry.services) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `risa workspace migrate`, the real run. Returns its exit code.
+ * @param {{ machine: any, env: Env, out: (s: string) => void, err: (s: string) => void,
+ *   readers: Partial<Parameters<typeof blockers>[0]>, autostart: () => unknown }} o
+ */
+function migrateMain({ machine, env, out, err, readers, autostart }) {
+  const hadJournal = !!readJournal(env);
+  const plan = migratePlan({ machine, env, autostart });
+  const moving = plan.repos.filter((r) => r.state === "move");
+  if (!moving.length && !plan.problems.length) {
+    out("Nothing to move: every project is in the fleet folder.");
+    writeDocFor(plan.root, env, out);
+    if (hadJournal) dropJournal(env);
+    return 0;
+  }
+  const refusals = [...plan.problems, ...(moving.length ? blockers({ ...readers, plan, env }) : [])];
+  if (refusals.length) {
+    err(
+      `risa workspace migrate: refused${plan.journal ? " (a run stopped part way: its journal stays)" : ""}:`,
+    );
+    for (const l of refusals) err(`  ${l}`);
+    return 1;
+  }
+  if (plan.journal) out("Finishing the move a run stopped part way (its journal).");
+  const stopAfter = env.RISA_WORKSPACE_STOP_AFTER || undefined;
+  /** @type {import("./workspace-steps.mjs").StepResult[]} */
+  let results;
+  try {
+    results = runSteps(plan, {
+      env,
+      stopAfter,
+      autostart,
+      log: (l) => out(`  ${l}`),
+      writeDoc: (root) => writeDocFor(root, env, out),
+    });
+  } catch (e) {
+    const step = /** @type {any} */ (e)?.step ?? "a step";
+    const message = e instanceof Error ? e.message : String(e);
+    err(
+      `risa workspace migrate: ${step} failed: ${message.startsWith(`${step}: `) ? message.slice(step.length + 2) : message}`,
+    );
+    err("Run it again once that is fixed: it carries on from where it stopped.");
+    return 1;
+  }
+  if (stopAfter && results.at(-1)?.id === stopAfter && results.length < plan.steps.length) {
+    out(`stopped after ${stopAfter} (RISA_WORKSPACE_STOP_AFTER): the journal stays`);
+    return 3;
+  }
+  out(`Moved into ${plan.root}. Left for you:`);
+  for (const r of moving) {
+    out(`  cd ${r.to} && risa recover`);
+    for (const name of serviceNames(r.to, env)) out(`  cd ${r.to} && risa service restart ${name}`);
+  }
+  for (const r of results) {
+    if (!r.home) continue;
+    const projects = join(r.home, "projects");
+    for (const n of r.leftBehind ?? [])
+      out(`  ${join(projects, n)}: left behind (the new folder already had these files); merge or remove it`);
+    for (const n of r.notMoved ?? [])
+      out(`  ${join(projects, n)}: not moved (another folder of the checkout); yours to keep or remove`);
+  }
+  for (const f of otherMentions(plan, env)) out(`  ${f} still names an old path: yours to edit`);
+  out(`  Claude asks once to trust ${plan.root} the first time you open it there.`);
+  dropJournal(env);
   return 0;
 }
 
