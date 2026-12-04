@@ -391,7 +391,7 @@ arg x
 env RISA_MACHINE_CONFIG=
 env RISA_NO_PIN=1
 ===== risa release alpha --beta (exit 0)
-file loops/release-cmd.mjs
+file loops/landing/release-cmd.ts
 arg alpha
 arg --beta
 env RISA_MACHINE_CONFIG=

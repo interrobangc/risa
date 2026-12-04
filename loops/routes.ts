@@ -216,6 +216,6 @@ export const routes: Route[] = [
   }),
   node("fleet", "fleet", "loops/fleet.mjs", { defaults: [skepticDir], main: "after", gone: true }),
   node("db", "store", "loops/db-cli.mjs", { main: "after" }),
-  node("release", "landing", "loops/release-cmd.mjs"),
+  node("release", "landing", "loops/landing/release-cmd.ts"),
   ts("help", "commands", "loops/usage.ts", { spellings: ["-h", "--help"], help: "self", gone: true }),
 ];

@@ -8,20 +8,17 @@
 //                          v<x>  shipped <at>  safe <at> by <who> | not safe
 //
 // The records live only on the hub (loops/releases.mjs): a down hub exits 2 with its line.
-import { HubDown } from "./hub-db.mjs";
-import { isMain } from "./is-main.mjs";
-import { compareVersions } from "./link-check.mjs";
-import { listReleases, markSafe } from "./releases.mjs";
+import { HubDown } from "../hub-db.mjs";
+import type { HubKindOpts } from "../hub-kinds.mjs";
+import { isMain } from "../is-main.mjs";
+import { compareVersions } from "../link-check.mjs";
+import { listReleases, markSafe } from "../releases.mjs";
+import type { Release } from "../releases.mjs";
 
 const USAGE = "usage: risa release safe <version> [--project P] [--by WHO] | risa release list [--project P]";
 
-/**
- * One line per release of PROJECT, oldest version first.
- * @param {string} project
- * @param {import("./releases.mjs").Release[]} releases
- * @returns {string[]}
- */
-export function listLines(project, releases) {
+/** One line per release of PROJECT, oldest version first. */
+export function listLines(project: string, releases: Release[]): string[] {
   return releases
     .filter((r) => r.project === project)
     .sort((a, b) => compareVersions(a.version, b.version))
@@ -34,15 +31,14 @@ export function listLines(project, releases) {
 /**
  * Run `risa release ARGV`; returns the exit code. OPTS inject the hub (loops/hub-kinds.mjs's
  * options) and the output.
- * @param {string[]} argv
- * @param {import("./hub-kinds.mjs").HubKindOpts & { out?: (line: string) => void, err?: (line: string) => void }} [opts]
- * @returns {number}
  */
-export function releaseMain(argv, opts = {}) {
+export function releaseMain(
+  argv: string[],
+  opts: HubKindOpts & { out?: (line: string) => void; err?: (line: string) => void } = {},
+): number {
   const { out = (l) => console.log(l), err = (l) => console.error(l), ...hub } = opts;
   const [verb, ...rest] = argv;
-  /** @type {string[]} */
-  const words = [];
+  const words: string[] = [];
   const flags = { project: "risa", by: "backlog" };
   let byGiven = false;
   for (let i = 0; i < rest.length; i++) {
@@ -82,8 +78,7 @@ export function releaseMain(argv, opts = {}) {
   return usage(err);
 }
 
-/** @param {(line: string) => void} err */
-function usage(err) {
+function usage(err: (line: string) => void) {
   err(USAGE);
   return 2;
 }
