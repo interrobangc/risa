@@ -139,12 +139,16 @@ function mainOf(/** @type {string} */ cwd) {
   return common && basename(common) === ".git" ? dirname(common) : cwd;
 }
 
+// The output a spawn may give: `risa job list --all --json` passed spawnSync's 1 MiB default
+// on a machine with a few thousand jobs, and its run failed with ENOBUFS (RISA-2153).
+const maxBuffer = 256 * 1024 * 1024;
+
 const spawnOut = (
   /** @type {{ status: number | null, stdout?: string | null, stderr?: string | null, error?: Error }} */ r,
 ) => ({
   status: r.status,
   stdout: r.stdout ?? "",
-  stderr: r.stderr ?? (r.error ? String(r.error.message) : ""),
+  stderr: [r.stderr ?? "", r.error ? String(r.error.message) : ""].filter(Boolean).join("\n"),
 });
 
 /** The state a `risa job list --json` record reads as, for the facts. */
@@ -174,10 +178,24 @@ export function defaultDeps(over = {}) {
       join(mainDir, ".loops", `${topic}-${n}`),
     run: (/** @type {string[]} */ args, { cwd: at = mainDir } = {}) =>
       spawnOut(
-        spawnSync(RISA_BIN, args, { cwd: at, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }),
+        spawnSync(RISA_BIN, args, {
+          cwd: at,
+          env,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          maxBuffer,
+        }),
       ),
     git: (/** @type {string[]} */ args, /** @type {string} */ at) =>
-      spawnOut(spawnSync("git", args, { cwd: at, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })),
+      spawnOut(
+        spawnSync("git", args, {
+          cwd: at,
+          env,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          maxBuffer,
+        }),
+      ),
     hub: { env, log: () => {} },
     seams: SEAMS,
     ...over,
@@ -202,9 +220,13 @@ export function defaultDeps(over = {}) {
         if (r.status !== 0) throw new Error(`risa job start failed: ${r.stderr.trim()}`);
         return r.stdout.trim().split(/\s+/).pop();
       },
+      // A failed listing throws (the tick logs it): read as no jobs, every job would read live
+      // and a wave would wait on an ended check with no exception raised (RISA-2153).
       list: () => {
         const r = d.run(["job", "list", "--all", "--json"]);
-        return r.status === 0 ? JSON.parse(r.stdout || "[]") : [];
+        if (r.status !== 0)
+          throw new Error(`risa job list failed (exit ${r.status}): ${r.stderr.trim() || "no output"}`);
+        return JSON.parse(r.stdout || "[]");
       },
       stop: (/** @type {string} */ id) => void d.run(["job", "stop", id]),
     };
