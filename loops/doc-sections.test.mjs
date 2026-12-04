@@ -53,9 +53,19 @@ it("finds the section references", () => {
   expect(refs.map((r) => `${r.role} ${r.section}`)).toContain("orchestrator Models");
 });
 
+// Sections only a project's additions have, not the generic doc: each must exist in
+// Risa's own additions for that role (docs/<role>.md). A prompt may name one only
+// behind fix_topics_rule's additions test or in a tool.self branch, where it exists.
+const ADDITIONS_ONLY = ["backlog Fix topics"];
+
 it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) => {
-  const text = readFileSync(new URL(`${role}.md`, docs), "utf8");
-  expect(sectionOf(text, section), `loops/docs/${role}.md has no "${section}" section`).toBeDefined();
+  const inAdditions = ADDITIONS_ONLY.includes(`${role} ${section}`);
+  const file = inAdditions ? new URL(`../docs/${role}.md`, import.meta.url) : new URL(`${role}.md`, docs);
+  const where = inAdditions ? `docs/${role}.md` : `loops/docs/${role}.md`;
+  expect(
+    sectionOf(readFileSync(file, "utf8"), section),
+    `${where} has no "${section}" section`,
+  ).toBeDefined();
 });
 
 // A prompt also cites its own handbook's sections in prose ("the handbook's _Models_"):
