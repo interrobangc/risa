@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "./config.mjs";
 import {
+  CARD_RULE,
   citations,
   citedParts,
   commitTail,
@@ -210,6 +211,37 @@ Store text.
   it("the whole table when _Decisions_ is cited", () => {
     const parts = citedParts(prd, citations("the PRD's _Decisions_ (B-3)"));
     expect(parts.map((p) => p.label)).toEqual(["_Decisions_"]);
+  });
+});
+
+describe("the card in a builder's brief (card-gate)", () => {
+  const state = 'Ask a12 · answered: "Build it as carded"';
+  const quote = "> **Won't do:** the export.";
+  const withCard = (body) =>
+    `# PRD\n\n## Decisions\n\n| Decision | Why | Source |\n| --- | --- | --- |\n| A | x | assumed |\n\n## Card\n\n${state}\n\n${body}\n\n## After\n\nText.\n`;
+  const planOne = "# P\n\n## Slice 1: A\n\nBuilds the _After_ part.\n";
+  const card = (out) => out.split("\n\n----- ").find((b) => b.startsWith("plans/P-prd.md: _Card_"));
+
+  it("embeds the section once under the rule line, whether or not the slice cites it", () => {
+    for (const planText of [planOne, "# P\n\n## Slice 1: A\n\nPer the _Card_ and its _Won't do_.\n"]) {
+      const out = sliceBrief({ planText, prdText: withCard(quote), n: 1, topic: "P" });
+      expect(out.split(state)).toHaveLength(2);
+      expect(out.split(quote)).toHaveLength(2);
+      expect(card(out)).toContain(`${CARD_RULE}\n\n${state}\n\n${quote}`);
+    }
+  });
+
+  it("embeds a card longer than the Decisions limit whole", () => {
+    const long = Array.from({ length: 80 }, (_, k) => `> Line ${k} ${"w".repeat(100)}`).join("\n");
+    expect(long.length).toBeGreaterThan(DECISIONS_WHOLE);
+    expect(card(sliceBrief({ planText: planOne, prdText: withCard(long), n: 1, topic: "P" }))).toContain(
+      long,
+    );
+  });
+
+  it("a PRD without one: no card block", () => {
+    const out = sliceBrief({ planText: planOne, prdText: "# PRD\n\n## After\n\nText.\n", n: 1, topic: "P" });
+    expect(out).not.toContain(CARD_RULE);
   });
 });
 
