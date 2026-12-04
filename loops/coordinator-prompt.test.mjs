@@ -120,6 +120,26 @@ describe("prompt.sh coordinator", () => {
       expect(t, name).toContain(name);
   });
 
+  // session-roles (RISA-2081, RISA-2082): the tag yes, chores and a task's questions.
+  it("opens the ship task on a tag yes once none is open, chores as Sonnet tasks, and settles a task's question", () => {
+    const t = text();
+    const tasks = t.split("\n").find((l) => l.startsWith("- **Tasks**")) ?? "";
+    for (const name of [
+      "**A tag yes:** a dispatcher's message",
+      "opens the ship task with the exact request line it carries",
+      "no `ship-v<x-y-z>` request pending or just opened in `pnpm prd session requests`",
+      "no `backlog-ship-` session in `pnpm prd status | grep backlog-ship-`",
+      "with one open, file nothing",
+      "a chore with known steps",
+      "`pnpm prd session request task <name> --brief <file> --model sonnet`",
+      "**A task's off-path question**",
+      "is yours to settle",
+      "when code must change, open a hotfix",
+      "`pnpm prd hotfix <name> --open` with no `--model`",
+    ])
+      expect(tasks, name).toContain(name);
+  });
+
   it("passes --by user to a hotfix only on the user's own ask (RISA-1599)", () => {
     const t = text();
     expect(t).toContain(
