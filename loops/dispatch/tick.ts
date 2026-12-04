@@ -42,6 +42,7 @@ import { moveStep } from "../machine-move.mjs";
 import { claudeName } from "../host.mjs";
 import { inboxDirOf, inboxUntrusted } from "../open-session.mjs";
 import { plannerModel } from "../planner-model.mjs";
+import { orchestratorModel } from "../lander-model.mjs";
 import { heldText } from "../../backlog/registry.mjs";
 import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../release-cycle.mjs";
@@ -121,6 +122,24 @@ import type { PinMark } from "../pin-bump.mjs";
 import type { Ranks } from "../fleet-records.mjs";
 import type { Pick as DispatchPick } from "../dispatch-pick.mjs";
 import type { RotationGates } from "../dispatch-context.mjs";
+
+/** The project's config, or null when it doesn't load (the orchestrator's model: today's). */
+function configOrNull(env: NodeJS.ProcessEnv) {
+  try {
+    return loadConfig({ env }).config;
+  } catch {
+    return null;
+  }
+}
+
+/** The machine config, or null when there is none or it doesn't load. */
+function machineOrNull(env: NodeJS.ProcessEnv) {
+  try {
+    return loadMachineConfig({ env });
+  } catch {
+    return null;
+  }
+}
 
 // ---- one tick --------------------------------------------------------------------
 
@@ -1058,6 +1077,8 @@ export function tick(
         });
       }
       if (opensOn) out(`  ${session}: on account ${opensOn.account.name} (${opensOn.why})`);
+      // The session's record before this start: a wave handed back (`landerBack`) opens on opus.
+      const before = readRecord(p.sessions, session);
       // An earlier headless run's fields go (session.sh's tab path keeps a record's fields, and
       // a headless launch writes its own), so a tab session, the fallback's too, has none.
       writeRecord(p.sessions, session, {
@@ -1073,7 +1094,18 @@ export function tick(
         account: opensOn?.account.name,
         accountAt: opensOn ? new Date(now).toISOString() : undefined,
       });
-      const model = plannerModel(facts.rows.find((r) => r.topic === topic));
+      const row = facts.rows.find((r) => r.topic === topic);
+      // A planner: its row's model. An orchestrator: lander-model.mjs's answer for its row
+      // (RISA-1884); an unflagged row keeps today's opus, so only the record's `landerBack` goes in.
+      const model =
+        kind === "plan"
+          ? plannerModel(row)
+          : orchestratorModel({
+              row,
+              config: configOrNull(env),
+              machine: machineOrNull(env),
+              record: before ? { landerBack: before.landerBack } : null,
+            });
       // A plan of a draft row restarts its stopped planner: counted once it opened (rule 6),
       // against the count rule 2's reopens share.
       const restarted = () => {

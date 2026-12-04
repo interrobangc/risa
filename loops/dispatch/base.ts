@@ -90,7 +90,10 @@ export function tidyDue(
 /** A word safe in a shell line as is, else single-quoted. */
 export const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
-/** The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless). */
+/**
+ * The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless).
+ * MODEL: the planner's (planner-model.mjs) or the orchestrator's (lander-model.mjs), else opus.
+ */
 export function sessionLine(s: {
   kind: "prd" | "plan";
   topic: string;
@@ -105,7 +108,7 @@ export function sessionLine(s: {
   const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
     ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
-    : `${head}--model opus --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
+    : `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
 }
 
 /** The helper's whole prompt: push LINE, then end. */
