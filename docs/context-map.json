@@ -159,6 +159,7 @@
         "loops/keep-alive.mjs",
         "loops/lander-exceptions.mjs",
         "loops/lander-land.mjs",
+        "loops/lander-measure.mjs",
         "loops/lander-plan.mjs",
         "loops/lander-review.mjs",
         "loops/lander-start.mjs",
