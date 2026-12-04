@@ -332,13 +332,13 @@
         "loops/hub-db.mjs",
         "loops/hub-kinds.mjs",
         "loops/hub-ops.mjs",
-        "loops/hub-outage.mjs",
         "loops/hub-records.mjs",
         "loops/hub-rotate.mjs",
         "loops/hub.mjs",
         "loops/live-backend.mjs",
         "loops/pg-tools.mjs",
         "loops/status-trim.mjs",
+        "loops/store/hub-outage.ts",
         "loops/store/hub-reader.ts",
         "types/"
       ]

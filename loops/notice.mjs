@@ -11,7 +11,7 @@
 //                             sessions, never a slice, whose seen-set it leaves alone (RISA-1479)
 //   status                    (ls.sh) every live notice under a heading
 //
-// The hub outage line (loops/hub-outage.mjs, never a stored notice) comes first in each:
+// The hub outage line (loops/store/hub-outage.ts, never a stored notice) comes first in each:
 // `status` above the count (alone with no notices, or with no RISA_NOTICES_DIR), `notices`
 // first in the list, `gate` once per --self session per outage.
 //
@@ -23,7 +23,7 @@
 // can't change the exit code of the command they decorate.
 import { execFileSync } from "node:child_process";
 import { branchKinds, toolCmd } from "./config.mjs";
-import { gateLine, line as outageLine } from "./hub-outage.mjs";
+import { gateLine, line as outageLine } from "./store/hub-outage.ts";
 import { isMain } from "./is-main.mjs";
 import {
   NoticeError,
