@@ -57,8 +57,8 @@ acme <command>
                               (it reads the backlog and helps you decide what's next; its Remote Control
                               name and tab title are a captain's, a new one each session; its record stays backlog)
     inbox [--model <m>]       the inbox agent: you tell it ideas in plain words (here or from the phone) and it
-                              adds, rewords, moves or removes inbox lines on origin/dev; Opus at low effort
-                              (--model <m>: another model, this session only; a reopen or rotation is Opus),
+                              adds, rewords, moves or removes inbox lines on origin/dev; Sonnet at low effort
+                              (--model <m>: another model, this session only; a reopen or rotation is Sonnet),
                               Remote Control "inbox", opened in its own directory outside the repository ($RISA_INBOX_DIR, default ~/.risa/inbox; created);
                               the dispatcher keeps it open once you have opened it by hand and trusted the folder
     home [take <project|inbox>]   which machine is each project's home (and the inbox session's), from the
