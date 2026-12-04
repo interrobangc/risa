@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.11.1
+
+### Changes a project may need to act on
+
+- **Prose Check fields no longer run as commands:** a slice's Check field that is neither files nor a command whose first word runs was eval'd, failing the unit step with exit 127; it now counts as no Check field, with a line saying so. A project does nothing.
+- **Starting commands are now TypeScript:** `start`, `status-watch`, `ask`, `asks`, `answer`, `skeptic`, `notice`, `watch`, `status-trim`, `anchors`, `metrics`, `wait`, `queue` and `slice` are TypeScript; the 12 from `ask` through `slice` run their glue in `loops/arms.ts` from the front door, and their `prd.sh` arms are removed. A project does nothing. (RISA-1985)
+- **`status-watch` stops when its reader goes:** it exits 141, as bash's loop did. A project does nothing. (RISA-1985)
+
+### Other changes
+
+- **Private poll file for `status-watch`:** its poll file is now made new in a private folder. (RISA-1985)
+- **Tests for converted commands:** a change to the converted commands' module now runs the commands' tests. (RISA-1985)
+
 ## v0.11.0
 
 - **Role prompts no longer send a role to another role's whole handbook** (the planner's reading, the report rule, the fix-topic pointers): no command or config change. A project's backlog additions no longer reach its planner, so a rule there meant for planners (a triage note, how the tracker is changed) moves into its planner additions; a project that keeps a prompt golden regenerates it (`node loops/project-check.mjs --write-golden`) at its next release (RISA-2088).
