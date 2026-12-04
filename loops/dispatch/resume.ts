@@ -25,7 +25,7 @@ import {
   pinMarkKey,
   pinRequestName,
   refusalsToRecord,
-} from "../pin-bump.mjs";
+} from "../landing/pin-bump.ts";
 import { createRequest, readRequests } from "../session-requests.mjs";
 import { processTable } from "../sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "../resume.mjs";
@@ -41,7 +41,7 @@ import type { gather } from "./facts.ts";
 import type { Drain } from "../drain.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../land-idle.mjs";
-import type { PinMark } from "../pin-bump.mjs";
+import type { PinMark } from "../landing/pin-bump.ts";
 import type { Release } from "../releases.mjs";
 import type { ResumeDecision, ResumeJournal } from "../resume.mjs";
 

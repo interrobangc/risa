@@ -59,7 +59,7 @@ import {
 import { backlogIds, loadConfig } from "./config.mjs";
 import { DISPATCH_SESSION } from "./dispatch-pick.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
-import { pinRequestName } from "./pin-bump.mjs";
+import { pinRequestName } from "./landing/pin-bump.ts";
 import { itemsBetween } from "./releases.mjs";
 import {
   createRequest as createRequestDefault,
