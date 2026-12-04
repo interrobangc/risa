@@ -4,6 +4,22 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **prd.sh by path starts the front door:** a project running `prd.sh` by path now gets the front door, `loops/cli.ts`, which replaces the node on PATH (24 or newer, else nvm's Node 24). The lookup, front refusal, `--help`, gone refusal, flag check, notice board and pass start are gone from `prd.sh`. (RISA-1984)
+- **Fleet drop commands:** a project can run `fleet machines drop` and `fleet digest drop` to delete one stale hub row. A drop deletes the row only if it is still stale, and says the row was rewritten since when it was kept. (RISA-2031)
+- **`risa db clear <kind>`:** a project can run `risa db clear <kind>`. `risa db status` now shows a leftover files line. (RISA-1407)
+- **Tidy and sent ask files:** `tidy` deletes a moved checkout's sent ask files and names the ones it kept. The asks mark now shows send times. (RISA-1407)
+- **The opener refuses a live prd or plan session:** a project opening a session on a prd or plan worktree with a live session is now refused, so one worktree never runs two orchestrators. A live headless record is still attached to. (RISA-2022)
+
+### Other changes
+
+- **Help text in `loops/usage.ts`:** the help text is printed byte for byte from `loops/usage.ts`, and `prd.sh`'s `usage` and `cmd_usage` call it. (RISA-1984)
+- **Cancelled run's verdict counts:** a cancelled run's whole verdict now counts in the wait, `findVerdict` and `findTrunkVerdict`. (RISA-2025)
+- **Bounded start step timeout kills its whole tree:** on a timeout, `bounded()` lists the step's process tree and kills each pid, so `memory_run`'s `backlog_run` node no longer outlives the bound holding the memory lock. Everything stays in the session's own process group. This replaces the earlier process-group kill, reverted because a step's leftover child escaped group kills and hung CI's test shard 1 for 35 minutes. (RISA-2007)
+- **Hotfix session-id timeout:** a fresh hotfix whose session-id step times out clears the record's old conversation id. (RISA-1974)
+- **Workspace add holding folder:** each `workspace add` clones into a holding folder of its own. (RISA-2006)
+
 ## v0.9.1
 
 ### Changes a project may need to act on
