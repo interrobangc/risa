@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.11.0
+
 - **Role prompts no longer send a role to another role's whole handbook** (the planner's reading, the report rule, the fix-topic pointers): no command or config change. A project's backlog additions no longer reach its planner, so a rule there meant for planners (a triage note, how the tracker is changed) moves into its planner additions; a project that keeps a prompt golden regenerates it (`node loops/project-check.mjs --write-golden`) at its next release (RISA-2088).
 - **The card gate:** `risa ask --card [--no-wait]` marks a topic's card question; `risa card <topic> [--ask <id>] [--show]` attaches the user's answered card to the topic's PRD as a `## Card` section, which builders' briefs, the plan skeptic and the design reviewer read. A draft row's plan is now refused at its finish (`risa land` refuse cause `card`) unless its PRD carries a card the user answered with a go. A new row flag, `no-card-wait`, set on the user's word only and only once every machine runs this release, lets the plan go on with an unwaited card, which the finish stamps; a late answer other than "Build it as carded" then holds the row until `flags+=replan` or the ask is dismissed. A new optional `risa.json` key, `planning.card` (default on), turns the gate off: a project whose planners finish drafts without a card sets it to `false` or attaches cards (RISA-2087).
 
