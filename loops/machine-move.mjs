@@ -37,7 +37,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hubConfigured } from "./hub-outage.mjs";
+import { hubConfigured } from "./store/hub-outage.ts";
 import { isMain } from "./is-main.mjs";
 import { start as startJob } from "./job.mjs";
 import { binLink, compareVersions, linkedVersion, releasesDir } from "./link-check.mjs";

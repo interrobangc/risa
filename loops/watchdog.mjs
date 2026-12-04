@@ -43,7 +43,7 @@
 // (tellUsageNotices: usage-notice.mjs, RISA-1503), once per window's reset time, filed as a
 // pushed notice and marked on the hub (kind `usage-notice`); a down hub, or any failure, is
 // one line and tells nothing that tick. After deciding, it runs the hub outage check
-// (hub-outage.mjs check, RISA-1460): a raise or a clear is one line, an error one line.
+// (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
 // (state-tender-start.mjs ensureTender) and prints a line when it starts,
 // replaces or fails to start one.
@@ -432,7 +432,7 @@ async function main() {
   if (line !== facts.state.lastLine || d.action === "recover") console.log(`${stamp(facts.now)} ${line}`);
   // The hub outage check (RISA-1460): a notice only, its result read for nothing but the log.
   try {
-    const { check } = await import("./hub-outage.mjs");
+    const { check } = await import("./store/hub-outage.ts");
     const o = check({ env, now: nowOf(env) });
     if (o.raised)
       console.log(

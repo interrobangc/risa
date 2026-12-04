@@ -70,7 +70,7 @@ With `claims` on the hub, every writer to `main` takes one lock (`land-queue.mjs
 
 `claimsNow` reads a cache; a record write retries; ranks: git. A planner, an urgent hotfix (no claim) still start where asks are in files.
 
-**The notice** (`hub-outage.mjs`): dispatcher ticks and the watchdog probe directly, once per 45 s a machine; two failures in a row raise it, an answer clears it. In `~/.risa/hub-outage.json`, shown sessions in `hub-outage-seen/`: never the notices store or hub. `risa status`, `notices` and the gate (once a session) say `HUB DOWN since <time>: starts and landings wait; what is sent to the hub queues on this machine until it is back (risa db status)`, unless 15 min unchecked. It decides nothing.
+**The notice** (`store/hub-outage.ts`): dispatcher ticks and the watchdog probe directly, once per 45 s a machine; two failures in a row raise it, an answer clears it. In `~/.risa/hub-outage.json`, shown sessions in `hub-outage-seen/`: not the notices store or hub. `risa status`, `notices` and the gate (once a session) say `HUB DOWN since <time>: starts and landings wait; what is sent to the hub queues on this machine until it is back (risa db status)`, unless 15 min unchecked. Decides nothing.
 
 **The outage tick** (asks moved): once, `asks: the hub is down; running work is tended, nothing starts, plans or reopens` (`HubOld`: `the hub's schema is older…`); it tends only the heartbeat, limits, home, watcher, claims, resume, lanes, jobs, pickup; no reopen.
 

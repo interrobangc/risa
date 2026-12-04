@@ -19,9 +19,9 @@
 // Nothing reads this state to decide what to do: it is a notice only. Imports no package.
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HubDown } from "./hub-db.mjs";
-import { hubCall } from "./hub.mjs";
-import { cacheDir, hubEnv } from "./live-backend.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { hubCall } from "../hub.mjs";
+import { cacheDir, hubEnv } from "../live-backend.mjs";
 
 /** The state file and the marks folder, in the cache folder. */
 export const OUTAGE_FILE = "hub-outage.json";
@@ -39,22 +39,23 @@ const PROBE_PROJECT = "-hub-outage-probe";
 
 const EMPTY = Object.freeze({ failures: 0, since: null, lastCheck: null, raisedAt: null });
 
-const iso = (/** @type {number} */ t) => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
+const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
 
 /** Whether a hub is configured: RISA_HUB_URL, else the machine's hub.url. */
 export const hubConfigured = (env = process.env) => Boolean(hubEnv(env).RISA_HUB_URL);
 
-/** The state file's path. @param {NodeJS.ProcessEnv} [env] */
-export const outageFile = (env = process.env) => join(cacheDir(env), OUTAGE_FILE);
-/** The marks folder's path. @param {NodeJS.ProcessEnv} [env] */
-export const seenDir = (env = process.env) => join(cacheDir(env), SEEN_DIR);
+/** The state file's path. */
+export const outageFile = (env: NodeJS.ProcessEnv = process.env) => join(cacheDir(env), OUTAGE_FILE);
+/** The marks folder's path. */
+export const seenDir = (env: NodeJS.ProcessEnv = process.env) => join(cacheDir(env), SEEN_DIR);
 
-/**
- * The recorded state; a missing or broken file is the empty state.
- * @param {NodeJS.ProcessEnv} env
- * @returns {{ failures: number, since: string | null, lastCheck: string | null, raisedAt: string | null }}
- */
-function readState(env) {
+/** The recorded state; a missing or broken file is the empty state. */
+function readState(env: NodeJS.ProcessEnv): {
+  failures: number;
+  since: string | null;
+  lastCheck: string | null;
+  raisedAt: string | null;
+} {
   try {
     const raw = JSON.parse(readFileSync(outageFile(env), "utf8"));
     if (!raw || typeof raw !== "object") return { ...EMPTY };
@@ -98,14 +99,18 @@ const defaultProbe = (env) => () =>
   hubCall("claims.list", { project: PROBE_PROJECT }, { env: hubEnv(env), timeoutMs: PROBE_TIMEOUT_MS });
 
 /** Whether E is a failure to reach the hub. */
-const isDown = (e) => e instanceof HubDown || /** @type {any} */ (e)?.name === "HubDown";
+const isDown = (e) => e instanceof HubDown || (e as any)?.name === "HubDown";
 
-/**
- * Probe the hub at most once per SPACING_MS and record the result.
- * @param {{ env?: NodeJS.ProcessEnv, now?: number, probe?: () => any }} [opts]
- * @returns {{ state: ReturnType<typeof readState> | null, raised: boolean, cleared: boolean }}
- */
-export function check({ env = process.env, now = Date.now(), probe } = {}) {
+/** Probe the hub at most once per SPACING_MS and record the result. */
+export function check({
+  env = process.env,
+  now = Date.now(),
+  probe,
+}: { env?: NodeJS.ProcessEnv; now?: number; probe?: () => any } = {}): {
+  state: ReturnType<typeof readState> | null;
+  raised: boolean;
+  cleared: boolean;
+} {
   if (!hubConfigured(env)) return { state: null, raised: false, cleared: false };
   let state = readState(env);
   const age = ageOf(state, now);
@@ -150,21 +155,20 @@ function shown(env, now) {
   };
 }
 
-/**
- * The notice's text, or null.
- * @param {{ env?: NodeJS.ProcessEnv, now?: number }} [opts]
- * @returns {string | null}
- */
-export function line({ env = process.env, now = Date.now() } = {}) {
+/** The notice's text, or null. */
+export function line({
+  env = process.env,
+  now = Date.now(),
+}: { env?: NodeJS.ProcessEnv; now?: number } = {}): string | null {
   return shown(env, now)?.text ?? null;
 }
 
-/**
- * The notice's text once per SESSION per outage, else null; with no session, the text.
- * @param {{ env?: NodeJS.ProcessEnv, now?: number, session?: string | null }} [opts]
- * @returns {string | null}
- */
-export function gateLine({ env = process.env, now = Date.now(), session = null } = {}) {
+/** The notice's text once per SESSION per outage, else null; with no session, the text. */
+export function gateLine({
+  env = process.env,
+  now = Date.now(),
+  session = null,
+}: { env?: NodeJS.ProcessEnv; now?: number; session?: string | null } = {}): string | null {
   const s = shown(env, now);
   if (!s) return null;
   if (!session) return s.text;
