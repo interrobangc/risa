@@ -200,8 +200,8 @@ const tryStep = (step) => {
 
 /**
  * One away tick's placement: the first entry of QUEUE HERE passes, claimed, checked and
- * started when it is PROJECT's; a failure after the claim drops it. Pure but for the
- * effects.
+ * started when it is PROJECT's; a failure after the claim drops it. A refused claim with
+ * no holder is one never written (the hub down). Pure but for the effects.
  * @param {{ project: string, queue: Entry[], here: (e: Entry) => Here,
  *   claim: (e: Entry, o: { at: string }) => { ok: boolean, holder: string | null },
  *   onTrunk: (e: Entry) => Step, fastForward: (e: Entry) => Step, ready: (e: Entry) => Step,
@@ -227,7 +227,11 @@ export function placeTick({ project, queue, here, claim, onTrunk, fastForward, r
     return {
       placed: null,
       entry,
-      lines: [`fleet: ${name} is claimed by ${got.holder ?? "another machine"}; not placed`],
+      lines: [
+        got.holder
+          ? `fleet: ${name} is claimed by ${got.holder}; not placed`
+          : `fleet: ${name}: the claim couldn't be written (hub down?); not placed`,
+      ],
     };
   /** @type {[string, (e: Entry) => Step][]} */
   const steps = [

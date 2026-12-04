@@ -153,6 +153,16 @@ describe("placeTick", () => {
     expect(fx.log).toEqual(["claim oven-timer 2026-11-29T12:00:00.000Z"]);
   });
 
+  it("says a claim with no holder couldn't be written, blaming no machine (RISA-1862)", () => {
+    const fx = effects({ claim: () => ({ ok: false, holder: null }) });
+    const r = placeTick({ project: "bakery", queue: QUEUE, here, ...fx, now: NOW });
+    expect(r.placed).toBeNull();
+    expect(r.lines).toEqual([
+      "fleet: bakery/oven-timer: the claim couldn't be written (hub down?); not placed",
+    ]);
+    expect(fx.log).toEqual(["claim oven-timer 2026-11-29T12:00:00.000Z"]);
+  });
+
   it("drops the claim at the step that fails, naming it, and runs no later step", () => {
     const cases = [
       ["onTrunk", "the trunk check", "the main checkout isn't on main (on side)"],
