@@ -439,6 +439,8 @@ export function usage(n: Names): string {
     land ${n.hotfixPrefix}<name> --pr|--local [-m subject]   a hotfix: the user chooses only for one they started
                               (ask "PR or local?"); any other's session chooses itself
     land ${n.planPrefix}<topic>         a plan branch: always a local merge
+    land --queue              the project's landing queue: one line an entry, in order; or that it is empty
+                              (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
                               exit 3 asks (an unknown state, or a merge that isn't its own)
     review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]

@@ -15,8 +15,9 @@
 //   leave --id N          exit 0
 //   note <text…>          one coordinator note for the project (notes.add)
 //   list                  one line an entry: place, branch, kind, machine (session), hot and by
-//                         whom, minutes waiting or holding; `the queue is empty`; not live:
-//                         `no queue: this project has no hub`
+//                         whom, minutes waiting or holding; none:
+//                         `the landing queue is empty (this project lands through it)`;
+//                         not live: `no queue: this project has no hub`
 //
 // Any verb takes --project NAME: that project, the queue taken as live and no config read
 // (risa ship's merge-back, which has decided both, starts its hold so: release/ship.mjs).
@@ -160,7 +161,7 @@ export async function main(argv, io = {}) {
         return 0;
       }
       const entries = await list(base);
-      if (!entries.length) out("the queue is empty");
+      if (!entries.length) out("the landing queue is empty (this project lands through it)");
       const now = Date.now();
       entries.forEach((e, i) => out(entryLine(e, i, now)));
       return 0;

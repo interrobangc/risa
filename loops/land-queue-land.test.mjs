@@ -411,7 +411,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
       fileCall(queueFile)("landing.edit", { project: project(), edit: "leave", args: { id: e.id } });
     expect(a.id).toBeGreaterThan(0);
     r = land(["--queue"]);
-    expect(r.stdout.trim()).toBe("the queue is empty");
+    expect(r.stdout.trim()).toBe("the landing queue is empty (this project lands through it)");
   });
 
   describe("a hub that can't answer", () => {
