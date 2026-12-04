@@ -19,16 +19,15 @@ export const READER_CONNECTIONS = 8;
 /** The reader's statement limit. */
 export const READER_TIMEOUT = "5s";
 
-/** NAME quoted as an SQL identifier. @param {string} name */
-export const ident = (name) => `"${String(name).replace(/"/g, '""')}"`;
+/** NAME quoted as an SQL identifier. */
+export const ident = (name: string) => `"${String(name).replace(/"/g, '""')}"`;
 
 /**
  * TEXT as an SQL string literal, whatever standard_conforming_strings is: quotes doubled,
  * and with a backslash in it an E'' literal with each backslash doubled (as libpq's
  * PQescapeLiteral does).
- * @param {string} text
  */
-export const literal = (text) => {
+export const literal = (text: string) => {
   const s = String(text).replace(/'/g, "''");
   return s.includes("\\") ? `E'${s.replace(/\\/g, "\\\\")}'` : `'${s}'`;
 };
@@ -37,11 +36,17 @@ export const literal = (text) => {
  * The ordered statements (no trailing semicolons) that make the reader role and its grants.
  * Pure. Every one can be run again: the role is created only when EXISTS is false, and the
  * password is set only when one is given, so a rerun with none leaves it as it was.
- * @param {{ owner: string, password?: string | null, exists?: boolean }} opts
- *   OWNER: the schema's owner (schemaOwner), whose later views the defaults cover.
- * @returns {string[]}
+ * OWNER: the schema's owner (schemaOwner), whose later views the defaults cover.
  */
-export function readerStatements({ owner, password = null, exists = false }) {
+export function readerStatements({
+  owner,
+  password = null,
+  exists = false,
+}: {
+  owner: string;
+  password?: string | null;
+  exists?: boolean;
+}): string[] {
   if (!owner) throw new Error("readerStatements: no schema owner");
   const role = ident(READER);
   const schema = ident(READER);
@@ -60,10 +65,10 @@ export function readerStatements({ owner, password = null, exists = false }) {
 /**
  * What any role can see of the reader: is the schema there, is the role there, and can
  * the role use the schema (false unless both are there).
- * @param {{ query: (text: string, params?: unknown[]) => Promise<any[]> }} db
- * @returns {Promise<{ schema: boolean, role: boolean, usable: boolean }>}
  */
-export async function readerState(db) {
+export async function readerState(db: {
+  query: (text: string, params?: unknown[]) => Promise<any[]>;
+}): Promise<{ schema: boolean; role: boolean; usable: boolean }> {
   const [r] = await db.query(
     `select exists (select 1 from pg_namespace where nspname = $1::name) as schema,
             exists (select 1 from pg_roles where rolname = $1::name) as role`,
@@ -81,10 +86,10 @@ export async function readerState(db) {
 
 /**
  * The name of the schema's owner, or null with no schema.
- * @param {{ query: (text: string, params?: unknown[]) => Promise<any[]> }} db
- * @returns {Promise<string | null>}
  */
-export async function schemaOwner(db) {
+export async function schemaOwner(db: {
+  query: (text: string, params?: unknown[]) => Promise<any[]>;
+}): Promise<string | null> {
   const [r] = await db.query(
     "select pg_get_userbyid(nspowner) as owner from pg_namespace where nspname = $1",
     [READER],
