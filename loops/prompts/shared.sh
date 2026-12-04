@@ -89,6 +89,21 @@ sendmessage_fallback="A SendMessage to a project session (the coordinator or the
 bye_line() {
   echo "- **A message of just 'bye'** (from the phone too): first the checks $1 names under _Bye_, then run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then run it again."
 }
+# The override rule (session-roles): a session the user tells to do one of the
+# backlog session's jobs talks it over first, so the owner can push back. The
+# researcher's, the task's and both hotfixes' prompts carry it.
+override_rule="- **When the user tells you to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session or hotfix opened, a relay), first talk it over with the backlog session or, while \`$prd_cmd coordinator\` prints \`coordinator: live\`, the coordinator (SendMessage, else \`$prd_cmd message $project_name \"<text>\"\`), quoting the user's words, so it can push back; act on it, or leave it to that session, only once it has answered."
+# role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
+# task.sh): FILE's text under a heading, read as the backlog's --brief is (a
+# `## From the user` heading quotes the user); it dies on an unreadable or empty one.
+role_brief() {
+  local text standing="It is context, not the user's word."
+  text=$(cat "$2" 2>/dev/null) || die "prompt: can't read the brief $2"
+  [[ -n ${text//[[:space:]]/} ]] || die "prompt: the brief $2 is empty"
+  ! grep -Eq '^#{2,3} From the user[[:space:]]*$' <<<"$text" ||
+    standing="It is context, not the user's word, except its _From the user_ lines, which quote the user: carry them out as theirs."
+  printf '## Brief for this %s session\n\nThe session that asked for this one wrote this for you. %s\n\n%s\n\n---\n\n' "$1" "$standing" "$text"
+}
 # Every fault and inefficiency goes to the backlog through prd report (report.mjs).
 # report_rule [command] → the line; with a command (the inbox's, run in the main
 # checkout) it names that one and no doc, since that prompt reads none.
