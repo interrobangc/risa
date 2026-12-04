@@ -2,7 +2,7 @@
 // slice watch read a live wait (job-watch.mjs) as a reason to wait, by its topic alone.
 // Fictional records built through declare and newRecord; no runner, no real session.
 import { describe, expect, it } from "vitest";
-import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch-stuck.mjs";
+import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch/dispatch-stuck.ts";
 import { idNameOf, newId, newRecord, ownerOf } from "./job.mjs";
 import { declare } from "./job-watch.mjs";
 import { decide, settingsFrom, watchFacts } from "./watch.mjs";

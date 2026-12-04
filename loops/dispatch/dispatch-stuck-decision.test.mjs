@@ -1,4 +1,4 @@
-// The stuck orchestrator's decision (B-408): dispatch-stuck.mjs's pure parts.
+// The stuck orchestrator's decision (B-408): dispatch-stuck.ts's pure parts.
 // The tick that acts on it is dispatch-stuck-tick.test.mjs's.
 import { describe, expect, it } from "vitest";
 import {
@@ -11,7 +11,7 @@ import {
   stuckClock,
   stuckDecision,
   stuckSettings,
-} from "./dispatch-stuck.mjs";
+} from "./dispatch-stuck.ts";
 
 describe("the stuck decision", () => {
   const NOW = Date.parse("2027-01-15T12:00:00Z");

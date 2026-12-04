@@ -15,7 +15,7 @@
 //      flagged `hold` (the answer "hold the topic") is never reopened. A
 //      worktree with no managed record was opened by hand: only reported, but
 //      it still takes a slot and its hot files. A session the resume claimed
-//      (resume.mjs: stalled on a usage limit, its reset passed) is the resume's:
+//      (dispatch/resume-decision.ts: stalled on a usage limit, its reset passed) is the resume's:
 //      never reopened here, so it never counts toward MAX_REOPENS. Nor is one whose stall
 //      mark's reset is still ahead (`stalled`: ended on its own account's limit while the
 //      dispatcher's is normal): the resume takes it after that reset. A session whose
@@ -147,7 +147,7 @@ export const SHARE_WHY = "fixes topics hold";
  *   is when it was marked rotating (ms or ISO; none counts as just now); removing: when
  *   `rm` began taking its worktree down (RISA-1571), so its end is no death;
  *   lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
- *   resuming: the resume after a limit has claimed it (resume.mjs); stalled: its stall mark's
+ *   resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
  *   reset is still ahead (drain.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
  *   answeredAt?: string | null, doneAt?: string | null, defaulted?: boolean,

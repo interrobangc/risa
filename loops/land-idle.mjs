@@ -1,7 +1,7 @@
 // The land-idle backstop (RISA-1040): an orchestrator that landed and then sat
 // idle without rotating holds its lane. The dispatcher reports it once, then
 // runs the rotate the session skipped. Pure decision, thin gather (the
-// dispatch-stuck.mjs and finish.mjs pattern); landIdleStep in dispatch.mjs acts.
+// dispatch/dispatch-stuck.ts and finish.mjs pattern); landIdleStep in dispatch.mjs acts.
 //
 //   - landIdleDecide(facts, state, now): per topic one action or none, and the
 //     next state. A topic is watched when its row is standing, or flagged

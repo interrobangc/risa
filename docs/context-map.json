@@ -134,11 +134,11 @@
       "modules": [
         "loops/autostart.mjs",
         "loops/dispatch-pick.mjs",
-        "loops/dispatch-stuck.mjs",
         "loops/dispatch.mjs",
         "loops/dispatch/base.ts",
         "loops/dispatch/dispatch-context.ts",
         "loops/dispatch/dispatch-hold.ts",
+        "loops/dispatch/dispatch-stuck.ts",
         "loops/dispatch/dispatch-tick.ts",
         "loops/dispatch/drain.ts",
         "loops/dispatch/facts.ts",

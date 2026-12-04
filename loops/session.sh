@@ -49,7 +49,7 @@
 # without the saved options), and the record keeps its sessionId, bgId,
 # settingsFile, model and remote, and gets reopened (the time of the resume, ISO,
 # RISA-1313): its command has no --continue or --resume of claude's, so this
-# marker is what tells the stuck watch (dispatch-stuck.mjs reopenedAtOf) it was
+# marker is what tells the stuck watch (dispatch/dispatch-stuck.ts reopenedAtOf) it was
 # reopened. Every other start clears reopened.
 #
 # claude is always given --permission-mode (RISA-1391): the args' own, else the

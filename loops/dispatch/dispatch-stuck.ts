@@ -68,10 +68,11 @@
 // The state is `stuck` in the dispatcher's state: { lastTickAt, clockFrom,
 // sessions: { <name>: StuckEntry }, reported: [<key>…] }.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { awaitsAnswer, holdsTopic } from "./asks.mjs";
-import { rotationGate, runsPrdCommand } from "./dispatch/dispatch-context.ts";
-import { jobState } from "./job.mjs";
-import { live } from "./job-watch-rules.mjs";
+import { awaitsAnswer, holdsTopic } from "../asks.mjs";
+import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
+import { jobState } from "../job.mjs";
+import { live } from "../job-watch-rules.mjs";
+import type { RotationGates } from "./dispatch-context.ts";
 
 /** The `session` of the stuck questions and reports: apart from the reopen and context ones. */
 export const STUCK_SESSION = "dispatch-stuck";
@@ -83,8 +84,8 @@ export const STUCK_IDLE_OPTIONS = ["close it out", "leave it"];
 const MIN = 60_000;
 
 /** The settings from ENV: the limit and the tick gap, in ms. */
-export function stuckSettings(/** @type {NodeJS.ProcessEnv} */ env = {}, /** @type {number} */ everyS = 60) {
-  const num = (/** @type {string} */ k, /** @type {number} */ d) => {
+export function stuckSettings(env: NodeJS.ProcessEnv = {}, everyS: number = 60) {
+  const num = (k: string, d: number) => {
     const v = Number(env[k]);
     return env[k] && Number.isFinite(v) && v > 0 ? v : d;
   };
@@ -98,9 +99,8 @@ export function stuckSettings(/** @type {NodeJS.ProcessEnv} */ env = {}, /** @ty
 /**
  * What a stuck question's answer means; anything unclear leaves the stall alone. IDLE:
  * the question was an idle standing topic's (STUCK_IDLE_OPTIONS), whose first is a close.
- * @returns {"rotate" | "close" | "leave"}
  */
-export function stuckAnswer(/** @type {string | null | undefined} */ answer, idle = false) {
+export function stuckAnswer(answer: string | null | undefined, idle = false): "rotate" | "close" | "leave" {
   const a = String(answer ?? "")
     .trim()
     .toLowerCase();
@@ -111,23 +111,21 @@ export function stuckAnswer(/** @type {string | null | undefined} */ answer, idl
 const WAIT = /(?:\bprd(?:\.sh)?\s+watch\b[^;&|]*\s--wait\b|\bprd(?:\.sh)?\s+ask\s+--wait\b)/;
 
 /** Whether a command only waits (`watch … --wait`, `ask --wait`). */
-export const onlyWaits = (/** @type {string | null | undefined} */ command) => WAIT.test(command ?? "");
+export const onlyWaits = (command: string | null | undefined) => WAIT.test(command ?? "");
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
-export const busyCommand = (/** @type {string} */ args) => runsPrdCommand(args) && !onlyWaits(args);
+export const busyCommand = (args: string) => runsPrdCommand(args) && !onlyWaits(args);
 
 /**
  * Whether a process under PID (never PID itself) is busy (busyCommand).
- * @param {number} pid @param {Map<number, { ppid: number, args: string }>} table
  */
-export function busyUnder(pid, table) {
-  /** @type {Map<number, number[]>} */
-  const children = new Map();
+export function busyUnder(pid: number, table: Map<number, { ppid: number; args: string }>) {
+  const children: Map<number, number[]> = new Map();
   for (const [p, row] of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
   const seen = new Set([pid]);
   const todo = [...(children.get(pid) ?? [])];
   while (todo.length) {
-    const p = /** @type {number} */ (todo.pop());
+    const p = todo.pop() as number;
     if (seen.has(p)) continue;
     seen.add(p);
     if (busyCommand(table.get(p)?.args ?? "")) return true;
@@ -142,11 +140,18 @@ export function busyUnder(pid, table) {
  * `watch` (condition and role) and reads `running` while it is live (job-watch-rules.mjs
  * `live`), also `lost` between its runner's death and the tick's re-arm; one stamped
  * `watch.stopAsked` is dropped. Pure, given ALIVE.
- * @param {any[]} records @param {(record: any) => boolean} alive
- * @returns {{ id: string, owner?: string, label?: string, topic?: string, state: string,
- *   watch?: { condition: string, tell: string } }[]}
  */
-export const liveJobs = (records, alive) =>
+export const liveJobs = (
+  records: any[],
+  alive: (record: any) => boolean,
+): {
+  id: string;
+  owner?: string;
+  label?: string;
+  topic?: string;
+  state: string;
+  watch?: { condition: string; tell: string };
+}[] =>
   records
     .filter((r) => !r?.watch?.stopAsked)
     .map((r) => {
@@ -161,7 +166,7 @@ export const liveJobs = (records, alive) =>
       };
     });
 
-const escapeRe = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * A `running` job of session S's topic (RISA-1469), or null: its `topic`, its owner
@@ -169,9 +174,8 @@ const escapeRe = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, "
  * worktree, `<topic>[-<n>]-<yyyymmdd>-<hhmmss>-<hex>`) or its label (the topic as a
  * whole word) names it. A wait (one with `watch`) counts by its `topic` alone, whoever
  * declared it: a planner's or the backlog's wait quiets no orchestrator (RISA-1708). Pure.
- * @param {{ name: string, topic?: string }} s @param {ReturnType<typeof liveJobs>} jobs
  */
-export function topicJob(s, jobs) {
+export function topicJob(s: { name: string; topic?: string }, jobs: ReturnType<typeof liveJobs>) {
   const topic = s.topic ?? "";
   if (!topic) return null;
   const t = escapeRe(topic);
@@ -190,9 +194,8 @@ export function topicJob(s, jobs) {
 /**
  * A `running` job of one of TOPIC's slices (RISA-1496), or null: its id is named after
  * the slice's worktree (`<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`). Pure.
- * @param {string} topic @param {ReturnType<typeof liveJobs>} jobs
  */
-export function sliceJob(topic, jobs) {
+export function sliceJob(topic: string, jobs: ReturnType<typeof liveJobs>) {
   if (!topic) return null;
   const id = new RegExp(`^${escapeRe(topic)}-\\d+-\\d{8}-\\d{6}-[0-9a-f]+$`);
   return jobs.find((j) => j.state === "running" && id.test(j.id)) ?? null;
@@ -200,29 +203,29 @@ export function sliceJob(topic, jobs) {
 
 /** This tick's clock reset: now after a gap since the last tick, else the last reset. Pure. */
 export function stuckClock(
-  /** @type {{ lastTickAt?: number, clockFrom?: number | null } | undefined} */ prev,
-  /** @type {number} */ now,
-  /** @type {number} */ gapMs,
+  prev: { lastTickAt?: number; clockFrom?: number | null } | undefined,
+  now: number,
+  gapMs: number,
 ) {
   const last = typeof prev?.lastTickAt === "number" ? prev.lastTickAt : null;
   if (last !== null && now - last > gapMs) return now;
   return typeof prev?.clockFrom === "number" ? prev.clockFrom : null;
 }
 
-const ms = (/** @type {unknown} */ t) => {
+const ms = (t: unknown) => {
   const n = typeof t === "number" ? t : Date.parse(String(t ?? ""));
   return Number.isNaN(n) ? null : n;
 };
-const latest = (/** @type {unknown[]} */ ts) => {
+const latest = (ts: unknown[]) => {
   const all = ts.map(ms).filter((n) => n !== null);
-  return all.length ? Math.max(.../** @type {number[]} */ (all)) : null;
+  return all.length ? Math.max(...(all as number[])) : null;
 };
-const iso = (/** @type {number} */ n) => new Date(n).toISOString();
+const iso = (n: number) => new Date(n).toISOString();
 
 /** A notification's text: a task notification, or a message from another session or an agent. */
 const NOTE =
   /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message)\b/;
-const textOf = (/** @type {any} */ c) =>
+const textOf = (c: any) =>
   typeof c === "string"
     ? c
     : Array.isArray(c)
@@ -234,7 +237,7 @@ const textOf = (/** @type {any} */ c) =>
  * null when a reply (an assistant line) came after it or there is none. TEXT is the
  * transcript's JSONL, or its end (a cut first line is skipped). Pure.
  */
-export function notifiedAtOf(/** @type {string} */ text) {
+export function notifiedAtOf(text: string) {
   let note = null;
   let turn = null;
   for (const line of String(text ?? "").split("\n")) {
@@ -261,7 +264,7 @@ export function notifiedAtOf(/** @type {string} */ text) {
 const TAIL_BYTES = 512 * 1024;
 
 /** notifiedAtOf a transcript file's end, or null (no file, or unreadable). */
-export function transcriptNotifiedAt(/** @type {unknown} */ file) {
+export function transcriptNotifiedAt(file: unknown) {
   if (typeof file !== "string" || !file) return null;
   let fd;
   try {
@@ -277,7 +280,7 @@ export function transcriptNotifiedAt(/** @type {unknown} */ file) {
     if (fd !== undefined) closeSync(fd);
   }
 }
-const mins = (/** @type {number} */ n) => `${Math.max(0, Math.round(n / MIN))}m`;
+const mins = (n: number) => `${Math.max(0, Math.round(n / MIN))}m`;
 
 /** A reopen's flags in a record's command: claude's --continue or --resume (open-session.mjs). */
 // An escaped space (printf %q's, inside the prompt) doesn't part arguments.
@@ -290,7 +293,7 @@ const REOPEN = /(?:^|[^\\]\s)(?:--continue|--resume|-c|-r)(?:\s|$)/;
  * else null. Pure.
  */
 export function reopenedAtOf(
-  /** @type {{ command?: string, started?: string, reopened?: string } | null | undefined} */ record,
+  record: { command?: string; started?: string; reopened?: string } | null | undefined,
 ) {
   const marked = ms(record?.reopened);
   if (marked !== null) return marked;
@@ -298,50 +301,83 @@ export function reopenedAtOf(
   return ms(record?.started);
 }
 
-/**
- * @typedef {{ pid: number, since: number, askId?: string, answer?: "rotate" | "close" | "leave",
- *   idle?: boolean, triedAt?: number, reported?: boolean, gated?: string }} StuckEntry
- *   `idle`: its question was an idle standing topic's (STUCK_IDLE_OPTIONS)
- * @typedef {{ name: string, pid: number, kind?: string, topic?: string, managed?: boolean,
- *   auto?: boolean, live: boolean, rotating?: boolean, notifiedAt?: number | null,
- *   reopenedAt?: number | null }} StuckSession
- *   `notifiedAt`: notifiedAtOf its transcript's end; `reopenedAt`: reopenedAtOf its record
- * @typedef {{ actions?: Record<string, { action: string, since: string }> } | null} WatchState
- * @typedef {{ type: "clear", session: string, askId: string | null }
- *   | { type: "ask", session: string, pid: number, topic: string, text: string, since: number,
- *       options: string[], idle: boolean }
- *   | { type: "answered", session: string, answer: "rotate" | "close" | "leave", askId: string }
- *   | { type: "rotate", session: string, pid: number, topic: string }
- *   | { type: "close", session: string, pid: number, topic: string }
- *   | { type: "gated", session: string, why: string }
- *   | { type: "report", key: string, sessions: string[], text: string }} StuckAction
- */
+/** `idle`: its question was an idle standing topic's (STUCK_IDLE_OPTIONS) */
+export type StuckEntry = {
+  pid: number;
+  since: number;
+  askId?: string;
+  answer?: "rotate" | "close" | "leave";
+  idle?: boolean;
+  triedAt?: number;
+  reported?: boolean;
+  gated?: string;
+};
+/** `notifiedAt`: notifiedAtOf its transcript's end; `reopenedAt`: reopenedAtOf its record */
+export type StuckSession = {
+  name: string;
+  pid: number;
+  kind?: string;
+  topic?: string;
+  managed?: boolean;
+  auto?: boolean;
+  live: boolean;
+  rotating?: boolean;
+  notifiedAt?: number | null;
+  reopenedAt?: number | null;
+};
+export type WatchState = { actions?: Record<string, { action: string; since: string }> } | null;
+export type StuckAction =
+  | { type: "clear"; session: string; askId: string | null }
+  | {
+      type: "ask";
+      session: string;
+      pid: number;
+      topic: string;
+      text: string;
+      since: number;
+      options: string[];
+      idle: boolean;
+    }
+  | { type: "answered"; session: string; answer: "rotate" | "close" | "leave"; askId: string }
+  | { type: "rotate"; session: string; pid: number; topic: string }
+  | { type: "close"; session: string; pid: number; topic: string }
+  | { type: "gated"; session: string; why: string }
+  | { type: "report"; key: string; sessions: string[]; text: string };
 
 /**
  * Whether an ask holds TOPIC for the stall watch (asks.mjs holdsTopic: an unwaited card does
- * not), other than its own stuck question EXCEPT. Pure. @param {any[]} asks @param {string} topic
- * @param {string} [except]
+ * not), other than its own stuck question EXCEPT. Pure.
  */
-export const topicHeld = (asks, topic, except) =>
+export const topicHeld = (asks: any[], topic: string, except?: string) =>
   asks.some((a) => a.topic === topic && a.id !== except && holdsTopic(a));
 
 /**
  * The stall a watched session is in, or null. Pure.
- * @returns {{ kind: "quiet" | "watch" | "notified" | "reopened", since: number, why: string } | null}
  */
 export function stallOf(
-  /** @type {StuckSession} */ s,
-  /** @type {any[]} */ beats,
-  /** @type {{ busy: boolean, job?: boolean, openAsk: boolean, watch: WatchState, marks: { slice: string, at: string }[],
-   *   eff: (t: number | null) => number | null, limitMs: number, notifiedMs?: number, now: number,
-   *   slices?: any[], sliceJob?: boolean, live?: string[] }} */ f,
-) {
+  s: StuckSession,
+  beats: any[],
+  f: {
+    busy: boolean;
+    job?: boolean;
+    openAsk: boolean;
+    watch: WatchState;
+    marks: { slice: string; at: string }[];
+    eff: (t: number | null) => number | null;
+    limitMs: number;
+    notifiedMs?: number;
+    now: number;
+    slices?: any[];
+    sliceJob?: boolean;
+    live?: string[];
+  },
+): { kind: "quiet" | "watch" | "notified" | "reopened"; since: number; why: string } | null {
   const own = beats.find((h) => !h.agent);
   // Reopened, and no turn of its own since (RISA-1303): it needs no heartbeat, since a
   // reopened session's pid is new; an open question of its topic explains the wait.
   if (typeof s.reopenedAt === "number" && !f.openAsk) {
     const beat = own ? latest([own.firstAt, own.lastStart, own.lastEnd, own.stoppedAt, own.promptAt]) : null;
-    const since = /** @type {number} */ (f.eff(s.reopenedAt));
+    const since = f.eff(s.reopenedAt) as number;
     if ((beat === null || beat <= s.reopenedAt) && f.now - since >= (f.notifiedMs ?? 10 * MIN))
       return {
         kind: "reopened",
@@ -369,7 +405,7 @@ export function stallOf(
     !Object.keys(own.running ?? {}).length &&
     (turn === null || s.notifiedAt > turn)
   ) {
-    const since = /** @type {number} */ (f.eff(s.notifiedAt));
+    const since = f.eff(s.notifiedAt) as number;
     if (f.now - since >= (f.notifiedMs ?? 10 * MIN))
       return {
         kind: "notified",
@@ -377,7 +413,7 @@ export function stallOf(
         why: `a notification reached it ${mins(f.now - s.notifiedAt)} ago and it hasn't taken a turn since (Risa can't wake an idle session; a SendMessage to it may)`,
       };
   }
-  const calls = Object.values(own.running ?? {}).filter(
+  const calls = Object.values<any>(own.running ?? {}).filter(
     (c) => !["Agent", "Task"].includes(c?.tool) && !onlyWaits(c?.command),
   );
   if (f.busy || f.job || calls.length || f.openAsk) return null;
@@ -408,21 +444,13 @@ export function stallOf(
 }
 
 /**
- * This tick's stuck actions, in the order to apply them. Pure.
- * @param {{ sessions: StuckSession[], heartbeats?: any[], running?: Set<string>,
- *   jobs?: ReturnType<typeof liveJobs>, asks?: any[],
- *   watch?: Record<string, { state: WatchState, marks: { slice: string, at: string }[], live?: string[] }>,
- *   entries?: Record<string, StuckEntry>, reported?: string[], paused?: boolean,
- *   clockFrom?: number | null, limitMs: number, notifiedMs?: number, now: number,
- *   gates?: import("./dispatch/dispatch-context.ts").RotationGates,
- *   idleWhy?: (topic: string) => string | null }} facts `heartbeats`: every
+ * This tick's stuck actions, in the order to apply them. Pure. The facts: `heartbeats`: every
  *   record (heartbeat.mjs), stale ones too; `running`: sessions with a busy command under
  *   them; `jobs`: every job record, its state read (liveJobs; a running one of a
  *   session's topic, topicJob, counts as running, RISA-1469); `asks`: every ask; `watch`: each topic's watch state and marks,
  *   and `live`, its slice numbers with a worktree (unset: every action counts); `gates`: what stops
  *   a rotation on this machine (rotationGate); `idleWhy`: why a standing topic sits idle
  *   (land-idle.mjs standingIdleWhy), or null; asked only for a question about to be filed
- * @returns {StuckAction[]}
  */
 export function stuckDecision({
   sessions,
@@ -440,27 +468,40 @@ export function stuckDecision({
   now,
   gates = {},
   idleWhy = () => null,
-}) {
+}: {
+  sessions: StuckSession[];
+  heartbeats?: any[];
+  running?: Set<string>;
+  jobs?: ReturnType<typeof liveJobs>;
+  asks?: any[];
+  watch?: Record<string, { state: WatchState; marks: { slice: string; at: string }[]; live?: string[] }>;
+  entries?: Record<string, StuckEntry>;
+  reported?: string[];
+  paused?: boolean;
+  clockFrom?: number | null;
+  limitMs: number;
+  notifiedMs?: number;
+  now: number;
+  gates?: RotationGates;
+  idleWhy?: (topic: string) => string | null;
+}): StuckAction[] {
   if (paused) return [];
-  /** @type {StuckAction[]} */
-  const actions = [];
+  const actions: StuckAction[] = [];
   const byId = new Map(asks.map((a) => [a.id, a]));
-  const openOf = (/** @type {StuckEntry | undefined} */ e) => {
+  const openOf = (e: StuckEntry | undefined) => {
     const a = e?.askId ? byId.get(e.askId) : null;
-    return a && awaitsAnswer(a) ? /** @type {string} */ (e?.askId) : null;
+    return a && awaitsAnswer(a) ? (e?.askId as string) : null;
   };
-  const eff = (/** @type {number | null} */ t) =>
+  const eff = (t: number | null) =>
     t === null ? clockFrom : clockFrom === null ? t : Math.max(t, clockFrom);
   const watched = sessions.filter(
     (s) => s.live && s.managed && s.auto && s.kind === "prd" && s.topic && !s.rotating,
   );
 
-  /** @type {{ s: StuckSession, stall: NonNullable<ReturnType<typeof stallOf>> }[]} */
-  const fresh = [];
-  /** @type {Set<string>} */
-  const stuck = new Set();
+  const fresh: { s: StuckSession; stall: NonNullable<ReturnType<typeof stallOf>> }[] = [];
+  const stuck: Set<string> = new Set();
   for (const s of watched) {
-    const topic = /** @type {string} */ (s.topic);
+    const topic = s.topic as string;
     const e = entries[s.name]?.pid === s.pid ? entries[s.name] : undefined;
     // A live headless slice session of the topic: its own heartbeat is its agent's (RISA-1496).
     const sliceName = new RegExp(`^slice-${escapeRe(topic)}-\\d+$`);
@@ -514,7 +555,7 @@ export function stuckDecision({
   // An entry whose stall is over, or whose session is gone or another, clears first.
   const clears = Object.entries(entries)
     .filter(([session]) => !stuck.has(session))
-    .map(([session, e]) => /** @type {StuckAction} */ ({ type: "clear", session, askId: openOf(e) }));
+    .map(([session, e]) => ({ type: "clear", session, askId: openOf(e) }) as StuckAction);
   actions.unshift(...clears);
 
   // Several quiet (or notified, or reopened) at once: one report, no question.
@@ -536,7 +577,7 @@ export function stuckDecision({
   }
   for (const { s, stall } of fresh) {
     if (together.some((t) => t.s === s)) continue;
-    const topic = /** @type {string} */ (s.topic);
+    const topic = s.topic as string;
     const idle = idleWhy(topic);
     actions.push({
       type: "ask",
