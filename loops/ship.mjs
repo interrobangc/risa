@@ -64,7 +64,7 @@
 //                                (`notice: true`) with `push` as a headless asker's question
 //                                is ("go-between" while one is live, else "dispatcher"), so
 //                                the user is told after.
-//                                The CI wait (RISA-1499, ship-ci-wait.mjs): a hook phase
+//                                The CI wait (RISA-1499, landing/ship-ci-wait.ts): a hook phase
 //                                failing with ciVerdict's "CI is still running on <sha>" or
 //                                "no CI run on <sha>" waits for that commit's run (at most
 //                                CIWAIT min, default 60; 0 off) and runs again, once per
@@ -93,7 +93,7 @@ import { startHook } from "./hooks.mjs";
 import { isMain } from "./is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
 import { itemsBetween, notices, putRelease } from "./releases.mjs";
-import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.mjs";
+import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./landing/ship-ci-wait.ts";
 import { STARTERS, starterProblem } from "./ship-starter.mjs";
 
 /** The phases, in order, and each one's hook (null: built in, run by the runner). */
