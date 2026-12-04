@@ -172,9 +172,11 @@
 //
 // The project's Claude memory through its store (backlog/memory-copy.mjs): the memory
 // folder of the main checkout, as one file in the store; RISA_MEMORY_SYNC=off: nothing.
-//   backlog memory sync [--config-dir D] [--quiet]   both ways under a lock: the store's file in one
-//                                            commit, then the local files, then the base; --quiet
-//                                            prints only a failure
+//   backlog memory sync [--config-dir D] [--when start|end] [--quiet]   both ways under a lock: the
+//                                            store's file in one commit, then the local files, then
+//                                            the base; --when (session.sh): no store read when the
+//                                            files match the base (start: and it was read under ten
+//                                            minutes ago); --quiet prints only a failure
 //   backlog memory status [--config-dir D]   what a sync would do, and the conflict copies open
 //
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
@@ -2197,9 +2199,12 @@ function memory(pos, opts) {
   const c = /** @type {NonNullable<typeof memoryCopy>} */ (memoryCopy);
   const [sub] = pos;
   const how = opts["config-dir"] ? { configDir: resolve(opts["config-dir"]) } : {};
+  const when = opts.when;
+  if (when !== undefined && when !== "start" && when !== "end")
+    throw new fmt.BacklogError(`--when takes start or end, not "${when}"`);
   const r =
     sub === "sync"
-      ? c.sync(config, mainCheckout, how)
+      ? c.sync(config, mainCheckout, { ...how, ...(when ? { when } : {}) })
       : sub === "status"
         ? c.status(config, mainCheckout, how)
         : null;
