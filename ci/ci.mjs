@@ -60,7 +60,7 @@
 // An infra verdict is rerun once (--failed). A whole-tier run's final verdict is
 // written as the commit status <name>-ci/<tier> (the project's name); a narrowed run gets none.
 //
-// A cancelled run, a run with no verdict (reread a few times, a poll apart, once it
+// A cancelled run (unless it finished its verdict first: a whole one counts), a run with no verdict (reread a few times, a poll apart, once it
 // completes) and an unreachable GitHub read as unknown, never green. Env: RISA_CI_POLL (seconds between polls, 15).
 //
 // Where each part lives (open just the one you change; this file is the CLI,

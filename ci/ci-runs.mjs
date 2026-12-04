@@ -124,6 +124,20 @@ export function readVerdict(
   }
 }
 
+/** Whether a verdict is a whole one for SHA: its commit, never narrowed or a forced flake. */
+const wholeFor = (/** @type {any} */ v, /** @type {string} */ sha) =>
+  !!v && v.commit === sha && !v.narrowed && !v.forcedFlake;
+
+/**
+ * Whether a finished run's verdict counts. A cancelled run's counts only when it is
+ * whole and not infra: the concurrency group can cancel a run whose verdict job already
+ * finished (RISA-2025), while a run cancelled mid-way writes infra for the jobs it lost.
+ * @param {Run | { conclusion?: string | null }} run
+ * @param {any} v
+ * @param {string} sha
+ */
+const countsFor = (run, v, sha) => wholeFor(v, sha) && (run.conclusion !== "cancelled" || v.kind !== "infra");
+
 /** Delete a ref only while it's still at SHA: a newer request's push is left alone. */
 export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @type {string} */ sha) =>
   io.git(["push", `--force-with-lease=refs/heads/${ref}:${sha}`, "origin", `:refs/heads/${ref}`]).ok;
@@ -242,8 +256,12 @@ async function awaitRun(
     } else {
       failures = 0;
       if (state.status === "completed" && (state.attempt ?? 1) >= minAttempt) {
-        if (state.conclusion === "cancelled") return unknown(io, "the run was cancelled");
         let verdict = readVerdict(io, run.databaseId);
+        if (state.conclusion === "cancelled") {
+          // Cancelled after its verdict job finished (RISA-2025): a whole verdict still counts.
+          if (!countsFor(state, verdict, sha)) return unknown(io, "the run was cancelled");
+          io.log(`run ${run.databaseId} was cancelled after writing its verdict; it counts`);
+        }
         // The artifact can show up after the run completes (RISA-1434): reread it.
         for (let tries = 1; !verdict && tries < VERDICT_TRIES; tries++) {
           await io.sleep(io.pollMs);
@@ -333,7 +351,7 @@ export function latestVerdict({ sha }, io) {
 
 /**
  * The newest whole-tier verdict of a commit that `accept` takes, and its run; null
- * when GitHub can't be read.
+ * when GitHub can't be read. A cancelled run counts only with a whole verdict (countsFor).
  * @param {{ sha: string, accept?: (v: any) => boolean }} request
  * @param {Io} io
  * @returns {{ verdict: any, run: Run | null } | null}
@@ -347,10 +365,9 @@ export function findVerdict({ sha, accept = () => true }, io) {
   const going = ours.find((r) => r.status !== "completed");
   if (going) io.log(`a run is going: ${going.url ?? going.databaseId} (${going.headBranch})`);
   for (const r of ours) {
-    if (r.status !== "completed" || r.conclusion === "cancelled") continue;
+    if (r.status !== "completed") continue;
     const verdict = readVerdict(io, r.databaseId);
-    if (!verdict || verdict.commit !== sha || verdict.narrowed || verdict.forcedFlake || !accept(verdict))
-      continue;
+    if (!countsFor(r, verdict, sha) || !accept(verdict)) continue;
     return { verdict, run: r };
   }
   return { verdict: null, run: null };
@@ -359,8 +376,8 @@ export function findVerdict({ sha, accept = () => true }, io) {
 /**
  * The newest whole-tier verdict of a commit from the trunk's own push runs (the CI
  * workflow on the trunk branch itself, never a `ci/` ref) that `accept` takes, and
- * its run: as findVerdict, a run still going is no verdict, a cancelled one is
- * passed over. Null when GitHub can't be read.
+ * its run: as findVerdict, a run still going is no verdict, a cancelled one counts
+ * only with a whole verdict. Null when GitHub can't be read.
  * @param {{ sha: string, accept?: (v: any) => boolean, trunk?: string }} request
  *   trunk: the trunk branch (default: the config's branches.trunk)
  * @param {Io} io
@@ -373,10 +390,9 @@ export function findTrunkVerdict({ sha, accept = () => true, trunk = branchKinds
     .filter((r) => r.headSha === sha && r.headBranch === trunk)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   for (const r of ours) {
-    if (r.status !== "completed" || r.conclusion === "cancelled") continue;
+    if (r.status !== "completed") continue;
     const verdict = readVerdict(io, r.databaseId);
-    if (!verdict || verdict.commit !== sha || verdict.narrowed || verdict.forcedFlake || !accept(verdict))
-      continue;
+    if (!countsFor(r, verdict, sha) || !accept(verdict)) continue;
     return { verdict, run: r };
   }
   return { verdict: null, run: null };
