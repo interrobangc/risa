@@ -68,7 +68,7 @@
 // The state is `stuck` in the dispatcher's state: { lastTickAt, clockFrom,
 // sessions: { <name>: StuckEntry }, reported: [<key>…] }.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { awaitsAnswer } from "./asks.mjs";
+import { awaitsAnswer, holdsTopic } from "./asks.mjs";
 import { rotationGate, runsPrdCommand } from "./dispatch/dispatch-context.ts";
 import { jobState } from "./job.mjs";
 import { live } from "./job-watch-rules.mjs";
@@ -318,6 +318,14 @@ export function reopenedAtOf(
  */
 
 /**
+ * Whether an ask holds TOPIC for the stall watch (asks.mjs holdsTopic: an unwaited card does
+ * not), other than its own stuck question EXCEPT. Pure. @param {any[]} asks @param {string} topic
+ * @param {string} [except]
+ */
+export const topicHeld = (asks, topic, except) =>
+  asks.some((a) => a.topic === topic && a.id !== except && holdsTopic(a));
+
+/**
  * The stall a watched session is in, or null. Pure.
  * @returns {{ kind: "quiet" | "watch" | "notified" | "reopened", since: number, why: string } | null}
  */
@@ -469,7 +477,7 @@ export function stuckDecision({
         busy: running.has(s.name),
         job: topicJob(s, jobs) !== null,
         sliceJob: sliceJob(topic, jobs) !== null,
-        openAsk: asks.some((a) => a.topic === topic && a.id !== e?.askId && awaitsAnswer(a)),
+        openAsk: topicHeld(asks, topic, e?.askId),
         watch: watch[topic]?.state ?? null,
         marks: watch[topic]?.marks ?? [],
         live: watch[topic]?.live,
