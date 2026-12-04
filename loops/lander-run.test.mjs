@@ -1,14 +1,24 @@
 // The lander's runner (fix-lander slice 2): stepWave, doJob, tickAll and dispatcherRunning on a
 // throwaway repo with a topic worktree and two slice branches, a PGlite hub, fake `risa`
 // commands and fake jobs. All fictional: a bakery project, topic `crust`.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, migrate } from "./hub-db.mjs";
-import { applyResult, newWave } from "./lander-plan.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { applyResult, newWave, openMerge } from "./lander-plan.mjs";
 import { askBack, readWave, writeMarker, writeWave } from "./lander-store.mjs";
-import { HANDLERS, PRD_SH, dispatcherRunning, doJob, stepWave, tickAll } from "./lander.mjs";
+import {
+  HANDLERS,
+  PRD_SH,
+  defaultDeps,
+  dispatcherRunning,
+  doJob,
+  gatherFacts,
+  stepWave,
+  tickAll,
+} from "./lander.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -64,8 +74,11 @@ function memoryHub() {
 /**
  * A bakery repo: main, prd/crust in .loops/crust, slices 1 and 2 in .loops/crust-<n>, each
  * with a commit (FILES: slice → path; default its own file), a final hand-off and (CHECKED) a
- * passing check record at its head. A wave on the hub (machine oven-a) and fake effects.
+ * passing check record at its head. A wave on the hub (machine oven-a) and fake effects. The
+ * project's config (RISA_CONFIG) is the fixture project's on trunk main, with PREFIXES for the
+ * branches and PATHS added to its paths; JUDGMENT, when given, is passed in the deps instead.
  * @param {{ slices?: number[], files?: Record<number, string>, checked?: boolean, judgment?: string[],
+ *   prefixes?: { prd?: string, slice?: string }, paths?: Record<string, any>,
  *   machine?: string, row?: { status: number, flags?: string[] }, hub?: any, seams?: any[], pglite?: boolean }} [o]
  */
 function fixture(o = {}) {
@@ -73,20 +86,31 @@ function fixture(o = {}) {
   const root = testTempDir("lander-run-");
   const main = join(root, "bakery");
   mkdirSync(main);
+  const base = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  const prefixes = { ...base.branches.prefixes, ...o.prefixes };
+  const config = {
+    ...base,
+    paths: { ...base.paths, ...o.paths },
+    branches: { ...base.branches, trunk: "main", protected: ["release"], prefixes },
+  };
+  const configFile = join(root, "config", "risa.json");
+  mkdirSync(dirname(configFile));
+  writeFileSync(configFile, JSON.stringify(config));
+  const prd = `${prefixes.prd}crust`;
   git(main, ["init", "-q", "-b", "main"]);
   writeFileSync(join(main, "README.md"), "bakery\n");
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, ["add", "-A"]);
   git(main, ["commit", "-q", "-m", "init"]);
-  git(main, ["branch", "prd/crust"]);
+  git(main, ["branch", prd]);
   const topicDir = join(main, ".loops", "crust");
-  git(main, ["worktree", "add", "-q", topicDir, "prd/crust"]);
+  git(main, ["worktree", "add", "-q", topicDir, prd]);
   const sliceDir = (/** @type {number} */ n) => join(main, ".loops", `crust-${n}`);
   const project = `bakery${++projects}`;
   /** @type {Record<number, string>} */
   const heads = {};
   for (const n of ns) {
-    git(main, ["worktree", "add", "-q", "-b", `slice/crust/${n}`, sliceDir(n), "prd/crust"]);
+    git(main, ["worktree", "add", "-q", "-b", `${prefixes.slice}crust/${n}`, sliceDir(n), prd]);
     const file = o.files?.[n] ?? `loaf-${n}.txt`;
     mkdirSync(dirname(join(sliceDir(n), file)), { recursive: true });
     writeFileSync(join(sliceDir(n), file), `loaf ${n}\n`);
@@ -113,6 +137,7 @@ function fixture(o = {}) {
   const env = {
     ...process.env,
     ...GIT_ENV,
+    RISA_CONFIG: configFile,
     RISA_HUB_URL: hubUrl,
     RISA_MACHINE_CONFIG: "",
     RISA_MACHINE_NAME: o.machine ?? "oven-a",
@@ -180,14 +205,14 @@ function fixture(o = {}) {
     },
     hub: o.hub ?? hub,
     seams: o.seams ?? [],
-    judgment: o.judgment ?? [],
+    ...(o.judgment ? { judgment: o.judgment } : {}),
     watch: () => watch,
     session: () => ({ live: true, started: iso(T0 - 3_600_000) }),
     limitMark: () => false,
     asks: () => ({}),
   });
   const read = () => readWave(project, "crust", hub);
-  const commits = () => gitOut(topicDir, ["log", "--format=%s", "prd/crust"]).split("\n");
+  const commits = () => gitOut(topicDir, ["log", "--format=%s", prd]).split("\n");
   return {
     root,
     main,
@@ -587,6 +612,97 @@ describe("the tick", () => {
     expect(f.lines).toEqual([expect.stringContaining(`pid ${holder.pid}`)]);
     expect(f.commits()).toEqual(["init"]);
     holder.kill("SIGKILL");
+  }, 60_000);
+});
+
+describe("the review's fixes", () => {
+  it("a slice session ended while marked rotating: stalled once the grace from its marking is over (RISA-2059)", async () => {
+    for (const [ago, want] of /** @type {const} */ ([
+      [3 * 3_600_000, ["stalled:1"]],
+      [0, []],
+    ])) {
+      const f = fixture({ slices: [1] });
+      const deps = { ...f.deps, session: undefined };
+      const dir = f.env.RISA_SESSIONS_DIR;
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "slice-crust-1.json");
+      writeFileSync(file, JSON.stringify({ kind: "slice", started: iso(T0 + 1000), rotating: true }));
+      utimesSync(file, (T0 - ago) / 1000, (T0 - ago) / 1000);
+      const facts = await gatherFacts(f.read(), deps);
+      expect(facts.slices[1].session).toMatchObject({ live: false, rotating: T0 - ago });
+      await stepWave("crust", deps);
+      expect(openCases(f.read())).toEqual(want);
+      expect(f.commits()).toEqual(["init"]);
+    }
+  }, 60_000);
+
+  it("tick --dry-run with a hand-back request writes nothing, saying what it would do (RISA-2060)", async () => {
+    const f = fixture({ slices: [1] });
+    askBack({
+      project: f.project,
+      topic: "crust",
+      wave: 1,
+      startedAt: f.wave.startedAt,
+      why: "the user asked",
+      by: "oven-b",
+      ...f.hub,
+      now: T0 + 120_000,
+    });
+    writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
+    const before = JSON.stringify(f.read());
+    await tickAll({ ...f.deps, dryRun: true });
+    expect(JSON.stringify(f.read())).toBe(before);
+    expect(f.lines).toEqual([expect.stringMatching(/would take the hand-back asked by oven-b/)]);
+    await tickAll(f.deps);
+    expect(f.read().backAsked).toMatchObject({ why: "the user asked" });
+  }, 60_000);
+
+  it("a merge retried after a kill closes the interrupted begun line; a later merge by hand is left alone (RISA-2061)", async () => {
+    const f = fixture();
+    const w = applyResult(
+      f.wave,
+      { kind: "merge", slice: 1, head: f.heads[1], subject: "x" },
+      { begun: "m1" },
+      T0 + 1000,
+    );
+    writeWave(w, f.hub);
+    await stepWave("crust", f.deps);
+    const after = f.read();
+    expect(after.slices.map((/** @type {any} */ s) => s.state)).toEqual(["done", "done"]);
+    expect(after.lines.some((/** @type {any} */ l) => l.merge === "m1" && l.result === "interrupted")).toBe(
+      true,
+    );
+    expect(openMerge(after)).toBeNull();
+
+    git(f.main, ["checkout", "-q", "-b", "rye"]);
+    writeFileSync(join(f.main, "rye.txt"), "rye\n");
+    git(f.main, ["add", "rye.txt"]);
+    git(f.main, ["commit", "-q", "-m", "rye"]);
+    git(f.topicDir, ["merge", "--no-ff", "--no-commit", "rye"]);
+    const mergeHead = join(f.main, ".git", "worktrees", "crust", "MERGE_HEAD");
+    expect(existsSync(mergeHead)).toBe(true);
+    await stepWave("crust", f.deps);
+    expect(existsSync(mergeHead)).toBe(true);
+    expect(f.read().lines.filter((/** @type {any} */ l) => l.result === "aborted")).toEqual([]);
+  }, 60_000);
+
+  it("paths.judgment and the project's name come from the config RISA_CONFIG names (RISA-2062)", async () => {
+    const f = fixture({ slices: [1], files: { 1: "oven/heat.txt" }, paths: { judgment: ["oven"] } });
+    await stepWave("crust", f.deps);
+    expect(openCases(f.read())).toEqual(["judgment-path:1"]);
+    expect(f.commits()).toEqual(["init"]);
+    expect(defaultDeps({ mainDir: f.main, env: f.env }).project).toBe("fixture");
+  }, 60_000);
+
+  it("the slice and PRD branches follow the config's prefixes: a slice's files are read from them (RISA-2063)", async () => {
+    const prefixes = { prd: "topic/", slice: "part/" };
+    const f = fixture({ slices: [1], prefixes, files: { 1: "oven/heat.txt" }, judgment: ["oven"] });
+    await stepWave("crust", f.deps);
+    expect(openCases(f.read())).toEqual(["judgment-path:1"]);
+    expect(f.commits()).toEqual(["init"]);
+    const g = fixture({ slices: [1], prefixes });
+    await stepWave("crust", g.deps);
+    expect(g.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
   }, 60_000);
 });
 
