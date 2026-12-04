@@ -117,12 +117,12 @@ report_rule() {
   local c=${1:-$prd_cmd}
   echo "- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): \`$c report \"<what>\" [--kind inefficiency] --evidence \"<text>\" --workaround \"<text>\"\`. A fault in Risa itself, outside Risa's own repository, adds \`--risa\`; one whose fix lies upstream adds \`--upstream\` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on."
 }
-# watches_line SESSION → the live waits that will tell SESSION (job-watch.mjs told,
+# watches_line SESSION → the live waits that will tell SESSION (dispatch/job-watch.ts told,
 # RISA-1708): one bullet naming each, with the `job wait` to run in the background for
 # it; nothing with none, or when they can't be read. prompt.sh prints it at its exit.
 watches_line() {
   local waits id cond note
-  waits=$(node "$loops_lib_dir/job-watch.mjs" told "$1" 2>/dev/null) || return 0
+  waits=$(node "$loops_lib_dir/dispatch/job-watch.ts" told "$1" 2>/dev/null) || return 0
   [[ -n $waits ]] || return 0
   echo "- **Waits that will tell this session** (you or an earlier session declared them): run each one's \`job wait\` in the background (\`run_in_background\`), so its end wakes you; its message comes to you too."
   while IFS=$'\t' read -r id cond note; do

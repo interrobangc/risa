@@ -706,7 +706,7 @@ export const MESSAGES_PER_CALL = 3;
 const noWait = (_m) => false;
 
 /**
- * A local wait's messages (job-watch.mjs waitMessage: marked `via: "wait"`, its storeId
+ * A local wait's messages (dispatch/job-watch.ts waitMessage: marked `via: "wait"`, its storeId
  * naming a local watch record and its key, RISA-1708) under their own line, apart from
  * the console's and other projects'. @param {any[]} waits @param {number} now
  */

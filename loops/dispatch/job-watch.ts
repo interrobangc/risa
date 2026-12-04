@@ -7,16 +7,16 @@
 // The pure rules (declare, the role table, live, sameWatch, untold, told, the message
 // text) are job-watch-rules.mjs's, re-exported here.
 //
-//   job-watch.mjs poll [--since <sha>] --for <condition> [-- <command…>]
+//   job-watch.ts poll [--since <sha>] --for <condition> [-- <command…>]
 //       checks the condition every POLL_MS (60 s) until met, each check limited to
 //       CHECK_LIMIT_MS (5 min: one still running then is ended with its process group
 //       and read as not met); a reader that throws is not met. Prints one line,
 //       `wait met: <result>`, and exits 0. Run from the main checkout (the record's cwd).
 //       RISA_WATCH_POLL_MS replaces POLL_MS (tests).
-//   job-watch.mjs tell <id>
+//   job-watch.ts tell <id>
 //       the wait's follow-up: one message to its role's mailbox (in the record's main
 //       checkout: `cwd`), then the `watch.toldAt` stamp; exits 1 when it couldn't write
-//   job-watch.mjs told <session>
+//   job-watch.ts told <session>
 //       the live waits that will tell SESSION, one line each: id, condition, note (tabs)
 //
 // Conditions: `time:<when>` (HH:MM, an ISO time or +<n>m, as `job --at` reads them,
@@ -41,9 +41,9 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, loadConfig, storeNameOf } from "./config.mjs";
-import { machineName } from "./home.mjs";
-import { JobRefusal, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.mjs";
+import { branchKinds, loadConfig, storeNameOf } from "../config.mjs";
+import { machineName } from "../home.mjs";
+import { JobRefusal, jobsDir, logPath, readRecord, readRecords, writeRecord } from "../job.mjs";
 import {
   RESULT_PREFIX,
   live,
@@ -56,9 +56,9 @@ import {
   untold,
   waitMessage,
   declare,
-} from "./job-watch-rules.mjs";
-import { createMessage, sessionMailbox } from "./messages.mjs";
-import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./dispatch/job-watch-conditions.ts";
+} from "../job-watch-rules.mjs";
+import { createMessage, sessionMailbox } from "../messages.mjs";
+import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 
 const SELF = fileURLToPath(import.meta.url);
 /** How often a poll checks its condition. */
@@ -82,18 +82,26 @@ export {
 
 // ---- the poll ------------------------------------------------------------------
 
-/** @typedef {(cond: { kind: string, value: string, cmd: string[], text: string }, ctx: { signal: AbortSignal, now: () => number, cwd: string, since: string | null, seen: Record<string, any> }) => Promise<string | null> | string | null} Reader */
+export type Reader = (
+  cond: { kind: string; value: string; cmd: string[]; text: string },
+  ctx: {
+    signal: AbortSignal;
+    now: () => number;
+    cwd: string;
+    since: string | null;
+    seen: Record<string, any>;
+  },
+) => Promise<string | null> | string | null;
 
-/** `time`: met once its time has come; the result is the time. @type {Reader} */
-const timeMet = (cond, { now }) => (now() >= Date.parse(cond.value) ? cond.value : null);
+/** `time`: met once its time has come; the result is the time. */
+const timeMet: Reader = (cond, { now }) => (now() >= Date.parse(cond.value) ? cond.value : null);
 
 /**
  * `cmd`: runs the command in its own process group in CWD; met on exit 0, the result its
  * last output line. An abort ends the group and reads as not met.
- * @type {Reader}
  */
-const cmdMet = (cond, { signal, cwd }) =>
-  new Promise((resolve) => {
+const cmdMet: Reader = (cond, { signal, cwd }) =>
+  new Promise<string | null>((resolve) => {
     let out = "";
     const child = spawn(cond.cmd[0], cond.cmd.slice(1), {
       cwd,
@@ -125,23 +133,26 @@ const cmdMet = (cond, { signal, cwd }) =>
     });
   });
 
-/** `commit`: dispatch/job-watch-conditions.ts's commitMet, with git run in CWD. @type {Reader} */
-const commitReader = (cond, { signal, cwd, since }) =>
+/** `commit`: dispatch/job-watch-conditions.ts's commitMet, with git run in CWD. */
+const commitReader: Reader = (cond, { signal, cwd, since }) =>
   commitMet(cond.value, {
     git: (args) => runner("git", args, { cwd, signal }),
     trunk: branchKinds().trunk,
     since,
   });
 
-/** `ci`: ciMet over ci-runs.mjs's lookups on the real Io (quiet), a short SHA expanded in CWD. @type {Reader} */
-const ciReader = async (cond, { signal, cwd }) => {
+/** `ci`: ciMet over ci-runs.mjs's lookups on the real Io (quiet), a short SHA expanded in CWD. */
+const ciReader: Reader = async (cond, { signal, cwd }) => {
   let sha = cond.value;
   if (sha.length < 40) {
     const r = await runner("git", ["rev-parse", "--verify", "--quiet", `${sha}^{commit}`], { cwd, signal });
     if (r.code !== 0) return null;
     sha = r.out.trim();
   }
-  const [{ realIo }, runs] = await Promise.all([import("../ci/ci-io.mjs"), import("../ci/ci-runs.mjs")]);
+  const [{ realIo }, runs] = await Promise.all([
+    import("../../ci/ci-io.mjs"),
+    import("../../ci/ci-runs.mjs"),
+  ]);
   const io = { ...realIo(), log: () => {} };
   return ciMet(sha, {
     findVerdict: (r) => runs.findVerdict(r, io),
@@ -150,8 +161,8 @@ const ciReader = async (cond, { signal, cwd }) => {
   });
 };
 
-/** `review`: reviewMet with the review script run in CWD; SEEN is the poll's. @type {Reader} */
-const reviewReader = (cond, { signal, cwd, seen }) =>
+/** `review`: reviewMet with the review script run in CWD; SEEN is the poll's. */
+const reviewReader: Reader = (cond, { signal, cwd, seen }) =>
   reviewMet(cond.value, reviewRunner({ cwd, signal }), seen);
 
 /** The readers by condition kind. */
@@ -166,13 +177,30 @@ export const READERS = {
 /**
  * One check: the reader's result, or null when it throws or runs past LIMITMS (then its
  * signal aborts, ending its work).
- * @param {Reader} reader @param {any} cond @param {{ now: () => number, cwd: string, since: string | null, seen: Record<string, any>, limitMs: number, onAbort?: (abort: () => void) => void }} o
  */
-async function check(reader, cond, { now, cwd, since, seen, limitMs, onAbort }) {
+async function check(
+  reader: Reader,
+  cond: any,
+  {
+    now,
+    cwd,
+    since,
+    seen,
+    limitMs,
+    onAbort,
+  }: {
+    now: () => number;
+    cwd: string;
+    since: string | null;
+    seen: Record<string, any>;
+    limitMs: number;
+    onAbort?: (abort: () => void) => void;
+  },
+) {
   const ac = new AbortController();
   onAbort?.(() => ac.abort());
-  /** @type {NodeJS.Timeout | undefined} */ let timer;
-  const limit = new Promise((resolve) => {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       ac.abort();
       resolve(null);
@@ -192,15 +220,26 @@ async function check(reader, cond, { now, cwd, since, seen, limitMs, onAbort }) 
  * returns 0. READERS, NOW, SLEEP and LIMITMS are injected for tests; ONABORT is handed
  * the running check's abort (the CLI ends it on a signal). SINCE is the declarer's head
  * (`commit`); every check gets one SEEN object, this run's alone (`review`'s count).
- * @param {{ kind: string, value: string, cmd: string[], text: string }} cond
- * @param {{ readers?: Record<string, Reader>, since?: string | null, now?: () => number, sleep?: (ms: number) => Promise<void>, out?: (s: string) => void, cwd?: string, intervalMs?: number, limitMs?: number, onAbort?: (abort: () => void) => void }} [o]
  */
-export async function poll(cond, o = {}) {
-  const reader = (o.readers ?? READERS)[cond.kind];
+export async function poll(
+  cond: { kind: string; value: string; cmd: string[]; text: string },
+  o: {
+    readers?: Record<string, Reader>;
+    since?: string | null;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+    out?: (s: string) => void;
+    cwd?: string;
+    intervalMs?: number;
+    limitMs?: number;
+    onAbort?: (abort: () => void) => void;
+  } = {},
+) {
+  const reader = (o.readers ?? (READERS as Record<string, Reader>))[cond.kind];
   if (!reader) throw new JobRefusal(`no reader for ${cond.kind}`);
   const now = o.now ?? Date.now;
-  const sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const out = o.out ?? ((s) => process.stdout.write(s));
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const out = o.out ?? ((s: string) => process.stdout.write(s));
   const opts = {
     now,
     cwd: o.cwd ?? process.cwd(),
@@ -221,8 +260,8 @@ export async function poll(cond, o = {}) {
 
 // ---- the tell ------------------------------------------------------------------
 
-/** This project's name: its config's store name, else its main checkout's folder. @param {string} main @param {Record<string, string | undefined>} env */
-const projectOf = (main, env) => {
+/** This project's name: its config's store name, else its main checkout's folder. */
+const projectOf = (main: string, env: Record<string, string | undefined>) => {
   try {
     return storeNameOf(loadConfig({ env }).config);
   } catch {
@@ -237,12 +276,24 @@ const projectOf = (main, env) => {
  * on the record first and kept across tries, so a second try after a crash between the
  * message and the stamp writes no second message. Returns the message written, or null.
  * Reads no session name or mailbox path from the environment.
- * @param {string} id
- * @param {{ dir: string, now?: () => number, key?: () => string, project?: string, machine?: string, env?: Record<string, string | undefined> }} o
  */
 export function tell(
-  id,
-  { dir, now = Date.now, key = () => randomBytes(8).toString("hex"), project, machine, env = process.env },
+  id: string,
+  {
+    dir,
+    now = Date.now,
+    key = () => randomBytes(8).toString("hex"),
+    project,
+    machine,
+    env = process.env,
+  }: {
+    dir: string;
+    now?: () => number;
+    key?: () => string;
+    project?: string;
+    machine?: string;
+    env?: Record<string, string | undefined>;
+  },
 ) {
   const record = readRecord(dir, id);
   if (!record) throw new JobRefusal(`no job ${id}`);
@@ -282,23 +333,23 @@ export function tell(
 
 // ---- CLI ---------------------------------------------------------------------
 
-/** Reads `poll`'s arguments: `[--since <sha>] --for <condition> [-- <command…>]`. @param {string[]} argv */
-function pollArgs(argv) {
-  let since = null;
+/** Reads `poll`'s arguments: `[--since <sha>] --for <condition> [-- <command…>]`. */
+function pollArgs(argv: string[]) {
+  let since: string | null = null;
   let args = argv;
   if (args[0] === "--since" && args[1]) [since, args] = [args[1], args.slice(2)];
   if (args[0] !== "--for" || args.length < 2)
-    throw new JobRefusal("usage: job-watch.mjs poll [--since <sha>] --for <condition> [-- <command…>]");
+    throw new JobRefusal("usage: job-watch.ts poll [--since <sha>] --for <condition> [-- <command…>]");
   const rest = args.slice(2);
   if (rest.length && rest[0] !== "--") throw new JobRefusal(`unknown argument ${rest[0]}`);
   return { cond: parseCondition(args[1], rest.slice(1)), since };
 }
 
-/** Runs the poll as a process: a TERM or INT ends the running check's group, then itself. @param {string[]} args */
-async function pollMain(args) {
+/** Runs the poll as a process: a TERM or INT ends the running check's group, then itself. */
+async function pollMain(args: string[]) {
   const { cond, since } = pollArgs(args);
   let abort = () => {};
-  for (const sig of /** @type {NodeJS.Signals[]} */ (["SIGTERM", "SIGINT", "SIGHUP"]))
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as NodeJS.Signals[])
     process.once(sig, () => {
       abort();
       process.kill(process.pid, sig);
@@ -307,8 +358,7 @@ async function pollMain(args) {
   return poll(cond, { since, onAbort: (a) => (abort = a), ...(every > 0 ? { intervalMs: every } : {}) });
 }
 
-/** @param {string[]} argv @returns {Promise<number>} */
-async function main(argv) {
+async function main(argv: string[]): Promise<number> {
   const [sub, ...args] = argv;
   if (sub === "poll") return pollMain(args);
   if (sub === "tell" && args[0]) {
@@ -322,7 +372,7 @@ async function main(argv) {
     return 0;
   }
   throw new JobRefusal(
-    "usage: job-watch.mjs poll [--since <sha>] --for <condition> [-- <command…>] | tell <id> | told <session>",
+    "usage: job-watch.ts poll [--since <sha>] --for <condition> [-- <command…>] | tell <id> | told <session>",
   );
 }
 

@@ -136,7 +136,7 @@ export function busyUnder(pid: number, table: Map<number, { ppid: number; args: 
 
 /**
  * Job records (job.mjs) with their state read: a `waiting` or `running` one whose runner
- * ALIVE says is gone reads `lost` (jobState). A wait (job-watch.mjs, RISA-1708) carries its
+ * ALIVE says is gone reads `lost` (jobState). A wait (job-watch.ts, RISA-1708) carries its
  * `watch` (condition and role) and reads `running` while it is live (job-watch-rules.mjs
  * `live`), also `lost` between its runner's death and the tick's re-arm; one stamped
  * `watch.stopAsked` is dropped. Pure, given ALIVE.

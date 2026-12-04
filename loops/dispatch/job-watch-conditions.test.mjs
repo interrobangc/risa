@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NO_REVIEW_CHECKS, WAIT_REF, ciMet, commitMet, reviewMet } from "./job-watch-conditions.ts";
-import { parseCondition } from "../job-watch.mjs";
+import { parseCondition } from "./job-watch.ts";
 import { testTempDir } from "../test-temp.mjs";
 
 describe("commitMet", () => {
