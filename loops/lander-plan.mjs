@@ -26,6 +26,7 @@
 //   slices: { [n]: { handoff: { final, head, at }, tip, clean, check: { head, pass },
 //     review: { head, verdict: "pass" | "send-back", at }, files: [...],
 //     session: { live, started, rotating }, watch: { action, since }, limitMark } }.
+//   drain: the drain's state; "draining" or "limited" starts no review agent.
 import {
   CODEX_WAITS,
   EXCEPTIONS,
@@ -203,6 +204,9 @@ const raisedBefore = (
 
 // ---- one slice ------------------------------------------------------------------
 
+/** Whether the drain says draining or limited: no review agent starts. */
+const drained = (/** @type {Facts} */ facts) => facts.drain === "draining" || facts.drain === "limited";
+
 /** The review step for SLICE at HEAD: [] passed, a step, or null to wait. */
 function reviewFor(
   /** @type {Wave} */ wave,
@@ -231,8 +235,11 @@ function reviewFor(
               key: `review@${head}`,
             }),
           ];
+    if (drained(facts)) return null;
     return [{ kind: "review", slice: slice.n, head, ended: agent.id }];
   }
+  // While the drain says draining or limited, no review agent starts (PRD _The wake_).
+  if (drained(facts)) return null;
   return [{ kind: "review", slice: slice.n, head }];
 }
 

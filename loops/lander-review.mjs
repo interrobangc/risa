@@ -1,4 +1,299 @@
-// The lander's review seam (fix-lander): its handlers, job steps and commands (loops/lander.mjs).
-export const steps = {};
+// The lander's diff review record (fix-lander, PRD _The diff review record_): with the Codex
+// mark set, each slice that passed its check gets one Sonnet side session that reads its diff
+// and ends with `risa lander review`; the verdict is kept in the wave record with the head it
+// read, and a new commit on the slice voids it (loops/lander-plan.mjs `reviewFor` decides).
+//
+//   steps.review                 starts the review agent (`risa job agent --model sonnet`)
+//   commands.review              risa lander review <topic> <n> --verdict pass|send-back --why "<text>"
+//   facts(wave, facts)           each slice's newest verdict, as `facts.slices[n].review`
+//   reviewPrompt({ topic, n, item, criteria, diff })   the agent's prompt
+//   sliceCriteria(planText, n)   slice N's acceptance criteria in a plan, or null
+//   agentEnv(env, bin)           the agent's env: this release's bin first, the current account's folder
+//
+// A verdict is one step line `{ step: "verdict", slice, head, verdict, why }` (the record's
+// content is applyResult's; a line is the runner's, as lander.mjs writes its own).
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { HubDown } from "./hub-db.mjs";
+import { LINES_KEPT } from "./lander-plan.mjs";
+import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWave } from "./lander-store.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+/** This release's own `risa` folder: first on the agent's PATH. */
+export const BIN = join(HERE, "..", "bin");
+const PRD_SH = join(HERE, "prd.sh");
+/** The review agent's model. */
+export const REVIEW_MODEL = "sonnet";
+/** The longest --why a verdict takes. */
+export const WHY_MAX = 600;
+/** The command's wait for the topic's lock. */
+export const VERDICT_LOCK_MS = 60_000;
+const FINAL = ["landed", "back"];
+const USAGE = 'usage: risa lander review <topic> <n> --verdict pass|send-back --why "<text>"';
+
+// ---- the prompt ------------------------------------------------------------------------
+
+/**
+ * Slice N's acceptance criteria in PLANTEXT: the `**Acceptance criteria:**` field of its
+ * `## Slice N` section, to the next field or heading; null when there is none.
+ * @param {string} planText @param {number} n @returns {string | null}
+ */
+export function sliceCriteria(planText, n) {
+  const lines = planText.split("\n");
+  const start = lines.findIndex((l) => new RegExp(`^#{2,4}\\s+Slice\\s+${n}\\b`).test(l));
+  if (start < 0) return null;
+  let end = lines.findIndex((l, i) => i > start && /^#{1,4}\s/.test(l));
+  if (end < 0) end = lines.length;
+  const from = lines.findIndex((l, i) => i > start && i < end && /^\*\*Acceptance criteria\b/i.test(l));
+  if (from < 0) return null;
+  let to = lines.findIndex((l, i) => i > from && i < end && /^\*\*[^*]+:\*\*/.test(l));
+  if (to < 0) to = end;
+  return lines.slice(from, to).join("\n").trim() || null;
+}
+
+/**
+ * The review agent's prompt: the item, the slice's criteria, the diff command, the three
+ * questions and the one ending.
+ * @param {{ topic: string, n: number, item: { id?: string | null, title?: string | null, notes?: string[] },
+ *   criteria?: string | null, diff: string }} a
+ */
+export function reviewPrompt({ topic, n, item, criteria, diff }) {
+  const notes = (item.notes ?? []).filter(Boolean);
+  return [
+    `Review the diff of slice ${n} of ${topic} before the lander merges it (Codex has no credits).`,
+    "",
+    `The item: ${item.id ?? "(no id)"}: ${item.title ?? "(no title)"}`,
+    ...(notes.length ? ["Its notes:", ...notes.map((l) => (l.startsWith("- ") ? l : `- ${l}`))] : []),
+    "",
+    criteria
+      ? `The slice's acceptance criteria:\n${criteria}`
+      : "The plan names no acceptance criteria for it.",
+    "",
+    `The diff: \`${diff}\``,
+    "",
+    "Answer three questions, reading only the diff and the files it touches:",
+    "1. Does the diff do what the item asks, and nothing else?",
+    "2. Is there an obvious bug?",
+    "3. Is the regression test there?",
+    "",
+    "Change nothing. End by running exactly one:",
+    `\`risa lander review ${topic} ${n} --verdict pass|send-back --why "<at most ${WHY_MAX} characters>"\``,
+    "pass when all three hold; send-back otherwise, the why naming what fails.",
+  ].join("\n");
+}
+
+/** The item's note lines from `risa backlog show <id>` (its `- ` lines), at most 20. */
+function itemNotes(/** @type {any} */ deps, /** @type {string | null} */ id) {
+  if (!id) return [];
+  const r = deps.run(["backlog", "show", id]);
+  if (r.status !== 0) return [];
+  return String(r.stdout)
+    .split("\n")
+    .filter((l) => l.startsWith("- "))
+    .slice(0, 20);
+}
+
+const readText = (/** @type {string} */ f) => {
+  try {
+    return readFileSync(f, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+// ---- the agent -------------------------------------------------------------------------
+
+/**
+ * ENV for a review agent: BIN first on its PATH, and the machine's current account's folder
+ * (never the dispatcher's own); with no account listed, ENV's folder stands.
+ * @param {NodeJS.ProcessEnv} env @param {string} [bin] @param {{ dir: string } | null} [account]
+ */
+export async function agentEnv(env, bin = BIN, account) {
+  const out = { ...env, PATH: [bin, env.PATH].filter(Boolean).join(":") };
+  let acct = account;
+  if (acct === undefined)
+    try {
+      const { accountsOf, loadMachineConfig } = await import("./machine.mjs");
+      const machine = loadMachineConfig({ env });
+      acct = accountsOf(machine).length
+        ? (await import("./account.mjs")).currentAccountOf(machine, env)
+        : null;
+    } catch {
+      acct = null;
+    }
+  if (acct?.dir) {
+    out.CLAUDE_CONFIG_DIR = acct.dir;
+    out.RISA_CLAUDE_CONFIG_DIR = acct.dir;
+  }
+  return out;
+}
+
+/**
+ * Start a side session: DEPS.agent when given (tests), else this release's
+ * `risa job agent --model M --label L -- <prompt>` in CWD under ENV. Returns the job's id.
+ * @param {any} deps @param {{ label: string, model: string, prompt: string, cwd: string, env: NodeJS.ProcessEnv }} a
+ */
+export function startAgent(deps, a) {
+  if (deps.agent) return deps.agent(a);
+  const r = spawnSync(PRD_SH, ["job", "agent", "--model", a.model, "--label", a.label, "--", a.prompt], {
+    cwd: a.cwd,
+    env: a.env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (r.status !== 0) throw new Error(`risa job agent failed: ${String(r.stderr ?? "").trim()}`);
+  return String(r.stdout).trim().split(/\s+/).pop();
+}
+
+// ---- the seam ----------------------------------------------------------------------------
+
+export const steps = {
+  /**
+   * One review agent for STEP's slice at its head: the slice against prd/<topic>, or a merged
+   * slice's merge against its first parent. Reports `{ agent }`.
+   * @param {any} step @param {{ wave: any, topic: string, deps: any }} ctx
+   */
+  async review(step, { wave, topic, deps }) {
+    const slice = wave.slices.find((/** @type {any} */ s) => s.n === step.slice);
+    const merged = (slice.state === "done" || slice.state === "merged") && slice.mergeSha;
+    const diff = merged
+      ? `git diff ${slice.mergeSha}^1 ${slice.mergeSha}`
+      : `git diff prd/${topic}...${step.head}`;
+    const plan = readText(join(deps.topicDir(topic), "plans", `${topic}-plan.md`));
+    const prompt = reviewPrompt({
+      topic,
+      n: slice.n,
+      item: { id: slice.id, title: slice.title, notes: itemNotes(deps, slice.id) },
+      criteria: plan ? sliceCriteria(plan, slice.n) : null,
+      diff,
+    });
+    const dir = deps.sliceDir(topic, slice.n);
+    const agent = await startAgent(deps, {
+      label: `review-${topic}-${slice.n}`,
+      model: REVIEW_MODEL,
+      prompt,
+      cwd: existsSync(dir) ? dir : deps.topicDir(topic),
+      env: await agentEnv(deps.env),
+    });
+    return { agent };
+  },
+};
+
 export const jobSteps = {};
-export const commands = {};
+
+/**
+ * Each slice's newest verdict line, as nextSteps reads it: `slices[n].review`
+ * `{ head, verdict, at, findings }` (the why as findings).
+ * @param {any} wave @param {Record<string, any>} facts
+ */
+export function facts(wave, facts) {
+  /** @type {Record<number, any>} */
+  const slices = { ...(facts.slices ?? {}) };
+  for (const l of wave.lines ?? []) {
+    if (l.step !== "verdict" || l.slice == null) continue;
+    slices[l.slice] = {
+      ...(slices[l.slice] ?? {}),
+      review: { head: l.head, verdict: l.verdict, at: l.at, findings: l.why },
+    };
+  }
+  return { slices };
+}
+
+/** Parse the command's args: { topic, n, verdict, why } or { error }. */
+export function parseReview(/** @type {string[]} */ args) {
+  const [topic, nText, ...rest] = args;
+  /** @type {Record<string, string>} */
+  const opts = {};
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if ((a === "--verdict" || a === "--why") && i + 1 < rest.length) opts[a.slice(2)] = rest[++i];
+    else return { error: `unknown argument ${a}` };
+  }
+  const n = Number(nText);
+  if (!topic || !Number.isInteger(n) || n < 1) return { error: USAGE };
+  if (opts.verdict !== "pass" && opts.verdict !== "send-back")
+    return { error: `--verdict is pass or send-back, not ${opts.verdict ?? "missing"}` };
+  const why = (opts.why ?? "").trim();
+  if (!why) return { error: "--why is needed" };
+  if (why.length > WHY_MAX) return { error: `--why is ${why.length} characters; at most ${WHY_MAX}` };
+  return { topic, n, verdict: opts.verdict, why };
+}
+
+export const commands = {
+  /**
+   * risa lander review <topic> <n> --verdict pass|send-back --why "<text>": the verdict, with
+   * the head the review read, kept in the wave record under the topic's lock (a minute's wait).
+   * Exit 0 recorded, 1 refused, 2 usage, 75 the lock busy.
+   * @param {string[]} args @param {any} deps
+   */
+  review(args, deps) {
+    const p = parseReview(args);
+    const say = (/** @type {string} */ l) => deps.log(`lander review: ${l}`);
+    if ("error" in p) {
+      say(p.error ?? USAGE);
+      return 2;
+    }
+    const { topic, n, verdict, why } = p;
+    try {
+      return withLock(
+        topic,
+        () => {
+          const wave = readWave(deps.project, topic, deps.hub);
+          if (!wave) return refuse(say, `no ${topic} wave on the hub`);
+          ownWave(wave, deps.machine);
+          if (FINAL.includes(wave.state)) return refuse(say, `the ${topic} wave is ${wave.state}`);
+          const req = readBack(wave.project, topic, deps.hub);
+          if (wave.backAsked || (req && req.wave === wave.wave && req.startedAt === wave.startedAt))
+            return refuse(say, `the ${topic} wave is asked back`);
+          const slice = wave.slices.find((/** @type {any} */ s) => s.n === n);
+          if (!slice) return refuse(say, `slice ${n} is not in the ${topic} wave`);
+          const head = verdictHead(wave, slice, deps);
+          if (!head) return refuse(say, `slice ${n} has no head to bind the verdict to`);
+          const now = deps.now();
+          const w = structuredClone(wave);
+          w.lines.push({
+            at: new Date(now).toISOString(),
+            slice: n,
+            step: "verdict",
+            job: null,
+            head,
+            verdict,
+            why,
+            result: `${verdict} at ${head.slice(0, 7)}: ${why}`,
+          });
+          if (w.lines.length > LINES_KEPT) w.lines = w.lines.slice(-LINES_KEPT);
+          writeWave(w, { ...deps.hub, now });
+          say(`slice ${n} ${verdict} at ${head.slice(0, 7)}`);
+          return 0;
+        },
+        { waitMs: deps.lockWaitMs ?? VERDICT_LOCK_MS, env: deps.env, cwd: deps.mainDir },
+      );
+    } catch (e) {
+      if (e instanceof LockBusy) {
+        say(e.message);
+        return 75;
+      }
+      if (e instanceof OtherMachine) return refuse(say, e.message);
+      if (e instanceof HubDown) return refuse(say, "the hub is down; the verdict is not recorded");
+      throw e;
+    }
+  },
+};
+
+function refuse(/** @type {(l: string) => void} */ say, /** @type {string} */ why) {
+  say(`refused: ${why}`);
+  return 1;
+}
+
+/** The head a verdict binds to: the review agent's, else a merged slice's, else the branch tip. */
+function verdictHead(/** @type {any} */ wave, /** @type {any} */ slice, /** @type {any} */ deps) {
+  if (slice.reviewAgent?.head) return slice.reviewAgent.head;
+  if ((slice.state === "done" || slice.state === "merged") && slice.head) return slice.head;
+  const r = deps.git(
+    ["rev-parse", "--verify", "--quiet", `slice/${wave.topic}/${slice.n}^{commit}`],
+    deps.topicDir(wave.topic),
+  );
+  return r.status === 0 ? r.stdout.trim() || null : null;
+}
