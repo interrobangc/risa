@@ -15,28 +15,29 @@
 /**
  * The number of lines in the project's inbox store that an ingest would still file; 0
  * with no store, or when the store or the project's config can't be read.
- * @param {string} main the project's main checkout
- * @param {{ fetch?: boolean }} [opts] `fetch: true` fetches the store first (best effort:
- *   offline reads the last fetched copy); `false` reads the clone's last fetched copy
- *   with no network
- * @returns {Promise<number>}
+ * @param main the project's main checkout
+ * @param opts `fetch: true` fetches the store first (best effort: offline reads the last
+ *   fetched copy); `false` reads the clone's last fetched copy with no network
  */
-export async function inboxPending(main, { fetch = false } = {}) {
+export async function inboxPending(
+  main: string,
+  { fetch = false }: { fetch?: boolean } = {},
+): Promise<number> {
   try {
-    const { inboxStore, loadConfig } = await import("./config.mjs");
-    const { configFor } = await import("./machine.mjs");
+    const { inboxStore, loadConfig } = await import("../config.mjs");
+    const { configFor } = await import("../machine.mjs");
     const { config } = loadConfig({ path: configFor({ top: main, main }) });
     const store = inboxStore(config);
     if (!store) return 0;
     // format.mjs's own load would exit on a broken process config: try it first.
     loadConfig();
-    const { storeFor } = await import("../backlog/inbox-store.mjs");
+    const { storeFor } = await import("../../backlog/inbox-store.mjs");
     const text = storeFor(store.repo).read(store.file, { fetch });
     if (text === null) return 0;
-    const fmt = await import("../backlog/format.mjs");
+    const fmt = await import("../../backlog/format.mjs");
     const entries = fmt.newInboxEntries(text);
     if (!entries.length) return 0;
-    const { archiveText, backlogText } = await import("../backlog/backlog-home.mjs");
+    const { archiveText, backlogText } = await import("../../backlog/backlog-home.mjs");
     const items = [backlogText(config, main, { fetch }), archiveText(config, main, { fetch })].flatMap((t) =>
       t === null ? [] : fmt.parse(t, { lenient: true }).items,
     );
