@@ -339,3 +339,45 @@ describe("session.sh's start steps (RISA-1963)", () => {
     expect(log).toMatch(/start: exec \d+ms since begun$/m);
   });
 });
+
+describe("session.sh's conversation id when its step times out (RISA-1974)", () => {
+  it("a fresh hotfix clears the record's last id; a continuation keeps it", () => {
+    // A node on PATH whose id step (randomUUID) marks that it was entered, then never answers.
+    const shim = join(root, "node-shim");
+    const mark = join(state, "id-entered");
+    mkdirSync(shim, { recursive: true });
+    writeFileSync(
+      join(shim, "node"),
+      `#!/usr/bin/env bash\ncase "$*" in *randomUUID*) : > "$ID_MARK"; exec ${JSON.stringify(process.execPath)} -e 'setInterval(() => {}, 1 << 30)' ;; esac\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    const sessions = join(root, "sessions-1974");
+    const old = "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21";
+    const run = (/** @type {string[]} */ args) =>
+      runGroup("bash", [join(tool, "loops/session.sh"), "hotfix-trim", "--", ...args], {
+        cwd: project,
+        encoding: "utf8",
+        env: {
+          ...env,
+          PATH: `${shim}:${env.PATH}`,
+          ID_MARK: mark,
+          RISA_SESSIONS_DIR: sessions,
+          RISA_START_STEP_TIMEOUT: "1",
+        },
+      });
+    const rec = () => JSON.parse(readFileSync(join(sessions, "hotfix-trim.json"), "utf8"));
+
+    writeRecord(sessions, "hotfix-trim", { kind: "hotfix", session: old });
+    const fresh = run(["a prompt"]);
+    expect(existsSync(mark)).toBe(true);
+    expect(fresh.stderr).toMatch(/start step session-id gave no answer in 1s/);
+    expect(fresh.status).toBe(0);
+    expect(rec().session).toBeUndefined();
+
+    rmSync(mark);
+    writeRecord(sessions, "hotfix-trim", { session: old });
+    expect(run(["--continue"]).status).toBe(0);
+    expect(existsSync(mark)).toBe(false);
+    expect(rec().session).toBe(old);
+  });
+});
