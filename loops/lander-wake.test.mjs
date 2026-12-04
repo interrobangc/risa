@@ -70,10 +70,14 @@ function fixture(o = {}) {
   const ns = o.slices ?? [1];
   const root = testTempDir("lander-wake-");
   const main = join(root, "bakery");
-  mkdirSync(join(main, "plans"), { recursive: true });
+  mkdirSync(join(main, "docs", "plans"), { recursive: true });
   git(main, ["init", "-q", "-b", "main"]);
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
-  writeFileSync(join(main, "plans", "crust-plan.md"), PLAN);
+  writeFileSync(join(main, "docs", "plans", "crust-plan.md"), PLAN);
+  // The project config (a copy of this repo's) puts the plans in docs/plans.
+  const config = JSON.parse(readFileSync(join(HERE, "..", "risa.json"), "utf8"));
+  config.paths.plans = "docs/plans";
+  writeFileSync(join(root, "risa.json"), JSON.stringify(config));
   git(main, ["add", "-A"]);
   git(main, ["commit", "-q", "-m", "init"]);
   git(main, ["branch", "prd/crust"]);
@@ -131,6 +135,8 @@ function fixture(o = {}) {
     RISA_JOBS_DIR: join(root, "jobs"),
     RISA_ASKS_DIR: join(root, "asks"),
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
+    RISA_CONFIG: join(root, "risa.json"),
+    RISA_CONFIG_FOUND: "",
   };
   const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
   const wave = newWave({
@@ -223,7 +229,8 @@ function fixture(o = {}) {
     jobs[id] = { id, state: exit === 0 ? "done" : "failed", exit };
   };
   const reports = () => runs.filter((r) => r.args[0] === "ask" && r.args.includes("--report"));
-  const commits = (ref = "prd/crust") => gitOut(topicDir, ["log", "--format=%s", ref]).split("\n");
+  const commits = (ref = "prd/crust") =>
+    gitOut(topicDir, ["log", "--first-parent", "--format=%s", ref]).split("\n");
   return {
     root,
     main,
@@ -303,7 +310,9 @@ describe("the wake", () => {
     f.end(/** @type {any} */ (job).id);
     await stepWave("crust", f.deps);
     expect(f.read().state).toBe("back");
-    expect(readFileSync(join(f.topicDir, "plans", "crust-plan.md"), "utf8")).toMatch(/\| 1 +\| handed back/);
+    expect(readFileSync(join(f.topicDir, "docs", "plans", "crust-plan.md"), "utf8")).toMatch(
+      /\| 1 +\| handed back/,
+    );
     expect(f.commits()[0]).toBe("docs(crust): wave 1 handed back (BAKE-1)");
     expect(f.reports()).toHaveLength(1);
   }, 60_000);

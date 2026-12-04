@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { currentAccountOf } from "./account.mjs";
+import { configPath, loadConfig } from "./config.mjs";
 import { EXCEPTIONS } from "./lander-exceptions.mjs";
 import { applyResult, writeStatusRows } from "./lander-plan.mjs";
 import {
@@ -117,18 +118,11 @@ export const steps = {
 
 // ---- the hand-back's job ------------------------------------------------------------------
 
-const readJson = (/** @type {string} */ file) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-};
-
-/** The topic's plan file in its worktree (paths.plans, default plans). */
+/** The topic's plan file in its worktree (the project config's paths.plans). */
 function planFile(/** @type {string} */ topic, /** @type {any} */ deps) {
   const dir = deps.topicDir(topic);
-  const plans = readJson(join(dir, "risa.json"))?.paths?.plans ?? "plans";
+  const { config } = loadConfig({ path: configPath(deps.env, dir), env: deps.env });
+  const plans = config.paths?.plans ?? "plans";
   return join(dir, plans, `${topic}-plan.md`);
 }
 
