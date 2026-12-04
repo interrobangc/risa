@@ -5,8 +5,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { HELPER_SESSION } from "./dispatch.mjs";
-import { STUCK_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.mjs";
+import { HELPER_SESSION } from "../dispatch.mjs";
+import { STUCK_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.ts";
 import {
   loops,
   sessions,
@@ -24,7 +24,7 @@ import {
   until,
   useDispatchRepo,
   worktree,
-} from "./dispatch-fixture.mjs";
+} from "../dispatch-fixture.mjs";
 
 useDispatchRepo();
 

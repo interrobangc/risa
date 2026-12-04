@@ -80,7 +80,7 @@ import { asksProjectOf, storeFor } from "./asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { coordinatorLive } from "./coordinator-live.mjs";
-import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.mjs";
+import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { isMain } from "./is-main.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";

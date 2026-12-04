@@ -20,7 +20,7 @@ import {
   sessions as fixtureSessions,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { stuckDecision } from "./dispatch-stuck.mjs";
+import { stuckDecision } from "./dispatch/dispatch-stuck.ts";
 import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.mjs";
 import { HOMES_FILE, homeTick } from "./home.mjs";
 import { landIdleDecide } from "./land-idle.mjs";

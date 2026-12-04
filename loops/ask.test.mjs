@@ -9,7 +9,7 @@ import { DISPATCHER_SESSIONS, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "./config.mjs";
 import { CONTEXT_SESSION } from "./dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
-import { STUCK_SESSION } from "./dispatch-stuck.mjs";
+import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";

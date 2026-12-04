@@ -30,7 +30,7 @@
 //
 // A slice's own running job (a `risa job` record whose id is named after its worktree,
 // `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`, or whose owner is the worktree's name; its
-// runner alive, dispatch-stuck.mjs liveJobs) counts as a running command: a slice check
+// runner alive, dispatch/dispatch-stuck.ts liveJobs) counts as a running command: a slice check
 // runs outside the agent's process tree, so an agent whose stop is recorded while it
 // waits on one is ok (`running job <id>`), not stopped (RISA-1496). A headless slice
 // whose record has ended is still stopped. A running wait it declared (`risa job watch`,
@@ -83,7 +83,7 @@ import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "./workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "./job.mjs";
-import { liveJobs } from "./dispatch-stuck.mjs";
+import { liveJobs } from "./dispatch/dispatch-stuck.ts";
 import { branchKinds, toolCmd } from "./config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
@@ -165,7 +165,7 @@ const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.
  *   watch?: { condition: string, tell: string } }[] }} input
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
  *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
- *   `jobs`: the job records, each one's state read (dispatch-stuck.mjs liveJobs)
+ *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs)
  */
 export function watchFacts({
   topic,

@@ -594,7 +594,7 @@ export function liveSessions(sessionsDir, { now = Date.now(), live } = {}) {
 
 /**
  * The sessions the dispatcher's stuck watch holds as stuck (its state's
- * `stuck.sessions`, dispatch-stuck.mjs), one `stuck:` line each: how long, its
+ * `stuck.sessions`, dispatch/dispatch-stuck.ts), one `stuck:` line each: how long, its
  * question, its answer and what stopped a rotation. "" with none.
  * @param {string} stateFile @param {{ now?: number }} [opts]
  */

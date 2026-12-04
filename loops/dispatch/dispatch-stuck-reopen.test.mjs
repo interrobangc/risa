@@ -1,7 +1,7 @@
 // The stuck follow-up's reopened reason (RISA-1303): a run-through orchestrator
-// reopened on its conversation with no turn of its own since (dispatch-stuck.mjs).
+// reopened on its conversation with no turn of its own since (dispatch-stuck.ts).
 import { describe, expect, it } from "vitest";
-import { STUCK_OPTIONS, reopenedAtOf, stuckDecision } from "./dispatch-stuck.mjs";
+import { STUCK_OPTIONS, reopenedAtOf, stuckDecision } from "./dispatch-stuck.ts";
 
 describe("the reopened stall", () => {
   const NOW = Date.parse("2027-01-15T12:00:00Z");

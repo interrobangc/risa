@@ -77,7 +77,7 @@
 // stay over the context limit (dispatch-context.ts): a nudge, a defaulting
 // question, the rotation. RISA_CONTEXT_NUDGE_MIN (15); RISA_CONTEXT_WATCH=off stops it.
 //
-// Each tick also catches a stuck managed, run-through orchestrator (dispatch-stuck.mjs):
+// Each tick also catches a stuck managed, run-through orchestrator (dispatch-stuck.ts):
 // one question per stall that never defaults ("rotate it now", the mid-wave
 // rotation, or "leave it"; an idle standing topic's offers "close it out", a plain
 // rotate whose standing close removes it, RISA-1124). RISA_STUCK_MIN (30), RISA_STUCK_NOTIFIED_MIN (10: a
