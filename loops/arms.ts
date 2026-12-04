@@ -357,7 +357,7 @@ function watchLoop(every: string, prd: string): void {
       if (failed) text += `\n(${prd} status failed; retrying)`;
       if (isatty(1)) out("\u001b[H\u001b[2J\u001b[3J");
       out(`${text}\n\n${clock()}  ·  every ${every}s  ·  Ctrl-C to stop\n`);
-      setTimeout(tick, Number(every) * 1000);
+      after(Number(every) * 1000, tick);
     };
     try {
       child = spawn(ls, [], { stdio: ["inherit", fd, fd] });
@@ -369,6 +369,15 @@ function watchLoop(every: string, prd: string): void {
     child.on("exit", (code) => done(code !== 0));
   };
   tick();
+}
+
+/** The longest wait setTimeout holds; past it the wait is 1 ms (RISA-2152). */
+const MAX_TIMEOUT = 2 ** 31 - 1;
+
+/** Runs THEN after MS, a long wait in pieces setTimeout holds, as bash's sleep waited. */
+function after(ms: number, then: () => void): void {
+  if (ms > MAX_TIMEOUT) setTimeout(() => after(ms - MAX_TIMEOUT, then), MAX_TIMEOUT);
+  else setTimeout(then, ms);
 }
 
 /** The local time, as `date '+%H:%M:%S'`. */
