@@ -84,9 +84,12 @@ export const USAGE = `usage: risa workspace migrate [--dry-run]
 /** @typedef {Record<string, string | undefined>} Env */
 /** @typedef {import("./workspace-steps.mjs").Plan} Plan */
 
-/** A ps command line running the watchdog: its module, or prd.sh's `watchdog` word. */
+/**
+ * A ps command line running the watchdog: its module, or prd.sh's `watchdog` word. The module is
+ * known by either file: the flat one of a release before the move, the folder's after it.
+ */
 const runsWatchdog = (/** @type {string} */ args) =>
-  runs(args, "watchdog.mjs") || /(^|[\s/])prd\.sh"?\s+watchdog(\s|$)/.test(args);
+  runs(args, "watchdog.mjs") || runs(args, "watchdog.ts") || /(^|[\s/])prd\.sh"?\s+watchdog(\s|$)/.test(args);
 
 /** The real path of P, or P. */
 const real = (/** @type {string} */ p) => {

@@ -76,7 +76,6 @@
     "loops/install.mjs",
     "loops/inventory.mjs",
     "loops/job-agent.mjs",
-    "loops/job-watch-conditions.mjs",
     "loops/job.mjs",
     "loops/land-idle.mjs",
     "loops/land-queue-wait.mjs",
