@@ -20,7 +20,7 @@
 
 **Card gate:** `planning.card` (default on); `false` turns it off here.
 
-**Services:** `services.<name>`: `risa doc services`.
+**Services:** `risa doc services "Declaring and opting in"`.
 
 **CI's prior verdict:** `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the run's commit (or a same-tree parent): runs skip the suite. Copy `ci.yml`'s `prior` job (`actions: read`, `fetch-depth: 2`, Risa's pinned tag in `$RUNNER_TEMP/risa`), then `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"`, given `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`, uploaded as `verdict` if `found == 'true'`; test jobs if `found != 'true'`.
 
