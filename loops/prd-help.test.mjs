@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
+import { routes } from "./routes.ts";
 import { runGroup, testTempDir } from "./test-temp.mjs";
+import { commandUsage, usage } from "./usage.ts";
 
 const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
 
@@ -168,5 +170,67 @@ describe("the help text, byte for byte", () => {
     expect(r.out).toContain(CHANGED.TRUNK);
     expect(r.out).not.toMatch(new RegExp(`\\b${CHANGED.trunk}\\b`));
     await expect(r.out).toMatchFileSnapshot(NAMES_GOLDEN);
+  });
+});
+
+/** The sample project's eight names, as lib.sh reads them from its config. */
+const SAMPLE_NAMES = {
+  prd: "risa",
+  backlog: "risa backlog",
+  idPrefix: "SAM-",
+  prdPrefix: "topic/",
+  slicePrefix: "part/",
+  planPrefix: "draft/",
+  hotfixPrefix: "quick/",
+  trunk: "main",
+};
+
+/** `prd.sh <word> --help` for each of WORDS in S's repo, eight at once; each one's code, stdout and stderr. */
+function helpAll(/** @type {ReturnType<typeof sample>} */ s, /** @type {string[]} */ words) {
+  const outs = join(s.root, "outs");
+  mkdirSync(outs, { recursive: true });
+  const prd = join(s.repo, "loops/prd.sh");
+  const at = (/** @type {string} */ file) => readFileSync(join(outs, file), "utf8");
+  const results = [];
+  for (let i = 0; i < words.length; i += 8) {
+    const lines = words
+      .slice(i, i + 8)
+      .map(
+        (w, j) =>
+          `(bash '${prd}' '${w}' --help >${outs}/${i + j}.out 2>${outs}/${i + j}.err </dev/null; echo $? >${outs}/${i + j}.rc) &`,
+      );
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_") && k !== "TRUNK"),
+    );
+    const r = runGroup("bash", ["--norc", "--noprofile", "-c", `${lines.join("\n")}\nwait`], {
+      cwd: s.repo,
+      encoding: "utf8",
+      env: { ...env, HOME: s.home, RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1" },
+      limit: 60,
+    });
+    expect(r.status, String(r.stderr)).toBe(0);
+    for (let j = i; j < Math.min(i + 8, words.length); j++)
+      results.push({ status: Number(at(`${j}.rc`)), out: at(`${j}.out`), err: at(`${j}.err`) });
+  }
+  return results;
+}
+
+describe("<command> --help, by the help-text module", () => {
+  it("prints commandUsage's lines for every lines entry, ls status's and testdb test-db's", () => {
+    const words = routes.filter((r) => r.help === "lines").map((r) => r.name);
+    expect(words.length).toBeGreaterThan(0);
+    const all = usage(SAMPLE_NAMES);
+    const got = helpAll(sample(), [...words, "ls", "testdb"]);
+    const problems = [];
+    words.forEach((w, i) => {
+      const r = got[i];
+      const want = commandUsage(SAMPLE_NAMES, w);
+      if (r?.status !== 0 || r.out !== want) problems.push(`${w}: exit ${r?.status}, ${r?.err}`);
+      if (!want.trim() || want === all) problems.push(`${w}: commandUsage gives no lines of its own`);
+    });
+    expect(problems).toEqual([]);
+    const [ls, testdb] = got.slice(words.length);
+    expect(ls?.out).toBe(commandUsage(SAMPLE_NAMES, "status"));
+    expect(testdb?.out).toBe(commandUsage(SAMPLE_NAMES, "test-db"));
   });
 });
