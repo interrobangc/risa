@@ -226,7 +226,11 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 - `loops/sample-project/`, `loops/fixture-project/`: the configs the tests run on
 - `bin/risa`: the one command. It looks the command up in the route table
   (`loops/routes.ts`): a front command (`risa backlog …`, among others) starts its
-  file directly; any other `risa …` goes to `loops/prd.sh`
+  file directly; any other `risa …` goes to `loops/prd.sh`, whose first lines hand it
+  to the front door, `loops/cli.ts` (the setup, `--help`, the flag check, the notice
+  board, then the start: a pass-through file, back to `prd.sh` for a bash command, or
+  a `ts` command's function in `loops/commands.ts`; where it runs is `loops/here.ts`,
+  the help text `loops/usage.ts`)
 
 ## Develop
 
@@ -234,7 +238,7 @@ Node 24 and pnpm 12.21.0. `pnpm install`, then `pnpm check` (prettier, eslint, t
 docs budget and the tests). `pnpm test:browser-harness` runs the browser gate's test.
 There are no runtime dependencies.
 
-Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/routes.ts`, `loops/route.ts`):
+Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/routes.ts`, `loops/route.ts`, `loops/cli.ts`):
 erasable syntax only (no `enum`, `namespace` or parameter property), a `.ts` import
 names its extension, a type comes in by `import type`; tests stay `.test.mjs`. Node
 strips no types under `node_modules`, so Risa never runs from there.

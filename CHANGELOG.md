@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **The front door:** `loops/prd.sh`'s setup and `risa help` now run in TypeScript (`loops/cli.ts`, `loops/usage.ts`); a command converted from bash is a `ts` entry in `loops/routes.ts`. No command, flag or output changes; Node 24 is still required. A project does nothing (RISA-1984).
+
 ## v0.9.1
 
 ### Changes a project may need to act on
