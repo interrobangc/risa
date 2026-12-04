@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // autostart install|remove|status: the one per-user job that runs the
-// watchdog (`watchdog`, watchdog.mjs) at login and every five minutes, from the
+// watchdog (`watchdog`, dispatch/watchdog.ts) at login and every five minutes, from the
 // main checkout: a LaunchAgent on launchd (a Mac), or a systemd user service and
 // timer on systemd (Linux). Nothing else installs it: only the user's own
 // `autostart install`.

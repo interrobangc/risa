@@ -1,13 +1,13 @@
-// The watchdog (watchdog.mjs): the pure decision and state, and the command
+// The watchdog (dispatch/watchdog.ts): the pure decision and state, and the command
 // against a throwaway main checkout with a stub recover and docker. Nothing here
 // reads the real .loops, sessions, usage readings or launchd.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { drainDecision, probeAllowed, readDrain } from "./drain.mjs";
-import { backoffMs, decide, limitedOf, nextState } from "./watchdog.mjs";
-import { alive, runGroup, tempDir } from "./test-temp.mjs";
+import { drainDecision, probeAllowed, readDrain } from "../drain.mjs";
+import { backoffMs, decide, limitedOf, nextState } from "./watchdog.ts";
+import { alive, runGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const MIN = 60_000;
@@ -302,7 +302,7 @@ describe("limitedOf", () => {
 describe("pnpm prd watchdog (stub recover)", () => {
   let root, main, loops, env, recoverLog;
   const run = (args = [], extra = {}) =>
-    spawnSync(process.execPath, [join(HERE, "watchdog.mjs"), "--main", main, ...args], {
+    spawnSync(process.execPath, [join(HERE, "watchdog.ts"), "--main", main, ...args], {
       encoding: "utf8",
       env: { ...env, ...extra },
     });
@@ -468,7 +468,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
 
   it("never fails: a main it can't write to exits 0 with one line", () => {
     writeFileSync(join(root, "a-file"), "");
-    const r = spawnSync(process.execPath, [join(HERE, "watchdog.mjs"), "--main", join(root, "a-file")], {
+    const r = spawnSync(process.execPath, [join(HERE, "watchdog.ts"), "--main", join(root, "a-file")], {
       encoding: "utf8",
       env,
     });
