@@ -14,12 +14,16 @@
 //       line (PGLITE_MISSING), exit 1.
 //   node db-cli.mjs status [--main <main>]   the URL (its password masked), reachable or
 //       not, the schema, the lowest this release needs and the pending files; with an
-//       inbox store, the kinds its marker (fleet-live.json) puts on the hub; last, the
-//       reader's line (readerLine), ready or missing.
+//       inbox store, the kinds its marker (fleet-live.json) puts on the hub, then for each
+//       listed kind with files left in the store's last fetched copy `leftover files:
+//       <kind> <n> (risa db clear <kind>)`; last, the reader's line (readerLine), ready or missing.
 //   node db-cli.mjs cutover <kind> [--back] [--dry-run] [--main <main>]   moves KIND
 //       (claims) to the hub, or back to git (db-cutover.mjs). Needs the inbox store
 //       (exit 1 without); a dispatcher running in any repo the machine config lists, or
 //       MAIN, refuses it.
+//   node db-cli.mjs clear <kind> [--dry-run] [--main <main>]   removes a kind the marker
+//       lists from the store's files, one commit (db-cutover.mjs clear); needs the inbox
+//       store; exit 0 cleared or nothing to clear, 1 refused, 2 usage.
 //       On the hub's machine (db-dump.mjs isHubHost) it adds after the reachable line, read
 //       before connecting so they show with the hub down too, `last dump:`, `last drill:`
 //       (once recorded) and a line to delete ~/.risa/hub-url while that file is there.
@@ -77,7 +81,7 @@ import { readerState } from "./hub-reader.mjs";
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]…";
+  "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db clear <kind> [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]…";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -135,19 +139,38 @@ export function storePins(main, env, { log } = {}) {
   }
 }
 
-/** The status line naming the marker's kinds, or null with no store. */
-function markerLine(
+/**
+ * The status lines on the marker: its kinds, then a `leftover files:` line for each listed
+ * kind with files still in the store's last fetched copy; none with no store.
+ */
+async function markerLines(
   /** @type {string | undefined} */ main,
   /** @type {Record<string, string | undefined>} */ env,
 ) {
   const store = storeOf(main, env);
-  if (!store) return null;
+  if (!store) return [];
+  let kinds;
   try {
-    const kinds = parseMarker(store.read(MARKER_FILE, { fetch: false })).kinds;
-    return `live on the hub: ${kinds.length ? kinds.join(", ") : "none (all on git)"}`;
+    kinds = parseMarker(store.read(MARKER_FILE, { fetch: false })).kinds;
   } catch (e) {
-    return `live on the hub: none (${MARKER_FILE} doesn't read: ${e instanceof Error ? e.message : e})`;
+    return [`live on the hub: none (${MARKER_FILE} doesn't read: ${e instanceof Error ? e.message : e})`];
   }
+  const lines = [`live on the hub: ${kinds.length ? kinds.join(", ") : "none (all on git)"}`];
+  if (!kinds.length) return lines;
+  const { KINDS } = await import("./db-cutover.mjs");
+  /** @type {Record<string, any>} */
+  const table = KINDS;
+  for (const kind of kinds) {
+    if (!Object.hasOwn(table, kind)) continue;
+    let n = 0;
+    try {
+      n = table[kind].files(store).length;
+    } catch {
+      // A store that can't be read has no line.
+    }
+    if (n) lines.push(`leftover files: ${kind} ${n} (risa db clear ${kind})`);
+  }
+  return lines;
 }
 
 /** The main checkouts of the machine config's repos, and MAIN. */
@@ -265,7 +288,7 @@ export async function dbMain(
     const { rotate } = await import("./db-rotate.mjs");
     return rotate({ env, out, err, hubHost, connect: open, wait, without });
   }
-  if (!["migrate", "status", "state", "cutover", "dump", "drill"].includes(verb)) {
+  if (!["migrate", "status", "state", "cutover", "clear", "dump", "drill"].includes(verb)) {
     err(USAGE);
     return 2;
   }
@@ -285,15 +308,23 @@ export async function dbMain(
     else if (rest[i] === "--db" && verb === "migrate" && rest[i + 1])
       given = rest[++i]; // a URL, never empty
     else if (rest[i] === "--back" && verb === "cutover") back = true;
-    else if (verb === "cutover" && kind === undefined && !rest[i].startsWith("-")) kind = rest[i];
+    else if ((verb === "cutover" || verb === "clear") && kind === undefined && !rest[i].startsWith("-"))
+      kind = rest[i];
     else {
       err(`db ${verb}: unknown argument ${rest[i]}\n${USAGE}`);
       return 2;
     }
   }
-  if (verb === "cutover" && kind === undefined) {
-    err(`db cutover: name a kind\n${USAGE}`);
+  if ((verb === "cutover" || verb === "clear") && kind === undefined) {
+    err(`db ${verb}: name a kind\n${USAGE}`);
     return 2;
+  }
+  if (verb === "clear") {
+    const { KINDS } = await import("./db-cutover.mjs");
+    if (!Object.hasOwn(KINDS, /** @type {string} */ (kind))) {
+      err(`db clear: no kind ${JSON.stringify(kind)} (${Object.keys(KINDS).join(", ")})\n${USAGE}`);
+      return 2;
+    }
   }
   let hub;
   try {
@@ -341,6 +372,24 @@ export async function dbMain(
       dispatcherLive: dispatchersHere(mainsOf(main, env)),
       machine: thisMachine(env),
       records: { env },
+      out,
+      err,
+    });
+  }
+  if (verb === "clear") {
+    const { clear } = await import("./db-cutover.mjs");
+    const store = storeOf(main, env);
+    if (!store) {
+      err("db clear: no inbox store: the files and the switch live in the store (inbox.repo)");
+      return 1;
+    }
+    const url = hub.url;
+    return clear({
+      store,
+      kind: /** @type {string} */ (kind),
+      dryRun,
+      hub: () => connect(url),
+      records: { env: /** @type {NodeJS.ProcessEnv} */ (env) },
       out,
       err,
     });
@@ -397,8 +446,7 @@ export async function dbMain(
       out(`schema: ${await schemaOf(db)}`);
       out(`lowest needed: ${LOWEST_SCHEMA}`);
       out(`pending: ${pending.length}${pending.length ? ` (${pending.map(fileOf).join(", ")})` : ""}`);
-      const marker = markerLine(main, env);
-      if (marker) out(marker);
+      for (const l of await markerLines(main, env)) out(l);
       const said = await readerLine(hub.url, db);
       if (said) out(said);
       return 0;
