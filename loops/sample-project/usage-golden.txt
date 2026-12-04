@@ -256,6 +256,10 @@ risa <command>
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
                               refused once defaulted)
+    card <topic> [--ask <id> | --show]   attach the topic's card (its newest ask --card, answered with a go,
+                              or unanswered and filed --no-wait on a no-card-wait row) to its PRD in this worktree
+                              as a ## Card section; --ask: a question the user answered with a go, archived or not;
+                              --show: print the section (exit 1 with none); a refusal names what to run next
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
