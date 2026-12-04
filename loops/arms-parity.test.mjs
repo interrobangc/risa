@@ -11,7 +11,6 @@
 // rule, the case and both answers.
 //
 // It stays until the bash library goes (ddd-command-router-1-4).
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import "./arms.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { spawnGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const TRUNK = SAMPLE.branches.trunk;
@@ -53,8 +52,14 @@ case \${1:-} in -v | --version) echo v${version}; exit 0 ;; esac
 exec ${JSON.stringify(NODE)} "$@"
 `;
 
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
-  execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).replace(/\n+$/, "");
+/** git ARGS in a process group of its own (runGroup): its stdout, trimmed; throws with its stderr on a failure. */
+function gitRun(/** @type {string[]} */ args) {
+  const r = runGroup("git", args, { encoding: "utf8", stdio: "pipe" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: exit ${r.status}: ${r.stderr}`);
+  return String(r.stdout).replace(/\n+$/, "");
+}
+
+const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => gitRun(["-C", cwd, ...a]);
 
 /**
  * A case's temp project: ROOT/repo (on the trunk, loops/ copied with the two stubs, the
@@ -65,7 +70,7 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
   const root = realpathSync(testTempDir("arms-parity-"));
   const repo = join(root, "repo");
   for (const d of [repo, join(root, "home"), join(root, "tmp"), join(root, "elsewhere")]) mkdirSync(d);
-  execFileSync("git", ["init", "-q", "-b", TRUNK, repo]);
+  gitRun(["init", "-q", "-b", TRUNK, repo]);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
