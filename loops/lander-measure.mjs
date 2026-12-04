@@ -1,0 +1,136 @@
+// The measure at the project's tenth lander wave (fix-lander slice 10, PRD _The measure_ in
+// _Notes_). When the run log holds ten or more `lander` events and no `lander-measure`, code
+// files one report (`risa ask --report`): for each topic with lander waves, its orchestration
+// messages since its first lander wave (`risa cost <topic> --json --since <day>`) over its
+// waves, its wakes per wave from the events, the two targets and the checkpoint line; then
+// one `lander-measure` event, written `once`, keeps it to one report.
+//
+//   measureDue(events)   true at ten or more `lander` events and no `lander-measure`
+//   fileMeasure(deps)    the report and the event (nothing when not due)
+//
+// loops/lander-land.mjs runs both as an after-land part, after the `lander` event. Effects
+// come from DEPS: `run` is this release's own prd.sh (tests pass a fake); `appendEvent` may
+// be replaced. A cost command that fails puts the command in the report where its number
+// would be.
+import { readRunLog } from "./report.mjs";
+import { appendEvent, runLogPath } from "./run-log.mjs";
+
+/** The lander events that make the measure due. */
+export const MEASURE_AT = 10;
+/** The provisional targets (PRD _Decisions_): orchestrator messages per wave, and per wake. */
+export const TARGET_WAVE = 15;
+export const TARGET_WAKE = 8;
+export const CHECKPOINT_LINE = "fix-lander-2's checkpoint reads these numbers";
+
+/** Whether EVENTS (the run log, oldest first) call for the measure. @param {any[]} events */
+export function measureDue(events) {
+  let landers = 0;
+  for (const e of events) {
+    if (e?.kind === "lander-measure") return false;
+    if (e?.kind === "lander") landers++;
+  }
+  return landers >= MEASURE_AT;
+}
+
+/**
+ * The topics of EVENTS' `lander` events, in order of their first: each with the day of its
+ * first event (YYYY-MM-DD), its waves and its wakes.
+ * @param {any[]} events @returns {{ topic: string, since: string, waves: number, wakes: number }[]}
+ */
+export function landerTopics(events) {
+  /** @type {Map<string, { topic: string, since: string, waves: number, wakes: number }>} */
+  const by = new Map();
+  for (const e of events) {
+    if (e?.kind !== "lander" || !e.topic) continue;
+    let t = by.get(e.topic);
+    if (!t)
+      by.set(e.topic, (t = { topic: e.topic, since: String(e.time ?? "").slice(0, 10), waves: 0, wakes: 0 }));
+    t.waves++;
+    t.wakes += Number(e.wakes) || 0;
+  }
+  return [...by.values()];
+}
+
+const round = (/** @type {number} */ n) => Math.round(n * 10) / 10;
+
+/**
+ * The orchestration line's messages in `risa cost --json` output OUT, or null when it isn't
+ * that shape (no orchestration line is 0).
+ * @param {string} out
+ */
+export function orchestrationMessages(out) {
+  let data;
+  try {
+    data = JSON.parse(out);
+  } catch {
+    return null;
+  }
+  if (!data || !Array.isArray(data.lines)) return null;
+  const line = data.lines.find((/** @type {any} */ l) => l?.line === "orchestration");
+  return line ? Number(line.messages) || 0 : 0;
+}
+
+/**
+ * The report's text for TOPICS, each with its orchestration messages (or the command that
+ * failed in their place).
+ * @param {{ topic: string, since: string, waves: number, wakes: number, messages: number | null, cmd: string }[]} topics
+ */
+export function measureText(topics) {
+  const waves = topics.reduce((n, t) => n + t.waves, 0);
+  const lines = topics.map((t) => {
+    const per =
+      t.messages == null
+        ? `messages per wave unknown (\`${t.cmd}\` failed)`
+        : `${round(t.messages / t.waves)} orchestrator messages per wave (${t.messages} over ${t.waves})`;
+    return `- ${t.topic}: ${per}; ${round(t.wakes / t.waves)} wakes per wave; since ${t.since}.`;
+  });
+  return [
+    `Lander measure: ${waves} lander waves landed.`,
+    ...lines,
+    `Targets: ${TARGET_WAVE} orchestrator messages or fewer for a wave with no exception, ${TARGET_WAKE} or fewer per wake.`,
+    `${CHECKPOINT_LINE}.`,
+  ].join("\n");
+}
+
+/**
+ * File the measure when due: one report and one `lander-measure` event. TOPIC is the topic
+ * the report is filed under (the wave that made it due). Returns what it did, in a few words.
+ * @param {{ run: (args: string[]) => { status: number | null, stdout: string, stderr: string },
+ *   env: NodeJS.ProcessEnv, mainDir?: string, topic: string,
+ *   appendEvent?: typeof appendEvent }} deps
+ */
+export function fileMeasure(deps) {
+  const log = runLogPath(deps.env, deps.mainDir);
+  const events = readRunLog(log);
+  if (!measureDue(events)) return { filed: false, said: "no measure due" };
+  const topics = landerTopics(events).map((t) => {
+    const args = ["cost", t.topic, "--json", "--since", t.since];
+    const cmd = `risa ${args.join(" ")}`;
+    let messages = null;
+    try {
+      const r = deps.run(args);
+      if (r.status === 0) messages = orchestrationMessages(r.stdout);
+    } catch {
+      /* the command in place of the number */
+    }
+    return { ...t, messages, cmd };
+  });
+  const r = deps.run(["ask", "--topic", deps.topic, "--report", measureText(topics)]);
+  if (r.status !== 0)
+    throw new Error(`risa ask --report exited ${r.status}: ${String(r.stderr ?? "").trim()}`);
+  const id =
+    String(r.stdout ?? "")
+      .trim()
+      .split("\n")[0]
+      ?.trim() || "?";
+  const append = deps.appendEvent ?? appendEvent;
+  append(
+    log,
+    "lander-measure",
+    { topic: deps.topic, report: id, waves: topics.reduce((n, t) => n + t.waves, 0) },
+    {
+      once: ["kind"],
+    },
+  );
+  return { filed: true, said: `measure report ${id}` };
+}

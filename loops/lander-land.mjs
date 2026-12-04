@@ -6,7 +6,8 @@
 //   steps.land        a job of `risa land <topic> -m <subject>` (+ --no-review after Codex's exit 4)
 //   jobSteps.pr       `risa pr <topic> -m <subject>`, one part
 //   jobSteps["after-land"]   the parts after a landing: report, worktrees, status, save (`risa
-//                            backlog plans save`, or a commit for a repo topic), event
+//                            backlog plans save`, or a commit for a repo topic), event, measure
+//                            (loops/lander-measure.mjs, at the tenth lander event)
 //   facts             a refused landing's cause and why, from the run log's newest land-end
 //                     event of the branch; Codex's findings for an exit 1
 //
@@ -22,6 +23,8 @@ import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { lastLanding } from "./landed.mjs";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.mjs";
 import { writeWave } from "./lander-store.mjs";
+import { fileMeasure, measureDue } from "./lander-measure.mjs";
+import { readRunLog } from "./report.mjs";
 import { appendEvent, runLogPath } from "./run-log.mjs";
 
 /** This release's own command (loops/lander.mjs PRD_SH; not imported, which would be a cycle). */
@@ -370,6 +373,13 @@ const AFTER_LAND = [
         { once: ["topic", "wave"] },
       );
       return { said: wrote ? "lander event" : "lander event already there" };
+    },
+  },
+  {
+    name: "measure",
+    run(/** @type {PartCtx} */ { topic, deps }) {
+      if (!measureDue(readRunLog(runLogPath(deps.env, deps.mainDir)))) return { said: "no measure due" };
+      return { said: fileMeasure({ ...deps, topic }).said };
     },
   },
 ];
