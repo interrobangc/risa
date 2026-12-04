@@ -5,7 +5,7 @@
 // and, for a wave stepped after `risa lander start`, the real one on a PGlite hub. All
 // fictional: a bakery project, topic `crust`, machine oven-a.
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { toolCmd } from "./config.mjs";
@@ -504,18 +504,21 @@ describe("a flagged wave after `risa lander start` (RISA-2064)", () => {
       config,
       JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name: "bakery" }),
     );
-    // prd.sh answers the row read with the flag; everything else as the fixture's stub.
-    writeFileSync(
-      scripts("prd.sh"),
-      `#!/usr/bin/env bash
+    // prd.sh and bin/risa (the lander's `risa`, m1021) answer the row read with the flag;
+    // everything else as the fixture's stub.
+    const stub = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/prd.calls"
 if [[ $1 == backlog && $2 == prd && $3 == show ]]; then echo '{"topic":"crust","flags":["standing","lander"]}'; exit 0; fi
 if [[ $1 == job && $2 == list ]]; then echo '[]'; exit 0; fi
 if [[ $1 == job && $2 == start ]]; then echo "job j1"; exit 0; fi
 echo "dev-sync: dev already has origin/dev"
-`,
-    );
-    chmodSync(scripts("prd.sh"), 0o755);
+`;
+    const risaBin = join(main, "bin", "risa");
+    mkdirSync(dirname(risaBin), { recursive: true });
+    for (const f of [scripts("prd.sh"), risaBin]) {
+      writeFileSync(f, stub);
+      chmodSync(f, 0o755);
+    }
     const machine = join(hubRoot, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], headless: ["prd", "slice", "side"] }));
     const env = {

@@ -480,8 +480,9 @@ describe("dispatcherRunning", () => {
   it("is false with its why for no lock, a dead pid, stopped, paused and stuck; true otherwise", () => {
     const loopsDir = testTempDir("lander-dispatch-");
     const now = Date.now();
-    const lock = (/** @type {number} */ pid) =>
-      writeFileSync(join(loopsDir, ".dispatch.lock"), JSON.stringify({ pid, startedAt: iso(now) }));
+    // The lock as the dispatcher writes it: its bare pid (m1021: read as the tender's JSON, a
+    // live dispatcher's lock named a dead pid).
+    const lock = (/** @type {number} */ pid) => writeFileSync(join(loopsDir, ".dispatch.lock"), `${pid}\n`);
     const state = (/** @type {any} */ s) =>
       writeFileSync(join(loopsDir, ".dispatch.json"), JSON.stringify(s));
     const at = () => dispatcherRunning({}, now, { loopsDir });
@@ -498,6 +499,15 @@ describe("dispatcherRunning", () => {
     expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/not ticking/) });
     state({ lastTickAt: now });
     expect(at()).toMatchObject({ running: true });
+  });
+});
+
+describe("defaultDeps", () => {
+  it("run goes through this release's bin/risa, so front commands such as backlog run too (m1021)", () => {
+    const at = testTempDir("lander-run-bin-");
+    const r = defaultDeps({ mainDir: at, env: { ...process.env, RISA_CONFIG: "" } }).run(["--root"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(join(HERE, ".."));
   });
 });
 
