@@ -16,20 +16,26 @@
 //   With a journal (below) the plan's repos are the journal's, each judged against the disk
 //   again; a journal recording a run that did nothing (every project still at its old
 //   path, the autostart job as the journal found it) is dropped and the plan made fresh.
-//   Per project to move, in order: `move`, then `worktrees`, then `state`; then `config`;
-//   then one `claude` per Claude home (claudeHomes) and project to move, home by home.
+//   In order: `unload` when the autostart job was loaded at the start; per project to
+//   move, `move`, then `worktrees`, then `state`; then `config`; then one `claude` per
+//   Claude home (claudeHomes) and project to move, home by home; `autostart` when the job
+//   was installed at the start; `doc` last. Nothing to move: no steps.
+// - autostartState(env): the watchdog's autostart job now (autostart.mjs's where), null
+//   when none is installed or the host can't be told, else { installed, loaded, main,
+//   tool }: its project dir (jobMainOf) and the loops/ folder whose prd.sh it runs.
 // - claudeHomes({ machine, env }): the Claude config folders the machine uses: the default
-//   (~/.claude), CLAUDE_CONFIG_DIR's, each account's, each repo's claudeConfigDir value or
-//   values; absolute, existing ones only, one per real path.
+//   (~/.claude), RISA_CLAUDE_CONFIG_DIR's, CLAUDE_CONFIG_DIR's, each account's, each repo's
+//   claudeConfigDir value or values; absolute, existing ones only, one per real path.
 // - The journal (journalPath(env): ~/.risa/workspace-migrate.json; readJournal,
 //   writeJournal, dropJournal): what the disk can't tell after a partial run: each moving
 //   project's name, from and to, the autostart job's state at the start, and each
 //   project's worktree paths as git listed them before the move.
-// - runSteps(plan, { env, stopAfter, log, autostart }): writes the journal (the plan's, or
+// - runSteps(plan, { env, stopAfter, log, autostart, writeDoc }): writes the journal (the plan's, or
 //   a new one) before the first step, runs each step in order and logs `<id>: done` (the
 //   disk already shows it), `<id>: did` or `<id>: failed: …`; a throw stops it, rethrown
 //   with the step's id (`.step`), the journal left. stopAfter: stop after that step id.
 //   It never deletes the journal. Each step kind's function reads the disk first:
+//   - unload: unload the autostart job when it is loaded.
 //   - move: make the root, rename from onto to. from gone and to there: done; both: throw.
 //   - worktrees: `git worktree repair` in the moved checkout with every recorded worktree
 //     (one inside the old checkout at its new place, one outside as it was); a local
@@ -38,7 +44,8 @@
 //     .heartbeat (two folders deep) and .services/ports.json, from becomes to in every
 //     string value and key wherever not followed by a letter, digit, `.`, `_` or `-`; a
 //     file that isn't JSON, or holds no such string, is left as it is. No worktree is read.
-//     A heartbeat record's `transcript` naming an old projects entry (below) names the new.
+//     A heartbeat record's `transcript` naming an old projects entry (below) names the new,
+//     and so does each `session-claude` event's in the checkout's .loops/.run-log.jsonl.
 //   - config: each repos[].path equal to a from becomes its to (editJsonFile).
 //   - claude: in the home's projects/, the entry for from (projectFolder) is renamed to
 //     to's, and so is from/.loops's and each entry for a path under it (its name, or that
@@ -50,7 +57,14 @@
 //     pointed at the same place under the new. In the home's state file (.claude.json in
 //     the home; the default home's: claudeState's), each `projects` key equal to from or
 //     under from/ is renamed to the same path under to unless that key exists, the keys'
-//     order kept (editJsonFile). The real path of from is handled the same way.
+//     order kept (editJsonFile). The real path of from is handled the same way. The new
+//     names are to's real path's (Claude keys a folder by it), so a fleet folder under a
+//     link gets the entries and keys Claude looks up there.
+//   - autostart: with the job's main at the start a moved project's old path, `node <its
+//     tool folder>/autostart.mjs install --main <to>` in to (done when the job's main is
+//     to and it is loaded as it was); else, loaded at the start, it is loaded again.
+//   - doc: WRITEDOC(root) (workspace.mjs's writeFleetDoc): `kept` on the result when the
+//     fleet folder's CLAUDE.md is the user's. No WRITEDOC: done.
 // - editJsonFile(path, edit): the one way the machine config and the services file are
 //   written: parse, EDIT (it changes the object, or returns a new one), write a temp file
 //   beside the real path and rename it on, keeping every key EDIT leaves and the file's
@@ -76,7 +90,8 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { folderPath } from "./account-links.mjs";
-import { configIn, loadConfig } from "./config.mjs";
+import { jobMainOf, jobToolOf, LABEL, where } from "./autostart.mjs";
+import { configIn, configPath, loadConfig } from "./config.mjs";
 import { claudeHome, claudeState, projectFolder } from "./host.mjs";
 import { accountsOf, machineConfigPath } from "./machine.mjs";
 import { servicesPath } from "./service-config.mjs";
@@ -88,6 +103,7 @@ export const DEFAULT_ROOT = join("git", "risa-fleet");
 /** @typedef {{ name: string, from: string, to: string, state: "there" | "move" }} PlanRepo */
 /**
  * @typedef {{ id: string, kind: "move" | "worktrees" | "state", name: string, from: string, to: string, line: string }
+ *   | { id: string, kind: "unload" | "autostart" | "doc", line: string }
  *   | { id: string, kind: "config", file: string, what: "machine" | "services",
  *       moves: { from: string, to: string }[], line: string }
  *   | ClaudeStep} Step
@@ -108,6 +124,44 @@ export const DEFAULT_ROOT = join("git", "risa-fleet");
  *   autostart: unknown, worktrees: Record<string, string[]> }} Journal
  */
 /** @typedef {{ root: string, repos: PlanRepo[], problems: string[], steps: Step[], journal?: Journal }} Plan */
+/** @typedef {{ installed: true, loaded: boolean, main: string | null, tool: string | null }} AutostartState */
+/**
+ * @typedef {{ id: string, result: "done" | "did", notMoved?: string[], leftBehind?: string[],
+ *   home?: string, kept?: boolean }} StepResult
+ */
+
+/**
+ * The watchdog's autostart job now: null when none is installed or the host can't be told.
+ * @param {Env} [env]
+ * @returns {AutostartState | null}
+ */
+export function autostartState(env = process.env) {
+  let w;
+  try {
+    w = where(/** @type {NodeJS.ProcessEnv} */ (env));
+  } catch {
+    return null;
+  }
+  let text;
+  try {
+    text = readFileSync(w.file, "utf8");
+  } catch {
+    return null;
+  }
+  const prd = jobToolOf(w.kind, text);
+  return {
+    installed: true,
+    loaded: w.loaded(LABEL),
+    main: jobMainOf(w.kind, text),
+    tool: prd ? dirname(prd) : null,
+  };
+}
+
+/** STATE (a reader's answer, or a journal's value) as an AutostartState, else null. */
+const jobState = (/** @type {unknown} */ state) =>
+  /** @type {AutostartState | null} */ (
+    state && typeof state === "object" && /** @type {any} */ (state).installed === true ? state : null
+  );
 
 /** The fleet folder. @param {Env} [env] */
 export function workspaceRoot(env = process.env) {
@@ -263,6 +317,8 @@ export function migratePlan({ machine, env = process.env, autostart = () => null
   }
   const moving = repos.filter((r) => r.state === "move");
   const moves = moving.map((r) => ({ from: r.from, to: r.to }));
+  const job = moving.length ? jobState(journal ? journal.autostart : autostart()) : null;
+  if (job?.loaded) steps.push({ id: "unload", kind: "unload", line: "unload the watchdog's autostart job" });
   for (const r of moving)
     steps.push({
       id: `move:${r.name}`,
@@ -339,6 +395,19 @@ export function migratePlan({ machine, env = process.env, autostart = () => null
           (notMoved.length ? ` (left: ${notMoved.join(", ")})` : ""),
       });
     }
+  if (job) {
+    const main = job.main;
+    const at = main ? moving.find((r) => sameDir(r.from, main)) : null;
+    steps.push({
+      id: "autostart",
+      kind: "autostart",
+      line: at
+        ? `install the watchdog's autostart job again for ${at.to}`
+        : `leave the watchdog's autostart job${main ? ` for ${main}` : ""} as it was${job.loaded ? ", loaded again" : ""}`,
+    });
+  }
+  if (moving.length)
+    steps.push({ id: "doc", kind: "doc", line: `write ${join(root, "CLAUDE.md")} (unless it is yours)` });
   return journal ? { root, repos, problems, steps, journal } : { root, repos, problems, steps };
 }
 
@@ -350,6 +419,7 @@ export function migratePlan({ machine, env = process.env, autostart = () => null
 export function claudeHomes({ machine, env = process.env }) {
   const penv = /** @type {NodeJS.ProcessEnv} */ (env);
   const dirs = [join(env.HOME || homedir(), ".claude")];
+  if (env.RISA_CLAUDE_CONFIG_DIR) dirs.push(folderPath(env.RISA_CLAUDE_CONFIG_DIR, penv));
   if (env.CLAUDE_CONFIG_DIR) dirs.push(resolve(claudeHome(penv)));
   for (const a of accountsOf(/** @type {any} */ (machine))) dirs.push(folderPath(a.dir, penv));
   for (const r of machine?.repos ?? []) {
@@ -377,14 +447,22 @@ function stateFileOf(/** @type {string} */ home, /** @type {Env} */ env) {
   return join(home, ".claude.json");
 }
 
-/** The [old, new] path pairs a move renames: from's own, and its real path's when that differs. */
+/**
+ * The [old, new] path pairs a move renames: from's own, and its real path's when that
+ * differs; the new is to's real path, where Claude looks once the checkout is there.
+ */
 function movePairs(/** @type {string} */ from, /** @type {string} */ to) {
+  const realTo = realish(to);
   /** @type {[string, string][]} */
-  const pairs = [[from, to]];
+  const pairs = [[from, realTo]];
   const realFrom = realish(from);
-  if (realFrom !== from) pairs.push([realFrom, realish(to)]);
+  if (realFrom !== from) pairs.push([realFrom, realTo]);
   return pairs;
 }
+
+/** Whether A and B name one folder (as given, or by real path). */
+const sameDir = (/** @type {string} */ a, /** @type {string} */ b) =>
+  resolve(a) === resolve(b) || realish(a) === realish(b);
 
 /** NAME's new projects entry name under PAIRS (the checkout's, or its .loops' and under), else null. */
 function entryMap(/** @type {[string, string][]} */ pairs) {
@@ -718,7 +796,44 @@ function doState(/** @type {{ from: string, to: string }} */ { from, to }) {
     renameSync(tmp, file);
     changed++;
   }
+  changed += renameRunLogTranscripts(join(to, ".loops", ".run-log.jsonl"), map);
   return changed ? "did" : "done";
+}
+
+/** In the run log FILE, each `session-claude` event's transcript renamed by MAP; 1 when it changed. */
+function renameRunLogTranscripts(
+  /** @type {string} */ file,
+  /** @type {(name: string) => string | null} */ map,
+) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return 0;
+  }
+  let any = false;
+  const lines = text.split("\n").map((line) => {
+    if (!line.includes('"session-claude"')) return line;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return line;
+    }
+    if (event?.kind !== "session-claude" || typeof event.transcript !== "string") return line;
+    const was = event.transcript;
+    renameTranscript(event, map);
+    if (event.transcript === was) return line;
+    any = true;
+    return JSON.stringify(event);
+  });
+  if (!any) return 0;
+  const mode = statSync(file).mode & 0o7777;
+  const tmp = `${file}.tmp-${process.pid}`;
+  writeFileSync(tmp, lines.join("\n"), { mode });
+  chmodSync(tmp, mode);
+  renameSync(tmp, file);
+  return 1;
 }
 
 /** A heartbeat RECORD's transcript, its projects entry renamed by MAP (in place). */
@@ -755,16 +870,63 @@ function doConfig(/** @type {{ file: string, moves: { from: string, to: string }
   return "did";
 }
 
+/** unload: the autostart job unloaded when it is loaded. */
+function doUnload(/** @type {Env} */ env) {
+  const w = where(/** @type {NodeJS.ProcessEnv} */ (env));
+  if (!w.loaded(LABEL)) return "done";
+  w.unload(LABEL);
+  if (w.loaded(LABEL)) throw new Error(`the watchdog's autostart job (${LABEL}) is still loaded`);
+  return "did";
+}
+
+/** autostart: the job installed again for its moved main, else loaded again as it was. */
+function doAutostart(/** @type {Journal} */ journal, /** @type {Env} */ env) {
+  const start = jobState(journal.autostart);
+  if (!start) return "done";
+  const main = start.main;
+  const moved = main ? journal.repos.find((r) => sameDir(r.from, main)) : null;
+  const now = autostartState(env);
+  const w = where(/** @type {NodeJS.ProcessEnv} */ (env));
+  if (!moved) {
+    if (!start.loaded || now?.loaded) return "done";
+    const r = w.load(LABEL);
+    if (!r.ok) throw new Error(r.out);
+    return "did";
+  }
+  if (now?.main === moved.to && now.loaded === start.loaded) return "done";
+  if (!start.tool)
+    throw new Error(`the job's file names no prd.sh to find its release by: risa autostart install`);
+  const script = join(start.tool, "autostart.mjs");
+  if (!existsSync(script))
+    throw new Error(`${script} is gone: risa install <version>, then risa autostart install`);
+  // The child's job label comes from its config, as LABEL here did from this process's.
+  const own = /** @type {NodeJS.ProcessEnv} */ ({ ...process.env, ...env, RISA_CONFIG: configPath() });
+  delete own.RISA_CONFIG_FOUND;
+  const r = spawnSync(process.execPath, [script, "install", "--main", moved.to], {
+    cwd: moved.to,
+    env: own,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (r.status !== 0)
+    throw new Error(
+      `autostart install --main ${moved.to}: ${(r.stderr || r.stdout || String(r.error ?? "")).trim()}`,
+    );
+  if (!start.loaded && w.loaded(LABEL)) w.unload(LABEL);
+  return "did";
+}
+
 /**
  * Run PLAN's steps in order. Writes the journal first (PLAN's, or a new one recording
  * each moving project, AUTOSTART's answer and each project's worktrees).
  * @param {Plan} plan
- * @param {{ env?: Env, stopAfter?: string, log?: (line: string) => void, autostart?: () => unknown }} [opts]
- * @returns {{ id: string, result: "done" | "did", notMoved?: string[], leftBehind?: string[] }[]}
+ * @param {{ env?: Env, stopAfter?: string, log?: (line: string) => void, autostart?: () => unknown,
+ *   writeDoc?: ((root: string) => "written" | "kept") | null }} [opts]
+ * @returns {StepResult[]}
  */
 export function runSteps(
   plan,
-  { env = process.env, stopAfter, log = () => {}, autostart = () => null } = {},
+  { env = process.env, stopAfter, log = () => {}, autostart = () => null, writeDoc = null } = {},
 ) {
   const moving = plan.repos.filter((r) => r.state === "move");
   /** @type {Journal} */
@@ -776,13 +938,19 @@ export function runSteps(
     worktrees: Object.fromEntries(moving.map((r) => [r.name, worktreePaths(r.from, env)])),
   };
   writeJournal(journal, env);
-  /** @type {{ id: string, result: "done" | "did", notMoved?: string[], leftBehind?: string[] }[]} */
+  /** @type {StepResult[]} */
   const results = [];
   for (const step of plan.steps) {
     /** @type {"done" | "did"} */
     let result;
+    let kept = false;
     try {
-      if (step.kind === "move") result = doMove(step);
+      if (step.kind === "unload") result = doUnload(env);
+      else if (step.kind === "autostart") result = doAutostart(journal, env);
+      else if (step.kind === "doc") {
+        kept = writeDoc ? writeDoc(plan.root) === "kept" : false;
+        result = writeDoc && !kept ? "did" : "done";
+      } else if (step.kind === "move") result = doMove(step);
       else if (step.kind === "worktrees") result = doWorktrees(step, journal, env);
       else if (step.kind === "state") result = doState(step);
       else if (step.kind === "config") result = doConfig(step);
@@ -796,8 +964,10 @@ export function runSteps(
     log(`${step.id}: ${result}`);
     results.push(
       step.kind === "claude"
-        ? { id: step.id, result, notMoved: step.notMoved, leftBehind: step.leftBehind }
-        : { id: step.id, result },
+        ? { id: step.id, result, home: step.home, notMoved: step.notMoved, leftBehind: step.leftBehind }
+        : step.kind === "doc"
+          ? { id: step.id, result, kept }
+          : { id: step.id, result },
     );
     if (step.id === stopAfter) break;
   }
