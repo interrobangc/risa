@@ -14,32 +14,32 @@
 // budget (a restart takes no new slot). RISA_LOAD_GATE=off or RISA_LEASES=off is
 // off (never full), as for the load gate; a reading that fails is never full.
 //
-//   node slice-budget.mjs [--main M]          "<full|ok|off> <count> <budget>"
-//   node slice-budget.mjs [--main M] --say    one line for people (status)
-//   node slice-budget.mjs [--main M] --json   the whole reading
+//   node slice-budget.ts [--main M]           "<full|ok|off> <count> <budget>"
+//   node slice-budget.ts [--main M] --say     one line for people (status)
+//   node slice-budget.ts [--main M] --json    the whole reading
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { isMain } from "./is-main.mjs";
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { loadMachineConfig } from "./machine.mjs";
-import { isLive, parseEtime, readRecords } from "./sessions.mjs";
-import { isHeadless } from "./slice-session.mjs";
+import { isMain } from "../is-main.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { loadMachineConfig } from "../machine.mjs";
+import { isLive, parseEtime, readRecords } from "../sessions.mjs";
+import { isHeadless } from "../slice-session.mjs";
 
 /** Slices per check slot. */
 export const SLICES_PER_CHECK = 3;
 /** The check slots when RISA_CHECK_SLOTS sets none (lease.sh's default). */
 export const DEFAULT_CHECK_SLOTS = 2;
 
-const whole = (/** @type {string | undefined} */ s) =>
+const whole = (s: string | undefined) =>
   s !== undefined && /^\s*\d+\s*$/.test(s) && Number(s) > 0 ? Number(s) : null;
 
-/**
- * The machine's slice budget. Pure.
- * @param {Record<string, string | undefined>} [env]
- * @returns {{ budget: number, slots: number, from: "RISA_MAX_SLICES" | "check slots" }}
- */
-export function sliceBudget(env = {}) {
+/** The machine's slice budget. Pure. */
+export function sliceBudget(env: Record<string, string | undefined> = {}): {
+  budget: number;
+  slots: number;
+  from: "RISA_MAX_SLICES" | "check slots";
+} {
   const slots = whole(env.RISA_CHECK_SLOTS) ?? DEFAULT_CHECK_SLOTS;
   const set = whole(env.RISA_MAX_SLICES);
   return set !== null
@@ -47,24 +47,30 @@ export function sliceBudget(env = {}) {
     : { budget: slots * SLICES_PER_CHECK, slots, from: "check slots" };
 }
 
-/**
- * Whether a session's subagent is still at work: not stopped, or a call started since.
- * @param {{ stoppedAt?: string | null, running?: Record<string, unknown> | null }} h
- */
-const working = (h) => !h.stoppedAt || Object.keys(h.running ?? {}).length > 0;
+/** Whether a session's subagent is still at work: not stopped, or a call started since. */
+const working = (h: { stoppedAt?: string | null; running?: Record<string, unknown> | null }) =>
+  !h.stoppedAt || Object.keys(h.running ?? {}).length > 0;
 
 /**
  * The live slices of one repo, by worktree name. Pure.
- * @param {{
- *   slices: string[],
- *   records: { name: string, record: Record<string, any>, live: boolean }[],
- *   heartbeats: { session: string, agent?: string | null, worktree?: string | null,
- *     stoppedAt?: string | null, running?: Record<string, unknown> | null }[],
- * }} gathered `slices`: the repo's slice worktrees; `records`: its session records,
- *   each with whether it is live; `heartbeats`: the live sessions' heartbeat records
- * @returns {string[]}
+ * `slices`: the repo's slice worktrees; `records`: its session records, each with whether it
+ * is live; `heartbeats`: the live sessions' heartbeat records.
  */
-export function liveSlices({ slices, records, heartbeats }) {
+export function liveSlices({
+  slices,
+  records,
+  heartbeats,
+}: {
+  slices: string[];
+  records: { name: string; record: Record<string, any>; live: boolean }[];
+  heartbeats: {
+    session: string;
+    agent?: string | null;
+    worktree?: string | null;
+    stoppedAt?: string | null;
+    running?: Record<string, unknown> | null;
+  }[];
+}): string[] {
   const byName = new Map(records.map((r) => [r.name, r]));
   return slices.filter((name) => {
     const rec = byName.get(`slice-${name}`);
@@ -74,18 +80,15 @@ export function liveSlices({ slices, records, heartbeats }) {
 }
 
 /** The full reading. Pure. */
-export function budgetState(
-  /** @type {number | null} */ count,
-  /** @type {Record<string, string | undefined>} */ env = {},
-) {
+export function budgetState(count: number | null, env: Record<string, string | undefined> = {}) {
   const b = sliceBudget(env);
   const off = env.RISA_LOAD_GATE === "off" || env.RISA_LEASES === "off";
   const state = off ? "off" : count === null ? "unread" : count >= b.budget ? "full" : "ok";
   return { state, count, ...b };
 }
 
-/** One line for people. Pure. @param {ReturnType<typeof budgetState>} s */
-export function sayBudget(s) {
+/** One line for people. Pure. */
+export function sayBudget(s: ReturnType<typeof budgetState>) {
   const why =
     s.from === "RISA_MAX_SLICES" ? "RISA_MAX_SLICES" : `${s.slots} check slots x ${SLICES_PER_CHECK}`;
   if (s.state === "off") return `slice budget: off (${s.budget}, ${why})`;
@@ -96,7 +99,7 @@ export function sayBudget(s) {
 }
 
 /** The slice branch a worktree has checked out, from its .git file, or null. */
-function branchOf(/** @type {string} */ dir) {
+function branchOf(dir: string) {
   try {
     const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(dir, ".git"), "utf8"));
     if (!m) return null;
@@ -109,9 +112,8 @@ function branchOf(/** @type {string} */ dir) {
 }
 
 /** A repo's slice worktrees: .loops/<topic>-<n> on a branch ending <topic>/<n>. */
-export function sliceWorktrees(/** @type {string} */ loops) {
-  /** @type {string[]} */
-  const out = [];
+export function sliceWorktrees(loops: string) {
+  const out: string[] = [];
   let entries;
   try {
     entries = readdirSync(loops, { withFileTypes: true });
@@ -129,8 +131,7 @@ export function sliceWorktrees(/** @type {string} */ loops) {
 
 /** Every process's start time (ms), by pid, from one ps. */
 function startTimes(now = Date.now()) {
-  /** @type {Map<number, number>} */
-  const out = new Map();
+  const out: Map<number, number> = new Map();
   const text = execFileSync("ps", ["-A", "-o", "pid=", "-o", "stat=", "-o", "etime="], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -143,7 +144,7 @@ function startTimes(now = Date.now()) {
   return out;
 }
 
-const real = (/** @type {string} */ p) => {
+const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -152,9 +153,8 @@ const real = (/** @type {string} */ p) => {
 };
 
 /** The repos counted: the machine config's, and MAIN. */
-export function reposOf(/** @type {string | null} */ main, env = process.env) {
-  /** @type {string[]} */
-  let repos = [];
+export function reposOf(main: string | null, env = process.env) {
+  let repos: string[] = [];
   try {
     repos = (loadMachineConfig({ env })?.repos ?? []).map((r) => r.path);
   } catch {
@@ -163,14 +163,10 @@ export function reposOf(/** @type {string | null} */ main, env = process.env) {
   return [...new Set([...(main ? [main] : []), ...repos].map(real))].filter((p) => existsSync(p));
 }
 
-/**
- * The live slices across REPOS, each "<repo>/.loops/<name>".
- * @param {string[]} repos @param {{ now?: number }} [opts]
- */
-export function countLiveSlices(repos, { now = Date.now() } = {}) {
+/** The live slices across REPOS, each "<repo>/.loops/<name>". */
+export function countLiveSlices(repos: string[], { now = Date.now() }: { now?: number } = {}) {
   const procs = startTimes(now);
-  /** @type {string[]} */
-  const out = [];
+  const out: string[] = [];
   for (const main of repos) {
     const loops = join(main, ".loops");
     const slices = sliceWorktrees(loops);
@@ -184,8 +180,7 @@ export function countLiveSlices(repos, { now = Date.now() } = {}) {
         live: Boolean(isLive(record, started === undefined ? null : { startedMs: started }, now)),
       };
     });
-    /** @type {Map<number, string>} */
-    const live = new Map();
+    const live: Map<number, string> = new Map();
     for (const r of records) if (r.live) live.set(Number(r.record.pid), r.name);
     const heartbeats = readHeartbeats(heartbeatDirOf(sessionsDir), (s, pid) => live.get(pid) === s);
     for (const name of liveSlices({ slices, records, heartbeats })) out.push(join(loops, name));
@@ -194,10 +189,9 @@ export function countLiveSlices(repos, { now = Date.now() } = {}) {
 }
 
 /** The reading on this machine for the repo at MAIN. */
-export function readSliceBudget(/** @type {string | null} */ main, env = process.env) {
+export function readSliceBudget(main: string | null, env = process.env) {
   let count = null;
-  /** @type {string[]} */
-  let slices = [];
+  let slices: string[] = [];
   try {
     slices = countLiveSlices(reposOf(main, env));
     count = slices.length;
@@ -215,7 +209,7 @@ if (isMain(import.meta.url)) {
     if (args[i] === "--main") main = args[++i] ?? null;
     else if (args[i] === "--say" || args[i] === "--json") mode = args[i];
     else {
-      console.error(`slice-budget.mjs: unknown argument ${args[i]} (--main M, --say, --json)`);
+      console.error(`slice-budget.ts: unknown argument ${args[i]} (--main M, --say, --json)`);
       process.exit(2);
     }
   }
