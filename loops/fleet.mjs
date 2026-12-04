@@ -22,7 +22,9 @@
 // `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
 // `ready`: each repo's readiness on this machine (ready.mjs). `machines`: each machine's
-// record (fleet-machine.mjs), one past its 60 minutes marked stale; `claims`: the claims
+// record (fleet-machine.mjs), one past its 60 minutes marked stale, and `machines drop`
+// (with `digest drop`) deletes one hub row by name, refusing a kind not on the hub, a hub
+// that can't serve, no such row and one written inside its stale limit; `claims`: the claims
 // (fleet-claims.mjs), a stale one marked, and `claims drop` (one store write); once the
 // claims live on the hub (live-backend.mjs), both go to the hub, the view falling back to
 // the dispatcher's cached list (its age said) when the hub can't serve. `queue`: the
@@ -119,7 +121,7 @@ import { machineName } from "./home.mjs";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
 import { isMain } from "./is-main.mjs";
 import { HubDown, HubOld } from "./hub-db.mjs";
-import { listRecords } from "./hub-records.mjs";
+import { dropRecord, listRecords } from "./hub-records.mjs";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "./live-backend.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { readyCli } from "./ready.mjs";
@@ -184,6 +186,9 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 each machine's record from the inbox store: load, lanes (running and
                                 cap), each account's percents, tags and the projects it can't run with
                                 every reason; one not written for 60 minutes marked stale
+  fleet machines drop <machine>
+                                delete a retired machine's record from the hub (machines on the hub only);
+                                refused for one written in the last 60 minutes; its claims are left
   fleet claims [--json] [--no-fetch]
                                 which machine runs each topic (running or landed, its account, when
                                 claimed and renewed); a running one unrenewed for 20 minutes marked stale;
@@ -191,6 +196,9 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
   fleet claims drop <project>/<topic>
                                 drop a topic's claim, whoever holds it (a dead machine's, say); on the hub
                                 once they live there
+  fleet digest drop <project>
+                                delete a retired project's digest from the hub (digests on the hub only);
+                                refused for one written in the last 45 minutes; its claims are left
   fleet queue [--json]          the offered starts across projects, the one least running for its share
                                 first (then the oldest offer): each with its age, needs, share and running
                                 lanes, and whether this machine could run it, else why not; from the store's
@@ -1358,8 +1366,89 @@ export function formatMachines(files, { now }) {
   return [...blocks, ...(bad.length ? [bad.join("\n")] : [])].join("\n\n");
 }
 
-/** `machines [--json] [--no-fetch]`. @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx */
+/**
+ * `machines drop <machine>` and `digest drop <project>`: one hub row of KIND deleted by
+ * NAME, after the refusals in order: MARKERKIND not on the hub (the record is a store
+ * file), the hub can't serve it, no such row, a row written inside STALE (a live writer's).
+ * Each refusal is one FleetError line; the success line says what is left.
+ * @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx
+ * @param {{ verb: string, word: string, markerKind: string, kind: string, stale: number,
+ *   noun: string, what: (name: string) => string }} spec
+ */
+function dropRow({ main, args, env }, { verb, word, markerKind, kind, stale, noun, what }) {
+  const { rest } = options(verb, args, {});
+  if (rest.length !== 1) throw new UsageError(`${verb} needs one <${word}>`);
+  const name = rest[0];
+  const again = `\`${toolCmd.prd} ${verb} ${name}\``;
+  const store = viewStore(main, env);
+  store.names({ fetch: true });
+  if (liveBackend(store, markerKind) !== "hub")
+    throw new FleetError(
+      `nothing dropped: ${markerKind} are not on the hub, so ${what(name)} is a store file, which this command doesn't delete`,
+    );
+  const opts = { store, markerKind, kind, env: /** @type {NodeJS.ProcessEnv} */ (env), log: hubLog };
+  const down = (/** @type {unknown} */ e) =>
+    new FleetError(
+      `the hub can't serve the ${markerKind} (${hubWhy(e)}): nothing dropped; see \`${toolCmd.prd} db status\`, then run ${again} again`,
+    );
+  let row;
+  try {
+    const listed = listRecords({ ...opts, fresh: 0 });
+    row = "rows" in listed ? listed.rows.find((r) => r.key === name) : undefined;
+  } catch (e) {
+    if (unserved(e)) throw down(e);
+    throw e;
+  }
+  if (!row) throw new FleetError(`nothing dropped: the hub holds no ${noun} for ${name}`);
+  const age = ago(row.record?.at, Date.now());
+  if (age !== null && age <= stale)
+    throw new FleetError(
+      `nothing dropped: ${what(name)} was written ${span(Math.max(age, 0))} ago, inside its ${stale / 60_000}-minute stale limit, so something still writes it; stop that dispatcher, then run ${again} after ${stale / 60_000} minutes`,
+    );
+  let r;
+  try {
+    r = dropRecord({ ...opts, key: name });
+  } catch (e) {
+    if (unserved(e)) throw down(e);
+    throw e;
+  }
+  if (!("deleted" in r) || r.deleted === null)
+    throw new FleetError(`nothing dropped: the hub holds no ${noun} for ${name}`);
+  console.log(`dropped ${what(name)}; its claims and other rows are left (${toolCmd.prd} fleet claims)`);
+}
+
+/** `digest drop <project>`. @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx */
+function digest(ctx) {
+  if (ctx.args[0] !== "drop") throw new UsageError("fleet digest takes only drop <project>");
+  dropRow(
+    { ...ctx, args: ctx.args.slice(1) },
+    {
+      verb: "fleet digest drop",
+      word: "project",
+      markerKind: "digests",
+      kind: "digest",
+      stale: STALE_MS,
+      noun: "digest",
+      what: (name) => `${name}'s digest`,
+    },
+  );
+}
+
+/** `machines [--json] [--no-fetch]` and `machines drop <machine>`. @param {{ main: string, args: string[], env: Record<string, string | undefined> }} ctx */
 function machines({ main, args, env }) {
+  if (args[0] === "drop")
+    return dropRow(
+      { main, args: args.slice(1), env },
+      {
+        verb: "fleet machines drop",
+        word: "machine",
+        markerKind: "machines",
+        kind: "machine",
+        stale: MACHINE_STALE_MS,
+        noun: "machine record",
+        what: (name) => `${name}'s machine record`,
+      },
+    );
   const { json, fetch, rest } = viewOptions("fleet machines", args);
   if (rest.length) throw new UsageError(`fleet machines: unexpected ${rest.join(" ")}`);
   const files = machineFiles(viewStore(main, env), fetch, { env });
@@ -1542,6 +1631,7 @@ export const VERBS =
     brief,
     budget,
     claims,
+    digest,
     machines,
     prefer,
     prefs,
