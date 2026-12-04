@@ -16,8 +16,8 @@
 //                                merged with --commit, RISA-1712) when git resolves SHORT to a
 //                                full sha here, else listRuns' newest
 import { spawnSync } from "node:child_process";
-import { commitRuns, listRuns } from "../ci/ci-runs.mjs";
-import { realIo } from "../ci/ci-io.mjs";
+import { commitRuns, listRuns } from "../../ci/ci-runs.mjs";
+import { realIo } from "../../ci/ci-io.mjs";
 
 /** How often the wait reads the runs. */
 export const POLL_MS = 30_000;
@@ -28,35 +28,38 @@ export const DEFAULT_CI_WAIT_MIN = 60;
 
 const PENDING = /(?:CI is still running on|no CI run on) ([0-9a-f]{7,40})\b/g;
 
-/** The short sha a CI-pending refusal in TAIL names (the last one), or null. @param {string} tail */
-export function ciPending(tail) {
+/** The short sha a CI-pending refusal in TAIL names (the last one), or null. */
+export function ciPending(tail: string) {
   const all = [...tail.matchAll(PENDING)];
   return all.at(-1)?.[1] ?? null;
 }
 
-/**
- * The wait's next step.
- * @param {{ runs: { headSha?: string, status?: string }[] | null, sha: string,
- *   startedAt: number, now: number, limitMin: number }} facts
- * @returns {"wait" | "done" | "give-up"}
- */
-export function waitStep({ runs, sha, startedAt, now, limitMin }) {
+/** A run as the wait reads it. */
+export type CiRun = { headSha?: string; status?: string };
+
+/** The wait's next step. */
+export function waitStep({
+  runs,
+  sha,
+  startedAt,
+  now,
+  limitMin,
+}: {
+  runs: CiRun[] | null;
+  sha: string;
+  startedAt: number;
+  now: number;
+  limitMin: number;
+}): "wait" | "done" | "give-up" {
   const mine = (runs ?? []).filter((r) => (r.headSha ?? "").startsWith(sha));
   if (mine.length && mine.every((r) => r.status === "completed")) return "done";
   if (now - startedAt >= limitMin * 60_000) return "give-up";
   return "wait";
 }
 
-/**
- * Waits for CI on SHA (short) to finish, or LIMITMIN to pass.
- * @param {string} sha
- * @param {{ listRuns?: (sha: string) => { headSha?: string, status?: string }[] | null,
- *   sleep?: (ms: number) => Promise<unknown>, now?: () => number, limitMin: number,
- *   print?: (line: string) => void, pollMs?: number }} opts
- * @returns {Promise<{ step: "done" | "give-up", minutes: number }>}
- */
+/** Waits for CI on SHA (short) to finish, or LIMITMIN to pass. */
 export async function waitForCi(
-  sha,
+  sha: string,
   {
     listRuns: list = ghRuns,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -64,8 +67,15 @@ export async function waitForCi(
     limitMin,
     print = (line) => process.stdout.write(`${line}\n`),
     pollMs = POLL_MS,
+  }: {
+    listRuns?: (sha: string) => CiRun[] | null;
+    sleep?: (ms: number) => Promise<unknown>;
+    now?: () => number;
+    limitMin: number;
+    print?: (line: string) => void;
+    pollMs?: number;
   },
-) {
+): Promise<{ step: "done" | "give-up"; minutes: number }> {
   const startedAt = now();
   const minutes = () => Math.round((now() - startedAt) / 60_000);
   print(`waiting for CI on ${sha}`);
@@ -82,7 +92,7 @@ export async function waitForCi(
 }
 
 /** The runs on SHORT through gh: commitRuns on its full sha when git here knows it, else the latest. */
-export function ghRuns(/** @type {string} */ short) {
+export function ghRuns(short: string) {
   const r = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${short}^{commit}`], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],

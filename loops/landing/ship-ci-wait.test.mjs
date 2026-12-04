@@ -6,11 +6,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ciVerdict } from "../release/ship.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { ciPending, waitForCi, waitStep } from "./ship-ci-wait.mjs";
-import { runShip } from "./ship.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { ciVerdict } from "../../release/ship.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { ciPending, waitForCi, waitStep } from "./ship-ci-wait.ts";
+import { runShip } from "../ship.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_B = "b2c3d4e5f60718293a4b5c6d7e8f901234567890";
