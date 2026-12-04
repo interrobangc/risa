@@ -15,10 +15,12 @@ import {
   closeSync,
   existsSync,
   fstatSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   readSync,
   realpathSync,
+  rmdirSync,
   statSync,
   unlinkSync,
   writeSync,
@@ -336,9 +338,12 @@ function watchLoop(every: string, prd: string): void {
   const ls = join(LOOPS_DIR, "ls.sh");
   const tick = () => {
     // Both streams to one unlinked file, so their lines keep the order they were written in.
-    const path = join(tmpdir(), `risa-status-watch-${process.pid}`);
-    const fd = openSync(path, "w+");
+    // A private folder, the file made new in it (never one already there), both gone at once.
+    const dir = mkdtempSync(join(tmpdir(), "risa-status-watch-"));
+    const path = join(dir, "out");
+    const fd = openSync(path, "wx+", 0o600);
     unlinkSync(path);
+    rmdirSync(dir);
     const done = (failed: boolean) => {
       child = null;
       const buf = Buffer.alloc(fstatSync(fd).size);
