@@ -1228,6 +1228,14 @@ with_typegen_lock() {
   rm -rf "$lock"
   return "$status"
 }
+# pid_tree PID → PID and every process under it, one per line (a pgrep -P walk).
+# List a tree before killing it: a child whose parent dies goes to init, out of
+# reach (lease-run.sh's stop, session.sh's bounded; RISA-1573, RISA-2007).
+pid_tree() {
+  local c
+  echo "$1"
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
+}
 # _mkdir_excl DIR → makes DIR, false when it is there, through mkdir(2) itself
 # (Node's): the mkdir command isn't always exclusive. Ubuntu 26.04's (Rust
 # coreutils) checks first and takes a create that fails on a folder now there as

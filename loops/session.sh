@@ -118,9 +118,14 @@ start_line "begun (pid $$)"
 # (default 30): past that CMD is killed, one line naming STEP and NOTE (what the start
 # does instead) goes to stderr and the trace, and it returns 124. The bound
 # interrupts the wait itself (USR1 from the watchdog), so even a CMD that a kill
-# can't stop holds the start no longer.
+# can't stop holds the start no longer. The kill reaches all CMD started: a
+# function's subshells and the node they exec (memory_run's backlog_run), not just
+# CMD's shell, which would leave them holding a lock and working on after claude
+# starts (RISA-2007). Its tree is listed first (lib.sh's pid_tree), then each pid is
+# killed, all in the session's own process group: never a group of its own, which
+# would escape a kill of the session's (RISA-2007's reverted slice 239).
 bounded() {
-  local step=$1 note=$2 secs=${RISA_START_STEP_TIMEOUT:-30} pid watch code=0 out
+  local step=$1 note=$2 secs=${RISA_START_STEP_TIMEOUT:-30} pid watch code=0 out p
   shift 2
   bounded_out="" bounded_late=""
   out=$(mktemp "${TMPDIR:-/tmp}/risa-start.XXXXXX") || out=/dev/null
@@ -138,7 +143,7 @@ bounded() {
   watch=$!
   wait "$pid" || code=$?
   if [[ -n $bounded_late ]] && ((code > 128)); then
-    kill -KILL "$pid" 2> /dev/null || true
+    for p in $(pid_tree "$pid"); do kill -KILL "$p" 2> /dev/null || true; done
     trap - USR1
     [[ $out == /dev/null ]] || rm -f "$out"
     echo "session.sh: ${start_name:-?}'s start step $step gave no answer in ${secs}s; $note" >&2
@@ -531,12 +536,12 @@ trap 'rm -f "$pidfile"; release_claim "$wrapper_pid"' EXIT
 # child, and taken back off before claude gets its environment). The record written,
 # the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
 code=0
-export -f bounded start_now start_line start_step
+export -f bounded pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
   bash -c 'bounded record "not starting" node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} &&
   { node "$1" release "$2" "$RISA_CLAIM_PID" 2> /dev/null || true; } &&
   echo $$ > "${12}" && start_step record && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
-  export -nf bounded start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
+  export -nf bounded pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
   shift 16 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
   "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$claude_bin" "$@" || code=$?
 
