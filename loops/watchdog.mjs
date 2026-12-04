@@ -16,7 +16,7 @@
 //   - a down record older than the last boot (down, then a restart);
 //   - the dispatcher's lock with its pid gone, or its kept intent to reopen;
 //   - the dispatcher's lock with its pid alive but its last tick (.dispatch.json
-//     lastTickAt) older than the stale limit (dispatch-tick.mjs, RISA_DISPATCH_STALE):
+//     lastTickAt) older than the stale limit (dispatch/dispatch-tick.ts, RISA_DISPATCH_STALE):
 //     stuck (RISA-1461). Its recover first keeps the intent to reopen, then stops the
 //     stuck one (TERM, KILL after the grace: stopPid), and runs recover only once it's
 //     gone, so there are never two; an unknown tick age is never stuck;
@@ -54,7 +54,7 @@
 // (tests: the current epoch second), RISA_RECOVER_BIN (tests: recover.sh),
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
 // RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
-// RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch-tick.mjs).
+// RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
 import { toolCmd } from "./config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -62,7 +62,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { probeAllowed, readDrain } from "./drain.mjs";
-import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.mjs";
+import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch/dispatch-tick.ts";
 
 const MIN_MS = 60_000;
 /** Back-off after the nth failed recover, in minutes: 10, 20, then 30. */

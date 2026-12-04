@@ -46,7 +46,7 @@ import {
 import { thisMachine } from "./live-backend.mjs";
 import { readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { lockHolder } from "./state-tender.mjs";
-import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.mjs";
+import { isStuck, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { readHandoff } from "./slice-handoff.mjs";
 import { readReadings, stallHolds, usageDirOf } from "./usage.mjs";
 import * as landSeam from "./lander-land.mjs";
