@@ -1,0 +1,1223 @@
+===== risa ask x · the main checkout (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa asks x · the main checkout (exit 0)
+file <root>/repo/loops/ask.mjs
+arg asks
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa answer x · the main checkout (exit 0)
+file <root>/repo/loops/ask.mjs
+arg answer
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa skeptic record x · the main checkout (exit 0)
+file <root>/repo/loops/skeptic.mjs
+arg record
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa skeptic show x · the main checkout (exit 0)
+file <root>/repo/loops/skeptic.mjs
+arg show
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa notice x · the main checkout (exit 0)
+file <root>/repo/loops/notice.mjs
+arg notice
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NOTICES_DIR=<root>/repo/.loops/.notices
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa notices x · the main checkout (exit 0)
+file <root>/repo/loops/notice.mjs
+arg notices
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NOTICES_DIR=<root>/repo/.loops/.notices
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa watch x · the main checkout (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa status-trim x · the main checkout (exit 0)
+file <root>/repo/loops/status-trim.mjs
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa anchors x · the main checkout (exit 0)
+file <root>/repo/loops/anchors.mjs
+arg x
+arg --base
+arg main
+arg --plans
+arg work/plans
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa metrics x · the main checkout (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa wait x · the main checkout (exit 0)
+file <root>/repo/loops/lease.sh
+arg wait
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa queue x · the main checkout (exit 0)
+file <root>/repo/loops/queue.mjs
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · the main checkout (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa ask x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+arg --here-topic
+arg x
+arg --here-session
+arg prd-x
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa asks x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/ask.mjs
+arg asks
+arg x
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa answer x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/ask.mjs
+arg answer
+arg x
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa skeptic record x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/skeptic.mjs
+arg record
+arg x
+arg --here-topic
+arg x
+arg --here-session
+arg prd-x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa skeptic show x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/skeptic.mjs
+arg show
+arg x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa notice x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/notice.mjs
+arg notice
+arg x
+arg --here-topic
+arg x
+arg --here-session
+arg prd-x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NOTICES_DIR=<root>/repo/.loops/.notices
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa notices x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/notice.mjs
+arg notices
+arg x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NOTICES_DIR=<root>/repo/.loops/.notices
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa watch x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa status-trim x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/status-trim.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa anchors x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/anchors.mjs
+arg x
+arg --base
+arg main
+arg --plans
+arg work/plans
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa metrics x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa wait x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/lease.sh
+arg wait
+arg x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa queue x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/queue.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa watch · the main checkout (exit 1)
+--- stderr
+watch: name a topic, or run it inside its worktree
+===== risa ask x · a .loops/plan-x worktree (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+arg --here-topic
+arg x
+arg --here-session
+arg plan-x
+pwd <root>/repo/.loops/plan-x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa watch · a .loops/plan-x worktree (exit 0)
+file <root>/repo/loops/watch.mjs
+arg plan-x
+pwd <root>/repo/.loops/plan-x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa metrics x · a .loops/plan-x worktree (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo/.loops/plan-x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · a .loops/plan-x worktree (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo/.loops/plan-x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa watch · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa ask x · a slice's worktree (part/x/1) (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+arg --here-topic
+arg x
+arg --here-session
+arg prd-x
+pwd <root>/repo/.loops/x-1
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa watch · a slice's worktree (part/x/1) (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo/.loops/x-1
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa metrics x · a slice's worktree (part/x/1) (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo/.loops/x-1
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · a slice's worktree (part/x/1) (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo/.loops/x-1
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa ask x · a subfolder of a worktree (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+arg --here-topic
+arg x
+arg --here-session
+arg prd-x
+pwd <root>/repo/.loops/x/sub
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa watch · a subfolder of a worktree (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo/.loops/x/sub
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa metrics x · a subfolder of a worktree (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo/.loops/x/sub
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · a subfolder of a worktree (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo/.loops/x/sub
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa ask x · a folder outside any repo, the machine config naming the project (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+pwd <root>/outside
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=<root>/machine/listed.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa watch · a folder outside any repo, the machine config naming the project (exit 1)
+--- stderr
+watch: name a topic, or run it inside its worktree
+===== risa metrics x · a folder outside any repo, the machine config naming the project (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/outside
+env RISA_MACHINE_CONFIG=<root>/machine/listed.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · a folder outside any repo, the machine config naming the project (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/outside
+env RISA_MACHINE_CONFIG=<root>/machine/listed.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa ask x · an installed copy, the machine config naming the project (exit 0)
+file <root>/home/.risa/releases/v9.9.9/loops/ask.mjs
+arg ask
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_CONFIG=<root>/repo/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/listed.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa watch · an installed copy, the machine config naming the project (exit 1)
+--- stderr
+watch: name a topic, or run it inside its worktree
+===== risa metrics x · an installed copy, the machine config naming the project (exit 0)
+file <root>/home/.risa/releases/v9.9.9/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_CONFIG=<root>/repo/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/listed.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · an installed copy, the machine config naming the project (exit 0)
+file <root>/home/.risa/releases/v9.9.9/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo
+env RISA_CONFIG=<root>/repo/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/listed.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa ask x · a folder removed after the shell entered it (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+pwd <root>
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_GONE_CWD=<root>/gone
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+--- stderr
+shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
+chdir: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
+===== risa ask x · the main checkout · RISA_ASKS_DIR={root}/preset (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/preset
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa ask x · the main checkout · RISA_ASKS_DIR= (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa skeptic record x · the main checkout · RISA_SKEPTIC_DIR={root}/preset (exit 0)
+file <root>/repo/loops/skeptic.mjs
+arg record
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/preset
+cdpath unset
+path same
+===== risa skeptic record x · the main checkout · RISA_SKEPTIC_DIR= (exit 0)
+file <root>/repo/loops/skeptic.mjs
+arg record
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa watch x · the main checkout · RISA_SESSIONS_DIR={root}/preset (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/preset
+cdpath unset
+path same
+===== risa watch x · the main checkout · RISA_SESSIONS_DIR= (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa notice x · the main checkout · RISA_NOTICES_DIR={root}/preset (exit 0)
+file <root>/repo/loops/notice.mjs
+arg notice
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NOTICES_DIR=<root>/preset
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa notice x · the main checkout · RISA_NOTICES_DIR= (exit 0)
+file <root>/repo/loops/notice.mjs
+arg notice
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NOTICES_DIR=<root>/repo/.loops/.notices
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa metrics x · the main checkout · RISA_RUN_LOG={root}/preset (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/preset
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_RUN_LOG=<root>/preset
+cdpath unset
+path same
+===== risa metrics x · the main checkout · RISA_RUN_LOG= (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_RUN_LOG=
+cdpath unset
+path same
+===== risa metrics x · the main checkout · RISA_CHECK_LOG={root}/preset (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/preset
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_CHECK_LOG=<root>/preset
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa metrics x · the main checkout · RISA_CHECK_LOG= (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_CHECK_LOG=
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa metrics x · the main checkout · RISA_BROWSER_FLAKES={root}/preset (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/preset
+arg x
+pwd <root>/repo
+env RISA_BROWSER_FLAKES=<root>/preset
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa metrics x · the main checkout · RISA_BROWSER_FLAKES= (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_BROWSER_FLAKES=
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa ask 'a b' '' · the main checkout (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg a b
+arg 
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+===== risa wait 'a b' '' · the main checkout (exit 0)
+file <root>/repo/loops/lease.sh
+arg wait
+arg a b
+arg 
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa metrics 'a b' '' · the main checkout (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg a b
+arg 
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice 'a b' '' · the main checkout (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg a b
+arg 
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa watch '' x · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+arg 
+arg x
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa watch --json · the main checkout (exit 1)
+--- stderr
+watch: name a topic, or run it inside its worktree
+===== risa watch --json · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+arg --json
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+===== risa status-trim --json · the main checkout (exit 1)
+--- stderr
+status-trim: name a topic, or run it inside its worktree
+===== risa status-trim · the main checkout (exit 1)
+--- stderr
+status-trim: name a topic, or run it inside its worktree
+===== risa status-trim --json · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/status-trim.mjs
+arg x
+arg --json
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa status-trim · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/status-trim.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa anchors --json · the main checkout (exit 1)
+--- stderr
+anchors: name a topic, or run it inside its worktree
+===== risa anchors · the main checkout (exit 1)
+--- stderr
+anchors: name a topic, or run it inside its worktree
+===== risa anchors --json · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/anchors.mjs
+arg x
+arg --base
+arg main
+arg --plans
+arg work/plans
+arg --json
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa anchors · a topic's worktree (topic/x) (exit 0)
+file <root>/repo/loops/anchors.mjs
+arg x
+arg --base
+arg main
+arg --plans
+arg work/plans
+pwd <root>/repo/.loops/x
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa anchors x · the main checkout · TRUNK=other (exit 0)
+file <root>/repo/loops/anchors.mjs
+arg x
+arg --base
+arg other
+arg --plans
+arg work/plans
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env TRUNK=other
+cdpath unset
+path same
+===== risa anchors x · the main checkout · no paths.plans in the config (exit 1)
+--- stderr
+<root>/repo/risa.json: paths.plans: missing
+lib.sh: the project config didn't load
+===== risa wait · the main checkout (exit 0)
+file <root>/repo/loops/lease.sh
+arg wait
+arg check
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa wait --json · the main checkout (exit 0)
+file <root>/repo/loops/lease.sh
+arg wait
+arg check
+arg --json
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa queue x · the main checkout · work off (exit 3)
+--- stderr
+queue: the work switch is off ("work": false for <root>/repo in <root>/machine/off.json); RISA_WORK_SELF=1 turns it on for one shell or session
+===== risa queue x · the main checkout · work on (exit 0)
+file <root>/repo/loops/queue.mjs
+arg x
+pwd <root>/repo
+env RISA_CONFIG=<root>/repo/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/on.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa queue x · the main checkout · work off, RISA_WORK_SELF=1 (exit 0)
+file <root>/repo/loops/queue.mjs
+arg x
+pwd <root>/repo
+env RISA_CONFIG=<root>/repo/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/off.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_WORK_SELF=1
+cdpath unset
+path same
+===== risa queue x · the main checkout · no "work", the config sets tool.self (exit 3)
+--- stderr
+queue: the work switch is off (off by default for the tool's own repo (<root>/repo): set "work": true for it in <root>/machine/listed.json); RISA_WORK_SELF=1 turns it on for one shell or session
+===== risa queue x · a topic's worktree (topic/x) · work off (exit 3)
+--- stderr
+queue: the work switch is off ("work": false for <root>/repo in <root>/machine/off.json); RISA_WORK_SELF=1 turns it on for one shell or session
+===== risa queue x · a topic's worktree (topic/x) · work on (exit 0)
+file <root>/repo/loops/queue.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_CONFIG=<root>/repo/.loops/x/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/.loops/x/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/on.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa queue x · a topic's worktree (topic/x) · work off, RISA_WORK_SELF=1 (exit 0)
+file <root>/repo/loops/queue.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_CONFIG=<root>/repo/.loops/x/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/.loops/x/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/off.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_WORK_SELF=1
+cdpath unset
+path same
+===== risa queue x · a topic's worktree (topic/x) · no "work", the config sets tool.self (exit 3)
+--- stderr
+queue: the work switch is off (off by default for the tool's own repo (<root>/repo): set "work": true for it in <root>/machine/listed.json); RISA_WORK_SELF=1 turns it on for one shell or session
+===== risa slice x · the main checkout · work off (exit 3)
+--- stderr
+slice: the work switch is off ("work": false for <root>/repo in <root>/machine/off.json); RISA_WORK_SELF=1 turns it on for one shell or session
+===== risa slice x · the main checkout · work on (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo
+env RISA_CONFIG=<root>/repo/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/on.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · the main checkout · work off, RISA_WORK_SELF=1 (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo
+env RISA_CONFIG=<root>/repo/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/off.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_WORK_SELF=1
+cdpath unset
+path same
+===== risa slice x · the main checkout · no "work", the config sets tool.self (exit 3)
+--- stderr
+slice: the work switch is off (off by default for the tool's own repo (<root>/repo): set "work": true for it in <root>/machine/listed.json); RISA_WORK_SELF=1 turns it on for one shell or session
+===== risa slice x · a topic's worktree (topic/x) · work off (exit 3)
+--- stderr
+slice: the work switch is off ("work": false for <root>/repo in <root>/machine/off.json); RISA_WORK_SELF=1 turns it on for one shell or session
+===== risa slice x · a topic's worktree (topic/x) · work on (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo/.loops/x
+env RISA_CONFIG=<root>/repo/.loops/x/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/.loops/x/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/on.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+===== risa slice x · a topic's worktree (topic/x) · work off, RISA_WORK_SELF=1 (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo/.loops/x
+env RISA_CONFIG=<root>/repo/.loops/x/risa.json
+env RISA_CONFIG_FOUND=<root>/repo/.loops/x/risa.json
+env RISA_MACHINE_CONFIG=<root>/machine/off.json
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_WORK_SELF=1
+cdpath unset
+path same
+===== risa slice x · a topic's worktree (topic/x) · no "work", the config sets tool.self (exit 3)
+--- stderr
+slice: the work switch is off (off by default for the tool's own repo (<root>/repo): set "work": true for it in <root>/machine/listed.json); RISA_WORK_SELF=1 turns it on for one shell or session
+===== risa ask x · the main checkout · .nvmrc 23, nvm holds v23.1.0 (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path first <root>/home/nvm/versions/node/v23.1.0/bin
+===== risa watch · the main checkout · .nvmrc 23, nvm holds v23.1.0 (exit 1)
+--- stderr
+watch: name a topic, or run it inside its worktree
+===== risa metrics x · the main checkout · .nvmrc 23, nvm holds v23.1.0 (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path first <root>/home/nvm/versions/node/v23.1.0/bin
+===== risa slice x · the main checkout · .nvmrc 23, nvm holds v23.1.0 (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path first <root>/home/nvm/versions/node/v23.1.0/bin
+===== risa watch · a topic's worktree (topic/x) · .nvmrc 23, nvm holds v23.1.0 (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path first <root>/home/nvm/versions/node/v23.1.0/bin
+===== risa ask x · the main checkout · .nvmrc 23, not installed (exit 0)
+file <root>/repo/loops/ask.mjs
+arg ask
+arg x
+pwd <root>/repo
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
+cdpath unset
+path same
+--- stderr
+need Node 23 (from .nvmrc); got <node>
+===== risa watch · the main checkout · .nvmrc 23, not installed (exit 1)
+--- stderr
+need Node 23 (from .nvmrc); got <node>
+watch: name a topic, or run it inside its worktree
+===== risa metrics x · the main checkout · .nvmrc 23, not installed (exit 0)
+file <root>/repo/loops/metrics.mjs
+arg --main
+arg <root>/repo
+arg --run-log
+arg <root>/repo/.loops/.run-log.jsonl
+arg --check-log
+arg <root>/repo/.loops/.check-times.log
+arg --flake-log
+arg <root>/repo/.loops/.browser-flakes.log
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+--- stderr
+need Node 23 (from .nvmrc); got <node>
+===== risa slice x · the main checkout · .nvmrc 23, not installed (exit 0)
+file <root>/repo/loops/new.sh
+arg slice
+arg x
+pwd <root>/repo
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+cdpath unset
+path same
+--- stderr
+need Node 23 (from .nvmrc); got <node>
+===== risa watch · a topic's worktree (topic/x) · .nvmrc 23, not installed (exit 0)
+file <root>/repo/loops/watch.mjs
+arg x
+pwd <root>/repo/.loops/x
+env RISA_ASKS_DIR=<root>/repo/.loops/.asks
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
+env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
+cdpath unset
+path same
+--- stderr
+need Node 23 (from .nvmrc); got <node>
