@@ -336,15 +336,32 @@ export function updateMarker(dir, fn) {
   }
 }
 
-/** The marker with SENT ids and RENUMBERED pairs added (each once). */
-export const withSent = (/** @type {any} */ m, /** @type {string[]} */ sent, renumbered = []) => ({
-  ...m,
-  renumbered: [
-    ...(m.renumbered ?? []),
-    ...renumbered.filter((r) => !(m.renumbered ?? []).some((/** @type {any} */ x) => x.from === r.from)),
-  ],
-  sent: [...new Set([...(m.sent ?? []), ...sent])],
-});
+/**
+ * The marker with SENT ids and RENUMBERED pairs added (each once); each id newly added to
+ * `sent` also gets its send time NOW in `sentAt` (`{ <id>: <ISO time> }`), which the delete
+ * of sent files reads (asks-import.mjs clearableAsks). The move's own first marker sets none.
+ */
+export const withSent = (
+  /** @type {any} */ m,
+  /** @type {string[]} */ sent,
+  renumbered = [],
+  now = Date.now(),
+) => {
+  const had = new Set(m.sent ?? []);
+  const at = new Date(now).toISOString();
+  const added = [...new Set(sent)].filter((id) => !had.has(id));
+  return {
+    ...m,
+    renumbered: [
+      ...(m.renumbered ?? []),
+      ...renumbered.filter((r) => !(m.renumbered ?? []).some((/** @type {any} */ x) => x.from === r.from)),
+    ],
+    sent: [...new Set([...(m.sent ?? []), ...sent])],
+    ...(added.length || m.sentAt
+      ? { sentAt: { ...(m.sentAt ?? {}), ...Object.fromEntries(added.map((id) => [id, at])) } }
+      : {}),
+  };
+};
 
 /** The new id DIR's marker names for ID, while within RENUMBERED_MS of its `at`; else null. */
 function renumberedTo(/** @type {string} */ dir, /** @type {string} */ id, now = Date.now()) {
