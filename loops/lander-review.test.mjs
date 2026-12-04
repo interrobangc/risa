@@ -1,0 +1,297 @@
+// The diff review record (fix-lander slice 5): the review agent, `risa lander review` and the
+// verdict's facts, on a throwaway repo with a topic worktree and one slice, an in-memory hub,
+// fake `risa` commands, jobs and agents. All fictional: a bakery project, topic `crust`.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { applyResult, newWave } from "./lander-plan.mjs";
+import * as reviewSeam from "./lander-review.mjs";
+import { BIN, commands, sliceCriteria } from "./lander-review.mjs";
+import { askBack, readWave, writeWave } from "./lander-store.mjs";
+import { stepWave } from "./lander.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
+
+const T0 = Date.parse("2026-12-04T09:00:00.000Z");
+const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+const GIT_ENV = {
+  GIT_AUTHOR_NAME: "Baker",
+  GIT_AUTHOR_EMAIL: "baker@example.test",
+  GIT_COMMITTER_NAME: "Baker",
+  GIT_COMMITTER_EMAIL: "baker@example.test",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+};
+const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
+  const r = runGroup("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+  return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
+};
+const gitOut = (/** @type {string} */ cwd, /** @type {string[]} */ args) => git(cwd, args).stdout.trim();
+
+function memoryHub() {
+  /** @type {Map<string, { kind: string, key: string, record: string }>} */
+  const rows = new Map();
+  return (/** @type {string} */ op, /** @type {any} */ a) => {
+    if (op === "records.put") {
+      rows.set(`${a.kind}\0${a.key}`, { kind: a.kind, key: a.key, record: JSON.stringify(a.record) });
+      return { written: true };
+    }
+    if (op === "records.list")
+      return [...rows.values()]
+        .filter((r) => r.kind === a.kind)
+        .sort((x, y) => (x.key < y.key ? -1 : 1))
+        .map((r) => ({ key: r.key, record: JSON.parse(r.record) }));
+    throw new Error(`no hub op ${op}`);
+  };
+}
+
+const PLAN = `# crust plan
+
+## Slice 1: A crisper crust
+
+Stack: no · Reads: none · Tests: unit
+
+**Acceptance criteria:**
+
+- The crust browns at 220 degrees.
+
+**Blocks:** none.
+`;
+const PRD_LINE = "Every loaf in the bakery rises twice before the crust is baked.";
+
+/** A bakery repo with slice 1 handed off and checked, its wave on the hub, fake effects. */
+function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {}) {
+  const root = testTempDir("lander-review-");
+  const main = join(root, "bakery");
+  mkdirSync(main);
+  git(main, ["init", "-q", "-b", "main"]);
+  writeFileSync(join(main, "README.md"), "bakery\n");
+  writeFileSync(join(main, ".gitignore"), ".loops/\n");
+  mkdirSync(join(main, "plans"));
+  writeFileSync(join(main, "plans", "crust-plan.md"), PLAN);
+  writeFileSync(join(main, "plans", "crust-prd.md"), `# crust\n\n${PRD_LINE}\n`);
+  git(main, ["add", "-A"]);
+  git(main, ["commit", "-q", "-m", "init"]);
+  git(main, ["branch", "prd/crust"]);
+  const topicDir = join(main, ".loops", "crust");
+  git(main, ["worktree", "add", "-q", topicDir, "prd/crust"]);
+  const sliceDir = join(main, ".loops", "crust-1");
+  git(main, ["worktree", "add", "-q", "-b", "slice/crust/1", sliceDir, "prd/crust"]);
+  const project = `bakery-${Math.random().toString(36).slice(2, 8)}`;
+  let t = T0 + 60_000;
+  const commit = (/** @type {string} */ text) => {
+    writeFileSync(join(sliceDir, "crust.txt"), text);
+    git(sliceDir, ["add", "-A"]);
+    git(sliceDir, ["commit", "-q", "-m", text]);
+    const head = gitOut(sliceDir, ["rev-parse", "HEAD"]);
+    const dir = join(main, ".loops", ".handoffs", "crust");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "1.json"), JSON.stringify({ at: iso((t += 1000)), head, final: true }));
+    const gitDir = gitOut(sliceDir, ["rev-parse", "--absolute-git-dir"]);
+    writeFileSync(join(gitDir, `${project}-checked`), `${head} quick\n`);
+    return head;
+  };
+  const head = commit("crisp\n");
+  if (o.codexOut !== false) {
+    mkdirSync(join(main, ".loops"), { recursive: true });
+    writeFileSync(join(main, ".loops", ".codex-credits.json"), "{}\n");
+  }
+  const env = {
+    ...process.env,
+    ...GIT_ENV,
+    PATH: "/usr/bin:/bin",
+    RISA_HUB_URL: "",
+    RISA_MACHINE_CONFIG: "",
+    RISA_ACCOUNT_STATE: "",
+    RISA_LANDER_DIR: join(root, "lander"),
+    RISA_SESSIONS_DIR: join(root, "sessions"),
+    RISA_JOBS_DIR: join(root, "jobs"),
+  };
+  const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
+  writeWave(
+    newWave({
+      project,
+      topic: "crust",
+      wave: 1,
+      slices: [{ n: 1, id: "BAKE-1", title: "A crisper crust" }],
+      machine: "oven-a",
+      now: T0,
+    }),
+    hub,
+  );
+  /** @type {{ label: string, model: string, prompt: string, cwd: string, env: any }[]} */
+  const agents = [];
+  /** @type {Record<string, any>} */
+  const jobs = {};
+  /** @type {string[]} */
+  const lines = [];
+  const deps = /** @type {any} */ ({
+    env,
+    now: () => (t += 1000),
+    log: (/** @type {string} */ l) => lines.push(l),
+    mainDir: main,
+    project,
+    machine: o.machine ?? "oven-a",
+    topicDir: () => topicDir,
+    sliceDir: () => sliceDir,
+    run: (/** @type {string[]} */ args) => {
+      if (args[0] === "backlog" && args[1] === "prd")
+        return { status: 0, stdout: JSON.stringify({ flags: ["standing", "lander"] }), stderr: "" };
+      if (args[0] === "backlog" && args[1] === "show")
+        return {
+          status: 0,
+          stdout: `${args[2]} · bug · A crisper crust\n  status: in-progress\n\n- 2026-12-01 (Baker): the crust comes out pale\n`,
+          stderr: "",
+        };
+      return { status: 0, stdout: "", stderr: "" };
+    },
+    git: (/** @type {string[]} */ args, /** @type {string} */ cwd) => git(cwd, args),
+    job: { start: () => "j0", list: () => Object.values(jobs), stop: () => {} },
+    agent: (/** @type {any} */ a) => {
+      agents.push(a);
+      return `a${agents.length}`;
+    },
+    hub,
+    seams: [reviewSeam],
+    judgment: [],
+    watch: () => ({}),
+    session: () => ({ live: true, started: iso(T0 - 3_600_000) }),
+    limitMark: () => false,
+    asks: () => ({}),
+  });
+  const read = () => readWave(project, "crust", hub);
+  const end = (/** @type {string} */ id) => (jobs[id] = { id, state: "done", exit: 0 });
+  const merged = () => gitOut(topicDir, ["log", "--format=%s", "prd/crust"]).includes("(slice 1, BAKE-1)");
+  const review = (/** @type {string[]} */ more) => commands.review(["crust", "1", ...more], deps);
+  return { main, sliceDir, project, head, hub, deps, read, agents, jobs, lines, end, merged, review, commit };
+}
+
+const open = (/** @type {any} */ w) => w.exceptions.filter((/** @type {any} */ e) => e.state === "open");
+
+describe("the diff review record", () => {
+  it("with the Codex mark, a checked slice gets one Sonnet review agent, this release's bin first, no merge; a pass merges it", async () => {
+    const f = fixture();
+    await stepWave("crust", f.deps);
+    await stepWave("crust", f.deps);
+    expect(f.agents).toHaveLength(1);
+    expect(f.agents[0]).toMatchObject({ model: "sonnet", label: "review-crust-1", cwd: f.sliceDir });
+    expect(f.agents[0].env.PATH.split(":")[0]).toBe(BIN);
+    expect(f.merged()).toBe(false);
+    expect(f.review(["--verdict", "pass", "--why", "does what the item asks"])).toBe(0);
+    await stepWave("crust", f.deps);
+    expect(f.merged()).toBe(true);
+    expect(f.agents).toHaveLength(1);
+  }, 60_000);
+
+  it("a send-back raises send-back with the why as evidence; a wake's pass then merges it", async () => {
+    const f = fixture();
+    await stepWave("crust", f.deps);
+    expect(f.review(["--verdict", "send-back", "--why", "no regression test"])).toBe(0);
+    await stepWave("crust", f.deps);
+    const [ex] = open(f.read());
+    expect(ex).toMatchObject({
+      case: "send-back",
+      slice: 1,
+      evidence: { head: f.head, findings: "no regression test" },
+    });
+    expect(f.merged()).toBe(false);
+    f.end("a1");
+    writeWave(
+      applyResult(f.read(), { kind: "resolve", exception: ex.id, by: "pass" }, {}, f.deps.now()),
+      f.hub,
+    );
+    await stepWave("crust", f.deps);
+    expect(f.merged()).toBe(true);
+  }, 60_000);
+
+  it("a new commit on the slice after a pass gives review again", async () => {
+    const f = fixture();
+    await stepWave("crust", f.deps);
+    expect(f.review(["--verdict", "pass", "--why", "fine"])).toBe(0);
+    const head2 = f.commit("crisper\n");
+    await stepWave("crust", f.deps);
+    expect(f.agents).toHaveLength(2);
+    expect(f.agents[1].prompt).toContain(`git diff prd/crust...${head2}`);
+    expect(f.merged()).toBe(false);
+  }, 60_000);
+
+  it("with no mark, no agent starts and the slice merges", async () => {
+    const f = fixture({ codexOut: false });
+    await stepWave("crust", f.deps);
+    expect(f.agents).toHaveLength(0);
+    expect(f.merged()).toBe(true);
+  }, 60_000);
+
+  it("while the drain says draining, no review agent starts", async () => {
+    const f = fixture();
+    f.deps.drain = "draining";
+    await stepWave("crust", f.deps);
+    expect(f.agents).toHaveLength(0);
+    expect(f.merged()).toBe(false);
+  }, 60_000);
+
+  it("two agents ending with no verdict raise unrecognised", async () => {
+    const f = fixture();
+    await stepWave("crust", f.deps);
+    f.end("a1");
+    await stepWave("crust", f.deps);
+    expect(f.agents).toHaveLength(2);
+    expect(open(f.read())).toHaveLength(0);
+    f.end("a2");
+    await stepWave("crust", f.deps);
+    expect(f.agents).toHaveLength(2);
+    expect(open(f.read()).map((/** @type {any} */ e) => e.case)).toEqual(["unrecognised"]);
+  }, 60_000);
+
+  it("refuses a verdict for a back wave, a wave asked back, another machine, a slice not in the wave and a long why, each in one line, the record unchanged", async () => {
+    const cases = [
+      { set: (/** @type {any} */ f) => writeWave({ ...f.read(), state: "back" }, f.hub) },
+      {
+        set: (/** @type {any} */ f) => {
+          const w = f.read();
+          askBack({
+            project: f.project,
+            topic: "crust",
+            wave: 1,
+            startedAt: w.startedAt,
+            why: "by hand",
+            by: "user",
+            ...f.hub,
+          });
+        },
+      },
+      { machine: "oven-b" },
+      { args: ["crust", "2", "--verdict", "pass", "--why", "fine"] },
+      { args: ["crust", "1", "--verdict", "pass", "--why", "x".repeat(601)] },
+    ];
+    for (const c of cases) {
+      const f = fixture({ machine: c.machine });
+      c.set?.(f);
+      const before = JSON.stringify(f.read());
+      const code = commands.review(c.args ?? ["crust", "1", "--verdict", "pass", "--why", "fine"], f.deps);
+      expect(code).not.toBe(0);
+      expect(f.lines).toHaveLength(1);
+      expect(JSON.stringify(f.read())).toBe(before);
+    }
+  }, 60_000);
+
+  it("the prompt holds the item's title, the criteria and the diff command, and nothing of the PRD", async () => {
+    const f = fixture();
+    await stepWave("crust", f.deps);
+    const p = f.agents[0].prompt;
+    expect(p).toContain("A crisper crust");
+    expect(p).toContain("the crust comes out pale");
+    expect(p).toContain("The crust browns at 220 degrees.");
+    expect(p).toContain(`git diff prd/crust...${f.head}`);
+    expect(p).toContain("risa lander review crust 1 --verdict pass|send-back");
+    expect(p).not.toContain(PRD_LINE);
+  }, 60_000);
+});
+
+describe("the prompt's parts", () => {
+  it("reads only the named slice's criteria", () => {
+    const plan = `${PLAN}\n## Slice 2: Softer\n\n**Acceptance criteria:**\n\n- Soft.\n`;
+    expect(sliceCriteria(plan, 2)).toContain("- Soft.");
+    expect(sliceCriteria(plan, 1)).not.toContain("Soft");
+    expect(sliceCriteria(plan, 3)).toBeNull();
+  });
+});
