@@ -128,7 +128,7 @@
 // `open` (its wave done) is reopened once, uncounted (dispatch-pick.mjs rule 2), its record set
 // `lander=opened` as it is taken.
 //
-// Then, before the pick, the resume after a limit (resume.mjs): each managed orchestrator
+// Then, before the pick, the resume after a limit (resume-decision.ts): each managed orchestrator
 // or planner marked stalled whose reset has passed is claimed (its mark cleared), so the
 // pick never counts it as a death; a live one is ended (TERM, KILL a tick later), and a
 // dead one reopened through the opener with --continue and the carry-on prompt

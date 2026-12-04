@@ -70,7 +70,7 @@
 // A continued prd or plan session always gets a first message (carryOnPrompt), since
 // a bare --continue sits idle at its prompt, or at a stale notification from before
 // it stopped (RISA-1303): with --carry-on (the dispatcher's resume after a usage
-// limit, resume.mjs) the carry-on prompt, else the reopen line (reconcile with git
+// limit, dispatch/resume-decision.ts) the carry-on prompt, else the reopen line (reconcile with git
 // and carry on). A fresh one has its resume prompt already; a hotfix gets none.
 //
 // A headless record (session.sh --headless, RISA-438; plan and prd only) is
