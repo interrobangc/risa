@@ -1,10 +1,10 @@
-// The watch module (job-watch.mjs) alone: parsing, the role table, the declared record,
+// The watch module (job-watch.ts) alone: parsing, the role table, the declared record,
 // the poll with injected readers and clock, the told-once tell into temp mailboxes, and
 // the live/untold/told rules. Nothing here starts a runner.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { newRecord, readRecord, writeRecord } from "./job.mjs";
+import { newRecord, readRecord, writeRecord } from "../job.mjs";
 import {
   declare,
   live,
@@ -16,9 +16,9 @@ import {
   told,
   untold,
   waitMessage,
-} from "./job-watch.mjs";
-import { listMessages, mailboxDir } from "./messages.mjs";
-import { testTempDir } from "./test-temp.mjs";
+} from "./job-watch.ts";
+import { listMessages, mailboxDir } from "../messages.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
 const MAIN = "/tmp/sample-main";

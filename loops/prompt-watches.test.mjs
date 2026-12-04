@@ -9,7 +9,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { messagesNote, sessionNote } from "./context.mjs";
 import { flavorLine } from "./flavor.mjs";
 import { writeRecord } from "./job.mjs";
-import { tell, waitMessage } from "./job-watch.mjs";
+import { tell, waitMessage } from "./dispatch/job-watch.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -23,7 +23,7 @@ makeRepo(main, {
   files: { "work/plans/sample-plan.md": PLAN, "work/plans/sample-prd.md": "# PRD: sample\n" },
 });
 // The backlog/ modules the watch module reaches (home.mjs's store).
-copyBacklog(main, { cli: false, roots: ["loops/job-watch.mjs", "loops/context.mjs"] });
+copyBacklog(main, { cli: false, roots: ["loops/dispatch/job-watch.ts", "loops/context.mjs"] });
 const jobs = join(root, "jobs");
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 

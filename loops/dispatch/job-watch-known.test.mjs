@@ -1,11 +1,11 @@
 // A declared wait is a known wait (RISA-1708): the dispatcher's stall check and the
-// slice watch read a live wait (job-watch.mjs) as a reason to wait, by its topic alone.
+// slice watch read a live wait (job-watch.ts) as a reason to wait, by its topic alone.
 // Fictional records built through declare and newRecord; no runner, no real session.
 import { describe, expect, it } from "vitest";
-import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch/dispatch-stuck.ts";
-import { idNameOf, newId, newRecord, ownerOf } from "./job.mjs";
-import { declare } from "./job-watch.mjs";
-import { decide, settingsFrom, watchFacts } from "./watch.mjs";
+import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch-stuck.ts";
+import { idNameOf, newId, newRecord, ownerOf } from "../job.mjs";
+import { declare } from "./job-watch.ts";
+import { decide, settingsFrom, watchFacts } from "../watch.mjs";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
 const MAIN = "/tmp/sample-main";
