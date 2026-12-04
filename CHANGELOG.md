@@ -4,6 +4,16 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **`tier` and `test-db` are TypeScript:** their glue moves into `loops/arms.ts`, their `prd.sh` arms are removed and their routes become `ts`; `tier` proposes as `propose_tier` did, with the backlog run on `backlog_config`'s environment, and `test-db` runs the `testDb` hook in a fresh strict bash from the config's main checkout, so check that the `testDb` hook runs there (RISA-1985)
+- **Failed job listings are reported:** a failed job listing in the lander now throws and the tick logs it, where an overflow of the buffer was read as no jobs and every job then read live; a project does nothing (RISA-2153)
+
+### Other changes
+
+- **Large job listings are read in full:** the lander's spawns now take a 256 MiB buffer instead of the 1 MiB default, and `spawnOut` keeps the spawn error when stderr is empty (RISA-2153)
+- **Long `status-watch` intervals:** a wait of 2147484 s or more is now split into pieces `setTimeout` holds, so it waits as bash's `sleep` did instead of polling every millisecond (RISA-2152)
+
 ## v0.11.1
 
 ### Changes a project may need to act on
