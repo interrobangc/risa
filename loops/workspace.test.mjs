@@ -81,7 +81,15 @@ describe("the plan", () => {
       ["acme", f.acme, join(f.root, "acme"), "move"],
       ["plain", join(f.h, "src", "plain"), join(f.root, "plain"), "move"],
     ]);
-    expect(plan.steps.map((s) => s.kind)).toEqual(["move", "move", "config"]);
+    expect(plan.steps.map((s) => s.kind)).toEqual([
+      "move",
+      "move",
+      "worktrees",
+      "worktrees",
+      "state",
+      "state",
+      "config",
+    ]);
     const moved = migratePlan({
       machine: loadMachineConfig({ env: f.env }),
       env: { ...f.env, RISA_WORKSPACE: join(f.h, "fleet") },
