@@ -319,6 +319,10 @@ ${prd_cmd} <command>
     research edit <topic> [--from <file>]   replace a note (text from the file, else stdin)
     research append <topic> [--from <file> | "<text>"]   add a dated section to the end of a note
 
+  Workspace (the fleet folder, ~/git/risa-fleet or RISA_WORKSPACE; run from the home folder, where no pin applies)
+    workspace migrate --dry-run   each project's move into the fleet folder, each rewrite, what would refuse a
+                              real run now and the other files naming an old path; changes nothing
+
   Fleet (every project's state, from the inbox store's digests)
     fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
                               asks and items; the family's usage: fleet help
