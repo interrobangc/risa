@@ -34,14 +34,16 @@ import { getValue } from "./config.mjs";
 import { onPath } from "./host.mjs";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "./machine.mjs";
 
-/** Writes TEXT whole to descriptor FD. */
-function put(fd: number, text: string): void {
+/** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
+function put(fd: number, text: string): boolean {
   const buf = Buffer.from(text);
   try {
     for (let at = 0; at < buf.length;) at += writeSync(fd, buf, at);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EPIPE") throw e;
+    return false;
   }
+  return true;
 }
 
 /** A refusal: TEXT as one line on stderr; its exit code. */
@@ -313,14 +315,20 @@ const statusWatch: Command = (_word, args, h, start) => {
  * The status-watch loop: ls.sh's output (both streams) collected, then the screen cleared
  * (a terminal only), the output and the time line, then the sleep. SIGINT or SIGTERM: a new
  * line and exit 0, at once, the status script stopped (SIGTERM adds the line bash gave for
- * the child it ended).
+ * the child it ended). Its reader gone (`| head`), a write fails: the status script stopped,
+ * exit 141, as bash's loop died of SIGPIPE.
  */
 function watchLoop(every: string, prd: string): void {
   let child: ReturnType<typeof spawn> | null = null;
+  const out = (text: string) => {
+    if (put(1, text)) return;
+    child?.kill();
+    process.exit(141);
+  };
   const stop = (signal: NodeJS.Signals) => {
     child?.kill(signal);
     if (signal === "SIGTERM") put(2, "Terminated: 15\n");
-    put(1, "\n");
+    out("\n");
     process.exit(0);
   };
   process.on("SIGINT", stop);
@@ -340,10 +348,10 @@ function watchLoop(every: string, prd: string): void {
         at += n;
       }
       closeSync(fd);
-      let out = buf.toString("utf8").replace(/\n+$/, "");
-      if (failed) out += `\n(${prd} status failed; retrying)`;
-      if (isatty(1)) put(1, "\u001b[H\u001b[2J\u001b[3J");
-      put(1, `${out}\n\n${clock()}  ·  every ${every}s  ·  Ctrl-C to stop\n`);
+      let text = buf.toString("utf8").replace(/\n+$/, "");
+      if (failed) text += `\n(${prd} status failed; retrying)`;
+      if (isatty(1)) out("\u001b[H\u001b[2J\u001b[3J");
+      out(`${text}\n\n${clock()}  ·  every ${every}s  ·  Ctrl-C to stop\n`);
       setTimeout(tick, Number(every) * 1000);
     };
     try {
