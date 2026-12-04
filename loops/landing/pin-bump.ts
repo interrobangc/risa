@@ -24,13 +24,19 @@
 // session requests are deleted a day after they settle, so the retry reads only the mark.
 //
 //   mark: { project, version, from, machine, request, at, refusedAt? }
-import { compareVersions } from "./link-check.mjs";
-import { newestRelease, safeReleases } from "./releases.mjs";
+import { compareVersions } from "../link-check.mjs";
+import { newestRelease, safeReleases } from "../releases.mjs";
+import type { Release } from "../releases.mjs";
 
-/**
- * @typedef {{ project?: string, version: string, from?: string, machine?: string, request?: string,
- *   at?: string, refusedAt?: string }} PinMark
- */
+export type PinMark = {
+  project?: string;
+  version: string;
+  from?: string;
+  machine?: string;
+  request?: string;
+  at?: string;
+  refusedAt?: string;
+};
 
 /** A refused request's version is filed again after this long. */
 export const RETRY_MS = 3600_000;
@@ -40,32 +46,43 @@ export const STALE_MS = 7 * 24 * 3600_000;
 /** The hub record kind of the marks. */
 export const PIN_BUMP_KIND = "pin-bump";
 
-/** A version without its leading `v`. @param {string} v */
-const bare = (v) => String(v).trim().replace(/^v/, "");
+/** A version without its leading `v`. */
+const bare = (v: string) => String(v).trim().replace(/^v/, "");
 
-/** The mark's hub key. @param {string} project @param {string} version */
-export const pinMarkKey = (project, version) => `${project}@${bare(version)}`;
+/** The mark's hub key. */
+export const pinMarkKey = (project: string, version: string) => `${project}@${bare(version)}`;
 
 /** The session request's name: `pin-v0-2-0` (request names are lowercase words and dashes). */
-export const pinRequestName = (/** @type {string} */ version) =>
+export const pinRequestName = (version: string) =>
   `pin-v${bare(version)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")}`;
 
-/** Whether MARK still holds its version back at NOW. @param {PinMark} mark @param {number} now */
-const blocking = (mark, now) => {
-  const since = (/** @type {string | undefined} */ t) => now - Date.parse(t ?? "");
+/** Whether MARK still holds its version back at NOW. */
+const blocking = (mark: PinMark, now: number) => {
+  const since = (t: string | undefined) => now - Date.parse(t ?? "");
   return mark.refusedAt ? !(since(mark.refusedAt) > RETRY_MS) : !(since(mark.at) > STALE_MS);
 };
 
 /**
  * The version PROJECT's pin should move to, or null.
- * @param {{ project: string | null | undefined, pin: string | null | undefined,
- *   newest: string | null | undefined, marks: PinMark[], self?: boolean, now?: number }} facts
- * @returns {string | null}
  */
-export function pinBumpDue({ project, pin, newest, marks, self = false, now = Date.now() }) {
+export function pinBumpDue({
+  project,
+  pin,
+  newest,
+  marks,
+  self = false,
+  now = Date.now(),
+}: {
+  project: string | null | undefined;
+  pin: string | null | undefined;
+  newest: string | null | undefined;
+  marks: PinMark[];
+  self?: boolean;
+  now?: number;
+}): string | null {
   if (self || !project || !pin || !newest) return null;
   const to = bare(newest);
   try {
@@ -82,15 +99,14 @@ export function pinBumpDue({ project, pin, newest, marks, self = false, now = Da
  * checkout's) settled `refused`, each returned with `refusedAt` set: request ids are per
  * checkout, so another machine's or another project's mark is never matched, and a pruned
  * request records nothing.
- * @param {PinMark[]} marks
- * @param {{ id: string, state: string, doneAt?: string, requestedAt?: string }[]} requests
- * @param {string} machine
- * @param {string} project
- * @returns {PinMark[]}
  */
-export function refusalsToRecord(marks, requests, machine, project) {
-  /** @type {PinMark[]} */
-  const out = [];
+export function refusalsToRecord(
+  marks: PinMark[],
+  requests: { id: string; state: string; doneAt?: string; requestedAt?: string }[],
+  machine: string,
+  project: string,
+): PinMark[] {
+  const out: PinMark[] = [];
   for (const m of marks) {
     if (!m || m.machine !== machine || m.project !== project || m.refusedAt || !m.request) continue;
     const r = requests.find((q) => q.id === m.request && q.state === "refused");
@@ -101,16 +117,14 @@ export function refusalsToRecord(marks, requests, machine, project) {
 
 /**
  * PROJECT's newest release with a safe mark, or null: a newer unmarked one is skipped.
- * @param {string} project
- * @param {import("./releases.mjs").Release[]} releases
  */
-export const newestSafe = (project, releases) => newestRelease(project, safeReleases(project, releases));
+export const newestSafe = (project: string, releases: Release[]) =>
+  newestRelease(project, safeReleases(project, releases));
 
 /**
  * The brief of the session that moves the pin from PIN to NEWEST.
- * @param {string} newest @param {string} pin
  */
-export function pinBumpBrief(newest, pin) {
+export function pinBumpBrief(newest: string, pin: string) {
   const [to, from] = [bare(newest), bare(pin)];
   return [
     `# Move the Risa pin to ${to}`,

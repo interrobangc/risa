@@ -5,12 +5,12 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sampleFoldersConfig } from "./config-fixture.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { newestSafe, pinBumpBrief, pinBumpDue, pinRequestName, refusalsToRecord } from "./pin-bump.mjs";
-import { settleRequest } from "./session-requests.mjs";
-import { T0, env, loops, main, root, scripts, setClock, useDispatchRepo } from "./dispatch-fixture.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { sampleFoldersConfig } from "../config-fixture.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { newestSafe, pinBumpBrief, pinBumpDue, pinRequestName, refusalsToRecord } from "./pin-bump.ts";
+import { settleRequest } from "../session-requests.mjs";
+import { T0, env, loops, main, root, scripts, setClock, useDispatchRepo } from "../dispatch-fixture.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const HOUR = 3600_000;
 const NOW = Date.parse("2026-03-10T12:00:00Z");

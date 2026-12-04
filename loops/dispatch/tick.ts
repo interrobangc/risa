@@ -118,7 +118,7 @@ import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../releases.mjs";
-import type { PinMark } from "../pin-bump.mjs";
+import type { PinMark } from "../landing/pin-bump.ts";
 import type { Ranks } from "../fleet-records.mjs";
 import type { Pick as DispatchPick } from "../dispatch-pick.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
