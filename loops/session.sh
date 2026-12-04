@@ -2,7 +2,7 @@
 # Run a recorded claude session: an orchestrator, planner, slice, side agent,
 # backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
-#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
 #
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
@@ -10,7 +10,9 @@
 # started, the command, the model (claude's --model, if given), remote (its --remote-control, as given;
 # claude gets it qualified, session-names.mjs), dir (where it runs), auto and
 # managed (--managed: the dispatcher started it), session (a hotfix's Claude
-# conversation id, below), persona (with a Remote Control
+# conversation id, below), role (--role, a backlog kind's researcher or task:
+# which prompt a rotation renders; written blank on every start without it, so a
+# later session under the name never keeps an old role), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
 # release (a tender's or coordinator's: this tool folder's package.json version,
 # which a new release's cycle compares, release-cycle.mjs, RISA-1559),
@@ -182,8 +184,8 @@ if [[ $start_name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && mkdir -p "$RISA_SESSIONS
 fi
 
 name=${1:-}; (($#)) && shift
-[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--topic <t>] [--auto] [--managed] -- <claude args…>"
-kind="" topic="" auto=false managed=false headless=false resume=false
+[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>"
+kind="" topic="" role="" auto=false managed=false headless=false resume=false
 case $name in
   prd-*) kind=prd topic=${name#prd-} ;;
   plan-*) kind=plan topic=${name#plan-} ;;
@@ -199,13 +201,14 @@ esac
 while (($#)); do
   case $1 in
     --kind) kind=${2:?--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator}; shift ;;
+    --role) role=${2:?--role researcher|task}; shift ;;
     --topic) topic=${2:?--topic <t>}; shift ;;
     --auto) auto=true ;;
     --managed) managed=true ;;
     --headless) headless=true ;;
     --resume) resume=true ;;
     --) shift; break ;;
-    *) die "session.sh: unknown option $1 (--kind, --topic, --auto, --managed, --headless, --resume, then -- and claude's args)" ;;
+    *) die "session.sh: unknown option $1 (--kind, --role, --topic, --auto, --managed, --headless, --resume, then -- and claude's args)" ;;
   esac
   shift
 done
@@ -213,6 +216,12 @@ case $kind in
   prd | plan | slice | side | backlog | hotfix | recovery | inbox | tender | coordinator) ;;
   *) die "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator (${kind:-none from the name $name})" ;;
 esac
+case $role in
+  "" | researcher | task) ;;
+  *) die "session.sh: --role researcher|task, not $role" ;;
+esac
+[[ -z $role || $kind == backlog ]] || die "session.sh: --role goes with a backlog session, not $kind"
+role_field="role=$role"
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
   case $kind in prd | plan | slice | side) ;; *) die "session.sh: only plan, prd, slice and side sessions run headless, not $kind" ;; esac
@@ -501,7 +510,7 @@ if $headless; then
     kept=(reopened="$(now)")
   else
     launch=(launch "$name" "$kind" --display "${display:-$name}")
-    kept=(model="$model" remote="$remote" reopened= handedOff= ${persona_field:+"$persona_field"})
+    kept=(model="$model" remote="$remote" reopened= handedOff= "$role_field" ${persona_field:+"$persona_field"})
   fi
   printed=$(node "$bin/headless.mjs" "${launch[@]}" -- "$@") || exit 1
   start_step "headless launch"
@@ -538,12 +547,12 @@ trap 'rm -f "$pidfile"; release_claim "$wrapper_pid"' EXIT
 code=0
 export -f bounded pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
-  bash -c 'bounded record "not starting" node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= lander= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} &&
+  bash -c 'bounded record "not starting" node "$1" set "$2" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= exit= bye= removing= lander= reopened= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" &&
   { node "$1" release "$2" "$RISA_CLAIM_PID" 2> /dev/null || true; } &&
   echo $$ > "${12}" && start_step record && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
-  shift 16 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
-  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$claude_bin" "$@" || code=$?
+  shift 17 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
+  "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$claude_bin" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then

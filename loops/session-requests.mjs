@@ -2,12 +2,15 @@
 // Named backlog sessions on request. A session can't open a tab from its own
 // shell, so it files a request and the dispatcher's next tick opens it.
 //
-//   session request backlog <name> [--brief <file>] [--model <m>]
+//   session request backlog|researcher|task <name> [--brief <file>] [--model <m>]
 //   session requests [--json]     pending ones, then those settled in the last day
 //
 // One JSON file per request in the main checkout's .loops/.requests
 // (RISA_REQUESTS_DIR): { id, kind, name, session (backlog-<name>), remote
-// (`backlog - <name>`), model, brief, from, requestedAt, state (pending, opened
+// (`backlog - <name>`), role (researcher or task, absent for a plain backlog
+// session: either role still runs as a backlog-kind session, so the cap, the
+// drain and tidy read it as one), model (sonnet for a task, else opus), brief
+// (a task's is required), from, requestedAt, state (pending, opened
 // or refused), why, noticeFailed (why the requester's notice couldn't post),
 // doneAt }. Ids are r1, r2, … and never reused: the high-water mark is
 // notices.mjs's (.seq.d/ files that only move up; an old .seq still reads), so
@@ -53,6 +56,10 @@ import {
 export const DEFAULT_MAX_BACKLOG_SESSIONS = 4;
 /** The model a requested session runs on unless --model names another (prd.sh's agent_model). */
 export const DEFAULT_REQUEST_MODEL = "opus";
+/** A task's model unless --model names another: a short known run. */
+export const DEFAULT_TASK_MODEL = "sonnet";
+/** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
+export const ROLES = /** @type {const} */ (["researcher", "task"]);
 /** How long a settled request stays listed. */
 export const KEEP_SETTLED_MS = 24 * 3600_000;
 const MAX_NAME = 40;
@@ -62,8 +69,11 @@ const ID_FILE = /^r(\d+)\.json$/;
 
 export class RequestError extends Error {}
 
+const USAGE = `usage: ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json]`;
+
 /**
- * @typedef {{ id: string, kind: "backlog", name: string, session: string, remote: string, model: string,
+ * @typedef {{ id: string, kind: "backlog", name: string, session: string, remote: string,
+ *   role?: "researcher" | "task", model: string,
  *   brief: string | null, from: string | null, requestedAt: string, state: "pending" | "opened" | "refused",
  *   why?: string, noticeFailed?: string, doneAt?: string }} SessionRequest
  * @typedef {{ name: string, kind?: string, live: boolean, rotating?: boolean,
@@ -122,11 +132,18 @@ function prune(/** @type {string} */ dir, /** @type {number} */ now) {
  * Files a request; returns it. The brief is copied in before the request
  * appears, so the dispatcher never sees a request whose brief isn't there yet.
  * @param {string} dir
- * @param {{ name: string, brief?: string | null, model?: string | null, from?: string | null, now?: number }} request
+ * @param {{ name: string, role?: string | null, brief?: string | null, model?: string | null,
+ *   from?: string | null, now?: number }} request
  */
-export function createRequest(dir, { name, brief = null, model = null, from = null, now = Date.now() }) {
+export function createRequest(
+  dir,
+  { name, role = null, brief = null, model = null, from = null, now = Date.now() },
+) {
   if (!validName(name))
     throw new RequestError(`a session name is lowercase words and dashes, ${MAX_NAME} characters at most`);
+  if (role && !ROLES.includes(/** @type {any} */ (role)))
+    throw new RequestError(`not a role: ${role}. ${USAGE}`);
+  if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
   mkdirSync(dir, { recursive: true });
   prune(dir, now);
@@ -148,7 +165,8 @@ export function createRequest(dir, { name, brief = null, model = null, from = nu
       name,
       session: sessionNameOf(name),
       remote: remoteNameOf(name),
-      model: model || DEFAULT_REQUEST_MODEL,
+      ...(role ? { role: /** @type {"researcher" | "task"} */ (role) } : {}),
+      model: model || (role === "task" ? DEFAULT_TASK_MODEL : DEFAULT_REQUEST_MODEL),
       brief: stored,
       from: from || null,
       requestedAt: new Date(now).toISOString(),
@@ -286,7 +304,11 @@ export function requestDecision({
   return { action: "open", request, why: `${count} of ${max} backlog sessions live` };
 }
 
-/** The tab's command for an accepted request. A brief that went bad costs the brief, never the session. */
+/**
+ * The tab's command for an accepted request. A brief that went bad costs the
+ * brief, never the session; a task's has no fallback (its brief is its steps),
+ * so a bad one fails the prompt, never opening a task without them.
+ */
 export function requestLine(
   /** @type {{ request: SessionRequest, main: string, wrapper: string, sh: (s: string) => string }} */ {
     request: r,
@@ -296,9 +318,12 @@ export function requestLine(
   },
 ) {
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
-  const plain = `${sh(join(dirname(wrapper), "prompt.sh"))} backlog`;
-  const prompt = r.brief ? `${plain} --brief ${sh(r.brief)} || ${plain}` : plain;
-  return `cd ${sh(main)} && ${sh(wrapper)} ${r.session} --kind backlog --managed -- --model ${sh(r.model)} --remote-control ${sh(r.remote)} "$(${prompt})"`;
+  const script = sh(join(dirname(wrapper), "prompt.sh"));
+  const plain = r.role ? `${script} ${r.role} ${sh(r.name)}` : `${script} backlog`;
+  const briefed = r.brief ? `${plain} --brief ${sh(r.brief)}` : plain;
+  const prompt = r.brief && r.role !== "task" ? `${briefed} || ${plain}` : briefed;
+  const role = r.role ? ` --role ${r.role}` : "";
+  return `cd ${sh(main)} && ${sh(wrapper)} ${r.session} --kind backlog${role} --managed -- --model ${sh(r.model)} --remote-control ${sh(r.remote)} "$(${prompt})"`;
 }
 
 /** `s` in at most `n` characters, its end cut to an ellipsis. */
@@ -361,8 +386,6 @@ function callerName(/** @type {string | undefined} */ sessionsDir) {
   }
 }
 
-const USAGE = `usage: ${toolCmd.prd} session request backlog <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json]`;
-
 async function cli(/** @type {string[]} */ argv) {
   const dir = process.env.RISA_REQUESTS_DIR;
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
@@ -380,7 +403,8 @@ async function cli(/** @type {string[]} */ argv) {
   }
   if (cmd !== "request") throw new RequestError(USAGE);
   const [kind, name, ...opts] = rest;
-  if (kind !== "backlog") throw new RequestError(`only backlog sessions can be requested. ${USAGE}`);
+  if (kind !== "backlog" && !ROLES.includes(/** @type {any} */ (kind)))
+    throw new RequestError(`only backlog, researcher and task sessions can be requested. ${USAGE}`);
   if (!name || name.startsWith("-")) throw new RequestError(USAGE);
   let brief = null;
   let model = null;
@@ -398,7 +422,9 @@ async function cli(/** @type {string[]} */ argv) {
     const why = briefProblem(brief);
     if (why) throw new RequestError(why);
   }
-  const r = createRequest(dir, { name, brief, model, from: callerName(process.env.RISA_SESSIONS_DIR) });
+  const role = kind === "backlog" ? null : kind;
+  if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
+  const r = createRequest(dir, { name, role, brief, model, from: callerName(process.env.RISA_SESSIONS_DIR) });
   console.log(r.id);
   console.error(
     `Requested \`${r.remote}\`: the dispatcher's next tick opens it and posts the outcome (${toolCmd.prd} notices).`,
