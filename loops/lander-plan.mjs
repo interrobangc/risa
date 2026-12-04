@@ -847,6 +847,14 @@ function resolve(/** @type {Wave} */ w, /** @type {Step} */ step, /** @type {str
         }
       close();
       if (slice) slice.state = "dropped";
+      // A slice whose merge already stands in the topic branch (merged, or reopened by a
+      // send-back after its merge) can't leave the wave by code: its merge would ship. Code
+      // undoes no merge, so the wave is handed back for the merge to be undone by hand.
+      if (slice?.mergeSha && !w.backAsked) {
+        const why = `slice ${slice.n} was dropped after its merge ${String(slice.mergeSha).slice(0, 7)} into the topic branch: undo the merge by hand`;
+        w.backAsked = { why, by: "lander", at };
+        return `${ex.id} resolved: drop; ${why}, so the wave is handed back`;
+      }
       break;
     case "ask":
       ex.ask = step.ask;

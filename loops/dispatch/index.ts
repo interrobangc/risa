@@ -58,7 +58,7 @@ export {
   withItemsLanded,
   worktreesOf,
 } from "./facts.ts";
-export { processLines } from "./steps.ts";
+export { LANDER_TIMEOUT_MS, landerStep, processLines } from "./steps.ts";
 export { DRAIN_SESSION, accountsNow } from "./drain.ts";
 export {
   WATCH_INBOX,

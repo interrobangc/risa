@@ -24,10 +24,10 @@ import { dirname, join } from "node:path";
 import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
 
 /**
- * The dispatcher's entry points: dispatch.mjs, ask.mjs (which it spawns) and bye.mjs
- * (which its fixtures run).
+ * The dispatcher's entry points: dispatch.mjs, ask.mjs and lander.mjs (which it spawns) and
+ * bye.mjs (which its fixtures run).
  */
-export const DISPATCH_ROOTS = ["loops/dispatch.mjs", "loops/ask.mjs", "loops/bye.mjs"];
+export const DISPATCH_ROOTS = ["loops/dispatch.mjs", "loops/ask.mjs", "loops/lander.mjs", "loops/bye.mjs"];
 
 /**
  * session.sh's entry points: the modules it runs (their imports follow) as roots, and

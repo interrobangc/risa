@@ -6,7 +6,8 @@
 //   gatherFacts(wave, deps)        the facts nextSteps reads, from the machine and git
 //   stepWave(topic, deps)          one step of the topic's wave, under its lock (no wait)
 //   doJob(topic, kind, deps)       a job step's parts, each under the lock (a minute's wait)
-//   tickAll(deps)                  stepWave for each marker on the machine; none: nothing at all
+//   tickAll(deps)                  stepWave for each marker on the machine, and the session mark
+//                                  (PRD _The switch_); no marker and no mark: nothing at all
 //   dispatcherRunning(env, now)    { running, why }: a live, unpaused, ticking dispatcher here
 //
 // The seams: loops/lander-{state,wake,review,land,start}.mjs each export `steps` (handlers run
@@ -35,6 +36,7 @@ import {
   OtherMachine,
   clearMarker,
   listMarkers,
+  readMarker,
   ownWave,
   readBack,
   readWave,
@@ -42,6 +44,7 @@ import {
   writeWave,
 } from "./lander-store.mjs";
 import { thisMachine } from "./live-backend.mjs";
+import { readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { lockHolder } from "./state-tender.mjs";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.mjs";
 import { readHandoff } from "./slice-handoff.mjs";
@@ -660,27 +663,106 @@ export async function doJob(topic, kind, deps) {
 
 // ---- the tick ------------------------------------------------------------------------------
 
+/** The machine's session records' folder: RISA_SESSIONS_DIR, else the main checkout's. */
+const sessionsDirOf = (/** @type {Deps} */ deps) =>
+  deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
+
 /**
- * Step every marked topic on the machine. No marker: nothing, no hub call, no line. A down
- * hub, a busy lock, another machine's wave and an unread row are one line each.
+ * The session mark of the marker M (PRD _The switch_), under the topic's lock: a wave of the
+ * marker's number that isn't final keeps prd-<topic> marked `running` (set again when a session
+ * start cleared it); a `landed` or `back` one, or none of that number on the hub (a start that
+ * crashed), sets the mark `open` (a `back` one with `landerBack` its number) and clears the
+ * marker. Whether the wave is still to step. A dry run writes nothing and says what it would.
+ * @param {{ topic: string, wave: number }} m @param {Deps} deps @returns {boolean}
+ */
+function markOf(m, deps) {
+  const at = { env: deps.env, cwd: deps.mainDir };
+  return withLock(
+    m.topic,
+    () => {
+      const wave = readWave(deps.project, m.topic, deps.hub);
+      const dir = sessionsDirOf(deps);
+      const name = `prd-${m.topic}`;
+      const live = wave && wave.wave === m.wave;
+      if (live && wave.state !== "landed" && wave.state !== "back") {
+        if (!deps.dryRun && readRecord(dir, name)?.lander !== "running")
+          writeRecord(dir, name, { lander: "running" });
+        return true;
+      }
+      const what = !live
+        ? `no wave ${m.wave} on the hub`
+        : wave.state === "back"
+          ? `wave ${m.wave} was handed back`
+          : `wave ${m.wave} landed`;
+      if (deps.dryRun) {
+        deps.log(`lander ${m.topic}: ${what}; would mark ${name} open and clear the marker (dry run)`);
+        return false;
+      }
+      writeRecord(dir, name, {
+        lander: "open",
+        ...(live && wave.state === "back" ? { landerBack: m.wave } : {}),
+      });
+      clearMarker(m.topic, at);
+      deps.log(`lander ${m.topic}: ${what}; ${name} is marked open for its closer and the marker is cleared`);
+      return false;
+    },
+    at,
+  );
+}
+
+/**
+ * Each prd-* session record here marked `running` with no marker (the marker was lost) is set
+ * `open`, one line each, under its topic's lock: no hub call, so no topic stays closed with
+ * nothing stepping it.
+ * @param {Deps} deps
+ */
+function lostMarks(deps) {
+  const dir = sessionsDirOf(deps);
+  const at = { env: deps.env, cwd: deps.mainDir };
+  for (const { name, record } of readRecords(dir)) {
+    if (!name.startsWith("prd-") || record?.lander !== "running") continue;
+    const topic = name.slice(4);
+    if (readMarker(topic, at)) continue;
+    try {
+      withLock(
+        topic,
+        () => {
+          if (readMarker(topic, at) || readRecord(dir, name)?.lander !== "running") return;
+          if (deps.dryRun)
+            return deps.log(
+              `lander ${topic}: ${name} is marked running with no marker; would mark it open (dry run)`,
+            );
+          writeRecord(dir, name, { lander: "open" });
+          deps.log(
+            `lander ${topic}: ${name} was marked running with no marker (the marker was lost); marked open`,
+          );
+        },
+        at,
+      );
+    } catch (e) {
+      deps.log(tickLine(topic, e));
+    }
+  }
+}
+
+/**
+ * Step every marked topic on the machine, keeping each one's session mark (markOf), then set
+ * `open` the marks no marker stands behind (lostMarks). No marker and no record marked
+ * `running`: nothing, no hub call, no line. A down hub, a busy lock, another machine's wave and
+ * an unread row are one line each, and change neither marker nor mark.
  * @param {Deps} deps @returns {Promise<number>} the exit: always 0
  */
 export async function tickAll(deps) {
   const markers = listMarkers({ env: deps.env, cwd: deps.mainDir });
-  if (!markers.length) return 0;
   for (const m of markers) {
     try {
-      const wave = readWave(deps.project, m.topic, deps.hub);
-      if (!wave || wave.wave !== m.wave) {
-        clearMarker(m.topic, { env: deps.env, cwd: deps.mainDir });
-        deps.log(`lander ${m.topic}: no wave ${m.wave} on the hub; the marker is cleared`);
-        continue;
-      }
+      if (!markOf(m, deps)) continue;
       for (const line of await stepWave(m.topic, deps)) deps.log(line);
     } catch (e) {
       deps.log(tickLine(m.topic, e));
     }
   }
+  lostMarks(deps);
   return 0;
 }
 

@@ -121,6 +121,13 @@
 // while draining or limited), another lost one reported once. Each line it prints is logged
 // as `jobs: <line>`; a failure is one line, and the tick carries on.
 //
+// Right after it, the lander tick (fix-lander): `node lander.mjs tick --drain <state>` of this
+// release, never on a paused tick nor in the outage tick, with 90 seconds of its own; each line
+// logged as `lander: <line>`, a failure or a timeout one line. With no lander marker and no
+// session record marked `running` it prints nothing. A lander topic's orchestrator marked
+// `open` (its wave done) is reopened once, uncounted (dispatch-pick.mjs rule 2), its record set
+// `lander=opened` as it is taken.
+//
 // Then, before the pick, the resume after a limit (resume.mjs): each managed orchestrator
 // or planner marked stalled whose reset has passed is claimed (its mark cleared), so the
 // pick never counts it as a death; a live one is ended (TERM, KILL a tick later), and a

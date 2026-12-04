@@ -1,9 +1,10 @@
 // The diff review record (fix-lander slice 5): the review agent, `risa lander review` and the
 // verdict's facts, on a throwaway repo with a topic worktree and one slice, an in-memory hub,
 // fake `risa` commands, jobs and agents. All fictional: a bakery project, topic `crust`.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { applyResult, newWave } from "./lander-plan.mjs";
 import * as reviewSeam from "./lander-review.mjs";
 import { BIN, commands, sliceCriteria } from "./lander-review.mjs";
@@ -124,6 +125,8 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
   const jobs = {};
   /** @type {string[]} */
   const lines = [];
+  /** @type {string[]} */
+  const stops = [];
   const deps = /** @type {any} */ ({
     env,
     now: () => (t += 1000),
@@ -145,7 +148,11 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
       return { status: 0, stdout: "", stderr: "" };
     },
     git: (/** @type {string[]} */ args, /** @type {string} */ cwd) => git(cwd, args),
-    job: { start: () => "j0", list: () => Object.values(jobs), stop: () => {} },
+    job: {
+      start: () => "j0",
+      list: () => Object.values(jobs),
+      stop: (/** @type {string} */ id) => stops.push(id),
+    },
     agent: (/** @type {any} */ a) => {
       agents.push(a);
       return `a${agents.length}`;
@@ -161,8 +168,26 @@ function fixture(/** @type {{ codexOut?: boolean, machine?: string }} */ o = {})
   const read = () => readWave(project, "crust", hub);
   const end = (/** @type {string} */ id) => (jobs[id] = { id, state: "done", exit: 0 });
   const merged = () => gitOut(topicDir, ["log", "--format=%s", "prd/crust"]).includes("(slice 1, BAKE-1)");
-  const review = (/** @type {string[]} */ more) => commands.review(["crust", "1", ...more], deps);
-  return { main, sliceDir, project, head, hub, deps, read, agents, jobs, lines, end, merged, review, commit };
+  /** A verdict as the agent gives it, for HEAD (default the first commit's). */
+  const review = (/** @type {string[]} */ more, at = head) =>
+    commands.review(["crust", "1", "--head", at, ...more], deps);
+  return {
+    main,
+    sliceDir,
+    project,
+    head,
+    hub,
+    deps,
+    read,
+    agents,
+    jobs,
+    lines,
+    stops,
+    end,
+    merged,
+    review,
+    commit,
+  };
 }
 
 const open = (/** @type {any} */ w) => w.exceptions.filter((/** @type {any} */ e) => e.state === "open");
@@ -214,6 +239,30 @@ describe("the diff review record", () => {
     expect(f.merged()).toBe(false);
   }, 60_000);
 
+  it("a stale agent's verdict for an older head is refused and doesn't count for the new head; the old agent is stopped (RISA-2069)", async () => {
+    const f = fixture();
+    await stepWave("crust", f.deps);
+    const head2 = f.commit("crisper\n");
+    await stepWave("crust", f.deps);
+    expect(f.agents).toHaveLength(2);
+    expect(f.stops).toEqual(["a1"]);
+    expect(f.agents[1].prompt).toContain(`--head ${head2}`);
+    const before = JSON.stringify(f.read());
+    expect(f.review(["--verdict", "pass", "--why", "fine"], f.head)).toBe(1);
+    expect(f.lines.at(-1)).toMatch(/stale review/);
+    expect(JSON.stringify(f.read())).toBe(before);
+    await stepWave("crust", f.deps);
+    expect(f.merged()).toBe(false);
+    expect(f.review(["--verdict", "pass", "--why", "fine"], head2.slice(0, 10))).toBe(0);
+    await stepWave("crust", f.deps);
+    expect(f.merged()).toBe(true);
+  }, 60_000);
+
+  it("a verdict with no --head is a usage error", () => {
+    const f = fixture();
+    expect(commands.review(["crust", "1", "--verdict", "pass", "--why", "fine"], f.deps)).toBe(2);
+  }, 60_000);
+
   it("with no mark, no agent starts and the slice merges", async () => {
     const f = fixture({ codexOut: false });
     await stepWave("crust", f.deps);
@@ -260,14 +309,37 @@ describe("the diff review record", () => {
         },
       },
       { machine: "oven-b" },
-      { args: ["crust", "2", "--verdict", "pass", "--why", "fine"] },
-      { args: ["crust", "1", "--verdict", "pass", "--why", "x".repeat(601)] },
+      {
+        args: (/** @type {any} */ f) => [
+          "crust",
+          "2",
+          "--head",
+          f.head,
+          "--verdict",
+          "pass",
+          "--why",
+          "fine",
+        ],
+      },
+      {
+        args: (/** @type {any} */ f) => [
+          "crust",
+          "1",
+          "--head",
+          f.head,
+          "--verdict",
+          "pass",
+          "--why",
+          "x".repeat(601),
+        ],
+      },
     ];
     for (const c of cases) {
       const f = fixture({ machine: c.machine });
       c.set?.(f);
       const before = JSON.stringify(f.read());
-      const code = commands.review(c.args ?? ["crust", "1", "--verdict", "pass", "--why", "fine"], f.deps);
+      const args = c.args?.(f) ?? ["crust", "1", "--head", f.head, "--verdict", "pass", "--why", "fine"];
+      const code = commands.review(args, f.deps);
       expect(code).not.toBe(0);
       expect(f.lines).toHaveLength(1);
       expect(JSON.stringify(f.read())).toBe(before);
@@ -282,8 +354,31 @@ describe("the diff review record", () => {
     expect(p).toContain("the crust comes out pale");
     expect(p).toContain("The crust browns at 220 degrees.");
     expect(p).toContain(`git diff prd/crust...${f.head}`);
-    expect(p).toContain("risa lander review crust 1 --verdict pass|send-back");
+    expect(p).toContain(`risa lander review crust 1 --head ${f.head} --verdict pass|send-back`);
     expect(p).not.toContain(PRD_LINE);
+  }, 60_000);
+});
+
+describe("the project's branches", () => {
+  it("diffs against the topic's PRD branch by the config's prefix and reads its plans folder (RISA-2067)", async () => {
+    const f = fixture();
+    const base = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    f.deps.config = {
+      ...base,
+      paths: { ...base.paths, plans: "notes" },
+      branches: { ...base.branches, prefixes: { ...base.branches.prefixes, prd: "topic/" } },
+    };
+    mkdirSync(join(f.main, ".loops", "crust", "notes"));
+    writeFileSync(join(f.main, ".loops", "crust", "notes", "crust-plan.md"), PLAN.replace("220", "230"));
+    const wave = f.read();
+    const r = await reviewSeam.steps.review(
+      { kind: "review", slice: 1, head: f.head },
+      { wave, topic: "crust", deps: f.deps },
+    );
+    expect(r).toEqual({ agent: "a1" });
+    expect(f.agents[0].prompt).toContain(`git diff topic/crust...${f.head}`);
+    expect(f.agents[0].prompt).not.toContain("prd/crust");
+    expect(f.agents[0].prompt).toContain("The crust browns at 230 degrees.");
   }, 60_000);
 });
 
