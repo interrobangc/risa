@@ -167,7 +167,7 @@ describe("ensureTender", () => {
 
 describe("the watchdog's run", () => {
   const watchdog = (m, args) =>
-    runGroup(process.execPath, [join(HERE, "watchdog.mjs"), "--main", m.main, ...args], {
+    runGroup(process.execPath, [join(HERE, "dispatch", "watchdog.ts"), "--main", m.main, ...args], {
       encoding: "utf8",
       limit: 60,
       env: {

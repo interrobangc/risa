@@ -229,7 +229,7 @@ env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
 ===== risa watchdog alpha --beta (exit 0)
-file loops/watchdog.mjs
+file loops/dispatch/watchdog.ts
 arg --main
 arg <root>/repo
 arg alpha

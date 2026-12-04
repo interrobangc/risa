@@ -20,7 +20,7 @@ import { HubDown } from "./hub-db.mjs";
 import { machineProblems, noticeLinesOf } from "./machine.mjs";
 import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.mjs";
 import { testTempDir } from "./test-temp.mjs";
-import { tellUsageNotices } from "./watchdog.mjs";
+import { tellUsageNotices } from "./dispatch/watchdog.ts";
 
 const T = Date.parse("2026-11-20T10:00:00Z");
 const HOUR = 3_600_000;

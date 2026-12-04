@@ -9,7 +9,7 @@ import { pick } from "./dispatch-pick.mjs";
 import { BUDGET_FILE, applyBudget, budgetsNow, digestsNow } from "./fleet-budget.mjs";
 import { applyRanks, ranksNow } from "./fleet-overlay.mjs";
 import { RANKS_FILE } from "./fleet-records.mjs";
-import { nowOf } from "./watchdog.mjs";
+import { nowOf } from "./dispatch/watchdog.ts";
 import {
   env as fixtureEnv,
   main as fixtureMain,
