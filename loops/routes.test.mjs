@@ -3,7 +3,6 @@
 // exceptions are named and are its only command words), the lookup's pure part, the record as
 // bash's `read` splits it, and the lookup run as a command; the ts entries held to the map
 // of their functions (loops/commands.ts), and `help`, the first, run end to end.
-import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -235,7 +234,7 @@ describe("help, the first ts command", () => {
     const root = realpathSync(testTempDir("routes-help-"));
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
-    execFileSync("git", ["init", "-q", "-b", trunk, repo]);
+    expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
     copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
