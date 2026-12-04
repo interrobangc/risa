@@ -316,12 +316,13 @@ export function mergeReadings(readings, { now, staleMs }) {
 
 // ---- formatting
 
-/** "14:05", or "Fri 09:00" when not on NOW's day, in TIMEZONE (default: local). */
-export function clock(
-  /** @type {number} */ ms,
-  /** @type {number} */ now,
-  /** @type {string | undefined} */ timeZone,
-) {
+/**
+ * "14:05", or "Fri 09:00" when not on NOW's day, in TIMEZONE (default: local).
+ * @param {number} ms
+ * @param {number} now
+ * @param {string} [timeZone]
+ */
+export function clock(ms, now, timeZone) {
   const opts = /** @type {const} */ ({ timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const time = new Intl.DateTimeFormat("en-GB", opts).format(ms);
   const day = (/** @type {number} */ t) =>
