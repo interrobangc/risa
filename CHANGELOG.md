@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.9.1
+
 ### Changes a project may need to act on
 
 - **Memory sync, on by default:** every project with a private store now syncs its Claude memory folder through the store (one `memory.json` beside its plans) before each session starts and after a tab session ends, so every machine reads the same memories; never the hub or the public repo. `RISA_MEMORY_SYNC=off` turns it off for a shell. A file two machines both changed keeps both, the other as `<name>.<machine>.md`; `risa backlog memory status` lists those copies. A project does nothing to get it; a machine on an older release syncs nothing (RISA-1384).
