@@ -25,7 +25,7 @@ import { backlogRemoteOf } from "./session-requests.mjs";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT = loadConfig().config.name;
@@ -202,7 +202,7 @@ describe("session.sh names the session for the outside", () => {
 
 describe("a researcher wears the researcher persona; a task none (RISA-2082)", () => {
   const roled = (name, role, remote) => {
-    const r = spawnSync(
+    const r = runGroup(
       "bash",
       [
         scripts("session.sh"),
@@ -216,7 +216,7 @@ describe("a researcher wears the researcher persona; a task none (RISA-2082)", (
         remote,
         "x",
       ],
-      { cwd: main, encoding: "utf8", env },
+      { cwd: main, encoding: "utf8", env, limit: 30 },
     );
     expect(r.status, r.stderr).toBe(0);
     return argsSeen();
