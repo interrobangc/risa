@@ -11,7 +11,8 @@
 // the shape the command parses and writes those lines to a log the block holds. Each case runs
 // through both doors, bin/risa and `bash loops/prd.sh`, which must print the same; the block is
 // written once. Temp paths read <root>, a clock time <time>, the running Node's version <node>,
-// a commit <sha>, the file and line of a bash error <bash>: line <n>; where the bash printed its own file and line number (start with no topic, tier --base with no
+// a commit <sha>, the file and line of a bash error <bash>: line <n>, bash's line for a child
+// a signal ended (macOS `Terminated: 15`, Linux `Terminated  <command>`) <terminated>; where the bash printed its own file and line number (start with no topic, tier --base with no
 // value), the block holds only that stderr is not empty.
 //
 // A deliberate change to what one of these commands starts or prints updates this record in the
@@ -508,7 +509,8 @@ function normal(/** @type {Project} */ f, /** @type {string} */ text) {
     .replace(/^\d\d:\d\d:\d\d {2}·/gm, "<time>  ·")
     .replaceAll(process.version, "<node>")
     .replace(/\b[0-9a-f]{40}\b/g, "<sha>")
-    .replace(/^[^\n]*: line \d+: /gm, "<bash>: line <n>: ");
+    .replace(/^[^\n]*: line \d+: /gm, "<bash>: line <n>: ")
+    .replace(/^Terminated\b.*$/gm, "<terminated>");
 }
 
 const quote = (/** @type {string} */ a) => (/^[\w./=@:-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);

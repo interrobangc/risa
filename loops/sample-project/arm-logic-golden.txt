@@ -392,7 +392,7 @@ path same
 <time>  ·  every 5s  ·  Ctrl-C to stop
 
 --- stderr
-Terminated: 15
+<terminated>
 
 ===== status-watch: the status script failing
 risa status-watch 1  ·  in main  ·  exit 0
