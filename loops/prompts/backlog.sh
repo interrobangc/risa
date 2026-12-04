@@ -187,6 +187,7 @@ $coordinator_line
 - $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it.
 $first_line
 - Ask with AskUserQuestion, never numbered question lists.
+$ask_format_rule
 $(bye_line "$(role_doc backlog)")
 - The user doesn't read ids: wherever you name an item, in a question, its options or the text before it, give its short plain title with the id (${backlog_id_prefix}52 export all data). Name a PRD topic by what it does, not only its slug.
 $peer_line

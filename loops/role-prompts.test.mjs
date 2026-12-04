@@ -5,7 +5,7 @@
 // without one).
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -38,6 +38,46 @@ beforeAll(() => {
   });
 });
 afterAll(() => removeTemp(dir));
+
+// The ask format (RISA-2095): only the roles the user talks to carry it, and its text
+// lives only in shared.sh, so a change reaches each of them.
+const ASK_FORMAT = "**The ask format:** before each question to the user";
+describe("the ask format rule", () => {
+  /** @type {Map<string, string>} */
+  const outs = new Map();
+  beforeAll(() => {
+    const cases = {
+      backlog: ["backlog"],
+      coordinator: ["coordinator"],
+      hotfixUser: ["hotfix", "h", "the menu closes twice"],
+      hotfixCoordinator: ["hotfix", "r", "the menu closes twice"],
+      orchestrator: ["orchestrator", "T"],
+      slice: ["slice", "T", "1"],
+      planner: ["plan", "T"],
+    };
+    const text = renderPrompts(SAMPLE_CONFIG, { cases: Object.values(cases) });
+    const parts = text.split(/^===== /m).slice(1);
+    Object.keys(cases).forEach((key, i) => outs.set(key, parts[i] ?? ""));
+  });
+
+  it("is in the interactive roles' prompts and in no relayed role's", () => {
+    for (const key of ["researcher", "task"]) expect(run(key).out, key).toContain(ASK_FORMAT);
+    for (const key of ["backlog", "coordinator", "hotfixUser"])
+      expect(outs.get(key), key).toContain(ASK_FORMAT);
+    for (const key of ["hotfixCoordinator", "orchestrator", "slice", "planner"]) {
+      expect(outs.get(key), key).toMatch(/\(exit 0\)/);
+      expect(outs.get(key), key).not.toContain(ASK_FORMAT);
+    }
+  });
+
+  it("has its text only in shared.sh", () => {
+    const prompts = join(import.meta.dirname, "prompts");
+    const holders = readdirSync(prompts).filter((f) =>
+      readFileSync(join(prompts, f), "utf8").includes("The ask format:"),
+    );
+    expect(holders).toEqual(["shared.sh"]);
+  });
+});
 
 const run = (/** @type {string} */ key) =>
   /** @type {{ code: number, out: string, err: string }} */ (runs.get(key));
