@@ -1685,9 +1685,7 @@ describe("the report rule (RISA-1289)", () => {
     expect(line).toContain("A fault in Risa itself, outside Risa's own repository, adds `--risa`");
     expect(line).toContain("one whose fix lies upstream adds `--upstream`");
     expect(line).toContain("A helper agent you brief doesn't report: you report what it found.");
-    // The inbox reads no doc; every other kind points to the recovery doc's paragraph.
-    if (cmd) expect(line).toMatch(/carry on\. `pnpm prd doc recovery` says more\.$/);
-    else expect(line).toMatch(/carry on\.$/);
+    expect(line).toMatch(/carry on\.$/);
   });
 
   it("the backlog session, the receiver, doesn't carry it", () => {
