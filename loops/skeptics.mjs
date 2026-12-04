@@ -275,7 +275,7 @@ function checkAsk(record, wanted) {
     return record.verdict === "conflict" || (record.verdict === "findings" && record.round >= DESIGN_ROUNDS)
       ? { ok: true }
       : no(
-          `${record.id} is a design ${record.verdict}: nothing to ask the user (only a conflict, twice, or a third round's findings are theirs)`,
+          `${record.id} is a design ${record.verdict}: nothing to ask the user (only a conflict or a third round's findings are theirs)`,
         );
   if (record.kind === "plan")
     return record.verdict === "send-back"
@@ -656,7 +656,7 @@ Check the plan against each of these:
 
 Judge the design only: modules, interfaces, data, the slice breakdown, risks. Naming, build detail and test mechanics are the slice's.
 
-Answer **go** when the plan holds up against all seven. Answer **findings** when it doesn't, each finding naming the plan section, the problem and the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. On a conflict the caller reruns this review on Fable (\`model: "fable"\`); a second conflict goes to the user.
+Answer **go** when the plan holds up against all seven. Answer **findings** when it doesn't, each finding naming the plan section, the problem and the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. A conflict goes to the user.
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
   hard: (r) =>

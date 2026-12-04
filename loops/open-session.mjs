@@ -13,7 +13,7 @@
 //   - otherwise a fresh session with the resume prompt:
 //       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <orchestratorModelFor's> --permission-mode <p> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
-//       plan: cd <dir> && loops/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design` row> --permission-mode <p> --remote-control plan-<topic> \
+//       plan: cd <dir> && loops/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design-fable` row> --permission-mode <p> --remote-control plan-<topic> \
 //               "$(loops/prompt.sh plan <topic> [--auto])"
 //       hotfix: cd <dir> && loops/session.sh hotfix-<name> -- --model <recorded> --permission-mode <p> --remote-control hotfix-<name> \
 //               "$(loops/prompt.sh hotfix <name>)"
@@ -251,7 +251,7 @@ export function chooseCommand({
   const managed = record?.managed === true;
   // A hotfix or orchestrator keeps the model it was started on (prd.sh's default when none
   // is recorded, so a model-less orchestrator comes back on opus, not the account default).
-  // A planner runs on its row's model, continued or fresh (opus, or Fable for a `design` row).
+  // A planner runs on its row's model, continued or fresh (opus, or Fable for a `design-fable` row).
   // An orchestrator on orchestratorModelFor's answer when given (a lander topic's keys).
   const model =
     kind === "plan"

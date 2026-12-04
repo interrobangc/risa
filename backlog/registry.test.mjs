@@ -280,9 +280,18 @@ describe("findings", () => {
     const set = reg.setRow(row("a"), ["flags=design,hold"]);
     expect(set.flags).toEqual(["design", "hold"]);
     expect(problems([set])).toEqual([]);
-    expect(reg.plannerModel(set)).toBe("fable");
+    expect(reg.plannerModel(set)).toBe("opus");
     expect(reg.plannerModel(row("b"))).toBe("opus");
     expect(reg.plannerModel(undefined)).toBe("opus");
+  });
+
+  it("design-fable brings design with it and puts the planner on Fable", () => {
+    const set = reg.setRow(row("a"), ["flags+=design-fable"]);
+    expect(set.flags).toEqual(["design-fable", "design"]);
+    expect(problems([set])).toEqual([]);
+    expect(reg.plannerModel(set)).toBe("fable");
+    expect(reg.setRow(set, ["flags-=design"]).flags).toEqual(["design-fable", "design"]);
+    expect(reg.setRow(set, ["flags-=design-fable"]).flags).toEqual(["design"]);
   });
 
   it("accepts the replan flag: added and removed alone, round-tripped, and no finding", () => {
@@ -310,7 +319,7 @@ describe("findings", () => {
 
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, design, replan, draft, lander)',
+      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, design, design-fable, replan, draft, lander)',
       'a: comes after "ghost", which has no row in the PRD table',
     ]);
   });
