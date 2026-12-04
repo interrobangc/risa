@@ -189,10 +189,10 @@ describe("the trunk's verdicts", () => {
   });
 
   it.each([
-    ["a cancelled run", { conclusion: "cancelled" }],
-    ["a run still going", { status: "in_progress", conclusion: null }],
-  ])("gives no verdict for %s", (_name, over) => {
-    const { found } = find({ runs: [trunkRun(over)] });
+    ["a cancelled run", { conclusion: "cancelled" }, null],
+    ["a run still going", { status: "in_progress", conclusion: null }, green],
+  ])("gives no verdict for %s", (_name, over, verdict) => {
+    const { found } = find({ runs: [trunkRun(over)], verdict });
     expect(found).toEqual({ verdict: null, run: null });
   });
 
@@ -368,7 +368,11 @@ describe("ci run", () => {
   });
 
   it.each([
-    ["a cancelled run", { view: { status: "completed", conclusion: "cancelled" } }, /cancelled/],
+    [
+      "a cancelled run",
+      { view: { status: "completed", conclusion: "cancelled" }, verdict: null },
+      /cancelled/,
+    ],
     ["a run with no verdict", { verdict: null }, /no verdict/],
     ["a verdict for another commit", { verdict: { ...green, commit: OTHER } }, /another commit/],
   ])("reads %s as unknown and keeps the ref", async (_name, opts, why) => {
@@ -464,6 +468,51 @@ describe("ci run", () => {
       args[1] === "list" && args.includes("--branch") ? { ok: true, out: "[]" } : gh(args);
     expect(await request(w)).toBe(EXIT.unknown);
     expect(w.lines.at(-1)).toMatch(/no run started/);
+  });
+});
+
+describe("a run cancelled after its verdict job finished (RISA-2025)", () => {
+  /** The verdict a run wrote before its concurrency group cancelled it. */
+  const written = JSON.parse(
+    readFileSync(new URL("./verdict.fixtures/cancelled-after-verdict.json", import.meta.url), "utf8"),
+  );
+  const cancelledView = { status: "completed", conclusion: "cancelled" };
+  const cancelledRun = (/** @type {any} */ over = {}) => ({
+    ...running,
+    status: "completed",
+    conclusion: "cancelled",
+    ...over,
+  });
+
+  it("reads a whole green verdict as green, in the wait and in findVerdict", async () => {
+    const w = world({ view: cancelledView, verdict: written });
+    expect(await request(w)).toBe(EXIT.green);
+    expect(w.pushes().at(-1)).toContain(`origin :refs/heads/${REF}`);
+    expect(findVerdict({ sha: SHA }, world({ runs: [cancelledRun()], verdict: written }).io)).toEqual({
+      verdict: written,
+      run: expect.objectContaining({ databaseId: 7 }),
+    });
+    const trunk = findTrunkVerdict(
+      { sha: SHA },
+      world({ runs: [cancelledRun({ databaseId: 9, headBranch: trunkBranch() })], verdict: written }).io,
+    );
+    expect(trunk?.verdict).toEqual(written);
+  });
+
+  it.each([
+    ["no verdict", null],
+    ["a verdict for another commit", { ...green, commit: OTHER }],
+    ["a narrowed verdict", { ...green, narrowed: true }],
+    ["the infra verdict of a run cut short", { ...green, kind: "infra" }],
+  ])("still reads a cancelled run with %s as cancelled", async (_name, verdict) => {
+    const w = world({ view: cancelledView, verdict });
+    expect(await request(w)).toBe(EXIT.unknown);
+    expect(w.lines.at(-1)).toMatch(/the run was cancelled/);
+    expect(w.pushes()).toHaveLength(1);
+    expect(findVerdict({ sha: SHA }, world({ runs: [cancelledRun()], verdict }).io)).toEqual({
+      verdict: null,
+      run: null,
+    });
   });
 });
 
@@ -749,7 +798,10 @@ describe("ci [<branch>]", () => {
   });
 
   it("skips a cancelled run and a narrowed verdict", () => {
-    const w = world({ runs: [done(2, "2026-11-22T10:00:00Z", { conclusion: "cancelled" })] });
+    const w = world({
+      runs: [done(2, "2026-11-22T10:00:00Z", { conclusion: "cancelled" })],
+      verdict: { ...green, commit: OTHER },
+    });
     expect(latestVerdict({ sha: SHA }, w.io)).toBe(EXIT.unknown);
     const n = world({ runs: [done(1, "2026-11-22T09:00:00Z")], verdict: { ...green, narrowed: true } });
     expect(latestVerdict({ sha: SHA }, n.io)).toBe(EXIT.unknown);
