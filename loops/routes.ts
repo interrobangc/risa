@@ -177,7 +177,11 @@ export const routes: Route[] = [
   script("recover", "commands", "loops/recover.sh", { help: "self" }),
   script("down", "commands", "loops/down.sh", { help: "self" }),
   node("autostart", "dispatch", "loops/autostart.mjs", { main: "after" }),
-  node("watchdog", "dispatch", "loops/watchdog.mjs", { help: "self", defaults: [usageDir], main: "before" }),
+  node("watchdog", "dispatch", "loops/dispatch/watchdog.ts", {
+    help: "self",
+    defaults: [usageDir],
+    main: "before",
+  }),
   script("open", "sessions", "loops/open-session.sh", { help: "self", gone: true }),
   script("end", "sessions", "loops/end-session.sh", { help: "self", gone: true }),
   node("bye", "sessions", "loops/bye.mjs", { help: "self", gone: true }),

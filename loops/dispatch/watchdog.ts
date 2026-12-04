@@ -3,10 +3,10 @@
 // run it unattended when it does. The LaunchAgent or systemd units (`autostart
 // install`) run it at login and every five minutes from the main checkout.
 //
-//   node watchdog.mjs [--main DIR]            decide; on `recover`, run
+//   node watchdog.ts [--main DIR]             decide; on `recover`, run
 //                                             recover.sh --unattended, then
 //                                             record the attempt
-//   node watchdog.mjs --dry-run [--json]      only the decision and its reason
+//   node watchdog.ts --dry-run [--json]       only the decision and its reason
 //
 // `decide` is pure: the facts (the last boot, the down record and its time, the
 // stay-down mark, the session records, the dispatcher's lock and pause, a kept
@@ -55,64 +55,86 @@
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
 // RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
-import { toolCmd } from "./config.mjs";
+import { toolCmd } from "../config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { probeAllowed, readDrain } from "./drain.mjs";
-import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch/dispatch-tick.ts";
+import { isMain } from "../is-main.mjs";
+import { probeAllowed, readDrain } from "../drain.mjs";
+import type { Drain } from "../drain.mjs";
+import type { Notice } from "../usage-notice.mjs";
+import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 
 const MIN_MS = 60_000;
 /** Back-off after the nth failed recover, in minutes: 10, 20, then 30. */
 export const BACKOFF_MAX_MIN = 30;
-export const backoffMs = (/** @type {number} */ failures) =>
+export const backoffMs = (failures: number) =>
   failures > 0 ? Math.min(5 * 2 ** failures, BACKOFF_MAX_MIN) * MIN_MS : 0;
 /** The session kinds a recover brings back (the recovery agent reopens them). */
 const RECOVERED_KINDS = new Set(["prd", "plan"]);
 
-/**
- * @typedef {{ name: string, kind?: string, managed?: boolean, started?: string, ended?: string, live: boolean }} SessionFact
- * @typedef {{ since?: number, lastSuccess?: number, lastAttempt?: number, failures?: number,
- *   incident?: { since: number, reported: boolean } | null, lastLine?: string }} WatchdogState
- * @typedef {{ now: number, bootAt: number | null,
- *   stayDown: { at?: string, why?: string } | null,
- *   downRecord: { at?: string } | null,
- *   dispatcher: { lock: "none" | "live" | "stale", pid: number | null, paused: { at?: string, why?: string } | null,
- *     tickAge?: number | null, staleS?: number },
- *   intent: boolean,
- *   recover: { running: boolean, pid: number | null },
- *   sessions: SessionFact[],
- *   usage: { limited: boolean, why: string },
- *   state: WatchdogState }} WatchdogFacts
- *   dispatcher.tickAge: its last tick's age in seconds (null: unknown); staleS: the stale limit
- * @typedef {{ action: "recover" | "nothing", reason: string, report?: boolean, healthy?: boolean,
- *   stop?: number }} Decision  stop: a stuck dispatcher's pid, stopped before recover runs
- */
+export type SessionFact = {
+  name: string;
+  kind?: string;
+  managed?: boolean;
+  started?: string;
+  ended?: string;
+  live: boolean;
+};
+export type WatchdogState = {
+  since?: number;
+  lastSuccess?: number;
+  lastAttempt?: number;
+  failures?: number;
+  incident?: { since: number; reported: boolean } | null;
+  lastLine?: string;
+};
+/** dispatcher.tickAge: its last tick's age in seconds (null: unknown); staleS: the stale limit */
+export type WatchdogFacts = {
+  now: number;
+  bootAt: number | null;
+  stayDown: { at?: string; why?: string } | null;
+  downRecord: { at?: string } | null;
+  dispatcher: {
+    lock: "none" | "live" | "stale";
+    pid: number | null;
+    paused: { at?: string; why?: string } | null;
+    tickAge?: number | null;
+    staleS?: number;
+  };
+  intent: boolean;
+  recover: { running: boolean; pid: number | null };
+  sessions: SessionFact[];
+  usage: { limited: boolean; why: string };
+  state: WatchdogState;
+};
+/** stop: a stuck dispatcher's pid, stopped before recover runs */
+export type Decision = {
+  action: "recover" | "nothing";
+  reason: string;
+  report?: boolean;
+  healthy?: boolean;
+  stop?: number;
+};
 
-const ms = (/** @type {unknown} */ v) => {
+const ms = (v: unknown) => {
   const t = typeof v === "number" ? v : Date.parse(String(v ?? ""));
   return Number.isFinite(t) ? t : null;
 };
-const hhmm = (/** @type {number} */ t) => new Date(t).toISOString().slice(0, 16).replace("T", " ") + "Z";
+const hhmm = (t: number) => new Date(t).toISOString().slice(0, 16).replace("T", " ") + "Z";
 
 /**
  * Whether the drain says limited: the dispatcher's own rule (drain.mjs), so the two never
  * disagree; nothing may open a claude then. Pure.
- * @param {import("./drain.mjs").Drain | null | undefined} d
  */
-export function limitedOf(d) {
+export function limitedOf(d: Drain | null | undefined) {
   if (!d) return { limited: false, why: "no reading" };
   return { limited: !probeAllowed(d), why: d.why };
 }
 
-/**
- * The watchdog's decision. Pure.
- * @param {WatchdogFacts} f
- * @returns {Decision}
- */
-export function decide(f) {
+/** The watchdog's decision. Pure. */
+export function decide(f: WatchdogFacts): Decision {
   const s = f.state ?? {};
   if (f.stayDown)
     return {
@@ -135,8 +157,7 @@ export function decide(f) {
     };
   if (f.usage.limited) return { action: "nothing", reason: `limited: ${f.usage.why}` };
 
-  /** @type {string[]} */
-  const evidence = [];
+  const evidence: string[] = [];
   if (rebootedSinceDown) evidence.push(`a reboot since ${toolCmd.prd} down`);
   const age = f.dispatcher.tickAge;
   const stuck =
@@ -144,7 +165,7 @@ export function decide(f) {
   if (f.dispatcher.lock === "stale") evidence.push(`the dispatcher's pid ${f.dispatcher.pid ?? "?"} is gone`);
   else if (stuck)
     evidence.push(
-      `the dispatcher's pid ${f.dispatcher.pid} is alive but last ticked ${minutesOf(/** @type {number} */ (age))} min ago`,
+      `the dispatcher's pid ${f.dispatcher.pid} is alive but last ticked ${minutesOf(age as number)} min ago`,
     );
   else if (f.intent && f.dispatcher.lock !== "live") evidence.push("the dispatcher's kept intent to reopen");
   const baseline = Math.max(s.since ?? f.now, s.lastSuccess ?? 0);
@@ -171,16 +192,17 @@ export function decide(f) {
     action: "recover",
     reason: evidence.join("; "),
     report: !s.incident?.reported,
-    ...(stuck ? { stop: /** @type {number} */ (f.dispatcher.pid) } : {}),
+    ...(stuck ? { stop: f.dispatcher.pid as number } : {}),
   };
 }
 
-/**
- * The state after a tick. CODE is recover's exit (null when it didn't run). Pure.
- * @param {WatchdogState} state @param {Decision} d @param {number | null} code @param {number} now
- * @returns {WatchdogState}
- */
-export function nextState(state, d, code, now) {
+/** The state after a tick. CODE is recover's exit (null when it didn't run). Pure. */
+export function nextState(
+  state: WatchdogState,
+  d: Decision,
+  code: number | null,
+  now: number,
+): WatchdogState {
   const s = { ...state, since: state.since ?? now };
   if (d.action === "nothing") return d.healthy ? { ...s, failures: 0, incident: null } : s;
   if (code === 75) return s;
@@ -195,7 +217,7 @@ export function nextState(state, d, code, now) {
 
 // ---- the facts
 
-const readObject = (/** @type {string} */ p) => {
+const readObject = (p: string) => {
   try {
     const v = JSON.parse(readFileSync(p, "utf8"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
@@ -235,7 +257,7 @@ export function nowOf(env = process.env) {
 }
 
 /** Paths in the main checkout's .loops. */
-export function pathsOf(/** @type {string} */ main, env = process.env) {
+export function pathsOf(main: string, env = process.env) {
   const loops = join(main, ".loops");
   return {
     loops,
@@ -249,7 +271,7 @@ export function pathsOf(/** @type {string} */ main, env = process.env) {
   };
 }
 
-const daysKnob = (/** @type {string | undefined} */ v, /** @type {number} */ fallback) => {
+const daysKnob = (v: string | undefined, fallback: number) => {
   const n = Number(v);
   return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
 };
@@ -260,11 +282,14 @@ const daysKnob = (/** @type {string | undefined} */ v, /** @type {number} */ fal
  * and settled topics), so a landing report whose commit is on the trunk, or that a later
  * landing report on its topic supersedes, is dismissed. CONFIG (tests) else MAIN's. Returns
  * how many reports it retired.
- * @param {string} main @param {NodeJS.ProcessEnv} [env] @param {{ config?: any, now?: number }} [opts]
  */
-export async function retireReports(main, env = process.env, { config, now } = {}) {
-  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("./asks.mjs");
-  const { configPath, loadConfig } = await import("./config.mjs");
+export async function retireReports(
+  main: string,
+  env: NodeJS.ProcessEnv = process.env,
+  { config, now }: { config?: any; now?: number } = {},
+) {
+  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks.mjs");
+  const { configPath, loadConfig } = await import("../config.mjs");
   const facts = await tidyFacts(main, {
     config: config ?? loadConfig({ path: configPath(env, main), env }).config,
   });
@@ -285,20 +310,27 @@ export async function retireReports(main, env = process.env, { config, now } = {
  * dispatcher's fallback, pushes it), then marked on the hub. Returns the notices told, or
  * null when the setting is off. Throws HubDown when the hub can't serve the records.
  * OPTS (tests): the machine config, the hub call and its cache folder, the filer, the clock.
- * @param {string} main @param {NodeJS.ProcessEnv} [env]
- * @param {{ machine?: any, hub?: (op: string, args?: any) => any, dir?: string,
- *   file?: (n: import("./usage-notice.mjs").Notice) => unknown, now?: number }} [opts]
  */
-export async function tellUsageNotices(main, env = process.env, opts = {}) {
-  const { loadMachineConfig, noticeLinesOf } = await import("./machine.mjs");
+export async function tellUsageNotices(
+  main: string,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: {
+    machine?: any;
+    hub?: (op: string, args?: any) => any;
+    dir?: string;
+    file?: (n: Notice) => unknown;
+    now?: number;
+  } = {},
+) {
+  const { loadMachineConfig, noticeLinesOf } = await import("../machine.mjs");
   const machine = opts.machine !== undefined ? opts.machine : loadMachineConfig({ env });
   const notice = noticeLinesOf(machine);
   if (!notice) return null;
   const { NOTICE_KIND, NOTICE_TOPIC, accountReadings, noticeDue, noticeKey, noticeText, tellUsage } =
-    await import("./usage-notice.mjs");
-  const { listHubRecords, putHubRecord } = await import("./hub-kinds.mjs");
-  const { readReadings, staleMsOf, clock } = await import("./usage.mjs");
-  const { accountKey } = await import("./host.mjs");
+    await import("../usage-notice.mjs");
+  const { listHubRecords, putHubRecord } = await import("../hub-kinds.mjs");
+  const { readReadings, staleMsOf, clock } = await import("../usage.mjs");
+  const { accountKey } = await import("../host.mjs");
   const now = opts.now ?? nowOf(env);
   const p = pathsOf(main, env);
   const hubOpts = {
@@ -307,23 +339,25 @@ export async function tellUsageNotices(main, env = process.env, opts = {}) {
     ...(opts.hub ? { hub: opts.hub } : {}),
     ...(opts.dir ? { dir: opts.dir } : {}),
   };
-  const accounts = /** @type {{ name: string, dir: string }[]} */ (machine?.accounts ?? []);
-  const nameOf = (/** @type {string | null} */ a) =>
+  const accounts = (machine?.accounts ?? []) as { name: string; dir: string }[];
+  const nameOf = (a: string | null) =>
     accounts.find((x) => accountKey(x.dir, env) === a)?.name ?? a ?? "default";
   const readings = accountReadings(readReadings(p.usage), { now, staleMs: staleMsOf(env), nameOf });
   const told = listHubRecords({ kind: NOTICE_KIND, ...hubOpts }).map((r) => r.key);
   const due = noticeDue(readings, notice, told);
-  const { createAsk } = await import("./asks.mjs");
+  const { createAsk } = await import("../asks.mjs");
   const file =
     opts.file ??
-    ((/** @type {import("./usage-notice.mjs").Notice} */ n) =>
+    ((n: Notice) =>
       createAsk(p.asks, {
         kind: "report",
         notice: true,
         push: "go-between",
         session: "watchdog",
         topic: NOTICE_TOPIC,
-        text: noticeText(n, (ms) => clock(ms, now)),
+        text: noticeText(n, (ms) =>
+          (clock as (ms: number, now: number, timeZone?: string) => string)(ms, now),
+        ),
         now,
       }));
   return tellUsage(due, {
@@ -338,16 +372,12 @@ export async function tellUsageNotices(main, env = process.env, opts = {}) {
   });
 }
 
-/**
- * Gather the facts. Read-only.
- * @param {string} main @param {NodeJS.ProcessEnv} env
- * @returns {Promise<WatchdogFacts>}
- */
-export async function collect(main, env = process.env) {
+/** Gather the facts. Read-only. */
+export async function collect(main: string, env: NodeJS.ProcessEnv = process.env): Promise<WatchdogFacts> {
   const now = nowOf(env);
   const p = pathsOf(main, env);
-  const { collectFacts } = await import("./inventory-facts.mjs");
-  const { readRecords, isLive, processOf } = await import("./sessions.mjs");
+  const { collectFacts } = await import("../inventory-facts.mjs");
+  const { readRecords, isLive, processOf } = await import("../sessions.mjs");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks.find((l) => l.kind === "dispatch");
   const ds = readObject(p.dispatchState);
@@ -378,13 +408,13 @@ export async function collect(main, env = process.env) {
   };
 }
 
-function writeState(/** @type {string} */ file, /** @type {WatchdogState} */ state) {
+function writeState(file: string, state: WatchdogState) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(`${file}.tmp`, file);
 }
 
-const stamp = (/** @type {number} */ t) => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
+const stamp = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
 
 async function main() {
   const argv = process.argv.slice(2);
@@ -416,7 +446,7 @@ async function main() {
   const p = pathsOf(mainDir, env);
   if (!dry) {
     // The state tender, whatever this run decides; its failure never fails the watchdog.
-    const { ensureTender } = await import("./state-tender-start.mjs");
+    const { ensureTender } = await import("../state-tender-start.mjs");
     const t = await ensureTender({ main: mainDir, env });
     if (t.did === "started" || t.did === "replaced")
       console.log(`${stamp(nowOf(env))} state tender ${t.did} (pid ${t.pid ?? "?"})`);
@@ -432,7 +462,7 @@ async function main() {
   if (line !== facts.state.lastLine || d.action === "recover") console.log(`${stamp(facts.now)} ${line}`);
   // The hub outage check (RISA-1460): a notice only, its result read for nothing but the log.
   try {
-    const { check } = await import("./store/hub-outage.ts");
+    const { check } = await import("../store/hub-outage.ts");
     const o = check({ env, now: nowOf(env) });
     if (o.raised)
       console.log(
@@ -464,10 +494,7 @@ async function main() {
   // recover reopens one and there are never two. One that won't stop is a failed recover.
   if (d.action === "recover" && d.stop) {
     try {
-      writeState(
-        p.intent,
-        /** @type {any} */ ({ at: stamp(nowOf(env)), why: "the watchdog stopped a stuck dispatcher" }),
-      );
+      writeState(p.intent, { at: stamp(nowOf(env)), why: "the watchdog stopped a stuck dispatcher" } as any);
     } catch (e) {
       console.log(
         `${stamp(nowOf(env))} couldn't keep the dispatcher's intent: ${e instanceof Error ? e.message : String(e)}`,
@@ -483,7 +510,7 @@ async function main() {
     }
   }
   if (d.action === "recover" && code === null) {
-    const recover = env.RISA_RECOVER_BIN || join(here, "recover.sh");
+    const recover = env.RISA_RECOVER_BIN || join(here, "..", "recover.sh");
     const r = spawnSync(recover, ["--unattended"], {
       cwd: mainDir,
       stdio: ["ignore", "inherit", "inherit"],

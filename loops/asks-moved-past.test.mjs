@@ -1,11 +1,11 @@
 // The watchdog retires reports the state has moved past (RISA-1502): asks.mjs
-// supersededLanding, and watchdog.mjs retireReports (the asks tidy with the trunk check)
+// supersededLanding, and dispatch/watchdog.ts retireReports (the asks tidy with the trunk check)
 // over a temp asks folder and a fixture git repo. Fictional topics and commits.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk, supersededLanding } from "./asks.mjs";
-import { retireReports } from "./watchdog.mjs";
+import { retireReports } from "./dispatch/watchdog.ts";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -127,7 +127,7 @@ describe("the watchdog's asks tidy (retireReports, RISA-1502)", () => {
     const r2 = landing(dir, "demo", "demo wave 2 landed in main through PR #12.", 1);
     landing(dir, "demo", "demo wave 3 landed in main through PR #13.", 0);
     const loops = join(main, ".loops");
-    const r = runGroup(process.execPath, [join(HERE, "watchdog.mjs"), "--main", main], {
+    const r = runGroup(process.execPath, [join(HERE, "dispatch", "watchdog.ts"), "--main", main], {
       encoding: "utf8",
       limit: 60,
       env: {

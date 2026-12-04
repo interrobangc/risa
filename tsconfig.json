@@ -105,7 +105,6 @@
     "loops/token-price.mjs",
     "loops/usage.mjs",
     "loops/watch.mjs",
-    "loops/watchdog.mjs",
     "release/ship.mjs"
   ]
 }

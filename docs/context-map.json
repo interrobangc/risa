@@ -154,6 +154,7 @@
         "loops/dispatch/steps.ts",
         "loops/dispatch/tick-steps.ts",
         "loops/dispatch/tick.ts",
+        "loops/dispatch/watchdog.ts",
         "loops/dispatch/watcher.ts",
         "loops/drain.mjs",
         "loops/job-agent.mjs",
@@ -177,7 +178,6 @@
         "loops/queue.mjs",
         "loops/ready.mjs",
         "loops/urgent-hotfix.mjs",
-        "loops/watchdog.mjs",
         "loops/wave-min.mjs"
       ]
     },
