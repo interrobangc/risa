@@ -1,11 +1,11 @@
 // The release safe mark (risa-upgrade, RISA-1671): markSafe, putRelease keeping the mark,
-// safeReleases (loops/releases.mjs) and `risa release safe|list` (loops/release-cmd.mjs),
+// safeReleases (loops/releases.mjs) and `risa release safe|list` (loops/landing/release-cmd.ts),
 // with the hub's records.put and records.list stubbed in memory.
 import { describe, expect, it } from "vitest";
-import { HubDown } from "./hub-db.mjs";
-import { releaseMain } from "./release-cmd.mjs";
-import { listReleases, markSafe, putRelease, safeReleases } from "./releases.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { releaseMain } from "./release-cmd.ts";
+import { listReleases, markSafe, putRelease, safeReleases } from "../releases.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const T1 = "2026-12-02T15:30:00.000Z";
