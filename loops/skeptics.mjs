@@ -43,7 +43,7 @@ import {
 import { join } from "node:path";
 import { configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
-import { cardSection, readCard } from "./card.ts";
+import { cardSection, readCard } from "./card-section.mjs";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
 export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -683,7 +683,7 @@ const ANSWER = {
 
 /**
  * A plan brief's card block (card-gate): the PRD's \`## Card\` section as the tool wrote it
- * (card.ts) and the send-back line, or the line saying it has none and when that is right.
+ * (card-section.mjs) and the send-back line, or the line saying it has none and when that is right.
  * @param {string} topic @param {string | null | undefined} prd the topic's PRD text
  */
 function cardBlock(topic, prd) {
