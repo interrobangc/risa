@@ -40,7 +40,7 @@
 // one): each managed prd/plan session still on the old account (its live pid's reading names
 // another account than the current one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
 // (15) after the swap each is ended (a landing first finishes), marked stalled with error
-// "swap", which the resume (resume.mjs) takes as reset at once; a headless slice
+// "swap", which the resume (dispatch/resume-decision.ts) takes as reset at once; a headless slice
 // (slice-<topic>-<n>) is held and ended as one, its expected account its prd-<topic>'s;
 // backlog, inbox, side and hand-opened ones on the old account are named in one report per
 // swap, never ended.
@@ -450,7 +450,7 @@ export function sessionDrains(
 /**
  * The sessions whose stall mark still holds at NOW (its reset ahead): a dead one is never
  * reopened by the pick (dispatch-pick.mjs `stalled`), only resumed after its reset
- * (resume.mjs), so a session ended on its own limited account isn't reopened at once. Pure.
+ * (dispatch/resume-decision.ts), so a session ended on its own limited account isn't reopened at once. Pure.
  * @param {any[]} readings @param {number} now
  */
 export function stalledSessions(readings, now) {
