@@ -1,0 +1,348 @@
+// here.ts: where a command runs, the facts `lib.sh` works out as it is sourced (RISA-1940's
+// front door reads them here): the gone-folder rule, the main checkout and `.loops` folder
+// with the variables `find_repo` exports, the project config, the `.loops` worktree a folder
+// is in, a worktree's topic, the notice board's session name and the Node `use_node` would
+// put first on PATH. Each is held to `lib.sh`'s answer by here.test.mjs; where an existing
+// export answers otherwise, the bash wins. A failure `lib.sh` ends on is a HereError with
+// its stderr text and exit code (2: the machine config; 1: the project config).
+//
+// Run as a command (it sets up as sourcing lib.sh does, then prints):
+//   node loops/here.ts <fact> [<fact>…]   one fact: its value; several: each after a line
+//                                          `== <fact>`. Facts: dir, main, loops, env (the
+//                                          four variables lib.sh exports, KEY=value),
+//                                          hereName, hereSession, nodeDir, topicOf=<name>
+import { execFileSync } from "node:child_process";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  ConfigError,
+  checkoutRoot,
+  configPath,
+  getValue,
+  loadConfig,
+  ownConfigElsewhere,
+} from "./config.mjs";
+import { nvmNode } from "./host.mjs";
+import { isMain } from "./is-main.mjs";
+import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "./machine.mjs";
+
+/** An environment: process.env's shape. */
+export type Env = Record<string, string | undefined>;
+
+/** A failure `lib.sh` ends the command on: its stderr text (no final newline) and exit code. */
+export class HereError extends Error {
+  code: number;
+  constructor(text: string, code: number) {
+    super(text);
+    this.name = "HereError";
+    this.code = code;
+  }
+}
+
+/** This module's folder: `lib.sh`'s `loops_lib_dir`. */
+export const LOOPS_DIR = dirname(fileURLToPath(import.meta.url));
+
+/** The line `lib.sh` adds when the project config doesn't load. */
+export const CONFIG_LINE = "lib.sh: the project config didn't load";
+
+const isDir = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+const isFile = (path: string): boolean => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const realOr = (path: string): string | null => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+};
+
+/** git's output in DIR, trailing newlines dropped, or null when it fails. */
+const git = (dir: string, args: string[]): string | null => {
+  try {
+    return execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).replace(/\n+$/, "");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The gone-folder rule at the top of `lib.sh`: a `RISA_GONE_CWD` naming a folder that
+ * exists is stale and dropped; a PWD that is gone is marked and the nearest existing
+ * folder up taken (`/` at worst). Returns the folder to run in and the mark (undefined: unset).
+ */
+export function goneCwd(pwd: string, env: Env): { dir: string; mark: string | undefined } {
+  let mark = env.RISA_GONE_CWD;
+  if (mark && isDir(mark)) mark = undefined;
+  if (isDir(pwd)) return { dir: pwd, mark };
+  let at = pwd;
+  while (at && !isDir(at)) at = at.slice(0, Math.max(at.lastIndexOf("/"), 0));
+  return { dir: at || "/", mark: pwd };
+}
+
+/** Whether LOOPS (a `loops/` folder) is an installed copy: under node_modules, or a release. */
+export function installed(loops: string, env: Env): boolean {
+  if (`/${loops}/`.includes("/node_modules/")) return true;
+  const releases = realOr(`${env.HOME ?? ""}/.risa/releases`);
+  const tool = realOr(join(loops, ".."));
+  return releases !== null && tool !== null && dirname(tool) === releases;
+}
+
+/**
+ * `machine_repo`: the main checkout and its config when the machine config lists the repo
+ * CWD is in, else null. HERE is the folder the command runs in (a relative machine config
+ * path starts there).
+ */
+function machineRepo(cwd: string, here: string, file: string): { main: string; config: string } | null {
+  let machine;
+  try {
+    machine = loadMachineConfig({ path: resolve(here, file) });
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    throw new HereError(`machine config: ${e.problems.join("; ")}`, 2);
+  }
+  const main = mainOf(cwd);
+  if (!main || !repoEntry(machine, main)) return null;
+  try {
+    return { main, config: configFor({ top: git(cwd, ["rev-parse", "--show-toplevel"]) || main, main }) };
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    throw new HereError(`machine.mjs: ${e.problems.join("; ")}`, 2);
+  }
+}
+
+/** What `find_repo` finds: the main checkout (empty outside a repo), `.loops`, and the environment after its exports. */
+export interface Repo {
+  main: string;
+  loops: string;
+  env: Env;
+}
+
+/**
+ * `find_repo` with no folder: from HERE (the folder the command runs in) and ENV, the
+ * repo's main checkout and `.loops` folder, with `RISA_MAIN`, and `RISA_CONFIG` with its
+ * mark `RISA_CONFIG_FOUND`, set in a copy of ENV as `lib.sh` exports them. LOOPS is the
+ * tool's `loops/` folder (`loops_lib_dir`). Throws a HereError (code 2) on a machine
+ * config that doesn't load.
+ */
+export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Repo {
+  const out: Env = { ...env };
+  let from = "";
+  let listedConfig = "";
+  let cwd = here;
+  let pinned = "";
+  if (out.RISA_MAIN && isDir(out.RISA_MAIN) && git(here, ["rev-parse", "--git-dir"]) === null) {
+    cwd = out.RISA_MAIN;
+    pinned = out.RISA_MAIN;
+  }
+  const machineFile = out.RISA_MACHINE_CONFIG ?? `${out.HOME ?? ""}/.risa/machine.json`;
+  if (machineFile && isFile(resolve(here, machineFile))) {
+    const listed = machineRepo(cwd, here, machineFile);
+    if (listed) ({ main: from, config: listedConfig } = listed);
+  }
+  if (!from && installed(loops, out)) {
+    const at = checkoutRoot(cwd);
+    if (at && (isFile(join(at, "risa.json")) || isFile(join(at, ".risa", "config.json")))) from = at;
+  }
+  if (pinned) {
+    from ||= pinned;
+    for (const c of [join(from, ".risa", "config.json"), join(from, "risa.json")])
+      if (!listedConfig && isFile(c)) listedConfig = c;
+  }
+  const main = mainOf(from || loops) ?? "";
+  if (main) out.RISA_MAIN = main;
+  if (
+    listedConfig &&
+    isFile(listedConfig) &&
+    (!out.RISA_CONFIG || out.RISA_CONFIG === (out.RISA_CONFIG_FOUND ?? ""))
+  ) {
+    out.RISA_CONFIG = listedConfig;
+    out.RISA_CONFIG_FOUND = listedConfig;
+  }
+  if (out.RISA_CONFIG && out.RISA_CONFIG === (out.RISA_CONFIG_FOUND ?? "")) {
+    const own = ownConfigElsewhere(out.RISA_CONFIG, here);
+    if (own) {
+      out.RISA_CONFIG = own;
+      out.RISA_CONFIG_FOUND = own;
+    }
+  }
+  return { main, loops: `${main}/.loops`, env: out };
+}
+
+/**
+ * The project config `lib.sh` loads (config.mjs's loader, from HERE with ENV after
+ * findRepo). Throws a HereError (code 1) with the loader's lines and `lib.sh`'s.
+ */
+export function hereConfig(here: string, env: Env, loops: string = LOOPS_DIR): Record<string, any> {
+  try {
+    return loadConfig({ path: configPath(env, here, join(loops, "..")), env }).config;
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    throw new HereError(`${e.message}\n${CONFIG_LINE}`, 1);
+  }
+}
+
+/** The branch prefixes `topic_of` reads, from a loaded config. */
+export interface Prefixes {
+  prd: string;
+  slice: string;
+}
+
+/** The `prd` and `slice` branch prefixes of CONFIG. */
+export function prefixesOf(config: Record<string, any>): Prefixes {
+  const one = (kind: string): string => {
+    const v = getValue(config, `branches.prefixes.${kind}`).value;
+    return typeof v === "string" ? v : "";
+  };
+  return { prd: one("prd"), slice: one("slice") };
+}
+
+/** `here_name`: the name of the `.loops` worktree DIR is in (LOOPS: the repo's `.loops`), or null. */
+export function hereName(dir: string, loops: string): string | null {
+  const top = git(dir, ["rev-parse", "--show-toplevel"]);
+  return top !== null && top.startsWith(`${loops}/`) ? basename(top) : null;
+}
+
+/** `topic_of`: the PRD topic of a worktree name or a branch (prd/x, slice/x/3, x → x). */
+export function topicOf(name: string, loops: string, prefixes: Prefixes): string {
+  const b = git(`${loops}/${name}`, ["branch", "--show-current"]) ?? name;
+  const { prd, slice } = prefixes;
+  if (b.startsWith(slice) && b.slice(slice.length).includes("/")) {
+    const rest = b.slice(slice.length);
+    return rest.slice(0, rest.lastIndexOf("/"));
+  }
+  if (b.startsWith(prd)) return b.slice(prd.length);
+  return name;
+}
+
+/**
+ * `here_session` (prd.sh's, for the notice board): `RISA_SESSION`, else a plan
+ * worktree's name, else `prd-<topic>` in a worktree; null outside one.
+ */
+export function hereSession(dir: string, env: Env, loops: string, prefixes: Prefixes): string | null {
+  if (env.RISA_SESSION) return env.RISA_SESSION;
+  const h = hereName(dir, loops);
+  if (!h) return null;
+  return h.startsWith("plan-") ? h : `prd-${topicOf(h, loops, prefixes)}`;
+}
+
+/** A file's text with its trailing newlines dropped (as `$(cat …)`), or null when it can't be read. */
+const catText = (path: string): string | null => {
+  try {
+    return readFileSync(path, "utf8").replace(/\n+$/, "");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * `use_node`'s folder: the bin folder it would put first on PATH for the Node DIR's
+ * `.nvmrc` asks for (else MAIN's, else 24), or null when the `node` on ENV's PATH is
+ * already that one, there is none, or nvm has no such Node.
+ */
+export function nodeDir(dir: string, main: string, env: Env): string | null {
+  let want = catText(join(dir, ".nvmrc")) ?? catText(`${main}/.nvmrc`) ?? "24";
+  if (want.startsWith("v")) want = want.slice(1);
+  let have: string;
+  try {
+    have = execFileSync("node", ["-v"], {
+      encoding: "utf8",
+      env,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).replace(/\n+$/, "");
+  } catch {
+    return null;
+  }
+  if (have === `v${want}` || have.startsWith(`v${want}.`)) return null;
+  return nvmNode(want, env);
+}
+
+/** Everything `lib.sh` works out as it is sourced, from PWD and ENV. */
+export interface Here extends Repo {
+  dir: string;
+  config: Record<string, any>;
+  prefixes: Prefixes;
+}
+
+/**
+ * The setup `lib.sh` runs as it is sourced: the gone-folder rule, `find_repo`, the
+ * config. PWD is the shell's folder (gone or not). Throws a HereError where `lib.sh` exits.
+ */
+export function here(pwd: string, env: Env, loops: string = LOOPS_DIR): Here {
+  const gone = goneCwd(pwd, env);
+  const start: Env = { ...env };
+  if (gone.mark === undefined) delete start.RISA_GONE_CWD;
+  else start.RISA_GONE_CWD = gone.mark;
+  const repo = findRepo(gone.dir, start, loops);
+  const config = hereConfig(gone.dir, repo.env, loops);
+  return { ...repo, dir: gone.dir, config, prefixes: prefixesOf(config) };
+}
+
+/** The variables `lib.sh` exports, in order. */
+export const EXPORTS = ["RISA_MAIN", "RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_GONE_CWD"] as const;
+
+/** One fact's printed lines for the command (none: empty). */
+export function factText(fact: string, h: Here): string {
+  const line = (v: string | null): string => (v ? `${v}\n` : "");
+  if (fact === "dir") return line(h.dir);
+  if (fact === "main") return line(h.main);
+  if (fact === "loops") return line(h.loops);
+  if (fact === "env")
+    return EXPORTS.filter((k) => h.env[k] !== undefined)
+      .map((k) => `${k}=${h.env[k]}\n`)
+      .join("");
+  if (fact === "hereName") return line(hereName(h.dir, h.loops));
+  if (fact === "hereSession") return line(hereSession(h.dir, h.env, h.loops, h.prefixes));
+  if (fact === "nodeDir") return line(nodeDir(h.dir, h.main, h.env));
+  if (fact.startsWith("topicOf=")) return line(topicOf(fact.slice("topicOf=".length), h.loops, h.prefixes));
+  throw new Error(`here.ts: unknown fact ${fact}`);
+}
+
+/** The shell's folder: PWD when it names the folder Node runs in (or Node's is gone), else Node's. */
+function shellDir(): string {
+  const pwd = process.env.PWD;
+  let cwd: string;
+  try {
+    cwd = process.cwd();
+  } catch {
+    return pwd ?? "/";
+  }
+  return pwd && realOr(pwd) === cwd ? pwd : cwd;
+}
+
+if (isMain(import.meta.url)) {
+  const facts = process.argv.slice(2);
+  if (!facts.length) {
+    process.stderr.write("usage: node loops/here.ts <fact>…\n");
+    process.exit(2);
+  }
+  try {
+    const pwd = shellDir();
+    const gone = goneCwd(pwd, process.env);
+    if (gone.dir !== pwd) process.chdir(gone.dir);
+    const h = here(pwd, process.env);
+    let out = "";
+    for (const f of facts) out += (facts.length > 1 ? `== ${f}\n` : "") + factText(f, h);
+    process.stdout.write(out);
+  } catch (e) {
+    if (!(e instanceof HereError)) throw e;
+    process.stderr.write(`${e.message}\n`);
+    process.exit(e.code);
+  }
+}
