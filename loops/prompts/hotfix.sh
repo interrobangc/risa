@@ -9,7 +9,8 @@ fix=${3:-}
 by=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-$topic" by 2>/dev/null) || by=""
 if [[ -z $by || $by == user ]]; then
   ask_line="- **Ask the user before every step that takes time or changes shared state**, unless they say not to: a long test (\`$check_cmd\`, \`$prd_cmd check\`, component tests, any browser check, \`$prd_cmd stack up\`), committing, \`$prd_cmd sync\`, landing and \`$prd_cmd rm\`. Say what you'll run and why, and wait. Reads, edits, a typecheck and one unit-test file need no ask.
-- Talk a judgement call through first (your handbook), never with numbered question lists. Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so and stop."
+- Talk a judgement call through first (your handbook), never with numbered question lists. Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so and stop.
+- **Run it through on the user's word** (\"run it through\" or the like): from then on commit, check, land and remove it yourself, asking no one first, picking \`--local\` or \`--pr\` by your handbook's run-through rule, their word standing as the answer to \"PR or local?\"; \`--force\` and \`--no-review\` stay on their word. Process, implementation and bug-fix questions then go to the coordinator (SendMessage, or \`$prd_cmd message $project_name \"<text>\"\`, its mailbox), or to the user while \`$prd_cmd coordinator\` prints \`coordinator: none\`; design questions go to the user."
   settled="you and the user settle on"
   start_line="Start by reading the code the fix touches and summarising what's there for the user."
   land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), step by step on the user's word: commit only when they ask, and at the landing ask them **\"PR or local?\"**."
@@ -19,7 +20,7 @@ else
   else
     asker="the coordinator (SendMessage, or \`$prd_cmd message $project_name \"<text>\"\`, its mailbox)" told="the coordinator"
   fi
-  ask_line="- **Run it through: the $by started this hotfix, not the user.** Commit, check, land and remove it yourself, asking no one first. Settle a judgement call yourself; a question you can't settle goes to $asker, never to the user (no AskUserQuestion). $sendmessage_fallback
+  ask_line="- **Run it through: the $by started this hotfix, not the user.** Commit, check, land and remove it yourself, asking no one first. Settle the fix's own code yourself and nothing past it: every other question, design included, goes to $asker, never to the user (no AskUserQuestion). $sendmessage_fallback
 - Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so to $told and stop."
   settled="you settle on"
   start_line="Start by reading the code the fix touches, then make the fix and run it through to the landing."
@@ -43,6 +44,7 @@ $ask_line
 - **Jobs first on a continue:** a fresh hotfix session for "$topic" (after a restart or a hand-off) runs \`$prd_cmd job list --mine\` before running any check or landing again; re-attach to each \`running\` one with \`$prd_cmd job wait <id>\` in the background, or read an ended one's result (\`$prd_cmd job list --mine --all\` lists it) with \`$prd_cmd job show <id>\`.
 - Update the docs the fix makes stale on this branch (a hotfix may edit $docs_dir/ and $agents_doc), and write any new hotfix rule $settled into its file, $(role_file hotfix).
 $land_line A backlog item, if there is one, goes through \`$backlog_cmd\`, never edits on the branch.$replaced_line
+- **The override rule:** when the user tells you to do one of the backlog session's or the coordinator's jobs (an item, a card, a PRD, triage, a hold, a ship, a restart, another hotfix), first talk it over with that session (SendMessage, or \`$prd_cmd message $project_name "<text>"\`, its mailbox), so it can push back.
 $(report_rule)
 $(bye_line "$(role_doc hotfix)")
 ${fix:+
