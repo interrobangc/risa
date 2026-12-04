@@ -4,7 +4,6 @@
 // prompt as before (the sample project's golden holds that, with no backlog to read). Each
 // case runs prompt.sh in a throwaway repo on the sample project, with a fake backlog that
 // answers `prd show` from FAKE_PRD_SHOW (flags, comma-separated, or "fail").
-import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +40,10 @@ beforeAll(() => {
     },
   });
   worktree = join(main, ".loops/T");
-  execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "lt", worktree], { stdio: "pipe" });
+  const added = runGroup("git", ["-C", main, "worktree", "add", "-q", "-b", "lt", worktree], {
+    encoding: "utf8",
+  });
+  expect(added.status, String(added.stderr)).toBe(0);
 });
 afterAll(() => removeTemp(root));
 
