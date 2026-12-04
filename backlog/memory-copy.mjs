@@ -31,17 +31,19 @@ import { storeFor } from "./inbox-store.mjs";
 export const INDEX = "MEMORY.md";
 /** A live holder's lock is waited on this long, then the sync is skipped (`busy`). */
 export const LOCK_WAIT_MS = 5_000;
+/** A session start skips the store when the base's read is younger than this and nothing changed. */
+export const FRESH_MS = 10 * 60_000;
 
 /** @typedef {Record<string, string>} Files a memory folder's files: name to text */
 /** @typedef {Record<string, string | null>} Changes name to the text to write, or null to delete */
 /** @typedef {{ read: string | null, files: Files }} Base */
 /**
  * @typedef {{ env?: Record<string, string | undefined>, configDir?: string,
- *   log?: (line: string) => void, sleep?: (ms: number) => void, now?: () => Date,
- *   beforeLocal?: () => void, onEdit?: (attempt: number) => void }} Opts
+ *   when?: "start" | "end", log?: (line: string) => void, sleep?: (ms: number) => void,
+ *   now?: () => Date, beforeLocal?: () => void, onEdit?: (attempt: number) => void }} Opts
  */
 /**
- * @typedef {{ status: "off" | "no-store" | "busy" | "synced", commit?: string | null,
+ * @typedef {{ status: "off" | "no-store" | "busy" | "fresh" | "unchanged" | "synced", commit?: string | null,
  *   sent?: string[], taken?: string[], kept?: string[], copies?: string[], lines: string[] }} Result
  */
 
@@ -413,7 +415,9 @@ export function status(config, main, { env = process.env, configDir } = {}) {
  * in one commit (the merge in the write's edit, rerun on a fresh tip), then the local
  * files, then the base. Returns `off`, `no-store`, `busy` (a live sync held the lock
  * past LOCK_WAIT_MS) or `synced`. A store that can't be reached throws, nothing local
- * written. BEFORELOCAL and ONEDIT are a test's seams.
+ * written. WHEN (a session's start or end, session.sh) skips the store when the local
+ * files match the base: at `end` always (`unchanged`), at `start` only while the base's
+ * read is under FRESH_MS old (`fresh`). BEFORELOCAL and ONEDIT are a test's seams.
  * @param {Record<string, any>} config a valid config
  * @param {string} main the project's main checkout
  * @param {Opts} [opts]
@@ -422,13 +426,20 @@ export function status(config, main, { env = process.env, configDir } = {}) {
 export function sync(
   config,
   main,
-  { env = process.env, configDir, log, sleep, now = () => new Date(), beforeLocal, onEdit } = {},
+  { env = process.env, configDir, when, log, sleep, now = () => new Date(), beforeLocal, onEdit } = {},
 ) {
   if (env.RISA_MEMORY_SYNC === "off")
     return { status: "off", lines: ["memory sync is off (RISA_MEMORY_SYNC)"] };
   const at = storeOf(config);
   if (!at) return { status: "no-store", lines: ["no store: memory isn't synced"] };
   const dir = memoryDir(main, { env, configDir });
+  if (when && matchesBase(dir)) {
+    if (when === "end") return { status: "unchanged", lines: ["memory unchanged: nothing to send"] };
+    const read = Date.parse(readBase(dir)?.read ?? "");
+    const age = now().getTime() - read;
+    if (age >= 0 && age < FRESH_MS)
+      return { status: "fresh", lines: ["memory fresh: the store was read under ten minutes ago"] };
+  }
   const lockFile = lockPath(dir);
   if (!lock(lockFile, LOCK_WAIT_MS, sleep))
     return { status: "busy", lines: [`memory sync skipped: another sync holds ${lockFile}`] };

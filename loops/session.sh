@@ -62,6 +62,10 @@
 # release are skipped and the start goes on; the permission mode, claude-session
 # and the record stop it, as their failures do (RISA-1963).
 #
+# Memory: with an inbox store, `backlog memory sync --when start` runs before every launch
+# (tab or headless) and `--when end` after a tab session ends, in the session's config
+# folder; a failure is one `memory: not synced (<reason>)` line, never the session's.
+#
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
 # slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
 # tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
@@ -438,6 +442,47 @@ fi
 # managed session drops of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
 if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
 
+# The project's Claude memory through its store (backlog/memory-copy.mjs, `backlog memory
+# sync`), in the config folder settled above: before every launch, tab or headless, and
+# after a tab session ends. --when lets it skip the store when nothing changed (at a
+# start, only while its last read is under ten minutes old). A failure (no network, a
+# refusal) is one line and the session starts or ends as usual; after a failed start the
+# end doesn't try again (one line a session, and no second wait on a store that was
+# down: the next start sends what changed). A project with no inbox store, or
+# RISA_MEMORY_SYNC=off, runs no process for it.
+#   memory_sync WHEN → the sync, its failure printed as one line; always returns 0
+memory_run() {
+  local dir=()
+  [[ -z ${CLAUDE_CONFIG_DIR:-} ]] || dir=(--config-dir "$CLAUDE_CONFIG_DIR")
+  cd "${main:-$PWD}" && backlog_run memory sync --when "$1" --quiet ${dir[@]+"${dir[@]}"} 2>&1
+}
+memory_failed=""
+memory_sync() {
+  local rc=0 out reason
+  [[ ${RISA_MEMORY_SYNC:-} != off && -z $memory_failed ]] || return 0
+  [[ -n $(config_get inbox.repo 2> /dev/null || true) ]] || return 0
+  if [[ $1 == start ]]; then
+    bounded memory "it starts with the memory folder as it is" memory_run "$1" || rc=$?
+    out=$bounded_out
+    if ((rc == 124)); then memory_failed=1; return 0; fi
+  else
+    out=$(memory_run "$1" < /dev/null) || rc=$?
+  fi
+  if ((rc)); then
+    memory_failed=1
+    # The reason: the command's own line (`backlog: …`), else its last line.
+    reason=$(grep -m1 '^backlog: ' <<< "$out" || true)
+    [[ -n $reason ]] || reason=$(grep -v '^[[:space:]]*$' <<< "$out" | tail -n 1 || true)
+    reason=${reason#backlog: }
+    echo "memory: not synced (${reason:-exit $rc})" >&2
+  elif [[ -n $out ]]; then
+    printf '%s\n' "$out" >&2
+  fi
+  return 0
+}
+memory_sync start
+start_step memory
+
 # Headless: the background launch, then the record from what it printed, and done.
 if $headless; then
   if $resume; then
@@ -502,4 +547,5 @@ else
     echo "session.sh: couldn't record the end of $name" >&2
   fi
 fi
+memory_sync end
 exit "$code"
