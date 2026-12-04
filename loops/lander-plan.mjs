@@ -1,0 +1,871 @@
+// The lander's steps (fix-lander, PRD _The wave record_ and _The steps_), as pure functions:
+// nothing here reads a file, a clock or the hub. `nextSteps` is the only code that chooses a
+// step; `applyResult` the only code that changes a wave record's content.
+//
+//   newWave({ project, topic, wave, slices, subject, machine, now })   the record a start writes
+//   nextSteps(wave, facts)                  the steps to take now (run twice on the same facts: none twice)
+//   applyResult(wave, step, result, now)    the record after STEP ended with RESULT (a new object)
+//   judgmentHits(files, prefixes)           the files at or below a paths.judgment prefix
+//   writeStatusRows(planText, wave)         the plan with the wave's _Status_ rows written
+//
+// A step is `{ kind, slice?, key?, ... }`, kind one of KINDS. A job step (JOB_KINDS) is started
+// as a job: its handler reports `{ job: <id> }`, and the job's end comes back through the facts
+// (`facts.jobs[id]`: `{ state: "live" | "ended" | "lost", exit?, cause?, why? }`, an id not
+// there still running). A step with `record: true` is one the runner hands straight to
+// `applyResult` with no handler run: a job's end (`ended`), a note, a hand-back asked for.
+// Two steps come from commands, never from `nextSteps`: `resolve` (`risa lander resolve`) and
+// `hand-back` with `ask` (`risa lander back`).
+//
+// The facts (each optional unless named):
+//   now (ms, needed); row: the topic's row ({ lander }), null when it couldn't be read;
+//   judgment: paths.judgment prefixes; codexOut: the Codex mark is set (out of credits);
+//   markdownOnly: the wave's diff is Markdown only; mergeHalfDone: a merge stands half done in
+//   the topic's worktree; jobs: { [id]: { state, exit, cause, why } };
+//   agents: { [id]: { state: "live" | "ended" } } (wakes, review agents; an id not there is live);
+//   asks: { [id]: { open, answer } };
+//   slices: { [n]: { handoff: { final, head, at }, tip, clean, check: { head, pass },
+//     review: { head, verdict: "pass" | "send-back", at }, files: [...],
+//     session: { live, started, rotating }, watch: { action, since }, limitMark } }.
+import {
+  CODEX_WAITS,
+  EXCEPTIONS,
+  ROTATING_GRACE_MS,
+  STUCK_MS,
+  WAKE_CAP,
+  WAKE_TRIES,
+  landRefusal,
+} from "./lander-exceptions.mjs";
+
+export const KINDS = [
+  "check",
+  "restart",
+  "review",
+  "merge",
+  "done",
+  "raise",
+  "wake",
+  "pr",
+  "codex",
+  "land",
+  "after-land",
+  "stop",
+  "hand-back",
+  "force-back",
+];
+export const JOB_KINDS = ["check", "pr", "codex", "land", "after-land", "hand-back"];
+/** The step lines a record keeps. */
+export const LINES_KEPT = 200;
+const FINAL = ["landed", "back"];
+
+/**
+ * @typedef {{ kind: string, slice?: number | null, key?: string, record?: boolean, [k: string]: any }} Step
+ * @typedef {Record<string, any>} Wave
+ * @typedef {Record<string, any>} Facts
+ */
+
+const ms = (/** @type {any} */ t) => (t == null ? null : typeof t === "number" ? t : Date.parse(t));
+const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+/** Whether time A is later than B (no B: yes). */
+const later = (/** @type {any} */ a, /** @type {any} */ b) =>
+  b == null || (ms(a) ?? -Infinity) > (ms(b) ?? -Infinity);
+
+/**
+ * The record a start writes. SLICES: numbers, or `{ n, id, title }`.
+ * @param {{ project: string, topic: string, wave: number, slices: (number | { n: number, id?: string, title?: string })[],
+ *   subject?: string, machine: string, now: number }} a
+ * @returns {Wave}
+ */
+export function newWave({ project, topic, wave, slices, subject, machine, now }) {
+  const list = slices.map((s) => (typeof s === "number" ? { n: s } : s)).sort((a, b) => a.n - b.n);
+  const ids = list.map((s) => s.id).filter(Boolean);
+  return {
+    v: 1,
+    project,
+    topic,
+    wave,
+    startedAt: iso(now),
+    machine,
+    subject: subject || `fix(${topic}): wave ${wave}${ids.length ? ` (${ids.join(", ")})` : ""}`,
+    state: "running",
+    slices: list.map((s) => ({
+      n: s.n,
+      id: s.id ?? null,
+      title: s.title ?? null,
+      state: "working",
+      head: null,
+      mergeSha: null,
+      restartAt: null,
+      limited: false,
+      limitedRestarted: false,
+      passed: {},
+      reviewAgent: null,
+      reviewEnds: 0,
+      reviewSince: null,
+      reason: null,
+    })),
+    exceptions: [],
+    nextException: 1,
+    landing: { pr: null, codex: null, codexRuns: 0, noReview: false, refusals: 0, busyRuns: 0, landed: null },
+    jobs: {},
+    wakes: 0,
+    backAsked: null,
+    stopped: [],
+    lines: [],
+    lastStepAt: iso(now),
+  };
+}
+
+/** The files at or below one of PREFIXES (a path equal to a prefix, or under it). */
+export function judgmentHits(/** @type {string[]} */ files, /** @type {string[]} */ prefixes) {
+  const ps = (prefixes ?? []).map((p) => p.replace(/\/+$/, "")).filter(Boolean);
+  return (files ?? []).filter((f) => ps.some((p) => f === p || f.startsWith(`${p}/`)));
+}
+
+// ---- reading the facts ----------------------------------------------------------
+
+const jobOf = (/** @type {Facts} */ facts, /** @type {string} */ id) => facts.jobs?.[id] ?? { state: "live" };
+const agentLive = (/** @type {Facts} */ facts, /** @type {string | null | undefined} */ id) =>
+  id != null && (facts.agents?.[id]?.state ?? "live") === "live";
+const sliceFacts = (/** @type {Facts} */ facts, /** @type {number} */ n) => facts.slices?.[n] ?? {};
+const openOf = (/** @type {Wave} */ wave) =>
+  wave.exceptions.filter((/** @type {any} */ e) => e.state === "open");
+const lastWake = (/** @type {any} */ ex) => (ex.wakes.length ? ex.wakes[ex.wakes.length - 1] : null);
+
+/** The live wakes of the wave, not stopped. */
+function liveWakes(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
+  return wave.exceptions
+    .map(lastWake)
+    .filter((/** @type {any} */ id) => id && agentLive(facts, id) && !wave.stopped.includes(id));
+}
+
+/**
+ * Where the job for KEY stands: none started, live, ended (exit), lost, or ended in 75 (given
+ * again, not lost).
+ */
+function jobStand(/** @type {Wave} */ wave, /** @type {Facts} */ facts, /** @type {string} */ key) {
+  const rec = wave.jobs[key];
+  if (!rec) return { status: "none" };
+  const f = jobOf(facts, rec.id);
+  if (f.state === "lost") return { status: "lost", rec };
+  if (f.state !== "ended") return { status: "live", rec };
+  return { status: "ended", rec, exit: Number(f.exit), cause: f.cause ?? null, why: f.why ?? null };
+}
+
+/**
+ * The generic part of a job step: null when there's none to read (start one), [] while it
+ * runs, the step given again (lost once; exit 75 where 75 means "couldn't get the lock"), or
+ * `unrecognised` (lost twice; a hand-back's: `force-back`). Else { ended } for the caller.
+ */
+function jobGate(
+  /** @type {Wave} */ wave,
+  /** @type {Facts} */ facts,
+  /** @type {string} */ key,
+  /** @type {Step} */ step,
+  { own75 = false } = {},
+) {
+  const s = jobStand(wave, facts, key);
+  if (s.status === "none") return { start: true };
+  if (s.status === "live") return { steps: [] };
+  if (s.status === "lost") {
+    if ((s.rec.lost ?? 0) >= 1)
+      return {
+        steps: [
+          step.kind === "hand-back"
+            ? { kind: "force-back", key, slice: null }
+            : raise("unrecognised", step.slice ?? null, `the ${step.kind} job was lost twice`, {
+                jobKey: key,
+              }),
+        ],
+      };
+    return { steps: [{ ...step, key, lost: true }] };
+  }
+  if (s.exit === 75 && !own75) return { steps: [{ ...step, key, again: true }] };
+  return { ended: s };
+}
+
+/** A raise step. */
+function raise(
+  /** @type {string} */ name,
+  /** @type {number | null} */ slice,
+  /** @type {any} */ evidence,
+  /** @type {Record<string, any>} */ more = {},
+) {
+  return { kind: "raise", case: name, slice, evidence, ...more };
+}
+
+/** Whether the wave has an exception of NAME on SLICE with KEY, open (or, with any, closed too). */
+const raisedBefore = (
+  /** @type {Wave} */ wave,
+  /** @type {string} */ name,
+  /** @type {number | null} */ slice,
+  /** @type {string} */ key,
+) => wave.exceptions.some((/** @type {any} */ e) => e.case === name && e.slice === slice && e.key === key);
+
+// ---- one slice ------------------------------------------------------------------
+
+/** The review step for SLICE at HEAD: [] passed, a step, or null to wait. */
+function reviewFor(
+  /** @type {Wave} */ wave,
+  /** @type {any} */ slice,
+  /** @type {Facts} */ facts,
+  /** @type {string} */ head,
+) {
+  if (slice.passed.review === head) return [];
+  const rv = sliceFacts(facts, slice.n).review;
+  if (rv && rv.head === head && later(rv.at, slice.reviewSince)) {
+    if (rv.verdict === "pass") return [];
+    if (rv.verdict === "send-back") {
+      const key = `review@${head}@${rv.at ?? ""}`;
+      if (raisedBefore(wave, "send-back", slice.n, key)) return null;
+      return [raise("send-back", slice.n, { head, findings: rv.findings ?? null }, { key })];
+    }
+  }
+  const agent = slice.reviewAgent;
+  if (agent && agent.head === head && !wave.stopped.includes(agent.id)) {
+    if (agentLive(facts, agent.id)) return null;
+    if (slice.reviewEnds >= 1)
+      return raisedBefore(wave, "unrecognised", slice.n, `review@${head}`)
+        ? null
+        : [
+            raise("unrecognised", slice.n, "the review agent ended twice with no verdict", {
+              key: `review@${head}`,
+            }),
+          ];
+    return [{ kind: "review", slice: slice.n, head, ended: agent.id }];
+  }
+  return [{ kind: "review", slice: slice.n, head }];
+}
+
+/** SLICE's step on its way to its merge: { steps } or { ready: head }. */
+function slicePath(/** @type {Wave} */ wave, /** @type {any} */ slice, /** @type {Facts} */ facts) {
+  const n = slice.n;
+  const f = sliceFacts(facts, n);
+  const none = { steps: [] };
+  if (f.limitMark) {
+    if (slice.limitedRestarted) {
+      const key = `limit@${slice.restartAt}`;
+      return raisedBefore(wave, "stalled", n, key)
+        ? none
+        : { steps: [raise("stalled", n, "stopped by a usage limit a second time", { key })] };
+    }
+    return slice.limited ? none : { steps: [{ kind: "restart", slice: n, record: true, limited: true }] };
+  }
+  if (slice.limited) return { steps: [{ kind: "restart", slice: n }] };
+
+  const h = f.handoff;
+  const fresh = h && h.final && later(h.at, slice.restartAt) && later(h.at, f.session?.started);
+  if (!fresh) {
+    let key = null;
+    if (f.watch?.action) key = `${f.watch.action}@${f.watch.since ?? ""}`;
+    else if (f.session && !f.session.live) {
+      const rotating = ms(f.session.rotating);
+      if (rotating == null || facts.now - rotating >= ROTATING_GRACE_MS)
+        key = `ended@${f.session.started ?? ""}`;
+    }
+    if (!key || raisedBefore(wave, "stalled", n, key)) return none;
+    return {
+      steps: [
+        raise(
+          "stalled",
+          n,
+          f.watch?.action ? `the watch: ${f.watch.action}` : "the session ended with no final hand-off",
+          { key },
+        ),
+      ],
+    };
+  }
+  const head = h.head;
+  if (f.tip != null && head !== f.tip) {
+    const key = `tip@${h.at}`;
+    return raisedBefore(wave, "unrecognised", n, key)
+      ? none
+      : {
+          steps: [
+            raise("unrecognised", n, `the hand-off's head ${head} isn't the branch tip ${f.tip}`, { key }),
+          ],
+        };
+  }
+  if (f.clean === false) {
+    const key = `dirty@${h.at}`;
+    return raisedBefore(wave, "unrecognised", n, key)
+      ? none
+      : { steps: [raise("unrecognised", n, "the slice's worktree isn't clean", { key })] };
+  }
+
+  const checked = slice.passed.check === head || (f.check?.head === head && f.check?.pass === true);
+  if (!checked) {
+    const key = `check:${n}`;
+    const step = { kind: "check", slice: n, head, key };
+    const g = jobGate(wave, facts, key, step);
+    if (g.start) return { steps: [step] };
+    if (g.steps) return { steps: g.steps };
+    const { exit, rec } = g.ended;
+    if (exit === 0) return { steps: [{ ...step, head: rec.head ?? head, record: true, ended: { exit } }] };
+    if (exit === 125) return { steps: [raise("time-gate", n, { exit, head }, { jobKey: key })] };
+    return { steps: [raise("red-check", n, { exit, head }, { jobKey: key })] };
+  }
+
+  const hits = judgmentHits(f.files ?? [], facts.judgment ?? []);
+  if (hits.length && slice.passed.judgment !== head)
+    return { steps: [raise("judgment-path", n, { paths: hits, head }, { key: `judgment@${head}` })] };
+
+  if (facts.codexOut) {
+    const r = reviewFor(wave, slice, facts, head);
+    if (r === null) return none;
+    if (r.length) return { steps: r };
+  }
+  return { ready: head };
+}
+
+// ---- the exceptions ---------------------------------------------------------------
+
+/** The steps for the open exceptions: a wake each with none live, or a hand-back asked for. */
+function exceptionSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
+  /** @type {Step[]} */
+  const steps = [];
+  let wakes = wave.wakes;
+  for (const ex of openOf(wave)) {
+    let answered = null;
+    if (ex.ask) {
+      const ask = facts.asks?.[ex.ask];
+      if (!ask || ask.open !== false) continue;
+      answered = ex.ask;
+    }
+    const last = lastWake(ex);
+    if (!answered && last && agentLive(facts, last) && !wave.stopped.includes(last)) continue;
+    if ((!answered && ex.tries >= WAKE_TRIES) || wakes >= WAKE_CAP) {
+      const why =
+        wakes >= WAKE_CAP
+          ? `a ${WAKE_CAP + 1}th wake in one wave (${ex.case})`
+          : `a wake ended twice without resolving ${ex.id} (${ex.case})`;
+      return [{ kind: "hand-back", record: true, ask: why, by: "lander" }];
+    }
+    wakes++;
+    steps.push({
+      kind: "wake",
+      exception: ex.id,
+      case: ex.case,
+      slice: ex.slice,
+      brief: EXCEPTIONS[ex.case]?.brief ?? EXCEPTIONS.unrecognised.brief,
+      ...(answered ? { answered, answer: facts.asks[answered].answer ?? null } : {}),
+    });
+  }
+  return steps;
+}
+
+// ---- the wave's landing -------------------------------------------------------------
+
+/** The steps of the landing, once every slice is merged or dropped. */
+function landingSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
+  const L = wave.landing;
+  if (!L.pr) {
+    const step = { kind: "pr", slice: null, subject: wave.subject };
+    const g = jobGate(wave, facts, "pr", step);
+    if (g.start) return [{ ...step, key: "pr" }];
+    if (g.steps) return g.steps;
+    return g.ended.exit === 0
+      ? [{ ...step, key: "pr", record: true, ended: { exit: 0 } }]
+      : [raise("unrecognised", null, `risa pr ended with exit ${g.ended.exit}`, { jobKey: "pr" })];
+  }
+  if (!facts.markdownOnly && !L.noReview && !L.codex) {
+    const step = { kind: "codex", slice: null };
+    const g = jobGate(wave, facts, "codex", step, { own75: true });
+    if (g.start) return [{ ...step, key: "codex" }];
+    if (g.steps) return g.steps;
+    const exit = g.ended.exit;
+    if (exit === 0) return [{ ...step, key: "codex", record: true, ended: { exit } }];
+    if (exit === 1) return [raise("review-finding", null, { why: g.ended.why }, { jobKey: "codex" })];
+    if (exit === 4) return [{ ...step, key: "codex", record: true, ended: { exit } }];
+    if (exit === 2 || exit === 75)
+      return L.codexRuns < CODEX_WAITS
+        ? [{ ...step, key: "codex", again: true }]
+        : [
+            raise("unrecognised", null, `Codex gave no verdict after ${CODEX_WAITS} waits`, {
+              jobKey: "codex",
+            }),
+          ];
+    return [raise("unrecognised", null, `risa review ended with exit ${exit}`, { jobKey: "codex" })];
+  }
+  if (L.noReview) {
+    /** @type {Step[]} */
+    const reviews = [];
+    let waiting = false;
+    for (const s of wave.slices.filter((/** @type {any} */ s) => s.state === "done")) {
+      const r = reviewFor(wave, s, facts, s.head);
+      if (r === null) waiting = true;
+      else reviews.push(...r);
+    }
+    if (reviews.length || waiting) return reviews;
+  }
+  if (!L.landed) {
+    const step = { kind: "land", slice: null, subject: wave.subject, noReview: L.noReview };
+    const g = jobGate(wave, facts, "land", step, { own75: true });
+    if (g.start) return [{ ...step, key: "land" }];
+    if (g.steps) return g.steps;
+    const { exit, cause, why } = g.ended;
+    if (exit === 0) return [{ ...step, key: "land", record: true, ended: { exit } }];
+    const tries = exit === 75 ? L.busyRuns + 1 : L.refusals + 1;
+    const refusal = { cause, exit, why };
+    return landRefusal({ cause, exit, tries }) === "again"
+      ? [{ ...step, key: "land", again: true, refusal }]
+      : [raise("land-refused", null, refusal, { jobKey: "land" })];
+  }
+  return afterLand(wave, facts);
+}
+
+/** The work after a landing, as a job. */
+function afterLand(/** @type {Wave} */ wave, /** @type {Facts} */ facts, more = {}) {
+  const step = { kind: "after-land", slice: null, ...more };
+  const g = jobGate(wave, facts, "after-land", step);
+  if (g.start) return [{ ...step, key: "after-land" }];
+  if (g.steps) return g.steps;
+  return g.ended.exit === 0
+    ? [{ ...step, key: "after-land", record: true, ended: { exit: 0 } }]
+    : [
+        raise("unrecognised", null, `the work after the landing ended with exit ${g.ended.exit}`, {
+          jobKey: "after-land",
+        }),
+      ];
+}
+
+// ---- a hand-back asked for -----------------------------------------------------------
+
+function backSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
+  /** @type {{ kind: string, id: string, slice: number | null }[]} */
+  const live = [];
+  for (const ex of wave.exceptions) {
+    const id = lastWake(ex);
+    if (id && agentLive(facts, id) && !wave.stopped.includes(id))
+      live.push({ kind: "wake", id, slice: ex.slice });
+  }
+  for (const s of wave.slices) {
+    const id = s.reviewAgent?.id;
+    if (id && agentLive(facts, id) && !wave.stopped.includes(id))
+      live.push({ kind: "review", id, slice: s.n });
+  }
+  for (const [key, rec] of Object.entries(wave.jobs)) {
+    if (!(key.startsWith("check:") || key === "codex")) continue;
+    if (jobStand(wave, facts, key).status === "live" && !wave.stopped.includes(rec.id))
+      live.push({ kind: key === "codex" ? "codex" : "check", id: rec.id, slice: rec.slice ?? null });
+  }
+  /** @type {Step[]} */
+  const steps = live.length ? [{ kind: "stop", slice: null, ids: live.map((l) => l.id), what: live }] : [];
+  const land = jobStand(wave, facts, "land");
+  if (wave.landing.landed || (land.status === "ended" && land.exit === 0))
+    return [...steps, ...afterLand(wave, facts, { dropBack: true })];
+  if (land.status === "live" || live.length) return steps;
+  const step = { kind: "hand-back", slice: null, why: wave.backAsked.why };
+  const g = jobGate(wave, facts, "hand-back", step);
+  if (g.start) return [{ ...step, key: "hand-back" }];
+  if (g.steps) return g.steps;
+  return g.ended.exit === 0
+    ? [{ ...step, key: "hand-back", record: true, ended: { exit: 0 } }]
+    : [{ kind: "force-back", key: "hand-back", slice: null, exit: g.ended.exit }];
+}
+
+// ---- the steps --------------------------------------------------------------------
+
+/**
+ * The steps to take now, in order.
+ * @param {Wave} wave @param {Facts} facts @returns {Step[]}
+ */
+export function nextSteps(wave, facts) {
+  if (FINAL.includes(wave.state)) return [];
+  if (facts.row == null) return [];
+  if (wave.backAsked) return backSteps(wave, facts);
+  if (facts.row.lander === false)
+    return [{ kind: "hand-back", record: true, ask: "the topic's row lost the lander flag", by: "lander" }];
+
+  const wakeLive = liveWakes(wave, facts).length > 0;
+  const begun = openMerge(wave);
+  if (facts.mergeHalfDone && begun && !wakeLive)
+    return [{ kind: "merge", slice: begun.slice, abort: true, id: begun.id }];
+
+  /** @type {Step[]} */
+  const steps = [];
+  /** @type {Step[]} */
+  const merges = [];
+  const open = openOf(wave);
+  for (const slice of wave.slices) {
+    if (slice.state === "dropped" || slice.state === "done") continue;
+    if (slice.state === "merged") {
+      steps.push({ kind: "done", slice: slice.n, id: slice.id, sha: slice.mergeSha });
+      continue;
+    }
+    if (open.some((/** @type {any} */ e) => e.slice === slice.n)) continue;
+    const p = slicePath(wave, slice, facts);
+    if (p.steps) steps.push(...p.steps);
+    else if (p.ready && !wakeLive)
+      merges.push({
+        kind: "merge",
+        slice: slice.n,
+        head: p.ready,
+        subject: `fix(${wave.topic}): ${slice.title ?? `slice ${slice.n}`} (slice ${slice.n}${slice.id ? `, ${slice.id}` : ""})`,
+      });
+  }
+  steps.push(...merges);
+  const ex = exceptionSteps(wave, facts);
+  if (ex.some((s) => s.kind === "hand-back")) return ex;
+  steps.push(...ex);
+
+  const settled = wave.slices.every((/** @type {any} */ s) => s.state === "done" || s.state === "dropped");
+  const merged = wave.slices.some((/** @type {any} */ s) => s.state === "done");
+  if (settled && merged && open.length === 0) steps.push(...landingSteps(wave, facts));
+
+  if (steps.length === 0 && stuck(wave, facts)) {
+    const key = `stuck@${wave.lastStepAt}`;
+    if (!raisedBefore(wave, "unrecognised", null, key))
+      steps.push(raise("unrecognised", null, "no step for two hours with nothing running", { key }));
+  }
+  return steps;
+}
+
+/** Whether the wave has had no step for STUCK_MS with nothing running, no ask open and no slice limited. */
+function stuck(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
+  if (facts.now - (ms(wave.lastStepAt) ?? facts.now) < STUCK_MS) return false;
+  const working = wave.slices.filter((/** @type {any} */ s) => !["done", "dropped"].includes(s.state));
+  if (working.some((/** @type {any} */ s) => sliceFacts(facts, s.n).session?.live)) return false;
+  if (working.some((/** @type {any} */ s) => s.limited || sliceFacts(facts, s.n).limitMark)) return false;
+  if (Object.keys(wave.jobs).some((k) => jobStand(wave, facts, k).status === "live")) return false;
+  if (liveWakes(wave, facts).length) return false;
+  if (wave.slices.some((/** @type {any} */ s) => s.reviewAgent && agentLive(facts, s.reviewAgent.id)))
+    return false;
+  if (openOf(wave).some((/** @type {any} */ e) => e.ask && facts.asks?.[e.ask]?.open !== false)) return false;
+  if (Object.values(facts.asks ?? {}).some((/** @type {any} */ a) => a?.open)) return false;
+  return true;
+}
+
+/** The newest merge-begun line with no result line, or null: the lander's own half-done merge. */
+export function openMerge(/** @type {Wave} */ wave) {
+  const ended = new Set(
+    wave.lines
+      .filter((/** @type {any} */ l) => l.merge && l.result !== "begun")
+      .map((/** @type {any} */ l) => l.merge),
+  );
+  const begun = wave.lines.filter(
+    (/** @type {any} */ l) => l.merge && l.result === "begun" && !ended.has(l.merge),
+  );
+  return begun.length ? { id: begun[begun.length - 1].merge, slice: begun[begun.length - 1].slice } : null;
+}
+
+// ---- the results --------------------------------------------------------------------
+
+/**
+ * The record after STEP ended with RESULT, at NOW (ms): a new object, WAVE untouched.
+ * A job step's handler reports `{ job }`; a merge `{ begun: id }`, then `{ id, sha }` or
+ * `{ id, conflict: [files] }`, an abort `{ id, aborted: true }`; a wake or review agent
+ * `{ agent }`. A `resolve` step carries `exception`, `by` (pass, retry, send-back, drop, ask),
+ * `reason`, `ask`.
+ * @param {Wave} wave @param {Step} step @param {any} [result] @param {number} [now]
+ * @returns {Wave}
+ */
+export function applyResult(wave, step, result = {}, now = Date.now()) {
+  const w = structuredClone(wave);
+  const at = iso(now);
+  const r = result ?? {};
+  const slice = step.slice == null ? null : w.slices.find((/** @type {any} */ s) => s.n === step.slice);
+  /** @type {string} */
+  let said = r.job ? `job ${r.job}` : "done";
+  /** @type {Record<string, any>} */
+  const line = {};
+  const startJob = () => {
+    const prev = w.jobs[step.key] ?? {};
+    w.jobs[step.key] = {
+      id: r.job,
+      lost: (prev.lost ?? 0) + (step.lost ? 1 : 0),
+      ...(step.head ? { head: step.head } : {}),
+      ...(step.slice != null ? { slice: step.slice } : {}),
+    };
+  };
+
+  switch (step.kind) {
+    case "check":
+      if (step.ended) {
+        delete w.jobs[step.key];
+        slice.passed.check = step.head;
+        said = "passed";
+      } else startJob();
+      break;
+    case "restart":
+      if (step.limited) {
+        slice.limited = true;
+        said = "limited: waits for the reset";
+      } else {
+        if (slice.limited) slice.limitedRestarted = true;
+        slice.limited = false;
+        slice.restartAt = at;
+        slice.passed = {};
+        said = "restarted";
+      }
+      break;
+    case "review":
+      if (step.ended) slice.reviewEnds += 1;
+      else if (slice.reviewAgent?.head !== step.head) slice.reviewEnds = 0;
+      slice.reviewAgent = { id: r.agent, head: step.head };
+      said = `review agent ${r.agent}`;
+      break;
+    case "merge":
+      line.merge = step.id ?? r.id ?? r.begun;
+      if (r.begun) said = "begun";
+      else if (step.abort || r.aborted) said = "aborted";
+      else if (r.conflict) {
+        open(
+          w,
+          { case: "conflict", slice: step.slice, evidence: { files: r.conflict }, head: step.head },
+          at,
+        );
+        said = "conflict";
+      } else {
+        slice.state = "merged";
+        slice.head = step.head;
+        slice.mergeSha = r.sha;
+        said = `merged ${r.sha}`;
+      }
+      if (r.begun) line.merge = r.begun;
+      break;
+    case "done":
+      slice.state = "done";
+      break;
+    case "raise": {
+      if (step.jobKey) delete w.jobs[step.jobKey];
+      const ex = open(
+        w,
+        { case: step.case, slice: step.slice, evidence: step.evidence, key: step.key ?? null },
+        at,
+      );
+      said = `${step.case} ${ex.id}`;
+      break;
+    }
+    case "wake": {
+      const ex = w.exceptions.find((/** @type {any} */ e) => e.id === step.exception);
+      if (step.answered) {
+        ex.ask = null;
+        ex.tries = 0;
+      }
+      ex.wakes.push(r.agent);
+      ex.tries += 1;
+      w.wakes += 1;
+      said = `wake ${r.agent} for ${ex.id}`;
+      break;
+    }
+    case "pr":
+      if (step.ended) {
+        delete w.jobs.pr;
+        w.landing.pr = r.pr ?? true;
+      } else {
+        startJob();
+        w.state = "landing";
+      }
+      break;
+    case "codex":
+      if (step.ended) {
+        delete w.jobs.codex;
+        if (step.ended.exit === 4) {
+          w.landing.noReview = true;
+          said = "out of credits: the diff review, then --no-review";
+        } else {
+          w.landing.codex = "clean";
+          said = "clean";
+        }
+      } else {
+        startJob();
+        w.landing.codexRuns += 1;
+      }
+      break;
+    case "land":
+      if (step.ended) {
+        delete w.jobs.land;
+        w.landing.landed = r.sha ?? true;
+        said = "landed";
+      } else {
+        if (step.refusal) {
+          if (step.refusal.exit === 75) w.landing.busyRuns += 1;
+          else w.landing.refusals += 1;
+          said = `refused (${step.refusal.cause ?? `exit ${step.refusal.exit}`}): again, job ${r.job}`;
+        }
+        startJob();
+      }
+      break;
+    case "after-land":
+      if (step.ended) {
+        delete w.jobs["after-land"];
+        w.state = "landed";
+        if (step.dropBack || w.backAsked) {
+          w.backAsked = null;
+          said = "landed; the hand-back asked for is dropped";
+        } else said = "landed";
+      } else startJob();
+      break;
+    case "stop":
+      w.stopped.push(...(step.ids ?? []));
+      said = `stopped ${(step.ids ?? []).join(", ")}`;
+      break;
+    case "hand-back":
+      if (step.ask) {
+        if (!w.backAsked) w.backAsked = { why: step.ask, by: step.by ?? null, at };
+        said = `hand-back asked: ${step.ask}`;
+      } else if (step.ended) {
+        delete w.jobs["hand-back"];
+        w.state = "back";
+        w.backAsked = null;
+        said = "back";
+      } else startJob();
+      break;
+    case "force-back":
+      delete w.jobs["hand-back"];
+      w.state = "back";
+      w.backAsked = null;
+      said = "back: the hand-back's job was lost twice; Status not written";
+      break;
+    case "resolve":
+      said = resolve(w, step, at);
+      break;
+    default:
+      throw new Error(`applyResult: no step kind ${JSON.stringify(step.kind)}`);
+  }
+  w.lines.push({ at, slice: step.slice ?? null, step: step.kind, result: said, job: r.job ?? null, ...line });
+  if (w.lines.length > LINES_KEPT) w.lines = w.lines.slice(-LINES_KEPT);
+  w.lastStepAt = at;
+  return w;
+}
+
+/** Open an exception on W; returns it. */
+function open(/** @type {Wave} */ w, /** @type {Record<string, any>} */ e, /** @type {string} */ at) {
+  const ex = {
+    id: `e${w.nextException++}`,
+    case: e.case,
+    slice: e.slice ?? null,
+    evidence: e.evidence ?? null,
+    key: e.key ?? null,
+    head: e.head ?? null,
+    at,
+    state: "open",
+    wakes: [],
+    tries: 0,
+    ask: null,
+    by: null,
+  };
+  w.exceptions.push(ex);
+  return ex;
+}
+
+/** A wake's resolve on W; returns the step line's result. */
+function resolve(/** @type {Wave} */ w, /** @type {Step} */ step, /** @type {string} */ at) {
+  if (FINAL.includes(w.state) || w.backAsked)
+    throw new Error(`the wave is ${w.backAsked ? "asked back" : w.state}`);
+  const ex = w.exceptions.find((/** @type {any} */ e) => e.id === step.exception);
+  if (!ex || ex.state !== "open") throw new Error(`no open exception ${step.exception}`);
+  const slice = ex.slice == null ? null : w.slices.find((/** @type {any} */ s) => s.n === ex.slice);
+  const head = step.head ?? ex.evidence?.head ?? ex.head ?? null;
+  const close = () => {
+    ex.state = "closed";
+    ex.by = step.by;
+    ex.closedAt = at;
+  };
+  switch (step.by) {
+    case "pass":
+      close();
+      if (slice && head) {
+        if (ex.case === "red-check" || ex.case === "time-gate") slice.passed.check = head;
+        if (ex.case === "judgment-path") slice.passed.judgment = head;
+        if (ex.case === "send-back") slice.passed.review = head;
+      }
+      if (ex.case === "review-finding") w.landing.codex = "pass";
+      break;
+    case "retry":
+      close();
+      if (slice) {
+        slice.reviewSince = at;
+        slice.reviewEnds = 0;
+      }
+      if (ex.case === "land-refused") {
+        w.landing.refusals = 0;
+        w.landing.busyRuns = 0;
+      }
+      if (ex.case === "review-finding") w.landing.codexRuns = 0;
+      break;
+    case "send-back":
+      close();
+      if (slice) {
+        slice.restartAt = at;
+        slice.passed = {};
+        slice.reason = step.reason ?? null;
+        slice.reviewSince = at;
+        slice.reviewEnds = 0;
+      }
+      break;
+    case "drop":
+      for (const e of w.exceptions)
+        if (e.state === "open" && slice && e.slice === slice.n) {
+          e.state = "closed";
+          e.by = "drop";
+          e.closedAt = at;
+        }
+      close();
+      if (slice) slice.state = "dropped";
+      break;
+    case "ask":
+      ex.ask = step.ask;
+      return `${ex.id} waits on ask ${step.ask}`;
+    default:
+      throw new Error(`resolve: no way ${JSON.stringify(step.by)}`);
+  }
+  return `${ex.id} resolved: ${step.by}${step.reason ? ` (${step.reason})` : ""}`;
+}
+
+// ---- the plan's Status --------------------------------------------------------------
+
+/** A slice's state as the plan's _Status_ table says it. */
+function statusWord(/** @type {Wave} */ wave, /** @type {any} */ s) {
+  if (s.state === "done" || s.state === "merged") return wave.state === "landed" ? "landed" : "merged";
+  if (s.state === "dropped") return "dropped";
+  return wave.state === "back" ? "handed back" : s.state;
+}
+
+/**
+ * PLANTEXT with the wave's rows in its _Status_ table given their state and merge SHA; every
+ * other row and paragraph untouched.
+ * @param {string} planText @param {Wave} wave @returns {string}
+ */
+export function writeStatusRows(planText, wave) {
+  const lines = planText.split("\n");
+  const start = lines.findIndex((l) => /^##\s+Status\s*$/.test(l));
+  if (start < 0) return planText;
+  let end = lines.findIndex((l, i) => i > start && /^##\s/.test(l));
+  if (end < 0) end = lines.length;
+  const cells = (/** @type {string} */ l) =>
+    l
+      .replace(/^\s*\|/, "")
+      .replace(/\|\s*$/, "")
+      .split("|");
+  let cols = null;
+  for (let i = start + 1; i < end; i++) {
+    const l = lines[i];
+    if (!/^\s*\|/.test(l)) {
+      cols = null;
+      continue;
+    }
+    const cs = cells(l);
+    if (!cols) {
+      const names = cs.map((c) => c.trim().toLowerCase());
+      if (names[0] !== "slice") continue;
+      cols = {
+        state: names.findIndex((c) => c === "state"),
+        merge: names.findIndex((c) => c.startsWith("merge")),
+      };
+      continue;
+    }
+    const n = Number(cs[0].trim());
+    const s = wave.slices.find((/** @type {any} */ x) => x.n === n);
+    if (!s || !Number.isInteger(n)) continue;
+    const put = (/** @type {number} */ k, /** @type {string} */ text) => {
+      if (k < 0) return;
+      const width = cs[k].length - 2;
+      cs[k] = ` ${text.padEnd(Math.max(width, 0))} `;
+    };
+    put(cols.state, statusWord(wave, s));
+    put(cols.merge, s.mergeSha ? `\`${String(s.mergeSha).slice(0, 7)}\`` : "—");
+    lines[i] = `|${cs.join("|")}|`;
+  }
+  return lines.join("\n");
+}
