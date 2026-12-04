@@ -13,7 +13,7 @@ import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { SECTION } from "../backlog/registry.mjs";
 import { isTopic } from "./cost.mjs";
-import { plannerModelFor } from "./planner-model.mjs";
+import { plannerModelFor } from "./sessions/planner-model.ts";
 import { tempDir } from "./test-temp.mjs";
 
 const IDENTITY = {
