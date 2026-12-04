@@ -101,7 +101,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
-import { plannerModelFor } from "./planner-model.mjs";
+import { plannerModelFor } from "./sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.mjs";
 import { backlogText } from "../backlog/backlog-home.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";

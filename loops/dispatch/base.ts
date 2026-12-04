@@ -92,7 +92,7 @@ export const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.
 
 /**
  * The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless).
- * MODEL: the planner's (planner-model.mjs) or the orchestrator's (lander-model.mjs), else opus.
+ * MODEL: the planner's (sessions/planner-model.ts) or the orchestrator's (lander-model.mjs), else opus.
  */
 export function sessionLine(s: {
   kind: "prd" | "plan";
