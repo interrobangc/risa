@@ -22,13 +22,16 @@ const assistant = (input, read) =>
   });
 
 const roots = [];
-let main, sessions, transcript;
+let main, sessions, transcript, home;
 beforeEach(() => {
   const root = realpathSync(tempDir("headless-hooks-"));
   roots.push(root);
   main = join(root, "main", ".loops");
   sessions = join(main, ".sessions");
   transcript = join(root, "t.jsonl");
+  // A temp HOME: the hooks read the machine's account and config under it, never the real one's.
+  home = join(root, "home");
+  mkdirSync(home);
   mkdirSync(sessions, { recursive: true });
   writeFileSync(transcript, assistant(100, 50_000));
 });
@@ -44,6 +47,7 @@ const record = (fields) =>
 const headless = () => record({ headless: "true", sessionId: SESSION_ID, bgId: SESSION_ID.slice(0, 8) });
 const env = (extra = {}) => ({
   PATH: process.env.PATH,
+  HOME: home,
   RISA_CONFIG: process.env.RISA_CONFIG,
   RISA_SESSIONS_DIR: sessions,
   RISA_SESSION_NAME: NAME,

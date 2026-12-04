@@ -15,7 +15,7 @@
 // report's part also writes a line before it files, so a rerun after a crash between the filing
 // and its line looks for the report among the topic's asks and files no second; the event is
 // appended `once` on topic and wave. Effects come from DEPS (loops/lander.mjs Deps): `run` is
-// this release's own prd.sh; `appendEvent` may be replaced (tests inject a crash there).
+// this release's own bin/risa; `appendEvent` may be replaced (tests inject a crash there).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

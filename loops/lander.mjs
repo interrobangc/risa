@@ -15,7 +15,7 @@
 // and `commands` (`node lander.mjs <name> …`). A step with no handler is left as it is, with one
 // step line saying so (`unrecognised`).
 //
-// Effects are injected (DEPS): `run(args, { cwd })` runs this release's own prd.sh (the folder
+// Effects are injected (DEPS): `run(args, { cwd })` runs this release's own bin/risa (beside the folder
 // this module is in), never `risa` from the path; `job` starts, lists and stops jobs; `agent`
 // starts a side session; `hub` is the store's hub options; `now()`; `env`; `log(line)`.
 //
@@ -45,7 +45,7 @@ import {
 } from "./lander-store.mjs";
 import { thisMachine } from "./live-backend.mjs";
 import { readRecord, readRecords, writeRecord } from "./sessions.mjs";
-import { lockHolder } from "./state-tender.mjs";
+import { lockHolder } from "./dispatch/state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { readHandoff } from "./slice-handoff.mjs";
 import { readReadings, stallHolds, usageDirOf } from "./usage.mjs";
@@ -56,8 +56,13 @@ import * as stateSeam from "./lander-state.mjs";
 import * as wakeSeam from "./lander-wake.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** This release's own command: every `risa` the lander runs is this one. */
+/** This release's orchestration script, for jobs that run one of its commands (check, lander do). */
 export const PRD_SH = join(HERE, "prd.sh");
+/**
+ * This release's own command: every `risa` the lander runs (deps.run) goes through it, so the
+ * front commands (backlog, job, report), which prd.sh refuses, run too (m1021).
+ */
+export const RISA_BIN = join(HERE, "..", "bin", "risa");
 /** The seams, in a fixed order. */
 export const SEAMS = [stateSeam, wakeSeam, reviewSeam, landSeam, startSeam];
 /** A job part's wait for the lock. */
@@ -169,7 +174,7 @@ export function defaultDeps(over = {}) {
       join(mainDir, ".loops", `${topic}-${n}`),
     run: (/** @type {string[]} */ args, { cwd: at = mainDir } = {}) =>
       spawnOut(
-        spawnSync(PRD_SH, args, { cwd: at, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }),
+        spawnSync(RISA_BIN, args, { cwd: at, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }),
       ),
     git: (/** @type {string[]} */ args, /** @type {string} */ at) =>
       spawnOut(spawnSync("git", args, { cwd: at, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })),
@@ -789,8 +794,10 @@ export function dispatcherRunning(env = process.env, now = Date.now(), { loopsDi
     (env.RISA_SESSIONS_DIR ? dirname(env.RISA_SESSIONS_DIR) : join(mainOf(process.cwd()), ".loops"));
   const lockFile = join(loops, ".dispatch.lock");
   if (!existsSync(lockFile)) return { running: false, why: "no dispatcher is running here (no lock)" };
-  const holder = lockHolder(lockFile);
-  if (!holder) return { running: false, why: "the dispatcher's lock names a dead pid" };
+  // The dispatcher writes its bare pid (dispatch/state.ts), not the tender's JSON (m1021).
+  const pid = lockHolder(lockFile);
+  if (!pid) return { running: false, why: "the dispatcher's lock names a dead pid" };
+  const holder = { pid };
   const state = readJson(join(loops, ".dispatch.json")) ?? {};
   if (state.stopped && (state.stopped.pid == null || state.stopped.pid === holder.pid))
     return {

@@ -193,11 +193,7 @@ function fixture(/** @type {{ machine?: string, dispatch?: any, lockPid?: number
   const loops = join(root, "loops");
   mkdirSync(loops);
   const now = T0 + 60_000;
-  if (o.lockPid !== null)
-    writeFileSync(
-      join(loops, ".dispatch.lock"),
-      JSON.stringify({ pid: o.lockPid ?? process.pid, startedAt: iso(T0) }),
-    );
+  if (o.lockPid !== null) writeFileSync(join(loops, ".dispatch.lock"), `${o.lockPid ?? process.pid}\n`);
   writeFileSync(join(loops, ".dispatch.json"), JSON.stringify(o.dispatch ?? { lastTickAt: now }));
   const env = {
     ...process.env,

@@ -214,7 +214,10 @@ describe("the wait on PGlite", () => {
       const code = await main(argv, { env, call, config, store, out: (l) => out.push(l), err: () => {} });
       return { code, out };
     };
-    expect(await run(["list"])).toEqual({ code: 0, out: ["the queue is empty"] });
+    expect(await run(["list"])).toEqual({
+      code: 0,
+      out: ["the landing queue is empty (this project lands through it)"],
+    });
     const a = await run(["enter", "--branch", "prd/rye"]);
     expect(a.out).toEqual([expect.stringMatching(/^\d+$/)]);
     const ship = { branch: "release/v9.9.9", kind: "ship", machine: "galley", session: "loop-1" };

@@ -11,7 +11,7 @@
 //   fileMeasure(deps)    the report and the event (nothing when not due)
 //
 // loops/lander-land.mjs runs both as an after-land part, after the `lander` event. Effects
-// come from DEPS: `run` is this release's own prd.sh (tests pass a fake); `appendEvent` may
+// come from DEPS: `run` is this release's own bin/risa (tests pass a fake); `appendEvent` may
 // be replaced. A cost command that fails puts the command in the report where its number
 // would be.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
