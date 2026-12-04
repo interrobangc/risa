@@ -62,6 +62,7 @@
         "loops/browser.sh",
         "loops/down.sh",
         "loops/gc.sh",
+        "loops/here.ts",
         "loops/inventory-facts.mjs",
         "loops/inventory.mjs",
         "loops/ls.sh",
