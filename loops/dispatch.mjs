@@ -273,7 +273,7 @@
 // it becomes this tick's start past the home gate (the worktree, the record, the session); a
 // failure after the claim, the start case's included, drops it (dropIn). A dry run prints
 // `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -283,7 +283,6 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -291,7 +290,6 @@ import {
   ARCHIVE_DAYS,
   RELAY_MIN,
   REPORT_DAYS,
-  createAsk,
   fallbackPushes,
   getAsk,
   handToDispatcher,
@@ -299,11 +297,8 @@ import {
   settleDue,
   tidyAsks,
 } from "./asks.mjs";
-import { moveNote } from "./asks-import.mjs";
-import { asksProjectOf, drainQueue, onHub as asksOnHub } from "./asks-store.mjs";
-import { entries as queueEntries } from "./asks-queue.mjs";
+import { onHub as asksOnHub } from "./asks-store.mjs";
 import { check as outageCheck } from "./hub-outage.mjs";
-import { defaultHub, thisMachine } from "./live-backend.mjs";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
@@ -312,8 +307,8 @@ import {
   planRestartsKept,
   standingRun,
 } from "./dispatch-pick.mjs";
-import { allowableTopic, drainSettings, readAllowance, planOf, stalledSessions } from "./drain.mjs";
-import { accountsOf, headlessKinds, laneCapOf, loadMachineConfig, tagsOf } from "./machine.mjs";
+import { allowableTopic, drainSettings, readAllowance, stalledSessions } from "./drain.mjs";
+import { headlessKinds, laneCapOf, loadMachineConfig } from "./machine.mjs";
 import { belowWave } from "./rotate.mjs";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
 import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
@@ -331,23 +326,20 @@ import { listReleases } from "./releases.mjs";
 import { answerStep, tagHere, tagStep } from "./tag-proposal.mjs";
 import { moveStep } from "./machine-move.mjs";
 import { createNotice } from "./notices.mjs";
-import { CONFIG_DIR_VAR, accountKey, canOpenTabs, claudeName, tabsHost } from "./host.mjs";
+import { canOpenTabs, claudeName, tabsHost } from "./host.mjs";
 import { inboxDirOf, inboxUntrusted } from "./open-session.mjs";
-import { pinWarningAt, runningRelease } from "./pin.mjs";
+import { pinWarningAt } from "./pin.mjs";
 import { plannerModel } from "./planner-model.mjs";
 import { heldText } from "../backlog/registry.mjs";
-import { onHub as backlogOnHub } from "../backlog/backlog-home.mjs";
-import { isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
+import { isLive, processOf, readRecord, writeRecord } from "./sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "./release-cycle.mjs";
-import { mergeReadings, readReadings, readUsage, staleMsOf } from "./usage.mjs";
-import { backlogIds, branchKinds, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { readReadings } from "./usage.mjs";
+import { branchKinds, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import {
   CODE_AT_START,
   HELPER_SESSION,
   HERE,
-  HOME_SESSION,
   OWN_ROOT,
-  PICKUP_TIMEOUT_MS,
   REOPEN_RESET_MS,
   SETUP_TIMEOUT_MS,
   answerAction,
@@ -357,13 +349,10 @@ import {
   launchBin,
   linkedRoot,
   mainCheckout,
-  pickupDue,
-  pickupEvery,
   sessionLine,
   sh,
   staleness,
   tidyDue,
-  unblockDue,
 } from "./dispatch/base.ts";
 import {
   MAX_CAP,
@@ -373,7 +362,6 @@ import {
   lockHolder,
   newMail,
   pathsOf,
-  pause,
   prdCapOf,
   projectName,
   readState,
@@ -388,7 +376,6 @@ import {
   backlog,
   endHook,
   fleetModule,
-  headlessNames,
   homeModule,
   loadHome,
   nowOf,
@@ -455,7 +442,6 @@ import {
 import {
   contextStep,
   inboxReportStep,
-  jobStep,
   processLines,
   pushStep,
   requestStep,
@@ -476,33 +462,9 @@ export {
   worktreesOf,
 } from "./dispatch/facts.ts";
 export { processLines } from "./dispatch/steps.ts";
-import {
-  accountsNow,
-  autoSwapOf,
-  drainOf,
-  drainStep,
-  holdStep,
-  requireHere,
-  swapOf,
-} from "./dispatch/drain.ts";
-import {
-  finishStep,
-  hubPinMarks,
-  landIdleStep,
-  pinRefusalStep,
-  pinStep,
-  resumeActs,
-  resumePrep,
-} from "./dispatch/resume.ts";
-import {
-  WATCH_LOCK,
-  inboxKey,
-  realWatcher,
-  recordWatchedInbox,
-  stopWatcher,
-  watchedInbox,
-  watcherAction,
-} from "./dispatch/watcher.ts";
+import { holdStep } from "./dispatch/drain.ts";
+import { finishStep, hubPinMarks, landIdleStep, pinRefusalStep, pinStep } from "./dispatch/resume.ts";
+import { realWatcher, stopWatcher } from "./dispatch/watcher.ts";
 
 export { DRAIN_SESSION, accountsNow } from "./dispatch/drain.ts";
 export {
@@ -515,1153 +477,61 @@ export {
   watcherAction,
 } from "./dispatch/watcher.ts";
 
+import {
+  accountNameOf,
+  fleetStep,
+  machineTick,
+  placeStep,
+  publishedPlan,
+  startAccountOf,
+  unblockStep,
+} from "./dispatch/lanes.ts";
+import {
+  HUB_DOWN_LINE,
+  HUB_OLD_LINE,
+  backlogOnHubOf,
+  backlogOutageLine,
+  claimsOf,
+  drainJobsStep,
+  homeStepOf,
+  hubOut,
+  knob,
+  laneSteps,
+  limitsOf,
+  moveNoticeStep,
+  outageStep,
+  outageTick,
+  pickupStep,
+  queueStep,
+  resumeActStep,
+  resumeOf,
+  watcherStep,
+} from "./dispatch/tick-steps.ts";
+
+export {
+  branchMerged,
+  laneAccountsTick,
+  laneTick,
+  listedOf,
+  placeStep,
+  publishedPlan,
+  startAccountOf,
+  unblockStep,
+} from "./dispatch/lanes.ts";
+export {
+  BACKLOG_HUB_DOWN_LINE,
+  HUB_DOWN_LINE,
+  HUB_OLD_LINE,
+  backlogOutageLine,
+  moveNoticeStep,
+} from "./dispatch/tick-steps.ts";
+
 /** @typedef {import("./dispatch/state.ts").DispatchState} DispatchState */
 /** @typedef {import("./dispatch/run.ts").FleetDigest} FleetDigest */
 /** @typedef {import("./dispatch/drain.ts").AccountsNow} AccountsNow */
 /** @typedef {import("./dispatch/watcher.ts").Watcher} Watcher */
 
-// ---- the digest ------------------------------------------------------------------
-
-/**
- * The name of the account new sessions open on (the machine config's account whose key is
- * KEY), else `default`.
- * @param {string | null} key @param {NodeJS.ProcessEnv} env
- */
-function accountNameOf(key, env) {
-  if (key === null) return "default";
-  try {
-    return accountsOf(loadMachineConfig({ env })).find((x) => accountKey(x.dir, env) === key)?.name ?? key;
-  } catch {
-    return key;
-  }
-}
-
-/**
- * The release a project runs: its config's risaVersion, else, for a `tool.self` repo,
- * its checkout's package version; null: neither.
- * @param {string} main @param {Record<string, any>} config
- */
-function releaseOf(main, config) {
-  if (config.risaVersion) return String(config.risaVersion);
-  if (!config.tool?.self) return null;
-  try {
-    return JSON.parse(readFileSync(join(main, "package.json"), "utf8")).version ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** The project's id prefix with no dash (`SAMPLE`), or null when its config names none. */
-const idPrefixOf = (/** @type {Record<string, any>} */ config) => {
-  try {
-    return backlogIds(config).prefix.replace(/-$/, "");
-  } catch {
-    return null;
-  }
-};
-
-/**
- * `list --json`'s rows from `list --all --json`'s (RISA-1763): no archived, live or dropped
- * item. Pure. @param {Record<string, any>[]} all
- */
-export const listedOf = (all) => all.filter((i) => !i.archived && !["live", "dropped"].includes(i.status));
-
-/**
- * The tick's digest step: the project's store and name, and a build that gathers the
- * account, the release, the usage reading, the open items and the charter, only when
- * the step calls it. Writes the step's state (not on a dry run); returns its lines.
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {{ fleet: FleetDigest, env: NodeJS.ProcessEnv, now: number, dryRun: boolean,
- *   machine: string, choice: import("./dispatch-pick.mjs").Pick, account: string | null,
- *   offer?: import("./fleet-claims.mjs").Offer | null, toolRoot?: string }} opts
- *   toolRoot: the dispatcher's own folder, whose release is the digest's `running`
- */
-function fleetStep(
-  p,
-  g,
-  { fleet, env, now, dryRun, machine, choice, account, offer = null, toolRoot = OWN_ROOT },
-) {
-  const config = loadConfig({ env }).config;
-  const target = fleet.targetOf(config, env);
-  if (!target) return [];
-  const build = () => {
-    // Archived items too (RISA-1763): the highest id may be an archived one; the list
-    // itself stays `list --json`'s (no archived, live or dropped item).
-    const listed = backlog(p.main, ["list", "--json", "--all"]);
-    if (!listed.ok)
-      throw new Error(
-        `${toolCmd.backlog} list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
-      );
-    const all = JSON.parse(listed.out);
-    return fleet.digestOf({
-      project: target.project,
-      machine,
-      account: accountNameOf(account, env),
-      release: releaseOf(p.main, config),
-      // The release the dispatcher itself runs (null from a checkout): `release` is only the
-      // checkout's version for a project with no pin (fleet-backlog's move reads this).
-      running: runningRelease(toolRoot, env.HOME || homedir()),
-      now,
-      facts: g.facts,
-      choice,
-      usage: p.usage ? readUsage(p.usage, { now, env, account }) : null,
-      items: listedOf(all),
-      all,
-      charter: fleet.charterOf(p.main, config),
-      offer,
-      prefix: idPrefixOf(config),
-    });
-  };
-  const r = fleet.digestStep({
-    store: target.store,
-    project: target.project,
-    state: g.state.fleet,
-    build,
-    now,
-    dryRun,
-  });
-  if (!dryRun && r.state !== g.state.fleet) updateState(p.state, (s) => void (s.fleet = r.state));
-  return r.lines;
-}
-
-/**
- * The unblock pass (RISA-1268): `backlog unblock --tell --json` from the main checkout,
- * at most once every UNBLOCK_EVERY_MS (`lastUnblock` in the state, stamped on a try, a
- * failed one too); a dry run passes `--dry-run` and stamps nothing. Its lines: each item
- * flipped (or that would be), its warning, its tell; a failure is one line.
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number }} opts
- * @returns {string[]}
- */
-export function unblockStep(p, g, { dryRun, env, now }) {
-  if (!unblockDue(g.state, now)) return [];
-  if (!dryRun) updateState(p.state, (s) => void (s.lastUnblock = now));
-  const r = run(
-    "node",
-    [join(HERE, "../backlog/backlog.mjs"), "unblock", "--tell", "--json", ...(dryRun ? ["--dry-run"] : [])],
-    { cwd: p.main, env },
-  );
-  const last = (/** @type {string} */ t) => t.split("\n").filter(Boolean).pop() ?? "";
-  if (!r.ok) return [`unblock: failed (exit ${r.code ?? "timeout"}): ${last(r.err || r.out)}`];
-  /** @type {{ items?: { id: string, flip?: boolean, flipped?: boolean, note?: string | null }[], warning?: string | null, told?: string | null }} */
-  let res;
-  try {
-    res = JSON.parse(r.out);
-  } catch {
-    return [`unblock: failed: its output isn't JSON: ${last(r.out)}`];
-  }
-  const verb = dryRun ? "would unblock" : "unblocked";
-  return [
-    ...(res.items ?? [])
-      .filter((i) => (dryRun ? i.note : i.flipped))
-      .map((i) => `unblock: ${i.id} ${verb}: ${String(i.note ?? "").replace(/^unblocked: /, "")}`),
-    ...(res.warning ? [`unblock: ${res.warning}`] : []),
-    ...(res.told ? [`unblock: ${res.told}`] : []),
-  ];
-}
-
-/**
- * The account facts placement reads (RISA-1194): the machine config's accounts, each one's
- * merged reading over every configured repo's usage folder, its plan's drain line, the live
- * managed lanes on each (a record's `account`, else the current one's) over every configured
- * repo, this repo's own live managed lanes, and from the inbox store's last fetched copy the
- * machine records and the account budgets. Null with RISA_FLEET_PLACEMENT=off, no accounts,
- * or RISA_CLAUDE_CONFIG_DIR set (every claude opens on it).
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
- *   acct: AccountsNow }} opts
- */
-function accountFactsOf(p, { fleet, env, now, acct }) {
-  if (env.RISA_FLEET_PLACEMENT === "off" || env[CONFIG_DIR_VAR]) return null;
-  const m = loadMachineConfig({ env });
-  const accounts = accountsOf(m);
-  if (!accounts.length) return null;
-  /** @type {typeof import("./account.mjs")} */
-  const mod = requireHere("./account.mjs");
-  const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
-  const all = dirs.flatMap((d) => (d ? readReadings(d) : []));
-  const staleMs = staleMsOf(env);
-  const watch = !drainSettings(env).off;
-  /** @type {Record<string, any>} */
-  const readings = {};
-  /** @type {Record<string, number>} */
-  const drains = {};
-  for (const a of accounts) {
-    const key = accountKey(a.dir, env);
-    readings[a.name] = mergeReadings(
-      all.filter((r) => (r.account ?? null) === key),
-      { now, staleMs },
-    );
-    if (watch) drains[a.name] = drainSettings(env, planOf(key, env)).drain;
-  }
-  const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
-  /** @type {Record<string, number>} */
-  const lanesByAccount = {};
-  /** @type {{ name: string, account: string }[]} */
-  const lanes = [];
-  const sessionDirs = [
-    ...new Set([p.sessions, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".sessions"))]),
-  ];
-  for (const dir of sessionDirs)
-    for (const { name, record } of readRecords(dir))
-      if (
-        record?.managed === true &&
-        record.kind === "prd" &&
-        isLive(record, processOf(record.pid ?? 0), now)
-      ) {
-        const own = typeof record.account === "string" ? record.account : null;
-        lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
-        if (own && dir === p.sessions) lanes.push({ name, account: own });
-      }
-  let fleetRecords = {};
-  let budgets = null;
-  const target = fleet ? fleet.targetOf(loadConfig({ env }).config, env) : null;
-  if (target && fleet?.machinesNow) fleetRecords = fleet.machinesNow({ store: target.store, now });
-  if (target && fleet?.budgetsNow) budgets = fleet.budgetsNow({ store: target.store, env });
-  return { mod, accounts, readings, drains, lanesByAccount, lanes, fleet: fleetRecords, budgets };
-}
-
-/**
- * The account a start opens on (account.mjs headroomAccount, RISA-1194), from the account
- * facts (accountFactsOf). Null with none, or no usable account.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
- *   acct: AccountsNow }} opts
- * @returns {{ account: import("./machine.mjs").MachineAccount, why: string } | null}
- */
-export function startAccountOf(p, opts) {
-  const f = accountFactsOf(p, opts);
-  if (!f) return null;
-  const { mod, lanes: _lanes, ...facts } = f;
-  return mod.headroomAccount({ ...facts, now: opts.now });
-}
-
-/**
- * The lane's account (account.mjs laneAccountStep, RISA-1194): each of this repo's live
- * managed lanes whose record account is at the swap line or stalled moves to the best other
- * account; each change is written to its record (`account`, `accountAt`; not on a dry run),
- * and the context hook tells the session to hand off. Its lines.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number,
- *   acct: AccountsNow, dryRun: boolean }} opts
- * @returns {string[]}
- */
-export function laneAccountsTick(p, { dryRun, ...opts }) {
-  const f = accountFactsOf(p, opts);
-  if (!f || !f.lanes.length) return [];
-  const { mod, ...facts } = f;
-  const step = mod.laneAccountStep({ ...facts, swapLine: mod.swapPercent(opts.env), now: opts.now });
-  if (dryRun) return step.lines.map((l) => `would move ${l}`);
-  for (const c of step.changes)
-    writeRecord(p.sessions, c.name, { account: c.account, accountAt: c.accountAt });
-  return step.lines;
-}
-
-/**
- * The tick's machine step (fleet-machine.mjs): the inbox keeper's store, and a build that
- * gathers the load gate, the lane cap and running lanes, each account's merged reading over
- * every configured repo's usage folder, the tags and each repo's readiness (last fetched
- * copy), only when the step calls it. Writes the step's state (not on a dry run).
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {{ fleet: FleetDigest, env: NodeJS.ProcessEnv, now: number, dryRun: boolean,
- *   machine: string }} opts
- */
-function machineTick(p, g, { fleet, env, now, dryRun, machine }) {
-  const { machineStep, machineRecordOf, runningLanes, readyAll } = fleet;
-  if (!machineStep || !machineRecordOf || !runningLanes || !readyAll) return [];
-  const target = fleet.targetOf(loadConfig({ env }).config, env);
-  if (!target) return [];
-  const build = () => {
-    const m = loadMachineConfig({ env });
-    const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
-    const readings = dirs.flatMap((d) => (d ? readReadings(d) : []));
-    const merged = (/** @type {string | null} */ key) =>
-      mergeReadings(
-        readings.filter((r) => (r.account ?? null) === key),
-        { now, staleMs: staleMsOf(env) },
-      );
-    const listed = accountsOf(m);
-    const accounts = listed.length
-      ? listed.map((a) => ({ name: a.name, usage: merged(accountKey(a.dir, env)) }))
-      : [{ name: accountNameOf(accountsNow(env).account, env), usage: merged(accountsNow(env).account) }];
-    return machineRecordOf({
-      machine,
-      now,
-      load: g.gate,
-      lanes: { cap: laneCapOf(m), running: runningLanes(m, { now }) },
-      accounts,
-      tags: tagsOf(m),
-      projects: readyAll({ env, fetch: false, machine: m }).map(({ main: _main, ...r }) => r),
-    });
-  };
-  const r = machineStep({ store: target.store, machine, state: g.state.machine, build, now, dryRun });
-  if (!dryRun && r.state !== g.state.machine) updateState(p.state, (s) => void (s.machine = r.state));
-  return r.lines;
-}
-
-/**
- * TOPIC's plan file on origin's trunk (the last fetched copy), or null: not there, or no
- * git to read it. With `inbox.planning`, the plan's home answers (`plans show … --ref
- * origin/<trunk>`): the store's copy for a store topic. What the offer needs before the
- * fleet sees it.
- * @param {string} main @param {string} topic @param {NodeJS.ProcessEnv} env
- */
-export function publishedPlan(main, topic, env = process.env) {
-  try {
-    const config = loadConfig({ env }).config;
-    const trunk = `origin/${branchKinds(config).trunk}`;
-    const opts = /** @type {const} */ ({
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 10_000,
-    });
-    if (config.inbox?.planning === true)
-      return execFileSync(
-        process.execPath,
-        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", topic, "plan", "--ref", trunk],
-        { ...opts, cwd: main, env },
-      );
-    return execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether TOPIC's prd/ branch is merged into origin's trunk (the last fetched copy): a
- * branch still there (origin's, else the local one) by ancestry; a gone one (the land's
- * --delete-branch, rm's merged-branch removal) when DONE (its row reads done) or a trunk
- * commit names it. Never throws.
- * @param {string} main @param {string} topic
- * @param {{ config: Record<string, any>, done: boolean }} opts
- */
-export function branchMerged(main, topic, { config, done }) {
-  const kinds = branchKinds(config);
-  const trunk = `refs/remotes/origin/${kinds.trunk}`;
-  const branch = kinds.branch("prd", topic);
-  const git = (/** @type {string[]} */ args) => {
-    try {
-      return execFileSync("git", ["-C", main, ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: 10_000,
-      }).trim();
-    } catch {
-      return null;
-    }
-  };
-  for (const ref of [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`])
-    if (git(["rev-parse", "--verify", "--quiet", ref]) !== null)
-      return git(["merge-base", "--is-ancestor", ref, trunk]) !== null;
-  if (done) return true;
-  return Boolean(git(["log", trunk, "-1", "--format=%H", "--fixed-strings", `--grep=${branch}`]));
-}
-
-/**
- * The tick's placement (fleet-queue.mjs placeTick) on a machine away from the project's home:
- * the store's queue (last fetched copy) and this machine's facts on it (hereOf; this project's
- * plan by publishedPlan, its dispatcher this one), the claim through claimIn on ACCOUNT's
- * account, the trunk checks on the main checkout (clean, on the trunk branch), the trunk
- * fast-forwarded to origin's (`git merge --ff-only`), readinessOf without a fetch, START
- * making the topic the tick's start, and dropIn on a failure after the claim. Its lines go
- * to OUT; the topic placed, else null. A dry run claims, fast-forwards and drops nothing: it
- * prints `fleet: would place …` and starts nothing.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ fleet: Required<FleetDigest>, target: NonNullable<ReturnType<FleetDigest["targetOf"]>>,
- *   machine: string, gate: { busy?: boolean } | null, env: NodeJS.ProcessEnv, now: number,
- *   dryRun: boolean, account: (topic: string) => string | null,
- *   start: (topic: string, why: string) => void, out: (l: string) => void }} opts
- * @returns {string | null}
- */
-export function placeStep(p, { fleet, target, machine, gate, env, now, dryRun, account, start, out }) {
-  const { project, store } = target;
-  const m = loadMachineConfig({ env });
-  const { queue, records } = fleet.queueNow({ store, env, now });
-  const here = fleet.hereOf({
-    store,
-    records,
-    machine,
-    config: m,
-    env,
-    now,
-    gate,
-    self: { project, published: (topic) => publishedPlan(p.main, topic, env) !== null },
-  });
-  const trunk = branchKinds(loadConfig({ env }).config).trunk;
-  const git = (/** @type {string[]} */ args) => run("git", ["-C", p.main, ...args], { timeout: 30_000 });
-  const lastLine = (/** @type {{ out: string, err: string, code: number | null }} */ r) =>
-    (r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`;
-  const ok = { ok: true, why: null };
-  if (dryRun) {
-    const r = fleet.placeTick({
-      project,
-      queue,
-      here,
-      claim: () => ({ ok: true, holder: machine }),
-      onTrunk: () => ok,
-      fastForward: () => ok,
-      ready: () => ok,
-      start: () => ok,
-      drop: () => {},
-      now,
-    });
-    if (r.placed)
-      out(
-        `fleet: would place ${project}/${r.placed} here (claim it, fast-forward ${trunk} to origin's, check its readiness, start it)`,
-      );
-    return null;
-  }
-  const r = fleet.placeTick({
-    project,
-    queue,
-    here,
-    claim: (e, { at }) => {
-      const got = fleet.claimIn(store, { project, topic: e.topic, machine, account: account(e.topic), at });
-      return { ok: got.holder?.machine === machine, holder: got.holder?.machine ?? null };
-    },
-    onTrunk: () => {
-      const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
-      if (!dirty.ok) return { ok: false, why: `git status ${lastLine(dirty)}` };
-      if (dirty.out.trim()) return { ok: false, why: "the main checkout has uncommitted changes" };
-      const on = git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
-      const branch = on.ok ? on.out.trim() : "";
-      if (branch !== trunk)
-        return {
-          ok: false,
-          why: `the main checkout isn't on ${trunk} (${branch ? `on ${branch}` : "no branch"})`,
-        };
-      return ok;
-    },
-    fastForward: () => {
-      const ff = git(["merge", "--ff-only", "--quiet", `origin/${trunk}`]);
-      return ff.ok ? ok : { ok: false, why: lastLine(ff) };
-    },
-    ready: () => {
-      const r = fleet.readinessOf({ main: p.main, env, fetch: false, machine: m });
-      return r.ready ? ok : { ok: false, why: r.why.join("; ") };
-    },
-    start: (e) => {
-      start(e.topic, `placed here from the fleet queue (offered by ${project}'s home)`);
-      return ok;
-    },
-    drop: (e) => void fleet.dropIn(store, { project, topic: e.topic, by: machine }),
-    now,
-  });
-  for (const l of r.lines) out(l);
-  return r.placed;
-}
-
-/**
- * The tick's lane step (fleet-claims.mjs laneStep): this machine's claims on the project's
- * topics, a lane live while its worktree is here (or CLAIMED, this tick's start); at HOME, a
- * landed claim goes once its row reads done. With `claims` on the hub (the re-claim,
- * fleet-state-2-3), a topic this machine runs (runningHere over WORKTREES, the tick's
- * list) with no claim row for the project is claimed again as a start claims; in git mode
- * none is. No store write on a dry run. Its lines.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ fleet: FleetDigest | null, target: NonNullable<ReturnType<FleetDigest["targetOf"]>>,
- *   claims: import("./fleet-claims.mjs").Claims, machine: string, home: boolean,
- *   rows: { topic: string, state: string }[], claimed: string | null, env: NodeJS.ProcessEnv,
- *   now: number, dryRun: boolean, worktrees?: { name: string, branch: string, dir: string }[],
- *   account?: (topic: string) => string | null }} opts
- * @returns {string[]}
- */
-export function laneTick(
-  p,
-  { fleet, target, claims, machine, home, rows, claimed, env, now, dryRun, worktrees = [], account },
-) {
-  if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return [];
-  const { renewIn, landIn, dropIn } = fleet;
-  const config = loadConfig({ env }).config;
-  const done = rows.filter((r) => r.state === "done").map((r) => r.topic);
-  const lanes = claims.claims
-    .filter((c) => c.project === target.project && c.machine === machine)
-    .map((c) => c.topic)
-    .filter((t) => t === claimed || existsSync(join(p.loops, t)));
-  const at = new Date(now).toISOString();
-  const { project } = target;
-  const { claimIn, runningHere, liveBackend } = fleet;
-  const onHub = Boolean(claimIn && runningHere && liveBackend?.(target.store, "claims") === "hub");
-  const held = new Set(claims.claims.filter((c) => c.project === project).map((c) => c.topic));
-  const kinds = branchKinds(config);
-  const unclaimed =
-    onHub && runningHere
-      ? runningHere({ worktrees, rows, prdBranch: (t) => kinds.branch("prd", t) }).filter((t) => !held.has(t))
-      : [];
-  const r = fleet.laneStep({
-    project,
-    machine,
-    lanes,
-    claims,
-    renew: (c) => dryRun || renewIn(target.store, { project, topic: c.topic, machine, at }),
-    land: (c) => dryRun || landIn(target.store, { project, topic: c.topic, machine, at }),
-    drop: (c) => dryRun || dropIn(target.store, { project, topic: c.topic, by: machine }),
-    merged: (t) => branchMerged(p.main, t, { config, done: done.includes(t) }),
-    done: home ? done : [],
-    now,
-    unclaimed,
-    claim: (topic) =>
-      dryRun ||
-      /** @type {NonNullable<typeof claimIn>} */ (claimIn)(target.store, {
-        project,
-        topic,
-        machine,
-        account: account?.(topic) ?? null,
-        at,
-      }),
-  });
-  return dryRun ? r.lines.map((l) => l.replace(/^fleet: /, "fleet: would have ")) : r.lines;
-}
-
-// ---- the move's notices and a down hub (fleet-state-3) ----------------------------
-
-/** Whether E is the hub down or too old (hub-db.mjs HubDown, HubOld; by name across the bridge). */
-const hubOut = (/** @type {unknown} */ e) => {
-  const name = /** @type {any} */ (e)?.name;
-  return name === "HubDown" || name === "HubOld";
-};
-
-/** What a marked checkout's tick says, once per outage, when its hub is down (the outage tick). */
-export const HUB_DOWN_LINE =
-  "asks: the hub is down; running work is tended, nothing starts, plans or reopens";
-/** The same, for a hub that answers on an older schema (HubOld). */
-export const HUB_OLD_LINE =
-  "asks: the hub's schema is older than this release (risa db migrate); running work is tended, nothing starts, plans or reopens";
-/** What a moved project's tick says, once per outage, when its backlog command found the hub down (fleet-backlog). */
-export const BACKLOG_HUB_DOWN_LINE =
-  "backlog: the hub is down; running work is tended, nothing starts, plans or reopens";
-
-/**
- * The outage tick's line for a backlog child's exit 69 (gather's HubDown, `backlog` set):
- * the hub down, BACKLOG_HUB_DOWN_LINE; else (no hub configured here, an old schema) the
- * child's own words, so it names the machine config or the migration, not an outage.
- * @param {string} said the child's line
- */
-export const backlogOutageLine = (said) =>
-  /^backlog: the hub is down\b/.test(said)
-    ? BACKLOG_HUB_DOWN_LINE
-    : `backlog: ${said.replace(/^backlog: /, "")}; running work is tended, nothing starts, plans or reopens`;
-
-/**
- * Whether the project ENV's config names has its backlog on the hub (backlog-home.mjs
- * onHub, the switch in the store's clone, no fetch); an unreadable config or store: not.
- * @param {NodeJS.ProcessEnv} env
- */
-function backlogOnHubOf(env) {
-  try {
-    return Boolean(backlogOnHub(loadConfig({ env }).config, { fetch: false, env }));
-  } catch {
-    return false;
-  }
-}
-
-const DAY_MS = 86_400_000;
-
-/**
- * The move's notices (asks-import.mjs moveNote): a checkout with a hub whose asks are still in
- * files, or a moved one holding ask files nobody sends (strays). Each condition's line is said
- * once (`moveNotice` in the state: its kind, its key, the report filed) and filed as a report
- * (topic `dispatch`) through the store; one done (expired or dismissed) while the condition
- * holds is filed again, at most once per REPORT_DAYS. Away from home an unmarked folder's files
- * reach nobody: its report goes to the hub directly (HUB, default defaultHub), once home has
- * moved (`asks.state`), under this machine's name; before that, or with the hub down, nothing
- * is filed and the next tick tries again. A dry run prints the line and records nothing. It
- * moves nothing.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, now: number, away: boolean,
- *   hub: ((op: string, args?: any) => any) | null, out: (l: string) => void }} opts
- */
-export function moveNoticeStep(p, { dryRun, env, now, away, hub, out }) {
-  let note;
-  try {
-    note = moveNote(p.asks, { env });
-  } catch (e) {
-    out(`asks: couldn't read the asks folder (${e instanceof Error ? e.message : String(e)})`);
-    return;
-  }
-  const prev = readState(p.state).moveNotice ?? null;
-  if (!note) {
-    if (prev && !dryRun) updateState(p.state, (s) => void delete s.moveNotice);
-    return;
-  }
-  const kind = "strays" in note ? "strays" : "unmoved";
-  const key = "strays" in note ? note.strays.join(", ") : "unmoved";
-  const line =
-    kind === "unmoved"
-      ? `asks: still in files; run ${toolCmd.prd} asks --move in this checkout`
-      : `asks: ${key} filed as files after the move, unseen; run ${toolCmd.prd} asks --move`;
-  if (dryRun) {
-    out(line);
-    return;
-  }
-  const same = prev?.kind === kind && prev?.key === key;
-  if (!same) out(line);
-  /** @type {{ kind: string, key: string, report?: { id: string, at: number, hub?: boolean } }} */
-  const entry = same ? prev : { kind, key };
-  const save = () => updateState(p.state, (s) => void (s.moveNotice = entry));
-  const toHub = kind === "unmoved" && away;
-  const call = () => hub ?? defaultHub(env);
-  const filed = entry.report;
-  if (filed) {
-    // One report at a time: another only once this one is done and REPORT_DAYS have passed.
-    if (now - filed.at < REPORT_DAYS * DAY_MS) return void (same || save());
-    let done = false;
-    try {
-      const a = filed.hub
-        ? call()("asks.get", { project: asksProjectOf(p.asks, env), id: filed.id })
-        : getAsk(p.asks, filed.id);
-      const ask = filed.hub ? a?.ask : a;
-      done = !a || Boolean(a.archived) || Boolean(ask?.doneAt);
-    } catch {
-      // unreadable (the hub down): read again next tick
-    }
-    if (!done) return void (same || save());
-  }
-  const text =
-    kind === "unmoved"
-      ? `The asks of ${p.main} are still in files while a hub is configured: run ${toolCmd.prd} asks --move in that checkout to move them to the hub.`
-      : `The asks folder of ${p.main} holds ask files filed after its move to the hub, unseen there (${key}): run ${toolCmd.prd} asks --move in that checkout to send them.`;
-  try {
-    if (toHub) {
-      const project = asksProjectOf(p.asks, env);
-      const hubCall = call();
-      if (!hubCall("asks.state", { project })?.home) return void save();
-      const at = new Date(now).toISOString();
-      const ask = {
-        kind: "report",
-        session: DISPATCH_SESSION,
-        topic: "dispatch",
-        text,
-        options: [],
-        recommended: null,
-        defaults: false,
-        defaultAt: null,
-        askedAt: at,
-        answer: null,
-        answeredAt: null,
-        defaulted: false,
-        doneAt: null,
-      };
-      const r = hubCall("asks.create", { project, machine: thisMachine(env), ask });
-      entry.report = { id: r.id, at: now, hub: true };
-    } else {
-      const a = createAsk(p.asks, {
-        kind: "report",
-        topic: "dispatch",
-        session: DISPATCH_SESSION,
-        text,
-        now,
-      });
-      entry.report = { id: a.id, at: now };
-    }
-  } catch (e) {
-    // The hub down while filing on it: nothing filed, the next tick tries again.
-    if (!(toHub && hubOut(e)))
-      out(
-        `asks: couldn't file the report (${e instanceof Error ? e.message : String(e)}); the next tick tries again`,
-      );
-  }
-  save();
-}
-
-// ---- the hub outage check and the asks queue (fleet-state-3-2) ----------------------
-
-/**
- * The hub outage check (hub-outage.mjs check): a raise or a clear is one line, as the
- * watchdog says it; an error is one line and the tick goes on.
- * @param {typeof outageCheck} check
- * @param {{ env: NodeJS.ProcessEnv, out: (l: string) => void }} opts
- */
-function outageStep(check, { env, out }) {
-  try {
-    const o = check({ env, now: nowOf(env) });
-    if (o.raised)
-      out(`hub: down since ${o.state?.since}, ${o.state?.failures} checks failed: starts and landings wait`);
-    if (o.cleared) out("hub: back");
-  } catch (e) {
-    out(`hub: couldn't check (${e instanceof Error ? e.message : String(e)})`);
-  }
-}
-
-/**
- * File a marked checkout's queued asks (asks-store.mjs drainQueue, through HUB or the store's
- * own hub), one line naming each q<n> and its a<n>, one per refusal. Nothing queued: no hub
- * call. A down or old hub: no line. A dry run files nothing and says what it would.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void,
- *   hub: ((op: string, args?: any) => any) | null }} opts
- */
-function queueStep(p, { dryRun, env, hub, out }) {
-  try {
-    if (dryRun) {
-      const waiting = queueEntries(p.asks).filter((q) => !q.hubId && q.refused == null);
-      if (waiting.length)
-        out(`asks: would file ${waiting.length} queued (${waiting.map((q) => q.id).join(", ")})`);
-      return;
-    }
-    // A test's fixed clock pins every entry; otherwise the drain reads the clock per entry (RISA-1867).
-    const r = drainQueue(p.asks, {
-      env,
-      hub: hub ?? undefined,
-      ...(env.RISA_CLOCK_FILE ? { now: nowOf(env) } : {}),
-    });
-    if (r.filed.length)
-      out(`asks: filed ${r.filed.length} queued (${r.filed.map((f) => `${f.from} as ${f.to}`).join(", ")})`);
-    for (const x of r.refused) out(`asks: ${x.id} refused by the hub (${x.message})`);
-  } catch (e) {
-    out(`asks: couldn't file the queued asks (${e instanceof Error ? e.message : String(e)})`);
-  }
-}
-
-// ---- the steps a full tick and the outage tick share ----------------------------------
-
-/**
- * The usage limits: the drain decision (drain.mjs; near a limit nothing new opens, past it
- * nothing opens a claude), into G's `facts.drain`, and the account swap.
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {NodeJS.ProcessEnv} env @param {(l: string) => void} out
- */
-function limitsOf(p, g, env, out) {
-  const facts = g.facts;
-  // With the machine config's `accounts`, judged by the current account (the one new sessions open on).
-  const acct = accountsNow(env);
-  // The automatic swap (account.mjs autoSwapDecision): a usable backup makes the stop line drain.
-  /** @type {ReturnType<typeof autoSwapOf>} */
-  let auto = null;
-  try {
-    auto = autoSwapOf(p, g, env, acct);
-  } catch (e) {
-    out(`account swap: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
-  /** @type {any} */ (facts).drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
-  // The account swap (drain.mjs swapActions): a managed session still on the old account holds
-  // the pick as draining (no start, plan or reopen; no allowance past it).
-  /** @type {ReturnType<typeof swapOf>} */
-  let swap = null;
-  /** @type {string | null} */
-  let swapError = null;
-  try {
-    swap = swapOf(p, g, env, acct);
-  } catch (e) {
-    swapError = `account swap: ${e instanceof Error ? e.message : String(e)}`;
-  }
-  if (swap?.step.holding && drain.state !== "limited")
-    /** @type {any} */ (facts).drain = {
-      state: "draining",
-      why: drain.state === "normal" ? swap.step.why : `${drain.why}; ${swap.step.why}`,
-      allow: null,
-    };
-  return { acct, auto, drain, swap, swapError, limited: drain.state === "limited" };
-}
-
-/**
- * The home step (home.mjs, a project with `inbox` only): another machine's stops this one.
- * Its lines are the caller's to print.
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {{ home: typeof homeModule, now: number, dryRun: boolean, env: NodeJS.ProcessEnv }} opts
- */
-function homeStepOf(p, g, { home, now, dryRun, env }) {
-  /** @type {string[]} */
-  const homeLines = [];
-  /** @type {string | null} */
-  let homeBlocked = null;
-  /** @type {string | null} */
-  let homeInbox = null;
-  /** Whether this machine holds the project's home (null: no home step ran). @type {boolean | null} */
-  let holds = null;
-  /** This machine's name, as the home step has it. */
-  let homeMe = "unknown";
-  /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
-  let keepsInbox = false;
-  /** Whether the homes file, read, names another machine as the project's home (fleet-placement-2). */
-  let away = false;
-  /** Whether the home step read the home (away or unknown included): the message watcher may run. */
-  let homeRead = false;
-  if (home)
-    try {
-      const h = home.homeTick({
-        main: p.main,
-        state: g.state.home,
-        now,
-        dryRun,
-        env,
-        report: (text) => {
-          const r = run(
-            "node",
-            [
-              join(HERE, "ask.mjs"),
-              "ask",
-              "--topic",
-              "dispatch",
-              "--report",
-              text,
-              "--session",
-              HOME_SESSION,
-            ],
-            { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
-          );
-          if (!r.ok) homeLines.push(`home: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
-          return r.ok;
-        },
-      });
-      if (h) {
-        homeLines.push(...h.lines);
-        homeBlocked = h.blocked;
-        homeInbox = h.inboxWhy;
-        holds = !h.away?.[h.name] && !(h.unknown ?? []).includes(h.name);
-        homeMe = h.me ?? homeMe;
-        keepsInbox = h.keepsInbox === true;
-        away = Boolean(h.away?.[h.name]);
-        homeRead = true;
-        if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
-      }
-    } catch (e) {
-      homeBlocked = `the home couldn't be read (${e instanceof Error ? e.message : String(e)})`;
-      homeInbox = homeBlocked;
-      homeLines.push(`home: ${homeBlocked}: nothing starts, plans, reopens or is kept alive here`);
-      holds = false;
-    }
-  return { homeLines, homeBlocked, homeInbox, holds, homeMe, keepsInbox, away, homeRead };
-}
-
-/**
- * The message watcher (message-pickup.mjs), after the home step and paused or not: a
- * message is not work. Only the long-running loop passes a real one; a dry run prints.
- * Home mode where this machine holds the home, away mode where the home is elsewhere or
- * unknown. A live one whose project has no inbox any more (no home step) is stopped, and
- * one whose inbox store or mode changed since its start (its record beside the lock)
- * restarted. Its lines go to HOMELINES.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ home: typeof homeModule, holds: boolean | null, homeRead: boolean, watcher: Watcher | null,
- *   dryRun: boolean, env: NodeJS.ProcessEnv, homeLines: string[] }} opts
- */
-function watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines }) {
-  const lockFile = join(p.loops, WATCH_LOCK);
-  const live = lockHolder(lockFile);
-  if (!((home && holds !== null) || (holds === null && live && (watcher || dryRun)))) return;
-  /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
-  let inbox;
-  const awayMode = holds === false;
-  if (holds !== null)
-    try {
-      inbox = inboxKey(inboxStore(loadConfig({ env }).config), awayMode);
-    } catch {
-      inbox = undefined;
-    }
-  const on = holds !== null && env.RISA_MESSAGES_WATCH !== "off" && (holds === true || homeRead);
-  const was = live !== null ? watchedInbox(p) : null;
-  const changed = live !== null && inbox !== undefined && inbox !== was;
-  const a = watcherAction({ holds: on, alive: live !== null, changed });
-  const why =
-    holds === null
-      ? "the project has no inbox any more"
-      : env.RISA_MESSAGES_WATCH === "off"
-        ? "RISA_MESSAGES_WATCH is off"
-        : "the home couldn't be read";
-  /** Why a restart: the mode moved, or the store. */
-  const moved =
-    was !== null && inbox != null && inboxKey(JSON.parse(was), false) === inboxKey(JSON.parse(inbox), false)
-      ? `it moves to ${awayMode ? "away" : "home"} mode`
-      : "its inbox store changed";
-  const mode = awayMode ? " in away mode" : "";
-  /** Starts one and records its inbox store and mode; its pid. */
-  const start = () => {
-    const pid = watcher?.spawn(p.main, env, { away: awayMode });
-    recordWatchedInbox(p, inbox ?? null);
-    return pid;
-  };
-  try {
-    if (a !== "none" && dryRun)
-      homeLines.push(
-        `messages: would ${a} the watcher${a === "stop" ? "" : mode}${live ? ` (pid ${live})` : ""}`,
-      );
-    else if (a === "start" && watcher) {
-      const pid = start();
-      homeLines.push(`messages: started the watcher${mode}${pid ? ` (pid ${pid})` : ""}`);
-    } else if (a === "stop" && watcher && live) {
-      watcher.kill(live);
-      recordWatchedInbox(p, null);
-      homeLines.push(`messages: stopped the watcher (pid ${live}): ${why}`);
-    } else if (a === "restart" && watcher && live) {
-      watcher.kill(live);
-      recordWatchedInbox(p, null);
-      // The new one takes the lock only once the old one's exit frees it: wait a little.
-      for (const until = Date.now() + 2000; lockHolder(lockFile) && Date.now() < until;) pause(50);
-      if (lockHolder(lockFile))
-        homeLines.push(`messages: stopped the watcher (pid ${live}): ${moved}; the next tick starts one`);
-      else {
-        const pid = start();
-        homeLines.push(`messages: restarted the watcher${mode} (pid ${live} -> ${pid ?? "?"}): ${moved}`);
-      }
-    }
-  } catch (e) {
-    homeLines.push(`messages: couldn't ${a} the watcher (${e instanceof Error ? e.message : String(e)})`);
-  }
-}
-
-/**
- * The claims read (fleet-claims.mjs, RISA-1194): the store's last fetched copy, read wherever
- * the project has a store (the lane step's too); and away from the home, placement on, the
- * topics this machine holds a running claim for here (`lanes`).
- * @param {{ fleet: FleetDigest | null, home: typeof homeModule, holds: boolean | null, away: boolean,
- *   homeMe: string, env: NodeJS.ProcessEnv, homeLines: string[] }} opts
- */
-function claimsOf({ fleet, home, holds, away, homeMe, env, homeLines }) {
-  const placing = env.RISA_FLEET_PLACEMENT !== "off";
-  /** @type {ReturnType<FleetDigest["targetOf"]>} */
-  let claimsTarget = null;
-  /** @type {import("./fleet-claims.mjs").Claims | null} */
-  let claimsRead = null;
-  if (placing && fleet?.claimsNow && home && holds !== null)
-    try {
-      claimsTarget = fleet.targetOf(loadConfig({ env }).config, env);
-      claimsRead = claimsTarget ? fleet.claimsNow({ store: claimsTarget.store }) : null;
-    } catch (e) {
-      homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no claim read`);
-    }
-  const target = claimsTarget;
-  /** @type {string[]} */
-  const lanes =
-    placing && away && target && claimsRead
-      ? claimsRead.claims
-          .filter((c) => c.state === "running" && c.machine === homeMe && c.project === target.project)
-          .map((c) => c.topic)
-      : [];
-  return { placing, claimsTarget, claimsRead, lanes };
-}
-
-/**
- * The resume after a limit (resumePrep): its claims, its lines (RESUMELINES, the caller's to
- * print) and each session it takes marked `resuming` in G's facts. A failure: whatever was
- * claimed before stays the resume's.
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {Pick<ReturnType<typeof limitsOf>, "drain" | "swap" | "limited">} lim
- * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv } & Pick<ReturnType<typeof claimsOf>,
- *   "placing" | "claimsTarget" | "claimsRead" | "lanes"> & { away: boolean }} opts
- */
-function resumeOf(
-  p,
-  g,
-  { drain, swap, limited },
-  { dryRun, env, placing, away, claimsTarget, claimsRead, lanes },
-) {
-  /** @type {ReturnType<typeof resumePrep>} */
-  let resume;
-  /** @type {string[]} */
-  const resumeLines = [];
-  const resumeOut = (/** @type {string} */ l) => void resumeLines.push(l);
-  try {
-    // The swap's hold reaches the resume too: nothing reopens while old-account sessions hand off (RISA-1146).
-    resume = resumePrep(p, g, swap?.step.holding && !limited ? { ...drain, ...g.facts.drain } : drain, {
-      dryRun,
-      env,
-      out: resumeOut,
-      lanes: placing && away && claimsTarget && claimsRead ? lanes : undefined,
-    });
-  } catch (e) {
-    resumeOut(`resume: ${e instanceof Error ? e.message : String(e)}`);
-    resume = {
-      decision: { claim: [], clear: [], report: null, drop: [], acts: [], waits: [], reports: [] },
-      resuming: new Set(Object.keys(readState(p.state).resume?.claimed ?? {})),
-    };
-  }
-  for (const s of g.facts.sessions) if (resume?.resuming.has(s.name)) s.resuming = true;
-  return { resume, resumeLines };
-}
-
-/**
- * The resume's acts: ending a live stalled session, or this tick's one resume. Another
- * machine's home: only a claimed lane's resume (laneCare), its open alone. Whether it acted.
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {ReturnType<typeof resumePrep> | undefined} resume
- * @param {{ homeBlocked: string | null, laneCare: boolean, choice: import("./dispatch-pick.mjs").Pick,
- *   now: number, out: (l: string) => void, env: NodeJS.ProcessEnv }} opts
- */
-function resumeActStep(p, g, resume, { homeBlocked, laneCare, choice, now, out, env }) {
-  const resumeHere = !resume
-    ? null
-    : !homeBlocked
-      ? resume.decision
-      : laneCare && choice.action === "resume"
-        ? {
-            ...resume.decision,
-            acts: resume.decision.acts.filter((a) => a.type === "open" && a.session === choice.session),
-          }
-        : null;
-  if (!resumeHere?.acts.length) return false;
-  try {
-    return resumeActs(p, resumeHere, { now, out, env, headless: headlessNames(g) });
-  } catch (e) {
-    out(`resume: ${e instanceof Error ? e.message : String(e)}`);
-    return false;
-  }
-}
-
-/**
- * The lanes' accounts (account.mjs laneAccountStep: a lane whose own account runs dry moves)
- * and the lane step (fleet-claims.mjs laneStep), home or not: this machine's lanes' claims.
- * Each failure is one line.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ fleet: FleetDigest | null, env: NodeJS.ProcessEnv, now: number, acct: AccountsNow, dryRun: boolean,
- *   out: (l: string) => void, placing: boolean, claimsTarget: ReturnType<FleetDigest["targetOf"]>,
- *   claimsRead: import("./fleet-claims.mjs").Claims | null, homeMe: string, holds: boolean | null,
- *   rows: any[], worktrees: any[], claimed: string | null, account: (topic: string) => string | null }} opts
- */
-function laneSteps(p, opts) {
-  const { fleet, env, now, acct, dryRun, out, placing, claimsTarget, claimsRead } = opts;
-  try {
-    for (const l of laneAccountsTick(p, { fleet, env, now, acct, dryRun })) out(l);
-  } catch (e) {
-    out(`lane account: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  if (placing && claimsTarget && claimsRead)
-    try {
-      const said = laneTick(p, {
-        fleet,
-        target: claimsTarget,
-        claims: claimsRead,
-        machine: opts.homeMe,
-        home: opts.holds === true,
-        rows: opts.rows,
-        claimed: opts.claimed,
-        env,
-        now,
-        dryRun,
-        worktrees: opts.worktrees,
-        account: opts.account,
-      });
-      for (const l of said) out(l);
-    } catch (e) {
-      out(`fleet: the lane step: ${e instanceof Error ? e.message : String(e)}`);
-    }
-}
-
-/**
- * The pickup: lines pushed to origin/dev reach the main checkout. Beside the pick, never in
- * its way: a failure is one line.
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {{ dryRun: boolean, out: (l: string) => void, env: NodeJS.ProcessEnv }} opts
- */
-function pickupStep(p, g, { dryRun, out, env }) {
-  const now = g.facts.now;
-  const everyMs = pickupEvery(env.RISA_PICKUP_EVERY);
-  if (!pickupDue(g.state, now, { paused: g.facts.paused, everyMs })) return;
-  if (dryRun) return void out(`pickup: would run ${toolCmd.prd} dev-sync`);
-  updateState(p.state, (s) => void (s.lastPickup = now));
-  const r = run("bash", [join(HERE, "prd.sh"), "dev-sync", "the dispatcher's pickup"], {
-    cwd: p.main,
-    timeout: PICKUP_TIMEOUT_MS,
-  });
-  const last = (r.err || r.out).split("\n").pop() || "";
-  if (!r.ok) out(`pickup: failed (exit ${r.code ?? "timeout"}): ${last}`);
-  else if (!/already has/.test(last)) out(`pickup: ${last}`);
-}
-
-/**
- * The drain's actions (drainStep), then the job tick (job-tick.mjs: a job's re-arm or
- * report); a failure is one line each. Whether the drain acted.
- * @param {ReturnType<typeof pathsOf>} p @param {ReturnType<typeof gather>} g
- * @param {ReturnType<typeof limitsOf>} lim
- * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, out: (l: string) => void }} opts
- */
-function drainJobsStep(p, g, { drain, swap, swapError, auto, acct }, { dryRun, env, out }) {
-  let watched = false;
-  try {
-    if (swapError) out(swapError);
-    watched = drainStep(p, g, drain, { dryRun, env, out, account: acct.account, swap, auto });
-  } catch (e) {
-    out(`usage: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  try {
-    jobStep(p, /** @type {any} */ (g.facts).drain.state, { dryRun, env, out });
-  } catch (e) {
-    out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  return watched;
-}
-
-/**
- * The outage tick (fleet-state-3-2): a marked checkout whose gather failed on a down or old
- * hub. It gathers again without what lives on the hub: the asks when they are marked
- * (READ.asks false), the backlog when it is moved (READ.backlog false, fleet-backlog: no
- * rows, the standing memory left as it is); a failure there ends it as any gather failure
- * does. It runs only the steps that tend running work and read no ask: the heartbeat, the
- * usage limits, the home step and the message watcher, the claims read, the resume after a
- * limit, the lanes' accounts and claims, the pickup, the drain's actions and the job tick.
- * Nothing starts, plans, reopens or asks. Its action is `resume` or `none`.
- * @param {ReturnType<typeof pathsOf>} p
- * @param {{ dryRun: boolean, env: NodeJS.ProcessEnv, home: typeof homeModule, fleet: FleetDigest | null,
- *   watcher: Watcher | null, lines: string[], out: (l: string) => void, ended: () => any,
- *   say: (l: string) => void, mail: any, read: { asks: boolean, backlog: boolean } }} opts
- */
-function outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, say, mail, read }) {
-  let g;
-  try {
-    g = gather(p, env, read);
-  } catch (e) {
-    out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
-    return ended();
-  }
-  const { facts } = g;
-  const now = facts.now;
-  // The heartbeat (`status`'s last tick).
-  if (!dryRun) updateState(p.state, (s) => void (s.lastTickAt = now));
-  const lim = limitsOf(p, g, env, out);
-  const hs = homeStepOf(p, g, { home, now, dryRun, env });
-  const { homeLines, homeBlocked, holds, homeMe, away } = hs;
-  watcherStep(p, { home, holds, homeRead: hs.homeRead, watcher, dryRun, env, homeLines });
-  const claims = claimsOf({ fleet, home, holds, away, homeMe, env, homeLines });
-  const { resume, resumeLines } = resumeOf(p, g, lim, { dryRun, env, away, ...claims });
-  // The resume's open, the tick's one action; another machine's home passes only a claimed lane's.
-  const open = resume?.decision.acts.find((a) => a.type === "open");
-  const laneCare =
-    open?.type === "open" &&
-    Boolean(homeBlocked) &&
-    claims.lanes.some((t) => open.session === `prd-${t}` || open.session === `plan-${t}`);
-  /** @type {import("./dispatch-pick.mjs").Pick} */
-  const choice =
-    open?.type === "open" && (!homeBlocked || laneCare)
-      ? { action: "resume", session: open.session, worktree: open.worktree, why: open.why, reasons: [] }
-      : { action: "none", why: "the hub is out", reasons: [] };
-  if (choice.action === "resume") lines.push(...formatPick(choice));
-  lines.push(...resumeLines, ...homeLines);
-  // With no backlog read the rows are none: the resume and the lanes take their topics from
-  // the worktrees and session records, and no claim is dropped as done.
-  laneSteps(p, {
-    fleet,
-    env,
-    now,
-    acct: lim.acct,
-    dryRun,
-    out,
-    ...claims,
-    homeMe,
-    holds,
-    rows: facts.rows,
-    worktrees: facts.worktrees,
-    claimed: null,
-    account: () => accountNameOf(lim.acct.account, env),
-  });
-  pickupStep(p, g, { dryRun, out, env });
-  let acted = drainJobsStep(p, g, lim, { dryRun, env, out });
-  if (dryRun) {
-    out("(dry run: nothing written, nothing opened)");
-    for (const l of lines) say(l);
-    return { lines, action: choice.action, acted: false, mail, laneCare: false };
-  }
-  if (resumeActStep(p, g, resume, { homeBlocked, laneCare, choice, now, out, env })) acted = true;
-  for (const l of lines) say(l);
-  return { lines, action: choice.action, acted: choice.action !== "none" || acted, mail, laneCare };
-}
-
 // ---- one tick --------------------------------------------------------------------
-
-/** A number knob from the environment: unset, not a number or negative, the default. */
-const knob = (/** @type {string | undefined} */ v, /** @type {number} */ dflt) => {
-  const n = Number(v);
-  return v && n >= 0 ? n : dflt;
-};
 
 /**
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the

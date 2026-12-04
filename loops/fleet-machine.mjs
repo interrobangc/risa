@@ -162,7 +162,7 @@ export function machineDue(state, record, now) {
  * writes it through the store when one is. Returns the lines and the next state (a dry
  * run, a store failure and no write: the state as it was).
  * @param {{ store: { write: (file: string, edit: (t: string | null) => string | null, message: string,
- *   opts?: { log?: (l: string) => void }) => string | null }, machine: string,
+ *   opts?: { log?: (l: string) => void }) => string | null,
  *   read?: (file: string, opts?: { fetch?: boolean }) => string | null }, machine: string,
  *   state?: MachineState, build: () => MachineRecord, now: number, dryRun?: boolean,
  *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
