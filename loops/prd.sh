@@ -58,31 +58,8 @@ use_node || true
 if [[ ${1:-} == --route && $# -ge 2 ]]; then shift 2; fi
 cmd=${1:-help}; (($#)) && shift
 case $cmd in
-  # The project's dev server and test database, through the config's hooks.
+  # The project's dev server, through the config's hook.
   serve) serve_stack "$@"; exit $? ;;
-  test-db | testdb)
-    # The hook runs from the main checkout, so `use`/`create` with no name name the
-    # .loops worktree the shell is in (RISA-1582).
-    if [[ $# -eq 1 && ($1 == use || $1 == create) ]]; then
-      here=$(here_name)
-      [[ -z $here ]] || set -- "$1" "$here"
-    fi
-    stack_hook testDb "$@"; exit $?
-    ;;
-  tier)
-    tbase=$trunk
-    while (($#)); do
-      case $1 in
-        --base) tbase=${2:?"usage: ${prd_cmd} tier [--base <ref>]"}; shift 2 ;;
-        *) die "usage: ${prd_cmd} tier [--base <ref>]" ;;
-      esac
-    done
-    tip=$(git rev-parse HEAD) || die "not in a git worktree"
-    proposed=$(propose_tier "$tbase" "$tip" "" "$(git branch --show-current)") || die "can't propose a tier for $tbase...HEAD"
-    { read -r ptier; read -r pwhy; } <<< "$proposed"
-    echo "$ptier ($pwhy)"
-    [[ -z $(git status --porcelain) ]] || echo "(uncommitted changes don't count: commit them first)" >&2
-    ;;
   dev-sync) (($# <= 1)) || die "dev-sync: at most one branch name"; dev_sync "${1:-}" ;;
   plan)
     # --model <m> (or --model=<m>), anywhere: this one session's model, passed to claude --model
