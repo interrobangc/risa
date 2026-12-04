@@ -355,9 +355,7 @@ export async function tellUsageNotices(
         push: "go-between",
         session: "watchdog",
         topic: NOTICE_TOPIC,
-        text: noticeText(n, (ms) =>
-          (clock as (ms: number, now: number, timeZone?: string) => string)(ms, now),
-        ),
+        text: noticeText(n, (ms) => clock(ms, now)),
         now,
       }));
   return tellUsage(due, {
