@@ -23,7 +23,7 @@
 //       report-refused  once, when that rotate failed (the step writes the
 //                       failure's line into the entry)
 //       gated           in place of the rotate, while the project's home is
-//                       another machine's (facts.gates, dispatch-context.mjs
+//                       another machine's (facts.gates, dispatch/dispatch-context.ts
 //                       rotationGate): no rotate here; the reason goes into the
 //                       entry, and the rotate comes once the home is back
 //     A standing (not replan) topic whose session has landed nothing since it
@@ -46,7 +46,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds } from "./config.mjs";
-import { rotationGate } from "./dispatch-context.mjs";
+import { rotationGate } from "./dispatch/dispatch-context.ts";
 import { openQuestions } from "./dispatch-pick.mjs";
 import { idleOf } from "./finish.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
@@ -74,7 +74,7 @@ export const LAND_IDLE_SESSION = "land-idle";
  * @property {string | null} [standingWhy]    standingClose's reason (null: something runnable)
  * @property {number} [waiting]               its row's waiting (triaged) items
  * @typedef {{ topics: LandIdleTopic[], paused?: boolean, draining?: boolean, idleMin?: number,
- *   gates?: import("./dispatch-context.mjs").RotationGates }} LandIdleFacts
+ *   gates?: import("./dispatch/dispatch-context.ts").RotationGates }} LandIdleFacts
  * @typedef {{ landedAt: string, since?: "start", nudgedAt?: number, rotatedAt?: number, failed?: string,
  *   refusedAt?: number, gated?: string }} LandIdleEntry
  * @typedef {Record<string, LandIdleEntry>} LandIdleState

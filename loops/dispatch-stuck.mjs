@@ -69,7 +69,7 @@
 // sessions: { <name>: StuckEntry }, reported: [<key>…] }.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { awaitsAnswer } from "./asks.mjs";
-import { rotationGate, runsPrdCommand } from "./dispatch-context.mjs";
+import { rotationGate, runsPrdCommand } from "./dispatch/dispatch-context.ts";
 import { jobState } from "./job.mjs";
 import { live } from "./job-watch-rules.mjs";
 
@@ -406,7 +406,7 @@ export function stallOf(
  *   watch?: Record<string, { state: WatchState, marks: { slice: string, at: string }[], live?: string[] }>,
  *   entries?: Record<string, StuckEntry>, reported?: string[], paused?: boolean,
  *   clockFrom?: number | null, limitMs: number, notifiedMs?: number, now: number,
- *   gates?: import("./dispatch-context.mjs").RotationGates,
+ *   gates?: import("./dispatch/dispatch-context.ts").RotationGates,
  *   idleWhy?: (topic: string) => string | null }} facts `heartbeats`: every
  *   record (heartbeat.mjs), stale ones too; `running`: sessions with a busy command under
  *   them; `jobs`: every job record, its state read (liveJobs; a running one of a

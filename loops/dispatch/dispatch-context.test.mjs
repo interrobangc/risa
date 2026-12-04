@@ -13,8 +13,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createAsk, getAsk, listAsks } from "./asks.mjs";
-import { namesOf } from "./flavor.mjs";
+import { createAsk, getAsk, listAsks } from "../asks.mjs";
+import { namesOf } from "../flavor.mjs";
 import {
   CONTEXT_OPTIONS,
   CONTEXT_SESSION,
@@ -24,12 +24,12 @@ import {
   contextDefault,
   rotationGate,
   runsPrdCommand,
-} from "./dispatch-context.mjs";
-import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import "./config-fixture.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+} from "./dispatch-context.ts";
+import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch-pick.mjs";
+import { copyBacklog } from "../test-backlog-files.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import "../config-fixture.mjs";
+import { tempDir, removeTemp } from "../test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
