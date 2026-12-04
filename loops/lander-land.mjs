@@ -5,7 +5,8 @@
 //   steps.codex       a job of `risa review <topic> --wait` (its exit is the verdict)
 //   steps.land        a job of `risa land <topic> -m <subject>` (+ --no-review after Codex's exit 4)
 //   jobSteps.pr       `risa pr <topic> -m <subject>`, one part
-//   jobSteps["after-land"]   the parts after a landing: report, worktrees, status, save, event
+//   jobSteps["after-land"]   the parts after a landing: report, worktrees, status, save (`risa
+//                            backlog plans save`, or a commit for a repo topic), event
 //   facts             a refused landing's cause and why, from the run log's newest land-end
 //                     event of the branch; Codex's findings for an exit 1
 //
@@ -321,14 +322,25 @@ const AFTER_LAND = [
       const file = planFile(deps, topic);
       if (!existsSync(file)) return { said: "no plan to save" };
       const dir = deps.topicDir(topic);
-      const git = (/** @type {string[]} */ args) => deps.git(args, dir);
-      const st = git(["status", "--porcelain", "--", file]);
-      if (st.status !== 0) throw new Error(`git status exited ${st.status}: ${st.stderr.trim()}`);
-      if (!st.stdout.trim()) return { said: "nothing to save" };
       const ids = wave.slices
         .filter((/** @type {any} */ s) => s.state === "done" && s.id)
         .map((/** @type {any} */ s) => s.id);
       const subject = `docs(${topic}): wave ${wave.wave} landed${ids.length ? ` (${ids.join(", ")})` : ""}`;
+      // A store topic's plan is saved to the store (as the hand-back's save, lander-wake.mjs);
+      // only a repo topic's is committed.
+      const where = deps.run(["backlog", "plans", "status", topic, "--dir", dir], { cwd: dir });
+      if (!/in the repo/.test(`${where.stdout}`)) {
+        const r = deps.run(["backlog", "plans", "save", topic, "-m", subject, "--dir", dir], { cwd: dir });
+        if (r.status !== 0)
+          throw new Error(
+            `risa backlog plans save ${topic} exited ${r.status}: ${String(r.stderr ?? "").trim()}`,
+          );
+        return { said: `saved to the store: ${subject}` };
+      }
+      const git = (/** @type {string[]} */ args) => deps.git(args, dir);
+      const st = git(["status", "--porcelain", "--", file]);
+      if (st.status !== 0) throw new Error(`git status exited ${st.status}: ${st.stderr.trim()}`);
+      if (!st.stdout.trim()) return { said: "nothing to save" };
       for (const args of [
         ["add", "--", file],
         ["commit", "-q", "-m", subject, "--", file],
