@@ -16,7 +16,11 @@
 //   With a journal (below) the plan's repos are the journal's, each judged against the disk
 //   again; a journal recording a run that did nothing (every project still at its old
 //   path, the autostart job as the journal found it) is dropped and the plan made fresh.
-//   Per project to move, in order: `move`, then `worktrees`, then `state`; then `config`.
+//   Per project to move, in order: `move`, then `worktrees`, then `state`; then `config`;
+//   then one `claude` per Claude home (claudeHomes) and project to move, home by home.
+// - claudeHomes({ machine, env }): the Claude config folders the machine uses: the default
+//   (~/.claude), CLAUDE_CONFIG_DIR's, each account's, each repo's claudeConfigDir value or
+//   values; absolute, existing ones only, one per real path.
 // - The journal (journalPath(env): ~/.risa/workspace-migrate.json; readJournal,
 //   writeJournal, dropJournal): what the disk can't tell after a partial run: each moving
 //   project's name, from and to, the autostart job's state at the start, and each
@@ -34,7 +38,19 @@
 //     .heartbeat (two folders deep) and .services/ports.json, from becomes to in every
 //     string value and key wherever not followed by a letter, digit, `.`, `_` or `-`; a
 //     file that isn't JSON, or holds no such string, is left as it is. No worktree is read.
+//     A heartbeat record's `transcript` naming an old projects entry (below) names the new.
 //   - config: each repos[].path equal to a from becomes its to (editJsonFile).
+//   - claude: in the home's projects/, the entry for from (projectFolder) is renamed to
+//     to's, and so is from/.loops's and each entry for a path under it (its name, or that
+//     name and `-…`). Where the new entry exists, each child it lacks is moved in and the
+//     old entry, still holding the clashes, goes on the step's `leftBehind`. Any other
+//     entry starting with from's name and `-` is left and goes on `notMoved`, unless it is
+//     another configured or moving project's own (`others`: checkout or .loops names).
+//     Each projects/*/memory link whose target lies under an old entry of any home is
+//     pointed at the same place under the new. In the home's state file (.claude.json in
+//     the home; the default home's: claudeState's), each `projects` key equal to from or
+//     under from/ is renamed to the same path under to unless that key exists, the keys'
+//     order kept (editJsonFile). The real path of from is handled the same way.
 // - editJsonFile(path, edit): the one way the machine config and the services file are
 //   written: parse, EDIT (it changes the object, or returns a new one), write a temp file
 //   beside the real path and rename it on, keeping every key EDIT leaves and the file's
@@ -48,14 +64,21 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  lstatSync,
+  readlinkSync,
+  rmdirSync,
   rmSync,
   statSync,
+  symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { folderPath } from "./account-links.mjs";
 import { configIn, loadConfig } from "./config.mjs";
-import { machineConfigPath } from "./machine.mjs";
+import { claudeHome, claudeState, projectFolder } from "./host.mjs";
+import { accountsOf, machineConfigPath } from "./machine.mjs";
 import { servicesPath } from "./service-config.mjs";
 
 /** The fleet folder's place under the home folder when RISA_WORKSPACE is unset. */
@@ -66,7 +89,19 @@ export const DEFAULT_ROOT = join("git", "risa-fleet");
 /**
  * @typedef {{ id: string, kind: "move" | "worktrees" | "state", name: string, from: string, to: string, line: string }
  *   | { id: string, kind: "config", file: string, what: "machine" | "services",
- *       moves: { from: string, to: string }[], line: string }} Step
+ *       moves: { from: string, to: string }[], line: string }
+ *   | ClaudeStep} Step
+ */
+/**
+ * @typedef {{ id: string, kind: "claude", name: string, from: string, to: string, home: string,
+ *   state: string, homes: string[], others: string[], notMoved: string[], leftBehind: string[],
+ *   line: string }} ClaudeStep HOME: the Claude config folder; STATE: its state file;
+ *   HOMES: every home (a memory link may point into any); OTHERS: the other projects'
+ *   paths, old and new; NOTMOVED, LEFTBEHIND: projects/ entries, by name
+ */
+/**
+ * @typedef {{ path: string, claudeConfigDir?: string | Record<string, string> }} PlanMachineRepo
+ * @typedef {{ repos: PlanMachineRepo[], accounts?: { name: string, dir: string }[] }} PlanMachine
  */
 /**
  * @typedef {{ version: 1, root: string, repos: { name: string, from: string, to: string }[],
@@ -171,7 +206,7 @@ function didNothing(/** @type {Journal} */ journal, /** @type {unknown} */ autos
  * The migrate's plan. MACHINE: the machine config (loadMachineConfig's answer; null: none).
  * AUTOSTART: the autostart job's state now (slice 4's reader; null by default), compared
  * with a journal's.
- * @param {{ machine: { repos: { path: string }[] } | null, env?: Env, autostart?: () => unknown }} opts
+ * @param {{ machine: PlanMachine | null, env?: Env, autostart?: () => unknown }} opts
  * @returns {Plan}
  */
 export function migratePlan({ machine, env = process.env, autostart = () => null }) {
@@ -276,7 +311,248 @@ export function migratePlan({ machine, env = process.env, autostart = () => null
       moves,
       line: `rewrite repos[].path in ${servicesFile}`,
     });
+  const homes = claudeHomes({ machine, env });
+  const others = [
+    ...new Set([
+      ...(machine?.repos ?? []).map((r) => resolve(r.path)),
+      ...repos.flatMap((r) => [r.from, r.to]),
+    ]),
+  ];
+  for (const home of homes)
+    for (const r of moving) {
+      const state = stateFileOf(home, env);
+      const notMoved = claudeEntries(join(home, "projects"), r, others).notMoved;
+      steps.push({
+        id: `claude:${r.name}:${home}`,
+        kind: "claude",
+        name: r.name,
+        from: r.from,
+        to: r.to,
+        home,
+        state,
+        homes,
+        others,
+        notMoved,
+        leftBehind: [],
+        line:
+          `rename ${r.name}'s Claude folders in ${join(home, "projects")} and its trusted folders in ${state}` +
+          (notMoved.length ? ` (left: ${notMoved.join(", ")})` : ""),
+      });
+    }
   return journal ? { root, repos, problems, steps, journal } : { root, repos, problems, steps };
+}
+
+/**
+ * The Claude config folders the machine uses: the default one, CLAUDE_CONFIG_DIR's, each
+ * account's, each repo's claudeConfigDir value or values; existing ones, one per real path.
+ * @param {{ machine: PlanMachine | null, env?: Env }} opts
+ */
+export function claudeHomes({ machine, env = process.env }) {
+  const penv = /** @type {NodeJS.ProcessEnv} */ (env);
+  const dirs = [join(env.HOME || homedir(), ".claude")];
+  if (env.CLAUDE_CONFIG_DIR) dirs.push(resolve(claudeHome(penv)));
+  for (const a of accountsOf(/** @type {any} */ (machine))) dirs.push(folderPath(a.dir, penv));
+  for (const r of machine?.repos ?? []) {
+    const c = r.claudeConfigDir;
+    for (const d of typeof c === "string" ? [c] : c ? Object.values(c) : []) dirs.push(folderPath(d, penv));
+  }
+  const seen = new Set();
+  /** @type {string[]} */
+  const out = [];
+  for (const d of dirs) {
+    if (!existsSync(d)) continue;
+    const real = realpathSync(d);
+    if (seen.has(real)) continue;
+    seen.add(real);
+    out.push(d);
+  }
+  return out;
+}
+
+/** HOME's state file: the default home's is claudeState's, any other's .claude.json in it. */
+function stateFileOf(/** @type {string} */ home, /** @type {Env} */ env) {
+  const def = join(env.HOME || homedir(), ".claude");
+  if (existsSync(def) && realpathSync(def) === realpathSync(home))
+    return claudeState(/** @type {NodeJS.ProcessEnv} */ ({ ...env, CLAUDE_CONFIG_DIR: undefined }));
+  return join(home, ".claude.json");
+}
+
+/** The [old, new] path pairs a move renames: from's own, and its real path's when that differs. */
+function movePairs(/** @type {string} */ from, /** @type {string} */ to) {
+  /** @type {[string, string][]} */
+  const pairs = [[from, to]];
+  const realFrom = realish(from);
+  if (realFrom !== from) pairs.push([realFrom, realish(to)]);
+  return pairs;
+}
+
+/** NAME's new projects entry name under PAIRS (the checkout's, or its .loops' and under), else null. */
+function entryMap(/** @type {[string, string][]} */ pairs) {
+  const rules = pairs.map(([f, t]) => ({
+    F: projectFolder(f),
+    FL: projectFolder(join(f, ".loops")),
+    T: projectFolder(t),
+    TL: projectFolder(join(t, ".loops")),
+  }));
+  return (/** @type {string} */ name) => {
+    for (const r of rules) {
+      if (name === r.F) return r.T;
+      if (name === r.FL || name.startsWith(`${r.FL}-`)) return r.TL + name.slice(r.FL.length);
+    }
+    return null;
+  };
+}
+
+/** Whether NAME is the projects entry of a checkout in PATHS, of its .loops, or under it. */
+function ownedBy(/** @type {string} */ name, /** @type {string[]} */ paths) {
+  return paths.some((p) => {
+    const loops = projectFolder(join(p, ".loops"));
+    return name === projectFolder(p) || name === loops || name.startsWith(`${loops}-`);
+  });
+}
+
+/** The entries of PROJECTS (a folder, read now) the move renames, and those it leaves. */
+function claudeEntries(
+  /** @type {string} */ projects,
+  /** @type {{ from: string, to: string }} */ { from, to },
+  /** @type {string[]} */ others,
+) {
+  let names;
+  try {
+    names = readdirSync(projects).sort();
+  } catch {
+    names = [];
+  }
+  const pairs = movePairs(from, to);
+  const map = entryMap(pairs);
+  /** @type {{ old: string, new: string }[]} */
+  const moves = [];
+  /** @type {string[]} */
+  const notMoved = [];
+  for (const name of names) {
+    const next = map(name);
+    if (next) moves.push({ old: name, new: next });
+    else if (
+      pairs.some(([f]) => name.startsWith(`${projectFolder(f)}-`)) &&
+      !ownedBy(name, [...others, ...pairs.flat()])
+    )
+      notMoved.push(name);
+  }
+  return { moves, notMoved };
+}
+
+/** Whether P is there, a link counting (dangling or not). */
+function present(/** @type {string} */ p) {
+  try {
+    lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** claude: rename the project's entries in the home's projects/, repoint memory links, rename trust keys. */
+function doClaude(/** @type {ClaudeStep} */ step) {
+  const projects = join(step.home, "projects");
+  let changed = 0;
+  const { moves, notMoved } = claudeEntries(projects, step, step.others);
+  /** @type {string[]} */
+  const leftBehind = [];
+  for (const m of moves) {
+    const oldDir = join(projects, m.old);
+    const newDir = join(projects, m.new);
+    if (!present(newDir)) {
+      renameSync(oldDir, newDir);
+      changed++;
+      continue;
+    }
+    for (const child of readdirSync(oldDir)) {
+      if (present(join(newDir, child))) continue;
+      renameSync(join(oldDir, child), join(newDir, child));
+      changed++;
+    }
+    if (readdirSync(oldDir).length) leftBehind.push(m.old);
+    else {
+      rmdirSync(oldDir);
+      changed++;
+    }
+  }
+  step.notMoved = notMoved;
+  step.leftBehind = leftBehind;
+  changed += repointMemory(projects, step);
+  changed += renameTrust(step);
+  return changed ? "did" : "done";
+}
+
+/** Point each projects/<entry>/memory link into an old entry of any home at the new one. */
+function repointMemory(/** @type {string} */ projects, /** @type {ClaudeStep} */ step) {
+  const map = entryMap(movePairs(step.from, step.to));
+  const bases = [...new Set(step.homes.flatMap((h) => [join(h, "projects"), join(realish(h), "projects")]))];
+  let changed = 0;
+  let names;
+  try {
+    names = readdirSync(projects);
+  } catch {
+    return 0;
+  }
+  for (const name of names) {
+    const link = join(projects, name, "memory");
+    let target;
+    try {
+      if (!lstatSync(link).isSymbolicLink()) continue;
+      target = resolve(dirname(link), readlinkSync(link));
+    } catch {
+      continue;
+    }
+    for (const base of bases) {
+      if (!isInside(target, base) || target === base) continue;
+      const [first, ...rest] = relative(base, target).split(sep);
+      const next = map(first);
+      if (!next) continue;
+      unlinkSync(link);
+      symlinkSync(join(base, next, ...rest), link);
+      changed++;
+      break;
+    }
+  }
+  return changed;
+}
+
+/** The trust keys of the step's state file renamed; 1 when it changed, else 0. */
+function renameTrust(/** @type {ClaudeStep} */ step) {
+  const pairs = movePairs(step.from, step.to);
+  /** @param {Record<string, unknown>} known @returns {Record<string, unknown> | null} */
+  const renamed = (known) => {
+    let any = false;
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const [k, v] of Object.entries(known)) {
+      const pair = pairs.find(([f]) => k === f || k.startsWith(`${f}/`));
+      const nk = pair ? pair[1] + k.slice(pair[0].length) : null;
+      if (nk && !(nk in known) && !(nk in out)) {
+        out[nk] = v;
+        any = true;
+      } else out[k] = v;
+    }
+    return any ? out : null;
+  };
+  const projectsOf = (/** @type {any} */ v) =>
+    v && typeof v.projects === "object" && v.projects && !Array.isArray(v.projects) ? v.projects : null;
+  if (!existsSync(step.state)) return 0;
+  let value;
+  try {
+    value = JSON.parse(readFileSync(step.state, "utf8"));
+  } catch {
+    return 0;
+  }
+  const known = projectsOf(value);
+  if (!known || !renamed(known)) return 0;
+  editJsonFile(step.state, (v) => {
+    const k = projectsOf(v);
+    const next = k && renamed(k);
+    if (next) v.projects = next;
+  });
+  return 1;
 }
 
 /** process.env with ENV over it, less git's own location variables (a hook's). */
@@ -419,6 +695,7 @@ function doState(/** @type {{ from: string, to: string }} */ { from, to }) {
   const subs = [[pathPattern(from), to]];
   const realFrom = realish(from);
   if (realFrom !== from) subs.push([pathPattern(realFrom), realish(to)]);
+  const map = entryMap(movePairs(from, to));
   let changed = 0;
   for (const file of stateFiles(to)) {
     let text;
@@ -430,6 +707,7 @@ function doState(/** @type {{ from: string, to: string }} */ { from, to }) {
       continue;
     }
     const next = rewrite(value, subs);
+    if (isInside(file, join(to, ".loops", ".heartbeat"))) renameTranscript(next, map);
     if (JSON.stringify(next) === JSON.stringify(value)) continue;
     const indent = /^[[{]\r?\n([ \t]+)/.exec(text)?.[1];
     const out = JSON.stringify(next, null, indent) + (text.endsWith("\n") ? "\n" : "");
@@ -441,6 +719,23 @@ function doState(/** @type {{ from: string, to: string }} */ { from, to }) {
     changed++;
   }
   return changed ? "did" : "done";
+}
+
+/** A heartbeat RECORD's transcript, its projects entry renamed by MAP (in place). */
+function renameTranscript(/** @type {unknown} */ record, /** @type {(name: string) => string | null} */ map) {
+  const r = /** @type {Record<string, unknown> | null} */ (
+    record && typeof record === "object" ? record : null
+  );
+  if (!r || typeof r.transcript !== "string") return;
+  const parts = r.transcript.split(sep);
+  for (let i = 1; i < parts.length; i++) {
+    const next = parts[i - 1] === "projects" ? map(parts[i]) : null;
+    if (next) {
+      parts[i] = next;
+      r.transcript = parts.join(sep);
+      return;
+    }
+  }
 }
 
 /** config: each repos[].path equal to a from becomes its to. */
@@ -465,7 +760,7 @@ function doConfig(/** @type {{ file: string, moves: { from: string, to: string }
  * each moving project, AUTOSTART's answer and each project's worktrees).
  * @param {Plan} plan
  * @param {{ env?: Env, stopAfter?: string, log?: (line: string) => void, autostart?: () => unknown }} [opts]
- * @returns {{ id: string, result: "done" | "did" }[]}
+ * @returns {{ id: string, result: "done" | "did", notMoved?: string[], leftBehind?: string[] }[]}
  */
 export function runSteps(
   plan,
@@ -481,7 +776,7 @@ export function runSteps(
     worktrees: Object.fromEntries(moving.map((r) => [r.name, worktreePaths(r.from, env)])),
   };
   writeJournal(journal, env);
-  /** @type {{ id: string, result: "done" | "did" }[]} */
+  /** @type {{ id: string, result: "done" | "did", notMoved?: string[], leftBehind?: string[] }[]} */
   const results = [];
   for (const step of plan.steps) {
     /** @type {"done" | "did"} */
@@ -491,6 +786,7 @@ export function runSteps(
       else if (step.kind === "worktrees") result = doWorktrees(step, journal, env);
       else if (step.kind === "state") result = doState(step);
       else if (step.kind === "config") result = doConfig(step);
+      else if (step.kind === "claude") result = doClaude(step);
       else throw new Error(`unknown step kind`);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -498,7 +794,11 @@ export function runSteps(
       throw Object.assign(new Error(`${step.id}: ${message}`), { step: step.id });
     }
     log(`${step.id}: ${result}`);
-    results.push({ id: step.id, result });
+    results.push(
+      step.kind === "claude"
+        ? { id: step.id, result, notMoved: step.notMoved, leftBehind: step.leftBehind }
+        : { id: step.id, result },
+    );
     if (step.id === stopAfter) break;
   }
   return results;
