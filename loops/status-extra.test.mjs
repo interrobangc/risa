@@ -43,6 +43,8 @@ import {
 } from "./status-extra.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
+// Never the machine's jobs folder (a `risa job run` exports it): its live waits would print.
+delete process.env.RISA_JOBS_DIR;
 // The tool's own code hash: a running dispatcher that started on it is current.
 const TOOL_HASH = codeHash(join(HERE, ".."));
 const NOW = Date.parse("2026-11-21T12:00:00Z");

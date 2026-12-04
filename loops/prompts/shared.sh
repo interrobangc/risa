@@ -93,6 +93,12 @@ bye_line() {
 # backlog session's jobs talks it over first, so the owner can push back. The
 # researcher's, the task's and both hotfixes' prompts carry it.
 override_rule="- **When the user tells you to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session or hotfix opened, a relay), first talk it over with the backlog session or, while \`$prd_cmd coordinator\` prints \`coordinator: live\`, the coordinator (SendMessage, else \`$prd_cmd message $project_name \"<text>\"\`), quoting the user's words, so it can push back; act on it, or leave it to that session, only once it has answered."
+# The ask format (session-roles, RISA-2095): how a session the user talks to puts a
+# question to them. Only the interactive roles' prompts carry it (backlog, task,
+# researcher, coordinator, an ask-first hotfix); the roles that file asks for a
+# relayer (planner, orchestrator, slice, tender, a run-through hotfix) don't. Its
+# text lives only here, so a change reaches every interactive role at once.
+ask_format_rule="- **The ask format:** before each question to the user (AskUserQuestion, an ask, a question in your text), first explain it in full in text: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off and your pick. Then ask one short question."
 # role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
 # task.sh): FILE's text under a heading, read as the backlog's --brief is (a
 # `## From the user` heading quotes the user); it dies on an unreadable or empty one.

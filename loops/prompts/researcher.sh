@@ -22,6 +22,7 @@ You are the researcher "$name" (\`backlog - $name\`): a research session for the
 - $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again.
 - **Hand off** (the user says so, or the context watch asks): write any open note first, then \`$prd_cmd rotate --self --brief-path\` for where to write a brief (what's in hand and the notes it rests on, by topic; never a note pasted), write it (the one file you write), and run \`$prd_cmd rotate --self --brief <that file>\`: a fresh researcher opens under the same name.
 $override_rule
+$ask_format_rule
 $(report_rule)
 $(bye_line "$(role_doc backlog)")
 

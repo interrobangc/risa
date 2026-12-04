@@ -235,8 +235,9 @@ export function usage(n: Names): string {
                               (resume prompt, same name) from a background tab; refuses an uncommitted plan or
                               slice worktrees (--mid-wave: on the user's word); prints the command
                               with no terminal tab (iTerm2, else tmux)
-    session request backlog <name> [--brief <file>] [--model <m>]   ask the dispatcher for another backlog
-                              session, backlog-<name> (Remote Control "backlog - <name>"); the outcome is a notice
+    session request backlog|researcher|task <name> [--brief <file>] [--model <m>]   ask the dispatcher for
+                              another backlog-kind session, backlog-<name> (Remote Control "backlog - <name>"),
+                              plain or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice
     session requests [--json] the pending requests, and those settled in the last day
 
     doc <role> [section]      a role's doc as its sessions read it (the generic doc, then the project's

@@ -1,10 +1,11 @@
 // Named backlog sessions on request (session-requests.mjs): the store, the pure
 // decision and the command, against temporary folders. All text is fictional.
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { START_GRACE_MS } from "./keep-alive.mjs";
 import { MAX_TEXT, raiseSeq, readSeq } from "./notices.mjs";
@@ -15,11 +16,13 @@ import {
   pendingPart,
   readRequests,
   requestDecision,
+  requestLine,
   requestNotice,
   settleRequest,
   validName,
 } from "./session-requests.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -93,6 +96,31 @@ describe("the store", () => {
     expect(a.brief).not.toBe(brief);
     expect(readFileSync(a.brief, "utf8")).toBe("Fictional brief.\n");
     expect(readRequests(dir).map((r) => r.id)).toEqual(["r1", "r2"]);
+  });
+
+  it("files a researcher and a task as backlog-kind sessions with their role, a task on sonnet", () => {
+    const brief = join(root, "brief.md");
+    writeFileSync(brief, "Fictional steps.\n");
+    const researcher = createRequest(dir, { name: "tides", role: "researcher", now: NOW });
+    const task = createRequest(dir, { name: "ship-v1-2-3", role: "task", brief, now: NOW });
+    const both = { kind: "backlog", state: "pending" };
+    expect(researcher).toMatchObject({
+      ...both,
+      role: "researcher",
+      model: "opus",
+      remote: "backlog - tides",
+    });
+    expect(task).toMatchObject({ ...both, role: "task", model: "sonnet", session: "backlog-ship-v1-2-3" });
+    expect(createRequest(dir, { name: "chore", role: "task", brief, model: "opus", now: NOW }).model).toBe(
+      "opus",
+    );
+    expect(createRequest(dir, { name: "plain", now: NOW })).not.toHaveProperty("role");
+  });
+
+  it("refuses an unknown role, and a task with no brief", () => {
+    expect(() => createRequest(dir, { name: "ok", role: "hotfix" })).toThrow(/not a role: hotfix.*usage/);
+    expect(() => createRequest(dir, { name: "ok", role: "task" })).toThrow(/--brief/);
+    expect(readRequests(dir)).toEqual([]);
   });
 
   it("refuses a bad name or model", () => {
@@ -320,6 +348,17 @@ describe("the decision", () => {
     expect(decide({ requests: [req("r2", "riker")], processes: captain, max: 3 }).action).toBe("open");
   });
 
+  it("the limit counts researcher and task sessions as backlog ones", () => {
+    const requests = [req("r1", "new", { role: "task" })];
+    const sessions = [live("backlog-tides", { role: "researcher" })];
+    const processes = ["claude --remote-control backlog - ship-v1 Hi"];
+    expect(decide({ requests, sessions, processes, max: 2 })).toMatchObject({
+      action: "refuse",
+      why: "2 backlog sessions are live, the limit is 2",
+    });
+    expect(decide({ requests, sessions, processes, max: 3 }).action).toBe("open");
+  });
+
   it("a session still starting counts toward the limit", () => {
     const d = decide({ requests: [req("r1", "new")], starting: ["backlog"], max: 1 });
     expect(d).toMatchObject({ action: "refuse", why: "1 backlog sessions are live, the limit is 1" });
@@ -354,6 +393,33 @@ describe("the decision", () => {
     });
     expect(huge.length).toBeLessThanOrEqual(MAX_TEXT);
     expect(huge).toMatch(/^request r12 \(for z+…\): `backlog - x+…?` not opened: its tab/);
+  });
+});
+
+describe("the open line", () => {
+  const sh = (/** @type {string} */ s) => `'${s}'`;
+  const line = (extra) =>
+    requestLine({ request: req("r1", "tides", extra), main: "/m", wrapper: "/t/loops/session.sh", sh });
+
+  it("opens a record with no role as a plain backlog session, its brief falling back to none", () => {
+    expect(line({ brief: "/b.md" })).toBe(
+      `cd '/m' && '/t/loops/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)"`,
+    );
+  });
+
+  it("passes a researcher's role to the wrapper and renders its prompt, the brief optional", () => {
+    const opened = line({ role: "researcher" });
+    expect(opened).toContain("backlog-tides --kind backlog --role researcher --managed --");
+    expect(opened).toContain(`"$('/t/loops/prompt.sh' researcher 'tides')"`);
+    expect(line({ role: "researcher", brief: "/b.md" })).toContain(
+      `"$('/t/loops/prompt.sh' researcher 'tides' --brief '/b.md' || '/t/loops/prompt.sh' researcher 'tides')"`,
+    );
+  });
+
+  it("renders a task's prompt from its brief alone: no brief-less fallback", () => {
+    const opened = line({ role: "task", model: "sonnet", brief: "/b.md" });
+    expect(opened).toContain("--kind backlog --role task --managed -- --model 'sonnet'");
+    expect(opened).toContain(`"$('/t/loops/prompt.sh' task 'tides' --brief '/b.md')"`);
   });
 });
 
@@ -398,6 +464,7 @@ describe("the command", () => {
       ["request", "backlog", "ok", "--brief", join(root, "missing.md")],
       ["request", "backlog", "ok", "--brief", empty],
       ["request", "hotfix", "ok"],
+      ["request", "task", "ok"],
       ["request", "backlog", "ok", "--nope", "x"],
       ["request", "backlog"],
       ["nonsense"],
@@ -407,6 +474,23 @@ describe("the command", () => {
       expect(r.stderr).toContain("pnpm prd:");
     }
     expect(readRequests(dir)).toEqual([]);
+  });
+
+  it("files a researcher and a task by role", () => {
+    const brief = join(root, "cli-steps.md");
+    writeFileSync(brief, "Fictional steps.\n");
+    expect(cli("request", "researcher", "tides").status).toBe(0);
+    expect(cli("request", "task", "ship-v1", "--brief", brief).status).toBe(0);
+    expect(readRequests(dir).map((r) => [r.session, r.role, r.model])).toEqual([
+      ["backlog-tides", "researcher", "opus"],
+      ["backlog-ship-v1", "task", "sonnet"],
+    ]);
+  });
+
+  it("refuses an unknown role with the usage", () => {
+    const r = cli("request", "scribe", "ok");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("request backlog|researcher|task <name>");
   });
 
   it("lists a settled request's failed notice", () => {
@@ -419,5 +503,52 @@ describe("the command", () => {
 
   it("says nothing is pending", () => {
     expect(cli("requests").stdout.trim()).toBe("No session requests.");
+  });
+});
+
+describe("session.sh's role (through the wrapper)", () => {
+  // A throwaway tool repo (these scripts copied in) with a stub claude: the
+  // record is what the wrapper writes before claude starts.
+  let tool, env;
+  beforeAll(() => {
+    tool = join(root, "tool");
+    mkdirSync(join(tool, "loops"), { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "dev", tool]);
+    writeFileSync(join(tool, "risa.json"), readFileSync(FIXTURE_CONFIG, "utf8"));
+    copyLoops(tool, SESSION_SH);
+    const stub = join(root, "claude-stub");
+    writeFileSync(stub, "#!/usr/bin/env bash\nexit 0\n");
+    chmodSync(stub, 0o755);
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: tool, claudeConfigDir: join(root, "acct") }] }));
+    env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: stub };
+    for (const k of [
+      "RISA_CONFIG",
+      "RISA_CONFIG_FOUND",
+      "RISA_MAIN",
+      "RISA_SESSIONS_DIR",
+      "CLAUDE_CONFIG_DIR",
+    ])
+      delete env[k];
+  });
+  const run = (/** @type {string[]} */ opts) =>
+    runGroup("bash", [join(tool, "loops/session.sh"), "backlog-tides", ...opts, "--", "a prompt"], {
+      cwd: tool,
+      encoding: "utf8",
+      env,
+    });
+  const rec = () => JSON.parse(readFileSync(join(tool, ".loops/.sessions/backlog-tides.json"), "utf8"));
+
+  it("records the role, and a later start without --role blanks it", () => {
+    const first = run(["--role", "researcher"]);
+    expect(first.status, first.stderr).toBe(0);
+    expect(rec()).toMatchObject({ kind: "backlog", role: "researcher" });
+    expect(run([]).status).toBe(0);
+    expect(rec().role).toBeUndefined();
+  });
+
+  it("refuses an unknown role, and a role on another kind", () => {
+    expect(run(["--role", "scribe"]).status).not.toBe(0);
+    expect(run(["--kind", "inbox", "--role", "task"]).status).not.toBe(0);
   });
 });
