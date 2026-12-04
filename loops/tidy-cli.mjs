@@ -8,8 +8,10 @@
 //   --yes    remove the safe ones (rm.sh, the testDb hook's drop-db, git fetch
 //            --prune, the stackLeftovers hook's remove, deleting tickets, logs and ended records,
 //            an old ended job's record, log and result file (`<id>.json`, `.log`,
-//            `.result.json` in the jobs dir), backlog archive for finished items; a dead lease only through
-//            lease.sh's takeover, which keeps one retaken since), then
+//            `.result.json` in the jobs dir), backlog archive for finished items, a moved
+//            asks folder's sent ask files the hub holds (asks-import.mjs clearSentAsks: a
+//            running move or a hub that can't be read leaves them, not a failure); a dead
+//            lease only through lease.sh's takeover, which keeps one retaken since), then
 //            file the ask list with `ask --report` (none when it's empty)
 //
 // Reading runs git, the hooks' read-only forms (stackEngine status, stackReady,
@@ -22,7 +24,8 @@
 // finish.mjs (landedTopics, landedWithCode), the live claudes from `ps` and
 // each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
-// (collectPlanningLeaks).
+// (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
+// .loops/.asks) is sorted by clearableAsks, which reads no hub.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -49,6 +52,7 @@ import { gh as hostGh } from "./host.mjs";
 import { ageOf, jobsDir, readRecords as readJobs, runnerAlive } from "./job.mjs";
 import { oldJobs } from "./job-tick.mjs";
 import { workAlive } from "./job-agent.mjs";
+import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -551,6 +555,17 @@ export function collectTidyFacts({
     }
   }
 
+  // A moved asks folder's sent files; an unreadable folder or mark gives none.
+  const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
+  /** @type {{ dir: string, go: string[], kept: string[], age: string } | undefined} */
+  let sentAsks;
+  try {
+    const { at, go, kept } = clearableAsks(asksDir, { now });
+    if (at) sentAsks = { dir: asksDir, go, kept, age: ageOf(now - Date.parse(at)) };
+  } catch {
+    sentAsks = undefined;
+  }
+
   return {
     worktrees,
     sessions,
@@ -573,6 +588,7 @@ export function collectTidyFacts({
     claudes,
     planning,
     planningLeaks,
+    ...(sentAsks ? { sentAsks } : {}),
   };
 }
 
@@ -718,6 +734,27 @@ function act(/** @type {ReturnType<typeof tidy>["safe"]} */ safe, /** @type {str
           return true;
         });
         break;
+      case "asks": {
+        // A running move or a hub that can't be read: the next run; neither fails.
+        /** @type {ReturnType<typeof clearSentAsks>} */ let r;
+        try {
+          r = clearSentAsks(f.target);
+        } catch (e) {
+          console.error(String(e));
+          console.error(`couldn't remove ${label} (see above)`);
+          failed++;
+          break;
+        }
+        if (r.moving) console.log(`${label}: a move is running: left for the next run`);
+        else if (r.hub) console.log(`${label}: the hub can't be read: left for the next run`);
+        else {
+          console.log(`removed ${label} (${r.deleted} sent ask file${r.deleted === 1 ? "" : "s"})`);
+          const before = new Set(f.kept ?? []);
+          for (const id of r.kept)
+            if (!before.has(id)) console.log(`kept ${join(f.target, `${id}.json`)}: the hub doesn't hold it`);
+        }
+        break;
+      }
       case "record":
       case "hang-log":
       case "slot":

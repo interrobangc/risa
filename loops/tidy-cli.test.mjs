@@ -118,6 +118,8 @@ beforeAll(() => {
   for (const f of readdirSync(HERE).filter(loopsCopyFilter))
     copyFileSync(join(HERE, f), join(main, "loops", f));
   copyLoopsFolders(join(main, "loops"));
+  // The backlog/ modules tidy-cli.mjs imports (the asks move's store); backlog.mjs is the fake below.
+  copyBacklog(main, { cli: false, roots: ["loops/tidy-cli.mjs"] });
   env.RISA_CONFIG = stubHookConfig(main);
   mkdirSync(join(main, "ci"), { recursive: true });
   for (const f of ["outstanding.mjs", "tier-data.mjs", "ci-lists.mjs"])

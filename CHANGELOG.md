@@ -4,10 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.9.1
+
 ### Changes a project may need to act on
 
 - **Memory sync, on by default:** every project with a private store now syncs its Claude memory folder through the store (one `memory.json` beside its plans) before each session starts and after a tab session ends, so every machine reads the same memories; never the hub or the public repo. `RISA_MEMORY_SYNC=off` turns it off for a shell. A file two machines both changed keeps both, the other as `<name>.<machine>.md`; `risa backlog memory status` lists those copies. A project does nothing to get it; a machine on an older release syncs nothing (RISA-1384).
 - **`risa workspace migrate`** moves a machine's projects into the fleet folder, `~/git/risa-fleet` (`RISA_WORKSPACE` overrides it), and rewrites every path that named the old place; `--dry-run` shows it all and changes nothing. Run it from the home folder, after `risa down --stay` in each project. **`risa workspace add <git url>`** clones a new project there after showing its Claude hooks and taking your yes. No config key changes: `machine.json` keeps its shape, only its paths change, and only where the migrate runs (RISA-1334).
+- **`risa db clear <kind> [--dry-run]`** removes a kind's files from the store once it lives on the hub (one commit; they remain in the store's history), refused, nothing cleared, while the hub doesn't list or can't read the kind or a project pins below its first hub release. `risa db status` names a moved kind that still has files, `leftover files: <kind> <n> (risa db clear <kind>)`, and the cutover's done line ends `(risa db clear <kind> removes them)` (RISA-1407).
+- **Tidy deletes a moved checkout's sent ask files:** a day after `risa asks --move`, `risa tidy --yes` (the dispatcher's idle tidy) deletes each sent ask file the hub holds; one written after its send is kept and named under `ask`; `archive/` stays. A project does nothing; its sent ask files go a day after its move, once its pin has this release (RISA-1407).
+- **`risa fleet machines drop <machine>` and `risa fleet digest drop <project>`** delete a retired machine's record or project's digest from the hub, and nothing else; each refuses, `nothing dropped:`, while the kind is not on the hub, the hub can't serve it, no such row exists or the row was written inside its stale limit (45 minutes for a digest, 60 for a machine record) (RISA-1407).
 
 ## v0.9.0
 

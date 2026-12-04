@@ -16,7 +16,7 @@
 //       move: the fleet folder's CLAUDE.md alone is written, exit 0.
 //       RISA_WORKSPACE_STOP_AFTER=<step id> (tests): exit 3 after that step, journal kept.
 //   risa workspace add <git url> [--name <name>] [--yes]
-//       clone a project into a holding folder (~/.risa/incoming/, on the fleet folder's
+//       clone a project into a holding folder of its own (~/.risa/incoming/, on the fleet folder's
 //       filesystem), show its Claude hooks, and on a yes (typed at a terminal, or
 //       --yes, never --yes inside a Claude session) rename it into the fleet folder,
 //       register it in the machine config ({ path, work: true }) and rewrite the fleet
@@ -66,7 +66,7 @@ import {
   runSteps,
 } from "./workspace-steps.mjs";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { configIn } from "./config.mjs";
 import { editJsonFile, projectName, workspaceRoot } from "./workspace-steps.mjs";
@@ -455,9 +455,10 @@ function addMain(args, { env, out, err, ask }) {
     return fail(
       `${incoming} is on another filesystem than ${root} (the project goes in by a rename): set RISA_WORKSPACE to a folder on its filesystem`,
     );
-  const hold = join(incoming, held);
-  const drop = () => rmSync(hold, { recursive: true, force: true });
-  drop();
+  // This run's own holding folder: two adds whose URLs end alike never share one (RISA-2006).
+  const own = mkdtempSync(join(incoming, `${held}-`));
+  const hold = join(own, held);
+  const drop = () => rmSync(own, { recursive: true, force: true });
   const clone = spawnSync("git", ["clone", url, hold], {
     env: /** @type {NodeJS.ProcessEnv} */ (env),
     encoding: "utf8",
@@ -501,6 +502,7 @@ function addMain(args, { env, out, err, ask }) {
   }
   mkdirSync(root, { recursive: true });
   renameSync(hold, dest);
+  drop();
   if (!existsSync(machineFile)) {
     mkdirSync(dirname(machineFile), { recursive: true });
     writeFileSync(machineFile, `${JSON.stringify({ repos: [] }, null, 2)}\n`);

@@ -36,6 +36,9 @@
 //
 // A session whose session.sh is still starting (its start claim, sessions.mjs pending,
 // RISA-1961) is refused, whatever its kind: its record shows no live pid until the exec.
+// A live one is refused too (a live headless one is attached to): a prd or plan session
+// as much as the rest, so a resume and a fresh start never run two orchestrators on one
+// worktree (RISA-2022).
 //
 // Every command but the inbox's (prd.sh inbox) and a headless resume (its saved
 // options keep it) names its permission mode, --permission-mode <p> after the model:
@@ -397,13 +400,13 @@ export function chooseMainFor(
   /** @type {string} */ main,
   sessions = process.env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
 ) {
+  refusePending(name, sessions);
   const record = readRecord(sessions, name);
   if (!record || !MAIN_PROMPTS[record.kind ?? ""])
     throw new Error(
       `open: no worktree ${name}, and no recorded backlog, recovery, inbox, tender or coordinator session of that name`,
     );
   refuseLive(name, record);
-  refusePending(name, sessions);
   // The coordinator's Remote Control name carries the project's name (risa.json's, else the folder's).
   const file = record.kind === COORDINATOR ? configIn(main) : null;
   const project = file ? loadConfig({ path: file }).config.name : undefined;
@@ -491,9 +494,14 @@ export function chooseFor(
   const kind = branch.split("/")[0];
   const topic = branch.replace(/^(prd|plan|hotfix)\//, "");
   const plan = join(dir, "plans", `${topic}-plan.md`);
-  const record = ["prd", "plan", "hotfix"].includes(kind) ? readRecord(sessions, `${kind}-${topic}`) : null;
-  if (kind === "hotfix") refuseLive(`hotfix-${topic}`, record);
+  // The claim before the record: a wrapper writes its record before it drops its claim, so a
+  // start that is past its claim by now is on record when it's read below.
   if (["prd", "plan", "hotfix"].includes(kind)) refusePending(`${kind}-${topic}`, sessions);
+  const record = ["prd", "plan", "hotfix"].includes(kind) ? readRecord(sessions, `${kind}-${topic}`) : null;
+  // A live session of the worktree is refused (a live headless one is attached to instead): a
+  // second orchestrator or planner on one worktree would start its slices again (RISA-2022).
+  if (["prd", "plan", "hotfix"].includes(kind) && !(kind !== "hotfix" && isHeadless(record)))
+    refuseLive(`${kind}-${topic}`, record);
   const main = mainOf(dir);
   return chooseCommand({
     dir,

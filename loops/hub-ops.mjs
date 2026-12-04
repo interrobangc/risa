@@ -35,6 +35,8 @@
 // - records.list({ kind }): KIND's rows, ordered by key: [{ key, record }].
 // - records.import({ kind, rows }): puts each of ROWS ([{ key, record, at }]) in one
 //   transaction; returns { imported }.
+// - records.delete({ kind, key }): deletes the one row of KIND (digest or machine only; any
+//   other kind refused) and KEY; returns { deleted: <its at> | null }.
 //   Each refuses a hub below the fleet-records migration with HubOld, as the notes do.
 // - answers.add({ project, entry, now?, keepMs? }): in one transaction, raises PROJECT's
 //   answer_seq row (which locks it) and inserts ENTRY (an answers file's entry, its n and
@@ -406,6 +408,19 @@ async function listRecords(db, a) {
     key: r.key,
     record: typeof r.record === "string" ? JSON.parse(r.record) : r.record,
   }));
+}
+
+/** The kinds records.delete may delete a row of: a retired project's or machine's. */
+const DELETABLE_KINDS = ["digest", "machine"];
+
+async function deleteRecord(db, a) {
+  const kind = await recordsKind(db, "records.delete", a);
+  if (!DELETABLE_KINDS.includes(kind))
+    throw new Error(`records.delete: a ${kind} row is not deleted by name (${DELETABLE_KINDS.join(", ")})`);
+  const key = a?.key;
+  if (typeof key !== "string" || !key) throw new Error("records.delete: a record needs a key");
+  const [r] = await db.query("delete from records where kind = $1 and key = $2 returning at", [kind, key]);
+  return { deleted: r ? iso(r.at) : null };
 }
 
 async function importRecords(db, a) {
@@ -1122,6 +1137,7 @@ export const OPS = {
   "records.put": putRecord,
   "records.list": listRecords,
   "records.import": importRecords,
+  "records.delete": deleteRecord,
   "answers.add": addAnswerRow,
   "answers.list": listAnswerRows,
   "answers.applied": appliedAnswers,
