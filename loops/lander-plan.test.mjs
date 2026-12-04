@@ -1,0 +1,735 @@
+// The lander's steps, exception list and wave record (fix-lander slice 1): nextSteps and
+// applyResult on tables of waves and facts, landRefusal, the record on a PGlite hub, the
+// per-topic lock, the markers, and paths.judgment in the config's shape. All fictional: a
+// bakery project, topic `crust`.
+import { readFileSync, existsSync, utimesSync, writeFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { CONFIG_NAME, configProblems } from "./config.mjs";
+import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./lander-exceptions.mjs";
+import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.mjs";
+import {
+  LockBusy,
+  OtherMachine,
+  askBack,
+  clearMarker,
+  listMarkers,
+  listWaves,
+  ownWave,
+  readBack,
+  readMarker,
+  readWave,
+  withLock,
+  writeMarker,
+  writeWave,
+} from "./lander-store.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MIN = 60_000;
+const T0 = Date.parse("2026-12-04T09:00:00.000Z");
+const at = (/** @type {number} */ m) => new Date(T0 + m * MIN).toISOString();
+
+/** A wave of the bakery's `crust` topic, slices N… (default 1 and 2). */
+const wave = (/** @type {number[]} */ ns = [1, 2]) =>
+  newWave({
+    project: "bakery",
+    topic: "crust",
+    wave: 1,
+    slices: ns.map((n) => ({ n, id: `BAKE-${n}`, title: `loaf ${n}` })),
+    machine: "oven-a",
+    now: T0,
+  });
+
+/** A slice's facts: a final hand-off at HEAD, the tip, clean, a passing check, its session live. */
+const ready = (/** @type {string} */ head, more = {}) => ({
+  handoff: { final: true, head, at: at(5) },
+  tip: head,
+  clean: true,
+  check: { head, pass: true },
+  session: { live: true, started: at(0) },
+  files: [],
+  ...more,
+});
+const facts = (more = {}) => ({
+  now: T0 + 10 * MIN,
+  row: { lander: true },
+  slices: {},
+  jobs: {},
+  agents: {},
+  asks: {},
+  ...more,
+});
+const kinds = (/** @type {any[]} */ steps) => steps.map((s) => s.kind);
+const apply = (/** @type {any} */ w, /** @type {any} */ step, result = {}, m = 10) =>
+  applyResult(w, step, result, T0 + m * MIN);
+/** The one step NEXTSTEPS gives. */
+const only = (/** @type {any} */ w, /** @type {any} */ f) => {
+  const steps = nextSteps(w, f);
+  expect(kinds(steps)).toHaveLength(1);
+  return steps[0];
+};
+
+/** A one-slice wave taken to its merge and marked done, at the landing. */
+function landing(markdownOnly = false) {
+  let w = wave([1]);
+  const f = facts({ slices: { 1: ready("a1") }, markdownOnly });
+  w = apply(w, only(w, f), { sha: "m1" });
+  w = apply(w, only(w, f));
+  return { w, f };
+}
+
+describe("nextSteps: a slice's path and the wave's", () => {
+  it("a slice with no hand-off gives none; a final hand-off at the tip gives merge, or review with the Codex mark", () => {
+    const w = wave([1]);
+    expect(nextSteps(w, facts({ slices: { 1: { session: { live: true, started: at(0) } } } }))).toEqual([]);
+    expect(only(w, facts({ slices: { 1: ready("a1") } }))).toMatchObject({
+      kind: "merge",
+      slice: 1,
+      head: "a1",
+    });
+    expect(only(w, facts({ codexOut: true, slices: { 1: ready("a1") } }))).toMatchObject({
+      kind: "review",
+      slice: 1,
+    });
+    const other = { head: "a0", verdict: "pass", at: at(6) };
+    expect(only(w, facts({ codexOut: true, slices: { 1: ready("a1", { review: other }) } })).kind).toBe(
+      "review",
+    );
+    const pass = { head: "a1", verdict: "pass", at: at(6) };
+    expect(only(w, facts({ codexOut: true, slices: { 1: ready("a1", { review: pass }) } })).kind).toBe(
+      "merge",
+    );
+  });
+
+  it("two ready slices merge lowest number first, with the item's subject", () => {
+    const steps = nextSteps(wave([2, 1]), facts({ slices: { 2: ready("b2"), 1: ready("a1") } }));
+    expect(steps.map((s) => [s.kind, s.slice])).toEqual([
+      ["merge", 1],
+      ["merge", 2],
+    ]);
+    expect(steps[0].subject).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
+  });
+
+  it("every slice merged gives pr, then codex, then land, then after-land, and the wave is landed", () => {
+    let { w, f } = landing();
+    const job = (/** @type {string} */ kind, /** @type {string} */ id, exit = 0) => {
+      const s = only(w, f);
+      expect(s.kind).toBe(kind);
+      w = apply(w, s, { job: id });
+      expect(nextSteps(w, f)).toEqual([]);
+      f = { ...f, jobs: { ...f.jobs, [id]: { state: "ended", exit } } };
+      w = apply(w, only(w, f));
+    };
+    job("pr", "j-pr");
+    expect(w.state).toBe("landing");
+    job("codex", "j-cx");
+    job("land", "j-land");
+    job("after-land", "j-after");
+    expect(w.state).toBe("landed");
+    expect(nextSteps(w, f)).toEqual([]);
+  });
+
+  it("a Markdown-only wave gives no codex: pr, then land", () => {
+    let { w, f } = landing(true);
+    w = apply(w, only(w, f), { job: "j-pr" });
+    f = { ...f, jobs: { "j-pr": { state: "ended", exit: 0 } } };
+    w = apply(w, only(w, f));
+    expect(only(w, f).kind).toBe("land");
+  });
+});
+
+describe("each case of the exception list is raised", () => {
+  /** The check job for slice 1 ended with EXIT: the steps then. */
+  const checkEnded = (/** @type {number} */ exit) => {
+    let w = wave([1]);
+    const f = facts({ slices: { 1: ready("a1", { check: null }) } });
+    w = apply(w, only(w, f), { job: "j1" });
+    return nextSteps(w, { ...f, jobs: { j1: { state: "ended", exit } } });
+  };
+  /** At the landing, the job of KIND ended with EXIT (and CAUSE): the steps then. */
+  const landingEnded = (/** @type {string} */ kind, /** @type {number} */ exit, cause = null) => {
+    let { w, f } = landing();
+    for (const k of ["pr", "codex", "land"]) {
+      const s = only(w, f);
+      w = apply(w, s, { job: `j-${k}` });
+      f = { ...f, jobs: { ...f.jobs, [`j-${k}`]: { state: "ended", exit: k === kind ? exit : 0, cause } } };
+      if (k === kind) return nextSteps(w, f);
+      w = apply(w, only(w, f));
+    }
+    return [];
+  };
+  const raised = (/** @type {any[]} */ steps) => steps.filter((s) => s.kind === "raise").map((s) => s.case);
+
+  it.each([
+    ["red-check", () => checkEnded(1)],
+    ["time-gate", () => checkEnded(125)],
+    [
+      "stalled",
+      () => nextSteps(wave([1]), facts({ slices: { 1: { watch: { action: "nudge", since: at(3) } } } })),
+    ],
+    [
+      "send-back",
+      () =>
+        nextSteps(
+          wave([1]),
+          facts({
+            codexOut: true,
+            slices: { 1: ready("a1", { review: { head: "a1", verdict: "send-back", at: at(6) } }) },
+          }),
+        ),
+    ],
+    [
+      "judgment-path",
+      () =>
+        nextSteps(
+          wave([1]),
+          facts({
+            judgment: ["db/migrations/"],
+            slices: { 1: ready("a1", { files: ["db/migrations/009-oven.sql"] }) },
+          }),
+        ),
+    ],
+    ["review-finding", () => landingEnded("codex", 1)],
+    ["land-refused", () => landingEnded("land", 1, "skeptic")],
+    ["unrecognised", () => landingEnded("pr", 3)],
+  ])("%s", (name, steps) => {
+    expect(raised(steps())).toEqual([name]);
+  });
+
+  it("conflict: a merge's conflict opens it", () => {
+    const w = wave([1]);
+    const s = only(w, facts({ slices: { 1: ready("a1") } }));
+    const after = apply(w, s, { id: "g1", conflict: ["bread.md"] });
+    expect(after.exceptions).toMatchObject([
+      { case: "conflict", slice: 1, state: "open", evidence: { files: ["bread.md"] } },
+    ]);
+  });
+
+  it("unrecognised: Codex with no verdict after three waits", () => {
+    let { w, f } = landing();
+    w = apply(w, only(w, f), { job: "j-pr" });
+    f = { ...f, jobs: { "j-pr": { state: "ended", exit: 0 } } };
+    w = apply(w, only(w, f));
+    for (const [i, exit] of [2, 75, 2].entries()) {
+      const s = only(w, f);
+      expect(s.kind).toBe("codex");
+      w = apply(w, s, { job: `j-cx${i}` });
+      f = { ...f, jobs: { ...f.jobs, [`j-cx${i}`]: { state: "ended", exit } } };
+    }
+    expect(raised(nextSteps(w, f))).toEqual(["unrecognised"]);
+  });
+
+  it("unrecognised: a wave with nothing running and no step for two hours", () => {
+    expect(raised(nextSteps(wave([1]), facts({ now: T0 + STUCK_MS })))).toEqual(["unrecognised"]);
+    expect(nextSteps(wave([1]), facts({ now: T0 + STUCK_MS - MIN }))).toEqual([]);
+  });
+
+  it("EXCEPTIONS holds every case of the PRD's table, each with a brief", () => {
+    const cases = [
+      "red-check",
+      "time-gate",
+      "stalled",
+      "send-back",
+      "conflict",
+      "judgment-path",
+      "review-finding",
+      "land-refused",
+      "unrecognised",
+    ];
+    expect(Object.keys(EXCEPTIONS).sort()).toEqual([...cases].sort());
+    for (const c of cases) expect(EXCEPTIONS[c].brief.length).toBeGreaterThan(20);
+  });
+});
+
+describe("landRefusal", () => {
+  it("stale-head once is again, twice wake; exit 75 again three times, then wake; codex and skeptic wake", () => {
+    expect(landRefusal({ cause: "stale-head", exit: 1, tries: 1 })).toBe("again");
+    expect(landRefusal({ cause: "stale-head", exit: 1, tries: 2 })).toBe("wake");
+    for (const tries of [1, 2, 3]) expect(landRefusal({ cause: null, exit: 75, tries })).toBe("again");
+    expect(landRefusal({ cause: null, exit: 75, tries: 4 })).toBe("wake");
+    expect(landRefusal({ cause: "codex", exit: 1, tries: 1 })).toBe("wake");
+    expect(landRefusal({ cause: "skeptic", exit: 1, tries: 1 })).toBe("wake");
+  });
+});
+
+describe("a slice stopped by a usage limit", () => {
+  it("is noted limited, waits while the mark stands, is restarted once, and a second stop is stalled", () => {
+    let w = wave([1]);
+    const marked = facts({ slices: { 1: { limitMark: true, session: { live: false, started: at(0) } } } });
+    const note = only(w, marked);
+    expect(note).toMatchObject({ kind: "restart", record: true, limited: true });
+    w = apply(w, note);
+    expect(w.slices[0].limited).toBe(true);
+    expect(nextSteps(w, marked)).toEqual([]);
+    const cleared = facts({ slices: { 1: { session: { live: false, started: at(0) } } } });
+    const restart = only(w, cleared);
+    expect(restart).toMatchObject({ kind: "restart", slice: 1 });
+    expect(restart.record).toBeUndefined();
+    w = apply(w, restart, {}, 20);
+    expect(nextSteps(w, facts({ slices: { 1: { session: { live: true, started: at(21) } } } }))).toEqual([]);
+    expect(only(w, marked)).toMatchObject({ kind: "raise", case: "stalled" });
+  });
+});
+
+describe("the row's flag", () => {
+  it("a running wave whose row lost the flag asks for a hand-back; a row that couldn't be read gives nothing", () => {
+    const f = facts({ slices: { 1: ready("a1") } });
+    const s = only(wave([1]), { ...f, row: { lander: false } });
+    expect(s).toMatchObject({ kind: "hand-back", record: true });
+    expect(s.ask).toMatch(/flag/);
+    expect(apply(wave([1]), s).backAsked.why).toBe(s.ask);
+    expect(nextSteps(wave([1]), { ...f, row: null })).toEqual([]);
+  });
+});
+
+describe("open exceptions and wakes", () => {
+  /** Slice 1 with an open red-check, slice 2 working. */
+  function oneOpen() {
+    let w = wave([1, 2]);
+    w = apply(w, { kind: "raise", case: "red-check", slice: 1, evidence: { exit: 1, head: "a1" } });
+    return w;
+  }
+  const f2 = facts({ slices: { 1: ready("a1"), 2: ready("b2", { check: null }) } });
+
+  it("an open exception on one slice leaves the others' steps, and gives one wake", () => {
+    const w = oneOpen();
+    const steps = nextSteps(w, f2);
+    expect(steps.map((s) => [s.kind, s.slice])).toEqual([
+      ["check", 2],
+      ["wake", 1],
+    ]);
+    const woken = apply(w, steps[1], { agent: "w1" });
+    expect(kinds(nextSteps(woken, f2))).toEqual(["check"]);
+  });
+
+  it("an exception waiting on an open ask gives none; answered, one wake with the answer", () => {
+    let w = apply(oneOpen(), { kind: "wake", exception: "e1", slice: 1 }, { agent: "w1" });
+    w = apply(w, { kind: "resolve", exception: "e1", by: "ask", ask: "a7" });
+    const f = { ...f2, agents: { w1: { state: "ended" } } };
+    expect(kinds(nextSteps(w, { ...f, asks: { a7: { open: true } } }))).toEqual(["check"]);
+    const s = nextSteps(w, { ...f, asks: { a7: { open: false, answer: "keep the rye" } } })[1];
+    expect(s).toMatchObject({ kind: "wake", answered: "a7", answer: "keep the rye" });
+  });
+
+  it("a third try, or a ninth wake, asks for a hand-back", () => {
+    let w = oneOpen();
+    for (const id of ["w1", "w2"]) w = apply(w, { kind: "wake", exception: "e1", slice: 1 }, { agent: id });
+    const ended = { ...f2, agents: { w1: { state: "ended" }, w2: { state: "ended" } } };
+    const third = nextSteps(w, ended);
+    expect(third).toMatchObject([{ kind: "hand-back", record: true }]);
+    let cap = oneOpen();
+    cap.wakes = WAKE_CAP;
+    expect(nextSteps(cap, f2)).toMatchObject([{ kind: "hand-back", record: true }]);
+  });
+
+  it("two slices ready and a wake live on a third: no merge; the wake ended, both merge in order", () => {
+    let w = wave([1, 2, 3]);
+    w = apply(w, { kind: "raise", case: "red-check", slice: 3, evidence: { exit: 1, head: "c3" } });
+    w = apply(w, { kind: "wake", exception: "e1", slice: 3 }, { agent: "w1" });
+    const f = facts({ slices: { 1: ready("a1"), 2: ready("b2"), 3: ready("c3") } });
+    expect(nextSteps(w, f)).toEqual([]);
+    const after = nextSteps(w, { ...f, agents: { w1: { state: "ended" } } });
+    expect(after.filter((s) => s.kind === "merge").map((s) => s.slice)).toEqual([1, 2]);
+  });
+});
+
+describe("a hand-back asked for", () => {
+  /** A wave at its landing with a live wake, a live review agent and a live landing job; asked back. */
+  function asked() {
+    let { w, f } = landing();
+    w = structuredClone(w);
+    w.state = "landing";
+    w.landing.pr = true;
+    w.landing.codex = "clean";
+    w.jobs.land = { id: "j-land" };
+    w.exceptions.push({
+      id: "e9",
+      case: "unrecognised",
+      slice: null,
+      state: "open",
+      wakes: ["w1"],
+      tries: 1,
+      ask: null,
+    });
+    w.slices[0].reviewAgent = { id: "r1", head: "a1" };
+    w = apply(w, { kind: "hand-back", record: true, ask: "the user asked", by: "user" });
+    return { w, f: { ...f, jobs: { "j-land": { state: "live" } } } };
+  }
+  const allowed = ["stop", "hand-back", "after-land", "force-back"];
+
+  it("stops the wake and the review agent, not the landing, and waits for the landing", () => {
+    let { w, f } = asked();
+    const s = only(w, f);
+    expect(s).toMatchObject({ kind: "stop", ids: ["w1", "r1"] });
+    w = apply(w, s);
+    expect(nextSteps(w, f)).toEqual([]);
+    const refused = nextSteps(w, { ...f, jobs: { "j-land": { state: "ended", exit: 1, cause: "skeptic" } } });
+    expect(kinds(refused)).toEqual(["hand-back"]);
+    const landed = { ...f, jobs: { "j-land": { state: "ended", exit: 0 } } };
+    const a = only(w, landed);
+    expect(a).toMatchObject({ kind: "after-land", dropBack: true });
+    w = apply(w, a, { job: "j-after" });
+    const done = { ...landed, jobs: { ...landed.jobs, "j-after": { state: "ended", exit: 0 } } };
+    for (const step of [...nextSteps(w, f), ...nextSteps(w, done)]) expect(allowed).toContain(step.kind);
+    w = apply(w, only(w, done));
+    expect(w.state).toBe("landed");
+    expect(w.backAsked).toBeNull();
+    expect(w.lines.at(-1).result).toMatch(/dropped/);
+  });
+
+  it("refuses a resolve once asked", () => {
+    const { w } = asked();
+    expect(() => apply(w, { kind: "resolve", exception: "e9", by: "pass" })).toThrow();
+  });
+});
+
+describe("stalled, once per watch action", () => {
+  it("a stalled a wake resolved is not raised again for the same action and start, and is for a later one", () => {
+    let w = wave([1]);
+    const nudge = facts({
+      slices: { 1: { session: { live: true, started: at(0) }, watch: { action: "nudge", since: at(4) } } },
+    });
+    w = apply(w, only(w, nudge));
+    w = apply(w, { kind: "wake", exception: "e1", slice: 1 }, { agent: "w1" });
+    w = apply(w, { kind: "resolve", exception: "e1", by: "pass" });
+    expect(nextSteps(w, nudge)).toEqual([]);
+    const restart = facts({
+      slices: { 1: { session: { live: true, started: at(0) }, watch: { action: "restart", since: at(9) } } },
+    });
+    expect(only(w, restart)).toMatchObject({ kind: "raise", case: "stalled" });
+  });
+
+  it("an ended session marked rotating five minutes ago is not stalled, twenty minutes ago is", () => {
+    const rotating = (/** @type {number} */ m) =>
+      facts({
+        now: T0 + 30 * MIN,
+        slices: { 1: { session: { live: false, started: at(0), rotating: at(30 - m) } } },
+      });
+    expect(nextSteps(wave([1]), rotating(5))).toEqual([]);
+    expect(only(wave([1]), rotating(20))).toMatchObject({ kind: "raise", case: "stalled" });
+  });
+});
+
+describe("the stuck rule", () => {
+  it("raises only with no session live, no job live, no ask open and no slice limited", () => {
+    const quiet = facts({ now: T0 + STUCK_MS });
+    expect(only(wave([1]), quiet)).toMatchObject({ kind: "raise", case: "unrecognised" });
+    expect(
+      nextSteps(wave([1]), { ...quiet, slices: { 1: { session: { live: true, started: at(0) } } } }),
+    ).toEqual([]);
+    const withJob = wave([1]);
+    withJob.jobs["check:1"] = { id: "j1" };
+    expect(nextSteps(withJob, { ...quiet, jobs: { j1: { state: "live" } } })).toEqual([]);
+    expect(nextSteps(wave([1]), { ...quiet, asks: { a1: { open: true } } })).toEqual([]);
+    const limited = wave([1]);
+    limited.slices[0].limited = true;
+    expect(nextSteps(limited, { ...quiet, slices: { 1: { limitMark: true } } })).toEqual([]);
+  });
+});
+
+describe("jobs given again", () => {
+  it("a job step ended with exit 75 three times is given again each time, never unrecognised", () => {
+    let w = wave([1]);
+    let f = facts({ slices: { 1: ready("a1", { check: null }) } });
+    w = apply(w, only(w, f), { job: "j0" });
+    for (const i of [0, 1, 2]) {
+      f = { ...f, jobs: { ...f.jobs, [`j${i}`]: { state: "ended", exit: 75 } } };
+      const s = only(w, f);
+      expect(s).toMatchObject({ kind: "check", again: true });
+      w = apply(w, s, { job: `j${i + 1}` });
+    }
+    expect(w.jobs["check:1"].lost).toBe(0);
+  });
+
+  it("a lost after-land job is given once more, then unrecognised; a lost hand-back once more, then force-back", () => {
+    let { w, f } = landing(true);
+    w = structuredClone(w);
+    w.landing.pr = true;
+    w.landing.landed = true;
+    w = apply(w, only(w, f), { job: "a1" });
+    f = { ...f, jobs: { a1: { state: "lost" } } };
+    const again = only(w, f);
+    expect(again).toMatchObject({ kind: "after-land", lost: true });
+    w = apply(w, again, { job: "a2" });
+    expect(only(w, { ...f, jobs: { a2: { state: "lost" } } })).toMatchObject({
+      kind: "raise",
+      case: "unrecognised",
+    });
+
+    let b = apply(wave([1]), { kind: "hand-back", record: true, ask: "the user asked", by: "user" });
+    const bf = facts();
+    b = apply(b, only(b, bf), { job: "h1" });
+    const h2 = only(b, { ...bf, jobs: { h1: { state: "lost" } } });
+    expect(h2).toMatchObject({ kind: "hand-back", lost: true });
+    b = apply(b, h2, { job: "h2" });
+    const force = only(b, { ...bf, jobs: { h2: { state: "lost" } } });
+    expect(force.kind).toBe("force-back");
+    expect(apply(b, force).state).toBe("back");
+  });
+});
+
+describe("hand-offs and restarts", () => {
+  it("a slice sent back keeps nothing of its old hand-off; a newer one is taken from the check", () => {
+    let w = apply(wave([1]), {
+      kind: "raise",
+      case: "red-check",
+      slice: 1,
+      evidence: { exit: 1, head: "a1" },
+    });
+    w = apply(w, { kind: "resolve", exception: "e1", by: "send-back", reason: "knead longer" }, {}, 12);
+    expect(w.slices[0].reason).toBe("knead longer");
+    const old = facts({ slices: { 1: ready("a1") } });
+    expect(nextSteps(w, old)).toEqual([]);
+    const fresh = facts({
+      slices: { 1: ready("a2", { handoff: { final: true, head: "a2", at: at(15) }, check: null }) },
+    });
+    expect(only(w, fresh)).toMatchObject({ kind: "check", slice: 1, head: "a2" });
+  });
+
+  it("a final hand-off older than the slice's session start gives nothing", () => {
+    const f = facts({ slices: { 1: ready("a1", { session: { live: true, started: at(8) } }) } });
+    expect(nextSteps(wave([1]), f)).toEqual([]);
+  });
+});
+
+describe("nextSteps after applyResult", () => {
+  /** A result fit for STEP. */
+  const resultOf = (/** @type {any} */ s, /** @type {number} */ i) =>
+    s.record
+      ? {}
+      : JOB_KINDS.includes(s.kind)
+        ? { job: `j${i}` }
+        : s.kind === "merge"
+          ? { id: `g${i}`, sha: `m${i}` }
+          : s.kind === "wake" || s.kind === "review"
+            ? { agent: `x${i}` }
+            : {};
+  it.each([
+    ["two ready slices", wave([1, 2]), facts({ slices: { 1: ready("a1"), 2: ready("b2") } })],
+    [
+      "checks to run",
+      wave([1, 2]),
+      facts({ slices: { 1: ready("a1", { check: null }), 2: ready("b2", { check: null }) } }),
+    ],
+    ["reviews to run", wave([1]), facts({ codexOut: true, slices: { 1: ready("a1") } })],
+    [
+      "a stall and a judgment path",
+      wave([1, 2]),
+      facts({
+        judgment: ["db"],
+        slices: {
+          1: { watch: { action: "skeptic", since: at(2) } },
+          2: ready("b2", { files: ["db/x.sql"] }),
+        },
+      }),
+    ],
+    ["the landing", landing().w, landing().f],
+  ])("%s: none of the steps is given again", (_name, w0, f) => {
+    const steps = nextSteps(w0, f);
+    expect(steps.length).toBeGreaterThan(0);
+    let w = w0;
+    steps.forEach((s, i) => (w = apply(w, s, resultOf(s, i))));
+    const again = nextSteps(w, f);
+    for (const s of steps) expect(again).not.toContainEqual(s);
+  });
+});
+
+describe("judgmentHits and writeStatusRows", () => {
+  it("a path equal to a prefix or below it hits; a sibling with the same start doesn't", () => {
+    expect(judgmentHits(["db", "db/a.sql", "dbx/b.sql", "web/c.ts"], ["db/"])).toEqual(["db", "db/a.sql"]);
+  });
+
+  it("writes only the wave's rows", () => {
+    const plan = [
+      "# Plan: crust",
+      "",
+      "## Status",
+      "",
+      "**From the user:** keep the rye.",
+      "",
+      "| Slice | Wave | State   | Merge into `prd/crust` |",
+      "| ----- | ---- | ------- | ---------------------- |",
+      "| 1     | 1    | started | —                      |",
+      "| 2     | 1    | started | —                      |",
+      "| 3     | 2    | —       | —                      |",
+      "",
+      "## Slice 1: crisp edges",
+      "",
+      "| 1 | not | a | status |",
+    ].join("\n");
+    let w = wave([1, 2]);
+    w = apply(w, { kind: "merge", slice: 1, head: "a1" }, { id: "g1", sha: "0123456789ab" });
+    w = structuredClone(w);
+    w.slices[1].state = "dropped";
+    const out = writeStatusRows(plan, w).split("\n");
+    const before = plan.split("\n");
+    const changedRows = out.map((l, i) => (l === before[i] ? null : i)).filter((i) => i !== null);
+    expect(changedRows).toEqual([8, 9]);
+    expect(out[8]).toMatch(/^\| 1 +\| 1 +\| merged +\| `0123456` +\|$/);
+    expect(out[9]).toMatch(/\| dropped \|/);
+  });
+});
+
+describe("paths.judgment in the config", () => {
+  const fixture = () => JSON.parse(readFileSync(join(HERE, "fixture-project", CONFIG_NAME), "utf8"));
+  it("a list passes, a string is refused", () => {
+    const list = fixture();
+    list.paths.judgment = ["db/migrations", "loops/land.sh"];
+    expect(configProblems(list)).toEqual([]);
+    const text = fixture();
+    text.paths.judgment = "db/migrations";
+    expect(configProblems(text).join("\n")).toContain("paths.judgment: must be a list");
+  });
+});
+
+describe("the record on the hub", () => {
+  it("round-trips through a PGlite hub, a request is read under another machine's name, and a dead hub throws HubDown", async () => {
+    const folder = testTempDir("lander-hub-");
+    const db = await connect(`pglite:${folder}`);
+    try {
+      await migrate(db);
+    } finally {
+      await db.end();
+    }
+    const opts = (/** @type {string} */ machine, url = `pglite:${folder}`) => ({
+      env: { ...process.env, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: "", RISA_MACHINE_NAME: machine },
+      dir: testTempDir("lander-cache-"),
+      log: () => {},
+    });
+    const w = wave([1]);
+    writeWave(w, opts("oven-a"));
+    expect(readWave("bakery", "crust", opts("oven-a"))).toEqual(w);
+    expect(readWave("bakery", "rye", opts("oven-a"))).toBeNull();
+    askBack({
+      project: "bakery",
+      topic: "crust",
+      wave: 1,
+      startedAt: w.startedAt,
+      why: "the user asked",
+      by: "oven-b",
+      ...opts("oven-b"),
+    });
+    expect(readBack("bakery", "crust", opts("oven-a"))).toMatchObject({
+      wave: 1,
+      startedAt: w.startedAt,
+      why: "the user asked",
+    });
+    expect(listWaves("bakery", opts("oven-a"))).toEqual([w]);
+    expect(() =>
+      readWave("bakery", "crust", opts("oven-a", "postgres://fleet:secret@127.0.0.1:1/fleet")),
+    ).toThrow(HubDown);
+  }, 60_000);
+
+  it("ownWave throws for another machine's name", () => {
+    expect(ownWave(wave([1]), "oven-a").topic).toBe("crust");
+    expect(() => ownWave(wave([1]), "oven-b")).toThrow(OtherMachine);
+  });
+});
+
+describe("the lock", () => {
+  const STORE = join(HERE, "lander-store.mjs");
+  const lockFile = (/** @type {string} */ dir) => join(dir, "crust.lock");
+
+  it("a second withLock from another process throws LockBusy while the first runs, however old the lock file", () => {
+    const dir = testTempDir("lander-lock-");
+    const env = { ...process.env, RISA_LANDER_DIR: dir };
+    const code = `import { withLock } from ${JSON.stringify(STORE)};
+try { withLock("crust", () => {}, { waitMs: 0 }); console.log("took"); } catch (e) { console.log(e.name, e.pid); }`;
+    const out = withLock(
+      "crust",
+      () => {
+        const dayBack = new Date(Date.now() - 24 * 60 * MIN);
+        utimesSync(lockFile(dir), dayBack, dayBack);
+        return runGroup(process.execPath, ["--input-type=module", "-e", code], {
+          env,
+          encoding: "utf8",
+          limit: 30,
+        });
+      },
+      { env },
+    );
+    expect(String(out.stdout).trim()).toBe(`${LockBusy.name} ${process.pid}`);
+    expect(existsSync(lockFile(dir))).toBe(false);
+  });
+
+  it("takes a lock whose pid is dead, or whose live pid started after the lock; and is gone after fn throws", () => {
+    const dir = testTempDir("lander-lock-");
+    const env = { RISA_LANDER_DIR: dir };
+    writeFileSync(lockFile(dir), JSON.stringify({ pid: 999999, startedAt: new Date().toISOString() }));
+    expect(withLock("crust", () => "baked", { env })).toBe("baked");
+    writeFileSync(
+      lockFile(dir),
+      JSON.stringify({ pid: process.ppid, startedAt: "2000-01-01T00:00:00.000Z" }),
+    );
+    expect(withLock("crust", () => "reused", { env })).toBe("reused");
+    expect(() =>
+      withLock(
+        "crust",
+        () => {
+          throw new Error("burnt");
+        },
+        { env },
+      ),
+    ).toThrow("burnt");
+    expect(existsSync(lockFile(dir))).toBe(false);
+  });
+});
+
+describe("the markers", () => {
+  it("are written, listed and cleared; a machine with no folder lists none and makes none", () => {
+    const dir = join(testTempDir("lander-markers-"), "lander");
+    const env = { RISA_LANDER_DIR: dir };
+    expect(listMarkers({ env })).toEqual([]);
+    expect(existsSync(dir)).toBe(false);
+    writeMarker("crust", { wave: 2, startedAt: at(0) }, { env });
+    writeMarker("rye", { wave: 1, startedAt: at(1) }, { env });
+    expect(listMarkers({ env }).map((m) => [m.topic, m.wave])).toEqual([
+      ["crust", 2],
+      ["rye", 1],
+    ]);
+    clearMarker("crust", { env });
+    expect(readMarker("crust", { env })).toBeNull();
+    expect(listMarkers({ env })).toHaveLength(1);
+  });
+
+  it("written from a linked worktree, it is the main checkout's file, read back from there", () => {
+    const main = realpathSync(testTempDir("lander-repo-"));
+    const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
+      const r = runGroup(
+        "git",
+        [
+          "-c",
+          "user.name=Pat Baker",
+          "-c",
+          "user.email=pat@bakery.test",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd, encoding: "utf8", limit: 30 },
+      );
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
+    git(main, ["init", "-q", "-b", "main"]);
+    git(main, ["commit", "-q", "--allow-empty", "-m", "first loaf"]);
+    const wt = join(main, "wt");
+    git(main, ["worktree", "add", "-q", wt, "-b", "slice/crust/1"]);
+    writeMarker("crust", { wave: 1, startedAt: at(0) }, { env: {}, cwd: wt });
+    expect(existsSync(join(main, ".loops", ".lander", "crust.json"))).toBe(true);
+    expect(readMarker("crust", { env: {}, cwd: main })).toMatchObject({ wave: 1, startedAt: at(0) });
+  });
+});
+
+describe("the context map", () => {
+  it("passes its check with the three modules in the tree", () => {
+    const r = runGroup(process.execPath, [join(HERE, "context-map.mjs"), "--check"], {
+      cwd: join(HERE, ".."),
+      encoding: "utf8",
+      limit: 60,
+    });
+    expect(r.status, String(r.stdout) + String(r.stderr)).toBe(0);
+  });
+});
