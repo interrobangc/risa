@@ -2,6 +2,9 @@
 // from each test's import lines, not the whole graph `vitest related` follows. A
 // slice check whose affected tests pass the cap (check-hook.sh) narrows to these,
 // the Check files, the changed tests and the tests naming changed scripts.
+// A changed non-test file in a folder (<dir>/<folder>/<file>) counts as a change to
+// the module named like its folder too (<dir>/<folder>.mjs and .ts): a change under
+// loops/dispatch/ picks the tests importing loops/dispatch.mjs.
 //
 // CLI: node importer-tests.mjs [--repo DIR] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated
@@ -42,6 +45,11 @@ export function importsOf(file, text) {
 export function importerTests(changed, tests) {
   const own = new Set(changed);
   const modules = new Set(changed.filter((f) => !TEST_FILE.test(f)));
+  for (const f of [...modules]) {
+    const folder = posix.dirname(f);
+    if (posix.dirname(folder) === ".") continue;
+    modules.add(`${folder}.mjs`).add(`${folder}.ts`);
+  }
   const hits = (/** @type {string} */ path) =>
     EXTENSIONS.some((e) => modules.has(path + e) || (e && modules.has(`${path}/index${e}`)));
   return tests

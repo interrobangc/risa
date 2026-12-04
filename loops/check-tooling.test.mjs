@@ -455,6 +455,8 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       "",
     ].join("\n");
   const RUNS = ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"];
+  // RUNS and the main-guard test a changed .ts file under loops/ now picks (check-plan's GUARD_TESTS).
+  const GUARDED = ["loops/is-main-guards.test.mjs", ...RUNS];
   /** A repo committing BEFORE (path to text) then AFTER over it: repoDiffTests against the first commit. */
   const repoDiff = (before, after) => {
     const dir = realpathSync(tempDir("check-tooling-usage-"));
@@ -484,7 +486,10 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     });
     expect(
       repoDiff({ "loops/prd.sh": PRD(), "loops/usage.ts": USAGE() }, { "loops/usage.ts": USAGE(READER) }),
-    ).toEqual({ mode: "narrow", tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs"] });
+    ).toEqual({
+      mode: "narrow",
+      tests: ["loops/db-reader.test.mjs", "loops/is-main-guards.test.mjs", "loops/prd-help.test.mjs"],
+    });
   });
 
   it("selects every test running prd.sh for the help-text module changed outside its text, or loops/cli.ts", () => {
@@ -492,10 +497,10 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     expect(usageChange(USAGE(), code, hunksOf(USAGE(), code))).toBeNull();
     expect(
       repoDiff({ "loops/prd.sh": PRD(), "loops/usage.ts": USAGE() }, { "loops/usage.ts": code }),
-    ).toEqual({ mode: "narrow", tests: RUNS });
+    ).toEqual({ mode: "narrow", tests: GUARDED });
     expect(repoDiff({ "loops/prd.sh": PRD() }, { "loops/cli.ts": "export {};\n" })).toEqual({
       mode: "narrow",
-      tests: RUNS,
+      tests: GUARDED,
     });
     expect(scriptTests(["loops/cli.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
     expect(scriptTests(["loops/usage.ts"], TESTS, GUARDS, null, [], null).tests).toEqual(RUNS);

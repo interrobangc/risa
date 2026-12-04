@@ -2,7 +2,7 @@
 // counts a .ts module, the report and the fixture copier follow a .ts import, Node runs
 // a .ts file unbuilt, and no module a project runs from node_modules reaches one.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, posix, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAP_PATH, mapProblems, moduleFiles } from "./context-map.mjs";
 import { crossImports } from "./context-report.mjs";
@@ -109,5 +109,81 @@ describe("the node_modules guard", () => {
         .map((f) => `${r} reaches ${relative(ROOT, f)}: Node won't strip its types under node_modules`),
     );
     expect(lines).toEqual([]);
+  });
+});
+
+// A project may run the lease and the check hook from its node_modules copy, so every
+// module the shell scripts start through their own folder is an entry point too, read
+// from the scripts' text so the list cannot go stale (RISA-1938).
+describe("the node_modules guard, on what the shell scripts start", () => {
+  /** @type {[string, string][]} The scripts (paths from the root) and the folder variable each starts through. */
+  const SCRIPTS = [
+    ["loops/lib.sh", "loops_lib_dir"],
+    ["loops/lease.sh", "loops_lib_dir"],
+    ["loops/check-hook.sh", "here"],
+  ];
+
+  /**
+   * The modules TEXT starts through $VARIABLE (the loops folder), as "./"-led paths from
+   * the root, a "../" resolved from loops/; sorted, each once.
+   * @param {string} text @param {string} variable @returns {string[]}
+   */
+  const scriptStarts = (text, variable) => {
+    const re = new RegExp(String.raw`\$\{?${variable}\}?/([\w./-]+\.(?:mjs|ts))(?![\w.])`, "g");
+    return [...new Set([...text.matchAll(re)].map((m) => `./${posix.normalize(`loops/${m[1]}`)}`))].sort();
+  };
+
+  /**
+   * The guard's lines for SCRIPTS under ROOT: a stale pattern, a missing module, or one
+   * whose static imports reach a .ts file.
+   * @param {[string, string][]} scripts @param {string} root @returns {string[]}
+   */
+  const scriptGuard = (scripts, root) => {
+    const starts = [
+      ...new Set(scripts.flatMap(([path, v]) => scriptStarts(readFileSync(join(root, path), "utf8"), v))),
+    ];
+    if (!starts.length) return ["the scripts name no module: the pattern is stale"];
+    return starts.flatMap((s) =>
+      existsSync(join(root, s))
+        ? [...reachable([s], root)]
+            .filter((f) => f.endsWith(".ts"))
+            .map((f) => `${s} reaches ${relative(root, f)}: Node won't strip its types under node_modules`)
+        : [`${s} is missing`],
+    );
+  };
+
+  it("reads the modules the three scripts start, each exists and none reaches a .ts file", () => {
+    const starts = SCRIPTS.flatMap(([path, v]) => scriptStarts(readFileSync(join(ROOT, path), "utf8"), v));
+    expect(starts).toEqual(
+      expect.arrayContaining([
+        "./loops/load-gate.mjs",
+        "./loops/check-plan.mjs",
+        "./ci/ci.mjs",
+        "./loops/importer-tests.mjs",
+      ]),
+    );
+    expect(scriptGuard(SCRIPTS, ROOT)).toEqual([]);
+  });
+
+  it("reads a start through the folder and one through ../, and fails a script that starts none", () => {
+    const text = 'node "$here/check-plan.mjs" --x\nline=$(node "${here}/../ci/ci.ts" gate)\n';
+    expect(scriptStarts(text, "here")).toEqual(["./ci/ci.ts", "./loops/check-plan.mjs"]);
+    expect(scriptStarts('node "$other/x.mjs"\necho done\n', "here")).toEqual([]);
+    const repo = repoWith({ "loops/run.sh": "echo nothing\n" });
+    expect(scriptGuard([["loops/run.sh", "here"]], repo)).toEqual([
+      "the scripts name no module: the pattern is stale",
+    ]);
+  });
+
+  it("names the entry point and the .ts file its import chain ends in", () => {
+    const repo = repoWith({
+      "loops/run.sh": 'node "$here/a.mjs"\n',
+      "loops/a.mjs": 'import { b } from "./b.mjs";',
+      "loops/b.mjs": 'import { c } from "../ci/c.ts";',
+      "ci/c.ts": "export const c: number = 1;",
+    });
+    expect(scriptGuard([["loops/run.sh", "here"]], repo)).toEqual([
+      `./loops/a.mjs reaches ${join("ci", "c.ts")}: Node won't strip its types under node_modules`,
+    ]);
   });
 });
