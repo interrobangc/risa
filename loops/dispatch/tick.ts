@@ -389,7 +389,8 @@ export function tick(
   // work switch and the home gate say (the link is the machine's).
   if (!dryRun) moveStep(p, { env, out, list: releases, now });
   // The tag proposal (self-healing-3): Risa's own repo, at its home, with the work switch on;
-  // its answer first (a yes files the ship's session request), then a new proposal.
+  // its answer first (a yes goes to the live coordinator, else a ship task request), then a
+  // new proposal.
   if (!dryRun && !homeBlocked && !workOffWhy(g.facts.work) && tagHere(env)) {
     answerStep(p, g, { env, out });
     tagStep(p, { ...g, state: readState(p.state) }, { env, out });

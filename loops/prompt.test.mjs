@@ -1273,11 +1273,18 @@ describe("plan and backlog", () => {
 
   it("backlog has the request paragraph: a brief, the request, the name, and no tab of its own", () => {
     const text = ok("backlog", "--guide", "session");
-    expect(text).toContain("**When the user asks for another backlog session for a task**");
+    expect(text).toContain("- **When you request one**");
+    // session-roles (RISA-2082): the kinds, and who opens each.
+    expect(text).toContain("`pnpm prd session request researcher <name> [--brief <file>]`");
+    expect(text).toContain("`pnpm prd session request task <name> --brief <file>`");
+    expect(text).toContain("only on the user's ask for research");
+    expect(text).toContain(
+      "are the coordinator's to open while `pnpm prd coordinator` prints `coordinator: live`",
+    );
+    expect(text).toContain("Never a backlog session for a chore or for research.");
     expect(text).toContain("`pnpm prd session request backlog <name> --brief <file>`");
     expect(text).toContain("`backlog - <name>`");
-    const request =
-      text.split("\n").find((l) => l.startsWith("- **When the user asks for another backlog session")) ?? "";
+    const request = text.split("\n").find((l) => l.startsWith("- **When you request one**")) ?? "";
     expect(request).toContain(
       "open it with a `## From the user` heading when the user gave directives for the task: each line a quote of the user, dated, never paraphrased",
     );
@@ -1398,7 +1405,7 @@ describe("plan and backlog", () => {
       // Hand off, another session, a directive.
       '- **When the user says "hand off"** (from the phone too), ask nothing',
       "Research worth keeping goes to `pnpm prd research`",
-      "- **When the user asks for another backlog session for a task**",
+      "- **When you request one**",
       "It posts the outcome as a notice",
       "- **A directive for a running topic**",
       "Tell the user you passed it on.",
