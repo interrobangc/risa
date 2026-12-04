@@ -40,12 +40,12 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { checkoutsOf, markerKinds } from "./db-drill.mjs";
-import { isHubHost } from "./db-dump.mjs";
-import { URL_FILE, realRun } from "./db-setup.mjs";
-import { connect as connectHub, redact, versionBelow } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { ident, literal } from "./store/hub-reader.ts";
+import { checkoutsOf, markerKinds } from "../db-drill.mjs";
+import { isHubHost } from "../db-dump.mjs";
+import { URL_FILE, realRun } from "../db-setup.mjs";
+import { connect as connectHub, redact, versionBelow } from "../hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
+import { ident, literal } from "./hub-reader.ts";
 import {
   NEXT_KEY,
   NEXT_KIND,
@@ -57,38 +57,38 @@ import {
   stage,
   stagedBase,
   stagedUrl,
-} from "./hub-rotate.mjs";
-import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "./machine.mjs";
-import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
-import { releaseOf } from "./state-tender.mjs";
+} from "../hub-rotate.mjs";
+import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../machine.mjs";
+import { findPgTools, socketEnv, urlParts } from "../pg-tools.mjs";
+import { releaseOf } from "../state-tender.mjs";
+import type { Run } from "../db-setup.mjs";
 
 /** Milliseconds between polls of the machines. */
 export const POLL_MS = 5000;
 
 /** The exit code for each signal the command clears the row on. */
-const SIGNALS = /** @type {const} */ ({ SIGHUP: 129, SIGINT: 130, SIGTERM: 143 });
+const SIGNALS = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
 
-/** TEXT with every URL's password masked. @param {string} text */
-const scrub = (text) => String(text).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'`]*@/gi, (u) => redact(u));
+/** TEXT with every URL's password masked. */
+const scrub = (text: string) => String(text).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'`]*@/gi, (u) => redact(u));
 
 /** Whether E is a refusal for the password (SQLSTATE 28P01), the error or its cause. */
-const refusedForPassword = (/** @type {any} */ e) => e?.code === "28P01" || e?.cause?.code === "28P01";
+const refusedForPassword = (e: any) => e?.code === "28P01" || e?.cause?.code === "28P01";
 
-/** NAMES as one list. @param {string[]} names */
-const listOf = (names) => names.join(", ");
+/** NAMES as one list. */
+const listOf = (names: string[]) => names.join(", ");
 
 /**
  * The machines to wait on, with each live tender fact: Map name → { release, hubNext,
  * hubNow } (null fields without a fact).
- * @param {any} db @param {string[]} without
  */
-async function machinesOn(db, without) {
+async function machinesOn(db: any, without: string[]) {
   const tenders = await OPS["records.list"](db, { kind: TENDER_KIND });
   const records = await OPS["records.list"](db, { kind: "machine" });
   const facts = await OPS["facts.list"](db, { kind: "tender" });
   const retired = new Set(tenders.filter((r) => r.record?.retired === true).map((r) => r.key));
-  /** @type {Map<string, { release: string | null, hubNext: string | null, hubNow: string | null }>} */
-  const found = new Map();
+  const found: Map<string, { release: string | null; hubNext: string | null; hubNow: string | null }> =
+    new Map();
   const none = () => ({ release: null, hubNext: null, hubNow: null });
   for (const r of [...tenders, ...records]) if (!retired.has(r.key)) found.set(r.key, none());
   for (const f of facts.rows ?? []) {
@@ -105,13 +105,6 @@ async function machinesOn(db, without) {
 
 /**
  * Runs `risa db rotate`; resolves to the exit code.
- * @param {{ env?: Record<string, string | undefined>, out?: (l: string) => void,
- *   err?: (l: string) => void, run?: import("./db-setup.mjs").Run,
- *   connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>,
- *   hubHost?: (url: string) => Promise<boolean>, now?: () => number,
- *   sleep?: (ms: number) => Promise<unknown>, wait?: number, without?: string[],
- *   tools?: string | null, checkouts?: { store: { read?: Function } }[],
- *   release?: string | null }} [opts]
  *   TOOLS: the Postgres tools' folder (default findPgTools'); CHECKOUTS: the configured
  *   stores (default checkoutsOf this machine's config); RELEASE: this release's version.
  */
@@ -129,24 +122,36 @@ export async function rotate({
   tools,
   checkouts,
   release = releaseOf(),
+}: {
+  env?: Record<string, string | undefined>;
+  out?: (l: string) => void;
+  err?: (l: string) => void;
+  run?: Run;
+  connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>;
+  hubHost?: (url: string) => Promise<boolean>;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<unknown>;
+  wait?: number;
+  without?: string[];
+  tools?: string | null;
+  checkouts?: { store: { read?: Function } }[];
+  release?: string | null;
 } = {}) {
-  /** @type {string[]} */
-  const secrets = [];
-  const hide = (/** @type {string} */ s) => {
+  const secrets: string[] = [];
+  const hide = (s: string) => {
     let t = scrub(s);
     for (const p of secrets) if (p) t = t.split(p).join("***").split(encodeURIComponent(p)).join("***");
     return t;
   };
-  const say = (/** @type {string} */ l) => out(hide(l));
-  const fail = (/** @type {string} */ l) => {
+  const say = (l: string) => out(hide(l));
+  const fail = (l: string) => {
     err(hide(l));
     return 1;
   };
-  const why = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+  const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
   const left = [...new Set(without)];
 
-  /** @type {any} */
-  let machine;
+  let machine: any;
   try {
     machine = loadMachineConfig({ env });
   } catch (e) {
@@ -163,7 +168,7 @@ export async function rotate({
   if (!/^postgres(ql)?:/i.test(current) || !(await hubHost(current)))
     return fail("db rotate: the hub isn't this machine: run it on the hub's machine; nothing changed");
   for (const c of checkouts ?? checkoutsOf(machine, env))
-    if (!markerKinds([/** @type {any} */ (c)]).includes("machines"))
+    if (!markerKinds([c as any]).includes("machines"))
       return fail("not rotated: machine records aren't on the hub yet (risa db cutover machines)");
   const dir = tools === undefined ? findPgTools({ env }) : tools;
   if (!dir)
@@ -174,11 +179,9 @@ export async function rotate({
   secrets.push(urlParts(current).password);
 
   // 1. The password.
-  /** @type {any} */
-  let db = null;
+  let db: any = null;
   let resumed = false;
-  /** @type {string} */
-  let password;
+  let password: string;
   const staged = stagedUrl({ env });
   const usable = staged && sameServer(staged, current) ? staged : null;
   if (usable) {
@@ -197,7 +200,7 @@ export async function rotate({
       return fail(`db rotate: ${why(e)}; nothing changed`);
     }
   }
-  if (resumed) password = urlParts(/** @type {string} */ (usable)).password;
+  if (resumed) password = urlParts(usable as string).password;
   else if (usable && usable !== current) {
     // Refused for its password: an earlier run's, not yet set on the role.
     password = urlParts(usable).password;
@@ -208,9 +211,8 @@ export async function rotate({
     stage({ password, env });
   }
   const fingerprint = fingerprintOf(password);
-  const next = /** @type {string} */ (stagedUrl({ env }));
-  const put = (/** @type {object} */ record) =>
-    OPS["records.put"](db, { kind: NEXT_KIND, key: NEXT_KEY, record });
+  const next = stagedUrl({ env }) as string;
+  const put = (record: object) => OPS["records.put"](db, { kind: NEXT_KIND, key: NEXT_KEY, record });
 
   let holding = false;
   const clear = async () => {
@@ -218,8 +220,7 @@ export async function rotate({
     await put({});
     holding = false;
   };
-  /** @type {[string, () => void][]} */
-  const handlers = Object.entries(SIGNALS).map(([sig, code]) => [
+  const handlers: [string, () => void][] = Object.entries(SIGNALS).map(([sig, code]) => [
     sig,
     () => {
       err(`not rotated: stopped (${sig}); the old password still works`);
@@ -232,19 +233,16 @@ export async function rotate({
   const deadline = now() + Math.max(0, wait) * 1000;
   let code = 0;
   try {
-    /** @type {string[]} */
-    let names;
+    let names: string[];
     if (resumed) names = [...(await machinesOn(db, left)).keys()];
     else {
       // 2. The row, and the wait for every machine to stage.
       holding = true;
       await put({ password, fingerprint });
-      /** @type {Set<string>} */
-      const done = new Set();
+      const done: Set<string> = new Set();
       // Every machine seen during the wait, with its last-known fact: one whose fact
       // expires mid-wait still has to stage.
-      /** @type {Map<string, any>} */
-      const seen = new Map();
+      const seen: Map<string, any> = new Map();
       for (;;) {
         for (const [m, f] of await machinesOn(db, left)) {
           const was = seen.get(m);
@@ -313,8 +311,7 @@ export async function rotate({
       await OPS["records.put"](db, { kind: TENDER_KIND, key: m, record: { retired: true } });
 
     // 5. The switch.
-    /** @type {Set<string>} */
-    const switched = new Set();
+    const switched: Set<string> = new Set();
     for (;;) {
       const seen = await machinesOn(db, left);
       for (const m of names)
