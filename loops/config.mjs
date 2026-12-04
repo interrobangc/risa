@@ -118,6 +118,8 @@ export const SHAPE = [
   ["tool.backlog", "command"],
   // True only in the tool's own repo: its work switch is off by default (machine.mjs).
   ["tool.self", "flag?"],
+  // The card gate on plans (default on): false turns it off in this project.
+  ["planning.card", "flag?"],
   // Paths, from the repo's root.
   ["paths.backlog", "path"],
   // The trunk inbox: needed unless inbox.repo is set (then unread, and the loader fills it
