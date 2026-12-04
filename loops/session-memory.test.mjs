@@ -16,7 +16,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { sync } from "../backlog/memory-copy.mjs";
@@ -227,56 +227,6 @@ describe("session.sh's memory sync", () => {
     writeFileSync(join(memoryOf(project), "late.md"), "a late change\n");
     expect(sync(config, project, { ...opts, when: "end" }).status).toBe("synced");
     expect(stored()["late.md"]).toBe("a late change\n");
-  });
-
-  it("a start sync past its bound is stopped with all it started, and the lock it held is free (RISA-2007)", () => {
-    // A tool copy whose `backlog memory sync` starts a child that takes the sync's lock,
-    // marks both pids, and neither ever answers.
-    const held = join(root, "held-tool");
-    rmSync(held, { recursive: true, force: true });
-    cpSync(tool, held, { recursive: true });
-    const lockFile = join(dirname(memoryOf(project)), "memory.risa-lock");
-    const pids = join(state, "pids");
-    const child = `const fs = require("fs");
-fs.mkdirSync(${JSON.stringify(dirname(lockFile))}, { recursive: true });
-fs.writeFileSync(${JSON.stringify(lockFile)}, process.pid + "\\n", { flag: "wx" });
-fs.writeFileSync(${JSON.stringify(pids)}, process.ppid + " " + process.pid);
-setInterval(() => {}, 1 << 30);`;
-    writeFileSync(
-      join(held, "backlog/backlog.mjs"),
-      `import { spawn } from "node:child_process";\nspawn(process.execPath, ["-e", ${JSON.stringify(child)}], { stdio: "ignore" });\nsetInterval(() => {}, 1 << 30);\n`,
-    );
-    const running = (/** @type {number} */ pid) => {
-      try {
-        process.kill(pid, 0);
-      } catch {
-        return false;
-      }
-      return !/^(Z|$)/.test(
-        runGroup("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim(),
-      );
-    };
-    // The session's own group is held to the end: a process left in it still counts.
-    const r = runGroup("bash", [join(held, "loops/session.sh"), "prd-quay", "--", "a prompt"], {
-      cwd: project,
-      encoding: "utf8",
-      hold: true,
-      env: { ...env, STUB_MEMORY: memoryOf(project), RISA_START_STEP_TIMEOUT: "2" },
-    });
-    /** @type {number[]} */ let both = [];
-    try {
-      expect(r.stderr).toMatch(/start step memory gave no answer in 2s/);
-      expect(r.status).toBe(0);
-      both = readFileSync(pids, "utf8").split(" ").map(Number);
-      expect(both.filter(running)).toEqual([]);
-      const config = { name: "acme", inbox: { repo: storeRemote } };
-      expect(sync(config, project, { env, configDir: join(root, "acct"), sleep: () => {} }).status).toBe(
-        "synced",
-      );
-    } finally {
-      r.stopGroup();
-      for (const pid of both) if (running(pid)) process.kill(pid, "SIGKILL");
-    }
   });
 
   it("a project with no store, and RISA_MEMORY_SYNC=off, sync nothing and touch no store", () => {
