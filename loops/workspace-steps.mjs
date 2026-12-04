@@ -490,7 +490,8 @@ export function runSteps(
       if (step.kind === "move") result = doMove(step);
       else if (step.kind === "worktrees") result = doWorktrees(step, journal, env);
       else if (step.kind === "state") result = doState(step);
-      else result = doConfig(step);
+      else if (step.kind === "config") result = doConfig(step);
+      else throw new Error(`unknown step kind`);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       log(`${step.id}: failed: ${message}`);
