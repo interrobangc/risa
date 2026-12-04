@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.11.1
+
 ### Changes a project may need to act on
 
 - **Prose Check fields no longer run as commands:** a slice's Check field that is neither files nor a command whose first word runs was eval'd, failing the unit step with exit 127; it now counts as no Check field, with a line saying so. A project does nothing.
