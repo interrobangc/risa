@@ -21,7 +21,16 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** The roles a pack names. */
-export const ROLES = Object.freeze(["backlog", "prd", "slice", "inbox", "hotfix", "plan", "recovery"]);
+export const ROLES = Object.freeze([
+  "backlog",
+  "prd",
+  "slice",
+  "inbox",
+  "hotfix",
+  "plan",
+  "recovery",
+  "researcher",
+]);
 
 /** @typedef {{ rank: string, name: string }} Persona */
 /**
@@ -106,6 +115,8 @@ export const PACKS = Object.freeze({
       ]),
       plan: ranked("Commander", ["Spock", "Data", "Dax", "Saavik", "Kira", "Chakotay"]),
       recovery: ranked("Doctor", ["McCoy", "Crusher", "Bashir", "Phlox", "Pulaski", "Culber"]),
+      // Science officers, for the user's research sessions (session-roles).
+      researcher: ranked("Lieutenant", ["Tilly", "Daren", "Brahms", "Kelly"]),
     }),
   }),
   galactica: Object.freeze({
@@ -145,6 +156,7 @@ export const PACKS = Object.freeze({
       ]),
       plan: Object.freeze([...ranked("Colonel", ["Tigh"]), ...ranked("Major", ["Shaw"])]),
       recovery: Object.freeze([...ranked("Doctor", ["Cottle", "Salik"]), ...ranked("Nurse", ["Ishay"])]),
+      researcher: ranked("Doctor", ["Baltar"]),
     }),
   }),
   rebel: Object.freeze({
@@ -174,6 +186,7 @@ export const PACKS = Object.freeze({
       hotfix: ranked("Mechanic", ["Tico", "Wren", "Rook"]),
       plan: ranked("General", ["Dodonna", "Madine", "Draven", "Rieekan"]),
       recovery: ranked("Medical Droid", ["Twoonebee", "Effexseven"]),
+      researcher: ranked("Agent", ["Rael", "Marimba", "Kaz", "Sartha"]),
     }),
   }),
   jedi: Object.freeze({
@@ -188,6 +201,7 @@ export const PACKS = Object.freeze({
       hotfix: Object.freeze([...ranked("Professor", ["Huyang"]), ...ranked("Master", ["Drallig"])]),
       plan: ranked("Master", ["Yaddle", "Jinn", "Billaba", "Tiin"]),
       recovery: ranked("Healer", ["Che", "Eerin"]),
+      researcher: ranked("Master", ["Dooku", "Rancisis", "Gallia"]),
     }),
   }),
   empire: Object.freeze({
@@ -220,6 +234,7 @@ export const PACKS = Object.freeze({
         ...ranked("Colonel", ["Yularen"]),
       ]),
       recovery: ranked("Doctor", ["Pershing", "Evazan", "Aphra"]),
+      researcher: ranked("Doctor", ["Hemlock", "Galen"]),
     }),
   }),
   starwars: Object.freeze({
@@ -245,6 +260,7 @@ export const PACKS = Object.freeze({
         ...ranked("Medical Droid", ["Twoonebee", "Effexseven"]),
         ...ranked("Healer", ["Che"]),
       ]),
+      researcher: ranked("Agent", ["Rael", "Marimba", "Kaz", "Sartha"]),
     }),
   }),
   dune: Object.freeze({
@@ -275,6 +291,7 @@ export const PACKS = Object.freeze({
         ...ranked("Sayyadina", ["Ramallo"]),
         ...ranked("Reverend Mother", ["Mohiam"]),
       ]),
+      researcher: ranked("Historian", ["Irulan"]),
     }),
   }),
   "middle-earth": Object.freeze({
@@ -305,6 +322,7 @@ export const PACKS = Object.freeze({
         ...ranked("Loremaster", ["Erestor"]),
       ]),
       recovery: ranked("Healer", ["Ioreth", "Arwen", "Elladan", "Elrohir"]),
+      researcher: ranked("Scribe", ["Bilbo", "Findegil", "Pengolodh"]),
     }),
   }),
   none: Object.freeze({ address: "", roles: Object.freeze({}), short: Object.freeze({}) }),

@@ -1784,7 +1784,9 @@ describe("hotfix", () => {
         const text = started(by);
         expect(text).toContain(`**Run it through: the ${by} started this hotfix, not the user.**`);
         expect(text).toContain("pick `--local` or `--pr` yourself by its run-through rule");
-        expect(text).toContain("a question you can't settle goes to the coordinator");
+        expect(text).toContain(
+          "Settle the fix's own code yourself and nothing past it: every other question, design included, goes to the coordinator",
+        );
         expect(text).toContain("never to the user (no AskUserQuestion)");
         expect(text).not.toContain("PR or local?");
         expect(text).not.toContain("Ask the user before every step");
@@ -1801,7 +1803,35 @@ describe("hotfix", () => {
       for (const text of [started("user"), ok("hotfix", "trim", "Trim the day summary")]) {
         expect(text).toContain('**"PR or local?"**');
         expect(text).toContain("**Ask the user before every step that takes time or changes shared state**");
-        expect(text).not.toContain("Run it through");
+        expect(text).not.toContain("**Run it through: the");
+      }
+    });
+
+    // RISA-2082: on the user's word an ask-first hotfix runs through, design still the user's.
+    it("one the user started runs through on their word, design questions still theirs", () => {
+      for (const text of [started("user"), ok("hotfix", "trim", "Trim the day summary")]) {
+        const line =
+          text.split("\n").find((l) => l.startsWith("- **Run it through on the user's word**")) ?? "";
+        expect(line).toContain("commit, check, land and remove it yourself");
+        expect(line).toContain("picking `--local` or `--pr` by your handbook's run-through rule");
+        expect(line).toContain('their word standing as the answer to "PR or local?"');
+        expect(line).toContain("`--force` and `--no-review` stay on their word");
+        expect(line).toContain("Process, implementation and bug-fix questions then go to the coordinator");
+        expect(line).toContain("or to the user while `pnpm prd coordinator` prints `coordinator: none`");
+        expect(line).toContain("design questions go to the user");
+      }
+    });
+
+    it("both modes carry the override rule (RISA-2082)", () => {
+      for (const by of ["user", "coordinator"]) {
+        const line = started(by)
+          .split("\n")
+          .find((l) => l.startsWith("- **The override rule:**"));
+        expect(line, by).toContain(
+          "when the user tells you to do one of the backlog session's or the coordinator's jobs",
+        );
+        expect(line, by).toContain("first talk it over with that session");
+        expect(line, by).toContain("so it can push back");
       }
     });
   });

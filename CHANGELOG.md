@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **Session roles, part 1:** two new prompt kinds, `prompt.sh researcher <name> [--brief <file>]` (read-only, notes through `risa research`, a flavor persona) and `prompt.sh task <name> --brief <file>` (the brief's steps only, off-path questions to the coordinator); no session opens with them yet. A hotfix's run-through mode sends every question past its own code to its asker; the user's hotfix runs through on the user's word; both carry the override rule. A project does nothing (RISA-2082).
+
 ## v0.9.3
 
 - **The front door:** `loops/prd.sh`'s setup and `risa help` now run in TypeScript (`loops/cli.ts`, `loops/usage.ts`); a command converted from bash is a `ts` entry in `loops/routes.ts`. No command, flag or output changes; Node 24 is still required. A project does nothing (RISA-1984).

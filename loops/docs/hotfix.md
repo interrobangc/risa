@@ -1,6 +1,6 @@
 # Hotfix handbook
 
-One contained fix in its own worktree, outside the PRD rules: `.loops/hotfix-<name>` on `{{hotfix}}<name>` from the trunk, stackless; no PRD, plan, orchestrator, slices or fields, outside the PRD cap.
+One contained fix in its own worktree, outside the PRD rules: `.loops/hotfix-<name>` on `{{hotfix}}<name>` from the trunk, stackless; outside the PRD cap.
 
 **The path**, open to `rm`, in order:
 
@@ -13,10 +13,11 @@ One contained fix in its own worktree, outside the PRD rules: `.loops/hotfix-<na
 7. **Mark the item done:** `{{backlog}} done <id>`, if it has one.
 8. **Remove it:** `{{prd}} rm hotfix-<name>`.
 
-**Two modes**, by its starter (`{{prd}} hotfix --by`, in its record; default `user` from a terminal, else `agent`; at the user's ask, pass `--by user`):
+**Two modes**, by its starter (`{{prd}} hotfix --by`, recorded; default `user` from a terminal, else `agent`; `--by user` at the user's ask):
 
-- **Ask-first** (the user's): asks before each step that takes time or changes shared state and lands on their word; `--force`, `--no-review` or a test run past the named ones only on their word (`--by-user`).
-- **Run-through** (any other): runs every step itself and asks the coordinator, never the user; `--force` or `--no-review` takes a land skeptic's go (`--skeptic <id>`), never `--by-user`.
+- **Ask-first** (the user's): asks before each slow or shared-state step; `--force`, `--no-review` or a test run past the named ones only on their word (`--by-user`). On their word it runs through (their word answers "PR or local?"), process, implementation and bug-fix questions to the coordinator (with `coordinator: none`, the user), design ones to the user.
+- **Run-through** (any other): runs every step itself; any question past the fix's own code, design too, to its starter, never the user; `--force` or `--no-review` takes a land skeptic's go (`--skeptic <id>`), never `--by-user`.
+- **Either**, told to do the backlog session's or coordinator's job, talks it over with it first.
 
 - **Talk it through first** on a judgement call: summarise, then ask with AskUserQuestion or, while `{{prd}} asks --go-between` prints `live`, file it past the skeptic (`{{prd}} prompt skeptic ask`) and wait.
 - Background agents: in the hotfix worktree only.

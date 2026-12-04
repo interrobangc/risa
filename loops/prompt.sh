@@ -19,6 +19,11 @@
 #     it reads whether the dispatcher runs: then deciding what runs next is moving and holding rows.
 #     --brief puts the file's text at the top, under "Brief from the session before";
 #     --no-brief says at the top that the context watch rotated the last session with none
+#   prompt.sh researcher <name> [--brief <file>]   a research session (backlog-<name>) the user
+#     talks to: read-only but for research notes (risa research), each topic an index note
+#     linking subpage notes; the brief as the backlog's (session-roles, RISA-2082)
+#   prompt.sh task <name> --brief <file>   a task session (backlog-<name>): the brief's known
+#     steps, no edits, off-path questions to the coordinator; it never rotates
 #   prompt.sh inbox                    the inbox agent, in its own directory outside the repository
 #     (prd inbox): self-contained, so it reads no doc; it adds, rewords, moves and removes unfiled inbox lines, nothing else
 #   prompt.sh recover                  the recovery agent, in the main checkout (prd recover opens it)
@@ -35,7 +40,8 @@
 #   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind), report_rule
 #                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
 #                            sendmessage_fallback (orchestrator, coordinator, backlog, tender: RISA-1457),
-#                            watches_line (the exit path's waits, RISA-1708)
+#                            watches_line (the exit path's waits, RISA-1708),
+#                            override_rule and role_brief (researcher, task)
 #   prompts/backlog.sh       backlog and its --guide (and each task's part)
 #   prompts/inbox.sh         inbox
 #   prompts/recover.sh       recover
@@ -43,6 +49,8 @@
 #   prompts/tender.sh        tender
 #   prompts/coordinator.sh   coordinator
 #   prompts/hotfix.sh        hotfix
+#   prompts/researcher.sh    researcher
+#   prompts/task.sh          task
 #   prompts/topic.sh         the topic's PRD and fixes lines (orchestrator, plan, slice)
 #   prompts/orchestrator.sh  orchestrator, with --auto and --resume
 #   prompts/plan.sh          plan, with --auto and B-n ids
@@ -51,12 +59,13 @@
 # The parts are sourced, not run: they share this shell's arguments and
 # variables, and a part that exits ends the script.
 # The flavor line (flavor.mjs's `line`, RISA-914) ends each prompt the user talks
-# to (RISA-1688): backlog (its admiral, RISA_CAPTAIN), inbox, and a hotfix the user
-# started (its record's by: user, or none), each for its session's name. It goes
+# to (RISA-1688): backlog (its admiral, RISA_CAPTAIN), inbox, a researcher
+# (backlog-<name>), and a hotfix the user started (its record's by: user, or none),
+# each for its session's name. It goes
 # through this script's exit path, so no part prints it: only on exit 0, and
 # nothing under the `none` flavor or when it doesn't render. Orchestrator, plan,
-# recover, an agent-started hotfix, slice, tidy, tender, coordinator, skeptic and
-# the backlog's --guide get none.
+# recover, an agent-started hotfix, slice, tidy, tender, coordinator, task, skeptic
+# and the backlog's --guide get none.
 # Before it, on the same path, the live waits that will tell the prompt's session
 # (shared.sh watches_line, RISA-1708): `backlog` for the backlog (not its --guide) and
 # the coordinator (both may read the project's mailbox), prd-<topic> for the
@@ -75,6 +84,7 @@ case $kind in
     [[ -n $flavor_by && $flavor_by != user ]] || flavor_role=hotfix flavor_name=hotfix-${2:-}
     ;;
   inbox) flavor_role=inbox flavor_name=inbox ;;
+  researcher) [[ -z ${2:-} ]] || flavor_role=researcher flavor_name=backlog-$2 ;;
 esac
 watch_session=""
 case $kind in
@@ -99,7 +109,7 @@ prompts=$(dirname "$0")/prompts
 # shellcheck source=prompts/shared.sh
 source "$prompts/shared.sh"
 case $kind in
-  backlog | inbox | recover | tidy | tender | coordinator)
+  backlog | inbox | recover | tidy | tender | coordinator | researcher | task)
     # shellcheck disable=SC1090
     source "$prompts/$kind.sh"
     ;;
