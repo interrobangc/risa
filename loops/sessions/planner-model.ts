@@ -1,5 +1,5 @@
 // The model a topic's planner runs on: Fable for a registry row flagged
-// `design`, else opus. `plan`, the opener and the dispatcher all ask here. The
+// `design-fable`, else opus (a `design` row too). `plan`, the opener and the dispatcher all ask here. The
 // registry is read through the backlog's home (backlog/backlog-home.mjs): the
 // inbox store's copy with `inbox.planning`, else the main checkout's file.
 //

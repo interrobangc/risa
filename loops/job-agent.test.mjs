@@ -126,7 +126,7 @@ describe("parseAgentArgs", () => {
   it("gives a planner kind its model, an explicit --model winning in either order", () => {
     expect(model([])).toBe("opus");
     expect(model(["--planner", "card"])).toBe("opus");
-    expect(model(["--planner", "prd"])).toBe("fable");
+    expect(model(["--planner", "prd"])).toBe("opus");
     expect(model(["--planner", "prd", "--model", "sonnet"])).toBe("sonnet");
     expect(model(["--model", "sonnet", "--planner", "prd"])).toBe("sonnet");
   });

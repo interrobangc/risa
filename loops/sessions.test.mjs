@@ -828,10 +828,10 @@ describe("sessions start through the wrapper", () => {
     ]);
   });
 
-  it("pnpm prd plan runs a design row's planner on Fable, and --model still overrides", () => {
+  it("pnpm prd plan runs a design-fable row's planner on Fable, and --model still overrides", () => {
     writeFileSync(
       join(main, "plans/backlog.md"),
-      "## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `v` | design | — | — | — |\n",
+      "## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `v` | design-fable, design | — | — | — |\n",
     );
     try {
       expect(run("prd.sh", ["plan", "v"]).stdout).toContain("-- --model fable --remote-control plan-v");

@@ -805,11 +805,11 @@ describe("pnpm prd open", () => {
     }
   });
 
-  it("reopens a design row's planner on Fable, fresh or continued, and any other on opus", () => {
+  it("reopens a design-fable row's planner on Fable, fresh or continued, and any other on opus", () => {
     mkdirSync(join(main, "plans"), { recursive: true });
     const table = (flags) =>
       `# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`v\` | ${flags} | — | — | — |\n`;
-    writeFileSync(join(main, "plans/backlog.md"), table("design"));
+    writeFileSync(join(main, "plans/backlog.md"), table("design-fable, design"));
     try {
       ok(["plan-v"]);
       expect(tabCommand()).toContain('--model fable --permission-mode auto --remote-control plan-v "$(');

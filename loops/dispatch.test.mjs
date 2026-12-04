@@ -129,8 +129,8 @@ describe("one tick per action", () => {
     expect(open[1]).not.toMatch(/B-\d/);
   });
 
-  it("plan: a design row's planner opens on Fable", () => {
-    setRows([{ topic: "pd", state: "to-write", waiting: 1, flags: ["design"] }]);
+  it("plan: a design-fable row's planner opens on Fable", () => {
+    setRows([{ topic: "pd", state: "to-write", waiting: 1, flags: ["design-fable", "design"] }]);
     ok();
     expect(openCalls()[0][1]).toContain('--model fable --remote-control plan-pd "$(');
   });
