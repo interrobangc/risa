@@ -25,7 +25,11 @@
 //           (git push --delete, only while still at the same commit);
 //         - quarantine entries whose backlog item is done;
 //         - finished backlog items: dropped ones always, others once their
-//           topic has no prd/ worktree (backlog archive <ids>).
+//           topic has no prd/ worktree (backlog archive <ids>);
+//         - a moved asks folder's sent ask files (asks-import.mjs clearableAsks:
+//           marked moved over a day ago, no stray waiting), one finding for the
+//           folder; `--yes` deletes those the hub holds (clearSentAsks), never
+//           archive/, the outage queue or the mark.
 //   ask   reported only (one `ask --report`):
 //         - a live session whose worktree is gone or whose branch landed in dev
 //           (it looks finished: ask it, then the user closes it);
@@ -40,7 +44,9 @@
 //           pids and where each works);
 //         - under inbox.planning, a local or origin/ branch whose tree still
 //           carries planning files under plans/ (pushing it leaks them): its
-//           delete command, never run by tidy.
+//           delete command, never run by tidy;
+//         - each sent ask file of a moved asks folder written after it was sent:
+//           look for it in `risa asks`, file it again if missing, then delete it.
 //   kept  a safe candidate held back, with why: a dirty worktree, one with
 //         something running, a plan worktree with a live session, a detached
 //         plan checkout whose plans aren't saved (or can't be read), a ticket
@@ -123,8 +129,11 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {boolean} [planning]   the config sets inbox.planning: planning files live in the store
  * @property {{ ref: string, remote: boolean, files: string[] }[]} [planningLeaks]
  *   branches whose tree carries plans/ files the trunk doesn't track (origin/<b> when remote)
+ * @property {{ dir: string, go: string[], kept: string[], age: string }} [sentAsks]
+ *   the asks folder's sent ask files (clearableAsks): ids that may go, ids written after
+ *   their send, and the time since the move
  *
- * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[] }} Finding
+ * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[], kept?: string[] }} Finding
  */
 
 /**
@@ -365,6 +374,23 @@ export function tidy(facts) {
         how: l.remote ? `git push origin --delete ${name}` : `git branch -D ${name}`,
       });
     }
+
+  const sent = facts.sentAsks;
+  if (sent?.go.length)
+    safe.push({
+      kind: "asks",
+      target: sent.dir,
+      why: `${sent.go.length} ask file${sent.go.length === 1 ? "" : "s"} sent to the hub, moved ${sent.age} ago`,
+      how: "delete them (archive/ stays)",
+      kept: sent.kept,
+    });
+  for (const id of sent?.kept ?? [])
+    ask.push({
+      kind: "asks",
+      target: `${sent?.dir}/${id}.json`,
+      why: "written after it was sent",
+      how: `look for it in ${toolCmd.prd} asks; if it is not there, file it again with ${toolCmd.prd} ask; then delete the file`,
+    });
 
   return { safe, ask, kept };
 }
