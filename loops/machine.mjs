@@ -57,7 +57,7 @@
 // whatever mode its tab or Claude Code's settings would give it. Its `inboxModel`
 // (RISA-1823): the model the inbox session opens on (`prd.sh inbox`, a reopen and a
 // rotation alike; a hand start's --model wins), an alias (`sonnet`, `opus`) or a full
-// model id; inboxModelOf reads it, INBOX_MODEL (`opus`) without it. The same caveat as
+// model id; inboxModelOf reads it, INBOX_MODEL (`sonnet`) without it. The same caveat as
 // hub's. Its `landerModel` (RISA-1884): the machine-wide model of a lander topic's
 // orchestrator (lander-model.mjs; a project's `lander.model` wins), checked as `inboxModel`;
 // landerModelOf reads it, undefined without it. Set any of these keys only once every
@@ -292,7 +292,7 @@ export const PERMISSION_MODES = /** @type {const} */ ([
 ]);
 export const DEFAULT_PERMISSION_MODE = "auto";
 /** The model the inbox session opens on without `sessions.inboxModel`. */
-export const INBOX_MODEL = "opus";
+export const INBOX_MODEL = "sonnet";
 /** A model name: an alias (`sonnet`) or a full model id (`claude-sonnet-5-5`). */
 const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 
