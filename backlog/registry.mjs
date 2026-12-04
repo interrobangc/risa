@@ -41,7 +41,8 @@ const { config } = loadConfigOrExit(commandName("backlog"));
  * design-fable: design, with its planner on Fable too (setRow adds design with it);
  * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
- * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only.
+ * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only;
+ * no-card-wait: the topic's card is asked but its plan does not wait on the answer (the user's word only; changes no state).
  */
 export const FLAGS = [
   "hold",
@@ -53,6 +54,7 @@ export const FLAGS = [
   "replan",
   "draft",
   "lander",
+  "no-card-wait",
 ];
 /** The refusal of `lander` on a row without `standing` (setRow, wherever the table is kept). */
 export const LANDER_STANDING = "lander is for standing topics only";

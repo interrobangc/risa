@@ -319,7 +319,7 @@ describe("findings", () => {
 
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, design, design-fable, replan, draft, lander)',
+      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, design, design-fable, replan, draft, lander, no-card-wait)',
       'a: comes after "ghost", which has no row in the PRD table',
     ]);
   });
