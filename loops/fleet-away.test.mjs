@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { contextDecision, rotationGate } from "./dispatch-context.mjs";
+import { contextDecision, rotationGate } from "./dispatch/dispatch-context.ts";
 import {
   env as fixtureEnv,
   loops as fixtureLoops,
