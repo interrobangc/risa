@@ -459,12 +459,17 @@ export const GUARD_TESTS = [
   { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/[^/]+\.sh|bin\/risa)$/ },
   // lib.sh is the only stat -f %m in loops/*.sh.
   { test: "loops/platform.test.mjs", reads: /^loops\/[^/]+\.sh$/ },
-  // Every module's main guard goes through isMain (RISA-1093).
-  { test: "loops/is-main-guards.test.mjs", reads: /^(loops|ci|backlog|release)\/[^/]+(?<!\.test)\.mjs$/ },
+  // Every module's main guard goes through isMain (RISA-1093): a .mjs or .ts file (not a test or .d.ts)
+  // in loops/, ci/, backlog/ or release/, or one folder down (a pattern cannot tell a code folder).
+  {
+    test: "loops/is-main-guards.test.mjs",
+    reads: /^(loops|ci|backlog|release)\/([^/]+\/)?[^/]+(?<!\.test|\.d)\.(mjs|ts)$/,
+  },
   // The core's CI modules name no backlog id.
   { test: "ci/release.test.mjs", reads: /^ci\/[^/]+(?<!\.test)\.mjs$/ },
-  // No fixture under loops/ or ci/ lists backlog/ modules by hand (it lists backlog/*.mjs).
-  { test: "loops/test-backlog-files.test.mjs", reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.mjs$/ },
+  // No fixture under loops/ or ci/ lists backlog/ modules by hand (it lists backlog/*.mjs): any .mjs or .ts
+  // file under loops/ or ci/, or one in backlog/.
+  { test: "loops/test-backlog-files.test.mjs", reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.(mjs|ts)$/ },
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
     test: "loops/doc-sections.test.mjs",

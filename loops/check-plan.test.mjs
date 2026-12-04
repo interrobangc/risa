@@ -961,6 +961,18 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     ).toEqual([]);
   });
 
+  it("the by-name guards read a .ts file and a file one folder down (slice 1)", () => {
+    const isMain = "loops/is-main-guards.test.mjs";
+    const fixtures = "loops/test-backlog-files.test.mjs";
+    const tracked = [isMain, fixtures];
+    expect(guardTests(["loops/dispatch/tick.ts"], tracked)).toEqual([isMain, fixtures].sort());
+    expect(guardTests(["loops/cli.ts"], tracked)).toEqual([isMain, fixtures].sort());
+    expect(guardTests(["loops/x.mjs"], tracked)).toEqual([isMain, fixtures].sort());
+    expect(guardTests(["loops/dispatch/x.test.mjs"], tracked)).not.toContain(isMain);
+    expect(guardTests(["loops/a/b/c.ts"], tracked)).not.toContain(isMain);
+    expect(guardTests(["loops/x.d.ts"], tracked)).not.toContain(isMain);
+  });
+
   it("a change to a sourced prompt script selects the prompt tests, once (RISA-1404)", () => {
     const tracked = ["loops/prompt.test.mjs", "loops/prompt-golden.test.mjs", "loops/job.test.mjs"];
     const prompts = ["loops/prompt-golden.test.mjs", "loops/prompt.test.mjs"];
