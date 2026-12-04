@@ -12,7 +12,8 @@
 //     user stories it names (US 1, 2 to 4);
 //   - the PRD's whole _Decisions_ table (RISA-1342); a long one gives the rows
 //     whose bold lead the section names or whose Source names one of its
-//     backlog items in full, and the rest by their leads.
+//     backlog items in full, and the rest by their leads;
+//   - the PRD's `## Card` section, whole, under a rule line, cited or not.
 //     Uncited PRD text stays out; the agent opens the PRD only for a question.
 //
 // A plan with no PRD (a fixes topic) gets only the plan's parts.
@@ -162,6 +163,10 @@ export function citations(sectionText, ids = backlogIds()) {
  */
 export const DECISIONS_WHOLE = 6000;
 
+/** The line above the PRD's `## Card` in a slice brief. */
+export const CARD_RULE =
+  "The user's card for this topic: build nothing its _Won't do_ names; when the slice cannot be built without it, stop and report to your orchestrator.";
+
 /** A Decisions row's lead: its bold lead, else its first cell. → { text, bold } */
 function rowLead(line) {
   const bold = /^\s*\|\s*\*\*(.+?)\*\*/.exec(line);
@@ -178,6 +183,16 @@ export function citedParts(prdText, cites) {
   const hs = headings(lines);
   const picked = [];
   const inside = (at) => picked.some((p) => p.range && at >= p.range[0] && at < p.range[1]);
+
+  // The card the user answered, always and whole, under its rule line (card-gate):
+  // never cut like a long Decisions table, never embedded twice when cited.
+  const card = hs.find((o) => o.level === 2 && norm(o.text) === "card");
+  if (card) {
+    const end = sectionEnd(lines, hs, card);
+    const text = block(lines, card.at + 1, end);
+    if (text)
+      picked.push({ at: card.at, range: [card.at, end], label: "_Card_", text: `${CARD_RULE}\n\n${text}` });
+  }
 
   // Headings it names, whole.
   for (const h of hs) {
