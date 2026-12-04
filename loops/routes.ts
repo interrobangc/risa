@@ -173,6 +173,7 @@ export const routes: Route[] = [
   bash("status-trim", "store"),
   bash("anchors", "checks"),
   node("dispatch", "dispatch", "loops/dispatch.mjs", { help: "self" }),
+  node("lander", "dispatch", "loops/lander.mjs"),
   script("recover", "commands", "loops/recover.sh", { help: "self" }),
   script("down", "commands", "loops/down.sh", { help: "self" }),
   node("autostart", "dispatch", "loops/autostart.mjs", { main: "after" }),

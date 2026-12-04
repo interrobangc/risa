@@ -198,6 +198,13 @@ arg --beta
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
+===== risa lander alpha --beta (exit 0)
+file loops/lander.mjs
+arg alpha
+arg --beta
+env RISA_MACHINE_CONFIG=
+env RISA_MAIN=<root>/repo
+env RISA_NO_PIN=1
 ===== risa recover alpha --beta (exit 0)
 file loops/recover.sh
 arg alpha
