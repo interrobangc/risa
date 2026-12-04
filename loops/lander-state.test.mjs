@@ -1,13 +1,14 @@
 // The lander's state (fix-lander slice 3): `digest` and `digestJson` of a wave record, and
 // `risa lander state` (commands.state) on an in-memory hub with fake git, jobs and `risa`
 // commands. All fictional: a bakery project, topic `crust`.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { EXCEPTIONS } from "./lander-exceptions.mjs";
 import { newWave } from "./lander-plan.mjs";
 import { commands, digest, digestJson, endings, fromUserLines } from "./lander-state.mjs";
 import { writeWave } from "./lander-store.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
@@ -207,6 +208,8 @@ function fixture(/** @type {{ machine?: string, dispatch?: any, lockPid?: number
     RISA_LANDER_DIR: join(root, "lander"),
     RISA_ASKS_DIR: join(root, "asks"),
     RISA_DISPATCH_STALE: "300",
+    RISA_CONFIG: "",
+    RISA_CONFIG_FOUND: "",
   };
   const hub = { env, dir: join(root, "hub-cache"), log: () => {}, hub: memoryHub() };
   /** @type {string[]} */
@@ -275,6 +278,22 @@ describe("risa lander state", () => {
     const at = r.lines.indexOf(FROM_USER[0]);
     expect(at).toBeGreaterThan(0);
     expect(r.lines[at + 1]).toBe(FROM_USER[1]);
+  });
+
+  it("finds the plan under the project config's paths.plans, from .risa/config.json", async () => {
+    const f = fixture();
+    const dir = join(f.deps.mainDir, ".risa");
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(SAMPLE_CONFIG, join(dir, "config.json"));
+    const plans = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).paths.plans;
+    expect(plans).not.toBe("plans");
+    const planDir = join(f.deps.topicDir("crust"), plans);
+    mkdirSync(planDir, { recursive: true });
+    writeFileSync(join(planDir, "crust-plan.md"), PLAN.replace("Keep the rye", "Keep the spelt"));
+    f.deps.env.RISA_CONFIG = dir;
+    writeWave(fullWave(), f.hub);
+    const r = await f.state(["crust"]);
+    expect(r.lines).toContain(FROM_USER[0].replace("Keep the rye", "Keep the spelt"));
   });
 
   it("says the wave is not being stepped with the dispatcher stopped, paused, dead or stuck", async () => {

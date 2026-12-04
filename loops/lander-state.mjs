@@ -13,6 +13,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digest as checkDigest } from "./check-digest.mjs";
+import { configPath, loadConfig } from "./config.mjs";
 import { readBack, readWave } from "./lander-store.mjs";
 import { dispatcherRunning, gatherFacts } from "./lander.mjs";
 
@@ -362,11 +363,12 @@ export function fromUserLines(planText) {
 
 // ---- the command ----------------------------------------------------------------------
 
-/** The plan file of TOPIC in its worktree (risa.json's paths.plans, else plans/). */
+/** The plan file of TOPIC in its worktree (the project config's paths.plans, else plans/). */
 function planFile(/** @type {any} */ deps, /** @type {string} */ topic) {
   let plans = "plans";
   try {
-    plans = JSON.parse(readFileSync(join(deps.mainDir, "risa.json"), "utf8"))?.paths?.plans ?? plans;
+    const { config } = loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env });
+    plans = config.paths?.plans ?? plans;
   } catch {
     /* the default */
   }
