@@ -273,8 +273,10 @@ done
 # though in the worktree's projects folder, was one --continue didn't pick (that
 # environment is cleared below now, RISA-1187; the id stays the surer way). A
 # fresh hotfix is given an id (--session-id); one named by --session-id or
-# --resume <id> keeps that; --continue leaves the record's.
-claude_session="" prev=""
+# --resume <id> keeps that; --continue leaves the record's. A fresh one whose id
+# step fails or times out clears the record's (RISA-1974): the record merges, and
+# the last conversation's id left in it would have a reopen resume that one.
+claude_session="" clear_session=false prev=""
 if [[ $kind == hotfix ]]; then
   given=false
   for a in "$@"; do
@@ -290,11 +292,14 @@ if [[ $kind == hotfix ]]; then
       node -e 'console.log(require("node:crypto").randomUUID())'; then
       claude_session=$bounded_out
       set -- --session-id "$claude_session" "$@"
+    else
+      clear_session=true
     fi
     start_step session-id
   fi
 fi
 session_field=${claude_session:+"session=$claude_session"}
+if $clear_session; then session_field=session=; fi
 # The release a tender or coordinator starts on (release-cycle.mjs, RISA-1559).
 release_field=""
 if [[ $kind == tender || $kind == coordinator ]]; then

@@ -388,6 +388,44 @@ describe("backlog, recovery and hotfix sessions", () => {
     expect(none.status).not.toBe(0);
     expect(none.stderr).toMatch(/no worktree nope/);
   });
+
+  it("starts one orchestrator per worktree: a resume or a fresh start while one is live is refused, naming it; once it ends a resume starts (RISA-2022)", () => {
+    const openGroup = (args) =>
+      runGroup("bash", [join(main, "loops/prd.sh"), "open", ...args], { cwd: main, encoding: "utf8", env });
+    saveConversation("auto");
+    // The resumed orchestrator, live: its record as session.sh writes it.
+    const live = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    const record = {
+      pid: live.pid,
+      kind: "prd",
+      topic: "auto",
+      started: new Date().toISOString(),
+      command: "claude --continue --remote-control prd-auto",
+      managed: true,
+    };
+    try {
+      writeRecord("prd-auto", record);
+      const resume = openGroup(["auto", "--background"]);
+      expect(resume.status).toBe(1);
+      expect(resume.stderr).toMatch(new RegExp(`open: prd-auto is already live \\(pid ${live.pid}\\)`));
+      // No saved conversation: the opener would start fresh, and is refused the same.
+      rmSync(join(projects, projectFolder(join(loops, "auto"))), { recursive: true });
+      const fresh = openGroup(["auto", "--background"]);
+      expect(fresh.status).toBe(1);
+      expect(fresh.stderr).toMatch(new RegExp(`open: prd-auto is already live \\(pid ${live.pid}\\)`));
+      expect(calls()).not.toMatch(/osascript/);
+    } finally {
+      live.stopGroup();
+    }
+    // Ended for real (its session.sh records the end): the next resume opens.
+    writeRecord("prd-auto", { ...record, ended: new Date().toISOString(), exit: 0 });
+    saveConversation("auto");
+    const after = openGroup(["auto", "--background"]);
+    expect(after.status, after.stderr).toBe(0);
+    expect(after.stdout).toMatch(/Opened prd-auto in a new background iTerm2 tab/);
+    expect(tabCommand()).toContain("--continue --remote-control prd-auto");
+    rmSync(join(projects, projectFolder(join(loops, "auto"))), { recursive: true });
+  });
 });
 
 describe("choosing the command", () => {

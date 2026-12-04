@@ -24,8 +24,10 @@
 # hotfix continues in its worktree; backlog and recovery sessions always start
 # fresh in the main checkout, whose saved conversations may be anyone's, and
 # the inbox session fresh in its recorded directory (prd.sh inbox --dir), and
-# the tender fresh in the main checkout on RISA_TENDER_MODEL (sonnet). These
-# kinds are refused while their record is live.
+# the tender fresh in the main checkout on RISA_TENDER_MODEL (sonnet). Every
+# kind is refused while its record is live (a live headless one is attached to),
+# a prd or plan worktree's too, so a resume and a fresh start never run two
+# orchestrators on one worktree (RISA-2022).
 #
 # --carry-on (the dispatcher's resume after a usage limit) gives a continued prd or
 # plan session the carry-on prompt as its first message (open-session.mjs).
