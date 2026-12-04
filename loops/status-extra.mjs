@@ -40,7 +40,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.mjs";
+import { isStuck, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
 import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.mjs";
 import { otherRelease, otherReleaseLine } from "./autostart.mjs";

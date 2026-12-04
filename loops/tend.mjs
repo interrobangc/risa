@@ -13,7 +13,7 @@
 //                                     record what the tender did for an item, in
 //                                     .loops/.tender.json (written atomically: tmp, then rename)
 //   tend --stop-stuck <pid>           stop a stuck dispatcher (TERM, KILL after the grace:
-//                                     dispatch-tick.mjs stopPid), only while its lock still
+//                                     dispatch/dispatch-tick.ts stopPid), only while its lock still
 //                                     names PID and its tick is still past the stale limit
 //   tend --watch                      poll every RISA_TEND_POLL seconds (30), on the hub also
 //                                     woken by the asks channel (asks-listen.mjs), and exit 0 printing
@@ -56,7 +56,7 @@
 //   - restart: the dispatcher's lock names a gone pid (key `dispatch:<pid>`) with no stop
 //     mark for it (it died, RISA-1030): `line` is `dispatch --restart`. One stopped on
 //     purpose is never restarted. A live lock pid whose last tick (.dispatch.json
-//     lastTickAt) is older than the stale limit (RISA_DISPATCH_STALE, dispatch-tick.mjs) is
+//     lastTickAt) is older than the stale limit (RISA_DISPATCH_STALE, dispatch/dispatch-tick.ts) is
 //     stuck (key `dispatch-stuck:<pid>`, RISA-1461): `line` is `tend --stop-stuck <pid>`,
 //     then `dispatch --restart`; a repeat within a day says "stuck again", and past
 //     RESTART_MAX restarts it goes to the user as a death does. An unknown age is never stuck.
@@ -81,7 +81,7 @@ import { otherRelease, otherReleaseLine } from "./autostart.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { coordinatorLive } from "./coordinator-live.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.mjs";
-import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.mjs";
+import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { isMain } from "./is-main.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { REPORT_MIN, leftToTender, listMessages, ownMailbox, staleUndone, undoneMinOf } from "./messages.mjs";
