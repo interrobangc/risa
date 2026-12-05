@@ -53,18 +53,33 @@
 # fields (headless, sessionId, bgId, configDir, settingsFile) cleared first.
 #
 # A tab opened for a named session (or --command with --session; not an attach to a
-# live headless one) is checked (RISA-1470): the opener writes the line into a tab
-# whose shell may still be starting, and the line can be lost (the tab sits at an
-# empty prompt). So it waits up to RISA_OPEN_START_WAIT seconds (default 20; 0: no
-# wait) for the session's record to show a new live pid (sessions.mjs live); none,
-# and it opens the tab once more and waits again, then exits 1 saying the tab opened
-# but no session started, naming the tab's title. A live pid counts once it is still
-# live RISA_OPEN_SETTLE seconds on (default 2; 0: at once). A session that starts and
-# ends before then (a claude that exits at once, its tab closing with it) opens no
-# second tab: it exits 1 saying the tab's session ended at once, with its exit code
+# live headless one) is checked (RISA-1470) and runs a launcher (RISA-2177, RISA-2178):
+# the opener writes the command to <session>.<pid>-<n>.launch in the sessions folder
+# and the tab's line is just `exec bash <launcher>`. The launcher's first act is to
+# rename itself to its .ran name (atomic) and write its pid there; a failed rename
+# (revoked) runs nothing, and so does a run past its deadline (written plus the start
+# wait plus 10s: an opener killed outright), renaming it .revoked. It then runs the
+# command with only its last command exec'd (a leading cd and assignments as written),
+# so the .ran pid is the wrapper's. The opener waits up to RISA_OPEN_START_WAIT seconds
+# (default 20; 0: no wait, no launcher, the line typed as before) for the session's
+# record to show a new live pid (sessions.mjs live), still live RISA_OPEN_SETTLE seconds
+# on (default 2; 0: at once). No .ran file in that wait: the launcher is revoked (lost to
+# the launcher's own rename means it ran) and the tab opened once more; again nothing,
+# and it exits 65 saying the tab opened (twice) but no session started. A .ran file gives
+# the start a full wait counted from it; with no claim or record by its end it exits 65
+# ("the tab ran its line, but … didn't start"), opening no second tab, after a TERM to
+# the .ran pid's process group. A session that starts and ends before it settles opens
+# no second tab: exit 66, the tab's session ended at once, with its exit code
 # (RISA-1633). A new start claim (session.sh's, sessions.mjs pending) counts as started
-# at once: a wrapper slow to reach claude gets no second tab (RISA-1961). --print and
-# the no-terminal path print as before.
+# (RISA-1961) once the settle time (at least 3s) passes with it still held. With
+# --claim-wait <s>, the wait goes on, while a live wrapper holds the claim, up to s from
+# the claim for a settled live record. Either way a record that ends, or a claim whose
+# wrapper died with no record, exits 66; past s it exits 67
+# ("still starting"), signalling nothing: the opener never stops a live wrapper that
+# holds a claim. A TERM, INT or exit revokes any launcher of this open that hasn't run.
+# Leftover launchers (.launch, .ran, .revoked) older than a day go on the next open.
+# A tab host's own failure exits 1; no terminal here (its exit 3) prints the command and
+# exits 0. --print and the no-terminal path print as before.
 #
 # Env: RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
 # looked for), RISA_TMUX_SESSION (default risa) and the rest of the host
@@ -75,7 +90,7 @@ source "$(dirname "$0")/lib.sh"
 bin=$(dirname "$0")
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
-name="" print=0 background=0 command="" title="" carry=() failed="" wait_for=""
+name="" print=0 background=0 command="" title="" carry=() failed="" wait_for="" claim_wait=""
 while (($#)); do
   case $1 in
     --print) print=1 ;;
@@ -84,12 +99,14 @@ while (($#)); do
     --command) command=${2:?--command <line>}; shift ;;
     --title) title=${2:?--title <title>}; shift ;;
     --session) wait_for=${2:?--session <name>}; shift ;;
-    -h | --help) sed -n '2,69p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "open: unknown option $1 (--print, --background, --carry-on)" ;;
+    --claim-wait) claim_wait=${2:?--claim-wait <seconds>}; shift ;;
+    -h | --help) sed -n '2,82p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "open: unknown option $1 (--print, --background, --carry-on, --claim-wait)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
   shift
 done
+[[ -z $claim_wait || $claim_wait =~ ^[0-9]+$ ]] || die "open: --claim-wait takes whole seconds, not '$claim_wait'"
 if [[ -n $command ]]; then
   [[ -z $name ]] || die "open: a worktree or --command, not both"
   session=${title:-session} how="its command" title=""
@@ -146,18 +163,86 @@ tab_line() {
   if [[ $rest =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then echo "$1"; else echo "${cd}exec $rest"; fi
 }
 
-# started PRIOR PRIOR_START → 0 when WAIT_FOR's record shows a live pid other than
-# PRIOR within RISA_OPEN_START_WAIT seconds (RISA-1470) that is still live
-# RISA_OPEN_SETTLE seconds on; 2 when the record shows a start other than
-# PRIOR_START that has already ended (RISA-1633); else 1. A start claim (session.sh's,
-# sessions.mjs pending) by a wrapper other than PRIOR_CLAIM counts as started at once: the
-# tab's line ran, and its session.sh is on its way to claude however long it takes (RISA-1961).
+# A refusal: its reason, and 65 (no start), 66 (ended at once) or 67 (still starting).
+refuse() { echo "$2" >&2; exit "$1"; }
+pending_of() { node "$bin/sessions.mjs" pending "$wait_for" 2>/dev/null || true; }
+live_of() { node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null || true; }
+
+# write_launcher → a new launcher for the command (the header's), its path in $launcher.
+launcher="" launches=0
+write_launcher() {
+  local base deadline
+  mkdir -p "$RISA_SESSIONS_DIR"
+  launches=$((launches + 1))
+  base=$RISA_SESSIONS_DIR/$wait_for.$$-$launches
+  deadline=$(($(date +%s) + start_wait + 10))
+  # One function, parsed whole before it runs: the pid written over the file (its .ran
+  # name) can't cut the script short.
+  {
+    echo '#!/usr/bin/env bash'
+    echo "# $wait_for's tab launcher (open-session.sh): runs once, before its deadline, never once revoked."
+    echo '__risa_launch() {'
+    printf '  if (($(date +%%s) > %s)); then mv -f -- %q %q 2>/dev/null; exit 0; fi\n' "$deadline" "$base.launch" "$base.revoked"
+    printf '  mv -- %q %q 2>/dev/null || exit 0\n' "$base.launch" "$base.ran"
+    printf '  echo $$ > %q\n' "$base.ran"
+    printf '  %s\n' "$(tab_line "$command")"
+    echo '}; __risa_launch'
+  } > "$base.tmp"
+  mv -f -- "$base.tmp" "$base.launch"
+  launcher=$base.launch
+}
+
+# revoke → 0 when this open's unrun launcher was renamed .revoked (it will run nothing);
+# else (it ran: the launcher won the rename) non-zero.
+revoke() {
+  [[ -n $launcher ]] || return 1
+  local l=$launcher
+  launcher=""
+  mv -- "$l" "${l%.launch}.revoked" 2>/dev/null
+}
+trap 'revoke || true' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+# stop_ran FILE: TERM to the pid a launcher recorded, its whole group when it leads one
+# (a tab's shell does), else it and its children. Never a claim's live wrapper: the
+# caller checked there is none.
+stop_ran() {
+  local p pg
+  p=$(head -n 1 "$1" 2>/dev/null) || p=""
+  [[ $p =~ ^[0-9]+$ ]] || return 0
+  ran_pid=$p
+  pg=$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' ') || pg=""
+  if [[ $pg == "$p" ]]; then
+    kill -TERM -- "-$p" 2>/dev/null || true
+  else
+    pkill -TERM -P "$p" 2>/dev/null || true
+    kill -TERM "$p" 2>/dev/null || true
+  fi
+}
+
+# started PRIOR PRIOR_START PRIOR_CLAIM → 0 when WAIT_FOR's record shows a live pid other
+# than PRIOR (RISA-1470) still live RISA_OPEN_SETTLE seconds on, or (no --claim-wait) a
+# start claim by a wrapper other than PRIOR_CLAIM (RISA-1961) still held after a short
+# grace; 1 when the launcher didn't
+# run within the start wait (revoked); 2 when the record shows a start other than
+# PRIOR_START that has already ended (RISA-1633); 3 when the launcher ran but nothing
+# started within a start wait of its run (its pid stopped); 4 when a claim is still held
+# --claim-wait seconds on (its pid in $claimer); 5 when a claim's wrapper died with no record.
 started() {
   local prior=$1 prior_start=$2 prior_claim=$3 pid claim seen="" settled=0 end=$((SECONDS + start_wait)) at
+  local ran="" ranfile=${launcher%.launch}.ran claim_end="" gone=0
+  claimer=""
   while :; do
-    claim=$(node "$bin/sessions.mjs" pending "$wait_for" 2>/dev/null) || claim=""
-    [[ -z $claim || $claim == "$prior_claim" ]] || return 0
-    pid=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || pid=""
+    claim=$(pending_of)
+    [[ $claim != "$prior_claim" ]] || claim=""
+    if [[ -n $claim ]]; then
+      # Without --claim-wait, the claim counts once a short grace (the settle time, at least
+      # 3s) has given its record a chance to show a start that ended at once.
+      [[ -n $claimer ]] || claim_end=$((SECONDS + ${claim_wait:-$((settle > 3 ? settle : 3))}))
+      claimer=$claim
+    fi
+    pid=$(live_of)
     if [[ -n $pid && $pid != "$prior" ]]; then
       [[ $pid == "$seen" ]] || seen=$pid settled=$((SECONDS + settle))
       ((SECONDS < settled)) || return 0
@@ -167,7 +252,31 @@ started() {
       if [[ -n $at && $at != "$prior_start" && -n $(node "$bin/sessions.mjs" get "$wait_for" ended 2>/dev/null) ]]; then
         return 2
       fi
-      ((SECONDS < end)) || return 1
+      if [[ -n $claimer ]]; then
+        # A claim seen: its wrapper is on its way, however long; the claim wait bounds it.
+        if [[ -n $claim ]]; then
+          gone=0
+          ((SECONDS < claim_end)) || { [[ -z $claim_wait ]] || return 4; return 0; }
+        else
+          # Gone with no record: give the record a moment (written as the claim goes).
+          gone=$((gone + 1))
+          ((gone < 4)) || return 5
+        fi
+      else
+        if [[ -z $ran && -e $ranfile ]]; then ran=1 end=$((SECONDS + start_wait)); fi
+        if ((SECONDS >= end)); then
+          if [[ -z $ran ]]; then
+            revoke && return 1
+            # The launcher won the rename: it ran just now, and gets its full wait.
+            ran=1 end=$((SECONDS + start_wait))
+          else
+            # A claim or a record that came at the last moment counts.
+            [[ -z $(pending_of) && -z $(live_of) ]] || continue
+            stop_ran "$ranfile"
+            return 3
+          fi
+        fi
+      fi
     fi
     sleep 0.5
   done
@@ -185,26 +294,42 @@ if ((print == 0)); then
     prior_start=$(node "$bin/sessions.mjs" get "$wait_for" started 2>/dev/null) || prior_start=""
     prior_claim=$(node "$bin/sessions.mjs" pending "$wait_for" 2>/dev/null) || prior_claim=""
   fi
+  if [[ -d $RISA_SESSIONS_DIR ]]; then
+    find "$RISA_SESSIONS_DIR" -maxdepth 1 -type f \( -name '*.launch' -o -name '*.ran' -o -name '*.revoked' \) -mtime +0 -delete 2>/dev/null || true
+  fi
   # The host layer (host.mjs) opens the tab and prints its kind: exit 3 is no tab here
   # (it prints where it looked).
-  rc=0 tries=0
+  rc=0 tries=0 tab=${title:-$session} claimer="" ran_pid=""
   while :; do
     tries=$((tries + 1)) rc=0
-    out=$(node "$bin/host.mjs" tab "$(tab_line "$command")" "${title:-$session}" "$background") || rc=$?
+    if [[ -n $wait_for ]]; then
+      write_launcher
+      line="exec bash $(printf %q "$launcher")"
+    else
+      line=$(tab_line "$command")
+    fi
+    out=$(node "$bin/host.mjs" tab "$line" "$tab" "$background") || rc=$?
     ((rc == 0)) && [[ -n $wait_for ]] || break
     up=0
     started "$prior" "$prior_start" "$prior_claim" || up=$?
-    ((up != 0)) || break
-    if ((up == 2)); then
-      # It started and ended: another tab would run it again to the same end (RISA-1633).
-      code=$(node "$bin/sessions.mjs" get "$wait_for" exit 2>/dev/null) || code=""
-      die "open: the tab titled ${title:-$session} started $wait_for, but it ended at once (exit ${code:-unknown}), and the tab closed with it. Run the command yourself to see why: $command"
-    fi
-    if ((tries == 1)); then
-      echo "open: the tab titled ${title:-$session} opened, but $wait_for didn't start within ${start_wait}s; opening it once more." >&2
-      continue
-    fi
-    die "open: the tab titled ${title:-$session} opened (twice), but no session started: $wait_for's record shows no new live pid within ${start_wait}s. Look at that tab, or run the command yourself: $command"
+    case $up in
+      0) break ;;
+      1)
+        if ((tries == 1)); then
+          echo "open: the tab titled $tab opened, but $wait_for didn't start within ${start_wait}s; opening it once more." >&2
+          continue
+        fi
+        refuse 65 "open: the tab titled $tab opened (twice), but no session started: its tab ran nothing, and $wait_for's record shows no new live pid within ${start_wait}s. Look at that tab, or run the command yourself: $command"
+        ;;
+      2)
+        # It started and ended: another tab would run it again to the same end (RISA-1633).
+        code=$(node "$bin/sessions.mjs" get "$wait_for" exit 2>/dev/null) || code=""
+        refuse 66 "open: the tab titled $tab started $wait_for, but it ended at once (exit ${code:-unknown}), and the tab closed with it. Run the command yourself to see why: $command"
+        ;;
+      3) refuse 65 "open: the tab ran its line, but $wait_for didn't start: no start claim or record within ${start_wait}s of its run; its process${ran_pid:+ (pid $ran_pid)} was stopped. Run the command yourself to see why: $command" ;;
+      4) refuse 67 "open: $wait_for still starting ${claim_wait}s after its claim (pid $claimer); left running." ;;
+      *) refuse 66 "open: the tab titled $tab started $wait_for (its session.sh, pid $claimer), but it ended at once, before its record. Run the command yourself to see why: $command" ;;
+    esac
   done
   if ((rc == 0)); then
     bg=""
@@ -219,7 +344,8 @@ if ((print == 0)); then
     echo "Opened $session${title:+ as $title} in $where ($how)."
     exit 0
   fi
-  ((rc == 3)) || exit "$rc"
+  # The host's own failure: 1, never one of the refusals' codes.
+  ((rc == 3)) || exit 1
 fi
 
 [[ -z $failed ]] || echo "headless reopen failed ($failed)"
