@@ -90,7 +90,7 @@
 # tick while the gate runs (`place`), and at `commit`, which asks the queue for the
 # merge just before the journal starts, a landing no longer the head stops the gate,
 # cancels the tip's run (ci cancel) and goes back to `enter`: passed by a hot entry, it
-# waits second; gone (dropped at the cap), it joins at the back with a new `hold`; then
+# waits second; gone (its lease lapsed), it joins at the back with a new `hold`; then
 # the head's sync and the gate again. A re-entry is never hot: the hot lane is the
 # first admission's alone, so a hot landing that lost the head rejoins as an ordinary
 # entry (RISA-1583). With the watcher off, `commit` alone catches it;
