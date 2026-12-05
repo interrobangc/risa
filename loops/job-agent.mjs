@@ -219,7 +219,8 @@ export function sessionsDirOf(env, cwd) {
 /**
  * Whether a job's work still runs, for the tick and tidy (RISA-1223): an `agent` job's
  * side session (its `session` record live, as `superviseAgent` reads it: its `pid` is
- * session.sh's launcher, gone once the session is up), else the command's process group
+ * session.sh's launcher, gone once the session is up; or its start claim held by a live
+ * wrapper, RISA-2178), else the command's process group
  * (`groupLive` on its `pid`).
  * @param {Record<string, string | undefined>} env @param {string} cwd
  * @returns {(r: any) => boolean}
@@ -231,10 +232,10 @@ export function workAlive(env, cwd) {
     if (r?.kind !== "agent") return groupLive(r?.pid);
     if (!r.session) return false;
     dir ??= sessionsDirOf(env, cwd);
-    const { isLive, processOf, readRecord: readSession } = sessionsMod();
+    const { isLive, pendingPid, processOf, readRecord: readSession } = sessionsMod();
     try {
       const s = /** @type {any} */ (readSession(dir, r.session));
-      return Boolean(s && isLive(s, processOf(s.pid ?? 0)));
+      return Boolean((s && isLive(s, processOf(s.pid ?? 0))) || pendingPid(dir, r.session));
     } catch {
       return false;
     }
