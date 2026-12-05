@@ -18,8 +18,9 @@
 //           hook's volume= lines; its `leftovers remove`);
 //         - .loops/.browser-hangs logs older than a week;
 //         - ended jobs (done, failed, stopped, lost) whose end is past the keep
-//           (RISA_JOB_KEEP_DAYS, 7 days), never a lost one whose command still
-//           runs: their record, log and result file;
+//           (done 1 day; failed, stopped and lost 3 days; RISA_JOB_KEEP_DAYS
+//           sets one for all), never a lost one whose command still runs: their
+//           record, log and result file;
 //         - ended session records whose worktree is gone;
 //         - ci/ refs on origin older than a day with no run going
 //           (git push --delete, only while still at the same commit);

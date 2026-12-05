@@ -139,7 +139,7 @@ describe("tidy-cli.mjs and old jobs", () => {
     git(["commit", "-q", "-m", "chore: init"]);
 
     job("old-done", { state: "done", ended: ago(8, Date.now()), exit: 0 }, 8);
-    job("new-failed", { state: "failed", ended: ago(6, Date.now()), exit: 1 }, 6);
+    job("new-failed", { state: "failed", ended: ago(2, Date.now()), exit: 1 }, 2);
     // Running for a month under a live runner (this test's own process).
     job("live-running", { state: "running", runnerPid: process.pid, runnerCmd: null, pid: null }, 30);
     // Lost ten days ago: its runner and its command are gone.
@@ -147,15 +147,34 @@ describe("tidy-cli.mjs and old jobs", () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it("--json lists an ended job past 7 days as safe, never a newer or a running one", () => {
-    expect(safeJobs()).toEqual(["old-lost: lost, ended 10d ago", "old-done: done, ended 8d ago"]);
+  it("keeps each ended state for its own keep: just inside stays, just past goes", () => {
+    const keeps = { done: 1, failed: 3, stopped: 3, lost: 3 };
+    for (const [state, days] of Object.entries(keeps))
+      for (const [side, age] of /** @type {const} */ ([
+        ["in", days - 0.1],
+        ["past", days + 0.1],
+      ])) {
+        const fields =
+          state === "lost"
+            ? { state: "running", runnerPid: 999999, runnerCmd: null, pid: 999998 }
+            : { state, ended: ago(age, Date.now()) };
+        job(`${state}-${side}`, fields, age);
+      }
+    const ids = safeJobs().map((l) => l.split(":")[0]);
+    expect(ids.filter((id) => /-(in|past)$/.test(id)).sort()).toEqual([
+      "done-past",
+      "failed-past",
+      "lost-past",
+      "stopped-past",
+    ]);
   });
 
-  it("RISA_JOB_KEEP_DAYS=1 lists the 6-day-old one too", () => {
+  it("RISA_JOB_KEEP_DAYS sets one keep for every state", () => {
+    expect(safeJobs({ RISA_JOB_KEEP_DAYS: "9" })).toEqual(["old-lost: lost, ended 10d ago"]);
     expect(safeJobs({ RISA_JOB_KEEP_DAYS: "1" })).toEqual([
       "old-lost: lost, ended 10d ago",
       "old-done: done, ended 8d ago",
-      "new-failed: failed, ended 6d ago",
+      "new-failed: failed, ended 2d ago",
     ]);
   });
 

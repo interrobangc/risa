@@ -154,6 +154,7 @@ import { autostartScript, optionalPeers } from "../loops/install.mjs";
 import { probeAllowed } from "../loops/drain.mjs";
 import { runClaude, writerDrain } from "../loops/fleet-brief.mjs";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/format-check.mjs";
+import { applyInMerge, splitChangelog } from "../loops/sync-changelog.mjs";
 
 export { compareVersions };
 
@@ -712,6 +713,50 @@ const unmerged = (/** @type {string} */ version, /** @type {string} */ why) =>
   `v${version} is tagged, but ${releaseBranch(version)} didn't merge back into ${TRUNK} (${why}): ` +
   `finish it on an up-to-date ${TRUNK} with git pull --no-ff origin ${releaseBranch(version)} && git push origin ${TRUNK}`;
 
+const CHANGELOG_FILE = "CHANGELOG.md";
+
+/**
+ * Merges COMMIT (a release) into the trunk checked out in DIR with MESSAGE (--no-ff). Clean
+ * or conflicted, while HEAD's CHANGELOG.md outside `## Unreleased` still equals the merge
+ * base's, the sync tool's mid-merge rebuild runs (applyInMerge: the release's sections
+ * win, the trunk's newer lines stay Unreleased, RISA-2182); with HEAD's file changed there
+ * since the cut, git's result stands. No unmerged file left, it commits; else, or when the
+ * rebuild or the commit fails, it aborts the merge and returns the files (or the error).
+ * A merge with nothing to merge is as today.
+ * @param {string} dir @param {string} commit @param {string} message
+ * @returns {{ ok: true } | { ok: false, files: string[], err: string }}
+ */
+export function mergeIntoTrunk(dir, commit, message) {
+  const merged = git(["merge", "-q", "--no-ff", "--no-commit", commit], dir);
+  const mid = git(["rev-parse", "-q", "--verify", "MERGE_HEAD"], dir).ok;
+  if (!mid) return merged.ok ? { ok: true } : { ok: false, files: [], err: merged.err };
+  /** @param {string} err */
+  const abort = (err) => {
+    const files = git(["diff", "--name-only", "--diff-filter=U"], dir).out.split("\n").filter(Boolean);
+    git(["merge", "--abort"], dir);
+    return /** @type {const} */ ({ ok: false, files, err });
+  };
+  try {
+    const base = git(["merge-base", "HEAD", "MERGE_HEAD"], dir);
+    const ours = splitChangelog(git(["show", `HEAD:${CHANGELOG_FILE}`], dir).out);
+    const cut = base.ok ? splitChangelog(git(["show", `${base.out}:${CHANGELOG_FILE}`], dir).out) : null;
+    if (ours && cut && ours.head === cut.head && ours.rest === cut.rest) {
+      const path = join(dir, CHANGELOG_FILE);
+      const left = existsSync(path) ? readFileSync(path, "utf8") : "";
+      if (applyInMerge(dir, CHANGELOG_FILE) && readFileSync(path, "utf8") !== left)
+        say(
+          `${CHANGELOG_FILE}: rebuilt the merge-back's changelog (the release's sections, ${TRUNK}'s newer lines under Unreleased)`,
+        );
+    }
+  } catch (e) {
+    return abort(e instanceof Error ? e.message : String(e));
+  }
+  if (git(["diff", "--name-only", "--diff-filter=U"], dir).out) return abort(merged.err);
+  const done = git(["commit", "-q", "--no-edit", "-m", message], dir);
+  if (!done.ok) return abort(done.err || "the merge commit failed");
+  return { ok: true };
+}
+
 /**
  * Merges the release commit COMMIT back into origin's trunk from the worktree DIR
  * (--no-ff, pushed without force); nothing when the trunk has it already. A conflict
@@ -726,20 +771,14 @@ function mergeBack(/** @type {string} */ commit, /** @type {string} */ version, 
     return;
   }
   must(["checkout", "-q", "--detach", trunk], `checking out origin/${TRUNK}`, dir);
-  const merged = git(
-    ["merge", "-q", "--no-ff", "-m", `chore(release): merge ${branch} into ${TRUNK}`, commit],
-    dir,
-  );
-  if (!merged.ok) {
-    const files = git(["diff", "--name-only", "--diff-filter=U"], dir).out.split("\n").filter(Boolean);
-    git(["merge", "--abort"], dir);
+  const merged = mergeIntoTrunk(dir, commit, `chore(release): merge ${branch} into ${TRUNK}`);
+  if (!merged.ok)
     refuse(
       unmerged(
         version,
-        files.length ? `a conflict in ${files.join(", ")}` : merged.err || "the merge failed",
+        merged.files.length ? `a conflict in ${merged.files.join(", ")}` : merged.err || "the merge failed",
       ),
     );
-  }
   const pushed = git(["push", "-q", "origin", `HEAD:refs/heads/${TRUNK}`], dir);
   if (!pushed.ok) refuse(unmerged(version, `origin refused the push: ${pushed.err || "no reason given"}`));
   say(`merge=${must(["rev-parse", "HEAD"], "reading the merge", dir)}`);

@@ -1,7 +1,7 @@
 // The watch module (job-watch.ts) alone: parsing, the role table, the declared record,
 // the poll with injected readers and clock, the told-once tell into temp mailboxes, and
 // the live/untold/told rules. Nothing here starts a runner.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newRecord, readRecord, writeRecord } from "../job.mjs";
@@ -17,7 +17,7 @@ import {
   untold,
   waitMessage,
 } from "./job-watch.ts";
-import { listMessages, mailboxDir } from "../messages.mjs";
+import { backlogMailbox, listMessages, mailboxDir, markDone } from "../messages.mjs";
 import { testTempDir } from "../test-temp.mjs";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
@@ -207,6 +207,52 @@ describe("tell", () => {
     expect(waitMessage({ ...box[0], storeId: "wait:w1:abcd" }, read)).toBe(false);
     expect(waitMessage({ ...box[0], storeId: null }, read)).toBe(false);
     expect(waitMessage({ ...box[0], via: undefined }, read)).toBe(false);
+  });
+
+  describe("a backlog-owned wake across the backlog's two folders (RISA-2210)", () => {
+    const BACKLOG = ["--for", "time:+5m", "--tell", "backlog"];
+    const fields = { state: "done", exit: 0, owner: "backlog", watch: { result: "ok" } };
+    const sessions = (/** @type {string} */ main) => join(main, ".loops", ".sessions");
+    /** The main backlog session live: this test process's own pid and start. */
+    const goLive = (/** @type {string} */ main) => {
+      mkdirSync(sessions(main), { recursive: true });
+      const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+      writeFileSync(
+        join(sessions(main), "backlog.json"),
+        JSON.stringify({ pid: process.pid, kind: "backlog", started }),
+      );
+    };
+    /** A crash between the message and the stamp. */
+    const unstamp = (/** @type {string} */ dir) => {
+      const r = readRecord(dir, "w1");
+      writeRecord(dir, { ...r, watch: { ...r.watch, toldAt: undefined } });
+    };
+    const all = (/** @type {string} */ box) => listMessages(box, { done: true });
+
+    it("written into the project mailbox, then the backlog session live: the retry writes nothing", () => {
+      const { main, dir } = setup(BACKLOG, fields);
+      tell("w1", opts(dir));
+      unstamp(dir);
+      goLive(main);
+      expect(tell("w1", opts(dir))).toBeNull();
+      expect(all(mailboxDir(main))).toHaveLength(1);
+      expect(all(backlogMailbox(main))).toEqual([]);
+      expect(readRecord(dir, "w1").watch.toldAt).toBeTruthy();
+    });
+
+    it("written into the backlog folder and marked done, then the session gone: the retry writes nothing", () => {
+      const { main, dir } = setup(BACKLOG, fields);
+      goLive(main);
+      const m = tell("w1", opts(dir));
+      expect(m).toBeTruthy();
+      markDone(backlogMailbox(main), m?.id ?? "");
+      unstamp(dir);
+      rmSync(join(sessions(main), "backlog.json"));
+      expect(tell("w1", opts(dir))).toBeNull();
+      expect(all(backlogMailbox(main))).toHaveLength(1);
+      expect(all(mailboxDir(main))).toEqual([]);
+      expect(readRecord(dir, "w1").watch.toldAt).toBeTruthy();
+    });
   });
 });
 

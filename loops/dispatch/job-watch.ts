@@ -60,7 +60,7 @@ import {
   waitMessage,
   declare,
 } from "../job-watch-rules.mjs";
-import { backlogMailbox, createMessage, sessionMailbox } from "../messages.mjs";
+import { backlogMailbox, createMessage, listMessages, sessionMailbox } from "../messages.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -298,11 +298,25 @@ const tellBox = (main: string, session: string, owner: unknown) =>
     : sessionMailbox(main, session, {});
 
 /**
+ * Whether a `backlog` wake from a backlog-owned wait is already in either of the pair's
+ * folders (the backlog session's own and the project mailbox), done ones too (RISA-2210):
+ * a try that wrote into one, then crashed before the stamp, finds it whichever folder the
+ * backlog session's liveness picks now. Every other tell has one folder: false.
+ */
+const toldElsewhere = (main: string, session: string, owner: unknown, storeId: string, now: number) =>
+  session === "backlog" &&
+  owner === "backlog" &&
+  [backlogMailbox(main), sessionMailbox(main, session, {})].some((box) =>
+    listMessages(box, { now, done: true }).some((m: any) => m.storeId === storeId),
+  );
+
+/**
  * The tell: for an ended wait (done or failed; not stopped, stop-stamped, given up or
  * already told), one message `via: "wait"` into its role's mailbox (tellBox) in the
  * record's main checkout (its `cwd`), then the `watch.toldAt` stamp. The key is written
  * on the record first and kept across tries, so a second try after a crash between the
- * message and the stamp writes no second message. Returns the message written, or null.
+ * message and the stamp writes no second message, in either backlog folder (toldElsewhere).
+ * Returns the message written, or null.
  * Reads no session name or mailbox path from the environment.
  */
 export function tell(
@@ -346,14 +360,21 @@ export function tell(
   const tellKey = w.tellKey || key();
   if (!w.tellKey || w.result !== result)
     writeRecord(dir, { ...record, watch: { ...w, tellKey, ...(result == null ? {} : { result }) } });
-  const message = createMessage(tellBox(main, session, record.owner), {
-    from: { project: project ?? projectOf(main, env), machine: machine ?? machineName(env), session: "wait" },
-    to: session,
-    text,
-    storeId: `wait:${id}:${tellKey}`,
-    via: "wait",
-    now: now(),
-  });
+  const storeId = `wait:${id}:${tellKey}`;
+  const message = toldElsewhere(main, session, record.owner, storeId, now())
+    ? null
+    : createMessage(tellBox(main, session, record.owner), {
+        from: {
+          project: project ?? projectOf(main, env),
+          machine: machine ?? machineName(env),
+          session: "wait",
+        },
+        to: session,
+        text,
+        storeId,
+        via: "wait",
+        now: now(),
+      });
   const after = readRecord(dir, id) ?? record;
   writeRecord(dir, { ...after, watch: { ...after.watch, tellKey, toldAt: new Date(now()).toISOString() } });
   return message;
