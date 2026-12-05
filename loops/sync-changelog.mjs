@@ -154,7 +154,7 @@ export function applyInMerge(dir, file = "CHANGELOG.md") {
  * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
  */
 export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
-  let baseRev = "";
+  let baseRev;
   try {
     baseRev = execFileSync("git", ["-C", repo, "merge-base", branch, trunk], {
       encoding: "utf8",
