@@ -30,10 +30,10 @@ import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
-import { COORDINATOR, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
+import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
 
 // The live test lives in coordinator-live.mjs (sessions.mjs alone), for the hook to load.
-export { COORDINATOR, coordinatorLive, coordinatorLiveIn };
+export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
 
 /**
  * The command's text: the live line, then `notes: <n> open (--notes to list)`, or with LIST

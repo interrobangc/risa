@@ -1,6 +1,8 @@
 // coordinator-live: whether a coordinator is live (agent-roles). A module of its own,
 // importing sessions.mjs alone, so the context hook (context.mjs) loads it without the
 // hub's modules; coordinator.mjs re-exports it, and every other module imports it there.
+// backlogLiveIn, the main backlog session's live test, sits beside it for the same readers
+// (the backlog folder's routing: message.mjs send, dispatch/job-watch.ts tell; RISA-1761).
 import { isLive, processOf, readRecord } from "./sessions.mjs";
 
 /** The coordinator's record name and kind. */
@@ -28,6 +30,22 @@ export function coordinatorLiveIn(dir, now = Date.now()) {
     return coordinatorLive({
       sessions: [{ name: COORDINATOR, kind: record.kind, live: isLive(record, proc, now) }],
     });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the main backlog session is live in the records folder DIR: a live record named
+ * `backlog`, kind `backlog` (one process lookup); unreadable: none.
+ * @param {string} dir @param {number} [now]
+ */
+export function backlogLiveIn(dir, now = Date.now()) {
+  try {
+    const record = readRecord(dir, "backlog");
+    if (!record || record.kind !== "backlog") return false;
+    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
+    return isLive(record, proc, now);
   } catch {
     return false;
   }
