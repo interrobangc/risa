@@ -31,9 +31,9 @@
     },
     "coordinator": {
       "context": {
-        "soft": 90000,
-        "urgent": 110000,
-        "hard": 130000
+        "soft": 150000,
+        "urgent": 175000,
+        "hard": 200000
       }
     }
   },
