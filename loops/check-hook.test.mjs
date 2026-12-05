@@ -229,7 +229,9 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     "## Slice 6: none, with a note\n\nStack: no · Reads: a · Tests: unit · Check: none (Markdown only: pnpm format:check, pnpm docs:budget)\n\n" +
     "## Slice 9: a file with a note\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs (new)\n\n" +
     "## Slice 10: a backticked command\n\nStack: no · Reads: a · Tests: unit · Check: `echo made > ../made.marker && pnpm docs:budget`\n\n" +
-    "## Slice 11: prose\n\nStack: no · Reads: a · Tests: unit · Check: the land and check-tooling test files you touch\n";
+    "## Slice 11: prose\n\nStack: no · Reads: a · Tests: unit · Check: the land and check-tooling test files you touch\n\n" +
+    "## Slice 12: backticked files\n\nStack: no · Reads: a · Tests: unit · Check: `loops/a.test.mjs`, `loops/b.test.mjs` (new)\n\n" +
+    "## Slice 13: a backticked command with a note\n\nStack: no · Reads: a · Tests: unit · Check: `pnpm exec vitest run x.test.mjs` (fixture)\n";
   let own;
   beforeAll(() => {
     own = join(root, "own");
@@ -297,6 +299,20 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(r.out).toContain(`pnpm ran: docs:budget in ${own}\n`);
     expect(r.step).toBe("unit");
     expect(r.failed).toEqual([]);
+  });
+
+  it("runs a backticked command with a trailing note as the command (RISA-1987)", () => {
+    const r = onSlice(13, "0", { PATH: `${join(root, "bin")}:${process.env.PATH}` });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(`pnpm ran: exec vitest run x.test.mjs in ${own}\n`);
+    expect(r.step).toBe("unit");
+  });
+
+  it("counts backticked Check file names as the slice's Check files (RISA-1987)", () => {
+    const r = onSlice(12, "0");
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("test file: loops/a.test.mjs loops/b.test.mjs\n");
+    expect(r.out).not.toContain("is a command");
   });
 
   it("runs a prose Check as no Check field, never eval'd into exit 127 (hotfix check-hook-127)", () => {

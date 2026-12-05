@@ -182,6 +182,9 @@ describe("sliceFields", () => {
     expect([get.stdout, get.stderr]).toEqual(["pnpm exec tsc --noEmit\n", ""]);
     const inner = "## Slice 1: x\n\nStack: no · Reads: a · Tests: unit · Check: echo `date` done\n";
     expect(sliceFields(inner, 1).check).toEqual(["echo `date` done"]);
+    const noted =
+      "## Slice 1: x\n\nStack: no · Reads: a · Tests: unit · Check: `pnpm exec vitest run x.test.mjs` (fixture)\n";
+    expect(sliceFields(noted, 1).check).toEqual(["pnpm exec vitest run x.test.mjs"]);
   });
 
   it("knows Model: sonnet parses, no field reads opus, any other model is an error", () => {
