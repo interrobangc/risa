@@ -736,6 +736,10 @@ describe("pnpm prd open", () => {
     expect(tabArgs().slice(1, 4)).toEqual(["cd /x && exec loops/rotate-into.sh prd-t 42", "prd-t", "1"]);
     ok(["--command", "echo hi", "--title", "x"]);
     expect(tabCommand()).toBe("exec echo hi");
+    // A line leading with an assignment execs its own command: `exec prompt=…` is no command.
+    const assigned = `cd /x && prompt="$(echo hi)" && exec loops/session.sh backlog-t "$prompt"`;
+    ok(["--command", assigned, "--title", "t"]);
+    expect(tabCommand()).toBe(assigned);
     expect(open(["auto", "--command", "echo hi"]).stderr).toMatch(/a worktree or --command, not both/);
     const printed = ok(["--command", "echo hi", "--print"]);
     expect(printed).toContain("  echo hi");

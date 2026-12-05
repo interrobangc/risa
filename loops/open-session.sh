@@ -134,11 +134,16 @@ else
 fi
 
 # tab_line COMMAND → what the tab runs: the command exec'd (after its cd), so
-# the tab's shell is the session and the tab closes when it ends.
+# the tab's shell is the session and the tab closes when it ends. A command that
+# leads with an assignment (a session request's prompt="$(…)" && …) is kept as
+# it is: `exec prompt=…` is no command (exit 127), so such a line execs its own
+# last command.
 tab_line() {
   # An attach line may lead with CLAUDE_CONFIG_DIR=… or env -u …: exec env takes both.
   if [[ ${mode:-} == attach ]]; then echo "exec env $1"; return; fi
-  if [[ $1 =~ ^(cd [^\&]+ \&\& )(.*)$ ]]; then echo "${BASH_REMATCH[1]}exec ${BASH_REMATCH[2]}"; else echo "exec $1"; fi
+  local cd='' rest=$1
+  if [[ $1 =~ ^(cd [^\&]+ \&\& )(.*)$ ]]; then cd=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}; fi
+  if [[ $rest =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then echo "$1"; else echo "${cd}exec $rest"; fi
 }
 
 # started PRIOR PRIOR_START → 0 when WAIT_FOR's record shows a live pid other than

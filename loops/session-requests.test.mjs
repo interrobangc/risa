@@ -403,7 +403,7 @@ describe("the open line", () => {
 
   it("opens a record with no role as a plain backlog session, its brief falling back to none", () => {
     expect(line({ brief: "/b.md" })).toBe(
-      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && '/t/loops/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
+      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && exec '/t/loops/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
     );
   });
 

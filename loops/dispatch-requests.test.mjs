@@ -116,7 +116,7 @@ describe("the session-request tick", () => {
     const [open] = opensOf("reminders");
     expect(open).toEqual([
       "--command",
-      `cd ${main} && prompt="$(${scripts("prompt.sh")} backlog --brief ${r.brief} || ${scripts("prompt.sh")} backlog)" && ${scripts("session.sh")} backlog-reminders --kind backlog --managed -- --model sonnet --remote-control 'backlog - reminders' "$prompt"`,
+      `cd ${main} && prompt="$(${scripts("prompt.sh")} backlog --brief ${r.brief} || ${scripts("prompt.sh")} backlog)" && exec ${scripts("session.sh")} backlog-reminders --kind backlog --managed -- --model sonnet --remote-control 'backlog - reminders' "$prompt"`,
       "--title",
       "backlog-reminders",
       "--background",
