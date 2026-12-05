@@ -21,28 +21,31 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isHubHost } from "./store/db-dump.ts";
-import { READER_HBA_LINE, appendHba, hbaHas, realRun } from "./store/db-setup.ts";
-import { READER, readerStatements } from "./store/hub-reader.ts";
-import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
-import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
+import { isHubHost } from "./db-dump.ts";
+import { READER_HBA_LINE, appendHba, hbaHas, realRun } from "./db-setup.ts";
+import { READER, readerStatements } from "./hub-reader.ts";
+import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
+import { findPgTools, socketEnv, urlParts } from "../pg-tools.mjs";
+import type { Run, RunResult } from "./db-setup.ts";
 
 /** The reader's URL file, under HOME: read by risa-console on this machine. */
 export const READ_URL_FILE = join(".risa", "hub-read-url");
 
-/**
- * @typedef {import("./store/db-setup.ts").Run} Run
- * @typedef {import("./store/db-setup.ts").RunResult} RunResult
- * @typedef {{
- *   tools: string, database: string, port: string, owner: string | null, role: boolean,
- *   grants: boolean, hbaFile: string, hba: boolean, urlFile: boolean,
- * }} Facts
- * @typedef {{ id: "role" | "grants" | "hba" | "reload" | "url", state: "ok" | "do",
- *   say: string }} Step
- */
+export type Facts = {
+  tools: string;
+  database: string;
+  port: string;
+  owner: string | null;
+  role: boolean;
+  grants: boolean;
+  hbaFile: string;
+  hba: boolean;
+  urlFile: boolean;
+};
+export type Step = { id: "role" | "grants" | "hba" | "reload" | "url"; state: "ok" | "do"; say: string };
 
 /** A name as an SQL string literal (READER is a constant; a name never holds a quote). */
-const lit = (/** @type {string} */ s) => `'${s.replace(/'/g, "''")}'`;
+const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /** Whether the role's settings and grants are all in place; asked only once it exists. */
 const GRANTS_SQL = `select
@@ -65,11 +68,20 @@ const GRANTS_SQL = `select
  * the local socket (the hub URL's port and database) as the server's owner: a superuser, the
  * schema's owner (null with no schema), the role, its grants, and pg_hba.conf's reader line.
  * TOOLS: the tools' folder (default findPgTools'); null for none. URL: the hub's.
- * @param {{ run?: Run, env?: Record<string, string | undefined>, home?: string,
- *   tools?: string | null, url: string }} opts
- * @returns {{ facts: Facts, refused?: undefined } | { refused: string, facts?: undefined }}
  */
-export function readFacts({ run = realRun, env = process.env, home = homedir(), tools, url }) {
+export function readFacts({
+  run = realRun,
+  env = process.env,
+  home = homedir(),
+  tools,
+  url,
+}: {
+  run?: Run;
+  env?: Record<string, string | undefined>;
+  home?: string;
+  tools?: string | null;
+  url: string;
+}): { facts: Facts; refused?: undefined } | { refused: string; facts?: undefined } {
   const dir = tools === undefined ? findPgTools({ env }) : tools;
   if (!dir)
     return {
@@ -79,8 +91,8 @@ export function readFacts({ run = realRun, env = process.env, home = homedir(), 
   const { port, database } = urlParts(url);
   const db = database || "fleet";
   const local = socketEnv(env);
-  /** One query on the local socket: its trimmed answer, or null. @param {string} sql */
-  const q = (sql) => {
+  /** One query on the local socket: its trimmed answer, or null. */
+  const q = (sql: string) => {
     const args = ["-X", "-A", "-t", "-q", ...(port ? ["-p", port] : []), "-d", db, "-c", sql];
     const r = run(join(dir, "psql"), args, { env: local });
     return r.status === 0 ? r.out.trim() : null;
@@ -112,13 +124,10 @@ export function readFacts({ run = realRun, env = process.env, home = homedir(), 
 /**
  * The ordered steps for FACTS (the schema there), each ok or do; the reload only when the
  * pg_hba.conf line is to be added, the URL file only with a new password. Pure.
- * @param {Facts} facts @param {{ rotate?: boolean }} [opts]
- * @returns {Step[]}
  */
-export function readerSteps(facts, { rotate = false } = {}) {
-  /** @param {Step["id"]} id @param {boolean} ok @param {string} okSay @param {string} doSay */
-  const step = (id, ok, okSay, doSay) =>
-    /** @type {Step} */ ({ id, state: ok ? "ok" : "do", say: ok ? okSay : doSay });
+export function readerSteps(facts: Facts, { rotate = false }: { rotate?: boolean } = {}): Step[] {
+  const step = (id: Step["id"], ok: boolean, okSay: string, doSay: string) =>
+    ({ id, state: ok ? "ok" : "do", say: ok ? okSay : doSay }) as Step;
   const fresh = !facts.role || rotate;
   const steps = [
     step(
@@ -156,8 +165,8 @@ export function readerSteps(facts, { rotate = false } = {}) {
   return steps;
 }
 
-/** The hub's URL, or a line saying why there is none. @param {Record<string, string | undefined>} env */
-function hubUrl(env) {
+/** The hub's URL, or a line saying why there is none. */
+function hubUrl(env: Record<string, string | undefined>) {
   try {
     const url = hubUrlOf(env[HUB_VAR] === undefined ? loadMachineConfig({ env }) : null, env);
     if (url) return { url };
@@ -172,10 +181,6 @@ function hubUrl(env) {
 /**
  * Runs `risa db reader`; resolves to the exit code. OUT takes each line, ERR a refusal or
  * failure. HUBHOST, TOOLS: for tests.
- * @param {{ dryRun?: boolean, rotate?: boolean, run?: Run,
- *   env?: Record<string, string | undefined>, out?: (l: string) => void,
- *   err?: (l: string) => void, home?: string, tools?: string | null,
- *   hubHost?: (url: string) => Promise<boolean> }} [opts]
  */
 export async function reader({
   dryRun = false,
@@ -187,6 +192,16 @@ export async function reader({
   home = env.HOME || homedir(),
   tools,
   hubHost = isHubHost,
+}: {
+  dryRun?: boolean;
+  rotate?: boolean;
+  run?: Run;
+  env?: Record<string, string | undefined>;
+  out?: (l: string) => void;
+  err?: (l: string) => void;
+  home?: string;
+  tools?: string | null;
+  hubHost?: (url: string) => Promise<boolean>;
 } = {}) {
   const hub = hubUrl(env);
   if (!hub.url) {
@@ -211,13 +226,13 @@ export async function reader({
   const local = socketEnv(env);
   const psql = join(f.tools, "psql");
   const psqlArgs = ["-X", "-q", "-v", "ON_ERROR_STOP=1", ...(f.port ? ["-p", f.port] : []), "-d", f.database];
-  /** STATEMENTS on psql's standard input. @param {string[]} statements */
-  const runSql = (statements) => run(psql, psqlArgs, { env: local, input: `${statements.join(";\n")};\n` });
+  /** STATEMENTS on psql's standard input. */
+  const runSql = (statements: string[]) =>
+    run(psql, psqlArgs, { env: local, input: `${statements.join(";\n")};\n` });
   const secret = randomBytes(24).toString("base64url");
-  const hide = (/** @type {string} */ s) => s.replaceAll(secret, "***");
+  const hide = (s: string) => s.replaceAll(secret, "***");
   const urlFile = join(home, READ_URL_FILE);
-  /** @type {Record<Step["id"], () => RunResult | string>} */
-  const doers = {
+  const doers: Record<Step["id"], () => RunResult | string> = {
     role: () =>
       runSql(
         readerStatements({ owner, password: secret, exists: f.role }).filter(
