@@ -33,6 +33,7 @@ import {
   requestLine,
   requestNotice,
   settleRequest,
+  stampRequest,
 } from "../session-requests.mjs";
 import { processTable } from "../sessions.mjs";
 import { branchKinds, toolCmd } from "../config.mjs";
@@ -648,13 +649,34 @@ export function requestStep(
   if (d.action === "open") {
     const bin = launchBin({ main: p.main, env });
     const line = requestLine({ request, main: p.main, wrapper: join(bin, "session.sh"), sh });
+    // Stamped first, so its session's start is told from any earlier one (session wait).
+    stampRequest(p.requests, request.id, now);
+    // The session's name is the opener's start target: its start check and one retry
+    // apply, and its refusal (no start, or an end at once) refuses the request. No
+    // claim wait: a start claim counts as started here.
     const r = run(
       "bash",
-      [join(bin, "open-session.sh"), "--command", line, "--title", request.session, "--background"],
+      [
+        join(bin, "open-session.sh"),
+        "--command",
+        line,
+        "--title",
+        request.session,
+        "--session",
+        request.session,
+        "--background",
+      ],
       { cwd: p.main },
     );
     opened = r.ok;
-    if (!r.ok) why = `its tab didn't open (${(r.err || r.out).split("\n").pop()})`;
+    // The opener's last line says why: it dies on stderr.
+    const last = (t: string) =>
+      t
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .pop();
+    if (!r.ok) why = last(r.err) ?? last(r.out) ?? "the opener failed with no reason";
   }
   settleRequest(p.requests, request.id, {
     state: opened ? "opened" : "refused",
