@@ -19,7 +19,16 @@ import { copyLoops } from "./test-loops-files.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { agentPrompt, isResult, parseAgentArgs, resultPath, stopHook, tabLine } from "./job-agent.mjs";
+import {
+  agentPrompt,
+  isResult,
+  parseAgentArgs,
+  resultPath,
+  runsLauncher,
+  stopHook,
+  stopLostAgent,
+  tabLine,
+} from "./job-agent.mjs";
 import { readRecords } from "./job.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 
@@ -36,6 +45,7 @@ const SCRIPTS = {
     "loops/session-names.mjs",
     "loops/account.mjs",
     "loops/machine.mjs",
+    "loops/session-requests.mjs",
   ],
   extra: [
     "lib.sh",
@@ -120,6 +130,16 @@ describe("tabLine", () => {
   });
 });
 
+describe("runsLauncher", () => {
+  it("takes the launcher's bash and its exec'd env line, never another session's", () => {
+    expect(runsLauncher("bash /s/side-j-1.123-1.launch", "side-j-1")).toBe(true);
+    expect(runsLauncher("env A=1 bash /t/loops/session.sh side-j-1 --kind side", "side-j-1")).toBe(true);
+    expect(runsLauncher("bash /s/side-j-12.123-1.launch", "side-j-1")).toBe(false);
+    expect(runsLauncher("env A=1 bash /t/loops/session.sh side-j-2", "side-j-1")).toBe(false);
+    expect(runsLauncher("sleep 60", "side-j-1")).toBe(false);
+  });
+});
+
 describe("parseAgentArgs", () => {
   const model = (/** @type {string[]} */ opts) => parseAgentArgs([...opts, "--", "Plan it."]).model;
 
@@ -166,6 +186,7 @@ describe("risa job agent", () => {
   /** @type {string} */ let tool;
   /** @type {string} */ let project;
   /** @type {string} */ let tmux;
+  /** @type {string} */ let fakeTool;
   /** @type {NodeJS.ProcessEnv} */ let baseEnv;
   /** @type {string[]} */ const states = [];
   let n = 0;
@@ -174,9 +195,11 @@ describe("risa job agent", () => {
     root = realpathSync(tempDir("job-agent-test-"));
     tool = join(root, "tool");
     project = join(root, "project");
+    fakeTool = join(root, "fake-tool");
     for (const [dir, name] of [
       [tool, "tool"],
       [project, "project"],
+      [fakeTool, "fake-tool"],
     ]) {
       mkdirSync(dir, { recursive: true });
       execFileSync("git", ["init", "-q", "-b", "dev", dir]);
@@ -189,6 +212,18 @@ describe("risa job agent", () => {
     mkdirSync(join(tool, "loops"));
     copyLoops(tool, SCRIPTS);
     cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
+    // The fake tool: the same loops/, its opener the case's FAKE_OPENER script.
+    copyLoops(fakeTool, SCRIPTS);
+    cpSync(join(HERE, "prompts"), join(fakeTool, "loops/prompts"), { recursive: true });
+    writeFileSync(join(fakeTool, "loops/open-session.sh"), 'exec bash "$FAKE_OPENER" "$@"\n');
+    // A fake wrapper (a script named session.sh: `session.sh <name>` in ps) over a stub
+    // claude, which ends with it; and a detacher that prints the pid it started.
+    mkdirSync(join(root, "fake"));
+    writeFileSync(join(root, "fake/session.sh"), '"$FAKE_CLAUDE" & wait\n');
+    writeFileSync(
+      join(root, "fake/detach.js"),
+      'const c = require("child_process").spawn(process.argv[2], process.argv.slice(3), { detached: true, stdio: "ignore" });\nc.unref();\nconsole.log(c.pid);\n',
+    );
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);
     chmodSync(stub, 0o755);
@@ -206,6 +241,9 @@ describe("risa job agent", () => {
       RISA_JOB_KILL_GRACE: "2",
       RISA_SIGNAL: "off",
       STUB_TEST_PID: String(process.pid),
+      FAKE_CLAUDE: stub,
+      FAKE_SESSION: join(root, "fake/session.sh"),
+      FAKE_DETACH: join(root, "fake/detach.js"),
     };
     for (const k of [
       "RISA_CONFIG",
@@ -238,6 +276,14 @@ describe("risa job agent", () => {
         if (f.endsWith(".json")) kill(JSON.parse(readFileSync(join(c, "sessions", f), "utf8")).pid);
       for (const call of callsIn(state)) kill(call.pid);
     }
+    // And anything else run from the temp root (a fake wrapper or launcher, a stub still booting).
+    if (root)
+      for (const line of execFileSync("ps", ["-A", "-o", "pid=", "-o", "args="], { encoding: "utf8" }).split(
+        "\n",
+      )) {
+        const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+        if (m && m[2].includes(root) && Number(m[1]) !== process.pid) kill(Number(m[1]));
+      }
     if (root) removeTemp(root);
   });
 
@@ -252,7 +298,7 @@ describe("risa job agent", () => {
   const callsIn = (/** @type {string} */ state) => linesOf(state, "calls");
 
   /** A fresh case: its own jobs, sessions, stub state and machine config. */
-  const setup = (/** @type {Record<string, unknown>} */ machineExtra = {}, extra = {}) => {
+  const setup = (/** @type {Record<string, unknown>} */ machineExtra = {}, extra = {}, at = tool) => {
     const c = join(root, `case-${++n}`);
     const jobs = join(c, "jobs");
     const sessions = join(c, "sessions");
@@ -260,7 +306,7 @@ describe("risa job agent", () => {
     mkdirSync(state, { recursive: true });
     states.push(state);
     const machine = join(c, "machine.json");
-    writeFileSync(machine, JSON.stringify({ repos: [{ path: tool }, { path: project }], ...machineExtra }));
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: at }, { path: project }], ...machineExtra }));
     /** @type {NodeJS.ProcessEnv} */
     const env = {
       ...baseEnv,
@@ -272,7 +318,7 @@ describe("risa job agent", () => {
       ...extra,
     };
     const cli = (/** @type {string[]} */ args) => {
-      const r = runGroup("node", [join(tool, "loops/job.mjs"), ...args], {
+      const r = runGroup("node", [join(at, "loops/job.mjs"), ...args], {
         cwd: project,
         encoding: "utf8",
         env,
@@ -296,7 +342,7 @@ describe("risa job agent", () => {
       await until(() => log(id).includes(`Opened side-${id}`) && calls().some((x) => x.job === id));
       return id;
     };
-    return { jobs, sessions, env, cli, calls, tabs, job, session, startAgent };
+    return { jobs, sessions, env, cli, calls, tabs, job, session, startAgent, log };
   };
 
   const until = async (/** @type {() => unknown} */ ok, ms = scaledWait(15_000)) => {
@@ -435,5 +481,172 @@ describe("risa job agent", () => {
     expect(c.job(id).configDir).toBe(folder);
     expect(c.calls().find((x) => x.job === id).dir).toBe(folder);
     expect(c.cli(["stop", id]).status).toBe(0);
+  });
+
+  // ---- the start and every end (RISA-2171, RISA-2178), through a fake opener ----
+
+  // A fake opener's head: its --session and --command, a claim writer and a detached fake wrapper.
+  const PRELUDE = `name="" command=""
+while (($#)); do case $1 in --session) name=$2; shift ;; --command) command=$2; shift ;; esac; shift; done
+mkdir -p "$RISA_SESSIONS_DIR"
+claim() { printf '{"pid":%s,"started":"%s"}' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RISA_SESSIONS_DIR/$name.pending"; }
+wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
+`;
+  let openers = 0;
+  /** A case whose opener is BODY (after PRELUDE), with EXTRA env. @param {string} body */
+  const fakeCase = (body, extra = {}) => {
+    const file = join(root, `opener-${++openers}.sh`);
+    writeFileSync(file, `${PRELUDE}${body}\n`);
+    return setup({}, { FAKE_OPENER: file, ...extra }, fakeTool);
+  };
+  /** Starts an agent job in case C; waits for its log to show MARK (the fake opener's echo). */
+  const startFake = async (/** @type {ReturnType<typeof setup>} */ c, mark = "opener: ") => {
+    const r = c.cli(["agent", "--", "Count the fixtures."]);
+    expect(r.status, r.err).toBe(0);
+    const id = r.out.trim();
+    await until(() => c.log(id).includes(mark));
+    return id;
+  };
+  const claimOf = (/** @type {ReturnType<typeof setup>} */ c, /** @type {string} */ id) =>
+    JSON.parse(readFileSync(join(c.sessions, `side-${id}.pending`), "utf8")).pid;
+  const stubOf = (/** @type {ReturnType<typeof setup>} */ c, /** @type {string} */ id) =>
+    c.calls().find((x) => x.job === id)?.pid;
+  const stateIs = (
+    /** @type {ReturnType<typeof setup>} */ c,
+    /** @type {string} */ id,
+    /** @type {string} */ s,
+  ) => until(() => c.job(id).state === s);
+  const kill = (/** @type {number} */ pid) => {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // gone
+    }
+  };
+
+  it("counts a held claim alive past the grace, through an opener that waited longer than its start wait; a result ends it done and stops the wrapper", async () => {
+    const c = fakeCase(`pid=$(wrapper); claim "$pid"; sleep 2; echo "opener: done"; exit 0`, {
+      RISA_OPEN_START_WAIT: "1",
+      RISA_JOB_START_GRACE_MS: "100",
+    });
+    const id = await startFake(c);
+    const wrapper = claimOf(c, id);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(c.job(id).state).toBe("running");
+    writeFileSync(
+      resultPath(c.jobs, id),
+      JSON.stringify({ at: "2026-01-02T03:04:05Z", text: `Job result: ${id}\nok` }),
+    );
+    await stateIs(c, id, "done");
+    await until(() => !alive(wrapper));
+  });
+
+  it("fails a job whose session never writes a record once the start grace is out", async () => {
+    const c = fakeCase(`echo "opener: done"; exit 0`, { RISA_JOB_START_GRACE_MS: "300" });
+    const id = await startFake(c);
+    await stateIs(c, id, "failed");
+    expect(c.log(id)).toMatch(/ended with no result/);
+  });
+
+  it("stopped (SIGTERM) while a fake wrapper holds only its claim: no wrapper and no claude left", async () => {
+    const c = fakeCase(`pid=$(wrapper); claim "$pid"; echo "opener: done"; exit 0`);
+    const id = await startFake(c);
+    const wrapper = claimOf(c, id);
+    await until(() => stubOf(c, id));
+    process.kill(c.job(id).runnerPid, "SIGTERM");
+    await stateIs(c, id, "stopped");
+    expect(alive(wrapper)).toBe(false);
+    await until(() => !alive(stubOf(c, id)));
+  });
+
+  it("leaves a claim whose pid runs something other than session.sh <name> alone", async () => {
+    const c = fakeCase(
+      `pid=$(node "$FAKE_DETACH" "$FAKE_CLAUDE"); claim "$pid"; echo "opener: done"; exit 0`,
+    );
+    const id = await startFake(c);
+    const other = claimOf(c, id);
+    try {
+      process.kill(c.job(id).runnerPid, "SIGTERM");
+      await stateIs(c, id, "stopped");
+      expect(alive(other)).toBe(true);
+      expect(c.log(id)).toContain(`left side-${id}'s start claim alone`);
+    } finally {
+      kill(other);
+    }
+  });
+
+  it("stopped (SIGTERM) while its opener waits: the claim that shows as the opener dies is stopped", async () => {
+    const c = fakeCase(
+      `trap 'pid=$(wrapper); claim "$pid"; exit 143' TERM; echo "opener: waiting"; sleep 60 & wait $!`,
+    );
+    const id = await startFake(c);
+    process.kill(c.job(id).runnerPid, "SIGTERM");
+    await stateIs(c, id, "stopped");
+    const wrapper = claimOf(c, id);
+    expect(alive(wrapper)).toBe(false);
+    await until(() => !alive(stubOf(c, id)));
+  });
+
+  it("stopped after its launcher ran (its ran file written) and before any claim: nothing left running", async () => {
+    const c = fakeCase(`base=$RISA_SESSIONS_DIR/$name.$$-1
+printf '"$FAKE_CLAUDE" & wait\\n' > "$base.launch"
+node "$FAKE_DETACH" bash "$base.launch" > "$base.ran"
+echo "opener: done"; exit 0`);
+    const id = await startFake(c);
+    const ran = readdirSync(c.sessions).find((f) => f.endsWith(".ran"));
+    const launcher = Number(readFileSync(join(c.sessions, String(ran)), "utf8").trim());
+    await until(() => stubOf(c, id));
+    process.kill(c.job(id).runnerPid, "SIGTERM");
+    await stateIs(c, id, "stopped");
+    expect(alive(launcher)).toBe(false);
+    await until(() => !alive(stubOf(c, id)));
+  });
+
+  it("risa job stop at the default grace while launching, a claim held: the runner ends stopped itself, nothing left", async () => {
+    const c = fakeCase(`pid=$(wrapper); claim "$pid"; echo "opener: waiting"; sleep 60 & wait $!`, {
+      RISA_JOB_KILL_GRACE: "10",
+    });
+    const id = await startFake(c);
+    const wrapper = claimOf(c, id);
+    await until(() => stubOf(c, id));
+    const r = c.cli(["stop", id]);
+    expect(r.status, r.err).toBe(0);
+    // SIGTERM, not the SIGKILL `stop` writes for a runner it had to kill.
+    expect(c.job(id)).toMatchObject({ state: "stopped", signal: "SIGTERM" });
+    expect(alive(wrapper)).toBe(false);
+    await until(() => !alive(stubOf(c, id)));
+  });
+
+  it("failed by its opener after its session went live: the session is stopped", async () => {
+    const c = fakeCase(`node "$FAKE_DETACH" bash -c "$command" > /dev/null
+for _ in $(seq 100); do [[ -e $RISA_SESSIONS_DIR/$name.json ]] && break; sleep 0.1; done
+sleep 1; echo "opener: failing"; exit 1`);
+    const id = await startFake(c);
+    await stateIs(c, id, "failed");
+    expect(c.log(id)).toMatch(/didn't open in a tab/);
+    const pid = stubOf(c, id);
+    expect(pid).toBeTruthy();
+    await until(() => !alive(pid));
+  });
+
+  it("stopped (SIGTERM) while its side session is live: the session is stopped", async () => {
+    const c = setup();
+    const id = await c.startAgent();
+    const pid = c.session(id).pid;
+    process.kill(c.job(id).runnerPid, "SIGTERM");
+    await stateIs(c, id, "stopped");
+    await until(() => !alive(pid));
+  });
+
+  it("stopLostAgent stops a lost job's running side session and says what it stopped", async () => {
+    const c = setup();
+    const id = await c.startAgent();
+    const pid = c.session(id).pid;
+    process.kill(c.job(id).runnerPid, "SIGKILL");
+    await until(() => !alive(c.job(id).runnerPid));
+    const r = stopLostAgent(c.job(id), c.env);
+    expect(r.openerGone).toBe(true);
+    expect(r.stopped.length).toBeGreaterThan(0);
+    await until(() => !alive(pid));
   });
 });
