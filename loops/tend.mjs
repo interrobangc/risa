@@ -77,7 +77,7 @@ import { dirname, join } from "node:path";
 import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "./asks.mjs";
 import { asksWaiter } from "./asks-listen.mjs";
 import { asksProjectOf, storeFor } from "./asks-store.mjs";
-import { otherRelease, otherReleaseLine } from "./autostart.mjs";
+import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { coordinatorLive } from "./coordinator-live.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
