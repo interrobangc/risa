@@ -30,7 +30,8 @@
 // folder kept, so running it again links (RISA_BUSY_CHECK=off skips the check: a
 // test's, or a relink the user forces). A relink then reinstalls an installed
 // autostart job from the new release for the job's own project dir (the ship's notify
-// steps: autostart.mjs's otherRelease and jobMainOf, `install --main <dir>` run there),
+// steps: the release's autostart installer's otherRelease and jobMainOf, `install --main
+// <dir>` run there; autostartScript finds it in either place a release keeps it),
 // which restarts the watchdog on the new release (RISA-1672). The dispatcher is never
 // stopped: one started from a release follows the link and re-execs on the new release
 // at its next tick (dispatch.mjs followsLink, staleness; RISA-981). `--no-link` skips
@@ -266,15 +267,28 @@ export const BUSY_EXIT = 75;
  */
 
 /**
- * The installed autostart job as FOLDER's release sees it (its loops/autostart.mjs:
- * where, runsRelease, jobMainOf), or null when none is installed, the host has no
- * autostart or FOLDER has no autostart.mjs.
+ * The release's autostart installer under LOOPSDIR (a release's loops/ folder):
+ * <loopsDir>/dispatch/autostart.ts when it exists, else <loopsDir>/autostart.mjs when
+ * that exists, else null.
+ * @param {string} loopsDir
+ * @returns {string | null}
+ */
+export function autostartScript(loopsDir) {
+  for (const p of [join(loopsDir, "dispatch", "autostart.ts"), join(loopsDir, "autostart.mjs")])
+    if (existsSync(p)) return p;
+  return null;
+}
+
+/**
+ * The installed autostart job as FOLDER's release sees it (the release's autostart
+ * installer: where, runsRelease, jobMainOf), or null when none is installed, the host
+ * has no autostart or FOLDER has no autostart installer.
  * @param {string} folder @param {Record<string, string | undefined>} env
  * @returns {Promise<AutostartJob | null>}
  */
 async function autostartJob(folder, env) {
-  const script = join(folder, "loops", "autostart.mjs");
-  if (!existsSync(script)) return null;
+  const script = autostartScript(join(folder, "loops"));
+  if (!script) return null;
   /** @type {any} */
   const a = await import(pathToFileURL(script).href);
   let w, text;
@@ -301,7 +315,8 @@ const runStep = (cmd, args, { cwd, env }) =>
 
 /**
  * After a relink to FOLDER (RISA-1672): an installed autostart job (JOB, default
- * autostartJob) on another release is reinstalled from FOLDER's autostart.mjs with
+ * autostartJob) on another release is reinstalled from the release's autostart installer
+ * (autostartScript; none: autostart=none, whatever JOB says) with
  * `install --main <its project dir>`, run there (RUN), which restarts the watchdog on
  * the new release. Its line: `autostart=reinstalled <dir>`, `autostart=none` (no job),
  * `autostart=current <dir>` (it runs FOLDER's already) or `autostart=failed …`; never
@@ -318,12 +333,14 @@ export async function reinstallAutostart(folder, { env, job = autostartJob, run 
     return `autostart=failed: can't read the autostart job: ${/** @type {Error} */ (e).message}`;
   }
   if (!j) return "autostart=none";
+  const script = autostartScript(join(folder, "loops"));
+  if (!script) return "autostart=none";
   if (!j.main)
     return `autostart=failed: the job (${j.was ?? "another release's"}) names no project dir: run risa autostart install in it`;
   if (j.current) return `autostart=current ${j.main}`;
   let r;
   try {
-    r = run(process.execPath, [join(folder, "loops", "autostart.mjs"), "install", "--main", j.main], {
+    r = run(process.execPath, [script, "install", "--main", j.main], {
       cwd: existsSync(j.main) ? j.main : undefined,
       env,
     });
