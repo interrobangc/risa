@@ -506,9 +506,10 @@ export function tick(
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   let choice: DispatchPick = pick(pickFacts);
   // A hung tab host (RISA-2142): its tab opens wait (tabHold), and a fix topic's start waiting
-  // on a tab holds back no row: the next startable one is picked.
+  // on a tab holds back no row: the next startable one is picked. Only while the hold stops an
+  // opening (peek): a due probe lets the fix start, its open the probe that can clear the mark.
   const tabs = tabHold(p, { now, dryRun });
-  if (tabs.hung)
+  if (tabs.peek())
     choice = passOverFixes(choice, pickFacts, {
       pick,
       needsTab: () => !headlessHere(env).includes("prd"),
@@ -1200,7 +1201,16 @@ export function tick(
       // on, so a launch that fails or a session that dies after it is an ordinary death.
       const planned = choice.counted === false;
       if (planned) writeRecord(p.sessions, session, { lander: "opened", managed: true });
-      const r = tabRun([join(bin, "open-session.sh"), choice.worktree as string, "--background"]);
+      // A dead headless record comes back headless here, no tab (open-session.sh): the tab hold
+      // never waits it, and its launch counts toward the hung mark only when it fell back to a tab.
+      const rec = readRecord(p.sessions, session) as { headless?: unknown } | null;
+      const headless = rec?.headless === true || rec?.headless === "true";
+      const args = [join(bin, "open-session.sh"), choice.worktree as string, "--background"];
+      let r: TabResult;
+      if (headless) {
+        r = run("bash", args, { cwd: p.main });
+        if (r.timedOut || /opened in a tab/.test(r.out)) tabs.saw(r);
+      } else r = tabRun(args);
       // Counted only once its tab opened: one that never did is retried uncounted. A planner's
       // reopen counts against its topic's restarts (shared with rule 6's plan of a draft).
       if (r.ok && !planned)
