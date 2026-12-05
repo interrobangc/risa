@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.12.0
+
 - **Command router, part 3:** 16 small commands of `loops/prd.sh` (ask, asks, answer, skeptic, notice, watch, status-trim, anchors, metrics, wait, queue, slice, start, status-watch, tier, test-db) now run in TypeScript (`loops/arms.ts`). No command, flag or output changes. A project does nothing (RISA-1985).
 
 ## v0.11.2
