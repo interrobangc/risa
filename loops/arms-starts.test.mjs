@@ -22,9 +22,10 @@ import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const RECORD = fileURLToPath(new URL("./sample-project/arm-starts-golden.txt", import.meta.url));
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
-const NODE_STUBS = ["ask", "skeptic", "notice", "watch", "metrics", "queue", "status-trim", "anchors"].map(
-  (n) => `loops/${n}.mjs`,
-);
+const NODE_STUBS = [
+  ...["ask", "skeptic", "notice", "watch", "metrics", "status-trim", "anchors"].map((n) => `loops/${n}.mjs`),
+  "loops/dispatch/queue.ts",
+];
 const SCRIPT_STUBS = ["loops/lease.sh", "loops/new.sh"];
 const RELEASE = ".risa/releases/v9.9.9";
 const NVM_VERSION = "v23.1.0";
@@ -74,7 +75,10 @@ function install(/** @type {string} */ top) {
   });
   mkdirSync(join(top, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(top, "bin/risa"));
-  for (const rel of NODE_STUBS) writeFileSync(join(top, rel), NODE_STUB(join(top, rel)), { mode: 0o755 });
+  for (const rel of NODE_STUBS) {
+    mkdirSync(dirname(join(top, rel)), { recursive: true });
+    writeFileSync(join(top, rel), NODE_STUB(join(top, rel)), { mode: 0o755 });
+  }
   for (const rel of SCRIPT_STUBS) writeFileSync(join(top, rel), SCRIPT_STUB(join(top, rel)), { mode: 0o755 });
 }
 

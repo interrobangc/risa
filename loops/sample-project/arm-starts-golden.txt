@@ -139,7 +139,7 @@ env RISA_NO_PIN=1
 cdpath unset
 path same
 ===== risa queue x · the main checkout (exit 0)
-file <root>/repo/loops/queue.mjs
+file <root>/repo/loops/dispatch/queue.ts
 arg x
 pwd <root>/repo
 env RISA_MACHINE_CONFIG=
@@ -310,7 +310,7 @@ env RISA_NO_PIN=1
 cdpath unset
 path same
 ===== risa queue x · a topic's worktree (topic/x) (exit 0)
-file <root>/repo/loops/queue.mjs
+file <root>/repo/loops/dispatch/queue.ts
 arg x
 pwd <root>/repo/.loops/x
 env RISA_MACHINE_CONFIG=
@@ -990,7 +990,7 @@ path same
 --- stderr
 queue: the work switch is off ("work": false for <root>/repo in <root>/machine/off.json); RISA_WORK_SELF=1 turns it on for one shell or session
 ===== risa queue x · the main checkout · work on (exit 0)
-file <root>/repo/loops/queue.mjs
+file <root>/repo/loops/dispatch/queue.ts
 arg x
 pwd <root>/repo
 env RISA_CONFIG=<root>/repo/risa.json
@@ -1001,7 +1001,7 @@ env RISA_NO_PIN=1
 cdpath unset
 path same
 ===== risa queue x · the main checkout · work off, RISA_WORK_SELF=1 (exit 0)
-file <root>/repo/loops/queue.mjs
+file <root>/repo/loops/dispatch/queue.ts
 arg x
 pwd <root>/repo
 env RISA_CONFIG=<root>/repo/risa.json
@@ -1019,7 +1019,7 @@ queue: the work switch is off (off by default for the tool's own repo (<root>/re
 --- stderr
 queue: the work switch is off ("work": false for <root>/repo in <root>/machine/off.json); RISA_WORK_SELF=1 turns it on for one shell or session
 ===== risa queue x · a topic's worktree (topic/x) · work on (exit 0)
-file <root>/repo/loops/queue.mjs
+file <root>/repo/loops/dispatch/queue.ts
 arg x
 pwd <root>/repo/.loops/x
 env RISA_CONFIG=<root>/repo/.loops/x/risa.json
@@ -1030,7 +1030,7 @@ env RISA_NO_PIN=1
 cdpath unset
 path same
 ===== risa queue x · a topic's worktree (topic/x) · work off, RISA_WORK_SELF=1 (exit 0)
-file <root>/repo/loops/queue.mjs
+file <root>/repo/loops/dispatch/queue.ts
 arg x
 pwd <root>/repo/.loops/x
 env RISA_CONFIG=<root>/repo/.loops/x/risa.json
