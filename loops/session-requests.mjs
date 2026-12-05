@@ -406,7 +406,7 @@ const secondOf = (/** @type {string | undefined} */ at) => Math.floor(Date.parse
  * What `session wait` says of a request now, or null while it waits (pending, or
  * opened and its session not seen started). Confirmed: the session's record
  * started at or after the request's openingAt (an older file's doneAt) and is
- * live, or ended with exit 0.
+ * live, or ended with exit 0; such a record that ended otherwise fails it.
  * @param {SessionRequest} r
  * @param {import("./sessions.mjs").SessionRecord | null} record the session's record
  * @param {boolean} live whether that record is live (sessions.mjs isLive)
@@ -419,7 +419,11 @@ export function waitOutcome(r, record, live) {
   if (r.confirmedAt) return { code: 0, line: "confirmed" };
   const since = secondOf(r.openingAt ?? r.doneAt);
   if (!record || Number.isNaN(since) || !(secondOf(record.started) >= since)) return null;
-  return live || (record.ended && record.exit === 0) ? { code: 0, line: "confirmed" } : null;
+  if (live || (record.ended && record.exit === 0)) return { code: 0, line: "confirmed" };
+  // Its session ended with a failure: nothing more will start for this open.
+  if (record.ended)
+    return { code: 1, line: `failed: ${r.session} ended with exit ${record.exit ?? "unknown"}` };
+  return null;
 }
 
 /** `session wait <rN> [--timeout s]`: polls until waitOutcome says, or the timeout (exit 2, `waiting`). */
