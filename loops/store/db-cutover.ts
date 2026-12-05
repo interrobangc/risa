@@ -42,17 +42,26 @@
 // module is the command, not a caller.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { REMOVE, StoreError } from "../backlog/inbox-store.mjs";
-import { digestsNow } from "./fleet-budget.mjs";
-import { CLAIMS_FILE, parseClaims, renderClaims } from "./fleet-claims.mjs";
-import { parseAnswers } from "./fleet-asks.mjs";
-import { STATUS_SUFFIX, parseDigest } from "./fleet-digest.mjs";
-import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "./fleet-machine.mjs";
-import { ANSWERS_SUFFIX } from "./fleet.mjs";
-import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.mjs";
-import { parseQueue, renderQueue, storeFileFor } from "./messages.mjs";
+import { REMOVE, StoreError } from "../../backlog/inbox-store.mjs";
+import { digestsNow } from "../fleet-budget.mjs";
+import type { Claims } from "../fleet-claims.mjs";
+import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet-claims.mjs";
+import { parseAnswers } from "../fleet-asks.mjs";
+import { STATUS_SUFFIX, parseDigest } from "../fleet-digest.mjs";
+import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet-machine.mjs";
+import { ANSWERS_SUFFIX } from "../fleet.mjs";
+import {
+  HubDown,
+  HubOld,
+  LOWEST_SCHEMA,
+  migrationFiles,
+  redact,
+  schemaOf,
+  versionBelow,
+} from "../hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
+import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "../live-backend.mjs";
+import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 
 /**
  * The first release that reads messages on the hub (the outbox, pickup from the hub): v0.6.1,
@@ -67,25 +76,26 @@ export const FIRST_MESSAGES_RELEASE = "0.6.1";
  */
 export const FIRST_RECORDS_RELEASE = "0.6.8";
 
-/** Whether RELEASE reads as a version. @param {unknown} release */
-const isVersion = (release) => /^v?\d+\.\d+\.\d+/.test(String(release));
+/** Whether RELEASE reads as a version. */
+const isVersion = (release: unknown) => /^v?\d+\.\d+\.\d+/.test(String(release));
 
 /** Whether PID is a live process (EPERM: alive, someone else's). */
-const pidAlive = (/** @type {number} */ pid) => {
+const pidAlive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
 /**
  * The main checkouts in MAINS whose dispatcher runs: a live pid in `.loops/.dispatch.lock`.
- * @param {string[]} mains @param {{ alive?: (pid: number) => boolean }} [probes]
- * @returns {string[]}
  */
-export function dispatchersHere(mains, { alive = pidAlive } = {}) {
+export function dispatchersHere(
+  mains: string[],
+  { alive = pidAlive }: { alive?: (pid: number) => boolean } = {},
+): string[] {
   return [...new Set(mains)].filter((main) => {
     try {
       const pid = Number(readFileSync(join(main, ".loops", ".dispatch.lock"), "utf8").trim());
@@ -96,8 +106,8 @@ export function dispatchersHere(mains, { alive = pidAlive } = {}) {
   });
 }
 
-/** An age in its largest whole unit: 40 min, 5 h, 3 d. @param {number} ms */
-const ageOf = (ms) => {
+/** An age in its largest whole unit: 40 min, 5 h, 3 d. */
+const ageOf = (ms: number) => {
   const min = Math.max(0, Math.floor(ms / 60_000));
   if (min < 60) return `${min} min`;
   if (min < 48 * 60) return `${Math.floor(min / 60)} h`;
@@ -108,12 +118,12 @@ const ageOf = (ms) => {
  * The projects whose digest doesn't pin FIRST or later (default: the first release that
  * reads the marker), one phrase each; with NOW, each phrase adds its digest's age (from
  * its `at`).
- * @param {Record<string, { release?: string | null, at?: unknown }>} digests
- * @param {string} [first]
- * @param {{ now?: number }} [opts]
- * @returns {string[]}
  */
-export function tooOld(digests, first = FIRST_MARKER_RELEASE, { now } = {}) {
+export function tooOld(
+  digests: Record<string, { release?: string | null; at?: unknown }>,
+  first: string = FIRST_MARKER_RELEASE,
+  { now }: { now?: number } = {},
+): string[] {
   return Object.entries(digests)
     .sort(([a], [b]) => a.localeCompare(b))
     .flatMap(([project, d]) => {
@@ -128,17 +138,17 @@ export function tooOld(digests, first = FIRST_MARKER_RELEASE, { now } = {}) {
 }
 
 /** The migration files the hub hasn't applied. */
-async function pendingOf(/** @type {any} */ db) {
+async function pendingOf(db: any) {
   const done = new Set();
   if (await schemaOf(db))
     for (const r of await db.query("select n from schema_migrations")) done.add(Number(r.n));
   return migrationFiles().filter((f) => !done.has(f.n));
 }
 
-const plural = (/** @type {number} */ n, /** @type {string} */ what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /** A kind's git side as read for a forward run: the count, the files read and what to import. */
-/** @typedef {{ n: number, texts: Record<string, string | null>, value: any }} GitSide */
+export type GitSide = { n: number; texts: Record<string, string | null>; value: any };
 
 /**
  * The kinds a cutover moves, by name. Each has the first release that reads it on the hub
@@ -155,35 +165,33 @@ export const KINDS = {
     firstRelease: FIRST_MARKER_RELEASE,
     reads: MARKER_FILE,
     noun: "claim",
-    files: (/** @type {any} */ store) =>
-      store.names({ fetch: false }).includes(CLAIMS_FILE) ? [CLAIMS_FILE] : [],
-    read(/** @type {any} */ store) {
+    files: (store: any) => (store.names({ fetch: false }).includes(CLAIMS_FILE) ? [CLAIMS_FILE] : []),
+    read(store: any) {
       // Read even when absent (null): the write checks no claims file appeared meanwhile.
       const text = store.read(CLAIMS_FILE, { fetch: false });
       const value = parseClaims(text);
       return { n: value.claims.length, texts: { [CLAIMS_FILE]: text ?? null }, value };
     },
-    import: (/** @type {any} */ db, /** @type {any} */ value) => OPS["claims.import"](db, value),
-    async imported(/** @type {any} */ db) {
+    import: (db: any, value: any) => OPS["claims.import"](db, value),
+    async imported(db: any) {
       const fenced = (await OPS["claims.list"](db)).claims;
       return fenced.length
         ? ` (${fenced.map((c) => `${c.project}/${c.topic} fence ${c.fence}`).join(", ")})`
         : "";
     },
     shown: () => CLAIMS_FILE,
-    async export(/** @type {any} */ db) {
+    async export(db: any) {
       const exported = await OPS["claims.export"](db);
-      return { n: exported.claims.length, files: { [CLAIMS_FILE]: renderClaims(exported) } };
+      return { n: exported.claims.length, files: { [CLAIMS_FILE]: renderClaims(exported as Claims) } };
     },
   },
   messages: {
     firstRelease: FIRST_MESSAGES_RELEASE,
     reads: "messages on the hub",
     noun: "message",
-    files: (/** @type {any} */ store) => queueFiles(store),
-    read(/** @type {any} */ store) {
-      /** @type {Record<string, string | null>} */
-      const texts = {};
+    files: (store: any) => queueFiles(store),
+    read(store: any) {
+      const texts: Record<string, string | null> = {};
       const records = [];
       for (const file of queueFiles(store)) {
         const text = store.read(file, { fetch: false });
@@ -192,16 +200,14 @@ export const KINDS = {
       }
       return { n: records.length, texts, value: records };
     },
-    import: (/** @type {any} */ db, /** @type {any[]} */ records) =>
-      OPS["messages.sync"](db, { entries: records }),
+    import: (db: any, records: any[]) => OPS["messages.sync"](db, { entries: records }),
     imported: async () => "",
-    shown: (/** @type {Record<string, string | null>} */ texts) => filesShown("queue files", texts),
-    async export(/** @type {any} */ db, /** @type {any} */ store) {
+    shown: (texts: Record<string, string | null>) => filesShown("queue files", texts),
+    async export(db: any, store: any) {
       const projects = new Set(queueFiles(store).map((f) => f.slice(0, -QUEUE_SUFFIX.length)));
       for (const r of await db.query("select distinct to_project from messages where taken_at is null"))
         projects.add(r.to_project);
-      /** @type {Record<string, string>} */
-      const files = {};
+      const files: Record<string, string> = {};
       let n = 0;
       for (const project of [...projects].sort()) {
         const { records } = await OPS["messages.untaken"](db, { project });
@@ -217,16 +223,15 @@ export const KINDS = {
     noun: "digest",
     needs: ["claims"],
     writer: "dispatcher",
-    files: (/** @type {any} */ store) => digestFiles(store),
-    read: (/** @type {any} */ store) =>
+    files: (store: any) => digestFiles(store),
+    read: (store: any) =>
       recordsSide(store, digestFiles(store), STATUS_SUFFIX, (text, file) => {
         const d = parseDigest(text, file);
         return { record: d, at: d.at };
       }),
-    import: (/** @type {any} */ db, /** @type {any[]} */ rows) =>
-      OPS["records.import"](db, { kind: "digest", rows }),
+    import: (db: any, rows: any[]) => OPS["records.import"](db, { kind: "digest", rows }),
     imported: async () => "",
-    shown: (/** @type {Record<string, string | null>} */ texts) => filesShown("digest files", texts),
+    shown: (texts: Record<string, string | null>) => filesShown("digest files", texts),
   },
   machines: {
     firstRelease: FIRST_RECORDS_RELEASE,
@@ -234,16 +239,15 @@ export const KINDS = {
     noun: "machine record",
     needs: ["claims"],
     writer: "dispatcher",
-    files: (/** @type {any} */ store) => machineFiles(store),
-    read: (/** @type {any} */ store) =>
+    files: (store: any) => machineFiles(store),
+    read: (store: any) =>
       recordsSide(store, machineFiles(store), MACHINE_SUFFIX, (text, file) => {
         const r = parseMachineRecord(text, file);
         return { record: r, at: r.at };
       }),
-    import: (/** @type {any} */ db, /** @type {any[]} */ rows) =>
-      OPS["records.import"](db, { kind: "machine", rows }),
+    import: (db: any, rows: any[]) => OPS["records.import"](db, { kind: "machine", rows }),
     imported: async () => "",
-    shown: (/** @type {Record<string, string | null>} */ texts) => filesShown("machine record files", texts),
+    shown: (texts: Record<string, string | null>) => filesShown("machine record files", texts),
   },
   answers: {
     firstRelease: FIRST_RECORDS_RELEASE,
@@ -251,10 +255,9 @@ export const KINDS = {
     noun: "answer",
     needs: ["claims"],
     writer: "risa fleet answer",
-    files: (/** @type {any} */ store) => answersFiles(store),
-    read(/** @type {any} */ store) {
-      /** @type {Record<string, string | null>} */
-      const texts = {};
+    files: (store: any) => answersFiles(store),
+    read(store: any) {
+      const texts: Record<string, string | null> = {};
       const files = [];
       let n = 0;
       for (const file of answersFiles(store)) {
@@ -270,31 +273,32 @@ export const KINDS = {
       }
       return { n, texts, value: files };
     },
-    import: (/** @type {any} */ db, /** @type {any[]} */ files) => OPS["answers.import"](db, { files }),
+    import: (db: any, files: any[]) => OPS["answers.import"](db, { files }),
     imported: async () => "",
-    shown: (/** @type {Record<string, string | null>} */ texts) => filesShown("answers files", texts),
+    shown: (texts: Record<string, string | null>) => filesShown("answers files", texts),
   },
 };
 
-/** The store's files ending in SUFFIX, from the last fetched copy. @param {any} store @param {string} suffix @returns {string[]} */
-const filesOf = (store, suffix) =>
-  store.names({ fetch: false }).filter((/** @type {string} */ f) => f.endsWith(suffix) && f !== suffix);
+/** The store's files ending in SUFFIX, from the last fetched copy. */
+const filesOf = (store: any, suffix: string): string[] =>
+  store.names({ fetch: false }).filter((f: string) => f.endsWith(suffix) && f !== suffix);
 
 /** WHAT with the files read named: "digest files (a.status.json, …)". */
-const filesShown = (/** @type {string} */ what, /** @type {Record<string, string | null>} */ texts) =>
+const filesShown = (what: string, texts: Record<string, string | null>) =>
   `${what} (${Object.keys(texts).join(", ") || "none"})`;
 
 /**
  * The git side of a records kind: FILES (the store's files ending in SUFFIX), parsed by
  * PARSE (which throws naming the file), as records.import's rows keyed by the file's name
  * less SUFFIX.
- * @param {any} store @param {string[]} files @param {string} suffix
- * @param {(text: string, file: string) => { record: any, at?: unknown }} parse
- * @returns {GitSide}
  */
-function recordsSide(store, files, suffix, parse) {
-  /** @type {Record<string, string | null>} */
-  const texts = {};
+function recordsSide(
+  store: any,
+  files: string[],
+  suffix: string,
+  parse: (text: string, file: string) => { record: any; at?: unknown },
+): GitSide {
+  const texts: Record<string, string | null> = {};
   const rows = [];
   for (const file of files) {
     const text = store.read(file, { fetch: false });
@@ -310,25 +314,15 @@ function recordsSide(store, files, suffix, parse) {
 const QUEUE_SUFFIX = storeFileFor("");
 
 /** Each records kind's files, from the last fetched copy: what its `read` reads and `files` lists. */
-const digestFiles = (/** @type {any} */ store) => filesOf(store, STATUS_SUFFIX);
-const machineFiles = (/** @type {any} */ store) => filesOf(store, MACHINE_SUFFIX);
-const answersFiles = (/** @type {any} */ store) => filesOf(store, ANSWERS_SUFFIX);
+const digestFiles = (store: any) => filesOf(store, STATUS_SUFFIX);
+const machineFiles = (store: any) => filesOf(store, MACHINE_SUFFIX);
+const answersFiles = (store: any) => filesOf(store, ANSWERS_SUFFIX);
 
-/** The store's queue files, from the last fetched copy. @param {any} store @returns {string[]} */
-const queueFiles = (store) => filesOf(store, QUEUE_SUFFIX);
+/** The store's queue files, from the last fetched copy. */
+const queueFiles = (store: any): string[] => filesOf(store, QUEUE_SUFFIX);
 
 /**
  * Run one cutover; the exit code.
- * @param {{
- *   store: { read: Function, names: Function, writeFiles: Function },
- *   kind: string, back?: boolean, dryRun?: boolean,
- *   digests?: Record<string, { release?: string | null }>,
- *   hub: () => Promise<any>, hubShown?: string,
- *   dispatcherLive?: string[] | boolean,
- *   machine?: string, now?: number, first?: string,
- *   records?: { hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void },
- *   out?: (line: string) => void, err?: (line: string) => void,
- * }} opts
  */
 export async function cutover({
   store,
@@ -345,9 +339,28 @@ export async function cutover({
   records = {},
   out = console.log,
   err = console.error,
+}: {
+  store: {
+    read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null;
+    names: (opts?: { fetch?: boolean }) => string[];
+    writeFiles: Function;
+  };
+  kind: string;
+  back?: boolean;
+  dryRun?: boolean;
+  digests?: Record<string, { release?: string | null }>;
+  hub: () => Promise<any>;
+  hubShown?: string;
+  dispatcherLive?: string[] | boolean;
+  machine?: string;
+  now?: number;
+  first?: string;
+  records?: { hub?: (op: string, args?: any) => any; env?: NodeJS.ProcessEnv; log?: (line: string) => void };
+  out?: (line: string) => void;
+  err?: (line: string) => void;
 }) {
   const verb = `db cutover ${kind}${back ? " --back" : ""}`;
-  const refuse = (/** @type {string} */ why) => {
+  const refuse = (why: string) => {
     err(`${verb}: refused, nothing changed: ${why}`);
     return 1;
   };
@@ -355,8 +368,7 @@ export async function cutover({
     err(`db cutover: no kind ${JSON.stringify(kind)} (${Object.keys(KINDS).join(", ")})`);
     return 2;
   }
-  /** @type {Record<string, any>} */
-  const table = KINDS;
+  const table: Record<string, any> = KINDS;
   const K = table[kind];
   if (back && !K.export)
     return refuse(`${kind} is one-way: its cutover has no --back (move the hub whole instead)`);
@@ -377,7 +389,7 @@ export async function cutover({
     return 0;
   }
   /** The refusal for a hub that can't serve WHAT, else E rethrown. */
-  const unserved = (/** @type {unknown} */ e, /** @type {string} */ what) => {
+  const unserved = (e: unknown, what: string) => {
     if (!(e instanceof HubDown || e instanceof HubOld)) throw e;
     return refuse(
       `the hub is down or too old, so ${what} could not be read from it: ${redact(e instanceof Error ? e.message : String(e))}`,
@@ -390,7 +402,7 @@ export async function cutover({
         `${after.join(", ")} ${after.length === 1 ? "is" : "are"} on the hub and need${after.length === 1 ? "s" : ""} ${kind} there`,
       );
   } else {
-    const lacking = (K.needs ?? []).filter((/** @type {string} */ k) => !kinds.includes(k));
+    const lacking = (K.needs ?? []).filter((k: string) => !kinds.includes(k));
     if (lacking.length)
       return refuse(
         `${kind} needs ${lacking.join(", ")} on the hub first (risa db cutover ${lacking[0]}), and ${MARKER_FILE} doesn't list ${lacking.join(", ")}`,
@@ -459,7 +471,7 @@ export async function cutover({
       }
       store.writeFiles(
         [...Object.keys(files), MARKER_FILE],
-        (/** @type {Record<string, string | null>} */ texts) => ({
+        (texts: Record<string, string | null>) => ({
           ...files,
           [MARKER_FILE]: markerText(parseMarker(texts[MARKER_FILE]).kinds.filter((k) => k !== kind)),
         }),
@@ -469,8 +481,7 @@ export async function cutover({
       return 0;
     }
 
-    /** @type {GitSide} */
-    let side;
+    let side: GitSide;
     try {
       side = K.read(store);
     } catch (e) {
@@ -489,7 +500,7 @@ export async function cutover({
     try {
       store.writeFiles(
         [...read, MARKER_FILE],
-        (/** @type {Record<string, string | null>} */ texts) => {
+        (texts: Record<string, string | null>) => {
           const moved = read.find((f) => (texts[f] ?? null) !== side.texts[f]);
           if (moved)
             throw new Error(
@@ -520,9 +531,8 @@ export async function cutover({
 /**
  * Each kind's one read of its rows on the hub for `clear`: it answers, or throws HubDown or
  * HubOld (messages: the schema read the cutover's --back makes).
- * @type {Record<string, (db: any) => Promise<unknown>>}
  */
-const HUB_READS = {
+const HUB_READS: Record<string, (db: any) => Promise<unknown>> = {
   claims: (db) => OPS["claims.list"](db),
   messages: async (db) => {
     const schema = await schemaOf(db);
@@ -545,14 +555,6 @@ const HUB_READS = {
  * marker it reads in the same attempt no longer lists KIND (a --back meanwhile): refused.
  * Needs no dispatcher stopped; safe to run twice. The exit code: 0 cleared or nothing to
  * clear, 1 refused or the write failed (nothing written), 2 an unknown kind.
- * @param {{
- *   store: { head: () => string | null, read: Function, names: Function, writeFiles: Function },
- *   kind: string, dryRun?: boolean, hub: () => Promise<any>,
- *   digests?: Record<string, { release?: string | null, at?: unknown }>,
- *   records?: { hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void },
- *   first?: string, now?: number,
- *   out?: (line: string) => void, err?: (line: string) => void,
- * }} opts
  */
 export async function clear({
   store,
@@ -565,8 +567,24 @@ export async function clear({
   now = Date.now(),
   out = console.log,
   err = console.error,
+}: {
+  store: {
+    head: () => string | null;
+    read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null;
+    names: (opts?: { fetch?: boolean }) => string[];
+    writeFiles: Function;
+  };
+  kind: string;
+  dryRun?: boolean;
+  hub: () => Promise<any>;
+  digests?: Record<string, { release?: string | null; at?: unknown }>;
+  records?: { hub?: (op: string, args?: any) => any; env?: NodeJS.ProcessEnv; log?: (line: string) => void };
+  first?: string;
+  now?: number;
+  out?: (line: string) => void;
+  err?: (line: string) => void;
 }) {
-  const refuse = (/** @type {string} */ why) => {
+  const refuse = (why: string) => {
     err(`db clear ${kind}: refused, nothing cleared: ${why}`);
     return 1;
   };
@@ -574,8 +592,7 @@ export async function clear({
     err(`db clear: no kind ${JSON.stringify(kind)} (${Object.keys(KINDS).join(", ")})`);
     return 2;
   }
-  /** @type {Record<string, any>} */
-  const table = KINDS;
+  const table: Record<string, any> = KINDS;
   const K = table[kind];
 
   if (store.head() === null) return refuse("the store can't be reached (its remote doesn't answer)");
@@ -589,12 +606,8 @@ export async function clear({
   if (!kinds.includes(kind))
     return refuse(`${kind} is not on the hub (${MARKER_FILE} doesn't list it): its files are live`);
 
-  const unserved = (/** @type {unknown} */ e, /** @type {string} */ what) => {
-    if (!(
-      e instanceof HubDown ||
-      e instanceof HubOld ||
-      ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name)
-    ))
+  const unserved = (e: unknown, what: string) => {
+    if (!(e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name)))
       throw e;
     return refuse(
       `the hub is down or too old, so ${what} could not be read from it: ${redact(e instanceof Error ? e.message : String(e))}`,
@@ -624,8 +637,7 @@ export async function clear({
       `every project must pin ${release} or later, the first release that reads ${K.reads}: ${old.join(", ")}`,
     );
 
-  /** @type {string[]} */
-  const files = K.files(store);
+  const files: string[] = K.files(store);
   if (!files.length) {
     out(`${kind}: nothing to clear (no ${kind} files in the store)`);
     return 0;
@@ -640,7 +652,7 @@ export async function clear({
   try {
     commit = store.writeFiles(
       [...files, MARKER_FILE],
-      (/** @type {Record<string, string | null>} */ texts) => {
+      (texts: Record<string, string | null>) => {
         let listed = false;
         try {
           listed = parseMarker(texts[MARKER_FILE]).kinds.includes(kind);

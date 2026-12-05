@@ -14,7 +14,7 @@
 //   A step that throws is one failed line. Every database made is dropped in a `finally`
 //   (DROPDB), and only a name beginning `fleet_drill_` ever is.
 // - STEPS: { claims, messages, digests, machines, answers, facts, dump } (a key for each of
-//   db-cutover.mjs KINDS, then ALWAYS), each async (ctx) => { ok, line }:
+//   db-cutover.ts KINDS, then ALWAYS), each async (ctx) => { ok, line }:
 //   claims: for each checkout the machine config names with an inbox store, the topics it
 //     runs here (fleet-claims.mjs runningHere over its worktrees, dispatch.mjs worktreesOf,
 //     and its PRD rows, `backlog prd list --json`) are claimed into the scratch database
