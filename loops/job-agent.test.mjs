@@ -276,6 +276,14 @@ describe("risa job agent", () => {
         if (f.endsWith(".json")) kill(JSON.parse(readFileSync(join(c, "sessions", f), "utf8")).pid);
       for (const call of callsIn(state)) kill(call.pid);
     }
+    // And anything else run from the temp root (a fake wrapper or launcher, a stub still booting).
+    if (root)
+      for (const line of execFileSync("ps", ["-A", "-o", "pid=", "-o", "args="], { encoding: "utf8" }).split(
+        "\n",
+      )) {
+        const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+        if (m && m[2].includes(root) && Number(m[1]) !== process.pid) kill(Number(m[1]));
+      }
     if (root) removeTemp(root);
   });
 
