@@ -5,6 +5,7 @@
 // phase records none).
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,9 +17,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { backlogIds, loadConfig } from "./config.mjs";
+import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
+import { itemsBetween } from "./releases.mjs";
 import { lastShip } from "./ship.mjs";
 import { starterProblem } from "./ship-starter.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -218,5 +223,139 @@ describe("prd ship --by", () => {
     const r = ship(["0.5.0", "--dry-run", "--by", "coordinator"]);
     expect(r.status, r.stderr).toBe(0);
     expect(calls()).toEqual(["shipCheck"]);
+  });
+});
+
+// RISA-2156: an agent-started hotfix with no item files an urgent one (prd.sh hotfix), its
+// landing commit cites it (lib.sh land_subject, from the hotfix's record), and the
+// coordinator's ship for it passes; a user-started one files nothing. A throwaway repo with
+// the fixture backlog, new.sh and open-session.sh stubbed.
+describe("an agent-started hotfix with no item (RISA-2156)", () => {
+  let main, env, config;
+  const git = (/** @type {string[]} */ ...a) =>
+    execFileSync("git", ["-C", main, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const bash = (/** @type {string[]} */ ...args) =>
+    runGroup("bash", args, { cwd: main, encoding: "utf8", env });
+  const hotfix = (/** @type {string[]} */ ...args) => bash(join(main, "loops/prd.sh"), "hotfix", ...args);
+  const subject = (/** @type {string} */ branch) =>
+    bash("-c", 'source "$1/loops/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
+  const backlog = (/** @type {string[]} */ ...args) =>
+    execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
+  const items = () => JSON.parse(backlog("list", "--all", "--json"));
+  /** The hotfix's branch with one commit naming no item, landed as land.sh merges it. */
+  const land = (/** @type {string} */ name) => {
+    git("switch", "-q", "-c", `hotfix/${name}`);
+    git("commit", "-q", "--allow-empty", "-m", `fix(checks): ${name}'s fix, naming no item`);
+    const tip = git("rev-parse", "HEAD");
+    git("switch", "-q", "dev");
+    const msg = subject(`hotfix/${name}`);
+    git("merge", "-q", "--no-ff", "-m", msg, `hotfix/${name}`);
+    return { tip, msg };
+  };
+
+  beforeAll(() => {
+    const root = realpathSync(tempDir("ship-starter-hotfix-"));
+    main = join(root, "repo");
+    execFileSync("git", ["init", "-q", "-b", "dev", main]);
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git("config", k, v);
+    copyLoops(main, {
+      roots: ["loops/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
+      extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+    });
+    copyBacklog(main);
+    const stubs = {
+      "new.sh": 'mkdir -p "$(cd "$(dirname "$0")/.." && pwd)/.loops/hotfix-$2"\n',
+      "open-session.sh": "[[ -z ${FAIL_OPEN:-} ]]\n",
+    };
+    for (const [f, text] of Object.entries(stubs)) {
+      writeFileSync(join(main, "loops", f), `#!/usr/bin/env bash\n${text}`);
+      chmodSync(join(main, "loops", f), 0o755);
+    }
+    config = stubHookConfig(main);
+    mkdirSync(join(main, "plans"));
+    writeFileSync(
+      join(main, "plans/backlog.md"),
+      "# Backlog\n\n## Items\n\n### B-1 · bug · Widget export drops the last row\n\n- status: triaged\n- prd: fixes-bug\n",
+    );
+    writeFileSync(join(main, ".gitignore"), ".loops/\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "chore: init");
+    git("tag", "v0.4.1");
+    mkdirSync(join(main, ".loops"));
+    env = {
+      ...process.env,
+      RISA_CONFIG: config,
+      RISA_SESSIONS_DIR: join(root, "sessions"),
+      RISA_MACHINE_CONFIG: "",
+      RISA_OPEN_HERE: "",
+      BACKLOG_BY: "",
+    };
+  });
+
+  it("files an urgent item its landing commit cites, and the coordinator's ship for it passes", () => {
+    const r = hotfix("prose-check", "--by", "coordinator", "--open", "A prose Check field counts as none");
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    const filed = items().find((i) => i.id !== "B-1");
+    expect(filed).toMatchObject({ prd: "fixes-urgent", status: "in-progress" });
+    expect(backlog("show", filed.id)).toContain("Hotfix hotfix-prose-check opened by coordinator");
+    const { tip, msg } = land("prose-check");
+    expect(msg).toContain(`(${filed.id})`);
+    expect(backlog("hotfix-landed", "hotfix/prose-check", tip).trim()).toBe(`landed: ${filed.id}`);
+    const item = items().find((i) => i.id === filed.id);
+    const run = (/** @type {string[]} */ a) => git(...a);
+    const inRange = itemsBetween("v0.4.1", "HEAD", {
+      git: run,
+      ids: backlogIds(loadConfig({ path: config }).config),
+    }).includes(filed.id);
+    const facts = { by: "coordinator", version: "0.4.2", last: "0.4.1", for: filed.id, breaking: false };
+    expect(starterProblem({ ...facts, item, inRange })).toBeNull();
+  });
+
+  it("a retry of a start whose session didn't open claims its restored item", () => {
+    const failed = bash(
+      "-c",
+      'FAIL_OPEN=1 "$1" hotfix export --by coordinator --open --item B-1',
+      "_",
+      join(main, "loops/prd.sh"),
+    );
+    expect(failed.status).not.toBe(0);
+    expect(items().find((i) => i.id === "B-1")).toMatchObject({ status: "triaged" });
+    const r = hotfix("export", "--by", "coordinator", "--open");
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    expect(items().find((i) => i.id === "B-1")).toMatchObject({ status: "in-progress" });
+    expect(backlog("show", "B-1")).toContain("Hotfix hotfix-export opened by coordinator");
+  });
+
+  it("a filing the hub queued is recorded, and no retry files another", () => {
+    const real = join(main, "backlog/backlog.mjs");
+    const saved = readFileSync(real, "utf8");
+    const before = items().length;
+    try {
+      writeFileSync(
+        real,
+        'if (process.argv[2] === "add") console.log("queued f4: add … (the hub is down)");\n',
+      );
+      const first = hotfix("queued", "--by", "coordinator", "--open", "A queued filing");
+      expect(first.stderr).toContain("queued (f4)");
+      const again = hotfix("queued", "--by", "coordinator", "--open", "A queued filing");
+      expect(again.status).not.toBe(0);
+      expect(again.stderr).toContain("still queued (f4)");
+    } finally {
+      writeFileSync(real, saved);
+    }
+    expect(items()).toHaveLength(before);
+  });
+
+  it("a user-started hotfix files nothing, and its landing cites no item", () => {
+    const before = items().length;
+    const r = hotfix("by-hand", "--by", "user", "--open", "A typo in the help");
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    expect(items()).toHaveLength(before);
+    expect(land("by-hand").msg).toBe("fix(by-hand): land hotfix/by-hand");
   });
 });

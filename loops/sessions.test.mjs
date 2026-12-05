@@ -301,6 +301,8 @@ esac
 `;
 
 let root, main, loops, sessions, state, stub, env;
+/** The fixture's backlog: empty, for an agent's hotfix to file its item in (RISA-2156). */
+const BACKLOG_MD = "# Backlog\n\n## Items\n";
 const scripts = (f) => join(main, "loops", f);
 const record = (name) => JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8"));
 const stubPid = () => Number(readFileSync(join(state, "pid"), "utf8").trim());
@@ -369,13 +371,23 @@ beforeAll(() => {
       "config.mjs",
       "sessions/planner-model.ts",
     ].map((f) => `loops/${f}`),
-    extra: ["prd.sh", "lib.sh", "session.sh", "end-session.sh", "prompt.sh", "inbox-settings.json"],
+    extra: [
+      "prd.sh",
+      "lib.sh",
+      "backlog-config.sh",
+      "session.sh",
+      "end-session.sh",
+      "prompt.sh",
+      "inbox-settings.json",
+    ],
   });
   cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
-  copyBacklog(main, { cli: false });
+  // The backlog command: an agent's hotfix with no --item files its urgent item (RISA-2156).
+  copyBacklog(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   mkdirSync(join(main, "plans"));
+  writeFileSync(join(main, "plans/backlog.md"), BACKLOG_MD);
   writeFileSync(join(main, "plans/w-plan.md"), "# Plan: W\n\n## Status\n\nNot started.\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");
@@ -849,7 +861,7 @@ describe("sessions start through the wrapper", () => {
         "fable",
       ]);
     } finally {
-      rmSync(join(main, "plans/backlog.md"), { force: true });
+      writeFileSync(join(main, "plans/backlog.md"), BACKLOG_MD);
     }
   });
 
@@ -957,13 +969,16 @@ describe("sessions start through the wrapper", () => {
     try {
       const r = sh("prd.sh", ["hotfix", "menu", "--by", "coordinator"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(record("hotfix-menu")).toEqual({ kind: "hotfix", topic: "menu", by: "coordinator" });
+      // An agent's hotfix with no --item files its urgent item, recorded (RISA-2156).
+      const { item, ...rest } = record("hotfix-menu");
+      expect(rest).toEqual({ kind: "hotfix", topic: "menu", by: "coordinator" });
+      expect(item).toMatch(/^[A-Z]+-\d+$/);
       const text = sh("prompt.sh", ["hotfix", "menu"]).stdout;
       expect(text).toContain("**Run it through: the coordinator started this hotfix, not the user.**");
       expect(text).not.toContain("PR or local?");
       // A rerun with no --by keeps the starter; --by sets it again.
       expect(sh("prd.sh", ["hotfix", "menu"]).status).toBe(0);
-      expect(record("hotfix-menu").by).toBe("coordinator");
+      expect(record("hotfix-menu")).toMatchObject({ by: "coordinator", item });
       expect(sh("prd.sh", ["hotfix", "menu", "--by=user"]).status).toBe(0);
       expect(record("hotfix-menu").by).toBe("user");
       expect(sh("prompt.sh", ["hotfix", "menu"]).stdout).toContain("PR or local?");

@@ -898,7 +898,7 @@ describe("pnpm prd open", () => {
       // spawnSync's stdin and stdout are pipes, as in a tool call.
       const r = spawnSync(
         "bash",
-        [join(main, "loops/prd.sh"), "hotfix", "trim", "--open", "trim the 'x' rows"],
+        [join(main, "loops/prd.sh"), "hotfix", "trim", "--by", "user", "--open", "trim the 'x' rows"],
         {
           cwd: main,
           encoding: "utf8",
@@ -914,11 +914,15 @@ describe("pnpm prd open", () => {
       );
       // Neither iTerm2 nor tmux (CI's Linux): it prints the command and exits 0, still no claude.
       rmSync(log, { force: true });
-      const none = spawnSync("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--open"], {
-        cwd: main,
-        encoding: "utf8",
-        env: { ...env, RISA_ITERM_APP: join(root, "no-such-app") },
-      });
+      const none = spawnSync(
+        "bash",
+        [join(main, "loops/prd.sh"), "hotfix", "trim", "--by", "user", "--open"],
+        {
+          cwd: main,
+          encoding: "utf8",
+          env: { ...env, RISA_ITERM_APP: join(root, "no-such-app") },
+        },
+      );
       expect(none.status, none.stderr).toBe(0);
       expect(none.stdout).toMatch(/^No terminal tab here/m);
       expect(none.stdout).toContain(
@@ -1006,7 +1010,7 @@ describe("the opened session's start (RISA-1470)", () => {
 
   it("hotfix --open waits for its session through --session; RISA_OPEN_START_WAIT=0 doesn't wait", () => {
     const hotfix = (extra) =>
-      spawnSync("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--open"], {
+      spawnSync("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--by", "user", "--open"], {
         cwd: main,
         encoding: "utf8",
         env: { ...env, ...extra },
@@ -1035,14 +1039,15 @@ describe("the opened session's start (RISA-1470)", () => {
   });
 
   // The tab's own line runs (session.sh, on a fake claude), as the tab's shell would (RISA-1633).
-  const hotfixRun = (claude, extra) => {
+  const hotfixRun = (claude, extra, hold = false) => {
     const bin = join(root, "fake-claude");
     writeFileSync(bin, `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n${claude}\n`);
     chmodSync(bin, 0o755);
-    return runGroup("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--open"], {
+    return runGroup("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--by", "user", "--open"], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, FAKE_RUN: "1", RISA_CLAUDE_BIN: bin, RISA_OPEN_START_WAIT: "20", ...extra },
+      hold,
     });
   };
 
@@ -1061,9 +1066,17 @@ describe("the opened session's start (RISA-1470)", () => {
   });
 
   it("hotfix --open whose tab's session stays live reports it opened (RISA-1633)", () => {
-    const r = hotfixRun("exec tail -f /dev/null", { RISA_OPEN_SETTLE: "1" });
-    expect(r.status, r.stderr).toBe(0);
-    expect(calls()).toMatch(/^claude /m);
+    // Held: the tab's shell outlives the run, so a slow start (a user's hotfix draws a
+    // persona first, RISA-1688) still reaches claude; the wait ends at its first call.
+    const r = hotfixRun("exec tail -f /dev/null", { RISA_OPEN_SETTLE: "1" }, true);
+    try {
+      expect(r.status, r.stderr).toBe(0);
+      const tick = new Int32Array(new SharedArrayBuffer(4));
+      for (let i = 0; i < 300 && !/^claude /m.test(calls()); i++) Atomics.wait(tick, 0, 0, 100);
+      expect(calls()).toMatch(/^claude /m);
+    } finally {
+      r.stopGroup();
+    }
     expect(r.stdout).toMatch(/Opened hotfix-trim in a new background iTerm2 tab/);
     expect(calls().match(/^osascript /gm)).toHaveLength(1);
   });
