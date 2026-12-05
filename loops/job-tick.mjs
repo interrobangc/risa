@@ -6,9 +6,13 @@
 //       one line an action: re-arms a `waiting` job whose runner is gone (it ran
 //       nothing, so always), and a `lost` one started with `--rearm`, once, only when
 //       its command's process group is dead (a crashed runner can leave the command
-//       running; for an `agent` job, its side session); never an `agent` job while DRAIN is `draining` or `limited`. Reports
+//       running); never a waiting `agent` job while DRAIN is `draining` or `limited`. Reports
 //       any other `lost` job once (`risa ask --topic jobs --report`), kept as
-//       `reported`. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
+//       `reported`. A lost `agent` job (it takes no --rearm) is `stop-lost` instead
+//       (RISA-2178): job-agent.mjs `stopLostAgent` stops its still-waiting opener, then its
+//       side session (a live record, a claim's wrapper or a run launcher); once the
+//       opener group is gone it is reported as `report` does (`stopped <id>: … (<what>)`,
+//       or `reported <id>: … isn't running`), else left for the next tick. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
 //       on a lost one, stamps `rearmedAt` (ISO), and spawns the runner as `start` does. --dry-run prints the
 //       lines and acts on nothing. The dispatcher runs it once a tick in each project.
 //       A wait (a record with `watch`, dispatch/job-watch.ts) is re-armed whenever its runner
@@ -65,7 +69,7 @@ import {
   spawnRunner,
   writeRecord,
 } from "./job.mjs";
-import { workAlive } from "./job-agent.mjs";
+import { stopLostAgent, workAlive } from "./job-agent.mjs";
 import { resultOf, untold } from "./job-watch-rules.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -143,8 +147,9 @@ export const jobKey = (what, record, fold) => `job-${what}:${fold(labelOf(record
 /**
  * What the tick does, one action a job: `rearm` a waiting job whose runner is gone; a
  * lost (running, runner gone) `rearm` job not yet re-armed whose command's group is
- * dead, unless it is an `agent` one while DRAIN holds; `report` any other lost job not
- * yet reported (a held agent job waits for a later tick), `signal` set unless it was last
+ * dead; `stop-lost` a lost `agent` job not yet reported (whether or not its side session
+ * reads live: a start claim doesn't); `report` any other lost job not yet reported; each
+ * with `signal` set unless it was last
  * started (its `rearmedAt`, else `started`) before BOOTAT; `signal` a failed job not yet reported that couldn't start (exit 127) or
  * died on a signal, ended after SINCE (the cut-off; none when null). A lost wait (`watch`)
  * is re-armed whenever its group is dead (also one already `rearmed`), else `reap`ed
@@ -188,20 +193,29 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
       else actions.push({ type: "rearm", id: r.id, why: "a wait whose runner was gone" });
       continue;
     }
+    const started = Date.parse(r.rearmedAt ?? r.started ?? "");
+    const rebooted = bootAt !== null && Number.isFinite(started) && started < bootAt;
+    if (r.kind === "agent") {
+      // Its side session may run, or be starting (a claim workAlive can't see): stop it.
+      if (!r.reported)
+        actions.push({
+          type: "stop-lost",
+          id: r.id,
+          why: `its runner is gone; its side session ${r.session}${groupLive ? " runs" : " may be starting"}`,
+          ...(rebooted ? {} : { signal: "lost" }),
+        });
+      continue;
+    }
     if (r.rearm && !r.rearmed && !groupLive) {
-      if (!held(r)) actions.push({ type: "rearm", id: r.id, why: "lost (its runner and command were gone)" });
+      actions.push({ type: "rearm", id: r.id, why: "lost (its runner and command were gone)" });
       continue;
     }
     if (r.reported) continue;
     const why = groupLive
-      ? r.kind === "agent"
-        ? `lost: its runner is gone but its side session ${r.session} still runs`
-        : `lost: its runner is gone but its command (group ${r.pid}) still runs`
+      ? `lost: its runner is gone but its command (group ${r.pid}) still runs`
       : r.rearmed
         ? "lost again after its re-arm"
         : "lost: its runner is gone (not --rearm)";
-    const started = Date.parse(r.rearmedAt ?? r.started ?? "");
-    const rebooted = bootAt !== null && Number.isFinite(started) && started < bootAt;
     actions.push({ type: "report", id: r.id, why, ...(rebooted ? {} : { signal: "lost" }) });
   }
   for (const r of untold(records, alive))
@@ -209,7 +223,7 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
   return actions;
 }
 
-/** @typedef {{ type: "rearm" | "report" | "signal" | "reap" | "tell" | "finish-stop", id: string, why: string, signal?: "lost" | "failed", hard?: boolean }} TickAction */
+/** @typedef {{ type: "rearm" | "report" | "stop-lost" | "signal" | "reap" | "tell" | "finish-stop", id: string, why: string, signal?: "lost" | "failed", hard?: boolean }} TickAction */
 
 /**
  * The ended jobs (`done`, `failed`, `stopped`, `lost`) whose end is more than KEEPMS
@@ -463,7 +477,7 @@ export function tick(args, env, cwd, out, probes = {}) {
     bootAt: probes.bootAt !== undefined ? probes.bootAt : now - uptime() * 1000,
   });
   for (const a of actions) {
-    const verb = a.type === "rearm" ? "re-arm" : a.type;
+    const verb = a.type === "rearm" ? "re-arm" : a.type === "stop-lost" ? "stop" : a.type;
     const r = readRecord(dir, a.id);
     if (!r) continue;
     const stale =
@@ -479,7 +493,7 @@ export function tick(args, env, cwd, out, probes = {}) {
     }
     if (dry) {
       out(
-        `job tick: would ${verb} ${a.id}: ${a.why}${a.type === "report" && a.signal && on ? " (and signal)" : ""}\n`,
+        `job tick: would ${verb} ${a.id}: ${a.why}${(a.type === "report" || a.type === "stop-lost") && a.signal && on ? " (and signal)" : ""}\n`,
       );
       continue;
     }
@@ -507,6 +521,28 @@ export function tick(args, env, cwd, out, probes = {}) {
     if (a.type === "finish-stop") {
       finishStop(r, dir);
       out(`job tick: stopped ${a.id}: ${a.why}\n`);
+      continue;
+    }
+    if (a.type === "stop-lost") {
+      const { stopped, openerGone } = stopLostAgent(r, env);
+      const what = stopped.join("; ");
+      if (!openerGone) {
+        out(
+          `job tick: stopping ${a.id}: its opener (group ${r.pid}) still runs${what ? ` (${what})` : ""}; left for the next tick\n`,
+        );
+        continue;
+      }
+      const why = stopped.length
+        ? `its runner is gone; stopped its side session ${r.session} (${what})`
+        : `its runner is gone; its side session ${r.session} isn't running`;
+      const failed = report(lostText(r, `lost: ${why}`), env, cwd);
+      if (failed) {
+        out(`job tick: couldn't report ${a.id}: ${failed}\n`);
+        continue;
+      }
+      writeRecord(dir, { ...(readRecord(dir, a.id) ?? r), reported: true });
+      const sent = a.signal && on ? ` (signal ${sendSignal(r, "lost", why, dir, env, cwd)})` : "";
+      out(`job tick: ${stopped.length ? "stopped" : "reported"} ${a.id}: ${why}${sent}\n`);
       continue;
     }
     if (a.type === "report") {
