@@ -45,7 +45,6 @@ const SCRIPTS = {
     "loops/session-names.mjs",
     "loops/account.mjs",
     "loops/machine.mjs",
-    "loops/session-requests.mjs",
   ],
   extra: [
     "lib.sh",

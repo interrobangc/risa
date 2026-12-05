@@ -52,6 +52,7 @@ import {
   ancestorClaude,
   claudeName,
   isLive,
+  START_CONFIRM_MS,
   processOf,
   processTable,
   readRecord,
@@ -66,8 +67,8 @@ export const DEFAULT_REQUEST_MODEL = "opus";
 export const DEFAULT_TASK_MODEL = "sonnet";
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
 export const ROLES = /** @type {const} */ (["researcher", "task"]);
-/** How long an opened request's session has to be confirmed started, from its openingAt. */
-export const START_CONFIRM_MS = 3 * 60_000;
+/** How long an opened request's session has to be confirmed started, from its openingAt (sessions.mjs's). */
+export { START_CONFIRM_MS };
 /** How often `session wait` reads the request and its session's record. */
 const WAIT_POLL_MS = 1000;
 /** How long a settled request stays listed. */

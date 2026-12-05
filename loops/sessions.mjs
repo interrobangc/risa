@@ -96,6 +96,8 @@ import { claudeName as hostClaudeName } from "./host.mjs";
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;
+/** How long an opened session has to be confirmed started (a request's window from its openingAt; a side job's start grace). */
+export const START_CONFIRM_MS = 3 * 60_000;
 
 /** ps's etime ([[dd-]hh:]mm:ss) in seconds, or null when it doesn't parse. */
 export function parseEtime(/** @type {string} */ s) {
