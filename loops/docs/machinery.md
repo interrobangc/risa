@@ -20,7 +20,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/routes.ts`: each command's kind, `--help`, gone, notice facts; new: an entry. `prd.sh` hands off to `cli.ts`: `pass` execs, `bash` back to `prd.sh` (`RISA_FRONT_PID`), `ts` its `commands.ts` function.
+`loops/routes.ts`: each command's kind, help, gone, notice; new: an entry. `prd.sh` hands off to `cli.ts`: `pass` execs, `bash` back to `prd.sh`, `ts` to `commands.ts` (glue `arms.ts`, held by `arms-*` tests).
 
 ## The load gate
 
