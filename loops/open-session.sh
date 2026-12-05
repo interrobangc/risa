@@ -271,7 +271,9 @@ started() {
             ran=1 end=$((SECONDS + start_wait))
           else
             # A claim or a record that came at the last moment counts.
-            [[ -z $(pending_of) && -z $(live_of) ]] || continue
+            # (Not the claim or live pid there before the open: those are no start.)
+            claim=$(pending_of) pid=$(live_of)
+            [[ ( -z $claim || $claim == "$prior_claim" ) && ( -z $pid || $pid == "$prior" ) ]] || continue
             stop_ran "$ranfile"
             return 3
           fi
