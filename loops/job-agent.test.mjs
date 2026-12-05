@@ -339,11 +339,10 @@ describe("risa job agent", () => {
       configDir: null,
       prompt: "Count the fixtures.",
     });
-    // The tab, titled by the session, runs session.sh, never --headless.
+    // The tab, titled by the session, runs its launcher (open-session.sh), which runs session.sh.
     const tab = c.tabs().find((a) => a[0] === "new-session" || a[0] === "new-window");
     expect(tab).toContain(`side-${id}`);
-    expect(tab.at(-1)).toMatch(/session\.sh' 'side-[^']+' --kind side --/);
-    expect(tab.at(-1)).not.toContain("--headless");
+    expect(tab.at(-1)).toMatch(/^exec bash \S+\/side-[^/]+\.launch$/);
     const rec = c.session(id);
     expect(rec).toMatchObject({ kind: "side", model: "opus", remote: `side-${id}` });
     expect(rec.headless).toBeFalsy();
