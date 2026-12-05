@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **The autostart installer moves to `loops/dispatch/autostart.ts`** (`loops/autostart.mjs` stays as a stand-in): `risa install`'s autostart step now needs Node 22.18 or newer on PATH. On `autostart=failed`, run `risa autostart install` under Node 24 (RISA-2101).
+
 ## v0.12.0
 
 - **Command router, part 3:** 16 small commands of `loops/prd.sh` (ask, asks, answer, skeptic, notice, watch, status-trim, anchors, metrics, wait, queue, slice, start, status-watch, tier, test-db) now run in TypeScript (`loops/arms.ts`). No command, flag or output changes. A project does nothing (RISA-1985).
