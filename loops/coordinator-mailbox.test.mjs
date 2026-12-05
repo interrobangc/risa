@@ -7,7 +7,9 @@
 // to it (messages.mjs leftToTender): not printed, stamped delivered or counted as waiting.
 // The backlog session's own folder (messages.mjs backlogMailbox, RISA-1761): the live
 // coordinator's send to its own project and the wake of a wait the backlog session declared
-// land there while a backlog session is live, and only the backlog session takes them.
+// land there while a backlog session is live, and only the backlog session takes them; so
+// does a send from a job the backlog session owns (its side session) or from a backlog task
+// session (RISA-2211).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -427,6 +429,94 @@ describe("the backlog session's own folder", () => {
     } finally {
       coord.stop();
       backlog.stop();
+    }
+  });
+});
+
+// ---- a sender the backlog session owns (RISA-2211) ----
+
+/** `message lighthouse TEXT` run as the side session of a job OWNER started, its record in the jobs folder. */
+function sendFromJob(s, env, owner, text) {
+  const jobs = join(s.root, ".loops", ".jobs");
+  mkdirSync(jobs, { recursive: true });
+  const id = `${owner}-20261205-120000-abcd`;
+  writeFileSync(join(jobs, `${id}.json`), JSON.stringify({ id, owner, kind: "agent", state: "running" }));
+  return sendAs(s, { ...env, RISA_JOB_ID: id, RISA_JOBS_DIR: jobs }, `side-${id}`, text);
+}
+
+describe("a send from a session the backlog session owns", () => {
+  it("a backlog side job's send reaches the backlog session's wait, never the coordinator; others' go to the project mailbox", () => {
+    const s = setup();
+    const coord = liveProcess();
+    const backlog = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", coord.pid);
+      s.write("backlog", "backlog", backlog.pid);
+      const env = asProject(s);
+      const own = backlogMailbox(s.root);
+      expect(sendFromJob(s, env, "backlog", "the side check passed").status).toBe(0);
+      expect(listMessages(own).map((m) => m.text)).toEqual(["the side check passed"]);
+      expect(listMessages(s.box)).toEqual([]);
+      // A report from it stays in the project mailbox.
+      expect(sendFromJob(s, env, "backlog", REPORT).status).toBe(0);
+      // Side jobs the coordinator or an orchestrator own go to the project mailbox.
+      expect(sendFromJob(s, env, "coordinator", "the coordinator's side note").status).toBe(0);
+      expect(sendFromJob(s, env, "prd-tide", "the orchestrator's side note").status).toBe(0);
+      expect(listMessages(s.box).map((m) => m.text)).toEqual([
+        REPORT,
+        "the coordinator's side note",
+        "the orchestrator's side note",
+      ]);
+      expect(listMessages(own)).toHaveLength(1);
+      expect(noteOf(hook(s, "coordinator", coord.pid))).not.toContain("the side check passed");
+      const w = wait(s, "backlog");
+      expect(w.status).toBe(0);
+      expect(w.stdout).not.toContain(YIELD_LINE);
+      expect(w.stdout).toContain("the side check passed");
+      expect(listMessages(own)).toEqual([]);
+    } finally {
+      coord.stop();
+      backlog.stop();
+    }
+  });
+
+  it("a backlog task session's send lands in the backlog folder; a plain requested backlog session's does not", () => {
+    const s = setup();
+    const coord = liveProcess();
+    const backlog = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", coord.pid);
+      s.write("backlog", "backlog", backlog.pid);
+      const started = new Date().toISOString();
+      writeFileSync(
+        join(s.sessions, "backlog-sweep.json"),
+        JSON.stringify({ pid: backlog.pid, kind: "backlog", role: "task", started }),
+      );
+      writeFileSync(
+        join(s.sessions, "backlog-study.json"),
+        JSON.stringify({ pid: backlog.pid, kind: "backlog", started }),
+      );
+      const env = asProject(s);
+      expect(sendAs(s, env, "backlog-sweep", "the sweep is done").status).toBe(0);
+      expect(sendAs(s, env, "backlog-study", "the study is done").status).toBe(0);
+      expect(listMessages(backlogMailbox(s.root)).map((m) => m.text)).toEqual(["the sweep is done"]);
+      expect(listMessages(s.box).map((m) => m.text)).toEqual(["the study is done"]);
+    } finally {
+      coord.stop();
+      backlog.stop();
+    }
+  });
+
+  it("with no backlog session live, a backlog side job's send goes to the project mailbox", () => {
+    const s = setup();
+    const coord = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", coord.pid);
+      expect(sendFromJob(s, asProject(s), "backlog", "the side check passed").status).toBe(0);
+      expect(listMessages(s.box).map((m) => m.text)).toEqual(["the side check passed"]);
+      expect(listMessages(backlogMailbox(s.root))).toEqual([]);
+    } finally {
+      coord.stop();
     }
   });
 });

@@ -41,7 +41,8 @@
 //
 // The backlog session's own folder (messages.mjs backlogMailbox; RISA-1761): a send to
 // the own project from the live coordinator (RISA_SESSION_NAME `coordinator`, its record
-// live) files there while the main backlog session is live (coordinator.mjs
+// live), or from a sender that belongs to the backlog session (RISA-2211: a job, side
+// session included, whose record's owner is `backlog`, or a backlog task session), files there while the main backlog session is live (coordinator.mjs
 // backlogLiveIn), not in the project mailbox the coordinator reads; a report (isReport,
 // `risa report`'s send) never does: the tender and the coordinator read it there. `messages --wait` run
 // as the main backlog session reads that folder first: a message there is printed, never
@@ -67,7 +68,7 @@
 // the hub's outbox as a store send is, carrying `session`, `via` and `console`, for
 // whichever machine runs the session to pick up (no store: refused).
 import { mkdirSync, readFileSync, watch } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { age, tenderLive } from "./asks.mjs";
@@ -225,15 +226,41 @@ export function gather(main, env) {
 }
 
 /**
- * Whether a send to the own project goes to the backlog session's own folder: the sender
- * is the live coordinator (RISA_SESSION_NAME `coordinator`, its record live) and the main
- * backlog session is live, both in MAIN's records (RISA_SESSIONS_DIR, else its own).
+ * Whether a send to the own project goes to the backlog session's own folder: the main
+ * backlog session is live and the sender is the live coordinator (RISA_SESSION_NAME
+ * `coordinator`, its record live) or belongs to the backlog session (backlogOwned), all
+ * in MAIN's records (RISA_SESSIONS_DIR, else its own).
  * @param {string} main @param {Record<string, string | undefined>} env
  */
 function toBacklog(main, env) {
-  if (env.RISA_SESSION_NAME !== "coordinator") return false;
   const sessions = env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
-  return coordinatorLiveIn(sessions) && backlogLiveIn(sessions);
+  if (env.RISA_SESSION_NAME === "coordinator") return coordinatorLiveIn(sessions) && backlogLiveIn(sessions);
+  return backlogOwned(sessions, env) && backlogLiveIn(sessions);
+}
+
+/**
+ * Whether the sender belongs to the backlog session (RISA-2211): it runs in a job
+ * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (job.mjs
+ * callerOwner: a side session the backlog session started, or one of its jobs), or it is
+ * a backlog task session (its record in SESSIONS of kind backlog with role task, the
+ * session a `session request task` opens).
+ * @param {string} sessions @param {Record<string, string | undefined>} env
+ */
+function backlogOwned(sessions, env) {
+  if (env.RISA_JOB_ID && env.RISA_JOBS_DIR) {
+    try {
+      const job = JSON.parse(
+        readFileSync(join(resolve(env.RISA_JOBS_DIR), `${env.RISA_JOB_ID}.json`), "utf8"),
+      );
+      if (job?.owner === "backlog") return true;
+    } catch {
+      /* no readable record: not the backlog's */
+    }
+  }
+  const name = env.RISA_SESSION_NAME;
+  if (!name || name === "backlog" || !isSessionName(name)) return false;
+  const record = readRecord(sessions, name);
+  return record?.kind === "backlog" && record?.role === "task";
 }
 
 /**
@@ -253,8 +280,9 @@ export function send({ main, project, text, session = null, env = process.env, .
   const from = { project: facts.self, machine: facts.machine, session };
   if (route.kind === "local") {
     // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
-    // from the live coordinator the backlog session's own folder while that is live (a
-    // report never: it stays in the project mailbox, the tender's and the coordinator's).
+    // from the live coordinator, a backlog-owned job or a backlog task session the backlog
+    // session's own folder while that is live (a report never: it stays in the project
+    // mailbox, the tender's and the coordinator's).
     const dir =
       project !== facts.self
         ? mailboxDir(route.main)
