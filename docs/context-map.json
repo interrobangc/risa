@@ -148,6 +148,7 @@
         "loops/dispatch/job-watch.ts",
         "loops/dispatch/lanes.ts",
         "loops/dispatch/main.ts",
+        "loops/dispatch/queue.ts",
         "loops/dispatch/resume-decision.ts",
         "loops/dispatch/resume.ts",
         "loops/dispatch/run.ts",
@@ -176,7 +177,6 @@
         "loops/lander-wake.mjs",
         "loops/lander.mjs",
         "loops/load-gate.mjs",
-        "loops/queue.mjs",
         "loops/ready.mjs",
         "loops/urgent-hotfix.mjs",
         "loops/wave-min.mjs"
