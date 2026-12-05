@@ -176,7 +176,7 @@ export const routes: Route[] = [
   node("lander", "dispatch", "loops/lander.mjs"),
   script("recover", "commands", "loops/recover.sh", { help: "self" }),
   script("down", "commands", "loops/down.sh", { help: "self" }),
-  node("autostart", "dispatch", "loops/autostart.mjs", { main: "after" }),
+  node("autostart", "dispatch", "loops/dispatch/autostart.ts", { main: "after" }),
   node("watchdog", "dispatch", "loops/dispatch/watchdog.ts", {
     help: "self",
     defaults: [usageDir],
