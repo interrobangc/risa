@@ -1,6 +1,6 @@
 // The dispatcher's session-request tick: dispatch.mjs on dispatch-fixture.mjs's
 // throwaway repo.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -9,10 +9,11 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequest, requestLine } from "./session-requests.mjs";
 import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -23,6 +24,7 @@ import {
   main,
   loops,
   sessions,
+  state,
   env,
   scripts,
   openCalls,
@@ -119,6 +121,8 @@ describe("the session-request tick", () => {
       `cd ${main} && prompt="$(${scripts("prompt.sh")} backlog --brief ${r.brief} || ${scripts("prompt.sh")} backlog)" && exec ${scripts("session.sh")} backlog-reminders --kind backlog --managed -- --model sonnet --remote-control 'backlog - reminders' "$prompt"`,
       "--title",
       "backlog-reminders",
+      "--session",
+      "backlog-reminders",
       "--background",
     ]);
     expect(stored(r.id).state).toBe("opened");
@@ -167,10 +171,10 @@ describe("the session-request tick", () => {
     expect(notices()).toHaveLength(1);
   });
 
-  it("a tab that can't open is a refusal with a notice", () => {
+  it("a tab that can't open is a refusal with the opener's reason and a notice", () => {
     const r = file("notab");
-    expect(ok(["--once"], { STUB_OPEN_FAIL: "backlog-notab" })).toContain("refused (its tab didn't open");
-    expect(stored(r.id).state).toBe("refused");
+    expect(ok(["--once"], { STUB_OPEN_FAIL: "backlog-notab" })).toContain("refused (no tab)");
+    expect(stored(r.id)).toMatchObject({ state: "refused", why: "no tab" });
     expect(notices()).toHaveLength(1);
   });
 
@@ -211,5 +215,70 @@ describe("the session-request tick", () => {
       "1 backlog sessions are live, the limit is 1",
     );
     expect(opensOf("one")).toEqual([]);
+  });
+});
+
+// The real opener (open-session.sh) on a fake tab host: an osascript that runs nothing,
+// or starts a sleeping stand-in session under FAKE_STARTS's name, as session.sh would.
+describe("the session-request tick through the real opener", () => {
+  const requests = () => join(loops, ".requests");
+  const stored = (id) => JSON.parse(readFileSync(join(requests(), `${id}.json`), "utf8"));
+  const osascript = () => join(root, "bin", "osascript");
+  let stub = "";
+  let quiet = "";
+  const FAKE_TAB = `#!/usr/bin/env bash
+cat >/dev/null
+[[ -z \${FAKE_REQ:-} ]] || cp "$FAKE_REQ" "$STUB_STATE/at-open.json"
+if [[ -n \${FAKE_STARTS:-} ]]; then
+  sleep 30 </dev/null >/dev/null 2>&1 &
+  echo $! >> "$STUB_STATE/started-pids"
+  mkdir -p "$FAKE_SESSIONS"
+  printf '{"pid":%s,"kind":"backlog","started":"%s"}' $! "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${"$"}{FAKE_SESSIONS}/$FAKE_STARTS.json"
+fi
+`;
+  const tick = (extra) =>
+    ok(["--once"], { RISA_OPEN_START_WAIT: "1", RISA_OPEN_SETTLE: "0", FAKE_SESSIONS: sessions, ...extra });
+
+  beforeAll(() => {
+    stub = readFileSync(scripts("open-session.sh"), "utf8");
+    quiet = readFileSync(osascript(), "utf8");
+    copyLoops(main, {
+      roots: ["loops/open-session.mjs", "loops/host.mjs", "loops/sessions.mjs"],
+      extra: ["open-session.sh", "lib.sh"],
+    });
+    writeFileSync(osascript(), FAKE_TAB);
+    execFileSync(osascript(), { input: "" });
+  });
+  afterAll(() => {
+    const pids = join(state, "started-pids");
+    if (existsSync(pids))
+      for (const pid of readFileSync(pids, "utf8").split("\n").filter(Boolean)) {
+        try {
+          process.kill(Number(pid));
+        } catch {
+          /* ended */
+        }
+      }
+    writeFileSync(scripts("open-session.sh"), stub);
+    writeFileSync(osascript(), quiet);
+    rmSync(join(sessions, "backlog-real-up.json"), { force: true });
+  });
+
+  it("a tab that runs nothing is refused with the opener's reason and a notice", () => {
+    const r = createRequest(requests(), { name: "real-none", now: T0 * 1000 });
+    expect(tick({})).toContain(`session request ${r.id}: refused (`);
+    const settled = stored(r.id);
+    expect(settled.state).toBe("refused");
+    expect(settled.why).toMatch(/no session started/);
+    expect(readdirSync(join(loops, ".notices")).length).toBeGreaterThan(0);
+  });
+
+  it("a tab that starts its session is opened, openingAt stamped before the opener ran", () => {
+    const r = createRequest(requests(), { name: "real-up", now: T0 * 1000 });
+    const out = tick({ FAKE_STARTS: "backlog-real-up", FAKE_REQ: join(requests(), `${r.id}.json`) });
+    expect(out).toContain(`session request ${r.id}: opened backlog-real-up`);
+    expect(stored(r.id).state).toBe("opened");
+    const atOpen = JSON.parse(readFileSync(join(state, "at-open.json"), "utf8"));
+    expect(atOpen).toMatchObject({ state: "pending", openingAt: new Date(T0 * 1000).toISOString() });
   });
 });

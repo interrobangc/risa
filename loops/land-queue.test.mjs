@@ -44,9 +44,9 @@ describe("the queue's rules", () => {
 
   it("cuts a note to its max, naming the branch, machine and why", () => {
     const entry = { id: 3, project: "bakery", branch: "prd/rye", kind: "land", machine: "galley" };
-    const t = noteText({ entry, why: "capped", next: { id: 4, branch: "prd/spelt" }, max: NOTE_MAX });
-    expect(t).toMatch(/bakery's prd\/rye .*galley.*cap.*prd\/spelt/);
-    expect(noteText({ entry, why: "capped", next: null, max: 20 })).toHaveLength(20);
+    const t = noteText({ entry, why: "expired", next: { id: 4, branch: "prd/spelt" }, max: NOTE_MAX });
+    expect(t).toMatch(/bakery's prd\/rye .*galley.*merging.*prd\/spelt/);
+    expect(noteText({ entry, why: "expired", next: null, max: 20 })).toHaveLength(20);
   });
 });
 
@@ -142,18 +142,46 @@ describe("landing.edit and landing.list on PGlite", () => {
     for (let m = from; m <= to; m++) await edit("bakery", "renew", { id }, m * MIN);
   };
 
-  it("drops a head past the cap that has not begun its merge, with one note", async () => {
+  it("keeps a renewed head past the cap, noting it again each cap interval until its lease lapses", async () => {
     const a = await enter("prd/rye");
     const b = await enter("prd/spelt");
-    for (let m = 1; m <= 31; m++) {
-      await edit("bakery", "renew", { id: a.id }, m * MIN);
-      await edit("bakery", "renew", { id: b.id }, m * MIN);
-    }
-    expect(await branches("bakery", 31 * MIN)).toEqual(["prd/spelt"]);
+    // Both renewed in step, so neither lease lapses.
+    const both = async (from, to) => {
+      for (let m = from; m <= to; m++) {
+        await keep(a.id, m, m);
+        await keep(b.id, m, m);
+      }
+    };
+    await both(1, 31);
+    expect(await branches("bakery", 31 * MIN)).toEqual(["prd/rye", "prd/spelt"]);
+    await both(32, 32);
+    const first = await notes();
+    expect(first).toHaveLength(1);
+    // Names the holder; the branch is its only slash, so no path or command line.
+    expect(first[0].text).toContain("galley (loop-1)");
+    expect(first[0].text.replace("prd/rye", "")).not.toContain("/");
+    expect((await edit("bakery", "renew", { id: b.id }, 32 * MIN)).place).toBe(1);
+
+    await both(33, 62);
+    expect(await notes()).toHaveLength(2);
+
+    // The head's holder is gone: only the next entry is renewed, past the head's lease.
+    await keep(b.id, 63, 65);
+    expect(await edit("bakery", "renew", { id: b.id }, 65 * MIN)).toEqual({ id: b.id, place: 0 });
     expect(await rows()).toEqual(["prd/spelt"]);
-    const n = await notes();
-    expect(n).toHaveLength(1);
-    expect(n[0].text).toMatch(/prd\/rye .*galley.*cap.*head now: prd\/spelt/);
+    expect(await notes()).toHaveLength(2);
+  });
+
+  it("gives a kept head that later starts merging the merging note once", async () => {
+    const a = await enter("prd/rye");
+    await keep(a.id, 1, 31);
+    await edit("bakery", "commit", { id: a.id }, 31 * MIN);
+    await keep(a.id, 32, 65);
+    await edit("bakery", "commit", { id: a.id }, 65 * MIN);
+    await keep(a.id, 66, 66);
+    const merging = (await notes()).filter((n) => /still merging/.test(n.text));
+    expect(merging).toHaveLength(1);
+    expect(await notes()).toHaveLength(2);
   });
 
   it("keeps a merging head past the cap and notes it once", async () => {
