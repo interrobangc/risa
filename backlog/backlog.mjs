@@ -180,10 +180,13 @@
 //   backlog memory status [--config-dir D]   what a sync would do, and the conflict copies open
 //
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
-//   backlog prd list [--json] [--fetch] [--pending]   each topic with its worked-out state (not the
-//                                            archived ones), from the store's last fetched copy (--fetch:
-//                                            fetch it first); --pending: only rows neither done nor held,
-//                                            no hot files, then a count of the rest (RISA-1969)
+//   backlog prd list [--json] [--fetch] [--pending|--all]   each topic with its worked-out state (not
+//                                            the archived ones), from the store's last fetched copy (--fetch:
+//                                            fetch it first); the done rows left out, then their count
+//                                            (--all: listed; --json: always), and a hot-file list past
+//                                            HOT_SHOWN + 1 cut to its first HOT_SHOWN and a count (prd show
+//                                            has it whole; RISA-1999); --pending: only rows neither done nor
+//                                            held, no hot files, then a count of the rest (RISA-1969)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
 //   backlog prd set <topic> flags=… after=… hot=… notes=…   comma-separated; — clears
@@ -348,6 +351,17 @@ const who = () => {
 };
 
 // ---- arguments ------------------------------------------------------------
+
+// `prd list`'s hot files: a list past HOT_SHOWN + 1 shows its first HOT_SHOWN and a count of
+// the rest (RISA-1999); `prd show` prints it whole.
+const HOT_SHOWN = 3;
+/** @param {string[]} hot */
+const hotText = (hot) =>
+  !hot.length
+    ? "—"
+    : hot.length <= HOT_SHOWN + 1
+      ? hot.join(", ")
+      : `${hot.slice(0, HOT_SHOWN).join(", ")} +${hot.length - HOT_SHOWN} more (prd show)`;
 
 function parseArgs(argv) {
   const pos = [];
@@ -1894,7 +1908,10 @@ function prd(pos, opts) {
         blocked: facts.blocked?.get(r.topic) ?? 0,
       }));
       // --pending: the rows still to run, for a reader that acts only on those (RISA-1969).
-      const out = opts.pending ? all.filter((r) => !["done", "hold"].includes(r.state)) : all;
+      // The text leaves the done rows out unless --all (RISA-1999: a fresh session's read
+      // grew with every topic finished); --json keeps them, for its readers' state checks.
+      const left = opts.pending ? ["done", "hold"] : opts.all || opts.json ? [] : ["done"];
+      const out = all.filter((r) => !left.includes(r.state));
       if (opts.json) return console.log(JSON.stringify(out));
       // A held row's reason goes on its own line under it: the columns stay narrow.
       const show = out.map((r) => ({
@@ -1903,7 +1920,7 @@ function prd(pos, opts) {
         flags: r.flags.join(",") || "—",
         after: r.after.join(",") || "—",
         waiting: String(r.waiting),
-        hot: r.hot.join(", ") || "—",
+        hot: hotText(r.hot),
       }));
       const head = {
         prd: "PRD",
@@ -1927,8 +1944,12 @@ function prd(pos, opts) {
         if (out[i].held) console.log(`  on hold since ${reg.heldText(out[i])}`);
       });
       if (!show.length) console.log("(no PRDs)");
-      if (opts.pending && all.length > out.length)
-        console.log(`${all.length - out.length} done or held: ${toolCmd.backlog} prd list lists them`);
+      if (all.length > out.length)
+        console.log(
+          opts.pending
+            ? `${all.length - out.length} done or held: ${toolCmd.backlog} prd list --all lists them`
+            : `${all.length - out.length} done: ${toolCmd.backlog} prd list --all lists them`,
+        );
       return;
     }
     case "add": {
@@ -1943,7 +1964,7 @@ function prd(pos, opts) {
       const b = read();
       const live = reg.rowsOf(b.preamble).find((r) => r.topic === topic);
       const r = live ?? archivedRows().find((a) => a.topic === topic);
-      if (!r) throw new fmt.BacklogError(`no PRD row "${topic}" (${toolCmd.backlog} prd list)`);
+      if (!r) throw new fmt.BacklogError(`no PRD row "${topic}" (${toolCmd.backlog} prd list --all)`);
       const facts = registryFacts(b.items);
       const out = {
         ...r,
