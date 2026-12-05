@@ -931,7 +931,8 @@ const turn = () => new Promise((r) => setImmediate(r));
  * again, dropped (gone) it joins again with a new hold, and either way it fetches and
  * merges again; it never pushes without its hold running. A hand merge on handBranch is
  * used in place of its own: origin's trunk merged in when it moved since, its tip pushed,
- * the branch deleted. Every refusal says to run the ship again; none prints a push. The
+ * the branch deleted. Its own merge is mergeIntoTrunk's (the CHANGELOG rebuilt, RISA-2182);
+ * the hand branch's merge of the trunk is git's. Every refusal says to run the ship again; none prints a push. The
  * local trunk never moves.
  * @param {string} commit @param {string} version @param {string} dir
  * @param {ReturnType<typeof shipQueue>} q
@@ -1014,11 +1015,16 @@ async function queuedMergeBack(commit, version, dir, q) {
         }
       } else {
         must(["checkout", "-q", "--detach", trunk], `checking out origin/${TRUNK}`, dir);
-        const merged = git(
-          ["merge", "-q", "--no-ff", "-m", `chore(release): merge ${branch} into ${TRUNK}`, commit],
-          dir,
-        );
-        if (!merged.ok) refuse(conflicted(version, abortMerge(dir, merged)));
+        const merged = mergeIntoTrunk(dir, commit, `chore(release): merge ${branch} into ${TRUNK}`);
+        if (!merged.ok)
+          refuse(
+            conflicted(
+              version,
+              merged.files.length
+                ? `a conflict in ${merged.files.join(", ")}`
+                : merged.err || "the merge failed",
+            ),
+          );
       }
       if (!(await stillHead())) continue;
       let held;

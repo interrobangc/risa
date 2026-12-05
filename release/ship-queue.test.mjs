@@ -260,6 +260,39 @@ describe("the ship's merge-back with the queue live", () => {
     expect(git("rev-parse", "main")).toBe(local);
   });
 
+  it("rebuilds a CHANGELOG-only clash and pushes the merge under its hold, leaving the queue (RISA-2182)", async () => {
+    let moved = "";
+    const rec = recorder(fileCall(file));
+    await ship(
+      VERSION,
+      depsOf(
+        { env: envOf(), call: rec.call },
+        {
+          during: () =>
+            (moved = elsewhere(
+              {
+                "CHANGELOG.md": CHANGELOG.replace(
+                  "- A sample change.",
+                  "- A newer change.\n- A sample change.",
+                ),
+              },
+              "docs: a note",
+            )),
+        },
+      ),
+    );
+    expect(bare("log", "-1", "--format=%P", "main")).toBe(`${moved} ${releaseOn()}`);
+    expect(bare("show", "main:CHANGELOG.md")).toBe(
+      `# Changelog\n\n## Unreleased\n\n- A newer change.\n\n## v${VERSION}\n\n- A sample change.\n\n## v0.2.0\n\n- An older one.`,
+    );
+    expect(rec.calls.map((c) => c.edit).filter((e) => e !== "renew" && e)).toEqual([
+      "join",
+      "commit",
+      "leave",
+    ]);
+    expect(entries()).toEqual([]);
+  });
+
   it("merges origin's main into the hand merge when main moved since, and pushes it", async () => {
     await ship(
       VERSION,
