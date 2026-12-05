@@ -1258,6 +1258,33 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     expect(Date.now() - t0).toBeLessThan(5000);
   });
 
+  it("a launcher that ran beside a session already live under the name is refused at its wait's end, never spinning", () => {
+    const live = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    mkdirSync(sessions(), { recursive: true });
+    writeFileSync(
+      join(sessions(), "x.json"),
+      JSON.stringify({ pid: live.pid, started: new Date().toISOString() }),
+    );
+    const r = runGroup(
+      "bash",
+      [
+        join(main, "loops/prd.sh"),
+        "open",
+        "--command",
+        "true",
+        "--title",
+        "x",
+        "--session",
+        "x",
+        "--background",
+      ],
+      { cwd: main, encoding: "utf8", limit: 30, env: { ...env, FAKE_RUN: "1", RISA_OPEN_START_WAIT: "1" } },
+    );
+    expect(r.status, r.stderr).toBe(65);
+    expect(r.stderr).toMatch(/the tab ran its line, but x didn't start/);
+    expect(alive(live.pid)).toBe(true);
+  });
+
   it("with --claim-wait, a claim held past the start wait waits for its record, stopping nothing", () => {
     const r = openX("0 4 live", { args: ["--claim-wait", "20"], env: { RISA_OPEN_START_WAIT: "1" } });
     expect(r.status, r.stderr).toBe(0);
