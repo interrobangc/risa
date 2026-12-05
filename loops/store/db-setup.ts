@@ -27,7 +27,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { findPgTools, socketEnv } from "./pg-tools.mjs";
+import { findPgTools, socketEnv } from "../pg-tools.mjs";
 
 /** The pg_hba.conf line setup appends: the fleet role, its database, the tailnet, a password. */
 export const HBA_LINE = "host fleet fleet 100.64.0.0/10 scram-sha-256";
@@ -40,21 +40,33 @@ export const URL_FILE = join(".risa", "hub-url");
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
-/**
- * @typedef {{ status: number, out: string, err: string }} RunResult
- * @typedef {(cmd: string, args: string[], opts?: { env?: Record<string, string | undefined>,
- *   input?: string }) => RunResult} Run
- * @typedef {{
- *   tools: string, ip: string, formula: string, port: string, atLogin: boolean,
- *   listen: string, hbaFile: string, hba: boolean, role: boolean, database: boolean,
- *   sleeps: boolean,
- * }} Facts
- * @typedef {{ id: "login" | "listen" | "hba" | "role" | "database" | "restart",
- *   state: "ok" | "do", say: string }} Step
- */
+export type RunResult = { status: number; out: string; err: string };
+export type Run = (
+  cmd: string,
+  args: string[],
+  opts?: { env?: Record<string, string | undefined>; input?: string },
+) => RunResult;
+export type Facts = {
+  tools: string;
+  ip: string;
+  formula: string;
+  port: string;
+  atLogin: boolean;
+  listen: string;
+  hbaFile: string;
+  hba: boolean;
+  role: boolean;
+  database: boolean;
+  sleeps: boolean;
+};
+export type Step = {
+  id: "login" | "listen" | "hba" | "role" | "database" | "restart";
+  state: "ok" | "do";
+  say: string;
+};
 
-/** A command in a child: its status, stdout and stderr. @type {Run} */
-export const realRun = (cmd, args, { env = process.env, input } = {}) => {
+/** A command in a child: its status, stdout and stderr. */
+export const realRun: Run = (cmd, args, { env = process.env, input } = {}) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", env, input, timeout: 60_000 });
   return { status: r.status ?? 1, out: r.stdout ?? "", err: `${r.stderr ?? ""}${r.error?.message ?? ""}` };
 };
@@ -62,9 +74,8 @@ export const realRun = (cmd, args, { env = process.env, input } = {}) => {
 /**
  * Whether pg_hba.conf at FILE has LINE (comments and spacing aside); an unreadable file
  * counts as without it, and appending says why.
- * @param {string} file @param {string} line
  */
-export function hbaHas(file, line) {
+export function hbaHas(file: string, line: string) {
   try {
     return readFileSync(file, "utf8")
       .split("\n")
@@ -76,10 +87,8 @@ export function hbaHas(file, line) {
 
 /**
  * LINE appended to pg_hba.conf at FILE: an ok result, or the line saying why it couldn't be.
- * @param {string} file @param {string} line
- * @returns {RunResult | string}
  */
-export function appendHba(file, line) {
+export function appendHba(file: string, line: string): RunResult | string {
   try {
     const text = readFileSync(file, "utf8");
     appendFileSync(file, `${text.endsWith("\n") || !text ? "" : "\n"}${line}\n`);
@@ -89,8 +98,8 @@ export function appendHba(file, line) {
   }
 }
 
-/** The Homebrew formula a tools folder belongs to (postgresql@17), or null. @param {string} dir */
-export function formulaOf(dir) {
+/** The Homebrew formula a tools folder belongs to (postgresql@17), or null. */
+export function formulaOf(dir: string) {
   let real = dir;
   try {
     real = realpathSync(join(dir, "psql"));
@@ -106,11 +115,18 @@ export function formulaOf(dir) {
  * else `tailscale ip -4`), whether Postgres starts at login (its LaunchAgent under HOME),
  * listen_addresses, port, the pg_hba.conf line, the role, the database and the sleep setting.
  * TOOLS: the tools' folder (default findPgTools'); null for none.
- * @param {{ run?: Run, env?: Record<string, string | undefined>, home?: string,
- *   tools?: string | null }} [opts]
- * @returns {{ facts: Facts, refused?: undefined } | { refused: string, facts?: undefined }}
  */
-export function readFacts({ run = realRun, env = process.env, home = homedir(), tools } = {}) {
+export function readFacts({
+  run = realRun,
+  env = process.env,
+  home = homedir(),
+  tools,
+}: {
+  run?: Run;
+  env?: Record<string, string | undefined>;
+  home?: string;
+  tools?: string | null;
+} = {}): { facts: Facts; refused?: undefined } | { refused: string; facts?: undefined } {
   const dir = tools === undefined ? findPgTools({ env }) : tools;
   if (!dir)
     return {
@@ -118,8 +134,8 @@ export function readFacts({ run = realRun, env = process.env, home = homedir(), 
         "no Postgres tools found (pg_dump, pg_restore, psql, createdb, dropdb) on PATH or in Homebrew's folders: install Postgres (`brew install postgresql@17`), then run setup again",
     };
   const local = socketEnv(env);
-  /** One query on the local socket: its trimmed answer, or null. @param {string} sql */
-  const q = (sql) => {
+  /** One query on the local socket: its trimmed answer, or null. */
+  const q = (sql: string) => {
     const r = run(join(dir, "psql"), ["-X", "-A", "-t", "-q", "-d", "postgres", "-c", sql], { env: local });
     return r.status === 0 ? r.out.trim() : null;
   };
@@ -165,13 +181,10 @@ export function readFacts({ run = realRun, env = process.env, home = homedir(), 
 /**
  * The ordered steps for FACTS, each ok (already so) or do; the restart only when a setting
  * (listen_addresses, pg_hba.conf) is to change. Pure.
- * @param {Facts} facts
- * @returns {Step[]}
  */
-export function setupSteps(facts) {
-  /** @param {Step["id"]} id @param {boolean} ok @param {string} okSay @param {string} doSay */
-  const step = (id, ok, okSay, doSay) =>
-    /** @type {Step} */ ({ id, state: ok ? "ok" : "do", say: ok ? okSay : doSay });
+export function setupSteps(facts: Facts): Step[] {
+  const step = (id: Step["id"], ok: boolean, okSay: string, doSay: string) =>
+    ({ id, state: ok ? "ok" : "do", say: ok ? okSay : doSay }) as Step;
   const steps = [
     step(
       "login",
@@ -216,9 +229,6 @@ export function setupSteps(facts) {
 /**
  * Runs setup; returns the exit code. OUT takes each line, ERR a refusal or failure.
  * PLATFORM: process.platform's; anything but darwin points at the doc.
- * @param {{ dryRun?: boolean, run?: Run, env?: Record<string, string | undefined>,
- *   out?: (l: string) => void, err?: (l: string) => void, home?: string,
- *   platform?: string, tools?: string | null }} [opts]
  */
 export function setup({
   dryRun = false,
@@ -229,6 +239,15 @@ export function setup({
   home = homedir(),
   platform = process.platform,
   tools,
+}: {
+  dryRun?: boolean;
+  run?: Run;
+  env?: Record<string, string | undefined>;
+  out?: (l: string) => void;
+  err?: (l: string) => void;
+  home?: string;
+  platform?: string;
+  tools?: string | null;
 } = {}) {
   if (platform !== "darwin") {
     err(`db setup: for macOS with Homebrew's Postgres only; on this machine follow ${DOC}`);
@@ -244,8 +263,7 @@ export function setup({
   const psql = join(f.tools, "psql");
   const urlFile = join(home, URL_FILE);
   let madeRole = false;
-  /** @type {Record<Step["id"], () => RunResult | string>} */
-  const doers = {
+  const doers: Record<Step["id"], () => RunResult | string> = {
     login: () => run("brew", ["services", "start", f.formula], { env: local }),
     listen: () =>
       run(

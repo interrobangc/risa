@@ -1,7 +1,7 @@
 // `risa db reader [--dry-run] [--rotate]` (hub-readonly): the hub's read-only role
 // `fleet_read` (store/hub-reader.ts) made on the hub's machine, and its URL handed over.
 //
-// Built as `risa db setup` is (db-setup.mjs): the facts are read first (readFacts), through
+// Built as `risa db setup` is (store/db-setup.ts): the facts are read first (readFacts), through
 // psql on the server's local socket as its owner, in the hub URL's database; readerSteps
 // turns them into the ordered steps, each `ok` (already so) or `do`; reader prints `ok:` or
 // `did:` for each (`would:` on a dry run, which runs only reading commands). Refused with
@@ -22,7 +22,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isHubHost } from "./db-dump.mjs";
-import { READER_HBA_LINE, appendHba, hbaHas, realRun } from "./db-setup.mjs";
+import { READER_HBA_LINE, appendHba, hbaHas, realRun } from "./store/db-setup.ts";
 import { READER, readerStatements } from "./store/hub-reader.ts";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
@@ -31,8 +31,8 @@ import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
 export const READ_URL_FILE = join(".risa", "hub-read-url");
 
 /**
- * @typedef {import("./db-setup.mjs").Run} Run
- * @typedef {import("./db-setup.mjs").RunResult} RunResult
+ * @typedef {import("./store/db-setup.ts").Run} Run
+ * @typedef {import("./store/db-setup.ts").RunResult} RunResult
  * @typedef {{
  *   tools: string, database: string, port: string, owner: string | null, role: boolean,
  *   grants: boolean, hbaFile: string, hba: boolean, urlFile: boolean,
