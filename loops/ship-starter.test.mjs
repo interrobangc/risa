@@ -270,7 +270,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     copyBacklog(main);
     const stubs = {
       "new.sh": 'mkdir -p "$(cd "$(dirname "$0")/.." && pwd)/.loops/hotfix-$2"\n',
-      "open-session.sh": "exit 0\n",
+      "open-session.sh": "[[ -z ${FAIL_OPEN:-} ]]\n",
     };
     for (const [f, text] of Object.entries(stubs)) {
       writeFileSync(join(main, "loops", f), `#!/usr/bin/env bash\n${text}`);
@@ -314,6 +314,41 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     }).includes(filed.id);
     const facts = { by: "coordinator", version: "0.4.2", last: "0.4.1", for: filed.id, breaking: false };
     expect(starterProblem({ ...facts, item, inRange })).toBeNull();
+  });
+
+  it("a retry of a start whose session didn't open claims its restored item", () => {
+    const failed = bash(
+      "-c",
+      'FAIL_OPEN=1 "$1" hotfix export --by coordinator --open --item B-1',
+      "_",
+      join(main, "loops/prd.sh"),
+    );
+    expect(failed.status).not.toBe(0);
+    expect(items().find((i) => i.id === "B-1")).toMatchObject({ status: "triaged" });
+    const r = hotfix("export", "--by", "coordinator", "--open");
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    expect(items().find((i) => i.id === "B-1")).toMatchObject({ status: "in-progress" });
+    expect(backlog("show", "B-1")).toContain("Hotfix hotfix-export opened by coordinator");
+  });
+
+  it("a filing the hub queued is recorded, and no retry files another", () => {
+    const real = join(main, "backlog/backlog.mjs");
+    const saved = readFileSync(real, "utf8");
+    const before = items().length;
+    try {
+      writeFileSync(
+        real,
+        'if (process.argv[2] === "add") console.log("queued f4: add … (the hub is down)");\n',
+      );
+      const first = hotfix("queued", "--by", "coordinator", "--open", "A queued filing");
+      expect(first.stderr).toContain("queued (f4)");
+      const again = hotfix("queued", "--by", "coordinator", "--open", "A queued filing");
+      expect(again.status).not.toBe(0);
+      expect(again.stderr).toContain("still queued (f4)");
+    } finally {
+      writeFileSync(real, saved);
+    }
+    expect(items()).toHaveLength(before);
   });
 
   it("a user-started hotfix files nothing, and its landing cites no item", () => {

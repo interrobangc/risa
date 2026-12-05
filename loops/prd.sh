@@ -299,24 +299,47 @@ $item_notes}"
     if [[ -z $item ]]; then
       item_id=$(node "$bin/sessions.mjs" get "hotfix-$name" item 2>/dev/null) || item_id=""
       who=${by:-$(node "$bin/sessions.mjs" get "hotfix-$name" by 2>/dev/null)}
+      # A filing the hub queued (`queued f<n>`, hub.md) is accepted, not failed: it is
+      # recorded, and no start files again till --item names the item it made.
+      queued=$(node "$bin/sessions.mjs" get "hotfix-$name" filing 2>/dev/null) || queued=""
+      if [[ -z $item_id && -n $queued ]]; then
+        die "hotfix: hotfix-$name's urgent item is still queued ($queued): once the backlog has it, rerun with --item <its id>"
+      fi
       if [[ -z $item_id && -n $who && $who != user ]]; then
         title=${fix%%$'\n'*}
         ((${#title} <= 100)) || title="${title:0:99}…"
         out=$(cd "$main" && backlog_run add bug "${title:-hotfix-$name, started by $who}" --prd fixes-urgent \
           --status in-progress --note "Hotfix hotfix-$name opened by $who" --anyway) ||
           die "hotfix: hotfix-$name is made, but its urgent item wasn't filed: ${out##*$'\n'}"
+        queued=$(sed -n 's/^queued \(f[0-9]*\):.*/\1/p' <<<"$out" | tail -n 1)
+        if [[ -n $queued ]]; then
+          node "$bin/sessions.mjs" set "hotfix-$name" filing="$queued" ||
+            die "hotfix: hotfix-$name's urgent item is queued ($queued), but its record couldn't say so"
+          die "hotfix: hotfix-$name is made, but its urgent item is queued ($queued): once the backlog has it, rerun with --item <its id>"
+        fi
         item_id=$(sed -n 's/^added //p' <<<"$out" | tail -n 1)
         [[ -n $item_id ]] || die "hotfix: hotfix-$name is made, but its urgent item wasn't filed: $out"
         filed=1
         echo "Filed $item_id, an urgent item for hotfix-$name: cite it in every commit subject."
       fi
       if [[ -n $item_id ]]; then
-        item=$item_id claimed=1
+        item=$item_id
+        if [[ -n $filed ]]; then
+          claimed=1
+        else
+          # A restored item may never have been claimed (a start whose session didn't
+          # open records it unclaimed): claimed only if the backlog says this hotfix has it.
+          item_text=$(cd "$main" && backlog_run show "$item_id") || die "hotfix: couldn't read $item_id ($backlog_cmd show $item_id)"
+          case $(sed -n 's/^  status: \([a-z-]*\).*/\1/p' <<<"$item_text") in
+            ready | landed | staging | live | dropped) die "hotfix: hotfix-$name's item $item_id is done: nothing to fix" ;;
+            in-progress) grep -q "Hotfix hotfix-$name opened by " <<<"$item_text" && claimed=1 ;;
+          esac
+        fi
         [[ -z $fix || $fix == "$item_id: "* ]] || fix="$item_id: $fix"
       fi
     fi
     if [[ -n $item ]]; then
-      node "$bin/sessions.mjs" set "hotfix-$name" item="$item_id" ||
+      node "$bin/sessions.mjs" set "hotfix-$name" item="$item_id" filing= ||
         die "hotfix: couldn't record hotfix-$name's item $item_id"
     fi
     # claim_item: the item in progress, with a note naming this hotfix and its
