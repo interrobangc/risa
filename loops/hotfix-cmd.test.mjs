@@ -8,7 +8,8 @@
 // worktree is gone, another hotfix re-takes it. From the check to the claim the item is
 // reserved (RISA-1735): a start whose reservation names a live pid refuses another, a
 // dead one's is taken over under a lock (RISA-1742), and any end lets it go. A given brief starts with the item's
-// id (RISA-1736). A throwaway repo with the fixture backlog, new.sh stubbed to make only
+// id (RISA-1736). A rerun with no --item restores its recorded item through the same
+// checks (RISA-2187). A throwaway repo with the fixture backlog, new.sh stubbed to make only
 // the worktree's folder.
 import { execFileSync } from "node:child_process";
 import {
@@ -103,7 +104,9 @@ describe("prd.sh hotfix: the name check and --item", () => {
       "# Backlog\n\n## Items\n" +
         item("B-1", "Widget export drops the last row", "triaged") +
         item("B-2", "Gadget list sorts twice", "ready") +
-        item("B-3", "Sprocket form loses its draft", "triaged"),
+        item("B-3", "Sprocket form loses its draft", "triaged") +
+        item("B-4", "Cog report skips a week", "triaged") +
+        item("B-5", "Lever menu flickers", "triaged"),
     );
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
@@ -212,5 +215,30 @@ describe("prd.sh hotfix: the name check and --item", () => {
     const text = show("B-1");
     expect(text).toMatch(/^ {2}status: in-progress$/m);
     expect(text).toContain("Hotfix hotfix-y opened by agent");
+  });
+
+  it("a retry restoring an item another hotfix has since claimed refuses, naming it, and claims nothing (RISA-2187)", () => {
+    env.OPEN_FAILS = "1";
+    expect(prd("a", "--item", "B-4", "--by", "agent", "--open").status).toBe(1);
+    env.OPEN_FAILS = "";
+    expect(prd("b", "--item", "B-4", "--by", "agent", "--open").status).toBe(0);
+    const r = prd("a", "--open");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain(`B-4 is claimed by hotfix-b, whose worktree (${loops}/hotfix-b) still lives`);
+    expect(show("B-4")).not.toContain("Hotfix hotfix-a");
+    expect(reserved("B-4")).toBe(false);
+  });
+
+  it("a retry restoring an unclaimed item, or one it holds, resumes (RISA-2187)", () => {
+    env.OPEN_FAILS = "1";
+    expect(prd("c", "--item", "B-5", "--by", "agent", "--open").status).toBe(1);
+    env.OPEN_FAILS = "";
+    const r = prd("c", "--open", "Stop the flicker");
+    expect(r.status, r.out).toBe(0);
+    expect(opened()).toContain(` hotfix c ${quoted("B-5: Stop the flicker")})"`);
+    expect(show("B-5")).toContain("Hotfix hotfix-c opened by agent");
+    const again = prd("c", "--open");
+    expect(again.status, again.out).toBe(0);
+    expect(show("B-5").match(/Hotfix hotfix-c opened by/g)).toHaveLength(1);
   });
 });
