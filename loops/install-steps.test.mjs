@@ -2,14 +2,15 @@
 // check right before the relink, the autostart job's reinstall after it, and
 // machineBusy (loops/machine-busy.mjs). The busy reason, the job reader and its runner
 // are injected, so no lease, process list, launchd or systemd is read. The release
-// source is a temp repo tagged v9.9.9 (fictional) with no peers and a passing
-// loops/machine.mjs; HOME and the link are temp, the machine config none.
+// source is a temp repo tagged v9.9.9 (fictional) with no peers, a passing
+// loops/machine.mjs and a stub loops/autostart.mjs; HOME and the link are temp, the
+// machine config none. autostartScript's lookup runs on throwaway release folders.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BUSY_EXIT, install } from "./install.mjs";
+import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.mjs";
 import { machineBusy } from "./machine-busy.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
@@ -20,6 +21,7 @@ const fixture = () => {
   mkdirSync(join(src, "loops"), { recursive: true });
   writeFileSync(join(src, "package.json"), JSON.stringify({ name: "fixture", version: "9.9.9" }));
   writeFileSync(join(src, "loops", "machine.mjs"), "process.exit(0);\n");
+  writeFileSync(join(src, "loops", "autostart.mjs"), "process.exit(0);\n");
   const g = (/** @type {string[]} */ ...a) => execFileSync("git", ["-C", src, ...a], { stdio: "pipe" });
   execFileSync("git", ["init", "-q", "-b", "main", src]);
   g("config", "user.email", "t@example.com");
@@ -102,7 +104,7 @@ describe("install's autostart reinstall (RISA-1672)", () => {
     expect(calls).toEqual([
       {
         cmd: process.execPath,
-        args: [join(f.folder, "loops", "autostart.mjs"), "install", "--main", project],
+        args: [autostartScript(join(f.folder, "loops")), "install", "--main", project],
         cwd: project,
       },
     ]);
@@ -134,6 +136,47 @@ describe("install's autostart reinstall (RISA-1672)", () => {
     expect(calls).toEqual([]);
     expect(r.out.some((l) => l.startsWith("autostart="))).toBe(false);
     expect(existsSync(f.link)).toBe(false);
+  });
+});
+
+describe("the autostart installer lookup", () => {
+  /** A throwaway release folder with the installers FILES names under loops/. @param {string[]} files */
+  const release = (files) => {
+    const folder = realpathSync(testTempDir("install-lookup-"));
+    for (const f of files) {
+      mkdirSync(join(folder, "loops", f, ".."), { recursive: true });
+      writeFileSync(join(folder, "loops", f), "process.exit(0);\n");
+    }
+    return folder;
+  };
+  const reinstall = async (/** @type {string} */ folder) => {
+    const { calls, step } = recorder();
+    const line = await reinstallAutostart(folder, {
+      env: {},
+      job: () => ({ main: folder, was: "/old/release/loops/prd.sh" }),
+      run: step,
+    });
+    return { line, calls };
+  };
+
+  it.each([
+    ["only the new path", ["dispatch/autostart.ts"], "dispatch/autostart.ts"],
+    ["only the old path", ["autostart.mjs"], "autostart.mjs"],
+    ["both, the new one", ["dispatch/autostart.ts", "autostart.mjs"], "dispatch/autostart.ts"],
+  ])("finds %s and reinstalls from it", async (_, files, found) => {
+    const folder = release(files);
+    expect(autostartScript(join(folder, "loops"))).toBe(join(folder, "loops", found));
+    const { line, calls } = await reinstall(folder);
+    expect(line).toBe(`autostart=reinstalled ${folder}`);
+    expect(calls.map((c) => c.args[0])).toEqual([join(folder, "loops", found)]);
+  });
+
+  it("with neither, says autostart=none and runs nothing, even with a job injected", async () => {
+    const folder = release([]);
+    expect(autostartScript(join(folder, "loops"))).toBeNull();
+    const { line, calls } = await reinstall(folder);
+    expect(line).toBe("autostart=none");
+    expect(calls).toEqual([]);
   });
 });
 
