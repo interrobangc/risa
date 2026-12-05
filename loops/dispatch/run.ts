@@ -6,6 +6,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../run-group.mjs";
 import { configPath, inboxStore, loadConfig } from "../config.mjs";
+import { isMain } from "../is-main.mjs";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
 import type { pathsOf } from "./state.ts";
 
@@ -263,3 +264,30 @@ export function endSession(
     return `${word} failed (${(e as NodeJS.ErrnoException).code ?? e})`;
   }
 }
+
+/**
+ * `node run.ts --tab -- CMD [ARGS...]`: a tab opener run under the dispatcher's own limit
+ * (runLimit, RISA-2142), for the openers outside a tick (rotate.sh). Its output is passed on;
+ * one past the limit (a hung osascript: an iTerm dialog) is killed, a line says so, and it
+ * exits 124, so the caller gives up rather than wait with the old session alive.
+ */
+export function tabCli(args: string[], env = process.env) {
+  const at = args.indexOf("--");
+  if (args[0] !== "--tab" || at < 0 || !args[at + 1]) {
+    console.error("run.ts: usage: run.ts --tab -- <command> [args...]");
+    return 2;
+  }
+  const limit = runLimit(env);
+  const r = run(args[at + 1], args.slice(at + 2), { env, timeout: limit });
+  if (r.out) console.log(r.out);
+  if (r.timedOut) {
+    console.error(
+      `the tab opener hung past ${limit / 1000}s and was killed; no tab opened (dismiss any iTerm dialog or restart iTerm2)`,
+    );
+    return 124;
+  }
+  if (r.err) console.error(r.err);
+  return r.code ?? 1;
+}
+
+if (isMain(import.meta.url)) process.exit(tabCli(process.argv.slice(2)));
