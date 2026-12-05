@@ -100,6 +100,7 @@ beforeAll(() => {
     RISA_SESSIONS_DIR: sessions,
     RISA_SESSION: "",
     RISA_LEASE_ROOT: leases,
+    RISA_JOBS_DIR: join(root, "jobs"),
     SAMPLE_STACK_STATE: join(root, "stack-state"),
     SAMPLE_STACK_LOG: log,
   };
