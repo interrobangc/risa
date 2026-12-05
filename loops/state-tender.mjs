@@ -28,8 +28,8 @@
 //   `hub.url` read at that scan, and its tender fact carries the hubNext and hubNow returned.
 //   Either failing is logged (URLs redacted) and never stops it. SIGTERM and SIGINT remove the lock,
 //   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
-//   Each round, on the hub's host (db-dump.mjs isHubHost), when nightlyDue says so from
-//   the dumps folder's state file, it starts `db-dump.mjs nightly` detached (START), the
+//   Each round, on the hub's host (store/db-dump.ts isHubHost), when nightlyDue says so from
+//   the dumps folder's state file, it starts `store/db-dump.ts nightly` detached (START), the
 //   try's time written to the state file first, never awaiting it: a restarted tender reads the
 //   try from the file and starts no second run.
 //
@@ -48,7 +48,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn, loadConfig } from "./config.mjs";
-import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "./db-dump.mjs";
+import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "./store/db-dump.ts";
 import { connect as connectHub, redact, schemaOf } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { NEXT_KIND, TENDER_KIND, stageFromHub } from "./hub-rotate.mjs";

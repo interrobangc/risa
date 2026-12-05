@@ -5,7 +5,7 @@
 // psql on the server's local socket as its owner, in the hub URL's database; readerSteps
 // turns them into the ordered steps, each `ok` (already so) or `do`; reader prints `ok:` or
 // `did:` for each (`would:` on a dry run, which runs only reading commands). Refused with
-// nothing changed: no hub URL, a hub URL that isn't this machine (db-dump.mjs isHubHost), no
+// nothing changed: no hub URL, a hub URL that isn't this machine (store/db-dump.ts isHubHost), no
 // Postgres tools, a local socket that doesn't admit this user as a superuser, no schema
 // `fleet_read` (`risa db migrate` first).
 //
@@ -21,7 +21,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isHubHost } from "./db-dump.mjs";
+import { isHubHost } from "./store/db-dump.ts";
 import { READER_HBA_LINE, appendHba, hbaHas, realRun } from "./store/db-setup.ts";
 import { READER, readerStatements } from "./store/hub-reader.ts";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
