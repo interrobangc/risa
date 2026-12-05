@@ -325,7 +325,9 @@ export function requestLine(
   const role = r.role ? ` --role ${r.role}` : "";
   // The prompt is rendered in a checked assignment first: as an argument, a failing
   // "$(…)" doesn't stop the wrapper, so a task with a bad brief would open with none.
-  return `cd ${sh(main)} && prompt="$(${prompt})" && ${sh(wrapper)} ${r.session} --kind backlog${role} --managed -- --model ${sh(r.model)} --remote-control ${sh(r.remote)} "$prompt"`;
+  // The line execs the wrapper itself: the tab's opener can't put exec before an
+  // assignment (open-session.sh tab_line), and the tab closes when the session ends.
+  return `cd ${sh(main)} && prompt="$(${prompt})" && exec ${sh(wrapper)} ${r.session} --kind backlog${role} --managed -- --model ${sh(r.model)} --remote-control ${sh(r.remote)} "$prompt"`;
 }
 
 /** `s` in at most `n` characters, its end cut to an ellipsis. */
