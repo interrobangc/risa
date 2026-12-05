@@ -1,6 +1,6 @@
 // The tick (moved from loops/dispatch.mjs): one tick of the dispatcher, its asks' answers, the
 // pick, the action and tidy.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   ARCHIVE_DAYS,
@@ -909,8 +909,28 @@ export function tick(
     tabs.saw(r);
     return r;
   };
-  const openTab = (line: string, title: string) =>
-    tabRun([join(bin, "open-session.sh"), "--command", line, "--title", title, "--background"]);
+  /** Whether the launch bin's opener checks a named start (`--claim-wait` in its file): a pinned older one doesn't. */
+  let checks: boolean | undefined;
+  const opensChecked = () => {
+    if (checks === undefined)
+      try {
+        checks = readFileSync(join(bin, "open-session.sh"), "utf8").includes("--claim-wait");
+      } catch {
+        checks = false;
+      }
+    return checks;
+  };
+  /** A tab open; SESSION, given, is its start target (no claim wait: a claim counts as started). */
+  const openTab = (line: string, title: string, session?: string) =>
+    tabRun([
+      join(bin, "open-session.sh"),
+      "--command",
+      line,
+      "--title",
+      title,
+      "--background",
+      ...(session && opensChecked() ? ["--session", session] : []),
+    ]);
   const result = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
     r.ok
       ? r.out.split("\n").pop() || "ok"
@@ -1171,10 +1191,15 @@ export function tick(
         }
         failed = `headless launch failed (${(bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`}); `;
       }
-      const opened = openTab(sessionLine(line), session);
+      const opened = openTab(sessionLine(line), session, session);
       if (opened.ok) {
         restarted();
         out(`  ${session}: ${failed ? `${failed}opened in a tab` : result(opened)}`);
+      } else if (opened.code === 66 && !opened.held) {
+        // It started and ended at once: opened, so the next tick's death check counts the
+        // ended record; the worktree stays.
+        restarted();
+        out(`  ${session}: ${failed}started, but ended at once (${result(opened)}); its death counts`);
       } else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
