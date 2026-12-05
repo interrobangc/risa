@@ -4,7 +4,16 @@
 // in the repo's .loops/.sessions and a fake osascript that records its script
 // and arguments. Nothing here opens a real iTerm2 tab or starts claude.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -18,10 +27,11 @@ import {
   runThrough,
 } from "./open-session.mjs";
 import { namesOf } from "./flavor.mjs";
+import { requestLine } from "./session-requests.mjs";
 import "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -56,13 +66,24 @@ ${status}
 // With $FAKE_CLAIMS set, its tab's session.sh stalls before claude: $FAKE_CLAIM_PID (a
 // live process the test started) holds that name's start claim, with no record (RISA-1961).
 // With $FAKE_RUN set, it runs the tab's own line in the background instead, as the
-// tab's shell would (session.sh on RISA_CLAUDE_BIN), its output in $FAKE_STATE/tab.log.
+// tab's shell would (session.sh on RISA_CLAUDE_BIN), its output in $FAKE_STATE/tab.log:
+// in a process group of its own, as a tab's shell is (its pid in $FAKE_STATE/tab-pids),
+// from the $FAKE_RUN_FROMth tab on, the first one $FAKE_RUN_DELAY_1 seconds late.
+// With $FAKE_FAIL set, it fails with that code.
 const FAKE_OSASCRIPT = `#!/usr/bin/env bash
 echo "osascript $*" >> "$FAKE_LOG"
 printf '%s\\n' "$@" > "$FAKE_STATE/osascript-args"
 cat > "$FAKE_STATE/osascript-script"
-if [[ -n \${FAKE_RUN:-} ]]; then
-  bash -c "$2" </dev/null >>"$FAKE_STATE/tab.log" 2>&1 &
+n=$(( $(cat "$FAKE_STATE/tab-count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$FAKE_STATE/tab-count"
+[[ -z \${FAKE_FAIL:-} ]] || exit "$FAKE_FAIL"
+if [[ -n \${FAKE_RUN:-} ]] && ((n >= \${FAKE_RUN_FROM:-1})); then
+  delay=0
+  ((n != 1)) || delay=\${FAKE_RUN_DELAY_1:-0}
+  set -m
+  bash -c 'sleep "$1"; exec bash -c "$2"' tab "$delay" "$2" </dev/null >>"$FAKE_STATE/tab.log" 2>&1 &
+  echo $! >> "$FAKE_STATE/tab-pids"
+  set +m
 fi
 if [[ -n \${FAKE_STARTS:-} ]]; then
   sleep 30 </dev/null >/dev/null 2>&1 &
@@ -174,10 +195,28 @@ beforeAll(() => {
   git(main, "worktree", "add", "-q", "-b", "slice/auto/1", join(loops, "auto-1"), "prd/auto");
   git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
 }, 60_000);
-afterAll(() => removeTemp(root));
+afterAll(() => {
+  killTabs();
+  removeTemp(root);
+});
+/** Stops every fake tab's process group (a tab's shell is its own group). */
+const killTabs = () => {
+  const f = join(state, "tab-pids");
+  if (!existsSync(f)) return;
+  for (const pid of readFileSync(f, "utf8").split("\n").filter(Boolean)) {
+    try {
+      process.kill(-Number(pid), "SIGKILL");
+    } catch {
+      // already gone
+    }
+  }
+  rmSync(f, { force: true });
+};
 beforeEach(() => {
+  killTabs();
   rmSync(log, { force: true });
   rmSync(join(state, "osascript-args"), { force: true });
+  rmSync(join(state, "tab-count"), { force: true });
   rmSync(join(loops, ".sessions"), { recursive: true, force: true });
 });
 
@@ -964,7 +1003,7 @@ describe("the opened session's start (RISA-1470)", () => {
 
   it("a tab that starts nothing is opened once more, then the opener fails naming the tab", () => {
     const r = open(["auto", "--background"], { RISA_OPEN_START_WAIT: "1" });
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(65);
     expect(calls().match(/^osascript /gm)).toHaveLength(2);
     expect(r.stderr).toMatch(
       /the tab titled prd-auto opened, but prd-auto didn't start within 1s; opening it once more/,
@@ -1093,5 +1132,262 @@ describe("the opened session's start (RISA-1470)", () => {
     expect(printed.status, printed.stderr).toBe(0);
     expect(calls().match(/^osascript /gm)).toHaveLength(1);
     expect(open(["auto", "--session", "x"]).stderr).toMatch(/--session goes with --command/);
+  });
+});
+
+// A fake session.sh for the launcher's tests: NAME PRE CLAIM AFTER [ARGS…]. It keeps its pid
+// and last argument in $FAKE_STATE/wrapper-NAME (a line each run), sleeps PRE seconds, holds
+// NAME's start claim CLAIM seconds (- for none), then AFTER: live (a live record), die:N (a
+// record that ended with N) or hold (keeps the claim, never records).
+const FAKE_WRAPPER = `#!/usr/bin/env bash
+name=$1 pre=$2 claim=$3 after=$4
+dir=$RISA_SESSIONS_DIR
+began=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+echo "$$" >> "$FAKE_STATE/wrapper-$name"
+printf '%s' "\${@: -1}" > "$FAKE_STATE/wrapper-$name.last"
+sleep "$pre"
+if [[ $claim != - ]]; then
+  printf '{"pid":%s,"started":"%s"}' $$ "$began" > "$dir/$name.pending"
+  sleep "$claim"
+fi
+case $after in
+  live) printf '{"pid":%s,"started":"%s"}' $$ "$began" > "$dir/$name.json"; rm -f "$dir/$name.pending"; exec sleep 60 ;;
+  die:*) printf '{"pid":%s,"started":"%s","ended":"%s","exit":%s}' $$ "$began" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "\${after#die:}" > "$dir/$name.json"
+    rm -f "$dir/$name.pending"; exit "\${after#die:}" ;;
+  hold) exec sleep 60 ;;
+esac
+`;
+
+describe("the tab launcher (RISA-2177, RISA-2178)", () => {
+  const sessions = () => join(loops, ".sessions");
+  const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  let wrapper;
+  beforeAll(() => {
+    wrapper = join(root, "fake-wrapper.sh");
+    writeFileSync(wrapper, FAKE_WRAPPER);
+    chmodSync(wrapper, 0o755);
+  });
+  beforeEach(() => {
+    rmSync(join(state, "wrapper-x"), { force: true });
+  });
+  /** Opens session x on the fake wrapper: PRE CLAIM AFTER, with the opener's ARGS and ENV. */
+  const openX = (how, { args = [], env: extra = {}, tail = "" } = {}) =>
+    runGroup(
+      "bash",
+      [
+        join(main, "loops/prd.sh"),
+        "open",
+        "--command",
+        `cd ${root} && ${wrapper} x ${how}${tail}`,
+        "--title",
+        "x",
+        "--session",
+        "x",
+        "--background",
+        ...args,
+      ],
+      {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, FAKE_RUN: "1", RISA_OPEN_SETTLE: "0", RISA_OPEN_START_WAIT: "2", ...extra },
+      },
+    );
+  /** The wrapper's runs: its pid each. */
+  const runs = () =>
+    existsSync(join(state, "wrapper-x"))
+      ? readFileSync(join(state, "wrapper-x"), "utf8").split("\n").filter(Boolean)
+      : [];
+  const tabs = () => calls().match(/^osascript /gm)?.length ?? 0;
+  const files = (ext) => readdirSync(sessions()).filter((f) => f.startsWith("x.") && f.endsWith(ext));
+  const ranPid = () => Number(readFileSync(join(sessions(), files(".ran")[0]), "utf8").trim());
+
+  it("the tab's line is a short exec bash <launcher>, and the session starts from it with the wrapper's pid recorded", () => {
+    const r = openX("0 - live");
+    expect(r.status, r.stderr).toBe(0);
+    expect(tabCommand()).toMatch(/^exec bash \S+\/\.sessions\/x\.\d+-1\.launch$/);
+    expect(tabs()).toBe(1);
+    expect(runs()).toHaveLength(1);
+    expect(ranPid()).toBe(Number(runs()[0]));
+  });
+
+  it("a tab that runs nothing gets a second, which starts the session once; a long command reaches it whole", () => {
+    const long = "y".repeat(5000);
+    const r = openX("0 - live", { env: { FAKE_RUN_FROM: "2", RISA_OPEN_START_WAIT: "1" }, tail: ` ${long}` });
+    expect(r.status, r.stderr).toBe(0);
+    expect(tabs()).toBe(2);
+    expect(runs()).toHaveLength(1);
+    expect(readFileSync(join(state, "wrapper-x.last"), "utf8")).toBe(long);
+    expect(files(".revoked")).toHaveLength(1);
+  });
+
+  it("a first tab that runs its line only after the reopened session is live runs nothing", () => {
+    const r = openX("0 - live", { env: { FAKE_RUN_DELAY_1: "3", RISA_OPEN_START_WAIT: "1" } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(tabs()).toBe(2);
+    sleepMs(4000);
+    expect(runs()).toHaveLength(1);
+  });
+
+  it("a launcher run late in the first window still gets a full wait and starts, with one tab", () => {
+    const r = openX("2.5 - live", { env: { FAKE_RUN_DELAY_1: "3.5", RISA_OPEN_START_WAIT: "5" } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(tabs()).toBe(1);
+    expect(runs()).toHaveLength(1);
+  });
+
+  it("a tab that ran its line but whose session would start after the wait is refused, one tab, its process stopped", () => {
+    const r = openX("4 - live", { env: { RISA_OPEN_START_WAIT: "1" } });
+    expect(r.status).toBe(65);
+    expect(r.stderr).toMatch(/the tab ran its line, but x didn't start/);
+    expect(tabs()).toBe(1);
+    const pid = Number(runs()[0]);
+    sleepMs(5000);
+    expect(alive(pid)).toBe(false);
+    expect(existsSync(join(sessions(), "x.json"))).toBe(false);
+  });
+
+  it("a claim followed by a death fails the open as ended at once; without --claim-wait a claim opens at once", () => {
+    const died = openX("0 1 die:3", { args: ["--claim-wait", "10"] });
+    expect(died.status).toBe(66);
+    expect(died.stderr).toMatch(/ended at once \(exit 3\)/);
+    rmSync(sessions(), { recursive: true, force: true });
+    killTabs();
+    const t0 = Date.now();
+    const claimed = openX("0 5 live", { env: { RISA_OPEN_START_WAIT: "20" } });
+    expect(claimed.status, claimed.stderr).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(5000);
+  });
+
+  it("with --claim-wait, a claim held past the start wait waits for its record, stopping nothing", () => {
+    const r = openX("0 4 live", { args: ["--claim-wait", "20"], env: { RISA_OPEN_START_WAIT: "1" } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(tabs()).toBe(1);
+    expect(alive(Number(runs()[0]))).toBe(true);
+  });
+
+  it("with --claim-wait, a claim still held past it exits 67, its wrapper left running", () => {
+    const r = openX("0 30 hold", { args: ["--claim-wait", "2"], env: { RISA_OPEN_START_WAIT: "1" } });
+    expect(r.status).toBe(67);
+    const pid = Number(runs()[0]);
+    expect(r.stderr).toContain(`x still starting 2s after its claim (pid ${pid})`);
+    expect(alive(pid)).toBe(true);
+  });
+
+  it("a tab host failing on its own exits 1", () => {
+    const r = openX("0 - live", { env: { FAKE_FAIL: "2" } });
+    expect(r.status).toBe(1);
+  });
+
+  it("a TERM to the opener before the tab runs its line revokes the launcher: the tab runs nothing after", () => {
+    const opener = spawnGroup(
+      "bash",
+      [
+        join(main, "loops/open-session.sh"),
+        "--command",
+        `${wrapper} x 0 - live`,
+        "--title",
+        "x",
+        "--session",
+        "x",
+        "--background",
+      ],
+      {
+        cwd: main,
+        stdio: "ignore",
+        env: { ...env, FAKE_RUN: "1", FAKE_RUN_DELAY_1: "3", RISA_OPEN_START_WAIT: "20" },
+      },
+    );
+    for (let i = 0; i < 40 && tabs() === 0; i++) sleepMs(100);
+    sleepMs(500);
+    process.kill(opener.pid, "SIGTERM");
+    sleepMs(4000);
+    expect(runs()).toHaveLength(0);
+    expect(files(".revoked")).toHaveLength(1);
+    expect(files(".launch")).toHaveLength(0);
+  });
+
+  it("a launcher run past its deadline (its opener killed outright) starts nothing and renames itself revoked", () => {
+    const opener = spawnGroup(
+      "bash",
+      [
+        join(main, "loops/open-session.sh"),
+        "--command",
+        `${wrapper} x 0 - live`,
+        "--title",
+        "x",
+        "--session",
+        "x",
+      ],
+      { cwd: main, stdio: "ignore", env: { ...env, RISA_OPEN_START_WAIT: "20" } },
+    );
+    for (let i = 0; i < 40 && tabs() === 0; i++) sleepMs(100);
+    opener.stopGroup();
+    const [launcher] = files(".launch");
+    expect(launcher).toBeDefined();
+    // The clock past the deadline (written plus the start wait plus 10s).
+    const later = join(root, "later-bin");
+    mkdirSync(later, { recursive: true });
+    writeFileSync(join(later, "date"), `#!/bin/sh\necho $(( $(/bin/date +%s) + 60 ))\n`);
+    chmodSync(join(later, "date"), 0o755);
+    const r = spawnSync("bash", [join(sessions(), launcher)], {
+      encoding: "utf8",
+      env: { ...env, PATH: `${later}:${env.PATH}` },
+    });
+    expect(r.status).toBe(0);
+    expect(runs()).toHaveLength(0);
+    expect(files(".revoked")).toHaveLength(1);
+  });
+
+  it("a session request's real line, with a brief and without, runs the wrapper with its rendered prompt last", () => {
+    const bin = join(root, "request-bin");
+    mkdirSync(bin, { recursive: true });
+    const reqWrapper = join(bin, "session.sh");
+    writeFileSync(reqWrapper, `#!/usr/bin/env bash\nexec ${wrapper} x 0 - live "\${@: -1}"\n`);
+    writeFileSync(join(bin, "prompt.sh"), `#!/usr/bin/env bash\necho "the steps: $*"\n`);
+    chmodSync(reqWrapper, 0o755);
+    chmodSync(join(bin, "prompt.sh"), 0o755);
+    const sh = (s) => `'${s}'`;
+    for (const [i, brief] of [
+      [1, "/b.md"],
+      [2, undefined],
+    ]) {
+      killTabs();
+      rmSync(sessions(), { recursive: true, force: true });
+      const request = {
+        id: "r1",
+        kind: "backlog",
+        name: "tides",
+        session: "backlog-tides",
+        remote: "backlog - tides",
+        model: "opus",
+        ...(brief ? { brief } : {}),
+      };
+      const line = requestLine({ request, main: bin, wrapper: reqWrapper, sh });
+      const r = runGroup(
+        "bash",
+        [
+          join(main, "loops/prd.sh"),
+          "open",
+          "--command",
+          line,
+          "--title",
+          "x",
+          "--session",
+          "x",
+          "--background",
+        ],
+        {
+          cwd: main,
+          encoding: "utf8",
+          env: { ...env, FAKE_RUN: "1", RISA_OPEN_SETTLE: "0", RISA_OPEN_START_WAIT: "5" },
+        },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      expect(readFileSync(join(state, "wrapper-x.last"), "utf8")).toBe(
+        brief ? "the steps: backlog --brief /b.md" : "the steps: backlog",
+      );
+      expect(runs()).toHaveLength(i);
+      expect(ranPid()).toBe(Number(runs()[i - 1]));
+    }
   });
 });
