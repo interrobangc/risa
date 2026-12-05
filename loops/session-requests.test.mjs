@@ -19,7 +19,6 @@ import {
   requestLine,
   requestNotice,
   settleRequest,
-  stampRequest,
   validName,
 } from "./session-requests.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
@@ -563,19 +562,18 @@ describe("session wait", () => {
   };
   beforeEach(() => rmSync(sessions(), { recursive: true, force: true }));
 
-  it("is confirmed by a live record started at or after openingAt", () => {
+  // An older file (no openingAt) isn't watched: its session's record confirms it.
+  it("confirms an older file by a live record started at or after its doneAt", () => {
     const r = createRequest(dir, { name: "up" });
-    stampRequest(dir, r.id);
     settleRequest(dir, r.id, { state: "opened" });
     liveRecord("backlog-up");
     const w = wait(r.id, "--timeout", "5");
     expect([w.status, w.stdout.trim()]).toEqual([0, "confirmed"]);
   });
 
-  it("is confirmed by a record that ended with exit 0, not by one from before openingAt", () => {
+  it("confirms an older file by a record that ended with exit 0, not by one from before its doneAt", () => {
     const r = createRequest(dir, { name: "done" });
-    stampRequest(dir, r.id, Date.now() + 60_000);
-    settleRequest(dir, r.id, { state: "opened" });
+    settleRequest(dir, r.id, { state: "opened", now: Date.now() + 60_000 });
     mkdirSync(sessions(), { recursive: true });
     const ended = (started) => ({ pid: 1, started, ended: started, exit: 0 });
     writeFileSync(join(sessions(), "backlog-done.json"), JSON.stringify(ended(new Date().toISOString())));
@@ -587,9 +585,8 @@ describe("session wait", () => {
     expect(wait(r.id, "--timeout", "0").status).toBe(0);
   });
 
-  it("exits 1 when its session's record ended with a failure", () => {
+  it("fails an older file whose session's record ended with a failure", () => {
     const r = createRequest(dir, { name: "crash" });
-    stampRequest(dir, r.id);
     settleRequest(dir, r.id, { state: "opened" });
     mkdirSync(sessions(), { recursive: true });
     const at = new Date(Date.now() + 60_000).toISOString();
