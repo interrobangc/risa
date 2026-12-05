@@ -1,4 +1,4 @@
-// `risa db cutover digests | machines | answers` (loops/db-cutover.mjs, fleet-state-2-2 slice
+// `risa db cutover digests | machines | answers` (loops/store/db-cutover.ts, fleet-state-2-2 slice
 // 6): a temp bare repo standing in for the inbox store, with two projects' digests and
 // answers files and two machines' records, and a `pglite:` hub folder shared by the tests
 // (each test empties its tables). The first release is injected (`first`): no test reads
@@ -8,13 +8,13 @@ import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { cutover } from "./db-cutover.mjs";
-import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { cutover } from "./db-cutover.ts";
+import { CLAIMS_FILE, renderClaims } from "../fleet-claims.mjs";
+import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
+import { MARKER_FILE, markerText, parseMarker } from "../live-backend.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 const T0 = "2026-11-30T09:00:00.000Z";
 const NOW = Date.parse(T0);

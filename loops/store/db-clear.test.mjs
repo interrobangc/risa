@@ -1,4 +1,4 @@
-// `risa db clear <kind>` (loops/db-cutover.mjs clear, and its verb in db-cli.mjs;
+// `risa db clear <kind>` (loops/store/db-cutover.ts clear, and its verb in db-cli.mjs;
 // fleet-state-3-5, RISA-1407): a temp bare repo standing in for the inbox store, a
 // `pglite:` hub folder shared by the tests (each test resets the rows it reads), and a hub
 // that doesn't answer. All projects, machines and messages are fictional.
@@ -7,18 +7,18 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, renameSync, writeF
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIRST_RECORDS_RELEASE, clear, cutover } from "./db-cutover.mjs";
-import { CLAIMS_FILE, parseClaims, renderClaims } from "./fleet-claims.mjs";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { OPS, recordsSchema } from "./hub-ops.mjs";
-import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
-import { parseQueue, renderQueue, storeFileFor } from "./messages.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { FIRST_RECORDS_RELEASE, clear, cutover } from "./db-cutover.ts";
+import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet-claims.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../hub-db.mjs";
+import { OPS, recordsSchema } from "../hub-ops.mjs";
+import { MARKER_FILE, markerText, parseMarker } from "../live-backend.mjs";
+import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-temp.mjs";
 
-const DB_CLI = fileURLToPath(new URL("./db-cli.mjs", import.meta.url));
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const DB_CLI = fileURLToPath(new URL("../db-cli.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("../fleet.mjs", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const T0 = "2026-11-30T09:00:00.000Z";
