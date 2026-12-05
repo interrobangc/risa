@@ -20,7 +20,8 @@
 // `list --json` and the registry's; it writes nothing. The main checkout is
 // the repo this file is in. Env: TRUNK (dev), RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
-// (7: an ended job older than this is safe; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
+// (an ended job older than its state's keep is safe: done 1 day; failed, stopped
+// and lost 3; this sets one for all; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
 // finish.mjs (landedTopics, landedWithCode), the live claudes from `ps` and
 // each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
@@ -181,12 +182,12 @@ export function collectQuarantineDone(/** @type {string} */ main) {
   }
 }
 
-/** Days an ended job's files are kept (RISA_JOB_KEEP_DAYS). */
-export const JOB_KEEP_DAYS = 7;
+/** Days an ended job's files are kept, by its end state (RISA_JOB_KEEP_DAYS overrides all). */
+export const JOB_KEEP_DAYS = { done: 1, failed: 3, stopped: 3, lost: 3 };
 
 /**
- * The ended jobs past the keep (RISA_JOB_KEEP_DAYS, else 7 days) in the jobs dir, each
- * with its files; none when the folder can't be found.
+ * The ended jobs past their state's keep (JOB_KEEP_DAYS, or RISA_JOB_KEEP_DAYS for
+ * every state) in the jobs dir, each with its files; none when the folder can't be found.
  * @param {string} main @param {Record<string, string | undefined>} env @param {number} now
  */
 export function collectOldJobs(main, env, now) {
@@ -197,7 +198,11 @@ export function collectOldJobs(main, env, now) {
     return [];
   }
   const raw = env.RISA_JOB_KEEP_DAYS;
-  const days = raw && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : JOB_KEEP_DAYS;
+  const set = raw && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
+  const keeps =
+    set === null
+      ? JOB_KEEP_DAYS
+      : /** @type {typeof JOB_KEEP_DAYS} */ ({ done: set, failed: set, stopped: set, lost: set });
   const records = readJobs(dir).map((r) => {
     try {
       return { ...r, written: statSync(join(dir, `${r.id}.json`)).mtimeMs };
@@ -205,15 +210,17 @@ export function collectOldJobs(main, env, now) {
       return r;
     }
   });
-  return oldJobs(records, now, days * 86400_000, {
+  return oldJobs(records, now, Math.min(...Object.values(keeps)) * 86400_000, {
     alive: runnerAlive,
     groupAlive: workAlive(env, main),
-  }).map((j) => ({
-    id: j.id,
-    state: j.state,
-    age: ageOf(j.ageMs),
-    paths: [join(dir, `${j.id}.result.json`), join(dir, `${j.id}.log`), join(dir, `${j.id}.json`)],
-  }));
+  })
+    .filter((j) => j.ageMs > keeps[/** @type {keyof typeof keeps} */ (j.state)] * 86400_000)
+    .map((j) => ({
+      id: j.id,
+      state: j.state,
+      age: ageOf(j.ageMs),
+      paths: [join(dir, `${j.id}.result.json`), join(dir, `${j.id}.log`), join(dir, `${j.id}.json`)],
+    }));
 }
 
 /**
