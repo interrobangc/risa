@@ -68,7 +68,7 @@ ${status}
 // With $FAKE_RUN set, it runs the tab's own line in the background instead, as the
 // tab's shell would (session.sh on RISA_CLAUDE_BIN), its output in $FAKE_STATE/tab.log:
 // in a process group of its own, as a tab's shell is (its pid in $FAKE_STATE/tab-pids),
-// from the $FAKE_RUN_FROMth tab on, the first one $FAKE_RUN_DELAY_1 seconds late.
+// with a watchdog of its own, from the $FAKE_RUN_FROMth tab on, the first one $FAKE_RUN_DELAY_1 seconds late.
 // With $FAKE_FAIL set, it fails with that code.
 const FAKE_OSASCRIPT = `#!/usr/bin/env bash
 echo "osascript $*" >> "$FAKE_LOG"
@@ -81,7 +81,11 @@ if [[ -n \${FAKE_RUN:-} ]] && ((n >= \${FAKE_RUN_FROM:-1})); then
   delay=0
   ((n != 1)) || delay=\${FAKE_RUN_DELAY_1:-0}
   set -m
-  bash -c 'sleep "$1"; exec bash -c "$2"' tab "$delay" "$2" </dev/null >>"$FAKE_STATE/tab.log" 2>&1 &
+  # Its own watchdog, as test-temp.mjs's groups have: the group is killed once the test's
+  # process ($FAKE_TEST_PID) is gone, and after 90s at most, so nothing outlives a killed test.
+  bash -c '( for ((i = 0; i < 90; i++)); do kill -0 "$FAKE_TEST_PID" 2>/dev/null || break; sleep 1; done
+    kill -KILL -- -$$ ) </dev/null >/dev/null 2>&1 &
+    sleep "$1"; exec bash -c "$2"' tab "$delay" "$2" </dev/null >>"$FAKE_STATE/tab.log" 2>&1 &
   echo $! >> "$FAKE_STATE/tab-pids"
   set +m
 fi
@@ -149,6 +153,7 @@ beforeAll(() => {
     PATH: `${bin}:${process.env.PATH}`,
     FAKE_LOG: log,
     FAKE_STATE: state,
+    FAKE_TEST_PID: String(process.pid),
     TRUNK: "dev",
     RISA_CLAUDE_PROJECTS: projects,
     RISA_ITERM_APP: iterm,
