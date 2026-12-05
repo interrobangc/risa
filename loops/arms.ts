@@ -244,10 +244,10 @@ const wait: Command = (_word, args, h, start) => {
   return startScript(start, "lease.sh", ["wait", kind, ...rest], env);
 };
 
-/** queue: queue.mjs, under the work switch. */
+/** queue: dispatch/queue.ts, under the work switch. */
 const queue: Command = (_word, args, h, start) => {
   const env = handedOn(h);
-  return workOff("queue", h, env) ?? startNode(start, "queue.mjs", args, env);
+  return workOff("queue", h, env) ?? startNode(start, "dispatch/queue.ts", args, env);
 };
 
 /** slice: new.sh's slice, under the work switch. */

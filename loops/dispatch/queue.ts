@@ -7,21 +7,21 @@
 // The move is the registry's move (`<topic> --first`; one backlog commit on
 // dev); a topic already first isn't moved again. Nothing waits and nothing is
 // started here: the dispatcher (dispatch.mjs) does the starting.
-import { toolCmd } from "./config.mjs";
+import { toolCmd } from "../config.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { lockHolder, mainCheckout, pathsOf, readState } from "./dispatch.mjs";
+import { isMain } from "../is-main.mjs";
+import { lockHolder, mainCheckout, pathsOf, readState } from "./index.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BACKLOG = join(HERE, "../backlog/backlog.mjs");
+const BACKLOG = join(HERE, "../../backlog/backlog.mjs");
 
 /** The line queue prints, from whether a dispatcher runs (its pid) and whether it is paused. */
 export function queueLine(
-  /** @type {string} */ topic,
-  /** @type {{ pid: number | null, paused?: { why?: string } | null, moved: boolean }} */ s,
-) {
+  topic: string,
+  s: { pid: number | null; paused?: { why?: string } | null; moved: boolean },
+): string {
   const where = s.moved
     ? `${topic} is first in the PRD registry now`
     : `${topic} is already first in the PRD registry`;
@@ -33,7 +33,7 @@ export function queueLine(
   return `${where}: the dispatcher (pid ${s.pid}) takes it as soon as it may run (${toolCmd.prd} dispatch --dry-run says why not).${paused}`;
 }
 
-const backlog = (/** @type {string[]} */ args) => {
+const backlog = (args: string[]) => {
   const r = spawnSync("node", [BACKLOG, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };
@@ -60,7 +60,7 @@ function main() {
     console.error(`${toolCmd.prd}: ${listed.err || listed.out}`);
     process.exit(1);
   }
-  const rows = /** @type {{ topic: string }[]} */ (JSON.parse(listed.out));
+  const rows = JSON.parse(listed.out) as { topic: string }[];
   if (!rows.some((r) => r.topic === topic)) {
     console.error(
       `${toolCmd.prd}: no PRD row "${topic}" (add it with ${toolCmd.backlog} prd add ${topic} --first)`,

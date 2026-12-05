@@ -150,7 +150,7 @@ import {
   relink,
   versionParts,
 } from "../loops/link-check.mjs";
-import { optionalPeers } from "../loops/install.mjs";
+import { autostartScript, optionalPeers } from "../loops/install.mjs";
 import { probeAllowed } from "../loops/drain.mjs";
 import { runClaude, writerDrain } from "../loops/fleet-brief.mjs";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/format-check.mjs";
@@ -1469,7 +1469,7 @@ function linkLine(version, dir, noLink) {
 
 /**
  * After a relink (RISA-1463): an installed autostart job that runs another release's
- * watchdog (the install's own autostart.mjs's otherRelease) is reinstalled from the
+ * watchdog (the release's autostart installer's otherRelease, autostartScript) is reinstalled from the
  * install, in the job's own project dir (jobMainOf), as step=autostart job now runs
  * v<version>; a failure is a step line too, never the ship's. No job, or one on this
  * release: null (nothing else installs one).
@@ -1477,8 +1477,8 @@ function linkLine(version, dir, noLink) {
  * @returns {Promise<string | null>}
  */
 async function autostartLine(version, dir) {
-  const script = join(dir, "loops", "autostart.mjs");
-  if (!existsSync(script)) return null;
+  const script = autostartScript(join(dir, "loops"));
+  if (!script) return null;
   /** @type {any} */
   let a;
   try {

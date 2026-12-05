@@ -60,8 +60,8 @@
 //     order kept (editJsonFile). The real path of from is handled the same way. The new
 //     names are to's real path's (Claude keys a folder by it), so a fleet folder under a
 //     link gets the entries and keys Claude looks up there.
-//   - autostart: with the job's main at the start a moved project's old path, `node <its
-//     tool folder>/autostart.mjs install --main <to>` in to (done when the job's main is
+//   - autostart: with the job's main at the start a moved project's old path, `node <the
+//     release's autostart installer in its tool folder> install --main <to>` in to (done when the job's main is
 //     to and it is loaded as it was); else, loaded at the start, it is loaded again.
 //   - doc: WRITEDOC(root) (workspace.mjs's writeFleetDoc): `kept` on the result when the
 //     fleet folder's CLAUDE.md is the user's. No WRITEDOC: done.
@@ -92,6 +92,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { folderPath } from "./account-links.mjs";
 import { jobMainOf, jobToolOf, LABEL, where } from "./autostart.mjs";
 import { configIn, configPath, loadConfig } from "./config.mjs";
+import { autostartScript } from "./install.mjs";
 import { claudeHome, claudeState, projectFolder } from "./host.mjs";
 import { accountsOf, machineConfigPath } from "./machine.mjs";
 import { servicesPath } from "./service-config.mjs";
@@ -896,9 +897,11 @@ function doAutostart(/** @type {Journal} */ journal, /** @type {Env} */ env) {
   if (now?.main === moved.to && now.loaded === start.loaded) return "done";
   if (!start.tool)
     throw new Error(`the job's file names no prd.sh to find its release by: risa autostart install`);
-  const script = join(start.tool, "autostart.mjs");
-  if (!existsSync(script))
-    throw new Error(`${script} is gone: risa install <version>, then risa autostart install`);
+  const script = autostartScript(start.tool);
+  if (!script)
+    throw new Error(
+      `${join(start.tool, "autostart.mjs")} is gone: risa install <version>, then risa autostart install`,
+    );
   // The child's job label comes from its config, as LABEL here did from this process's.
   const own = /** @type {NodeJS.ProcessEnv} */ ({ ...process.env, ...env, RISA_CONFIG: configPath() });
   delete own.RISA_CONFIG_FOUND;

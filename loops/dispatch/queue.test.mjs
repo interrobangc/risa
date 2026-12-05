@@ -1,4 +1,4 @@
-// `pnpm prd queue <topic>` (queue.mjs) against a throwaway repo with the loops
+// `pnpm prd queue <topic>` (dispatch/queue.ts) against a throwaway repo with the loops
 // and backlog scripts copied in: it moves the registry row first and returns
 // with one line. A dispatcher is only its lock (this test's own pid); nothing
 // here starts a session, a worktree or a dispatcher.
@@ -14,10 +14,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { queueLine } from "./queue.mjs";
-import "./config-fixture.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { queueLine } from "./queue.ts";
+import "../config-fixture.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -49,7 +49,7 @@ beforeAll(() => {
     git(main, "config", k, v);
   for (const d of ["loops", "backlog"]) {
     mkdirSync(join(main, d), { recursive: true });
-    const from = join(HERE, "..", d);
+    const from = join(HERE, "../..", d);
     for (const f of readdirSync(from).filter(loopsCopyFilter)) copyFileSync(join(from, f), join(main, d, f));
     if (d === "loops") copyLoopsFolders(join(main, d));
   }
