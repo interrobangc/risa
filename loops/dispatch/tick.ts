@@ -79,6 +79,7 @@ import {
   processLines,
   pushStep,
   requestStep,
+  watchStep,
   settleKeepAnswers,
   stuckStep,
 } from "./steps.ts";
@@ -867,19 +868,27 @@ export function tick(
 
   // Session requests: after the keep-alive (a kept session it opens counts), before starts.
   const requested = (dry: boolean) => {
+    // The start watch first: its confirm and fail run through a usage limit and another
+    // machine's home; only its retry (a reopen) waits behind them.
+    let watched = false;
+    try {
+      watched = watchStep(p, g, { dryRun: dry, env, out, retry: !limited && !homeBlocked });
+    } catch (e) {
+      out(`session watch: ${e instanceof Error ? e.message : String(e)}`);
+    }
     // Limited: a request waits until the reset (opening it would spend extra usage).
-    if (limited) return false;
+    if (limited) return watched;
     // Another machine's home: a requested session (backlog-kind, the only kind) waits with the rest.
     if (homeBlocked) {
       if (dry) out(`session request: waits (${homeBlocked})`);
-      return false;
+      return watched;
     }
     try {
       const starting = keepDecisions.filter((d) => d.action === "open").map((d) => d.kind);
-      return requestStep(p, g, { dryRun: dry, env, out, starting });
+      return requestStep(p, g, { dryRun: dry, env, out, starting }) || watched;
     } catch (e) {
       out(`session request: ${e instanceof Error ? e.message : String(e)}`);
-      return false;
+      return watched;
     }
   };
 

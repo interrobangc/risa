@@ -4,8 +4,8 @@
 //
 //   session request backlog|researcher|task <name> [--brief <file>] [--model <m>]
 //   session requests [--json]     pending ones, then those settled in the last day
-//   session wait <rN> [--timeout s]   until the request's session is confirmed
-//                                 (exit 0), refused or failed (1), or the timeout (2)
+//   session wait <rN> [--timeout s]   until the start watch confirms the request's
+//                                 session (exit 0), refused or failed (1), or the timeout (2)
 //
 // One JSON file per request in the main checkout's .loops/.requests
 // (RISA_REQUESTS_DIR): { id, kind, name, session (backlog-<name>), remote
@@ -52,6 +52,7 @@ import {
   ancestorClaude,
   claudeName,
   isLive,
+  START_CONFIRM_MS,
   processOf,
   processTable,
   readRecord,
@@ -66,8 +67,8 @@ export const DEFAULT_REQUEST_MODEL = "opus";
 export const DEFAULT_TASK_MODEL = "sonnet";
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
 export const ROLES = /** @type {const} */ (["researcher", "task"]);
-/** How long an opened request's session has to be confirmed started, from its openingAt. */
-export const START_CONFIRM_MS = 3 * 60_000;
+/** How long an opened request's session has to be confirmed started, from its openingAt (sessions.mjs's). */
+export { START_CONFIRM_MS };
 /** How often `session wait` reads the request and its session's record. */
 const WAIT_POLL_MS = 1000;
 /** How long a settled request stays listed. */
@@ -402,11 +403,138 @@ const listLine = (/** @type {SessionRequest} */ r) =>
 /** A stamp's whole second: session records stamp theirs to the second. */
 const secondOf = (/** @type {string | undefined} */ at) => Math.floor(Date.parse(at ?? "") / 1000);
 
+/** How long a session's record must live to confirm its start (or end with exit 0 sooner). */
+export const CONFIRM_LIVED_MS = 60_000;
+/** Past this from openingAt a no-record miss is never reopened: the watch ran late. */
+export const WATCH_LATE_MS = 15 * 60_000;
+
 /**
- * What `session wait` says of a request now, or null while it waits (pending, or
- * opened and its session not seen started). Confirmed: the session's record
- * started at or after the request's openingAt (an older file's doneAt) and is
- * live, or ended with exit 0; such a record that ended otherwise fails it.
+ * @typedef {{ name: string, record: import("./sessions.mjs").SessionRecord, live: boolean }} WatchRecord
+ * @typedef {{ name: string, pid: number, started: string, live: boolean }} WatchClaim
+ *   a start claim as written (sessions.mjs readPending), live while its wrapper is
+ * @typedef {{ action: "confirm" | "wait" | "retry" | "fail", request: SessionRequest, why: string }} WatchDecision
+ */
+
+/**
+ * The start watch, pure: per opened request with openingAt and no confirmedAt (a
+ * file without openingAt is never watched), what this tick does with it. Only
+ * its session's record started at or after openingAt counts, cut to the second
+ * as records stamp `started`. confirm: the record lived CONFIRM_LIVED_MS (live,
+ * or ended that long after its start whatever its exit), or ended with exit 0;
+ * wait: a live record younger than that, a claim held by a live wrapper younger
+ * than START_CONFIRM_MS, or nothing yet inside START_CONFIRM_MS of openingAt; a
+ * miss (a record that ended non-zero sooner, or nothing past START_CONFIRM_MS
+ * and within WATCH_LATE_MS) is a retry, or a fail once retried. fail without a
+ * retry: nothing past WATCH_LATE_MS (the watch ran late), a claim whose wrapper
+ * died with no record, or one held past START_CONFIRM_MS from the claim (its
+ * wrapper is left running).
+ * @param {{ requests?: SessionRequest[], sessions?: WatchRecord[], claims?: WatchClaim[], now: number }} facts
+ * @returns {WatchDecision[]}
+ */
+export function watchDecision({ requests = [], sessions = [], claims = [], now }) {
+  /** @type {WatchDecision[]} */
+  const out = [];
+  for (const request of requests) {
+    if (request.state !== "opened" || !request.openingAt || request.confirmedAt) continue;
+    const since = secondOf(request.openingAt);
+    if (Number.isNaN(since)) continue;
+    const at = since * 1000;
+    const miss = (/** @type {string} */ why) =>
+      out.push(
+        request.retried
+          ? { action: "fail", request, why: `no session confirmed within 3 minutes, twice: ${why}` }
+          : { action: "retry", request, why },
+      );
+    const s = sessions.find((x) => x.name === request.session && secondOf(x.record.started) >= since);
+    if (s) {
+      const started = secondOf(s.record.started) * 1000;
+      if (s.live) {
+        if (now - started >= CONFIRM_LIVED_MS)
+          out.push({ action: "confirm", request, why: "live 60 seconds" });
+        else out.push({ action: "wait", request, why: "live, not yet 60 seconds" });
+        continue;
+      }
+      const ended = s.record.ended ? secondOf(s.record.ended) * 1000 : NaN;
+      if (ended - started >= CONFIRM_LIVED_MS)
+        out.push({
+          action: "confirm",
+          request,
+          why: `lived ${Math.round((ended - started) / 1000)} seconds`,
+        });
+      else if (s.record.ended && s.record.exit === 0)
+        out.push({ action: "confirm", request, why: "ended with exit 0" });
+      else miss(`${request.session} ended with exit ${s.record.exit ?? "unknown"}`);
+      continue;
+    }
+    const c = claims.find((x) => x.name === request.session && secondOf(x.started) >= since);
+    if (c?.live) {
+      if (now - secondOf(c.started) * 1000 > START_CONFIRM_MS)
+        out.push({ action: "fail", request, why: `still starting 3 minutes after its claim (pid ${c.pid})` });
+      else out.push({ action: "wait", request, why: `its wrapper (pid ${c.pid}) is starting it` });
+      continue;
+    }
+    if (c) {
+      out.push({
+        action: "fail",
+        request,
+        why: `its start claim's wrapper (pid ${c.pid}) died with no record`,
+      });
+      continue;
+    }
+    if (now - at > WATCH_LATE_MS)
+      out.push({ action: "fail", request, why: "no record found; the watch ran late" });
+    else if (now - at > START_CONFIRM_MS) miss("no session confirmed within 3 minutes");
+    else out.push({ action: "wait", request, why: "no record yet" });
+  }
+  return out;
+}
+
+/**
+ * Writes the watch's decisions, each only while its file still reads as decided
+ * on (opened, unconfirmed, the same openingAt to the second): confirm stamps
+ * confirmedAt; retry puts it back to pending with retried 1 (the request step
+ * reopens it); fail settles it failed with why. A wait writes nothing. Returns
+ * the decisions written.
+ * @param {string} dir
+ * @param {WatchDecision[]} decisions
+ * @param {number} now
+ */
+export function applyWatch(dir, decisions, now = Date.now()) {
+  /** @type {WatchDecision[]} */
+  const done = [];
+  for (const d of decisions) {
+    if (d.action === "wait") continue;
+    const file = join(dir, `${d.request.id}.json`);
+    /** @type {SessionRequest} */
+    let current;
+    try {
+      current = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (
+      current.state !== "opened" ||
+      current.confirmedAt ||
+      secondOf(current.openingAt) !== secondOf(d.request.openingAt)
+    )
+      continue;
+    if (d.action === "confirm")
+      writeRequest(dir, file, { ...current, confirmedAt: new Date(now).toISOString() });
+    else if (d.action === "retry") {
+      const { doneAt: _done, why: _why, ...rest } = current;
+      writeRequest(dir, file, { ...rest, state: "pending", retried: 1 });
+    } else settleRequest(dir, d.request.id, { state: "failed", why: d.why, now });
+    done.push(d);
+  }
+  return done;
+}
+
+/**
+ * What `session wait` says of a request now, or null while it waits (pending, a
+ * retry, or opened and not yet confirmed). A stamped request (openingAt) is
+ * confirmed only by the start watch's confirmedAt. An older file is not watched:
+ * its session's record started at or after its doneAt and live, or ended with
+ * exit 0, confirms it; such a record that ended otherwise fails it.
  * @param {SessionRequest} r
  * @param {import("./sessions.mjs").SessionRecord | null} record the session's record
  * @param {boolean} live whether that record is live (sessions.mjs isLive)
@@ -417,7 +545,8 @@ export function waitOutcome(r, record, live) {
     return { code: 1, line: `${r.state}: ${r.why ?? "no reason given"}` };
   if (r.state !== "opened") return null;
   if (r.confirmedAt) return { code: 0, line: "confirmed" };
-  const since = secondOf(r.openingAt ?? r.doneAt);
+  if (r.openingAt) return null;
+  const since = secondOf(r.doneAt);
   if (!record || Number.isNaN(since) || !(secondOf(record.started) >= since)) return null;
   if (live || (record.ended && record.exit === 0)) return { code: 0, line: "confirmed" };
   // Its session ended with a failure: nothing more will start for this open.
@@ -450,7 +579,7 @@ async function waitFor(/** @type {string} */ dir, /** @type {string[]} */ args) 
         throw new RequestError(`no request ${id}`);
       throw e;
     }
-    const record = r.state === "opened" ? readRecord(sessionsDir, r.session) : null;
+    const record = r.state === "opened" && !r.openingAt ? readRecord(sessionsDir, r.session) : null;
     const live = Boolean(record?.pid && isLive(record, processOf(/** @type {number} */ (record.pid))));
     const outcome = waitOutcome(r, record, live);
     if (outcome) {

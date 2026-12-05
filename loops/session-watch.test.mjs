@@ -1,0 +1,284 @@
+// The start watch (session-requests.mjs watchDecision, applyWatch), `session wait` on
+// its confirmation, and the dispatcher's step that runs it (dispatch/steps.ts
+// watchStep), against temporary folders. All names are fictional.
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { listNotices } from "./notices.mjs";
+import {
+  START_CONFIRM_MS,
+  applyWatch,
+  createRequest,
+  readRequests,
+  settleRequest,
+  stampRequest,
+  watchDecision,
+} from "./session-requests.mjs";
+import { watchStep } from "./dispatch/steps.ts";
+import { alive, spawnGroup, tempDir } from "./test-temp.mjs";
+
+const HERE = new URL(".", import.meta.url).pathname;
+const T = Date.parse("2026-11-22T12:00:00Z");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+/** A record's stamp, to the second as session.sh writes it. */
+const sec = (/** @type {number} */ ms) => iso(ms).replace(/\.\d+Z$/, "Z");
+const MIN = 60_000;
+
+/** An opened request for backlog-<name>, stamped at OPENING (plus FIELDS). */
+const opened = (name, opening = T, fields = {}) => ({
+  id: `r${name.length}`,
+  kind: "backlog",
+  name,
+  session: `backlog-${name}`,
+  remote: `backlog - ${name}`,
+  model: "opus",
+  brief: null,
+  from: "backlog",
+  requestedAt: iso(opening - 1000),
+  state: "opened",
+  openingAt: iso(opening),
+  doneAt: iso(opening + 5000),
+  ...fields,
+});
+const rec = (name, started, fields = {}, live = false) => ({
+  name: `backlog-${name}`,
+  record: { pid: 4242, kind: "backlog", started: sec(started), ...fields },
+  live,
+});
+const decide = (request, { sessions = [], claims = [], now }) =>
+  watchDecision({ requests: [request], sessions, claims, now }).map((d) => d.action);
+
+describe("watchDecision", () => {
+  it("confirms a record started after openingAt and live 60 seconds, and one that ended with exit 0", () => {
+    const r = opened("tides");
+    expect(decide(r, { sessions: [rec("tides", T + 10_000, {}, true)], now: T + 75_000 })).toEqual([
+      "confirm",
+    ]);
+    const quick = rec("tides", T + 10_000, { ended: sec(T + 20_000), exit: 0 });
+    expect(decide(r, { sessions: [quick], now: T + 30_000 })).toEqual(["confirm"]);
+  });
+
+  it("counts a record started in the same second as openingAt", () => {
+    const r = opened("tides", T + 400);
+    expect(decide(r, { sessions: [rec("tides", T, {}, true)], now: T + 2 * MIN })).toEqual(["confirm"]);
+    expect(decide(r, { sessions: [rec("tides", T - 1000, {}, true)], now: T + 2 * MIN })).toEqual(["wait"]);
+  });
+
+  it("retries a record that ended at once non-zero; confirms one that lived 40 minutes and ended 143", () => {
+    const r = opened("tides");
+    const dud = rec("tides", T + 5000, { ended: sec(T + 6000), exit: 1 });
+    expect(decide(r, { sessions: [dud], now: T + 10_000 })).toEqual(["retry"]);
+    const long = rec("tides", T + 5000, { ended: sec(T + 40 * MIN), exit: 143 });
+    expect(decide(r, { sessions: [long], now: T + 41 * MIN })).toEqual(["confirm"]);
+  });
+
+  it("waits on a live record younger than 60 seconds, even 2m50s after openingAt", () => {
+    const young = rec("tides", T + 2 * MIN + 10_000, {}, true);
+    expect(decide(opened("tides"), { sessions: [young], now: T + 2 * MIN + 50_000 })).toEqual(["wait"]);
+  });
+
+  it("waits inside 3 minutes with nothing, retries past them, fails one already retried", () => {
+    expect(decide(opened("tides"), { now: T + 2 * MIN })).toEqual(["wait"]);
+    expect(decide(opened("tides"), { now: T + START_CONFIRM_MS + 1000 })).toEqual(["retry"]);
+    const again = watchDecision({ requests: [opened("tides", T, { retried: 1 })], now: T + 4 * MIN });
+    expect(again.map((d) => d.action)).toEqual(["fail"]);
+    expect(again[0].why).toContain("twice");
+  });
+
+  it("fails, never reopens, a stamped request hours old with no record", () => {
+    const d = watchDecision({ requests: [opened("tides")], now: T + 5 * 60 * MIN });
+    expect(d.map((x) => [x.action, x.why])).toEqual([["fail", "no record found; the watch ran late"]]);
+  });
+
+  it("waits on a live claim, fails one held past 3 minutes or one whose wrapper died with no record", () => {
+    const claim = (live) => ({ name: "backlog-tides", pid: 777, started: sec(T + 2000), live });
+    expect(decide(opened("tides"), { claims: [claim(true)], now: T + 2 * MIN })).toEqual(["wait"]);
+    const held = watchDecision({ requests: [opened("tides")], claims: [claim(true)], now: T + 4 * MIN });
+    expect(held.map((d) => d.action)).toEqual(["fail"]);
+    expect(held[0].why).toContain("pid 777");
+    // r4812726797: a dead claim with no record is a failure, not a wait to the window's end.
+    expect(decide(opened("tides"), { claims: [claim(false)], now: T + 30_000 })).toEqual(["fail"]);
+  });
+
+  it("leaves alone an old file without openingAt, and pending, refused, failed and confirmed ones", () => {
+    const { openingAt: _o, ...old } = opened("tides");
+    const others = [
+      old,
+      opened("ebb", T, { state: "pending" }),
+      opened("flow", T, { state: "refused" }),
+      opened("neap", T, { state: "failed" }),
+      opened("spring", T, { confirmedAt: iso(T + MIN) }),
+    ];
+    expect(watchDecision({ requests: others, now: T + 5 * 60 * MIN })).toEqual([]);
+  });
+});
+
+describe("applyWatch and session wait", () => {
+  let root, dir, sessions;
+  beforeAll(() => {
+    root = realpathSync(tempDir("session-watch-"));
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  beforeEach(() => {
+    dir = join(root, "requests");
+    sessions = join(root, "sessions");
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(sessions, { recursive: true, force: true });
+    mkdirSync(sessions, { recursive: true });
+  });
+  const stored = (id) => JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
+  const openNow = (name, now) => {
+    const r = createRequest(dir, { name, now });
+    stampRequest(dir, r.id, now);
+    settleRequest(dir, r.id, { state: "opened", now });
+    return readRequests(dir).find((x) => x.id === r.id);
+  };
+
+  it("writes each: confirmed, reopened as pending with retried 1, failed with its why", () => {
+    const now = Date.now();
+    const a = openNow("ebb", now);
+    const b = openNow("flow", now);
+    const c = openNow("neap", now);
+    const done = applyWatch(
+      dir,
+      [
+        { action: "confirm", request: a, why: "live 60 seconds" },
+        { action: "retry", request: b, why: "no session confirmed within 3 minutes" },
+        { action: "fail", request: c, why: "no record found; the watch ran late" },
+      ],
+      now + MIN,
+    );
+    expect(done).toHaveLength(3);
+    expect(stored(a.id)).toMatchObject({ state: "opened", confirmedAt: iso(now + MIN) });
+    expect(stored(b.id)).toMatchObject({ state: "pending", retried: 1 });
+    expect(stored(c.id)).toMatchObject({ state: "failed", why: "no record found; the watch ran late" });
+    // A decision on a file that has moved on since writes nothing.
+    expect(applyWatch(dir, [{ action: "fail", request: a, why: "late" }], now + MIN)).toEqual([]);
+    expect(stored(a.id).state).toBe("opened");
+  });
+
+  it("session wait waits through a retry and exits on the retried session's confirmation", async () => {
+    const now = Date.now();
+    const r = openNow("tides", now);
+    const w = spawnGroup("node", [join(HERE, "session-requests.mjs"), "wait", r.id, "--timeout", "30"], {
+      env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions },
+      limit: 40,
+    });
+    let stdout = "";
+    w.stdout.on("data", (b) => (stdout += b));
+    const exit = new Promise((res) => w.on("exit", (code) => res(code)));
+    const pause = () => new Promise((res) => setTimeout(res, 1500));
+    // Its session died at 30 seconds, non-zero: a miss, retried.
+    writeFileSync(
+      join(sessions, "backlog-tides.json"),
+      JSON.stringify({ pid: 1, started: sec(now), ended: sec(now + 30_000), exit: 1 }),
+    );
+    await pause();
+    const died = rec("tides", now, { ended: sec(now + 30_000), exit: 1 });
+    applyWatch(dir, watchDecision({ requests: readRequests(dir), sessions: [died], now: now + 31_000 }), now);
+    expect(stored(r.id)).toMatchObject({ state: "pending", retried: 1 });
+    await pause();
+    stampRequest(dir, r.id, now + 60_000);
+    settleRequest(dir, r.id, { state: "opened", now: now + 60_000 });
+    await pause();
+    const reopened = stored(r.id);
+    const live = rec("tides", now + 61_000, {}, true);
+    applyWatch(
+      dir,
+      watchDecision({ requests: [reopened], sessions: [live], now: now + 3 * MIN }),
+      now + 3 * MIN,
+    );
+    expect(await exit).toBe(0);
+    expect(stdout.trim()).toBe("confirmed");
+  }, 30_000);
+});
+
+describe("the tick's watch step", () => {
+  let root;
+  beforeAll(() => {
+    root = realpathSync(tempDir("session-watch-step-"));
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const setup = (name) => {
+    const at = join(root, name);
+    const p = {
+      requests: join(at, "requests"),
+      sessions: join(at, "sessions"),
+      notices: join(at, "notices"),
+    };
+    for (const d of Object.values(p)) mkdirSync(d, { recursive: true });
+    return p;
+  };
+  const opener = (p, name, now) => {
+    const r = createRequest(p.requests, { name, from: "backlog", now });
+    stampRequest(p.requests, r.id, now);
+    settleRequest(p.requests, r.id, { state: "opened", now });
+    return r.id;
+  };
+  const step = (p, { now, records = [], retry = true, dryRun = false }) => {
+    const lines = [];
+    const g = /** @type {any} */ ({ facts: { now }, records });
+    const acted = watchStep(/** @type {any} */ (p), g, {
+      dryRun,
+      env: process.env,
+      out: (l) => lines.push(l),
+      retry,
+    });
+    return { acted, lines };
+  };
+  const state = (p, id) => JSON.parse(readFileSync(join(p.requests, `${id}.json`), "utf8"));
+  const notices = (p) => listNotices(p.notices, { now: Date.now() }).map((n) => n.text);
+
+  it("files one notice for a failure and none for a retry", () => {
+    const p = setup("fail-retry");
+    const now = Date.now();
+    const failing = opener(p, "ebb", now - 4 * MIN);
+    writeFileSync(join(p.requests, `${failing}.json`), JSON.stringify({ ...state(p, failing), retried: 1 }));
+    const retrying = opener(p, "flow", now - 4 * MIN);
+    expect(step(p, { now }).acted).toBe(true);
+    expect(state(p, failing).state).toBe("failed");
+    expect(state(p, retrying)).toMatchObject({ state: "pending", retried: 1 });
+    const n = notices(p);
+    expect(n).toHaveLength(1);
+    expect(n[0]).toContain(failing);
+  });
+
+  it("with retry false still confirms and fails, and leaves a due retry opened", () => {
+    const p = setup("limited");
+    const now = Date.now();
+    const ok = opener(p, "ebb", now - 2 * MIN);
+    const late = opener(p, "flow", now - 5 * 60 * MIN);
+    const due = opener(p, "neap", now - 4 * MIN);
+    const records = [rec("ebb", now - 2 * MIN + 1000, {}, true)];
+    step(p, { now, records, retry: false });
+    expect(state(p, ok).confirmedAt).toBeTruthy();
+    expect(state(p, late).state).toBe("failed");
+    expect(state(p, due)).toMatchObject({ state: "opened" });
+    expect(state(p, due).retried).toBeUndefined();
+    expect(notices(p)).toHaveLength(1);
+  });
+
+  it("fails a claim held by a live wrapper past 3 minutes, and leaves its wrapper running", () => {
+    const p = setup("claim");
+    const now = Date.now();
+    const id = opener(p, "tides", now - 1000);
+    const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    writeFileSync(
+      join(p.sessions, "backlog-tides.pending"),
+      JSON.stringify({ pid: wrapper.pid, started: new Date(now).toISOString() }),
+    );
+    step(p, { now: now + 4 * MIN });
+    expect(state(p, id).state).toBe("failed");
+    expect(state(p, id).why).toContain(`pid ${wrapper.pid}`);
+    expect(alive(wrapper.pid)).toBe(true);
+  });
+
+  it("a dry run writes nothing", () => {
+    const p = setup("dry");
+    const now = Date.now();
+    const id = opener(p, "tides", now - 4 * MIN);
+    const { lines } = step(p, { now, dryRun: true });
+    expect(lines.join("\n")).toContain("would retry");
+    expect(state(p, id).state).toBe("opened");
+  });
+});
