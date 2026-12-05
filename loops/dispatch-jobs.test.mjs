@@ -113,8 +113,9 @@ describe("the job tick", () => {
     expect(readFileSync(join(jobs, "j-plain.log"), "utf8")).toBe("");
   });
 
-  it("a tick while limited passes --drain limited: a lost agent job waits", () => {
-    lostRecord("j-agent", { kind: "agent", rearm: true });
+  it("a tick while limited passes --drain limited: a waiting agent job waits", () => {
+    // A lost agent job is stopped whatever the drain (RISA-2178); a waiting one is held.
+    lostRecord("j-agent", { kind: "agent", state: "waiting" });
     lostRecord("j-other");
     // Normal: the agent job would be re-armed.
     expect(ok(["--dry-run"], extra)).toMatch(/jobs: job tick: would re-arm j-agent/);

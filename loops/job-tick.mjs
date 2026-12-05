@@ -201,7 +201,7 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
         actions.push({
           type: "stop-lost",
           id: r.id,
-          why: `its runner is gone; its side session ${r.session}${groupLive ? " runs" : " may be starting"}`,
+          why: `its runner is gone; its side session ${r.session ?? "(none named)"}${groupLive ? " runs" : " may be starting"}`,
           ...(rebooted ? {} : { signal: "lost" }),
         });
       continue;
