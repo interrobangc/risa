@@ -25,7 +25,7 @@
 //
 // Every command goes through RUN, so the tests run none.
 //
-//   node loops/db-dump.mjs nightly
+//   node loops/store/db-dump.ts nightly
 import { spawn, spawnSync } from "node:child_process";
 import { lookup as dnsLookup } from "node:dns/promises";
 import {
@@ -41,11 +41,12 @@ import {
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "./config.mjs";
-import { machineName } from "./home.mjs";
-import { isMain } from "./is-main.mjs";
-import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "./machine.mjs";
-import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
+import { loadConfig } from "../config.mjs";
+import { machineName } from "../home.mjs";
+import { isMain } from "../is-main.mjs";
+import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "../machine.mjs";
+import type { Machine } from "../machine.mjs";
+import { findPgTools, pgEnv, socketEnv, urlParts } from "../pg-tools.mjs";
 
 /** How many dumps are kept. */
 export const KEEP = 7;
@@ -58,48 +59,56 @@ export const NIGHTLY_HOUR = 3;
 /** The wait between tries, in ms. */
 export const RETRY_MS = 3_600_000;
 /** The script `risa report` runs, beside this module: run under node, never looked up. */
-export const REPORT_SCRIPT = fileURLToPath(new URL("./report.mjs", import.meta.url));
+export const REPORT_SCRIPT = fileURLToPath(new URL("../report.mjs", import.meta.url));
 /** The `risa db` command, whose `drill` the nightly run runs in a child. */
-export const DB_CLI_SCRIPT = fileURLToPath(new URL("./db-cli.mjs", import.meta.url));
+export const DB_CLI_SCRIPT = fileURLToPath(new URL("../db-cli.mjs", import.meta.url));
 /** This module, for the tender's detached start. */
 export const DUMP_SCRIPT = fileURLToPath(import.meta.url);
 
 /** A dump's file name: database, local date, local time. */
 const DUMP_NAME = /^(.+)-(\d{8})-(\d{6})\.dump$/;
 
-/**
- * @typedef {{ status: number, out: string, err: string }} RunResult
- * @typedef {(cmd: string, args: string[], opts?: { env?: Record<string, string | undefined>,
- *   cwd?: string }) => RunResult} Run
- * @typedef {{ lastOk: string | null, failures: number, failedSince: string | null,
- *   line: string | null, reported: string | null, toReport: string | null,
- *   evidence: string | null, day?: string | null }} Part
- * @typedef {{ v: 1, try?: { at: string, pid: number }, dump?: Part, drill?: Part }} NightlyState
- */
+export type RunResult = { status: number; out: string; err: string };
+export type Run = (
+  cmd: string,
+  args: string[],
+  opts?: { env?: Record<string, string | undefined>; cwd?: string },
+) => RunResult;
+export type Part = {
+  lastOk: string | null;
+  failures: number;
+  failedSince: string | null;
+  line: string | null;
+  reported: string | null;
+  toReport: string | null;
+  evidence: string | null;
+  day?: string | null;
+};
+export type NightlyState = { v: 1; try?: { at: string; pid: number }; dump?: Part; drill?: Part };
 
-/** A command in a child: its status, stdout and stderr. @type {Run} */
-export const realRun = (cmd, args, { env = process.env, cwd } = {}) => {
+/** A command in a child: its status, stdout and stderr. */
+export const realRun: Run = (cmd, args, { env = process.env, cwd } = {}) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", env, cwd, timeout: 600_000 });
   return { status: r.status ?? 1, out: r.stdout ?? "", err: `${r.stderr ?? ""}${r.error?.message ?? ""}` };
 };
 
-const pad = (/** @type {number} */ n, w = 2) => String(n).padStart(w, "0");
-/** NOW's local date as YYYYMMDD. @param {number} now */
-const dayOf = (now) => {
+const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+/** NOW's local date as YYYYMMDD. */
+const dayOf = (now: number) => {
   const d = new Date(now);
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 };
-/** NOW's local stamp, YYYYMMDD-HHMMSS. @param {number} now */
-export const stampOf = (now) => {
+/** NOW's local stamp, YYYYMMDD-HHMMSS. */
+export const stampOf = (now: number) => {
   const d = new Date(now);
   return `${dayOf(now)}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 };
 
-/** The dumps folder for ENV's HOME. @param {Record<string, string | undefined>} env */
-export const dumpsDir = (env) => join(env.HOME || homedir(), DUMPS_DIR);
+/** The dumps folder for ENV's HOME. */
+export const dumpsDir = (env: Record<string, string | undefined>) => join(env.HOME || homedir(), DUMPS_DIR);
 
-/** FILES of the dump pattern, newest first (by their stamp). @param {string[]} files */
-export const dumpsOf = (files) =>
+/** FILES of the dump pattern, newest first (by their stamp). */
+export const dumpsOf = (files: string[]) =>
   files
     .map((f) => ({ f, m: f.match(DUMP_NAME) }))
     .filter((x) => x.m)
@@ -110,11 +119,12 @@ export const dumpsOf = (files) =>
     })
     .map((x) => x.f);
 
-/** Whether FILES hold a dump of NOW's local day. @param {string[]} files @param {number} now */
-export const dumpToday = (files, now) => files.some((f) => f.match(DUMP_NAME)?.[2] === dayOf(now));
+/** Whether FILES hold a dump of NOW's local day. */
+export const dumpToday = (files: string[], now: number) =>
+  files.some((f) => f.match(DUMP_NAME)?.[2] === dayOf(now));
 
-/** The folder's names, none when it is missing. @param {string} dir */
-const listDir = (dir) => {
+/** The folder's names, none when it is missing. */
+const listDir = (dir: string) => {
   try {
     return readdirSync(dir);
   } catch {
@@ -122,17 +132,30 @@ const listDir = (dir) => {
   }
 };
 
-/** The first non-empty line of a tool's output, or its exit. @param {RunResult} r */
-const toolLine = (r) => (r.err.trim() || r.out.trim()).split("\n")[0]?.trim() || `exit ${r.status}`;
+/** The first non-empty line of a tool's output, or its exit. */
+const toolLine = (r: RunResult) =>
+  (r.err.trim() || r.out.trim()).split("\n")[0]?.trim() || `exit ${r.status}`;
 
 /**
  * Dumps the database at URL into DIR; deletes the dumps of its own pattern past the newest
  * KEEP. Returns { ok, line, output, file?, pruned? }; LINE is the tool's on a failure.
  * TOOLS: the tools' folder (default findPgTools'); ENV: the base of the child's env.
- * @param {{ url: string, dir: string, run?: Run, now?: number, tools?: string | null,
- *   env?: Record<string, string | undefined> }} opts
  */
-export function dump({ url, dir, run = realRun, now = Date.now(), tools, env = process.env }) {
+export function dump({
+  url,
+  dir,
+  run = realRun,
+  now = Date.now(),
+  tools,
+  env = process.env,
+}: {
+  url: string;
+  dir: string;
+  run?: Run;
+  now?: number;
+  tools?: string | null;
+  env?: Record<string, string | undefined>;
+}) {
   const bin = tools === undefined ? findPgTools({ env }) : tools;
   if (!bin)
     return {
@@ -140,8 +163,7 @@ export function dump({ url, dir, run = realRun, now = Date.now(), tools, env = p
       line: "no Postgres tools found (pg_dump, pg_restore, psql, createdb, dropdb) on PATH or in the usual folders",
       output: "",
     };
-  /** @type {ReturnType<typeof urlParts>} */
-  let parts;
+  let parts: ReturnType<typeof urlParts>;
   try {
     parts = urlParts(url);
   } catch {
@@ -176,15 +198,15 @@ const IP = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]+)$/i;
 /**
  * Whether URL's host is this machine: localhost, a loopback or local interface address,
  * or a name LOOKUP resolves to one. A pglite: URL (or one that doesn't parse) is not.
- * @param {string} url
- * @param {{ interfaces?: ReturnType<typeof networkInterfaces>,
- *   lookup?: (host: string) => Promise<string[]> }} [opts]
  */
 export async function isHubHost(
-  url,
+  url: string,
   {
     interfaces = networkInterfaces(),
     lookup = async (h) => (await dnsLookup(h, { all: true })).map((a) => a.address),
+  }: {
+    interfaces?: Record<string, { address: string }[] | undefined>;
+    lookup?: (host: string) => Promise<string[]>;
   } = {},
 ) {
   if (!/^postgres(ql)?:/i.test(url)) return false;
@@ -210,10 +232,10 @@ export async function isHubHost(
 // ---- the state file -------------------------------------------------------------
 
 /** The parts the nightly run records. */
-export const PARTS = /** @type {const} */ (["dump", "drill"]);
+export const PARTS = ["dump", "drill"] as const;
 
-/** A part with no history. @returns {Part} */
-const freshPart = () => ({
+/** A part with no history. */
+const freshPart = (): Part => ({
   lastOk: null,
   failures: 0,
   failedSince: null,
@@ -223,18 +245,18 @@ const freshPart = () => ({
   evidence: null,
 });
 
-/** The state file in DIR; an empty record when it is missing or unreadable. @param {string} dir */
-export function readState(dir) {
+/** The state file in DIR; an empty record when it is missing or unreadable. */
+export function readState(dir: string) {
   try {
     const j = JSON.parse(readFileSync(join(dir, STATE_FILE), "utf8"));
-    return /** @type {NightlyState} */ (j && typeof j === "object" ? { ...j, v: 1 } : { v: 1 });
+    return (j && typeof j === "object" ? { ...j, v: 1 } : { v: 1 }) as NightlyState;
   } catch {
-    return /** @type {NightlyState} */ ({ v: 1 });
+    return { v: 1 } as NightlyState;
   }
 }
 
-/** Writes STATE to DIR's state file whole (a temp file renamed). @param {string} dir @param {NightlyState} state */
-export function writeState(dir, state) {
+/** Writes STATE to DIR's state file whole (a temp file renamed). */
+export function writeState(dir: string, state: NightlyState) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = join(dir, `.${STATE_FILE}.${process.pid}.tmp`);
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
@@ -244,9 +266,8 @@ export function writeState(dir, state) {
 /**
  * The tender's inputs from DIR: the files, the last try's time (ms; null for none) and
  * whether a part still has a report to go.
- * @param {string} dir
  */
-export function nightlyState(dir) {
+export function nightlyState(dir: string) {
   const state = readState(dir);
   const at = Date.parse(state.try?.at ?? "");
   return {
@@ -261,9 +282,20 @@ export function nightlyState(dir) {
  * Whether the nightly run is due. Pure. Never off the hub's host or before NIGHTLY_HOUR
  * local; never within RETRY_MS of the last try; else due when there is no dump from today,
  * or a report is still to go.
- * @param {{ now: number, host: boolean, files: string[], lastTry?: number | null, toReport?: boolean }} input
  */
-export function nightlyDue({ now, host, files, lastTry = null, toReport = false }) {
+export function nightlyDue({
+  now,
+  host,
+  files,
+  lastTry = null,
+  toReport = false,
+}: {
+  now: number;
+  host: boolean;
+  files: string[];
+  lastTry?: number | null;
+  toReport?: boolean;
+}) {
   if (!host) return false;
   if (new Date(now).getHours() < NIGHTLY_HOUR) return false;
   if (lastTry !== null && now - lastTry < RETRY_MS) return false;
@@ -275,10 +307,14 @@ export function nightlyDue({ now, host, files, lastTry = null, toReport = false 
  * reported (LINE null: nothing new, only a report still to go), then, with one to go,
  * calls REPORT(line, evidence): reported only when it returns 0, else left to go. Mutates
  * and returns STATE.
- * @param {NightlyState} state @param {"dump" | "drill"} part @param {string | null} line
- * @param {(line: string, evidence: string) => number} report @param {string} [evidence]
  */
-export function reportIfNew(state, part, line, report, evidence = "") {
+export function reportIfNew(
+  state: NightlyState,
+  part: "dump" | "drill",
+  line: string | null,
+  report: (line: string, evidence: string) => number,
+  evidence = "",
+) {
   const p = (state[part] ??= freshPart());
   if (line !== null && (p.failures <= 1 || line !== p.reported)) {
     p.toReport = line;
@@ -296,21 +332,12 @@ export function reportIfNew(state, part, line, report, evidence = "") {
 }
 
 /** Records a success of PART at NOW: its run and anything still to report cleared. */
-function succeeded(
-  /** @type {NightlyState} */ state,
-  /** @type {"dump" | "drill"} */ part,
-  /** @type {number} */ now,
-) {
+function succeeded(state: NightlyState, part: "dump" | "drill", now: number) {
   state[part] = { ...freshPart(), lastOk: new Date(now).toISOString() };
 }
 
 /** Records a failure of PART with LINE at NOW: one more in its run. */
-function failed(
-  /** @type {NightlyState} */ state,
-  /** @type {"dump" | "drill"} */ part,
-  /** @type {string} */ line,
-  /** @type {number} */ now,
-) {
+function failed(state: NightlyState, part: "dump" | "drill", line: string, now: number) {
   const p = (state[part] ??= freshPart());
   p.failures = (p.failures ?? 0) + 1;
   if (p.failures === 1) p.failedSince = new Date(now).toISOString();
@@ -322,10 +349,14 @@ function failed(
 /**
  * The checkout a nightly failure is reported from: MACHINE's repo whose own config sets
  * `tool.self` (Risa's own), else the first repo named, else null. Reads only.
- * @param {{ machine: import("./machine.mjs").Machine | null, env?: Record<string, string | undefined> }} opts
- * @returns {string | null}
  */
-export function reportMain({ machine, env = process.env }) {
+export function reportMain({
+  machine,
+  env = process.env,
+}: {
+  machine: Machine | null;
+  env?: Record<string, string | undefined>;
+}): string | null {
   const repos = machine?.repos ?? [];
   for (const r of repos) {
     try {
@@ -341,13 +372,19 @@ export function reportMain({ machine, env = process.env }) {
 /**
  * The default report: this release's report script under node, filed from MAIN
  * (`--main`, never `--risa`); its exit code. No MAIN: 1, nothing run (left to report).
- * @param {{ main: string | null, run?: Run, env?: Record<string, string | undefined> }} opts
- * @returns {(line: string, evidence: string) => number}
  */
-export function reportVia({ main, run = realRun, env = process.env }) {
+export function reportVia({
+  main,
+  run = realRun,
+  env = process.env,
+}: {
+  main: string | null;
+  run?: Run;
+  env?: Record<string, string | undefined>;
+}): (line: string, evidence: string) => number {
   return (line, evidence) => {
     if (!main) return 1;
-    const child = { ...env, RISA_SESSION_NAME: "hub-nightly" };
+    const child: Record<string, string | undefined> = { ...env, RISA_SESSION_NAME: "hub-nightly" };
     delete child.RISA_CONFIG;
     delete child.RISA_SESSION;
     const args = [REPORT_SCRIPT, line, "--evidence", evidence || "(no output)", "--main", main];
@@ -357,29 +394,28 @@ export function reportVia({ main, run = realRun, env = process.env }) {
 
 // ---- the nightly run ------------------------------------------------------------
 
-/** Whether PID is a live process. @param {number} pid */
-export const pidAlive = (pid) => {
+/** Whether PID is a live process. */
+export const pidAlive = (pid: number) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
-/**
- * @typedef {() => { ok: boolean, line: string, output: string }} Drill
- */
+export type Drill = () => { ok: boolean; line: string; output: string };
 
 /**
  * The drill in a child: `node db-cli.mjs drill` under this node, its last line the
  * failure's (the drill's summary). Sync, as the nightly run is.
- * @param {{ env?: Record<string, string | undefined>, run?: Run }} [opts]
- * @returns {Drill}
  */
 export const drillChild =
-  ({ env = process.env, run = realRun } = {}) =>
+  ({
+    env = process.env,
+    run = realRun,
+  }: { env?: Record<string, string | undefined>; run?: Run } = {}): Drill =>
   () => {
     const r = run(process.execPath, [DB_CLI_SCRIPT, "drill"], { env });
     const output = `${r.out}${r.err}`.trim();
@@ -393,10 +429,6 @@ export const drillChild =
  * 0, nothing done. Else the try is written, then: with today's dump there, only a report
  * still to go is tried; else the dump, its failure reported (reportIfNew), then DRILL when
  * none was tried today, its failure reported apart from the dump's.
- * @param {{ env?: Record<string, string | undefined>, run?: Run,
- *   report?: (line: string, evidence: string) => number, now?: number,
- *   alive?: (pid: number) => boolean, pid?: number, tools?: string | null,
- *   out?: (l: string) => void, drill?: Drill }} [opts]
  */
 export function nightly({
   env = process.env,
@@ -408,6 +440,16 @@ export function nightly({
   tools,
   out = () => {},
   drill,
+}: {
+  env?: Record<string, string | undefined>;
+  run?: Run;
+  report?: (line: string, evidence: string) => number;
+  now?: number;
+  alive?: (pid: number) => boolean;
+  pid?: number;
+  tools?: string | null;
+  out?: (l: string) => void;
+  drill?: Drill;
 } = {}) {
   const dir = dumpsDir(env);
   const state = readState(dir);
@@ -418,8 +460,7 @@ export function nightly({
   }
   state.try = { at: new Date(now).toISOString(), pid };
   writeState(dir, state);
-  /** @type {import("./machine.mjs").Machine | null} */
-  let machine = null;
+  let machine: Machine | null = null;
   try {
     machine = loadMachineConfig({ env });
   } catch {
@@ -458,7 +499,7 @@ export function nightly({
         reportIfNew(state, "drill", line, send, d.output || d.line);
         out(line);
       }
-      /** @type {Part} */ (state.drill).day = dayOf(now);
+      (state.drill as Part).day = dayOf(now);
     }
     for (const p of PARTS)
       if (p !== "dump" && !(p === "drill" && drilled) && state[p]?.toReport)
@@ -469,10 +510,9 @@ export function nightly({
 }
 
 /**
- * Starts `db-dump.mjs nightly` detached, for the tender; its pid (0 when none).
- * @param {Record<string, string | undefined>} env
+ * Starts `db-dump.ts nightly` detached, for the tender; its pid (0 when none).
  */
-export function startNightly(env) {
+export function startNightly(env: Record<string, string | undefined>) {
   const child = spawn(process.execPath, [DUMP_SCRIPT, "nightly"], { detached: true, stdio: "ignore", env });
   child.on("error", () => {});
   child.unref();
@@ -482,13 +522,10 @@ export function startNightly(env) {
 /**
  * The `db status` lines for the hub's machine, from the state file and the folder: the
  * last dump, the last drill (when recorded) and the URL file's delete line.
- * @param {{ dir: string, urlFile: string }} opts
- * @returns {string[]}
  */
-export function statusLines({ dir, urlFile }) {
+export function statusLines({ dir, urlFile }: { dir: string; urlFile: string }): string[] {
   const state = readState(dir);
-  /** @param {Part | undefined} p @param {string | null} fallback */
-  const said = (p, fallback) => {
+  const said = (p: Part | undefined, fallback: string | null) => {
     const ok = p?.lastOk ?? fallback;
     const last = ok ? ok : "none";
     if (!p?.failures) return last;
@@ -505,7 +542,7 @@ export function statusLines({ dir, urlFile }) {
 if (isMain(import.meta.url)) {
   const [cmd] = process.argv.slice(2);
   if (cmd !== "nightly") {
-    process.stderr.write("usage: node loops/db-dump.mjs nightly\n");
+    process.stderr.write("usage: node loops/store/db-dump.ts nightly\n");
     process.exit(2);
   }
   try {

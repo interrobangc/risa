@@ -4,7 +4,7 @@
 // dump into a second scratch database, and drops both, pass or fail.
 //
 // - drill({ url, env, run, out, makeDb, dropDb, restoreDb, connect, hubHost, ... }): the
-//   exit code (0 only when every line passed). Off the hub's machine (db-dump.mjs
+//   exit code (0 only when every line passed). Off the hub's machine (store/db-dump.ts
 //   isHubHost): one line naming the URL's host, exit 1, nothing made. Else
 //   `fleet_drill_<stamp>_<pid>` is made (MAKEDB, default socketServer's: `createdb` over the
 //   server's local socket as the server's owner, never the hub's role, no PGPASSWORD) and
@@ -32,7 +32,7 @@
 //     same way.
 //   facts: the tender's facts (state-tender.mjs tenderFacts) published once (facts.publish);
 //     this machine's `tender` fact must be listed.
-//   dump: the newest dump (db-dump.mjs dumpsOf) restored into
+//   dump: the newest dump (store/db-dump.ts dumpsOf) restored into
 //     `fleet_drill_restore_<stamp>_<pid>` (RESTOREDB: `pg_restore --no-owner` over the
 //     socket) and its schema read; no dump yet is a line, not a failure.
 // - socketServer({ run, tools, env }): the default MAKEDB, DROPDB, RESTOREDB and the scratch
@@ -47,7 +47,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig } from "./config.mjs";
-import { dumpsDir, dumpsOf, isHubHost, realRun, stampOf } from "./db-dump.mjs";
+import { dumpsDir, dumpsOf, isHubHost, realRun, stampOf } from "./store/db-dump.ts";
 import { worktreesOf } from "./dispatch.mjs";
 import { laneStep, runningHere } from "./fleet-claims.mjs";
 import { targetOf } from "./fleet-digest.mjs";
@@ -68,7 +68,7 @@ export const ALWAYS = /** @type {const} */ (["facts", "dump"]);
 const BACKLOG_SCRIPT = fileURLToPath(new URL("../backlog/backlog.mjs", import.meta.url));
 
 /**
- * @typedef {import("./db-dump.mjs").Run} Run
+ * @typedef {import("./store/db-dump.ts").Run} Run
  * @typedef {Awaited<ReturnType<typeof connectHub>>} Db
  * @typedef {{ main: string, project: string, store: { read?: (file: string, opts?: { fetch?: boolean }) => string | null },
  *   config?: Record<string, any> }} Checkout
@@ -93,7 +93,7 @@ export function guardScratch(name) {
     );
 }
 
-/** The first non-empty line of a tool's output, or its exit. @param {import("./db-dump.mjs").RunResult} r */
+/** The first non-empty line of a tool's output, or its exit. @param {import("./store/db-dump.ts").RunResult} r */
 const toolLine = (r) => (r.err.trim() || r.out.trim()).split("\n")[0]?.trim() || `exit ${r.status}`;
 
 /**

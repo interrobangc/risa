@@ -1,4 +1,4 @@
-// `risa db drill` (loops/db-drill.mjs) and its run inside the nightly one (loops/db-dump.mjs
+// `risa db drill` (loops/db-drill.mjs) and its run inside the nightly one (loops/store/db-dump.ts
 // nightly). The live hub and the scratch database are PGlite, one each for the file (the
 // scratch one emptied and migrated again by each drill's database maker); no real command
 // runs but in the last test, which needs RISA_TEST_PG_URL and the Postgres tools.
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KINDS } from "./db-cutover.mjs";
 import { DRILL_PREFIX, STEPS, drill, guardScratch, socketServer } from "./db-drill.mjs";
-import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.mjs";
+import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./store/db-dump.ts";
 import { connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { markerText } from "./live-backend.mjs";
@@ -390,7 +390,7 @@ describe("the scratch databases' commands", () => {
     writeFileSync(join(dir, `fleet-${stampOf(at(2))}.dump`), "PGDMP fictional");
     /** @type {{ cmd: string, args: string[], env?: Record<string, string | undefined> }[]} */
     const calls = [];
-    /** @type {import("./db-dump.mjs").Run} */
+    /** @type {import("./store/db-dump.ts").Run} */
     const run = (cmd, args, opts = {}) => {
       calls.push({ cmd, args, env: opts.env });
       if (cmd === join(TOOLS, "psql")) return { status: 0, out: "cook|/tmp|5432\n", err: "" };
@@ -449,7 +449,7 @@ describe("nightly with the drill", () => {
   function fakeDump() {
     const fail = { line: /** @type {string | null} */ (null) };
     let dumps = 0;
-    /** @type {import("./db-dump.mjs").Run} */
+    /** @type {import("./store/db-dump.ts").Run} */
     const run = (cmd, args) => {
       if (cmd !== join(TOOLS, "pg_dump")) return { status: 127, out: "", err: `${cmd}: not found` };
       dumps++;
