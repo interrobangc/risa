@@ -239,6 +239,8 @@ export function usage(n: Names): string {
                               another backlog-kind session, backlog-<name> (Remote Control "backlog - <name>"),
                               plain or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice
     session requests [--json] the pending requests, and those settled in the last day
+    session wait <rN> [--timeout s]   wait for a request's session: confirmed (exit 0) once it started,
+                              refused or failed with why (1), waiting at the timeout (2)
 
     doc <role> [section]      a role's doc as its sessions read it (the generic doc, then the project's
                               additions; or its replacement), or one section of it; no role: the roles
