@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { POLL_MS, rotate } from "./db-rotate.ts";
-import { URL_FILE } from "../db-setup.mjs";
+import { URL_FILE } from "./db-setup.ts";
 import { connect, migrate } from "../hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbMain } from "./db-cli.mjs";
 import { READ_URL_FILE, reader, readerSteps } from "./db-reader.mjs";
-import { HBA_LINE, READER_HBA_LINE } from "./db-setup.mjs";
+import { HBA_LINE, READER_HBA_LINE } from "./store/db-setup.ts";
 import { testTempDir } from "./test-temp.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";
@@ -51,7 +51,7 @@ function hub(over = {}) {
   }
   /** @type {{ cmd: string, args: string[], input?: string }[]} */
   const calls = [];
-  /** @type {import("./db-setup.mjs").Run} */
+  /** @type {import("./store/db-setup.ts").Run} */
   const run = (cmd, args, { input } = {}) => {
     calls.push({ cmd, args, input });
     const ok = (/** @type {string} */ out) => ({ status: 0, out, err: "" });
