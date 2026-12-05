@@ -501,3 +501,12 @@ describe("back", () => {
     expect(JSON.stringify(f.read())).toBe(before);
   }, 60_000);
 });
+
+describe("the wake's agent command", () => {
+  it("starts this release's bin/risa job agent, never prd.sh, which refuses front commands (RISA-1984)", () => {
+    const [cmd, args] = wakeSeam.agentCommand({ label: "wake-crust-e1", model: "opus", prompt: "look" });
+    expect(cmd).toBe(join(HERE, "..", "bin", "risa"));
+    expect(cmd).toBe(join(wakeSeam.BIN, "risa"));
+    expect(args).toEqual(["job", "agent", "--label", "wake-crust-e1", "--model", "opus", "--", "look"]);
+  });
+});
