@@ -31,7 +31,7 @@
 //       (store/db-dump.ts); the tool's line and exit 1 on a failure.
 //   node db-cli.mjs drill   on the hub's machine only: a scratch database rebuilt from this
 //       machine's state and the newest dump restored into a second, both dropped
-//       (db-drill.mjs); a line per step, exit 1 on any failure.
+//       (store/db-drill.ts); a line per step, exit 1 on any failure.
 //   node db-cli.mjs setup [--dry-run]   readies this Mac's Homebrew Postgres as the hub
 //       (store/db-setup.ts), changing nothing already right; needs no hub URL.
 //   node db-cli.mjs reader [--dry-run] [--rotate]   on the hub's machine: the read-only role
@@ -75,7 +75,7 @@ import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./store/db-setup.ts";
 import { reader } from "./store/db-reader.ts";
 import { readerState } from "./store/hub-reader.ts";
-// autostart.mjs, db-cutover.mjs, db-drill.mjs and store/db-rotate.ts are imported by the verbs
+// autostart.mjs, db-cutover.mjs, store/db-drill.ts and store/db-rotate.ts are imported by the verbs
 // that use them, not here: at import they load the project's config (autostart's LABEL,
 // backlog/format.mjs's ids, skeptics.mjs's toolCmd), which `migrate --db` never reads, so it
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
@@ -350,7 +350,7 @@ export async function dbMain(
     return 0;
   }
   if (verb === "drill") {
-    const { drill } = await import("./db-drill.mjs");
+    const { drill } = await import("./store/db-drill.ts");
     return drill({ url: hub.url, env, out, hubHost });
   }
   if (verb === "state") return state({ ...env, [HUB_VAR]: hub.url }, shown, json, out, err);

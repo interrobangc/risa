@@ -5,7 +5,7 @@
 // rotate({ env, out, err, run, connect, hubHost, now, sleep, wait, without, tools,
 // checkouts, release }) resolves to the exit code. On the hub's machine only (db-dump.ts
 // isHubHost), with `hub.url` in machine.json (a RISA_HUB_URL naming another URL refuses).
-// Before anything is put or staged, each configured store on this machine (db-drill.mjs
+// Before anything is put or staged, each configured store on this machine (db-drill.ts
 // checkoutsOf) must list `machines` in its marker (markerKinds), else `not rotated: machine
 // records aren't on the hub yet (risa db cutover machines)`, exit 1. Then:
 //
@@ -40,7 +40,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { checkoutsOf, markerKinds } from "../db-drill.mjs";
+import { checkoutsOf, markerKinds } from "./db-drill.ts";
 import { isHubHost } from "./db-dump.ts";
 import { URL_FILE, realRun } from "./db-setup.ts";
 import { connect as connectHub, redact, versionBelow } from "../hub-db.mjs";
