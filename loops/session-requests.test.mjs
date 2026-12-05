@@ -19,10 +19,11 @@ import {
   requestLine,
   requestNotice,
   settleRequest,
+  stampRequest,
   validName,
 } from "./session-requests.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -527,6 +528,92 @@ describe("the command", () => {
 
   it("says nothing is pending", () => {
     expect(cli("requests").stdout.trim()).toBe("No session requests.");
+  });
+
+  it("lists an older file (no openingAt, retried or confirmedAt) as before, and a failed one with its why", () => {
+    mkdirSync(dir, { recursive: true });
+    const old = req("r1", "older", { state: "opened", doneAt: new Date().toISOString() });
+    writeFileSync(join(dir, "r1.json"), JSON.stringify(old));
+    const f = createRequest(dir, { name: "dud", now: Date.now() });
+    settleRequest(dir, f.id, { state: "failed", why: "no record found" });
+    const out = cli("requests").stdout;
+    expect(out).toContain(`r1  opened  backlog - older  from -, ${old.requestedAt}\n`);
+    expect(out).toContain(`${f.id}  failed  backlog - dud  from -, ${f.requestedAt}: no record found`);
+  });
+});
+
+describe("session wait", () => {
+  const sessions = () => join(root, "wait-sessions");
+  const wait = (...args) =>
+    runGroup("node", [join(HERE, "session-requests.mjs"), "wait", ...args], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions() },
+      limit: 30,
+    });
+  /** A record of a live process (a sleeping child) under NAME, started now. */
+  const liveRecord = (name) => {
+    const child = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    mkdirSync(sessions(), { recursive: true });
+    const record = {
+      pid: child.pid,
+      kind: "backlog",
+      started: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+    };
+    writeFileSync(join(sessions(), `${name}.json`), JSON.stringify(record));
+  };
+  beforeEach(() => rmSync(sessions(), { recursive: true, force: true }));
+
+  it("is confirmed by a live record started at or after openingAt", () => {
+    const r = createRequest(dir, { name: "up" });
+    stampRequest(dir, r.id);
+    settleRequest(dir, r.id, { state: "opened" });
+    liveRecord("backlog-up");
+    const w = wait(r.id, "--timeout", "5");
+    expect([w.status, w.stdout.trim()]).toEqual([0, "confirmed"]);
+  });
+
+  it("is confirmed by a record that ended with exit 0, not by one from before openingAt", () => {
+    const r = createRequest(dir, { name: "done" });
+    stampRequest(dir, r.id, Date.now() + 60_000);
+    settleRequest(dir, r.id, { state: "opened" });
+    mkdirSync(sessions(), { recursive: true });
+    const ended = (started) => ({ pid: 1, started, ended: started, exit: 0 });
+    writeFileSync(join(sessions(), "backlog-done.json"), JSON.stringify(ended(new Date().toISOString())));
+    expect(wait(r.id, "--timeout", "0").status).toBe(2);
+    writeFileSync(
+      join(sessions(), "backlog-done.json"),
+      JSON.stringify(ended(new Date(Date.now() + 120_000).toISOString())),
+    );
+    expect(wait(r.id, "--timeout", "0").status).toBe(0);
+  });
+
+  it("exits 1 when its session's record ended with a failure", () => {
+    const r = createRequest(dir, { name: "crash" });
+    stampRequest(dir, r.id);
+    settleRequest(dir, r.id, { state: "opened" });
+    mkdirSync(sessions(), { recursive: true });
+    const at = new Date(Date.now() + 60_000).toISOString();
+    writeFileSync(
+      join(sessions(), "backlog-crash.json"),
+      JSON.stringify({ pid: 1, started: at, ended: at, exit: 3 }),
+    );
+    const w = wait(r.id);
+    expect([w.status, w.stdout.trim()]).toEqual([1, "failed: backlog-crash ended with exit 3"]);
+  });
+
+  it("exits 1 with the why for a refused or a failed request", () => {
+    for (const state of /** @type {const} */ (["refused", "failed"])) {
+      const r = createRequest(dir, { name: `no-${state}` });
+      settleRequest(dir, r.id, { state, why: `a fictional ${state} reason` });
+      const w = wait(r.id);
+      expect([w.status, w.stdout.trim()]).toEqual([1, `${state}: a fictional ${state} reason`]);
+    }
+  });
+
+  it("waits while pending and exits 2 at its timeout", () => {
+    const r = createRequest(dir, { name: "later" });
+    const w = wait(r.id, "--timeout", "1");
+    expect([w.status, w.stdout.trim()]).toEqual([2, "waiting"]);
   });
 });
 

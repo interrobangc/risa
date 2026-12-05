@@ -4,15 +4,20 @@
 //
 //   session request backlog|researcher|task <name> [--brief <file>] [--model <m>]
 //   session requests [--json]     pending ones, then those settled in the last day
+//   session wait <rN> [--timeout s]   until the request's session is confirmed
+//                                 (exit 0), refused or failed (1), or the timeout (2)
 //
 // One JSON file per request in the main checkout's .loops/.requests
 // (RISA_REQUESTS_DIR): { id, kind, name, session (backlog-<name>), remote
 // (`backlog - <name>`), role (researcher or task, absent for a plain backlog
 // session: either role still runs as a backlog-kind session, so the cap, the
 // drain and tidy read it as one), model (sonnet for a task, else opus), brief
-// (a task's is required), from, requestedAt, state (pending, opened
-// or refused), why, noticeFailed (why the requester's notice couldn't post),
-// doneAt }. Ids are r1, r2, … and never reused: the high-water mark is
+// (a task's is required), from, requestedAt, state (pending, opened,
+// refused or failed: opened, but its session never started), why, noticeFailed
+// (why the requester's notice couldn't post), doneAt, openingAt (stamped before
+// the opener runs), retried (1 once the start watch reopened it), confirmedAt
+// (when its session was seen started) }; a file without the last three reads as
+// before. Ids are r1, r2, … and never reused: the high-water mark is
 // notices.mjs's (.seq.d/ files that only move up; an old .seq still reads), so
 // two requests filed together can't lower it. A brief is
 // copied into the store when the request is filed, so the requester's file can
@@ -49,6 +54,7 @@ import {
   isLive,
   processOf,
   processTable,
+  readRecord,
   readRecords,
   runs,
 } from "./sessions.mjs";
@@ -60,6 +66,10 @@ export const DEFAULT_REQUEST_MODEL = "opus";
 export const DEFAULT_TASK_MODEL = "sonnet";
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
 export const ROLES = /** @type {const} */ (["researcher", "task"]);
+/** How long an opened request's session has to be confirmed started, from its openingAt. */
+export const START_CONFIRM_MS = 3 * 60_000;
+/** How often `session wait` reads the request and its session's record. */
+const WAIT_POLL_MS = 1000;
 /** How long a settled request stays listed. */
 export const KEEP_SETTLED_MS = 24 * 3600_000;
 const MAX_NAME = 40;
@@ -69,13 +79,14 @@ const ID_FILE = /^r(\d+)\.json$/;
 
 export class RequestError extends Error {}
 
-const USAGE = `usage: ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json]`;
+const USAGE = `usage: ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s]`;
 
 /**
  * @typedef {{ id: string, kind: "backlog", name: string, session: string, remote: string,
  *   role?: "researcher" | "task", model: string,
- *   brief: string | null, from: string | null, requestedAt: string, state: "pending" | "opened" | "refused",
- *   why?: string, noticeFailed?: string, doneAt?: string }} SessionRequest
+ *   brief: string | null, from: string | null, requestedAt: string,
+ *   state: "pending" | "opened" | "refused" | "failed", why?: string, noticeFailed?: string, doneAt?: string,
+ *   openingAt?: string, retried?: number, confirmedAt?: string }} SessionRequest
  * @typedef {{ name: string, kind?: string, live: boolean, rotating?: boolean,
  *   rotatingAt?: number | string | null }} RequestSession
  */
@@ -188,11 +199,26 @@ export function createRequest(
   }
 }
 
-/** Settles a request as opened or refused, atomically. */
+/** Writes a request's next form, atomically. */
+function writeRequest(/** @type {string} */ dir, /** @type {string} */ file, /** @type {object} */ next) {
+  const tmp = tmpName(dir);
+  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+  renameSync(tmp, file);
+}
+
+/** Stamps a request's openingAt (now), atomically: before the opener runs, so its session's start can be told from an earlier one. */
+export function stampRequest(/** @type {string} */ dir, /** @type {string} */ id, now = Date.now()) {
+  const file = join(dir, `${id}.json`);
+  const next = { ...JSON.parse(readFileSync(file, "utf8")), openingAt: new Date(now).toISOString() };
+  writeRequest(dir, file, next);
+  return next;
+}
+
+/** Settles a request as opened, refused or failed, atomically. */
 export function settleRequest(
   /** @type {string} */ dir,
   /** @type {string} */ id,
-  /** @type {{ state: "opened" | "refused", why?: string, noticeFailed?: string, now?: number }} */ {
+  /** @type {{ state: "opened" | "refused" | "failed", why?: string, noticeFailed?: string, now?: number }} */ {
     state,
     why,
     noticeFailed,
@@ -208,9 +234,7 @@ export function settleRequest(
     ...(noticeFailed ? { noticeFailed } : {}),
     doneAt: new Date(now).toISOString(),
   };
-  const tmp = tmpName(dir);
-  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-  renameSync(tmp, file);
+  writeRequest(dir, file, next);
   prune(dir, now);
   return next;
 }
@@ -341,7 +365,7 @@ const clip = (/** @type {string} */ s, /** @type {number} */ n) =>
  */
 export function requestNotice(
   /** @type {SessionRequest} */ r,
-  /** @type {{ opened: boolean, why?: string }} */ { opened, why },
+  /** @type {{ opened: boolean, failed?: boolean, why?: string }} */ { opened, failed = false, why },
 ) {
   /** @type {string[]} */
   const parts = (opened ? [r.from, r.remote] : [r.from, r.remote, why]).map((p) => oneLine(p));
@@ -349,7 +373,7 @@ export function requestNotice(
     const to = from ? ` (for ${from})` : "";
     return opened
       ? `request ${r.id}${to}: opened \`${remote}\``
-      : `request ${r.id}${to}: \`${remote}\` not opened: ${reason}`;
+      : `request ${r.id}${to}: \`${remote}\` ${failed ? "not started" : "not opened"}: ${reason}`;
   };
   const full = text(parts);
   if (full.length <= MAX_TEXT) return full;
@@ -375,6 +399,72 @@ const listLine = (/** @type {SessionRequest} */ r) =>
   `${r.id}  ${r.state}  ${r.remote}  from ${r.from ?? "-"}, ${r.requestedAt}${r.why ? `: ${r.why}` : ""}` +
   (r.noticeFailed ? ` (its notice failed: ${r.noticeFailed})` : "");
 
+/** A stamp's whole second: session records stamp theirs to the second. */
+const secondOf = (/** @type {string | undefined} */ at) => Math.floor(Date.parse(at ?? "") / 1000);
+
+/**
+ * What `session wait` says of a request now, or null while it waits (pending, or
+ * opened and its session not seen started). Confirmed: the session's record
+ * started at or after the request's openingAt (an older file's doneAt) and is
+ * live, or ended with exit 0; such a record that ended otherwise fails it.
+ * @param {SessionRequest} r
+ * @param {import("./sessions.mjs").SessionRecord | null} record the session's record
+ * @param {boolean} live whether that record is live (sessions.mjs isLive)
+ * @returns {{ code: 0 | 1, line: string } | null}
+ */
+export function waitOutcome(r, record, live) {
+  if (r.state === "refused" || r.state === "failed")
+    return { code: 1, line: `${r.state}: ${r.why ?? "no reason given"}` };
+  if (r.state !== "opened") return null;
+  if (r.confirmedAt) return { code: 0, line: "confirmed" };
+  const since = secondOf(r.openingAt ?? r.doneAt);
+  if (!record || Number.isNaN(since) || !(secondOf(record.started) >= since)) return null;
+  if (live || (record.ended && record.exit === 0)) return { code: 0, line: "confirmed" };
+  // Its session ended with a failure: nothing more will start for this open.
+  if (record.ended)
+    return { code: 1, line: `failed: ${r.session} ended with exit ${record.exit ?? "unknown"}` };
+  return null;
+}
+
+/** `session wait <rN> [--timeout s]`: polls until waitOutcome says, or the timeout (exit 2, `waiting`). */
+async function waitFor(/** @type {string} */ dir, /** @type {string[]} */ args) {
+  const usage = `usage: ${toolCmd.prd} session wait <rN> [--timeout s]`;
+  const [id, ...opts] = args;
+  if (!id || !/^r\d+$/.test(id)) throw new RequestError(usage);
+  let timeout = Infinity;
+  if (opts.length) {
+    if (opts.length !== 2 || opts[0] !== "--timeout" || !/^\d+$/.test(opts[1])) throw new RequestError(usage);
+    timeout = Number(opts[1]) * 1000;
+  }
+  const sessionsDir = process.env.RISA_SESSIONS_DIR;
+  if (!sessionsDir) throw new RequestError(`RISA_SESSIONS_DIR isn't set (run this through ${toolCmd.prd})`);
+  const file = join(dir, `${id}.json`);
+  const end = Date.now() + timeout;
+  for (;;) {
+    /** @type {SessionRequest} */
+    let r;
+    try {
+      r = JSON.parse(readFileSync(file, "utf8"));
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT")
+        throw new RequestError(`no request ${id}`);
+      throw e;
+    }
+    const record = r.state === "opened" ? readRecord(sessionsDir, r.session) : null;
+    const live = Boolean(record?.pid && isLive(record, processOf(/** @type {number} */ (record.pid))));
+    const outcome = waitOutcome(r, record, live);
+    if (outcome) {
+      console.log(outcome.line);
+      return outcome.code;
+    }
+    if (Date.now() >= end) {
+      console.log("waiting");
+      return 2;
+    }
+    await new Promise((res) => setTimeout(res, Math.min(WAIT_POLL_MS, Math.max(0, end - Date.now()))));
+  }
+}
+
 /** The live session record of the calling shell's ancestor claude, by name, or null. */
 function callerName(/** @type {string | undefined} */ sessionsDir) {
   if (!sessionsDir) return null;
@@ -394,6 +484,10 @@ async function cli(/** @type {string[]} */ argv) {
   const dir = process.env.RISA_REQUESTS_DIR;
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
   const [cmd, ...rest] = argv;
+  if (cmd === "wait") {
+    process.exitCode = await waitFor(dir, rest);
+    return;
+  }
   if (cmd === "requests") {
     if (rest.length > 1 || (rest[0] && rest[0] !== "--json")) throw new RequestError(USAGE);
     const all = readRequests(dir);

@@ -12,11 +12,12 @@
 // - order(entries): an entry with mergingAt first; then the hot ones by id; then the rest
 //   by id (a new entry, with no id, last of its group). The first is the head.
 // - sweep(entries, now, { cap }): drops each entry not renewed for LEASE_MS (`expired`), then
-//   a head that has been head longer than CAP without mergingAt (`capped`); sets headAt on
-//   the entry now first and clears it on the others. Answers { entries, dropped, notes }:
-//   dropped [{ entry, why }]; notes [{ entry, why }] for the coordinator: a capped head
-//   (`capped`), an entry that expired while merging (`expired`), a head past the cap while
-//   merging (`merging`, once: the sweep stamps its notedAt).
+//   sets headAt on the entry now first and clears it on the others. A renewed head is never
+//   dropped for the cap. Answers { entries, dropped, notes }: dropped [{ entry, why }];
+//   notes [{ entry, why }] for the coordinator: an entry that expired while merging
+//   (`expired`), a head longer than CAP as head without mergingAt (`kept`, again each CAP
+//   while it stays), a head past the cap while merging (`merging`, once). The last two
+//   stamp the head's notedAt.
 // - The edits, each (entries, args, now) → { entries, result }, never changing their input
 //   and re-stamping the head as the sweep does:
 //   join({ project, branch, kind?, machine, session?, hot?, hotBy? }) adds an entry
@@ -25,21 +26,21 @@
 //     it is refused, naming the holder. Result { id, place } (id null for a new entry) or
 //     { refused, holder }.
 //   renew({ id }) stamps renewedAt: { id, place } (0 is the head), or { gone: true }.
-//   commit({ id }) by the head stamps mergingAt: { id, place: 0 }; anyone else, or an id
-//     that is gone, is refused: { refused } (with gone: true for a gone id).
+//   commit({ id }) by the head stamps mergingAt, clearing notedAt when the merge starts:
+//     { id, place: 0 }; anyone else, or an id that is gone, is refused: { refused } (with gone: true for a gone id).
 //   leave({ id }) removes the entry: { left: true }, or { left: false } when it was gone.
 // - noteText({ entry, why, next, max }): the coordinator's line, cut to MAX characters.
 
 /** An entry not renewed this long is dropped. */
 export const LEASE_MS = 120_000;
-/** The default cap on a head's hold of main. */
+/** The default cap on a head's hold of main, past which the coordinator hears of it. */
 export const CAP_MINUTES = 30;
 /** The entry kinds. */
 export const KINDS = ["land", "ship"];
 /** Who may send an entry to the front. */
 export const HOT_BY = ["user", "coordinator"];
 
-/** How long a head may hold main: RISA_LAND_QUEUE_CAP minutes, else CAP_MINUTES. */
+/** How long a head may hold main unremarked: RISA_LAND_QUEUE_CAP minutes, else CAP_MINUTES. */
 export function capMs(env = process.env) {
   const m = Number(env.RISA_LAND_QUEUE_CAP);
   return (env.RISA_LAND_QUEUE_CAP && Number.isFinite(m) && m > 0 ? m : CAP_MINUTES) * 60_000;
@@ -75,7 +76,7 @@ function heads(ordered, stamp) {
 }
 
 /**
- * Drop the expired entries and a capped head; stamp the head.
+ * Drop the expired entries; stamp the head; note one past the cap.
  * @param {any[]} entries @param {number | string | Date} now @param {{ cap?: number }} [opts]
  */
 export function sweep(entries, now, { cap = capMs() } = {}) {
@@ -90,20 +91,15 @@ export function sweep(entries, now, { cap = capMs() } = {}) {
       if (e.mergingAt) notes.push({ entry: e, why: "expired" });
     } else live.push(e);
   }
-  for (;;) {
-    live = heads(live, stamp);
-    const head = live[0];
-    if (!head || t - ms(head.headAt) <= cap) break;
-    if (head.mergingAt) {
-      if (!head.notedAt) {
-        live[0] = { ...head, notedAt: stamp };
-        notes.push({ entry: live[0], why: "merging" });
-      }
-      break;
+  live = heads(live, stamp);
+  const head = live[0];
+  if (head && t - ms(head.headAt) > cap) {
+    // A merging head is noted once; one that has not begun, again each cap interval.
+    const due = !head.notedAt || (!head.mergingAt && t - ms(head.notedAt) >= cap);
+    if (due) {
+      live[0] = { ...head, notedAt: stamp };
+      notes.push({ entry: live[0], why: head.mergingAt ? "merging" : "kept" });
     }
-    dropped.push({ entry: head, why: "capped" });
-    notes.push({ entry: head, why: "capped" });
-    live = live.slice(1);
   }
   return { entries: live, dropped, notes };
 }
@@ -201,7 +197,13 @@ export function commit(entries, args, now) {
       entries,
       result: { refused: `${entry.branch} is not the head (place ${place}; ${ordered[0].branch} is)` },
     };
-  const merging = { ...entry, renewedAt: stamp, mergingAt: entry.mergingAt ?? stamp };
+  // The merge's start frees notedAt for the merging note; a repeated commit keeps it.
+  const merging = {
+    ...entry,
+    renewedAt: stamp,
+    mergingAt: entry.mergingAt ?? stamp,
+    notedAt: entry.mergingAt ? entry.notedAt : null,
+  };
   const s = settle(
     entries.map((e) => (e === entry ? merging : e)),
     merging,
@@ -226,7 +228,9 @@ export function leave(entries, args, now) {
 export const EDITS = { join, renew, commit, leave };
 
 const REASON = {
-  capped: "was dropped as head past the cap before it began its merge",
+  kept:
+    "is past the cap as head and has not begun its merge: it stays head until the holder " +
+    "leaves, or until its lease lapses once the holder is gone",
   expired: "stopped renewing while merging and was dropped: main may be half landed",
   merging: "is past the cap as head and still merging",
 };
@@ -239,6 +243,6 @@ export function noteText({ entry, why, next, max }) {
   const line =
     `landing queue: ${entry.project}'s ${entry.branch} (${entry.kind ?? "land"}) on ${holderName(entry)} ` +
     `${REASON[why] ?? why}` +
-    (why === "merging" ? "" : `; head now: ${next && next.id !== entry.id ? next.branch : "none"}`);
+    (why === "expired" ? `; head now: ${next && next.id !== entry.id ? next.branch : "none"}` : "");
   return line.length > max ? `${line.slice(0, Math.max(0, max - 1))}…` : line;
 }
