@@ -361,7 +361,7 @@ export function checkTopic(t) {
 
 const indexOf = (rows, topic) => {
   const i = rows.findIndex((r) => r.topic === topic);
-  if (i < 0) throw new BacklogError(`no PRD row "${topic}" (${toolCmd.backlog} prd list)`);
+  if (i < 0) throw new BacklogError(`no PRD row "${topic}" (${toolCmd.backlog} prd list --all)`);
   return i;
 };
 

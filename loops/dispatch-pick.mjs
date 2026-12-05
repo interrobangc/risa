@@ -71,7 +71,9 @@
 //      nothing runnable, its waiting items all left for running topics' hot files. The pick can't
 //      know an item's files (the orchestrator reads them), so the dispatcher remembers instead
 //      (standingMemory): it stays parked while every topic that held hot files at its start still
-//      runs and no new item is filed; its reason names those topics.
+//      runs and no new item is filed; its reason names those topics. Nor does one whose waiting
+//      items all wait outside it (RISA-1972): each named by a live declared wait (facts.waited, a
+//      CI run's or a command's: `job watch --note <id>`); the wave minimum counts only the rest.
 //   6. A `to-write` topic with waiting items, a `replan` one (flagged
 //      `replan`: sent back to its planner, RISA-998; it needs no waiting
 //      items), or a `draft` one with no plan folder and no live planner (its
@@ -159,13 +161,14 @@ export const SHARE_WHY = "fixes topics hold";
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
  *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun>,
  *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
- *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[] }} PickFacts
+ *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
  *   reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
  *   machine: this machine's name: only its asks are the dispatcher's own (asks.mjs fromHere, RISA-1798);
  *   design: each planned `design` row's plan hash and whether its latest design review found findings;
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
  *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
- *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.mjs)
+ *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.mjs);
+ *   waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
  * @typedef {{ items: string[], by: string[], parked?: boolean }} StandingRun
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
  *   running topics that held hot files then; parked: it closed with those items untouched
@@ -233,6 +236,36 @@ export function hotCollision(a = [], b = []) {
       if (y.startsWith(x)) return y;
     }
   return null;
+}
+
+/**
+ * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
+ * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
+ * live watch records only (job-watch-rules.mjs live); the first wait naming an id wins.
+ * NORMALIZE (config.mjs backlogIds' normalize) keys each id as the backlog row names it, so a
+ * wait naming a former id (B-772) matches its row's RISA-772; none: as written.
+ * @param {{ id: string, label?: string, watch: { condition: string, note?: string } }[]} waits
+ * @param {(id: string) => string} [normalize]
+ * @returns {Record<string, string>}
+ */
+export function waitedItems(waits, normalize = (id) => id) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const w of waits)
+    for (const [id] of `${w.watch.note ?? ""} ${w.watch.condition} ${w.label ?? ""}`.matchAll(
+      /\b[A-Z][A-Z0-9]*-\d+\b/g,
+    ))
+      out[normalize(id)] ??= `wait ${w.id} (${w.watch.condition})`;
+  return out;
+}
+
+/**
+ * ROW's waiting items that wait outside it (RISA-1972): those a live declared wait names
+ * (WAITED, waitedItems), each `<id> on <wait>`. Its blocked items are in no count already.
+ * @param {PickRow} row @param {Record<string, string>} [waited] @returns {string[]}
+ */
+export function outsideWaits(row, waited = {}) {
+  return (row.waitingIds ?? []).filter((id) => waited[id]).map((id) => `${id} on ${waited[id]}`);
 }
 
 /**
@@ -576,6 +609,9 @@ export function pick(facts) {
   const urgent = (/** @type {PickRow} */ r) => r.topic === URGENT_TOPIC;
   const share = fixesShare(caps.prds);
   const fixesHeld = runningRows.filter(standing).length + urgentHotfixes;
+  // The waiting items an orchestrator could start now: less those a live declared wait names (RISA-1972).
+  const startable = (/** @type {PickRow} */ r) =>
+    (r.waiting ?? 0) - (standing(r) ? outsideWaits(r, facts.waited).length : 0);
   const unmet = (/** @type {PickRow} */ r) => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
 
   /** Why `r` may not start, or null when it may. @param {PickRow} r */
@@ -614,6 +650,11 @@ export function pick(facts) {
       const hot = hotCollision(r.hot, o.hot);
       if (hot) return `shares ${hot} with ${o.topic}`;
     }
+    // A standing topic whose waiting items all wait outside it (a CI run, a declared wait) has
+    // nothing an orchestrator could start now (RISA-1972): no start, only a restart and a close.
+    const outside = standing(r) ? outsideWaits(r, facts.waited) : [];
+    if (outside.length && startable(r) <= 0)
+      return `nothing startable: its waiting item${outside.length === 1 ? "" : "s"} wait${outside.length === 1 ? "s" : ""} outside it (${outside.join("; ")}); the wait's end or a new item starts it`;
     const by = parkedBlock(r, facts.parked?.[r.topic], running);
     if (by) {
       const n = r.waiting ?? 0;
@@ -629,7 +670,7 @@ export function pick(facts) {
   );
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
   const short = (/** @type {PickRow} */ r) =>
-    standing(r) && !urgent(r) && (r.waiting ?? 0) < caps.fixesMin && !facts.waveGo?.[r.topic];
+    standing(r) && !urgent(r) && startable(r) < caps.fixesMin && !facts.waveGo?.[r.topic];
   const strong = mayStart.filter((r) => !short(r));
   // The urgent topic first, whatever its row; then row order.
   const startPick = strong.find(urgent) ?? strong[0] ?? null;
@@ -706,7 +747,7 @@ export function pick(facts) {
       why = startBlock(r);
       if (!why && holds(r.topic)) why = `no start while ${heldWhy}`;
       if (!why && short(r))
-        why = `${r.waiting ?? 0} waiting, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})`;
+        why = `${startable(r)} waiting${startable(r) < (r.waiting ?? 0) ? ` (${(r.waiting ?? 0) - startable(r)} more on a declared wait)` : ""}, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why) why = `waits a tick: ${firstWhy(startPick?.topic)}`;

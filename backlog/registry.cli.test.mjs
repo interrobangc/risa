@@ -123,7 +123,7 @@ describe("backlog prd", () => {
     ]);
     const text = cli(prd, "prd", "list").split("\n");
     expect(text[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING\s+HOT FILES$/);
-    expect(text[2]).toMatch(/^beta\s+running\s+—\s+—\s+1\s+—$/);
+    expect(text[1]).toMatch(/^beta\s+running\s+—\s+—\s+1\s+—$/);
   });
 
   it("sets a row in one commit, and standing gives planned with items", () => {
@@ -198,29 +198,54 @@ describe("backlog prd", () => {
   });
 
   // The coordinator's short form (RISA-1969): alpha is done and epsilon held here.
-  it("lists only the rows neither done nor held with --pending; the default still lists all", () => {
-    const list = (...a) => {
-      const r = runGroup("node", [CLI, "prd", "list", ...a], { cwd: prd, encoding: "utf8", env });
-      expect(r.status, r.stderr).toBe(0);
-      return r.stdout.trimEnd().split("\n");
-    };
+  const list = (...a) => {
+    const r = runGroup("node", [CLI, "prd", "list", ...a], { cwd: prd, encoding: "utf8", env });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout.trimEnd().split("\n");
+  };
+  const topics = (lines) => lines.filter((l) => /^\S/.test(l)).map((l) => l.split(/\s+/)[0]);
+  it("lists only the rows neither done nor held with --pending", () => {
     const pending = list("--pending");
     expect(pending[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING$/);
     expect(pending.slice(1, -1).map((l) => l.split(/\s+/)[0])).toEqual(["beta", "gamma", "fixes-x", "delta"]);
     expect(pending.join("\n")).not.toContain("scripts/loops/");
-    expect(pending.at(-1)).toMatch(/^2 done or held: .*prd list lists them$/);
-    const all = list();
-    expect(all[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING\s+HOT FILES$/);
-    expect(all.filter((l) => /^\S/.test(l)).map((l) => l.split(/\s+/)[0])).toEqual([
-      "PRD",
-      "alpha",
-      "beta",
-      "epsilon",
-      "gamma",
-      "fixes-x",
-      "delta",
-    ]);
-    expect(all.join("\n")).toContain("scripts/loops/, src/x.ts");
+    expect(pending.at(-1)).toMatch(/^2 done or held: .*prd list --all lists them$/);
+  });
+
+  // A fresh session's read stays small however many topics are done (RISA-1999).
+  it("leaves the done rows out but --all and --json, and cuts a long hot-file list to a count", () => {
+    const deflt = list();
+    expect(deflt[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING\s+HOT FILES$/);
+    expect(topics(deflt.slice(0, -1))).toEqual(["PRD", "beta", "epsilon", "gamma", "fixes-x", "delta"]);
+    expect(deflt.at(-1)).toMatch(/^1 done: .*prd list --all lists them$/);
+    expect(deflt.join("\n")).toContain("scripts/loops/, src/x.ts");
+    expect(topics(list("--all"))).toEqual(["PRD", "alpha", "beta", "epsilon", "gamma", "fixes-x", "delta"]);
+    expect(JSON.parse(list("--json").join("\n")).map((r) => r.topic)).toContain("alpha");
+    const hot = Array.from({ length: 9 }, (_, n) => `src/h${n}.ts`);
+    cli(prd, "prd", "set", "gamma", `hot=${hot.join(",")}`);
+    const gamma = list().find((l) => l.startsWith("gamma "));
+    expect(gamma).toContain("src/h0.ts");
+    expect(gamma).not.toContain("src/h8.ts");
+    expect(gamma).toMatch(/\+6 more/);
+    expect(cli(prd, "prd", "show", "gamma")).toContain("src/h8.ts");
+    cli(prd, "prd", "set", "gamma", "hot=—");
+  });
+
+  it("prints the start-up reads under a set size with many done topics", () => {
+    const head = git(main, "rev-parse", "HEAD");
+    const hot = Array.from({ length: 15 }, (_, n) => `loops/some-long-module-name-${n}.mjs`).join(", ");
+    const done = Array.from(
+      { length: 80 },
+      (_, n) => `| \`old-${n}\` | done | \`alpha\` | ${hot} | [PRD](old-${n}-prd.md) |\n`,
+    ).join("");
+    writeFileSync(join(main, "plans/backlog.md"), file().replace(/(\| `alpha` \|[^\n]*\n)/, `$1${done}`));
+    git(main, "commit", "-q", "-am", "chore(backlog): many done rows");
+    try {
+      expect(topics(list("--all"))).toHaveLength(87);
+      for (const a of [[], ["--pending"]]) expect(list(...a).join("\n").length).toBeLessThan(2000);
+    } finally {
+      git(main, "reset", "-q", "--hard", head);
+    }
   });
 
   it("moves in all four forms", () => {

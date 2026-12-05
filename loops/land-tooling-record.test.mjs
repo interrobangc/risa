@@ -1,0 +1,159 @@
+// land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
+// none, with the landing queue live, a tooling change whose worktree's check record
+// (checked_file, `check`'s) names the same tip, on a tip holding the trunk, runs no
+// tooling tests and says it read the record; a changed tip or a trunk the tip lacks
+// runs them. On land-fixture.mjs's throwaway repo with the queue on a file, as
+// land-queue-tooling.test.mjs; every child the test starts runs through runGroup.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
+import { root, repo, config, GH_CI, useLandRepo } from "./land-fixture.mjs";
+
+useLandRepo({ queue: true });
+vi.setConfig({
+  testTimeout: scaledWait(4 * BASE.testTimeout),
+  hookTimeout: scaledWait(BASE.hookTimeout),
+});
+
+const GH = `#!/usr/bin/env bash
+case "$1 $2" in
+  "repo view") echo o/r ;;
+  "pr list") echo 7 ;;
+  "pr merge") git push -q origin prd/throwaway-x:dev || exit 1; echo prd/throwaway-x >> "$GH_MERGE_LOG" ;;
+  "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
+    elif [[ -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "api graphql") head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
+    printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$head" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+`;
+const TOOLING = `#!/usr/bin/env bash
+echo "$(git rev-parse HEAD)" >> "$TOOLING_LOG"
+`;
+
+const run = (cmd, args, opts = {}) => {
+  const r = runGroup(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], limit: 60, ...opts });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: exit ${r.status}: ${r.stderr}`);
+  return String(r.stdout).trim();
+};
+const git = (...a) => run("git", ["-C", repo, ...a]);
+const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : []);
+const ran = () => lines(join(root, "tooling.log"));
+const merges = () => lines(join(root, "merges.log"));
+const env = () => ({
+  ...process.env,
+  PATH: `${join(root, "bin")}:${process.env.PATH}`,
+  GH_CI: join(root, "gh-ci.mjs"),
+  GH_CI_FIXTURE: join(root, "fixture.json"),
+  GH_MERGE_LOG: join(root, "merges.log"),
+  TOOLING_SH: join(root, "tooling.sh"),
+  TOOLING_LOG: join(root, "tooling.log"),
+  RISA_CI_POLL: "0",
+  RISA_LAND_WATCH: "off",
+  RISA_LAND_QUEUE_POLL: "0.2",
+  RISA_NOTICES_DIR: join(root, "notices"),
+  RISA_LEASE_ROOT: join(root, "leases"),
+  RISA_LOAD_GATE: "off",
+});
+const land = () =>
+  runGroup(
+    "bash",
+    ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t (B-1)", "--no-review", "--by-user"],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      env: env(),
+      limit: 90,
+    },
+  );
+const out = (r) => r.stdout + r.stderr;
+const wt = () => join(repo, ".loops", "throwaway-x");
+
+/** prd/throwaway-x changing a tooling file, its worktree at .loops/throwaway-x, pushed; its tip. */
+const prdBranch = () => {
+  git("checkout", "-qb", "prd/throwaway-x");
+  const path = join(repo, "loops/throwaway-tool.sh");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "#!/usr/bin/env bash\necho tool\n");
+  git("add", "-A");
+  git("commit", "-qm", "work on throwaway-x");
+  git("checkout", "-q", "dev");
+  git("worktree", "add", "-q", wt(), "prd/throwaway-x");
+  git("push", "-q", "origin", "prd/throwaway-x");
+  return git("rev-parse", "prd/throwaway-x");
+};
+/** Writes the worktree's check record (`check`'s file, lib.sh's checked_file) as LINE. */
+const record = (line) => {
+  const file = run("bash", ["-c", 'source loops/lib.sh && checked_file "$1"', "_", wt()], {
+    cwd: repo,
+    env: env(),
+  });
+  writeFileSync(file, `${line}\n`);
+};
+
+beforeEach(() => {
+  writeFileSync(join(root, "bin", "gh"), GH);
+  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+  writeFileSync(join(root, "tooling.sh"), TOOLING);
+  writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {} }));
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+  const c = JSON.parse(readFileSync(config, "utf8"));
+  writeFileSync(
+    config,
+    JSON.stringify({ ...c, commands: { ...c.commands, toolingTests: 'bash "$TOOLING_SH"' } }),
+  );
+});
+
+describe("land.sh's tooling gate reads a passing check record", () => {
+  it("a quick pass recorded on the tip, which holds the trunk, isn't run again", () => {
+    const tip = prdBranch();
+    record(`${tip} quick ${git("rev-parse", "dev")} hotfix hand-off`);
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran()).toEqual([]);
+    expect(out(r)).toContain(`read the passing quick check recorded on ${tip.slice(0, 7)}`);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  it("a quick pass on a tip with a merge since the trunk runs them: its check began at the merge", () => {
+    prdBranch();
+    git("checkout", "-q", "-b", "slice/throwaway-x-1", "dev");
+    writeFileSync(join(repo, "loops/throwaway-other.sh"), "#!/usr/bin/env bash\necho other\n");
+    git("add", "-A");
+    git("commit", "-qm", "a slice");
+    git("checkout", "-q", "dev");
+    run("git", ["-C", wt(), "merge", "-q", "--no-ff", "-m", "merge the slice", "slice/throwaway-x-1"]);
+    git("push", "-q", "origin", "prd/throwaway-x");
+    const tip = git("rev-parse", "prd/throwaway-x");
+    record(`${tip} quick ${git("rev-parse", "dev")} after the slice`);
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran()).toEqual([tip]);
+    expect(out(r)).not.toContain("read the passing");
+  });
+
+  it("a record on another tip runs them", () => {
+    const tip = prdBranch();
+    record(`${git("rev-parse", "dev")} full`);
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran()).toEqual([tip]);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  it("a trunk moved past the recorded tip runs them", () => {
+    const tip = prdBranch();
+    record(`${tip} full`);
+    writeFileSync(join(repo, "web/b.ts"), "2");
+    git("add", "-A");
+    git("commit", "-qm", "the trunk moves");
+    git("push", "-q", "origin", "dev");
+    const r = land();
+    expect(ran(), out(r)).toHaveLength(1);
+    expect(out(r)).not.toContain("read the passing");
+  });
+});
