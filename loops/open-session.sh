@@ -71,9 +71,10 @@
 # the .ran pid's process group. A session that starts and ends before it settles opens
 # no second tab: exit 66, the tab's session ended at once, with its exit code
 # (RISA-1633). A new start claim (session.sh's, sessions.mjs pending) counts as started
-# at once (RISA-1961), unless --claim-wait <s>: then, while a live wrapper holds the
-# claim, the wait goes on up to s from the claim for a settled live record; a record that
-# ends, or a claim whose wrapper died with no record, exits 66; past s it exits 67
+# (RISA-1961) once the settle time (at least 3s) passes with it still held. With
+# --claim-wait <s>, the wait goes on, while a live wrapper holds the claim, up to s from
+# the claim for a settled live record. Either way a record that ends, or a claim whose
+# wrapper died with no record, exits 66; past s it exits 67
 # ("still starting"), signalling nothing: the opener never stops a live wrapper that
 # holds a claim. A TERM, INT or exit revokes any launcher of this open that hasn't run.
 # Leftover launchers (.launch, .ran, .revoked) older than a day go on the next open.
@@ -222,7 +223,8 @@ stop_ran() {
 
 # started PRIOR PRIOR_START PRIOR_CLAIM → 0 when WAIT_FOR's record shows a live pid other
 # than PRIOR (RISA-1470) still live RISA_OPEN_SETTLE seconds on, or (no --claim-wait) a
-# start claim by a wrapper other than PRIOR_CLAIM (RISA-1961); 1 when the launcher didn't
+# start claim by a wrapper other than PRIOR_CLAIM (RISA-1961) still held after a short
+# grace; 1 when the launcher didn't
 # run within the start wait (revoked); 2 when the record shows a start other than
 # PRIOR_START that has already ended (RISA-1633); 3 when the launcher ran but nothing
 # started within a start wait of its run (its pid stopped); 4 when a claim is still held
@@ -235,8 +237,9 @@ started() {
     claim=$(pending_of)
     [[ $claim != "$prior_claim" ]] || claim=""
     if [[ -n $claim ]]; then
-      [[ -n $claim_wait ]] || return 0
-      [[ -n $claimer ]] || claim_end=$((SECONDS + claim_wait))
+      # Without --claim-wait, the claim counts once a short grace (the settle time, at least
+      # 3s) has given its record a chance to show a start that ended at once.
+      [[ -n $claimer ]] || claim_end=$((SECONDS + ${claim_wait:-$((settle > 3 ? settle : 3))}))
       claimer=$claim
     fi
     pid=$(live_of)
@@ -253,7 +256,7 @@ started() {
         # A claim seen: its wrapper is on its way, however long; the claim wait bounds it.
         if [[ -n $claim ]]; then
           gone=0
-          ((SECONDS < claim_end)) || return 4
+          ((SECONDS < claim_end)) || { [[ -z $claim_wait ]] || return 4; return 0; }
         else
           # Gone with no record: give the record a moment (written as the claim goes).
           gone=$((gone + 1))
