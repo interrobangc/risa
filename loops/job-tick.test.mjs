@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { alive, removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { readRecord, readRecords, writeRecord } from "./job.mjs";
@@ -378,22 +378,23 @@ describe("risa job --at and tick", () => {
   describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     /** @type {string} */ let fake;
     /** @type {string} */ let pids;
-    const alive = (/** @type {number} */ pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    const waitUntil = (/** @type {() => unknown} */ ok, ms = 15_000) => {
-      for (const end = Date.now() + ms; Date.now() < end; spawnSync("sleep", ["0.05"])) if (ok()) return;
+    /** Waits for OK, letting the event loop reap the test's own exited children meanwhile. */
+    const waitUntil = async (/** @type {() => unknown} */ ok, ms = 15_000) => {
+      for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50)))
+        if (ok()) return;
       throw new Error("timed out");
     };
+    const groupGone = (/** @type {number} */ pgid) => {
+      try {
+        process.kill(-pgid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    };
     const startedOf = (/** @type {number} */ pid) => new Date(processOf(pid)?.startedMs ?? 0).toISOString();
-    /** Starts ARGS detached in a group of its own, reparented away from the test; its pid. */
-    const detach = (/** @type {string[]} */ args) =>
-      Number(spawnSync("node", [join(fake, "detach.js"), ...args], { encoding: "utf8", env }).stdout.trim());
+    const pidIn = (/** @type {string} */ file) =>
+      existsSync(join(pids, file)) ? Number(readFileSync(join(pids, file), "utf8").trim()) || 0 : 0;
 
     beforeEach(() => {
       fake = join(realpathSync(root), "fake");
@@ -402,15 +403,14 @@ describe("risa job --at and tick", () => {
       // A stub claude (`claude` in ps) under a fake wrapper (`session.sh <name>` in ps).
       writeFileSync(join(fake, "claude"), "#!/bin/bash\ntrap 'exit 0' TERM\nwhile :; do sleep 0.2; done\n");
       chmodSync(join(fake, "claude"), 0o755);
-      writeFileSync(join(fake, "session.sh"), '"$FAKE_CLAUDE" & echo $! > "$FAKE_PIDS/$1"; wait\n');
+      writeFileSync(
+        join(fake, "session.sh"),
+        'echo $$ > "$FAKE_PIDS/$1.wrapper"; "$FAKE_CLAUDE" & echo $! > "$FAKE_PIDS/$1"; wait\n',
+      );
       // A fake opener still waiting: on TERM it revokes its launcher, then lingers.
       writeFileSync(
         join(fake, "open-session.sh"),
         `trap 'mv "$1" "$1.revoked"; sleep 4; exit 143' TERM\nsleep 60 & wait $!\n`,
-      );
-      writeFileSync(
-        join(fake, "detach.js"),
-        'const c = require("child_process").spawn(process.argv[2], process.argv.slice(3), { detached: true, stdio: "ignore" });\nc.unref();\nconsole.log(c.pid);\n',
       );
       env = {
         ...env,
@@ -419,23 +419,15 @@ describe("risa job --at and tick", () => {
         FAKE_PIDS: pids,
       };
     });
-    afterEach(() => {
-      for (const line of spawnSync("ps", ["-A", "-o", "pid=", "-o", "args="], {
-        encoding: "utf8",
-      }).stdout.split("\n")) {
-        const m = /^\s*(\d+)\s+(.*)$/.exec(line);
-        if (m && fake && m[2].includes(fake)) kill(Number(m[1]));
-      }
-    });
 
     /**
      * Writes a lost agent job (its runner gone) whose side session is SIDE: `live` (a
      * record of a running stub claude), `claim` (only a start claim, held by a fake
      * wrapper) or `none`; OPENER is a still-waiting opener's group, else a dead pid.
-     * Returns the job's id and the side session's pids.
+     * The wrapper runs under a shell of its own (its reaper) in a managed group.
      * @param {"live" | "claim" | "none"} side @param {number} [opener]
      */
-    const lostAgent = (side, opener = 999998) => {
+    const lostAgent = async (side, opener = 999998) => {
       const id = "agent-lost";
       const name = `side-${id}`;
       writeRecord(dir, {
@@ -453,9 +445,13 @@ describe("risa job --at and tick", () => {
       });
       writeFileSync(join(dir, `${id}.log`), "");
       if (side === "none") return { id, wrapper: 0, claude: 0 };
-      const wrapper = detach(["bash", join(fake, "session.sh"), name]);
-      waitUntil(() => existsSync(join(pids, name)) && readFileSync(join(pids, name), "utf8").trim());
-      const claude = Number(readFileSync(join(pids, name), "utf8").trim());
+      spawnGroup("bash", ["-c", 'bash "$0" "$1" & wait', join(fake, "session.sh"), name], {
+        env,
+        stdio: "ignore",
+        limit: 60,
+      });
+      await waitUntil(() => pidIn(name) && pidIn(`${name}.wrapper`));
+      const [claude, wrapper] = [pidIn(name), pidIn(`${name}.wrapper`)];
       if (side === "live")
         writeFileSync(
           join(sessions, `${name}.json`),
@@ -469,70 +465,67 @@ describe("risa job --at and tick", () => {
       return { id, wrapper, claude };
     };
 
-    it("stops a running side session, reports it once, and a second tick does nothing", () => {
-      const { id, claude } = lostAgent("live");
+    it("stops a running side session, reports it once, and a second tick does nothing", async () => {
+      const { id, claude } = await lostAgent("live");
       const t = cli(["tick"]);
       expect(t.status, t.err).toBe(0);
       expect(t.out).toMatch(
         new RegExp(`^job tick: stopped ${id}: its runner is gone; stopped its side session side-${id} \\(`),
       );
-      waitUntil(() => !alive(claude));
+      await waitUntil(() => !alive(claude));
       expect(readRecord(dir, id)).toMatchObject({ reported: true });
       expect(readRecord(dir, id).rearmed).toBeUndefined();
       expect(reports()).toHaveLength(1);
       expect(cli(["tick"]).out).toBe("");
     });
 
-    it("stops a wrapper that holds only its start claim before stamping the job reported", () => {
-      const { id, wrapper } = lostAgent("claim");
+    it("stops a wrapper that holds only its start claim before stamping the job reported", async () => {
+      const { id, wrapper } = await lostAgent("claim");
       const t = cli(["tick"]);
       expect(t.out).toMatch(new RegExp(`^job tick: stopped ${id}: .*starting wrapper`));
       expect(alive(wrapper)).toBe(false);
       expect(readRecord(dir, id)).toMatchObject({ reported: true });
     });
 
-    it("reports one with nothing running as not running", () => {
-      const { id } = lostAgent("none");
+    it("reports one with nothing running as not running", async () => {
+      const { id } = await lostAgent("none");
       expect(cli(["tick"]).out).toBe(
         `job tick: reported ${id}: its runner is gone; its side session side-${id} isn't running\n`,
       );
       expect(readRecord(dir, id)).toMatchObject({ reported: true });
     });
 
-    it("stops a still-waiting opener (its launcher revoked) and reports only on the tick after it is gone", () => {
+    it("stops a still-waiting opener (its launcher revoked) and reports only on the tick after it is gone", async () => {
       const launcher = join(sessions, "side-agent-lost.1.launch");
       writeFileSync(launcher, "exit 0\n");
-      const opener = detach(["bash", join(fake, "open-session.sh"), launcher]);
-      waitUntil(() => processOf(opener));
-      const { id } = lostAgent("none", opener);
+      // The opener leads its managed group, as a job's opener does.
+      const opener = Number(
+        spawnGroup("bash", [join(fake, "open-session.sh"), launcher], { env, stdio: "ignore", limit: 60 })
+          .pid,
+      );
+      await waitUntil(() => processOf(opener));
+      const { id } = await lostAgent("none", opener);
       expect(cli(["tick"]).out).toMatch(
         new RegExp(`^job tick: stopping ${id}: .*left for the next tick\\n$`),
       );
       expect(existsSync(launcher)).toBe(false);
       expect(existsSync(`${launcher}.revoked`)).toBe(true);
       expect(readRecord(dir, id).reported).toBeUndefined();
-      waitUntil(() => {
-        try {
-          process.kill(-opener, 0);
-          return false;
-        } catch {
-          return true;
-        }
-      });
+      await waitUntil(() => groupGone(opener));
       expect(cli(["tick"]).out).toMatch(new RegExp(`^job tick: reported ${id}: `));
       expect(readRecord(dir, id)).toMatchObject({ reported: true });
     });
 
-    it("risa job stop on it stops its running side session", () => {
-      const { id, claude } = lostAgent("live");
+    it("risa job stop on it stops its running side session", async () => {
+      const { id, claude } = await lostAgent("live");
       const r = cli(["stop", id]);
       expect(r.status, r.err).toBe(0);
-      waitUntil(() => !alive(claude));
+      await waitUntil(() => !alive(claude));
       expect(readRecord(dir, id).state).toBe("stopped");
     });
 
-    it("--dry-run says it would stop it and stops nothing", () => {
-      const { id, claude } = lostAgent("live");
+    it("--dry-run says it would stop it and stops nothing", async () => {
+      const { id, claude } = await lostAgent("live");
       expect(cli(["tick", "--dry-run"]).out).toMatch(new RegExp(`^job tick: would stop ${id}: `));
       expect(alive(claude)).toBe(true);
       expect(readRecord(dir, id).reported).toBeUndefined();
