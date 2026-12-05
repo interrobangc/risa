@@ -273,6 +273,48 @@ describe("the tick's watch step", () => {
     expect(alive(wrapper.pid)).toBe(true);
   });
 
+  it("samples a claim's wrapper with the clock of its ps read, not the tick's older now (RISA-2208)", () => {
+    const p = setup("stale-now");
+    const real = Date.now();
+    const id = opener(p, "tides", real - 150_000);
+    const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    writeFileSync(
+      join(p.sessions, "backlog-tides.pending"),
+      JSON.stringify({ pid: wrapper.pid, started: new Date(real).toISOString() }),
+    );
+    // The tick read its facts two minutes before this step ran: the wrapper is still live.
+    step(p, { now: real - 2 * MIN });
+    expect(state(p, id).state).toBe("opened");
+  });
+
+  it("with no readable process table only confirms: no retry, no fail (RISA-2208)", () => {
+    const p = setup("no-ps");
+    const now = Date.now();
+    const due = opener(p, "flow", now - 4 * MIN);
+    const claimed = opener(p, "neap", now - 1000);
+    writeFileSync(
+      join(p.sessions, "backlog-neap.pending"),
+      JSON.stringify({ pid: process.pid, started: new Date(now).toISOString() }),
+    );
+    const ok = opener(p, "ebb", now - 2 * MIN);
+    const records = [rec("ebb", now - 2 * MIN + 1000, { ended: sec(now - 10_000), exit: 0 })];
+    const fakeBin = join(root, "no-ps-bin");
+    mkdirSync(fakeBin, { recursive: true });
+    writeFileSync(join(fakeBin, "ps"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${fakeBin}:${path}`;
+    try {
+      step(p, { now: now + 4 * MIN, records });
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(state(p, ok).confirmedAt).toBeTruthy();
+    expect(state(p, due)).toMatchObject({ state: "opened" });
+    expect(state(p, due).retried).toBeUndefined();
+    expect(state(p, claimed).state).toBe("opened");
+    expect(notices(p)).toHaveLength(0);
+  });
+
   it("a dry run writes nothing", () => {
     const p = setup("dry");
     const now = Date.now();
