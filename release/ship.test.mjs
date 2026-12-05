@@ -667,12 +667,19 @@ describe("ship: a release branch (RISA-1165)", () => {
     expect(bare("show", "main:CHANGELOG.md").match(/^## v0\.2\.1$/gm)).toHaveLength(1);
   });
 
-  it("leaves the tag standing when the merge-back conflicts, naming the branch and the finishing command", async () => {
+  it("leaves the tag standing when the merge-back conflicts past CHANGELOG.md, naming the other file and the finishing command (RISA-2182)", async () => {
     green(git("rev-parse", "HEAD"));
     /** @type {string} */
     let moved = "";
     const ci = fakeCi({
-      during: () => (moved = elsewhere({ "package.json": PKG("0.2.0-next") }, "chore: a pin")),
+      during: () =>
+        (moved = elsewhere(
+          {
+            "package.json": PKG("0.2.0-next"),
+            "CHANGELOG.md": CHANGELOG.replace("- A sample change.", "- A newer change.\n- A sample change."),
+          },
+          "chore: a pin",
+        )),
     });
     await expect(ship("0.2.1", ci.deps)).rejects.toThrow(
       "v0.2.1 is tagged, but release/v0.2.1 didn't merge back into main (a conflict in package.json): " +
@@ -682,6 +689,49 @@ describe("ship: a release branch (RISA-1165)", () => {
     expect(out.join("")).toContain(`tag=v0.2.1\ncommit=${branchOn()}\n`);
     expect(bare("rev-parse", "main")).toBe(moved);
     expect(worktrees()).toBe(1);
+  });
+
+  describe("the merge-back's CHANGELOG (RISA-2182)", () => {
+    /** Ships 0.2.1 with main's CHANGELOG.md set to TEXT during CI; main's CHANGELOG after. */
+    const shipOver = async (/** @type {string} */ text) => {
+      green(git("rev-parse", "HEAD"));
+      await ship("0.2.1", fakeCi({ during: () => elsewhere({ "CHANGELOG.md": text }, "docs: a note") }).deps);
+      expect(bare("log", "-1", "--format=%P", "main").split(" ")[1]).toBe(branchOn());
+      return bare("show", "main:CHANGELOG.md");
+    };
+    const released = "## v0.2.1\n\n- A sample change.\n\n## v0.2.0\n\n- An older one.";
+
+    it("rebuilds a clash: the release's section as released, main's newer line under a fresh Unreleased", async () => {
+      const text = CHANGELOG.replace("- A sample change.", "- A newer change.\n- A sample change.");
+      expect(await shipOver(text)).toBe(`# Changelog\n\n## Unreleased\n\n- A newer change.\n\n${released}`);
+    });
+
+    it("rebuilds a clean merge: main's line below the cut's lines goes under Unreleased, not the release", async () => {
+      const text = CHANGELOG.replace("- A sample change.", "- A sample change.\n- A later change.");
+      expect(await shipOver(text)).toBe(`# Changelog\n\n## Unreleased\n\n- A later change.\n\n${released}`);
+    });
+
+    it("keeps main's edit of an older section (no rebuild)", async () => {
+      const text = CHANGELOG.replace("- An older one.", "- An older one, corrected.");
+      expect(await shipOver(text)).toBe(
+        `# Changelog\n\n## Unreleased\n\n## v0.2.1\n\n- A sample change.\n\n## v0.2.0\n\n- An older one, corrected.`,
+      );
+    });
+
+    it("refuses a clash where main's file has no ## Unreleased, leaving no merge in progress", async () => {
+      green(git("rev-parse", "HEAD"));
+      /** @type {string} */
+      let moved = "";
+      const text = CHANGELOG.replace("## Unreleased\n\n- A sample change.", "## Next\n\n- A renamed change.");
+      const ci = fakeCi({ during: () => (moved = elsewhere({ "CHANGELOG.md": text }, "docs: a rename")) });
+      await expect(ship("0.2.1", ci.deps)).rejects.toThrow(
+        "didn't merge back into main (a conflict in CHANGELOG.md)",
+      );
+      expect(tagOn()).toBe(branchOn());
+      expect(bare("rev-parse", "main")).toBe(moved);
+      expect(worktrees()).toBe(1);
+      expect(() => git("rev-parse", "-q", "--verify", "MERGE_HEAD")).toThrow();
+    });
   });
 
   it("finishes the merge-back on a retry after main refused the push", async () => {
