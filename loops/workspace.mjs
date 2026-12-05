@@ -44,7 +44,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { jobToolOf, where } from "./autostart.mjs";
+import { jobToolOf, where } from "./dispatch/autostart.ts";
 import { lockHolder } from "./dispatch.mjs";
 import { claudeName as hostClaudeName, serviceHost } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
