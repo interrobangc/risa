@@ -7,7 +7,7 @@
 // (`svc.dir ?? svc.main`: the main checkout for a main service, the worktree for a
 // copy), the name, each `needs` command and the command (see that script: the log, the
 // needs at every start, the state file), in that directory, with PATH (the watchdog's:
-// autostart.mjs jobPath over Node 24's folder, the risa command's folder and the
+// dispatch/autostart.ts jobPath over Node 24's folder, the risa command's folder and the
 // tools' folders) and the service's env (service-config.mjs serviceEnv: PORT,
 // RISA_SERVICE and the expanded env lines; a copy's RISA_WORKTREE), taken from the
 // whole record. A copy (`base` set; service-config.mjs copyOf) is never `atLogin`.
@@ -31,7 +31,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TOOLS, jobPath, nodeBin, which } from "./autostart.mjs";
+import { TOOLS, jobPath, nodeBin, which } from "./dispatch/autostart.ts";
 import { serviceHost } from "./host.mjs";
 import { serviceEnv } from "./service-config.mjs";
 import { stateFile } from "./service-state.mjs";

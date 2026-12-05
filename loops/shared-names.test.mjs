@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LABEL } from "./autostart.mjs";
+import { LABEL } from "./dispatch/autostart.ts";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { loadConfig, sharedNames } from "./config.mjs";
 

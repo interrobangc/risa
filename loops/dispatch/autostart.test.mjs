@@ -1,4 +1,4 @@
-// pnpm prd autostart (autostart.mjs) with a stub launchctl and a temp LaunchAgents
+// pnpm prd autostart (dispatch/autostart.ts) with a stub launchctl and a temp LaunchAgents
 // folder, or a stub systemctl and a temp systemd user folder, a temp HOME and stub
 // tools: nothing here touches the real ~/Library/LaunchAgents, launchd, systemd or
 // its units. The tabs host is named (RISA_HOST_TABS, RISA_ITERM_APP) so the tool
@@ -18,11 +18,11 @@ import {
   plist,
   unitPathOf,
   units,
-} from "./autostart.mjs";
-import { tempDir } from "./test-temp.mjs";
+} from "./autostart.ts";
+import { tempDir } from "../test-temp.mjs";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 
 describe("the plist", () => {
   it("runs the tool's own watchdog in the main checkout every five minutes, keeping its children, with the full path", () => {
@@ -87,7 +87,7 @@ describe("the systemd units", () => {
 describe("pnpm prd autostart (stub launchctl)", () => {
   let root, agents, main, tools, env, calls, loadedFile;
   const run = (cmd, extra = {}) =>
-    spawnSync(process.execPath, [join(HERE, "autostart.mjs"), cmd, "--main", main], {
+    spawnSync(process.execPath, [join(HERE, "dispatch", "autostart.ts"), cmd, "--main", main], {
       encoding: "utf8",
       env: { ...env, ...extra },
     });
@@ -247,7 +247,7 @@ esac`,
 describe("pnpm prd autostart (stub systemctl)", () => {
   let root, units, main, tools, tmuxDir, env, calls, active;
   const run = (cmd, extra = {}) =>
-    spawnSync(process.execPath, [join(HERE, "autostart.mjs"), cmd, "--main", main], {
+    spawnSync(process.execPath, [join(HERE, "dispatch", "autostart.ts"), cmd, "--main", main], {
       encoding: "utf8",
       env: { ...env, ...extra },
     });

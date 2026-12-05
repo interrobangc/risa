@@ -136,6 +136,7 @@
         "loops/autostart.mjs",
         "loops/dispatch-pick.mjs",
         "loops/dispatch.mjs",
+        "loops/dispatch/autostart.ts",
         "loops/dispatch/base.ts",
         "loops/dispatch/dispatch-context.ts",
         "loops/dispatch/dispatch-hold.ts",

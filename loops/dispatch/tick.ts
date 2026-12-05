@@ -108,12 +108,15 @@ import {
   moveNoticeStep,
   outageStep,
   outageTick,
+  passOverFixes,
   pickupStep,
   queueStep,
   resumeActStep,
   resumeOf,
+  tabHold,
   watcherStep,
 } from "./tick-steps.ts";
+import type { TabResult } from "./tick-steps.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
@@ -129,6 +132,15 @@ function configOrNull(env: NodeJS.ProcessEnv) {
     return loadConfig({ env }).config;
   } catch {
     return null;
+  }
+}
+
+/** The session kinds the machine runs headless (RISA-438); none when its config doesn't load. */
+function headlessHere(env: NodeJS.ProcessEnv): string[] {
+  try {
+    return headlessKinds(loadMachineConfig({ env }));
+  } catch {
+    return [];
   }
 }
 
@@ -493,6 +505,16 @@ export function tick(
   }
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   let choice: DispatchPick = pick(pickFacts);
+  // A hung tab host (RISA-2142): its tab opens wait (tabHold), and a fix topic's start waiting
+  // on a tab holds back no row: the next startable one is picked. Only while the hold stops an
+  // opening (peek): a due probe lets the fix start, its open the probe that can clear the mark.
+  const tabs = tabHold(p, { now, dryRun });
+  if (tabs.peek())
+    choice = passOverFixes(choice, pickFacts, {
+      pick,
+      needsTab: () => !headlessHere(env).includes("prd"),
+      why: "iTerm looks hung, so tab opens wait",
+    });
   // A design topic waiting only on its review: its backlog session hears, once per plan.
   try {
     for (const l of designStep(p, choice, pickFacts, { dryRun, env, now: facts.now })) out(l);
@@ -870,17 +892,25 @@ export function tick(
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
   const bin = launchBin({ main: p.main, env });
+  /** Every tab open of the tick: held while the host is hung, its outcome seen (tabHold). */
+  const tabRun = (args: string[]): TabResult => {
+    const why = tabs.held();
+    if (why) return { ok: false, code: null, out: "", err: why, timedOut: false, held: true };
+    const r = run("bash", args, { cwd: p.main });
+    tabs.saw(r);
+    return r;
+  };
   const openTab = (line: string, title: string) =>
-    run("bash", [join(bin, "open-session.sh"), "--command", line, "--title", title, "--background"], {
-      cwd: p.main,
-    });
+    tabRun([join(bin, "open-session.sh"), "--command", line, "--title", title, "--background"]);
   const result = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
     r.ok
       ? r.out.split("\n").pop() || "ok"
       : `failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`;
   /** An opener that exited non-zero: the tab never opened (no death, no count; a later tick retries). */
-  const neverOpened = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
-    `its tab never opened, not counted as a death (${result(r)}); a later tick retries`;
+  const neverOpened = (r: TabResult) =>
+    r.held
+      ? `${r.err}; nothing opened, a later tick retries`
+      : `its tab never opened, not counted as a death (${result(r)}); a later tick retries`;
 
   let keptActed = false;
   for (const d of keepDecisions) {
@@ -912,7 +942,7 @@ export function tick(
           [d.kind]: { deaths: d.deaths ?? 0, openedAt: now },
         };
       });
-      const r = run("bash", [join(bin, "open-session.sh"), d.kind, "--background"], { cwd: p.main });
+      const r = tabRun([join(bin, "open-session.sh"), d.kind, "--background"]);
       // A tab that never opened is no quick death: the entry goes back as it was.
       if (!r.ok)
         updateState(p.state, (s) => {
@@ -1022,6 +1052,14 @@ export function tick(
       const fresh = !existsSync(dir);
       // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
       if (!endSuperseded(p, env, session, out)) break;
+      // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
+      const kinds = headlessHere(env);
+      // A start that would open a tab waits while the host is hung (RISA-2142): no worktree made.
+      const tabWait = kinds.includes(kind) ? null : tabs.peek();
+      if (tabWait) {
+        out(`  ${session}: ${tabWait}; nothing started`);
+        break;
+      }
       // Undoes this tick's worktree (rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
       // so rm.sh could mark the topic done or clear a standing row's hot files).
@@ -1114,14 +1152,7 @@ export function tick(
           updateState(p.state, (s) => countRestart(s, topic));
       };
       const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };
-      // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
       let failed = "";
-      let kinds: string[] = [];
-      try {
-        kinds = headlessKinds(loadMachineConfig({ env }));
-      } catch {
-        /* a machine config that doesn't load: a tab, as without one */
-      }
       if (kinds.includes(kind)) {
         const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
         if (bg.ok) {
@@ -1170,9 +1201,16 @@ export function tick(
       // on, so a launch that fails or a session that dies after it is an ordinary death.
       const planned = choice.counted === false;
       if (planned) writeRecord(p.sessions, session, { lander: "opened", managed: true });
-      const r = run("bash", [join(bin, "open-session.sh"), choice.worktree as string, "--background"], {
-        cwd: p.main,
-      });
+      // A dead headless record comes back headless here, no tab (open-session.sh): the tab hold
+      // never waits it, and its launch counts toward the hung mark only when it fell back to a tab.
+      const rec = readRecord(p.sessions, session) as { headless?: unknown } | null;
+      const headless = rec?.headless === true || rec?.headless === "true";
+      const args = [join(bin, "open-session.sh"), choice.worktree as string, "--background"];
+      let r: TabResult;
+      if (headless) {
+        r = run("bash", args, { cwd: p.main });
+        if (r.timedOut || /opened in a tab/.test(r.out)) tabs.saw(r);
+      } else r = tabRun(args);
       // Counted only once its tab opened: one that never did is retried uncounted. A planner's
       // reopen counts against its topic's restarts (shared with rule 6's plan of a draft).
       if (r.ok && !planned)
@@ -1228,6 +1266,7 @@ export function tick(
       break;
     }
     default:
+      tabs.finish(out);
       if (!keptActed && tidyDue(readState(p.state), now, { action: choice.action, paused: facts.paused })) {
         const r = run("node", [join(bin, "tidy-cli.mjs"), "--yes"], { cwd: p.main });
         updateState(p.state, (s) => void (s.lastTidy = now));
@@ -1236,6 +1275,7 @@ export function tick(
         return { lines, action: "tidy", acted: true, mail, laneCare };
       }
   }
+  tabs.finish(out);
   for (const l of lines) say(l);
   return {
     lines,

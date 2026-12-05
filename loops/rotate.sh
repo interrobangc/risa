@@ -153,7 +153,7 @@ handoff() {
       "$line" "$log" || { rotate_log failed "rotate-into didn't start"; die "rotate --self: rotate-into didn't start; nothing was ended. This session carries on (pid $pid)"; }
     echo "Started rotate-into for $name in the background (its output: $log)."
   else
-    out=$("$bin/open-session.sh" --command "$line" --title "$title" --background) || rc=$?
+    out=$(node "$bin/dispatch/run.ts" --tab -- "$bin/open-session.sh" --command "$line" --title "$title" --background) || rc=$?
     [[ -z $out ]] || echo "$out"
     ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
     if [[ $out != Opened* ]]; then
@@ -188,11 +188,13 @@ handoff() {
   exit 0
 }
 
+# Both openings run the opener under the dispatcher's limit (dispatch/run.ts --tab, RISA-2142): a hung
+# one (an iTerm dialog) is killed and fails with a line saying so, exit 124.
 # open_tab LINE NAME → plain rotate's opening: the tab (or the printed command), logged opened once
 # the opener has done it, failed when it fails (RISA-1168).
 open_tab() {
   local rc=0
-  "$bin/open-session.sh" --command "$1" --title "$2" --background || rc=$?
+  node "$bin/dispatch/run.ts" --tab -- "$bin/open-session.sh" --command "$1" --title "$2" --background || rc=$?
   ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
   rotate_log opened
 }

@@ -1069,7 +1069,8 @@ backlog_run() {
 
 # land_subject BRANCH → the subject `land` gives a branch without -m:
 # feat(<topic>): land prd/<topic> (B-1, B-2), fix(…) when every ready item is a
-# bug or for a hotfix, docs(…) for a plan branch.
+# bug or for a hotfix, docs(…) for a plan branch. A hotfix's own item (its
+# session record's) is among the ids.
 land_subject() {
   local topic=${1#*/} ids type
   ids=$(backlog_run list --all --prd "$topic" --status ready --json |
@@ -1078,7 +1079,14 @@ land_subject() {
       console.log(t+"\t"+r.map(i=>i.id).join(", "))')
   type=${ids%%$'\t'*}; ids=${ids#*$'\t'}
   [[ $1 == "$plan_prefix"* ]] && type=docs
-  [[ $1 == "$hotfix_prefix"* ]] && type=fix
+  if [[ $1 == "$hotfix_prefix"* ]]; then
+    type=fix
+    # A hotfix's item (its session record's item: prd.sh hotfix --item, or the one an
+    # agent-started hotfix filed, RISA-2156), so its landing commit cites it.
+    local item
+    item=$(node "$loops_lib_dir/sessions.mjs" get "hotfix-${topic//\//-}" item 2>/dev/null) || item=""
+    [[ -z $item || ", $ids, " == *", $item, "* ]] || ids=${ids:+$ids, }$item
+  fi
   echo "$type($topic): land $1${ids:+ ($ids)}"
 }
 
