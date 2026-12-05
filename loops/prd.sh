@@ -290,6 +290,35 @@ $item_notes}"
       node "$bin/sessions.mjs" set "hotfix-$name" kind=hotfix topic="$name" by="$by" ||
         die "hotfix: couldn't record who started hotfix-$name"
     fi
+    # Its item, in its record too (land_subject cites it in the landing commit, the
+    # prompt in every commit). With no --item, a rerun keeps the one recorded, and an
+    # agent-started hotfix (by anyone but the user) files one (RISA-2156): an urgent
+    # item, in progress with the claim note, so the fix it lands is an urgent item's
+    # and `ship --by coordinator --for <id>` can ship it.
+    filed=""
+    if [[ -z $item ]]; then
+      item_id=$(node "$bin/sessions.mjs" get "hotfix-$name" item 2>/dev/null) || item_id=""
+      who=${by:-$(node "$bin/sessions.mjs" get "hotfix-$name" by 2>/dev/null)}
+      if [[ -z $item_id && -n $who && $who != user ]]; then
+        title=${fix%%$'\n'*}
+        ((${#title} <= 100)) || title="${title:0:99}…"
+        out=$(cd "$main" && backlog_run add bug "${title:-hotfix-$name, started by $who}" --prd fixes-urgent \
+          --status in-progress --note "Hotfix hotfix-$name opened by $who" --anyway) ||
+          die "hotfix: hotfix-$name is made, but its urgent item wasn't filed: ${out##*$'\n'}"
+        item_id=$(sed -n 's/^added //p' <<<"$out" | tail -n 1)
+        [[ -n $item_id ]] || die "hotfix: hotfix-$name is made, but its urgent item wasn't filed: $out"
+        filed=1
+        echo "Filed $item_id, an urgent item for hotfix-$name: cite it in every commit subject."
+      fi
+      if [[ -n $item_id ]]; then
+        item=$item_id claimed=1
+        [[ -z $fix || $fix == "$item_id: "* ]] || fix="$item_id: $fix"
+      fi
+    fi
+    if [[ -n $item ]]; then
+      node "$bin/sessions.mjs" set "hotfix-$name" item="$item_id" ||
+        die "hotfix: couldn't record hotfix-$name's item $item_id"
+    fi
     # claim_item: the item in progress, with a note naming this hotfix and its
     # starter, once its session opens (a failed open claims nothing); a rerun of the
     # hotfix that claimed it already adds nothing.
@@ -312,7 +341,7 @@ $item_notes}"
         line+=" --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
         "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background --session "hotfix-$name" ||
-          die "hotfix: hotfix-$name's session didn't open${item:+; $item_id is left as it was}"
+          die "hotfix: hotfix-$name's session didn't open${item:+; $item_id is left as it was}${filed:+ (filed for it: its next start takes it)}"
         claim_item
         exit 0
       fi

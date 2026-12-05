@@ -23,6 +23,11 @@ else
   fi
   ask_line="- **Run it through: the $by started this hotfix, not the user.** Commit, check, land and remove it yourself, asking no one first. Settle the fix's own code yourself and nothing past it: every other question, design included, goes to $asker, never to the user (no AskUserQuestion). $sendmessage_fallback
 - Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so to $told and stop."
+  # Its item (its record's, prd.sh hotfix: --item or filed for it, RISA-2156): the
+  # coordinator's urgent ship finds the fix by the id in a subject.
+  item=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-$topic" item 2>/dev/null) || item=""
+  [[ -z $item ]] || ask_line+="
+- **Cite $item in every commit subject** (\` ($item)\` at its end), and in a landing's \`-m\` if you give one: it is this hotfix's urgent item, and a ship for it finds the fix by that id."
   settled="you settle on"
   start_line="Start by reading the code the fix touches, then make the fix and run it through to the landing."
   land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), through to the end: at the landing, pick \`--local\` or \`--pr\` yourself by its run-through rule."
