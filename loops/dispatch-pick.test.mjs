@@ -1505,3 +1505,30 @@ describe("a standing topic whose waiting items wait outside it (RISA-1972)", () 
     expect(starts).toMatchObject({ action: "start", topic: "fixes-tooling" });
   });
 });
+
+describe("a planned urgent row with a stranded claim and its triaged item on a declared wait (RISA-2175)", () => {
+  const urgentRow = row("fixes-urgent", "planned", {
+    flags: ["standing"],
+    waiting: 1,
+    waitingIds: ["B-1601"],
+  });
+  const waited = { "B-1601": "wait j9 (cmd -- ./ci-done.sh)" };
+  const stranded = {
+    id: "B-1602",
+    status: "in-progress",
+    notes: "- 2026-12-02 (agent): Hotfix hotfix-urgent-1602 opened by agent",
+  };
+  const triaged = { id: "B-1601", status: "triaged" };
+
+  it("is started for the stranded claim, and the dry run names it", () => {
+    const p = go({ rows: [urgentRow], waited, urgentItems: [triaged, stranded] });
+    expect(p).toMatchObject({ action: "start", topic: "fixes-urgent" });
+    expect(formatPick(p)[0]).toContain("B-1602");
+  });
+
+  it("is skipped with no stranded claim, as before", () => {
+    const p = go({ rows: [urgentRow], waited, urgentItems: [triaged] });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "fixes-urgent")).toMatch(/^nothing startable/);
+  });
+});
