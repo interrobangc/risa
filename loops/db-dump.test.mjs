@@ -24,7 +24,7 @@ import {
   reportMain,
   stampOf,
 } from "./db-dump.mjs";
-import { URL_FILE } from "./db-setup.mjs";
+import { URL_FILE } from "./store/db-setup.ts";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";

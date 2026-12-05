@@ -32,7 +32,7 @@
 //    <n> machines`. Each WITHOUT machine's `tender` record becomes { retired: true }.
 // 5. For the rest of the wait, `switched: <machine>` as each tender fact's `hubNow` carries
 //    the fingerprint; `not switched yet: …` for the rest; exit 0. Closing lines: the
-//    machines left out, and ~/.risa/hub-url (db-setup.mjs URL_FILE) while it is there.
+//    machines left out, and ~/.risa/hub-url (db-setup.ts URL_FILE) while it is there.
 //
 // The password is never in an argument, an output line or an error: every URL shown is
 // redacted, and every line has the password masked.
@@ -42,7 +42,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { checkoutsOf, markerKinds } from "../db-drill.mjs";
 import { isHubHost } from "../db-dump.mjs";
-import { URL_FILE, realRun } from "../db-setup.mjs";
+import { URL_FILE, realRun } from "./db-setup.ts";
 import { connect as connectHub, redact, versionBelow } from "../hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import { ident, literal } from "./hub-reader.ts";
@@ -61,7 +61,7 @@ import {
 import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "../pg-tools.mjs";
 import { releaseOf } from "../state-tender.mjs";
-import type { Run } from "../db-setup.mjs";
+import type { Run } from "./db-setup.ts";
 
 /** Milliseconds between polls of the machines. */
 export const POLL_MS = 5000;

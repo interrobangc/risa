@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PGLITE_MISSING, dbMain, maskUrl, pinsOf } from "./db-cli.mjs";
-import { URL_FILE } from "./db-setup.mjs";
+import { URL_FILE } from "./store/db-setup.ts";
 import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "./machine.mjs";
 import { hermeticEnv } from "./test-env.mjs";

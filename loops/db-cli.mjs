@@ -33,7 +33,7 @@
 //       machine's state and the newest dump restored into a second, both dropped
 //       (db-drill.mjs); a line per step, exit 1 on any failure.
 //   node db-cli.mjs setup [--dry-run]   readies this Mac's Homebrew Postgres as the hub
-//       (db-setup.mjs), changing nothing already right; needs no hub URL.
+//       (store/db-setup.ts), changing nothing already right; needs no hub URL.
 //   node db-cli.mjs reader [--dry-run] [--rotate]   on the hub's machine: the read-only role
 //       fleet_read, its grants and pg_hba.conf line, its URL in ~/.risa/hub-read-url
 //       (db-reader.mjs); --rotate sets a new password.
@@ -72,7 +72,7 @@ import { hubCall } from "./hub.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 import { renderState, stateView } from "./state-view.mjs";
-import { URL_FILE, setup } from "./db-setup.mjs";
+import { URL_FILE, setup } from "./store/db-setup.ts";
 import { reader } from "./db-reader.mjs";
 import { readerState } from "./store/hub-reader.ts";
 // autostart.mjs, db-cutover.mjs, db-drill.mjs and store/db-rotate.ts are imported by the verbs

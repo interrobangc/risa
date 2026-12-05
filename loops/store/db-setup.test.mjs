@@ -1,13 +1,13 @@
-// `risa db setup` (loops/db-setup.mjs) on a fake machine, and the tools lookup and URL
+// `risa db setup` (loops/store/db-setup.ts) on a fake machine, and the tools lookup and URL
 // parts (loops/pg-tools.mjs). No command is really run: RUN answers from a fictional
 // server's state and records each call.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dbMain } from "./db-cli.mjs";
-import { HBA_LINE, setup, setupSteps } from "./db-setup.mjs";
-import { PG_TOOLS, findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { dbMain } from "../db-cli.mjs";
+import { HBA_LINE, setup, setupSteps } from "./db-setup.ts";
+import { PG_TOOLS, findPgTools, pgEnv, urlParts } from "../pg-tools.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";
 const IP = "100.101.102.103";
@@ -57,7 +57,7 @@ function machine(over = {}) {
   }
   /** @type {{ cmd: string, args: string[], input?: string, env?: Record<string, string | undefined> }[]} */
   const calls = [];
-  /** @type {import("./db-setup.mjs").Run} */
+  /** @type {import("./db-setup.ts").Run} */
   const run = (cmd, args, { input, env } = {}) => {
     calls.push({ cmd, args, input, env });
     const ok = (/** @type {string} */ out) => ({ status: 0, out, err: "" });
