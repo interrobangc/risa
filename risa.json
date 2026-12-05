@@ -23,7 +23,11 @@
       "additions": "docs/planner.md"
     },
     "backlog": {
-      "additions": "docs/backlog.md"
+      "additions": "docs/backlog.md",
+      "context": {
+        "soft": 130000,
+        "urgent": 160000
+      }
     },
     "coordinator": {
       "context": {
