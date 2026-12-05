@@ -50,8 +50,8 @@ import { formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
-import { ageOf, jobsDir, readRecords as readJobs, runnerAlive } from "./job.mjs";
-import { oldJobs } from "./job-tick.mjs";
+import { ageOf, jobsDir, runnerAlive } from "./job.mjs";
+import { oldJobFiles } from "./job-tick.mjs";
 import { workAlive } from "./job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
 
@@ -182,12 +182,9 @@ export function collectQuarantineDone(/** @type {string} */ main) {
   }
 }
 
-/** Days an ended job's files are kept, by its end state (RISA_JOB_KEEP_DAYS overrides all). */
-export const JOB_KEEP_DAYS = { done: 1, failed: 3, stopped: 3, lost: 3 };
-
 /**
- * The ended jobs past their state's keep (JOB_KEEP_DAYS, or RISA_JOB_KEEP_DAYS for
- * every state) in the jobs dir, each with its files; none when the folder can't be found.
+ * The ended jobs past their state's keep in the jobs dir, each with its files (job-tick.mjs
+ * oldJobFiles, which each job tick also prunes); none when the folder can't be found.
  * @param {string} main @param {Record<string, string | undefined>} env @param {number} now
  */
 export function collectOldJobs(main, env, now) {
@@ -197,30 +194,14 @@ export function collectOldJobs(main, env, now) {
   } catch {
     return [];
   }
-  const raw = env.RISA_JOB_KEEP_DAYS;
-  const set = raw && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
-  const keeps =
-    set === null
-      ? JOB_KEEP_DAYS
-      : /** @type {typeof JOB_KEEP_DAYS} */ ({ done: set, failed: set, stopped: set, lost: set });
-  const records = readJobs(dir).map((r) => {
-    try {
-      return { ...r, written: statSync(join(dir, `${r.id}.json`)).mtimeMs };
-    } catch {
-      return r;
-    }
-  });
-  return oldJobs(records, now, Math.min(...Object.values(keeps)) * 86400_000, {
-    alive: runnerAlive,
-    groupAlive: workAlive(env, main),
-  })
-    .filter((j) => j.ageMs > keeps[/** @type {keyof typeof keeps} */ (j.state)] * 86400_000)
-    .map((j) => ({
+  return oldJobFiles(dir, env, main, now, { alive: runnerAlive, groupAlive: workAlive(env, main) }).map(
+    (j) => ({
       id: j.id,
       state: j.state,
       age: ageOf(j.ageMs),
-      paths: [join(dir, `${j.id}.result.json`), join(dir, `${j.id}.log`), join(dir, `${j.id}.json`)],
-    }));
+      paths: j.paths,
+    }),
+  );
 }
 
 /**
