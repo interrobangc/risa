@@ -119,6 +119,23 @@ describe("land.sh's tooling gate reads a passing check record", () => {
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
+  it("a quick pass on a tip with a merge since the trunk runs them: its check began at the merge", () => {
+    prdBranch();
+    git("checkout", "-q", "-b", "slice/throwaway-x-1", "dev");
+    writeFileSync(join(repo, "loops/throwaway-other.sh"), "#!/usr/bin/env bash\necho other\n");
+    git("add", "-A");
+    git("commit", "-qm", "a slice");
+    git("checkout", "-q", "dev");
+    run("git", ["-C", wt(), "merge", "-q", "--no-ff", "-m", "merge the slice", "slice/throwaway-x-1"]);
+    git("push", "-q", "origin", "prd/throwaway-x");
+    const tip = git("rev-parse", "prd/throwaway-x");
+    record(`${tip} quick ${git("rev-parse", "dev")} after the slice`);
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran()).toEqual([tip]);
+    expect(out(r)).not.toContain("read the passing");
+  });
+
   it("a record on another tip runs them", () => {
     const tip = prdBranch();
     record(`${git("rev-parse", "dev")} full`);

@@ -40,7 +40,7 @@ import {
   wrappedAs,
   writeRecord,
 } from "../sessions.mjs";
-import { branchKinds, inboxStore, loadConfig, toolCmd } from "../config.mjs";
+import { backlogIds, branchKinds, inboxStore, loadConfig, toolCmd } from "../config.mjs";
 import { HERE } from "./base.ts";
 import { positive, prdCapOf, readState, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
@@ -426,14 +426,20 @@ export function gather(
 /**
  * The items the live declared waits in MAIN's jobs name (RISA-1972, dispatch-pick.mjs
  * waitedItems): a standing topic whose waiting items are all among them doesn't start.
- * Unreadable jobs: none.
+ * Ids keyed as the backlog names them (a former B-772 as RISA-772). Unreadable jobs: none.
  */
 function waitedOf(main: string, env: NodeJS.ProcessEnv) {
   try {
     const waits = readJobRecords(jobsDir(env, main)).filter((r: any) =>
       liveWait(r, jobState(r, runnerAlive(r))),
     );
-    return waitedItems(waits);
+    let normalize: ((id: string) => string) | undefined;
+    try {
+      normalize = backlogIds(loadConfig({ env }).config).normalize;
+    } catch {
+      normalize = undefined;
+    }
+    return waitedItems(waits, normalize);
   } catch {
     return {};
   }

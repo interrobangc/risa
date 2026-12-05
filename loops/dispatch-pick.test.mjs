@@ -18,6 +18,7 @@ import {
   fixesShare,
   formatPick,
   hotCollision,
+  outsideWaits,
   parkedBlock,
   parkedRow,
   pick,
@@ -1473,6 +1474,12 @@ describe("a standing topic whose waiting items wait outside it (RISA-1972)", () 
 
   it("reads the item ids a live wait names", () => {
     expect(waited).toEqual({ "B-1552": "wait j7 (cmd -- ./runs-in.sh)" });
+  });
+
+  it("keys a former id as the backlog row names it", () => {
+    const normalize = (/** @type {string} */ id) => id.replace(/^OLD-/, "B-");
+    const w = waitedItems([{ ...ciWait, watch: { ...ciWait.watch, note: "OLD-1552: runs" } }], normalize);
+    expect(outsideWaits(fixes(["B-1552"]), w)).toEqual(["B-1552 on wait j7 (cmd -- ./runs-in.sh)"]);
   });
 
   it("isn't started when its only triaged item waits on a CI run, even on a go, and the dry run says why", () => {

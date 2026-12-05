@@ -242,17 +242,20 @@ export function hotCollision(a = [], b = []) {
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
  * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
  * live watch records only (job-watch-rules.mjs live); the first wait naming an id wins.
+ * NORMALIZE (config.mjs backlogIds' normalize) keys each id as the backlog row names it, so a
+ * wait naming a former id (B-772) matches its row's RISA-772; none: as written.
  * @param {{ id: string, label?: string, watch: { condition: string, note?: string } }[]} waits
+ * @param {(id: string) => string} [normalize]
  * @returns {Record<string, string>}
  */
-export function waitedItems(waits) {
+export function waitedItems(waits, normalize = (id) => id) {
   /** @type {Record<string, string>} */
   const out = {};
   for (const w of waits)
     for (const [id] of `${w.watch.note ?? ""} ${w.watch.condition} ${w.label ?? ""}`.matchAll(
       /\b[A-Z][A-Z0-9]*-\d+\b/g,
     ))
-      out[id] ??= `wait ${w.id} (${w.watch.condition})`;
+      out[normalize(id)] ??= `wait ${w.id} (${w.watch.condition})`;
   return out;
 }
 
