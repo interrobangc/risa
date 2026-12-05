@@ -277,23 +277,21 @@ echo "after=$(cat b.out)"`,
     );
   });
 
-  it("drops a capped head and notes it in the file", () => {
+  it("keeps a head past the cap and notes it in the file", () => {
     const dir = testTempDir("land-queue-file-");
     const r = sh(
       dir,
       `c=$("$1" "$2" enter --branch prd/oats 2>/dev/null) || exit 9
-d=$("$1" "$2" enter --branch prd/barley 2>/dev/null) || exit 8
-echo "$c $d"`,
+"$1" "$2" enter --branch prd/barley >d.out 2>/dev/null & p=$!
+sleep 3
+kill $p
+echo "$c $(cat d.out)"`,
       envFor(dir, { RISA_LAND_QUEUE_CAP: "0.03" }),
     );
     expect(r.status, String(r.stderr)).toBe(0);
-    expect(String(r.stdout).trim()).toBe("1 2");
+    expect(String(r.stdout).trim()).toBe("1");
     const state = JSON.parse(readFileSync(joinPath(dir, "queue.json"), "utf8"));
-    expect(state.notes.map((n) => n.text)).toEqual([
-      expect.stringMatching(
-        /fixture's prd\/oats \(land\) on galley was dropped as head past the cap.*head now: prd\/barley/,
-      ),
-    ]);
-    expect(state.entries.map((e) => e.branch)).toEqual(["prd/barley"]);
+    expect(state.notes[0].text).toMatch(/fixture's prd\/oats \(land\) on galley is past the cap as head/);
+    expect(state.entries.map((e) => e.branch)).toEqual(["prd/oats", "prd/barley"]);
   });
 });
