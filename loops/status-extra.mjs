@@ -43,7 +43,7 @@ import { isMain } from "./is-main.mjs";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
 import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.mjs";
-import { otherRelease, otherReleaseLine } from "./autostart.mjs";
+import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
 import {
   codeHash,
   codeTarget,
@@ -626,7 +626,7 @@ export const SHORT_PARTS = {
 
 /**
  * The `watchdog:` line when the installed autostart job runs another release's watchdog
- * (autostart.mjs otherRelease, RISA-1436), with the fix; "" otherwise.
+ * (dispatch/autostart.ts otherRelease, RISA-1436), with the fix; "" otherwise.
  * @param {NodeJS.ProcessEnv} [env] @param {string} [tool] the release's loops/ (default this one's)
  */
 export function watchdogPart(env = process.env, tool) {
