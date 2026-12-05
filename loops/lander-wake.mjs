@@ -35,9 +35,10 @@ import {
 import { loadMachineConfig } from "./machine.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** This release's own command and bin folder: a wake runs the same code as the tick. */
-const PRD_SH = join(HERE, "prd.sh");
+/** This release's own bin folder and command: a wake runs the same code as the tick. */
 export const BIN = join(HERE, "..", "bin");
+/** `job` is a front command: prd.sh refuses it, so the wake starts bin/risa itself. */
+export const RISA = join(BIN, "risa");
 /** A command's wait for the topic's lock. */
 export const LOCK_MS = 60_000;
 const FINAL = ["landed", "back"];
@@ -87,11 +88,21 @@ export function wakeEnv(deps) {
   return env;
 }
 
+/**
+ * The command that starts a wake's side session: this release's `bin/risa job agent`. Pure.
+ * @param {{ label: string, model: string, prompt: string }} a
+ * @returns {[string, string[]]}
+ */
+export function agentCommand(a) {
+  return [RISA, ["job", "agent", "--label", a.label, "--model", a.model, "--", a.prompt]];
+}
+
 /** Start a side session with this release's `risa job agent`; returns its job id. */
 function startAgent(
   /** @type {{ label: string, model: string, cwd: string, env: NodeJS.ProcessEnv, prompt: string }} */ a,
 ) {
-  const r = spawnSync(PRD_SH, ["job", "agent", "--label", a.label, "--model", a.model, "--", a.prompt], {
+  const [cmd, args] = agentCommand(a);
+  const r = spawnSync(cmd, args, {
     cwd: a.cwd,
     env: a.env,
     encoding: "utf8",

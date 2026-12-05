@@ -58,44 +58,8 @@ use_node || true
 if [[ ${1:-} == --route && $# -ge 2 ]]; then shift 2; fi
 cmd=${1:-help}; (($#)) && shift
 case $cmd in
-  status-watch)
-    every=${1:-5}
-    [[ $every =~ ^[0-9]+$ ]] && ((every > 0)) || die "status-watch takes a whole number of seconds (default 5)"
-    trap 'echo; exit 0' INT TERM
-    while :; do
-      # Collect first, then redraw, so the screen never sits empty while ls.sh
-      # runs. A failed poll shows its error and the watch carries on.
-      out=$("$bin/ls.sh" 2>&1) || out+=$'\n'"(${prd_cmd} status failed; retrying)"
-      [[ -t 1 ]] && printf '\033[H\033[2J\033[3J'
-      printf '%s\n\n%s  ·  every %ss  ·  Ctrl-C to stop\n' "$out" "$(date '+%H:%M:%S')" "$every"
-      sleep "$every"
-    done
-    ;;
-  # The project's dev server and test database, through the config's hooks.
+  # The project's dev server, through the config's hook.
   serve) serve_stack "$@"; exit $? ;;
-  test-db | testdb)
-    # The hook runs from the main checkout, so `use`/`create` with no name name the
-    # .loops worktree the shell is in (RISA-1582).
-    if [[ $# -eq 1 && ($1 == use || $1 == create) ]]; then
-      here=$(here_name)
-      [[ -z $here ]] || set -- "$1" "$here"
-    fi
-    stack_hook testDb "$@"; exit $?
-    ;;
-  tier)
-    tbase=$trunk
-    while (($#)); do
-      case $1 in
-        --base) tbase=${2:?"usage: ${prd_cmd} tier [--base <ref>]"}; shift 2 ;;
-        *) die "usage: ${prd_cmd} tier [--base <ref>]" ;;
-      esac
-    done
-    tip=$(git rev-parse HEAD) || die "not in a git worktree"
-    proposed=$(propose_tier "$tbase" "$tip" "" "$(git branch --show-current)") || die "can't propose a tier for $tbase...HEAD"
-    { read -r ptier; read -r pwhy; } <<< "$proposed"
-    echo "$ptier ($pwhy)"
-    [[ -z $(git status --porcelain) ]] || echo "(uncommitted changes don't count: commit them first)" >&2
-    ;;
   dev-sync) (($# <= 1)) || die "dev-sync: at most one branch name"; dev_sync "${1:-}" ;;
   plan)
     # --model <m> (or --model=<m>), anywhere: this one session's model, passed to claude --model
@@ -362,28 +326,6 @@ $item_notes}"
     echo
     echo "Start its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):"
     echo "  cd $dir && $bin/session.sh hotfix-$name -- --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name \"\$($bin/prompt.sh hotfix $name $(printf %q "${fix:-<the fix>}"))\""
-    ;;
-  start)
-    topic=${1:?topic}
-    # --by-user: the user starts a design topic its review hasn't cleared (RISA-1412).
-    by_user=0 args=()
-    for a in "$@"; do if [[ $a == --by-user ]]; then by_user=1; else args+=("$a"); fi; done
-    set -- "${args[@]}"
-    work_switch start
-    if [[ -d $loops/$topic ]]; then
-      echo "Worktree $topic already exists at $loops/$topic."
-      echo
-      echo "Open its orchestrator in a new terminal:"
-      echo "  cd $loops/$topic && $bin/session.sh prd-$topic -- --model $agent_model --remote-control prd-$topic \"\$($bin/prompt.sh orchestrator $topic)\""
-    else
-      # A design topic starts only on a design review's go for its current plan.
-      if ! why=$(RISA_SKEPTIC_DIR=${RISA_SKEPTIC_DIR:-$loops/.skeptic} node "$bin/skeptic.mjs" gate "$topic"); then
-        [[ -n $why ]] || die "start: the design review gate failed for $topic (above), so it didn't start"
-        ((by_user)) || die "start: $topic: $why (--by-user starts it anyway, on the user's word)"
-        echo "$topic: $why: starting it anyway, on the user's word (--by-user)."
-      fi
-      exec "$bin/new.sh" prd "$@"
-    fi
     ;;
   check)
     if [[ " $* " == *" --times "* ]]; then  # the summary runs no check, from any checkout

@@ -228,7 +228,8 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     "## Slice 5: a command\n\nStack: no · Reads: a · Tests: unit · Check: pnpm docs:budget\n\n" +
     "## Slice 6: none, with a note\n\nStack: no · Reads: a · Tests: unit · Check: none (Markdown only: pnpm format:check, pnpm docs:budget)\n\n" +
     "## Slice 9: a file with a note\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs (new)\n\n" +
-    "## Slice 10: a backticked command\n\nStack: no · Reads: a · Tests: unit · Check: `echo made > ../made.marker && pnpm docs:budget`\n";
+    "## Slice 10: a backticked command\n\nStack: no · Reads: a · Tests: unit · Check: `echo made > ../made.marker && pnpm docs:budget`\n\n" +
+    "## Slice 11: prose\n\nStack: no · Reads: a · Tests: unit · Check: the land and check-tooling test files you touch\n";
   let own;
   beforeAll(() => {
     own = join(root, "own");
@@ -296,6 +297,18 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(r.out).toContain(`pnpm ran: docs:budget in ${own}\n`);
     expect(r.step).toBe("unit");
     expect(r.failed).toEqual([]);
+  });
+
+  it("runs a prose Check as no Check field, never eval'd into exit 127 (hotfix check-hook-127)", () => {
+    const r = onSlice(11);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(
+      "The slice's Check field, the land and check-tooling test files you touch, is neither files nor a command",
+    );
+    expect(r.out).toMatch(/sample check: slice abc123\n/);
+    expect(r.out).not.toContain("is a command");
+    expect(r.err).not.toContain("command not found");
+    expect(r.ran).toEqual([TOOLS]);
   });
 
   it("runs the whole tooling suite after a command Check, having no Check files to narrow to", () => {

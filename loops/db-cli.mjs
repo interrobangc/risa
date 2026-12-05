@@ -18,25 +18,25 @@
 //       listed kind with files left in the store's last fetched copy `leftover files:
 //       <kind> <n> (risa db clear <kind>)`; last, the reader's line (readerLine), ready or missing.
 //   node db-cli.mjs cutover <kind> [--back] [--dry-run] [--main <main>]   moves KIND
-//       (claims) to the hub, or back to git (db-cutover.mjs). Needs the inbox store
+//       (claims) to the hub, or back to git (store/db-cutover.ts). Needs the inbox store
 //       (exit 1 without); a dispatcher running in any repo the machine config lists, or
 //       MAIN, refuses it.
 //   node db-cli.mjs clear <kind> [--dry-run] [--main <main>]   removes a kind the marker
-//       lists from the store's files, one commit (db-cutover.mjs clear); needs the inbox
+//       lists from the store's files, one commit (store/db-cutover.ts clear); needs the inbox
 //       store; exit 0 cleared or nothing to clear, 1 refused, 2 usage.
-//       On the hub's machine (db-dump.mjs isHubHost) it adds after the reachable line, read
+//       On the hub's machine (store/db-dump.ts isHubHost) it adds after the reachable line, read
 //       before connecting so they show with the hub down too, `last dump:`, `last drill:`
 //       (once recorded) and a line to delete ~/.risa/hub-url while that file is there.
 //   node db-cli.mjs dump   pg_dump of the hub into ~/.risa/hub-dumps, the newest 7 kept
-//       (db-dump.mjs); the tool's line and exit 1 on a failure.
+//       (store/db-dump.ts); the tool's line and exit 1 on a failure.
 //   node db-cli.mjs drill   on the hub's machine only: a scratch database rebuilt from this
 //       machine's state and the newest dump restored into a second, both dropped
-//       (db-drill.mjs); a line per step, exit 1 on any failure.
+//       (store/db-drill.ts); a line per step, exit 1 on any failure.
 //   node db-cli.mjs setup [--dry-run]   readies this Mac's Homebrew Postgres as the hub
-//       (db-setup.mjs), changing nothing already right; needs no hub URL.
+//       (store/db-setup.ts), changing nothing already right; needs no hub URL.
 //   node db-cli.mjs reader [--dry-run] [--rotate]   on the hub's machine: the read-only role
 //       fleet_read, its grants and pg_hba.conf line, its URL in ~/.risa/hub-read-url
-//       (db-reader.mjs); --rotate sets a new password.
+//       (store/db-reader.ts); --rotate sets a new password.
 //   node db-cli.mjs rotate [--wait <seconds>] [--without <machine>]…   on the hub's machine:
 //       a new password for the hub's role, staged on every machine through the hub before
 //       the role changes (store/db-rotate.ts); --wait (default 120) bounds the wait for the
@@ -56,7 +56,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStoreRepo, storeFor } from "../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "./config.mjs";
-import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.mjs";
+import { dump, dumpsDir, isHubHost, statusLines } from "./store/db-dump.ts";
 import { digestsNow } from "./fleet-budget.mjs";
 import {
   HubDown,
@@ -72,10 +72,10 @@ import { hubCall } from "./hub.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 import { renderState, stateView } from "./state-view.mjs";
-import { URL_FILE, setup } from "./db-setup.mjs";
-import { reader } from "./db-reader.mjs";
+import { URL_FILE, setup } from "./store/db-setup.ts";
+import { reader } from "./store/db-reader.ts";
 import { readerState } from "./store/hub-reader.ts";
-// autostart.mjs, db-cutover.mjs, db-drill.mjs and store/db-rotate.ts are imported by the verbs
+// autostart.mjs, store/db-cutover.ts, store/db-drill.ts and store/db-rotate.ts are imported by the verbs
 // that use them, not here: at import they load the project's config (autostart's LABEL,
 // backlog/format.mjs's ids, skeptics.mjs's toolCmd), which `migrate --db` never reads, so it
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
@@ -157,7 +157,7 @@ async function markerLines(
   }
   const lines = [`live on the hub: ${kinds.length ? kinds.join(", ") : "none (all on git)"}`];
   if (!kinds.length) return lines;
-  const { KINDS } = await import("./db-cutover.mjs");
+  const { KINDS } = await import("./store/db-cutover.ts");
   /** @type {Record<string, any>} */
   const table = KINDS;
   for (const kind of kinds) {
@@ -320,7 +320,7 @@ export async function dbMain(
     return 2;
   }
   if (verb === "clear") {
-    const { KINDS } = await import("./db-cutover.mjs");
+    const { KINDS } = await import("./store/db-cutover.ts");
     if (!Object.hasOwn(KINDS, /** @type {string} */ (kind))) {
       err(`db clear: no kind ${JSON.stringify(kind)} (${Object.keys(KINDS).join(", ")})\n${USAGE}`);
       return 2;
@@ -350,7 +350,7 @@ export async function dbMain(
     return 0;
   }
   if (verb === "drill") {
-    const { drill } = await import("./db-drill.mjs");
+    const { drill } = await import("./store/db-drill.ts");
     return drill({ url: hub.url, env, out, hubHost });
   }
   if (verb === "state") return state({ ...env, [HUB_VAR]: hub.url }, shown, json, out, err);
@@ -361,7 +361,7 @@ export async function dbMain(
       return 1;
     }
     const url = hub.url;
-    const { cutover, dispatchersHere } = await import("./db-cutover.mjs");
+    const { cutover, dispatchersHere } = await import("./store/db-cutover.ts");
     return cutover({
       store,
       kind: /** @type {string} */ (kind),
@@ -377,7 +377,7 @@ export async function dbMain(
     });
   }
   if (verb === "clear") {
-    const { clear } = await import("./db-cutover.mjs");
+    const { clear } = await import("./store/db-cutover.ts");
     const store = storeOf(main, env);
     if (!store) {
       err("db clear: no inbox store: the files and the switch live in the store (inbox.repo)");

@@ -1,4 +1,4 @@
-// `risa db dump` and the nightly run (loops/db-dump.mjs), its start from the state tender
+// `risa db dump` and the nightly run (loops/store/db-dump.ts), its start from the state tender
 // (loops/state-tender.mjs) and its lines in `risa db status` (loops/db-cli.mjs). No real
 // command runs: RUN plays a fictional pg_dump and report script and records each call.
 // With RISA_TEST_PG_URL set and the Postgres tools found, one test dumps and restores a
@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dbMain } from "./db-cli.mjs";
+import { dbMain } from "../db-cli.mjs";
 import {
   DUMPS_DIR,
   KEEP,
@@ -23,13 +23,13 @@ import {
   realRun,
   reportMain,
   stampOf,
-} from "./db-dump.mjs";
-import { URL_FILE } from "./db-setup.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
-import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
-import { run as tenderRun } from "./state-tender.mjs";
-import { testTempDir } from "./test-temp.mjs";
+} from "./db-dump.ts";
+import { URL_FILE } from "./db-setup.ts";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { findPgTools, pgEnv, socketEnv, urlParts } from "../pg-tools.mjs";
+import { run as tenderRun } from "../state-tender.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const TOOLS = "/opt/fictional-pg/bin";
 const SECRET = "sea-salt-secret";
@@ -46,7 +46,7 @@ function fake() {
   const state = { fail: /** @type {string | null} */ (null), report: 0 };
   /** @type {{ cmd: string, args: string[], env?: Record<string, string | undefined>, cwd?: string, seen?: string[] }[]} */
   const calls = [];
-  /** @type {import("./db-dump.mjs").Run} */
+  /** @type {import("./db-dump.ts").Run} */
   const run = (cmd, args, { env, cwd } = {}) => {
     const file = args[args.indexOf("--file") + 1];
     const call = { cmd, args, env, cwd, seen: file ? readdirSync(join(file, "..")) : undefined };

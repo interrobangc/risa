@@ -29,7 +29,7 @@
 //                     nothing is pushed. Then sets package.json's version (that one
 //                     value), turns CHANGELOG.md's `## Unreleased` into `## v<version>`
 //                     under a new empty one, stamps the version into each
-//                     FIRST_<NAME>_RELEASE constant of loops/db-cutover.mjs still
+//                     FIRST_<NAME>_RELEASE constant of loops/store/db-cutover.ts still
 //                     "unreleased" (stampFirstReleases), refuses one set above <version>
 //                     (firstReleasesAbove), commits `chore(release): v<version>` and
 //                     pushes the branch. CI runs on that commit (requireReleaseCi: on
@@ -407,7 +407,7 @@ export function bumpPackage(/** @type {string} */ text, /** @type {string} */ ve
 }
 
 /** The module whose `FIRST_<NAME>_RELEASE` constants the release commit stamps. */
-export const STAMPED = "loops/db-cutover.mjs";
+export const STAMPED = "loops/store/db-cutover.ts";
 
 /**
  * TEXT with every line `export const FIRST_<NAME>_RELEASE = "unreleased";` holding VERSION

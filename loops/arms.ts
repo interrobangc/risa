@@ -5,26 +5,50 @@
 // refusals, then the front door's start of its program, named under this loops/ folder as
 // the bash named it beside itself. Before the start it writes only by descriptor.
 //
-// The record (loops/arms-starts.test.mjs, sample-project/arm-starts-golden.txt) holds what
-// each starts to what the bash arm started.
-import { execFileSync } from "node:child_process";
-import { readFileSync, statSync, writeSync } from "node:fs";
+// The records (loops/arms-starts.test.mjs and loops/arms-logic.test.mjs, their golden files
+// under sample-project/) hold what each starts and prints to what the bash arm did.
+//
+// Run as a file, `node loops/arms.ts status-watch-loop <seconds> <command>` is status-watch's
+// loop, started by its function in a process of its own, so a signal can end it at once.
+// `node loops/arms.ts parity <rule> <arg>…` prints the answer of a rule copied from the bash
+// library (use-node, work-switch, propose-tier, stack-hook) for loops/arms-parity.test.mjs,
+// which holds it to the bash function's until the bash library goes (ddd-command-router-1-4).
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { isatty } from "node:tty";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Command, Start } from "./commands.ts";
-import { LOOPS_DIR, hereName, nodeDir, topicOf } from "./here.ts";
+import { HereError, LOOPS_DIR, here, hereName, nodeDir, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { getValue } from "./config.mjs";
+import { configPath, getValue, loadConfig } from "./config.mjs";
 import { onPath } from "./host.mjs";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "./machine.mjs";
 
-/** Writes TEXT whole to descriptor FD. */
-function put(fd: number, text: string): void {
+/** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
+function put(fd: number, text: string): boolean {
   const buf = Buffer.from(text);
   try {
     for (let at = 0; at < buf.length;) at += writeSync(fd, buf, at);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EPIPE") throw e;
+    return false;
   }
+  return true;
 }
 
 /** A refusal: TEXT as one line on stderr; its exit code. */
@@ -232,6 +256,302 @@ const slice: Command = (_word, args, h, start) => {
   return workOff("slice", h, env) ?? startScript(start, "new.sh", ["slice", ...args], env);
 };
 
+/** The model the hint's orchestrator runs on (prd.sh's `agent_model`). */
+const AGENT_MODEL = "opus";
+
+/**
+ * start: the topic as typed first, `--by-user` taken out, the work switch; the topic's
+ * worktree there: the hint; else the design gate (a child, its stdout read) and new.sh's prd.
+ */
+const startTopic: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  const topic = args[0] ?? "";
+  if (topic === "") return refuse("start: name a topic");
+  // --by-user: the user starts a design topic its review hasn't cleared (RISA-1412).
+  const byUser = args.includes("--by-user");
+  const rest = args.filter((a) => a !== "--by-user");
+  const off = workOff("start", h, env);
+  if (off !== null) return off;
+  const dir = `${h.loops}/${topic}`;
+  if (existsSync(dir) && statSync(dir).isDirectory()) {
+    put(
+      1,
+      `Worktree ${topic} already exists at ${dir}.\n\nOpen its orchestrator in a new terminal:\n` +
+        `  cd ${dir} && ${LOOPS_DIR}/session.sh prd-${topic} -- --model ${AGENT_MODEL} --remote-control prd-${topic} "$(${LOOPS_DIR}/prompt.sh orchestrator ${topic})"\n`,
+    );
+    return 0;
+  }
+  // A design topic starts only on a design review's go for its current plan.
+  const node = onPath("node", env);
+  const gate = node
+    ? spawnSync(node, [join(LOOPS_DIR, "skeptic.mjs"), "gate", topic], {
+        env: { ...env, RISA_SKEPTIC_DIR: folder(env, "RISA_SKEPTIC_DIR", ".skeptic", h) },
+        stdio: ["inherit", "pipe", "inherit"],
+        encoding: "utf8",
+      })
+    : null;
+  if (!node) put(2, "risa: node: command not found\n");
+  if (gate?.status !== 0) {
+    const why = (gate?.stdout ?? "").replace(/\n+$/, "");
+    if (why === "")
+      return refuse(`start: the design review gate failed for ${topic} (above), so it didn't start`);
+    if (!byUser) return refuse(`start: ${topic}: ${why} (--by-user starts it anyway, on the user's word)`);
+    put(1, `${topic}: ${why}: starting it anyway, on the user's word (--by-user).\n`);
+  }
+  return startScript(start, "new.sh", ["prd", ...rest], env);
+};
+
+/** The first word of `node arms.ts` that runs the status-watch loop (no command's name). */
+const WATCH_LOOP = "status-watch-loop";
+
+/** status-watch: the seconds checked, then the loop in a Node process of its own (this file). */
+const statusWatch: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  const every = args[0] || "5";
+  if (!/^[0-9]+$/.test(every) || Number(every) <= 0)
+    return refuse("status-watch takes a whole number of seconds (default 5)");
+  const tool = getValue(h.config, "tool.prd").value;
+  const prd = typeof tool === "string" ? tool : "";
+  // The front door's own Node: the project's may be too old to run TypeScript.
+  return start(process.execPath, ["node", fileURLToPath(import.meta.url), WATCH_LOOP, every, prd], env);
+};
+
+/**
+ * The status-watch loop: ls.sh's output (both streams) collected, then the screen cleared
+ * (a terminal only), the output and the time line, then the sleep. SIGINT or SIGTERM: a new
+ * line and exit 0, at once, the status script stopped (SIGTERM adds the line bash gave for
+ * the child it ended). Its reader gone (`| head`), a write fails: the status script stopped,
+ * exit 141, as bash's loop died of SIGPIPE.
+ */
+function watchLoop(every: string, prd: string): void {
+  let child: ReturnType<typeof spawn> | null = null;
+  const out = (text: string) => {
+    if (put(1, text)) return;
+    child?.kill();
+    process.exit(141);
+  };
+  const stop = (signal: NodeJS.Signals) => {
+    child?.kill(signal);
+    if (signal === "SIGTERM") put(2, "Terminated: 15\n");
+    out("\n");
+    process.exit(0);
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  const ls = join(LOOPS_DIR, "ls.sh");
+  const tick = () => {
+    // Both streams to one unlinked file, so their lines keep the order they were written in.
+    // A private folder, the file made new in it (never one already there), both gone at once.
+    const dir = mkdtempSync(join(tmpdir(), "risa-status-watch-"));
+    const path = join(dir, "out");
+    const fd = openSync(path, "wx+", 0o600);
+    unlinkSync(path);
+    rmdirSync(dir);
+    const done = (failed: boolean) => {
+      child = null;
+      const buf = Buffer.alloc(fstatSync(fd).size);
+      for (let at = 0; at < buf.length;) {
+        const n = readSync(fd, buf, at, buf.length - at, at);
+        if (n === 0) break;
+        at += n;
+      }
+      closeSync(fd);
+      let text = buf.toString("utf8").replace(/\n+$/, "");
+      if (failed) text += `\n(${prd} status failed; retrying)`;
+      if (isatty(1)) out("\u001b[H\u001b[2J\u001b[3J");
+      out(`${text}\n\n${clock()}  ·  every ${every}s  ·  Ctrl-C to stop\n`);
+      after(Number(every) * 1000, tick);
+    };
+    try {
+      child = spawn(ls, [], { stdio: ["inherit", fd, fd] });
+    } catch {
+      done(true);
+      return;
+    }
+    child.on("error", () => done(true));
+    child.on("exit", (code) => done(code !== 0));
+  };
+  tick();
+}
+
+/** The longest wait setTimeout holds; past it the wait is 1 ms (RISA-2152). */
+const MAX_TIMEOUT = 2 ** 31 - 1;
+
+/** Runs THEN after MS, a long wait in pieces setTimeout holds, as bash's sleep waited. */
+function after(ms: number, then: () => void): void {
+  if (ms > MAX_TIMEOUT) setTimeout(() => after(ms - MAX_TIMEOUT, then), MAX_TIMEOUT);
+  else setTimeout(then, ms);
+}
+
+/** The local time, as `date '+%H:%M:%S'`. */
+function clock(): string {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
+/** A child's run in DIR with ENV: stdin and stderr passed on, its stdout read; its exit code (null: it didn't run). */
+function child(
+  file: string,
+  args: string[],
+  dir: string,
+  env: Env,
+  stderr: "inherit" | "ignore" = "inherit",
+) {
+  const r = spawnSync(file, args, { cwd: dir, env, stdio: ["inherit", "pipe", stderr], encoding: "utf8" });
+  return { status: r.error ? null : r.status, out: (r.stdout ?? "").replace(/\n+$/, "") };
+}
+
+/** A Node child running `<loops>/FILE ARGS` in DIR with ENV. */
+const nodeChild = (
+  file: string,
+  args: string[],
+  dir: string,
+  env: Env,
+  stderr: "inherit" | "ignore" = "inherit",
+) => child("node", [join(LOOPS_DIR, file), ...args], dir, env, stderr);
+
+/**
+ * The environment the backlog runs with, as `backlog_config` (backlog-config.sh) leaves it,
+ * run in the main checkout: when RISA_CONFIG is unset or its found mark and the machine file
+ * exists, the config of the project the machine config maps the folder to, the found mark
+ * gone; null where it returns 2 (a machine config that doesn't load, a project with no config).
+ */
+function backlogEnv(h: Here, env: Env): Env | null {
+  const out: Env = { ...env };
+  const machine = env.RISA_MACHINE_CONFIG ?? `${env.HOME ?? ""}/.risa/machine.json`;
+  if ((env.RISA_CONFIG || "") !== "" && env.RISA_CONFIG !== (env.RISA_CONFIG_FOUND ?? "")) return out;
+  if (!machine || !isFile(resolve(h.main, machine))) return out;
+  const listed = nodeChild("machine.mjs", ["repo", "--cwd", h.main], h.main, env, "ignore");
+  if (listed.status === 1) return out;
+  if (listed.status !== 0) return null;
+  const where = nodeChild("config.mjs", ["where", listed.out.split("\n")[0] ?? ""], h.main, env, "ignore");
+  if (where.status !== 0) return null;
+  out.RISA_CONFIG = where.out;
+  delete out.RISA_CONFIG_FOUND;
+  return out;
+}
+
+/** Whether ROWS (the backlog's `prd list --json`, as read) flag TOPIC's row standing; unreadable: true. */
+function rowStanding(rows: string, topic: string): boolean {
+  let parsed: any;
+  try {
+    parsed = JSON.parse(rows);
+  } catch {
+    return true;
+  }
+  try {
+    return Boolean(parsed.find((r: any) => r.topic === topic)?.flags?.includes("standing"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The plan checker's arguments for BASE...TIP, as `propose_tier` (lib.sh) builds them: the
+ * branch (else TIP when it names one) for the wave cap, `--standing` when it has the topic
+ * prefix and the backlog's row list fails or flags its row standing.
+ */
+function proposeArgs(h: Here, env: Env, base: string, tip: string, branch: string): string[] {
+  let b = branch;
+  if (
+    !b &&
+    child("git", ["-C", h.main, "show-ref", "--verify", "--quiet", `refs/heads/${tip}`], h.dir, env)
+      .status === 0
+  )
+    b = tip;
+  const wave: string[] = [];
+  if (b) {
+    wave.push("--branch", b);
+    if (b.startsWith(h.prefixes.prd)) {
+      const benv = backlogEnv(h, env);
+      const rows =
+        benv &&
+        child(
+          "node",
+          [join(LOOPS_DIR, "../backlog/backlog.mjs"), "prd", "list", "--json"],
+          h.main,
+          benv,
+          "ignore",
+        );
+      if (!rows || rows.status !== 0 || rowStanding(rows.out, b.slice(h.prefixes.prd.length)))
+        wave.push("--standing");
+    }
+  }
+  return ["--propose", "--repo", h.main, "--base", base, "--head", tip, ...wave];
+}
+
+/** tier: the tier the branch's diff from the trunk (or --base) should wait for, and why. */
+const tier: Command = (_word, args, h, _start) => {
+  const env = handedOn(h);
+  let base = h.env.TRUNK || configText(h, "branches.trunk");
+  const prd = getValue(h.config, "tool.prd").value;
+  const usage = `usage: ${typeof prd === "string" ? prd : ""} tier [--base <ref>]`;
+  for (let i = 0; i < args.length; i += 2) {
+    if (args[i] !== "--base") return refuse(usage);
+    // No value: bash's `${2:?usage}` printed its own file and line; the usage line now.
+    if (!args[i + 1]) return refuse(usage);
+    base = args[i + 1] as string;
+  }
+  const tip = child("git", ["rev-parse", "HEAD"], h.dir, env);
+  if (tip.status !== 0) return refuse("not in a git worktree");
+  const branch = child("git", ["branch", "--show-current"], h.dir, env).out;
+  const proposed = nodeChild("check-plan.mjs", proposeArgs(h, env, base, tip.out, branch), h.dir, env);
+  if (proposed.status !== 0) return refuse(`can't propose a tier for ${base}...HEAD`);
+  // `read -r` per line: leading and trailing blanks go.
+  const [ptier = "", pwhy = ""] = proposed.out.split("\n").map((l) => l.replace(/^[ \t]+|[ \t]+$/g, ""));
+  put(1, `${ptier} (${pwhy})\n`);
+  if (child("git", ["status", "--porcelain"], h.dir, env).out !== "")
+    put(2, "(uncommitted changes don't count: commit them first)\n");
+  return 0;
+};
+
+/**
+ * test-db (testdb): `use` or `create` alone gets the worktree's name; then the config's testDb
+ * hook, as `stack_hook` runs it: in the main checkout of the config's root, a fresh bash under
+ * the strict options in this process's place, so its output streams and stdin passes.
+ */
+const testDb: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  let argv = args;
+  if (argv.length === 1 && (argv[0] === "use" || argv[0] === "create")) {
+    const name = hereName(h.dir, h.loops);
+    if (name) argv = [argv[0], name];
+  }
+  const hook = stackHook(h, env, "testDb");
+  if (!hook) return refuse("risa.json: no value for hooks.testDb", 127);
+  const bash = onPath("bash", env);
+  if (!bash) return refuse("risa: bash: command not found", 127);
+  process.chdir(hook.top);
+  return start(bash, hookArgv(hook.command, "testDb", argv), hookEnv(env, hook.top, h));
+};
+
+/**
+ * The config's hook NAME as `stack_hook` (lib.sh) finds it: its command, and the folder it
+ * runs in, the main checkout of the config's root (the root when it is in no checkout); null
+ * when the config sets none.
+ */
+function stackHook(h: Here, env: Env, name: string): { command: string; top: string } | null {
+  const hook = getValue(h.config, `hooks.${name}`).value;
+  if (hook === undefined) return null;
+  const command = Array.isArray(hook) ? hook.join("\n") : String(hook);
+  const root = loadConfig({ path: configPath(h.env, h.dir, join(LOOPS_DIR, "..")), env: h.env }).root;
+  const list = child("git", ["-C", root, "worktree", "list", "--porcelain"], h.dir, env, "ignore");
+  const first = list.status === 0 ? /^worktree (.*)$/.exec(list.out.split("\n")[0] ?? "")?.[1] : undefined;
+  return { command, top: first || root };
+}
+
+/** A fresh bash's arguments running COMMAND, as hook NAME, with ARGS, under the strict options. */
+const hookArgv = (command: string, name: string, args: string[]): string[] =>
+  // The hook on a line of its own: bash names the line of an error past the first, as it did.
+  ["bash", "-c", `set -euo pipefail\n${command} "$@"`, name, ...args];
+
+/** ENV with PWD at TOP and OLDPWD where it was, as bash's `cd` leaves them (changes ENV). */
+function hookEnv(env: Env, top: string, h: Here): Env {
+  env.OLDPWD = env.PWD ?? h.dir;
+  env.PWD = top;
+  return env;
+}
+
 /** Each command's name (its route entry's) to its function. */
 export const arms: [string, Command][] = [
   ["ask", ask],
@@ -246,4 +566,90 @@ export const arms: [string, Command][] = [
   ["wait", wait],
   ["queue", queue],
   ["slice", slice],
+  ["start", startTopic],
+  ["status-watch", statusWatch],
+  ["tier", tier],
+  ["test-db", testDb],
 ];
+
+/** The first word of `node arms.ts` that prints a rule's answer for the parity test (no command's name). */
+const PARITY = "parity";
+
+/**
+ * Each rule copied from the bash library, its answer printed as loops/arms-parity.test.mjs
+ * compares it with the bash function's, sourced, in the same folder and environment. Each
+ * starts from the environment handed on, as the commands do (its Node line on stderr).
+ */
+const parityRules: Record<string, (h: Here, args: string[]) => number> = {
+  /** `use_node`: the folder put first on PATH, or `path same`. */
+  "use-node": (h) => {
+    const before = h.env.PATH ?? "";
+    const after = handedOn(h).PATH ?? "";
+    put(1, after === before ? "path same\n" : `path first ${after.slice(0, -before.length - 1)}\n`);
+    return 0;
+  },
+  /** `work_switch WHO`: `on`, else its line and code. */
+  "work-switch": (h, [who = ""]) => workOff(who, h, handedOn(h)) ?? (put(1, "on\n"), 0),
+  /** `propose_tier BASE TIP "" BRANCH`: the plan checker's arguments, one `arg` line each. */
+  "propose-tier": (h, [base = "", tip = "", branch = ""]) => {
+    put(
+      1,
+      proposeArgs(h, handedOn(h), base, tip, branch)
+        .map((a) => `arg ${a}\n`)
+        .join(""),
+    );
+    return 0;
+  },
+  /** `stack_hook NAME ARG…`: the hook run where and as test-db runs it, its code; none: 127. */
+  "stack-hook": (h, [name = "", ...args]) => {
+    const env = handedOn(h);
+    const hook = stackHook(h, env, name);
+    if (!hook) return refuse(`risa.json: no value for hooks.${name}`, 127);
+    const r = spawnSync("bash", hookArgv(hook.command, name, args).slice(1), {
+      cwd: hook.top,
+      env: hookEnv(env, hook.top, h),
+      stdio: "inherit",
+    });
+    return r.status ?? 1;
+  },
+};
+
+/** `node arms.ts parity <rule> <arg>…`: the setup as lib.sh's, then the rule's answer; its code. */
+function parity([rule = "", ...args]: string[]): number {
+  const run = parityRules[rule];
+  if (!run) return refuse(`arms.ts parity: the rules are ${Object.keys(parityRules).join(", ")}`, 2);
+  const pwd = process.env.PWD;
+  const dir = pwd && realpathSync(pwd) === process.cwd() ? pwd : process.cwd();
+  try {
+    return run(here(dir, process.env), args);
+  } catch (e) {
+    if (!(e instanceof HereError)) throw e;
+    return refuse(e.message, e.code);
+  }
+}
+
+/** Run as a file (`node loops/arms.ts <word> …`): the word's work; imported, nothing runs. */
+const asFile: Record<string, (args: string[]) => void> = {
+  [WATCH_LOOP]: ([every = "5", prd = ""]) => watchLoop(every, prd),
+  [PARITY]: (args) => {
+    process.exitCode = parity(args);
+  },
+};
+/** Whether this module is the file Node was started on. */
+function runAsFile(): boolean {
+  try {
+    return (
+      !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+}
+if (runAsFile()) {
+  const run = asFile[process.argv[2] ?? ""];
+  if (!run) {
+    put(2, `arms.ts: run as a file it takes one of: ${Object.keys(asFile).join(", ")}\n`);
+    process.exit(2);
+  }
+  run(process.argv.slice(3));
+}

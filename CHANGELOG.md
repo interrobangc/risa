@@ -4,6 +4,35 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.12.0
+
+- **Command router, part 3:** 16 small commands of `loops/prd.sh` (ask, asks, answer, skeptic, notice, watch, status-trim, anchors, metrics, wait, queue, slice, start, status-watch, tier, test-db) now run in TypeScript (`loops/arms.ts`). No command, flag or output changes. A project does nothing (RISA-1985).
+
+## v0.11.2
+
+### Changes a project may need to act on
+
+- **`tier` and `test-db` are TypeScript:** their glue moves into `loops/arms.ts`, their `prd.sh` arms are removed and their routes become `ts`; `tier` proposes as `propose_tier` did, with the backlog run on `backlog_config`'s environment, and `test-db` runs the `testDb` hook in a fresh strict bash from the config's main checkout, so check that the `testDb` hook runs there (RISA-1985)
+- **Failed job listings are reported:** a failed job listing in the lander now throws and the tick logs it, where an overflow of the buffer was read as no jobs and every job then read live; a project does nothing (RISA-2153)
+
+### Other changes
+
+- **Large job listings are read in full:** the lander's spawns now take a 256 MiB buffer instead of the 1 MiB default, and `spawnOut` keeps the spawn error when stderr is empty (RISA-2153)
+- **Long `status-watch` intervals:** a wait of 2147484 s or more is now split into pieces `setTimeout` holds, so it waits as bash's `sleep` did instead of polling every millisecond (RISA-2152)
+
+## v0.11.1
+
+### Changes a project may need to act on
+
+- **Prose Check fields no longer run as commands:** a slice's Check field that is neither files nor a command whose first word runs was eval'd, failing the unit step with exit 127; it now counts as no Check field, with a line saying so. A project does nothing.
+- **Starting commands are now TypeScript:** `start`, `status-watch`, `ask`, `asks`, `answer`, `skeptic`, `notice`, `watch`, `status-trim`, `anchors`, `metrics`, `wait`, `queue` and `slice` are TypeScript; the 12 from `ask` through `slice` run their glue in `loops/arms.ts` from the front door, and their `prd.sh` arms are removed. A project does nothing. (RISA-1985)
+- **`status-watch` stops when its reader goes:** it exits 141, as bash's loop did. A project does nothing. (RISA-1985)
+
+### Other changes
+
+- **Private poll file for `status-watch`:** its poll file is now made new in a private folder. (RISA-1985)
+- **Tests for converted commands:** a change to the converted commands' module now runs the commands' tests. (RISA-1985)
+
 ## v0.11.0
 
 - **Role prompts no longer send a role to another role's whole handbook** (the planner's reading, the report rule, the fix-topic pointers): no command or config change. A project's backlog additions no longer reach its planner, so a rule there meant for planners (a triage note, how the tracker is changed) moves into its planner additions; a project that keeps a prompt golden regenerates it (`node loops/project-check.mjs --write-golden`) at its next release (RISA-2088).
