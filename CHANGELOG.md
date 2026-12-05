@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.12.1
+
 - **The autostart installer moves to `loops/dispatch/autostart.ts`** (`loops/autostart.mjs` stays as a stand-in): `risa install`'s autostart step now needs Node 22.18 or newer on PATH. On `autostart=failed`, run `risa autostart install` under Node 24 (RISA-2101).
 
 ## v0.12.0
