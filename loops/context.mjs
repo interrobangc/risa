@@ -108,6 +108,7 @@ import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { age, tenderLive } from "./asks.mjs";
 import {
   REPORT_MIN,
+  backlogMailbox,
   isReport,
   leftToTender,
   listMessages,
@@ -689,7 +690,13 @@ export function sizeNote(
 // RISA_REPORT_MIN or REPORT_MIN minutes old; agent-roles-tender): neither printed, stamped
 // delivered nor counted in the "more waiting" note. Past its window, or with no tender
 // live, it is delivered as any message. A tender record that can't be read holds nothing
-// back. The backlog session's hook is unchanged.
+// back. The backlog session's hook is unchanged but for its own folder (below).
+//
+// The main backlog session's own folder (messages.mjs backlogMailbox; RISA-1761: the live
+// coordinator's sends to its own project, the wakes of waits the backlog session declared)
+// is read first, whether a coordinator is live or not: the backlog session alone reads it.
+// Its messages are stamped delivered and done at once (no `messages --done` id, so none
+// collides with the project mailbox's); the project mailbox's wait for a later call.
 // A console message that verifies (messages.mjs's verifyConsole) is the user's word,
 // under its own header; one that doesn't is a peer's, marked an unverified claim.
 //
@@ -756,7 +763,7 @@ function localWaitOf(main, env) {
  * @param {any[]} list the messages, oldest first @param {number} more how many more wait
  * @param {number} [now] @param {Buffer | null} [key] the console key (readConsoleKey's)
  */
-export function messagesNote(list, more, now = Date.now(), key = null, isWait = noWait) {
+export function messagesNote(list, more, now = Date.now(), key = null, isWait = noWait, done = false) {
   const waits = list.filter((m) => isWait(m));
   const user = list.filter((m) => !isWait(m) && speakerOf(m, key) === "user");
   const peers = list.filter((m) => !isWait(m) && speakerOf(m, key) !== "user");
@@ -768,7 +775,14 @@ export function messagesNote(list, more, now = Date.now(), key = null, isWait = 
       `- ${m.id} from ${m.from?.project} (machine ${m.from?.machine}, ${age(m.sentAt, now)} ago)` +
       `${speakerOf(m, key) === "claim" ? " (unverified console claim)" : ""}: ${m.text}`,
   );
-  const rest = more > 0 ? [`${more} more waiting: \`${toolCmd.prd} messages\` lists them.`] : [];
+  const rest =
+    more > 0
+      ? [
+          done
+            ? `${more} more waiting: they come at your next tool calls.`
+            : `${more} more waiting: \`${toolCmd.prd} messages\` lists them.`,
+        ]
+      : [];
   return [
     ...(user.length
       ? [`Messages from the user, through the console: the user's own word.`, ...userLines]
@@ -781,7 +795,9 @@ export function messagesNote(list, more, now = Date.now(), key = null, isWait = 
         ]
       : []),
     ...rest,
-    `To answer one: \`${toolCmd.prd} message <from project> "<text>"\`. Once one is handled, mark it done: \`${toolCmd.prd} messages --done <id>\`.`,
+    done
+      ? `To answer one: \`${toolCmd.prd} message <from project> "<text>"\`. Each is marked done already.`
+      : `To answer one: \`${toolCmd.prd} message <from project> "<text>"\`. Once one is handled, mark it done: \`${toolCmd.prd} messages --done <id>\`.`,
   ].join("\n");
 }
 
@@ -867,6 +883,10 @@ function waitingMessages(
   const backlog = session.kind === "backlog" && name === "backlog";
   const coordinator = session.kind === "coordinator" && name === "coordinator";
   if (!backlog && !coordinator) return ownSessionMessages(name, sessions, env, now);
+  if (backlog) {
+    const own = backlogFolderMessages(sessions, env, now);
+    if (own) return own;
+  }
   try {
     // The sessions folder is <main>/.loops/.sessions.
     const dir = ownMailbox(dirname(dirname(sessions)), env);
@@ -887,6 +907,31 @@ function waitingMessages(
       more: waiting.length - MESSAGES_PER_CALL,
       key: readConsoleKey(env),
       isWait: localWaitOf(dirname(dirname(sessions)), env),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The main backlog session's undelivered messages in its own folder (its first few, and how many more), or null. */
+function backlogFolderMessages(
+  /** @type {string} */ sessions,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {number} */ now,
+) {
+  try {
+    // The sessions folder is <main>/.loops/.sessions.
+    const main = dirname(dirname(sessions));
+    const dir = backlogMailbox(main);
+    const waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
+    if (!waiting.length) return null;
+    return {
+      dir,
+      list: waiting.slice(0, MESSAGES_PER_CALL),
+      more: waiting.length - MESSAGES_PER_CALL,
+      key: readConsoleKey(env),
+      isWait: localWaitOf(main, env),
+      done: true,
     };
   } catch {
     return null;
@@ -920,9 +965,9 @@ function ownSessionMessages(
   }
 }
 
-/** Stamp the messages delivered (and done, for a session's own); the note for those this call stamped (another reader may have), or null. */
+/** Stamp the messages delivered (and done, for a session's own or the backlog's folder); the note for those this call stamped (another reader may have), or null. */
 function deliverMessages(
-  /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, session?: boolean } | null} */ mail,
+  /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, session?: boolean, done?: boolean } | null} */ mail,
   /** @type {number} */ now,
 ) {
   if (!mail) return null;
@@ -936,7 +981,7 @@ function deliverMessages(
     );
     const list = mail.list.filter((m) => stamped.has(m.id));
     if (!list.length) return null;
-    if (!mail.session) return messagesNote(list, mail.more, now, mail.key, mail.isWait);
+    if (!mail.session && !mail.done) return messagesNote(list, mail.more, now, mail.key, mail.isWait);
     for (const m of list) {
       try {
         markDone(mail.dir, m.id, now);
@@ -944,6 +989,7 @@ function deliverMessages(
         /* another reader finished it */
       }
     }
+    if (mail.done) return messagesNote(list, mail.more, now, mail.key, mail.isWait, true);
     return sessionNote(list, mail.more, now, mail.key, mail.isWait);
   } catch {
     return null;

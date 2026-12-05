@@ -5,11 +5,18 @@
 // folder; the live coordinator is a sleeping child under a record that started with it.
 // With a live tender too (agent-roles-tender), the coordinator's hook leaves a fresh report
 // to it (messages.mjs leftToTender): not printed, stamped delivered or counted as waiting.
-import { mkdirSync, writeFileSync } from "node:fs";
+// The backlog session's own folder (messages.mjs backlogMailbox, RISA-1761): the live
+// coordinator's send to its own project and the wake of a wait the backlog session declared
+// land there while a backlog session is live, and only the backlog session takes them.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createMessage, listMessages } from "./messages.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { tell } from "./dispatch/job-watch.ts";
+import { newRecord, writeRecord } from "./job.mjs";
+import { declare } from "./job-watch-rules.mjs";
+import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.mjs";
 import { YIELD_LINE } from "./message.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -259,6 +266,167 @@ describe("with the coordinator's record dead", () => {
       expect(s.delivered()).toEqual(["m1"]);
     } finally {
       live.stop();
+    }
+  });
+});
+
+// ---- the backlog session's own folder (RISA-1761) ----
+
+/** SETUP's main checkout made a project named `lighthouse` on a machine config of its own, for `message`. */
+function asProject(s) {
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(join(s.root, "risa.json"), JSON.stringify({ ...fixture, name: "lighthouse" }));
+  const machine = join(s.root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [{ path: s.root }] }));
+  return {
+    ...s.env,
+    HOME: join(s.root, "home"),
+    RISA_CONFIG: join(s.root, "risa.json"),
+    RISA_MACHINE_CONFIG: machine,
+    RISA_INBOX_STORE: join(s.root, "clones"),
+  };
+}
+
+/** `message lighthouse TEXT` run as NAME. */
+const sendAs = (s, env, name, text) =>
+  runGroup("node", [CLI, "message", "lighthouse", text, "--main", s.root], {
+    encoding: "utf8",
+    limit: 30,
+    env: { ...env, RISA_SESSION_NAME: name },
+  });
+
+/** A `--tell backlog` wait declared by OWNER, ended with a result, in the main checkout's jobs folder; its tell run. */
+function wakeFrom(s, owner) {
+  const dir = join(s.root, ".loops", ".jobs");
+  mkdirSync(dir, { recursive: true });
+  const now = new Date();
+  const d = declare(["--for", "time:+1m", "--tell", "backlog"], { main: s.root, now });
+  const id = `${owner}-wait`;
+  writeRecord(dir, {
+    ...newRecord({ id, label: d.label, cmd: d.cmd, cwd: d.cwd, owner, now, then: d.then, rearm: true }),
+    watch: d.watch,
+    state: "done",
+    exit: 0,
+  });
+  writeFileSync(join(dir, `${id}.log`), "wait met: the tide turned\n");
+  return tell(id, { dir, project: "lighthouse", machine: "test-machine" });
+}
+
+/** The env without RISA_MESSAGES_DIR: the project mailbox is the main checkout's, where a wake lands. */
+const mainBox = (s) => {
+  const { RISA_MESSAGES_DIR: _, ...env } = s.env;
+  return { ...s, env };
+};
+
+describe("the backlog session's own folder", () => {
+  it("a live coordinator's send to its own project goes there, to the backlog session's wait, done at once", () => {
+    const s = setup();
+    const coord = liveProcess();
+    const backlog = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", coord.pid);
+      s.write("backlog", "backlog", backlog.pid);
+      const env = asProject(s);
+      const r = sendAs(s, env, "coordinator", "item 12 is triaged");
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      const own = backlogMailbox(s.root);
+      expect(listMessages(own).map((m) => m.text)).toEqual(["item 12 is triaged"]);
+      expect(listMessages(s.box)).toEqual([]);
+      // The coordinator's own report stays in the project mailbox, the tender's and the coordinator's.
+      expect(sendAs(s, env, "coordinator", REPORT).status).toBe(0);
+      expect(listMessages(s.box).map((m) => m.text)).toEqual([REPORT]);
+      expect(listMessages(own)).toHaveLength(1);
+      // Another session's send still goes to the project mailbox, the coordinator's.
+      expect(sendAs(s, env, "inbox", "a peer's note").status).toBe(0);
+      expect(listMessages(s.box).map((m) => m.text)).toEqual([REPORT, "a peer's note"]);
+      // The coordinator's hook takes the report and the peer's note, not the backlog's.
+      const c = hook(s, "coordinator", coord.pid);
+      expect(noteOf(c)).toContain("a peer's note");
+      expect(noteOf(c)).not.toContain("item 12");
+      // The backlog session's wait takes its own, no yield line, and it is done.
+      const w = wait(s, "backlog");
+      expect(w.status).toBe(0);
+      expect(w.stdout).not.toContain(YIELD_LINE);
+      expect(w.stdout).toContain("item 12 is triaged");
+      expect(listMessages(own)).toEqual([]);
+    } finally {
+      coord.stop();
+      backlog.stop();
+    }
+  });
+
+  it("with no backlog session live, the coordinator's send goes to the project mailbox", () => {
+    const s = setup();
+    const coord = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", coord.pid);
+      const r = sendAs(s, asProject(s), "coordinator", "item 12 is triaged");
+      expect(r.status).toBe(0);
+      expect(listMessages(s.box).map((m) => m.text)).toEqual(["item 12 is triaged"]);
+      expect(listMessages(backlogMailbox(s.root))).toEqual([]);
+    } finally {
+      coord.stop();
+    }
+  });
+
+  it("a backlog-declared wake reaches the backlog session's hook, done; a coordinator-declared one the coordinator", () => {
+    const s = mainBox(setup());
+    const coord = liveProcess();
+    const backlog = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", coord.pid);
+      s.write("backlog", "backlog", backlog.pid);
+      const own = backlogMailbox(s.root);
+      expect(wakeFrom(s, "backlog")?.to).toBe("backlog");
+      expect(listMessages(own)).toHaveLength(1);
+      expect(listMessages(mailboxDir(s.root))).toEqual([]);
+      expect(noteOf(hook(s, "coordinator", coord.pid))).toBe("");
+      const b = hook(s, "backlog", backlog.pid);
+      expect(noteOf(b)).toContain("backlog-wait");
+      expect(listMessages(own)).toEqual([]);
+      // One the coordinator declared lands in the project mailbox and reaches it.
+      wakeFrom(s, "coordinator");
+      expect(listMessages(own)).toEqual([]);
+      expect(noteOf(hook(s, "backlog", backlog.pid))).toBe("");
+      expect(noteOf(hook(s, "coordinator", coord.pid))).toContain("coordinator-wait");
+    } finally {
+      coord.stop();
+      backlog.stop();
+    }
+  });
+
+  it("with no backlog session live, a backlog-declared wake goes to the project mailbox", () => {
+    const s = mainBox(setup());
+    wakeFrom(s, "backlog");
+    expect(listMessages(backlogMailbox(s.root))).toEqual([]);
+    expect(listMessages(mailboxDir(s.root))).toHaveLength(1);
+  });
+
+  it("messages --done as the backlog session marks only the project mailbox's message of that id", () => {
+    const s = setup();
+    const coord = liveProcess();
+    const backlog = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", coord.pid);
+      s.write("backlog", "backlog", backlog.pid);
+      const own = backlogMailbox(s.root);
+      createMessage(own, { from, to: "lighthouse", text: "for the backlog alone" });
+      s.send("for the project");
+      const w = wait(s, "backlog");
+      expect(w.stdout).toContain("for the backlog alone");
+      expect(w.stdout).not.toContain("for the project");
+      expect(listMessages(own)).toEqual([]);
+      const d = runGroup("node", [CLI, "messages", "--done", "m1", "--main", s.root], {
+        encoding: "utf8",
+        limit: 30,
+        env: { ...s.env, RISA_SESSION_NAME: "backlog" },
+      });
+      expect(d.status).toBe(0);
+      expect(listMessages(s.box)).toEqual([]);
+    } finally {
+      coord.stop();
+      backlog.stop();
     }
   });
 });

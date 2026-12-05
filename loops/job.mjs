@@ -58,7 +58,8 @@
 //                                          record's `checkout`, exactly); rm.sh runs both
 //   risa job tick [--drain <state>] [--dry-run]
 //                                          (job-tick.mjs) re-arms a waiting job whose runner is
-//                                          gone and a lost --rearm one, reports a lost one; one
+//                                          gone and a lost --rearm one, reports a lost one (a
+//                                          lost agent job's side session stopped first); one
 //                                          line an action (the dispatcher runs it each tick);
 //                                          a wait is re-armed every time, never reported
 //                                          lost, and told if its tell didn't run
@@ -105,7 +106,7 @@ import {
 import { constants } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startAgent, stopSession, superviseAgent } from "./job-agent.mjs";
+import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.mjs";
 import { parseAt, tick } from "./job-tick.mjs";
 import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mjs";
 
@@ -882,7 +883,8 @@ const stoppedRecord = (r, signal) => ({
 
 /**
  * `stop`: TERM to the runner (which passes it to the job's group), KILL to the group
- * after the grace; a lost job's group is signalled here and its record written. A wait
+ * after the grace; a lost job's group is signalled here (a lost agent job's side session stopped,
+ * job-agent.mjs stopLostAgent) and its record written. A wait
  * goes through `stopWatch`. HOOKS.afterSignal runs once after the first signal (tests).
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
  * @param {{ afterSignal?: () => void }} [hooks]
@@ -897,6 +899,9 @@ export function stop(args, env, cwd, out, hooks = {}) {
   if (!["waiting", "running", "lost"].includes(state)) return out(`job ${id}: already ${state}\n`);
   const grace = numberOr(env.RISA_JOB_KILL_GRACE, 10) * 1000;
   if (record.watch) return stopWatch(dir, id, grace, out, hooks);
+  // A lost agent job's side session has no runner to stop it (RISA-2178).
+  if (state === "lost" && record.kind === "agent")
+    for (const line of stopLostAgent(record, env).stopped) out(`job ${id}: ${line}\n`);
   if (state !== "lost" && record.runnerPid) kill(record.runnerPid, "SIGTERM");
   else if (record.pid) kill(-record.pid, "SIGTERM");
   /** The record once it has ended and its group is empty, else null. */
@@ -1072,15 +1077,13 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
       return 0;
     case "stop": {
       const was = args[0] ? readRecord(jobsDir(env, cwd), args[0]) : null;
-      const live = was && ["waiting", "running", "lost"].includes(jobState(was, runnerAlive(was)));
+      const live = was && ["waiting", "running"].includes(jobState(was, runnerAlive(was)));
       stop(args, env, cwd, out);
-      // An agent job's session ends with it (its runner is stopped first, so it never
-      // reads the session's end as its own failure).
+      // An agent job's runner stops its side session as it ends; one it couldn't (killed
+      // past the grace) is stopped here, whatever its stage. A lost one's `stop` did.
       const r = args[0] ? readRecord(jobsDir(env, cwd), args[0]) : null;
-      if (live && r?.kind === "agent" && r.session) {
-        const line = stopSession(r, env);
-        if (line) out(`job ${r.id}: ${line}\n`);
-      }
+      if (live && r?.kind === "agent" && r.session)
+        for (const line of stopSide(r, env)) out(`job ${r.id}: ${line}\n`);
       return 0;
     }
     case "tick":

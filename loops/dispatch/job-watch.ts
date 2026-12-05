@@ -23,8 +23,10 @@
 // fixed to an ISO time when declared), `cmd -- <command>` (the command exits 0; its
 // last output line is the result), and `commit:<text>`, `ci:<sha>` and `review:<topic>`
 // (dispatch/job-watch-conditions.ts; the poll's `--since` is the declarer's head, for `commit`). Roles: `backlog` (the project's mailbox, which the
-// coordinator reads while one is live, else the backlog session), `orchestrator:<topic>`
-// (`prd-<topic>`), `planner:<topic>` (`plan-<topic>`).
+// coordinator reads while one is live, else the backlog session; a wait the main backlog
+// session declared, its record's owner `backlog`, wakes the backlog session's own folder
+// instead while that session is live: messages.mjs backlogMailbox, RISA-1761),
+// `orchestrator:<topic>` (`prd-<topic>`), `planner:<topic>` (`plan-<topic>`).
 //
 // The record keeps `watch: { condition, tell, note, since }` (`since`: the declarer's
 // head) and, for `orchestrator:<topic>` or a declarer on a slice branch, `topic`. The tell
@@ -38,8 +40,9 @@
 // as its first runner (the declarer's) did.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
 import { readFileSync, realpathSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig, storeNameOf } from "../config.mjs";
 import { machineName } from "../home.mjs";
@@ -57,10 +60,11 @@ import {
   waitMessage,
   declare,
 } from "../job-watch-rules.mjs";
-import { createMessage, sessionMailbox } from "../messages.mjs";
+import { backlogMailbox, createMessage, sessionMailbox } from "../messages.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 
 const SELF = fileURLToPath(import.meta.url);
+const require = createRequire(import.meta.url);
 /** How often a poll checks its condition. */
 export const POLL_MS = 60_000;
 /** How long one check may run before it is ended and read as not met. */
@@ -270,8 +274,32 @@ const projectOf = (main: string, env: Record<string, string | undefined>) => {
 };
 
 /**
+ * Whether the main backlog session is live in MAIN's records (coordinator-live.mjs
+ * backlogLiveIn). Loaded when first used, as job-agent.mjs loads sessions.mjs: a copy of
+ * the job modules without it has none, so the wake goes to the project mailbox.
+ */
+const backlogLive = (main: string) => {
+  try {
+    const mod: typeof import("../coordinator-live.mjs") = require("../coordinator-live.mjs");
+    return mod.backlogLiveIn(join(main, ".loops", ".sessions"));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The mailbox a wait's wake goes to in MAIN: its role's session mailbox, but for a
+ * `backlog` wait the main backlog session declared (its record's owner `backlog`) the
+ * backlog session's own folder while that session is live (RISA-1761).
+ */
+const tellBox = (main: string, session: string, owner: unknown) =>
+  session === "backlog" && owner === "backlog" && backlogLive(main)
+    ? backlogMailbox(main)
+    : sessionMailbox(main, session, {});
+
+/**
  * The tell: for an ended wait (done or failed; not stopped, stop-stamped, given up or
- * already told), one message `via: "wait"` into its role's session mailbox in the
+ * already told), one message `via: "wait"` into its role's mailbox (tellBox) in the
  * record's main checkout (its `cwd`), then the `watch.toldAt` stamp. The key is written
  * on the record first and kept across tries, so a second try after a crash between the
  * message and the stamp writes no second message. Returns the message written, or null.
@@ -318,7 +346,7 @@ export function tell(
   const tellKey = w.tellKey || key();
   if (!w.tellKey || w.result !== result)
     writeRecord(dir, { ...record, watch: { ...w, tellKey, ...(result == null ? {} : { result }) } });
-  const message = createMessage(sessionMailbox(main, session, {}), {
+  const message = createMessage(tellBox(main, session, record.owner), {
     from: { project: project ?? projectOf(main, env), machine: machine ?? machineName(env), session: "wait" },
     to: session,
     text,

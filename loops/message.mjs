@@ -39,6 +39,15 @@
 // record didn't read live took one part of a split message and the backlog the other
 // (RISA-1731).
 //
+// The backlog session's own folder (messages.mjs backlogMailbox; RISA-1761): a send to
+// the own project from the live coordinator (RISA_SESSION_NAME `coordinator`, its record
+// live) files there while the main backlog session is live (coordinator.mjs
+// backlogLiveIn), not in the project mailbox the coordinator reads; a report (isReport,
+// `risa report`'s send) never does: the tender and the coordinator read it there. `messages --wait` run
+// as the main backlog session reads that folder first: a message there is printed, never
+// yielded, and stamped delivered and done at once (no `--done` id: `messages --done`
+// marks the project mailbox's alone). The listing reads the project mailbox only.
+//
 // While a coordinator and a tender are both live (coordinatorLiveIn, and asks.mjs
 // tenderLive over the `tender` record, both from the records folder yieldTest reads), a
 // report message under its window (messages.mjs leftToTender; REPORT_MIN minutes,
@@ -72,6 +81,7 @@ import {
   MessageError,
   REPORT_MIN,
   appendQueue,
+  backlogMailbox,
   createMessage,
   listMessages,
   mailboxDir,
@@ -91,7 +101,7 @@ import {
 import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
 import { SESSION_NAME_RULE, isLive, isSessionName, processOf, readRecord, readRecords } from "./sessions.mjs";
-import { coordinatorLiveIn } from "./coordinator.mjs";
+import { backlogLiveIn, coordinatorLiveIn } from "./coordinator.mjs";
 
 /** --wait's poll, in ms, when the mailbox folder can't be watched. */
 export const POLL_MS = 1000;
@@ -215,6 +225,18 @@ export function gather(main, env) {
 }
 
 /**
+ * Whether a send to the own project goes to the backlog session's own folder: the sender
+ * is the live coordinator (RISA_SESSION_NAME `coordinator`, its record live) and the main
+ * backlog session is live, both in MAIN's records (RISA_SESSIONS_DIR, else its own).
+ * @param {string} main @param {Record<string, string | undefined>} env
+ */
+function toBacklog(main, env) {
+  if (env.RISA_SESSION_NAME !== "coordinator") return false;
+  const sessions = env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
+  return coordinatorLiveIn(sessions) && backlogLiveIn(sessions);
+}
+
+/**
  * Sends TEXT to PROJECT; returns the one line saying where it went. Throws a
  * MessageError when refused. A store send with `messages` on the hub goes through the
  * outbox (loops/outbox.mjs) instead of the store's queue file: put, then drained; the
@@ -230,8 +252,15 @@ export function send({ main, project, text, session = null, env = process.env, .
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: facts.self, machine: facts.machine, session };
   if (route.kind === "local") {
-    // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included).
-    const dir = project === facts.self ? ownMailbox(route.main, env) : mailboxDir(route.main);
+    // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
+    // from the live coordinator the backlog session's own folder while that is live (a
+    // report never: it stays in the project mailbox, the tender's and the coordinator's).
+    const dir =
+      project !== facts.self
+        ? mailboxDir(route.main)
+        : !isReport(text) && toBacklog(route.main, env)
+          ? backlogMailbox(route.main)
+          : ownMailbox(route.main, env);
     const m = createMessage(dir, { from, to: project, text });
     return `sent ${m.id} to ${project} (this machine)`;
   }
@@ -566,20 +595,27 @@ export function readerTest(main, env) {
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
  * RISA_MESSAGES_POLL_MS sets the interval either way. A report left to the tender
  * (heldReports, over MAIN's records) is not taken: while only such reports wait, the
- * wait's timer is set to the earliest window's end, so it takes each then.
+ * wait's timer is set to the earliest window's end, so it takes each then. OWN, the
+ * backlog session's own folder (backlogMailbox), is read first on each pass and watched
+ * too: its undelivered messages are printed whatever YIELDS and READS say, and stamped
+ * delivered and done.
  * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
- * @param {string} [main] @param {(() => boolean) | null} [reads]
+ * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
  */
-export async function waitForMessages(dir, env, yields = null, main = "", reads = null) {
+export async function waitForMessages(dir, env, yields = null, main = "", reads = null, own = null) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
   /** @type {(() => void) | null} */
   let wake = null;
   /** @type {import("node:fs").FSWatcher | null} */
   let watcher = null;
+  /** @type {import("node:fs").FSWatcher | null} */
+  let ownWatcher = null;
   const unwatch = () => {
     watcher?.close();
     watcher = null;
+    ownWatcher?.close();
+    ownWatcher = null;
   };
   try {
     mkdirSync(dir, { recursive: true });
@@ -589,11 +625,20 @@ export async function waitForMessages(dir, env, yields = null, main = "", reads 
       unwatch();
       wake?.();
     });
+    if (own) {
+      mkdirSync(own, { recursive: true });
+      ownWatcher = watch(own, () => wake?.());
+      ownWatcher.on("error", () => {
+        unwatch();
+        wake?.();
+      });
+    }
   } catch {
     unwatch();
   }
   try {
     for (;;) {
+      if (own && takeOwn(own)) return;
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
         listMessages(dir, { now }).filter((m) => !m.deliveredAt),
@@ -634,6 +679,31 @@ export async function waitForMessages(dir, env, yields = null, main = "", reads 
   }
 }
 
+/**
+ * Prints the backlog session's own folder's undelivered messages and stamps each delivered
+ * and done (another reader may have taken one: only those this call stamped are printed);
+ * returns whether it printed any. @param {string} own @param {number} [now]
+ */
+export function takeOwn(own, now = Date.now()) {
+  const waiting = listMessages(own, { now }).filter((m) => !m.deliveredAt);
+  if (!waiting.length) return false;
+  const stamped = markDelivered(
+    own,
+    waiting.map((m) => m.id),
+    now,
+  );
+  if (!stamped.length) return false;
+  console.log(formatMessages(stamped, now, readConsoleKey()));
+  for (const m of stamped) {
+    try {
+      markDone(own, m.id, now);
+    } catch {
+      /* another reader finished it */
+    }
+  }
+  return true;
+}
+
 async function messages(argv, main) {
   const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
@@ -645,11 +715,14 @@ async function messages(argv, main) {
   }
   if (opts.wait) {
     const yields = yieldTest(main, process.env);
+    // The main backlog session's own folder is its alone: read first, never yielded.
+    const own = yields ? backlogMailbox(main) : null;
+    if (own && takeOwn(own)) return;
     if (yields?.()) {
       console.log(YIELD_LINE);
       return;
     }
-    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env));
+    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own);
     return;
   }
   const now = Date.now();
