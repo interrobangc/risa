@@ -10,6 +10,12 @@
 //   `###` subsection (one the trunk's Unreleased lacks comes after its last).
 //
 // A file on either side without a `## Unreleased` heading is left to git's merge.
+//
+// `node sync-changelog.mjs resolves <repo> <trunk> <branch>` exits 0 when that rebuild
+// would settle a merge of TRUNK into BRANCH losslessly: the trunk changed the file, both
+// sides have `## Unreleased`, and the branch changed nothing outside it since the merge
+// base. land.sh's drift check then syncs (`sync --force`) over a CHANGELOG conflict
+// instead of refusing (RISA-1765).
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -141,10 +147,37 @@ export function applyInMerge(dir, file = "CHANGELOG.md") {
   return true;
 }
 
+/**
+ * Whether applyInMerge would settle FILE in a merge of TRUNK into BRANCH (revs in REPO)
+ * without losing a branch change: the trunk changed it since the merge base, both sides
+ * have `## Unreleased`, and the branch's text outside Unreleased is the base's.
+ * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
+ */
+export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
+  let baseRev = "";
+  try {
+    baseRev = execFileSync("git", ["-C", repo, "merge-base", branch, trunk], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return false;
+  }
+  const trunkText = show(repo, trunk, file);
+  const base = show(repo, baseRev, file);
+  if (!trunkText || trunkText === base || !splitChangelog(trunkText)) return false;
+  const b = splitChangelog(show(repo, branch, file));
+  const o = splitChangelog(base);
+  return !!b && !!o && b.head === o.head && b.rest === o.rest;
+}
+
 if (isMain(import.meta.url)) {
-  const [cmd, dir] = process.argv.slice(2);
+  const [cmd, dir, trunk, branch] = process.argv.slice(2);
+  if (cmd === "resolves" && dir && trunk && branch) {
+    process.exit(resolvesInMerge(dir, trunk, branch) ? 0 : 1);
+  }
   if (cmd !== "apply" || !dir) {
-    console.error("usage: sync-changelog.mjs apply <dir>");
+    console.error("usage: sync-changelog.mjs apply <dir> | resolves <repo> <trunk> <branch>");
     process.exit(2);
   }
   if (applyInMerge(dir)) console.log("CHANGELOG.md: kept the branch's Unreleased lines under Unreleased");

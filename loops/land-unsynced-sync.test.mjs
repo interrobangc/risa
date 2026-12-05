@@ -94,6 +94,47 @@ describe("land.sh on an unsynced tip", () => {
       atTip();
     });
 
+    // RISA-1765: a conflict only in CHANGELOG.md's Unreleased lines is one sync's
+    // rebuild settles (sync-changelog.mjs): land syncs over it in its turn.
+    const LOG = "# Changelog\n\n## Unreleased\n\n### Fixes\n\n- base\n\n## v0.1.0\n\n- old\n";
+    const NOTES = "one\ntwo\nthree\nfour\nfive\n";
+    const logWith = (/** @type {string} */ line) => LOG.replace("- base\n", `- base\n${line}\n`);
+
+    it("syncs over a conflict only in CHANGELOG's Unreleased lines, and lands", () => {
+      commit({ "CHANGELOG.md": LOG }, "changelog");
+      git("push", "-q", "origin", "dev");
+      started({ "CHANGELOG.md": logWith("- mine"), "web/b.ts": "2", [OWN]: "own" });
+      toDev({ "CHANGELOG.md": logWith("- theirs") });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      const landed = git("show", "prd/throwaway-x:CHANGELOG.md");
+      expect(landed).toContain("- mine");
+      expect(landed).toContain("- theirs");
+      expect(landed).not.toContain("<<<<<<<");
+      synced();
+    });
+
+    it("still refuses when the merge conflicts in another file too", () => {
+      commit({ "CHANGELOG.md": LOG, "docs/notes.md": NOTES }, "changelog");
+      git("push", "-q", "origin", "dev");
+      started({
+        "CHANGELOG.md": logWith("- mine"),
+        "docs/notes.md": NOTES.replace("three", "mine"),
+        "web/b.ts": "2",
+        [OWN]: "own",
+      });
+      toDev({ "CHANGELOG.md": logWith("- theirs"), "docs/notes.md": NOTES.replace("three", "theirs") });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1" });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(
+        /has moved since prd\/throwaway-x last synced \(the merge with (origin\/)?dev conflicts\): run `.+ sync --force`/,
+      );
+      atTip();
+    });
+
     it("stops the gate when dev moves onto a shared file under it, cancels the run, syncs and lands", async () => {
       started({ "web/b.ts": "2", [OWN]: "own" });
       ciGreen();
