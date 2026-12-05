@@ -23,6 +23,13 @@
 // that session's own mailbox, `<main>/.loops/.messages-to/<session>/` (sessionMailbox),
 // the same file format; it and its queued copy also keep `session`, the record's name.
 //
+// The backlog session's own folder (RISA-1761), `<main>/.loops/.messages-to/backlog/`
+// (backlogMailbox), is apart from the project mailbox (`sessionMailbox(main, "backlog")`
+// still names that one): while a backlog session is live, a send to the own project from
+// the live coordinator (message.mjs send) and a wait's wake the backlog session declared
+// (dispatch/job-watch.ts tell) file there. Only the backlog session reads it, first,
+// never yielding it to the coordinator, and stamps each message done as it is delivered.
+//
 // A report message (isReport: its text opens `Report (<kind>) from `, as report.mjs
 // reportMessage writes it) is left to the tender (agent-roles-tender) while both a
 // coordinator and a tender are live and it is under REPORT_MIN minutes old (leftToTender):
@@ -213,6 +220,13 @@ export function sessionMailbox(main, name, env = process.env) {
   if (!SESSION_NAME.test(String(name ?? ""))) throw new MessageError(`not a session name: ${name}`);
   return join(main, ".loops", ".messages-to", name);
 }
+
+/**
+ * The backlog session's own folder: `<main>/.loops/.messages-to/backlog/`, apart from the
+ * project mailbox (ownMailbox), which `sessionMailbox(main, "backlog")` keeps naming.
+ * @param {string} main
+ */
+export const backlogMailbox = (main) => join(main, ".loops", ".messages-to", "backlog");
 
 const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
 const gone = (file) => {
