@@ -42,7 +42,8 @@
 // The backlog session's own folder (messages.mjs backlogMailbox; RISA-1761): a send to
 // the own project from the live coordinator (RISA_SESSION_NAME `coordinator`, its record
 // live) files there while the main backlog session is live (coordinator.mjs
-// backlogLiveIn), not in the project mailbox the coordinator reads. `messages --wait` run
+// backlogLiveIn), not in the project mailbox the coordinator reads; a report (isReport,
+// `risa report`'s send) never does: the tender and the coordinator read it there. `messages --wait` run
 // as the main backlog session reads that folder first: a message there is printed, never
 // yielded, and stamped delivered and done at once (no `--done` id: `messages --done`
 // marks the project mailbox's alone). The listing reads the project mailbox only.
@@ -252,11 +253,12 @@ export function send({ main, project, text, session = null, env = process.env, .
   const from = { project: facts.self, machine: facts.machine, session };
   if (route.kind === "local") {
     // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
-    // from the live coordinator the backlog session's own folder while that is live.
+    // from the live coordinator the backlog session's own folder while that is live (a
+    // report never: it stays in the project mailbox, the tender's and the coordinator's).
     const dir =
       project !== facts.self
         ? mailboxDir(route.main)
-        : toBacklog(route.main, env)
+        : !isReport(text) && toBacklog(route.main, env)
           ? backlogMailbox(route.main)
           : ownMailbox(route.main, env);
     const m = createMessage(dir, { from, to: project, text });

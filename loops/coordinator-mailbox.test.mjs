@@ -333,10 +333,14 @@ describe("the backlog session's own folder", () => {
       const own = backlogMailbox(s.root);
       expect(listMessages(own).map((m) => m.text)).toEqual(["item 12 is triaged"]);
       expect(listMessages(s.box)).toEqual([]);
+      // The coordinator's own report stays in the project mailbox, the tender's and the coordinator's.
+      expect(sendAs(s, env, "coordinator", REPORT).status).toBe(0);
+      expect(listMessages(s.box).map((m) => m.text)).toEqual([REPORT]);
+      expect(listMessages(own)).toHaveLength(1);
       // Another session's send still goes to the project mailbox, the coordinator's.
       expect(sendAs(s, env, "inbox", "a peer's note").status).toBe(0);
-      expect(listMessages(s.box).map((m) => m.text)).toEqual(["a peer's note"]);
-      // The coordinator's hook takes the peer's note only.
+      expect(listMessages(s.box).map((m) => m.text)).toEqual([REPORT, "a peer's note"]);
+      // The coordinator's hook takes the report and the peer's note, not the backlog's.
       const c = hook(s, "coordinator", coord.pid);
       expect(noteOf(c)).toContain("a peer's note");
       expect(noteOf(c)).not.toContain("item 12");
