@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Ended jobs are kept for less time:** `tidy` drops a done job's files after 1 day and a failed, stopped or lost one's after 3, not 7. Set `RISA_JOB_KEEP_DAYS=7` to keep the old keep (RISA-2181).
+
+### Other changes
+
 - **Back to normal:** a session start counts only once the session is seen starting, and the dispatcher's start watch confirms each opened request within 3 minutes, else retries it once and then fails it with a notice to the requester (`risa session wait <rN>` waits on it); topic starts and `prd.sh plan`/hotfix `--open` get the same start check. A named tab runs a launcher file, so a tab that ran nothing is told apart from a session that died early. Side jobs end with their agent, and the job tick stops a lost agent's side session. A tooling test fails `pnpm check` on a caller of a removed path or a refused command. The backlog session gets its own mailbox, which also takes its side jobs' and task sessions' messages, and the landing queue keeps a live head until its merge starts. A project does nothing (RISA-2168, RISA-2169, RISA-2177, RISA-2178, RISA-2179, RISA-2171, RISA-1761, RISA-2180, RISA-2211).
 
 ## v0.12.1
