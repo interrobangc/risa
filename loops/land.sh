@@ -117,6 +117,8 @@
 # in the branch's worktree on its tip, in a check lease: green lands (its check line
 # says so), red refuses as a red CI verdict does (exit 5, the command's last lines on
 # stderr), each run a land-tooling run-log line. Docs only, or not live: nothing runs.
+# A passing check recorded on the same tip, which holds the trunk, is read instead of
+# rerun (RISA-1980).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
@@ -942,6 +944,12 @@ run_gate() {
 # CI verdict does (exit 5, the command's last lines on stderr; 75 when no check lease
 # came free); a tip that moved meanwhile refuses as the CI gate's does. Each run is a
 # land-tooling run-log line. Docs only, or not live: nothing.
+# A passing check already recorded for the tip (RISA-1980): the worktree's check record
+# (checked_file, which `check` writes) names the tip, the tip holds the trunk it lands
+# on (so the merge's tree is the tip's), and it was a full check or a quick one whose
+# diff began at that trunk (so its plan saw this diff and ran the tooling tests): the
+# gate reads it, says so and runs nothing (its run-log line's record names the mode).
+# A changed tip, a trunk the tip lacks or a quick base elsewhere runs them.
 tooling_tested=""
 tooling_gate() {
   [[ -n $queue_live ]] || return 0
@@ -967,6 +975,17 @@ tooling_gate() {
     refuse_cause=ci
     die "$branch changes tooling, whose tests run in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
   }
+  local rec_tip="" rec_mode="" rec_base="" rec_rest=""
+  read -r rec_tip rec_mode rec_base rec_rest 2> /dev/null < "$(checked_file "$dir")" || true
+  if [[ $rec_tip == "$tip" ]] && git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null &&
+    [[ $rec_mode == full || ($rec_mode == quick && -n $rec_base &&
+      $(git -C "$main" rev-parse -q --verify "$rec_base^{commit}" 2> /dev/null) == $(git -C "$main" rev-parse "$drift_ref^{commit}")) ]]; then
+    run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=$rec_mode"
+    tooling_tested=$tip
+    checkline="tooling tests not run again: read the passing $rec_mode check recorded on ${tip:0:7}, which holds $drift_ref"
+    echo "check: $checkline"
+    return 0
+  fi
   echo "tier none, and $branch changes tooling: running its tooling tests (\`$cmd\`) on ${tip:0:7} at the landing queue's head"
   log=$(mktemp "${TMPDIR:-/tmp}/risa-land-tooling.XXXXXX")
   (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$land_here/lease.sh" run check --label "tooling tests of $branch" -- \
