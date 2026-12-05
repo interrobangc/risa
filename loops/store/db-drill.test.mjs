@@ -6,7 +6,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { KINDS } from "../db-cutover.mjs";
+import { KINDS } from "./db-cutover.ts";
 import { DRILL_PREFIX, STEPS, drill, guardScratch, socketServer } from "./db-drill.ts";
 import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.ts";
 import { connect, migrate } from "../hub-db.mjs";

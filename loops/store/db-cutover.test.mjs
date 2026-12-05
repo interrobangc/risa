@@ -1,4 +1,4 @@
-// `risa db cutover` (loops/db-cutover.mjs, and its verb in db-cli.mjs): a temp bare repo
+// `risa db cutover` (loops/store/db-cutover.ts, and its verb in db-cli.mjs): a temp bare repo
 // standing in for the inbox store, a `pglite:` hub folder shared by the tests (each test
 // resets its rows), and a hub that doesn't answer. All projects, machines and topics are
 // fictional.
@@ -7,15 +7,15 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { KINDS, cutover, dispatchersHere, tooOld } from "./db-cutover.mjs";
-import { CLAIMS_FILE, parseClaims, renderClaims } from "./fleet-claims.mjs";
-import { connect, migrate } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { KINDS, cutover, dispatchersHere, tooOld } from "./db-cutover.ts";
+import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet-claims.mjs";
+import { connect, migrate } from "../hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
+import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker } from "../live-backend.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-temp.mjs";
 
-const DB_CLI = fileURLToPath(new URL("./db-cli.mjs", import.meta.url));
+const DB_CLI = fileURLToPath(new URL("../db-cli.mjs", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const T0 = "2026-11-30T09:00:00.000Z";
