@@ -545,10 +545,10 @@ describe("the command", () => {
 describe("session wait", () => {
   const sessions = () => join(root, "wait-sessions");
   const wait = (...args) =>
-    spawnSync("node", [join(HERE, "session-requests.mjs"), "wait", ...args], {
+    runGroup("node", [join(HERE, "session-requests.mjs"), "wait", ...args], {
       encoding: "utf8",
       env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions() },
-      timeout: 30_000,
+      limit: 30,
     });
   /** A record of a live process (a sleeping child) under NAME, started now. */
   const liveRecord = (name) => {
@@ -585,6 +585,20 @@ describe("session wait", () => {
       JSON.stringify(ended(new Date(Date.now() + 120_000).toISOString())),
     );
     expect(wait(r.id, "--timeout", "0").status).toBe(0);
+  });
+
+  it("exits 1 when its session's record ended with a failure", () => {
+    const r = createRequest(dir, { name: "crash" });
+    stampRequest(dir, r.id);
+    settleRequest(dir, r.id, { state: "opened" });
+    mkdirSync(sessions(), { recursive: true });
+    const at = new Date(Date.now() + 60_000).toISOString();
+    writeFileSync(
+      join(sessions(), "backlog-crash.json"),
+      JSON.stringify({ pid: 1, started: at, ended: at, exit: 3 }),
+    );
+    const w = wait(r.id);
+    expect([w.status, w.stdout.trim()]).toEqual([1, "failed: backlog-crash ended with exit 3"]);
   });
 
   it("exits 1 with the why for a refused or a failed request", () => {
