@@ -36,7 +36,7 @@
 //
 // The start (RISA-2171): once the opener returns 0 the side session counts alive while a
 // live wrapper holds its start claim (sessions.mjs pendingPid: session.sh's steps are each
-// bounded), and for the start grace (RISA_JOB_START_GRACE_MS, else session-requests.mjs's
+// bounded), and for the start grace (RISA_JOB_START_GRACE_MS, else sessions.mjs's
 // START_CONFIRM_MS) with no record yet; past it, no live record and no result is "ended with
 // no result". Every end (RISA-2178: no result, a launcher failure, SIGTERM, a spawn error,
 // the result itself) stops the side session whatever its stage (stopSide); a TERM while the
@@ -86,8 +86,6 @@ const machineMod = () => require("./machine.mjs");
 const sessionsMod = () => require("./sessions.mjs");
 /** @returns {typeof import("./host.mjs")} */
 const hostMod = () => require("./host.mjs");
-/** @returns {typeof import("./session-requests.mjs")} */
-const requestsMod = () => require("./session-requests.mjs");
 
 // A side session's stop, step by step; all of it (about 9 s) fits inside `risa job stop`'s
 // grace (job.mjs RISA_JOB_KILL_GRACE, 10 s), so the runner is never killed halfway.
@@ -602,7 +600,7 @@ export function superviseAgent(record, env) {
     const grace =
       env.RISA_JOB_START_GRACE_MS && Number.isFinite(graceMs) && graceMs >= 0
         ? graceMs
-        : requestsMod().START_CONFIRM_MS;
+        : sessionsMod().START_CONFIRM_MS;
     const check = () => {
       if (ended || stopping || result()) return;
       const { isLive, pendingPid, processOf, readRecord: readSession } = sessionsMod();
