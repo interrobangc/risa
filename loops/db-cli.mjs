@@ -36,7 +36,7 @@
 //       (store/db-setup.ts), changing nothing already right; needs no hub URL.
 //   node db-cli.mjs reader [--dry-run] [--rotate]   on the hub's machine: the read-only role
 //       fleet_read, its grants and pg_hba.conf line, its URL in ~/.risa/hub-read-url
-//       (db-reader.mjs); --rotate sets a new password.
+//       (store/db-reader.ts); --rotate sets a new password.
 //   node db-cli.mjs rotate [--wait <seconds>] [--without <machine>]…   on the hub's machine:
 //       a new password for the hub's role, staged on every machine through the hub before
 //       the role changes (store/db-rotate.ts); --wait (default 120) bounds the wait for the
@@ -73,7 +73,7 @@ import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "./machine.mjs";
 import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./store/db-setup.ts";
-import { reader } from "./db-reader.mjs";
+import { reader } from "./store/db-reader.ts";
 import { readerState } from "./store/hub-reader.ts";
 // autostart.mjs, db-cutover.mjs, db-drill.mjs and store/db-rotate.ts are imported by the verbs
 // that use them, not here: at import they load the project's config (autostart's LABEL,

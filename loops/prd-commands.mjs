@@ -261,9 +261,9 @@ export const repoUsageChange = (root, base) => repoChange(root, base, USAGE_TS, 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Whether TEST names COMMAND (`db reader`): its file is named for it (`db-reader.test.mjs`,
- * `db-reader-status.test.mjs`), or its text holds the command's words in a row, in one
- * string or as an argument list's (`"db", "reader"`); a one-word command, as a string of its own.
+ * Whether TEST names COMMAND (`db reader`): its file is named for it (the command's words
+ * joined, alone or before a `-`: `db-reader-status.test.mjs`), or its text holds the command's
+ * words in a row, in one string or as an argument list's (`"db", "reader"`); a one-word command, as a string of its own.
  * @param {{ file: string, text: string }} test
  * @param {string} command
  */
