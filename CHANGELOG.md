@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.13.0
+
 ### Changes a project may need to act on
 
 - **Ended jobs are kept for less time:** `tidy` drops a done job's files after 1 day and a failed, stopped or lost one's after 3, not 7. Set `RISA_JOB_KEEP_DAYS=7` to keep the old keep (RISA-2181).
