@@ -33,14 +33,25 @@
 // headless.mjs), state done, exit 0, or failed, exit 1, when its second line is a
 // failedLine (the context watch's past its hard limit, context.mjs: a side never rotates,
 // RISA-1928). The session ending first, or a failed launch: one line, state failed, exit 1.
+//
+// The start (RISA-2171): once the opener returns 0 the side session counts alive while a
+// live wrapper holds its start claim (sessions.mjs pendingPid: session.sh's steps are each
+// bounded), and for the start grace (RISA_JOB_START_GRACE_MS, else session-requests.mjs's
+// START_CONFIRM_MS) with no record yet; past it, no live record and no result is "ended with
+// no result". Every end (RISA-2178: no result, a launcher failure, SIGTERM, a spawn error,
+// the result itself) stops the side session whatever its stage (stopSide); a TERM while the
+// opener still waits ends the opener first (its trap revokes an unrun launcher). This is
+// the job ending its own agent: the opener's never-signal rule is the opener's.
 import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
   openSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -75,6 +86,19 @@ const machineMod = () => require("./machine.mjs");
 const sessionsMod = () => require("./sessions.mjs");
 /** @returns {typeof import("./host.mjs")} */
 const hostMod = () => require("./host.mjs");
+/** @returns {typeof import("./session-requests.mjs")} */
+const requestsMod = () => require("./session-requests.mjs");
+
+// A side session's stop, step by step; all of it (about 9 s) fits inside `risa job stop`'s
+// grace (job.mjs RISA_JOB_KILL_GRACE, 10 s), so the runner is never killed halfway.
+/** How long a TERMed opener has to exit (its trap revokes an unrun launcher). */
+export const OPENER_EXIT_MS = 2000;
+/** From the TERM to a starting wrapper (and all under it) to the KILL. */
+export const TERM_TO_KILL_MS = 2000;
+/** How long a stopped wrapper's record may take to show (it is then ended too). */
+export const LATE_RECORD_MS = 3000;
+/** end-session.sh's own wait (RISA_END_WAIT, seconds) inside a stop. */
+export const STOP_END_WAIT = "2";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const AGENT_USAGE =
@@ -234,6 +258,144 @@ export function stopSession(record, env) {
   return `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").pop() ?? "";
 }
 
+const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** Polls OK every 100 ms for up to MS; whether it came true. @param {() => boolean} ok @param {number} ms */
+function waitFor(ok, ms) {
+  for (const until = Date.now() + ms; ; sleep(100)) {
+    if (ok()) return true;
+    if (Date.now() >= until) return false;
+  }
+}
+
+/** Signals PID with SIG, ignoring a gone process. @param {number} pid @param {NodeJS.Signals} sig */
+const signal = (pid, sig) => {
+  try {
+    process.kill(pid, sig);
+  } catch {
+    // gone
+  }
+};
+
+/**
+ * Whether ps ARGS run NAME's launcher (`bash <sessions>/<name>.<n>.launch`, its pid the
+ * `.ran` file's) or, past its exec, `env … session.sh <name>`. Pure.
+ * @param {string} args @param {string} name
+ */
+export function runsLauncher(args, name) {
+  const words = (args ?? "").trim().split(/\s+/);
+  const base = (words[1] ?? "").split("/").pop() ?? "";
+  if (base.startsWith(`${name}.`) && base.endsWith(".launch")) return true;
+  return (
+    words[0]?.split("/").pop() === "env" &&
+    words.some((w, i) => w.endsWith("/session.sh") && words[i + 1] === name)
+  );
+}
+
+/** The pid in NAME's newest `.ran` file in DIR (the launcher's stamp), or null. @param {string} dir @param {string} name */
+function newestRanPid(dir, name) {
+  let files;
+  try {
+    files = readdirSync(dir).filter((f) => f.startsWith(`${name}.`) && f.endsWith(".ran"));
+  } catch {
+    return null;
+  }
+  const newest = files
+    .map((f) => ({ f, at: statSync(join(dir, f), { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
+    .sort((a, b) => b.at - a.at)[0];
+  if (!newest) return null;
+  try {
+    const pid = Number(readFileSync(join(dir, newest.f), "utf8").split("\n")[0].trim());
+    return Number.isInteger(pid) && pid > 1 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stops a side session whatever its stage (RISA-2178); returns a line per thing stopped
+ * or left. A live record: `stopSession` (end-session.sh, RISA_END_WAIT STOP_END_WAIT). A
+ * start claim held by a live wrapper with no live record: the wrapper, only when its pid
+ * runs `session.sh <name>`, else it is left alone; neither: the newest launcher stamp's pid
+ * (`.ran`), only while it runs the launcher or `session.sh <name>`. A wrapper or launcher
+ * so found gets TERM with every process under it, KILL after TERM_TO_KILL_MS, and then a
+ * live record that showed meanwhile (within LATE_RECORD_MS) is ended too.
+ * @param {any} record the agent job's @param {Record<string, string | undefined>} env
+ * @returns {string[]}
+ */
+export function stopSide(record, env) {
+  const name = record?.session;
+  if (!name) return [];
+  const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
+  const dir = sessionsDirOf(env, cwd);
+  const S = sessionsMod();
+  const liveRecord = () => {
+    try {
+      const s = /** @type {any} */ (S.readRecord(dir, name));
+      return Boolean(s && S.isLive(s, S.processOf(s.pid ?? 0)));
+    } catch {
+      return false;
+    }
+  };
+  const end = () => stopSession(record, { ...env, RISA_END_WAIT: STOP_END_WAIT }) || `ended ${name}`;
+  if (liveRecord()) return [end()];
+  /** TERM PID and all under it, KILL what is left, then end a record that showed. @param {number} pid @param {string} what */
+  const stopTree = (pid, what) => {
+    const table = S.processTable();
+    const tree = [pid];
+    for (let i = 0; i < tree.length; i++)
+      for (const [p, row] of table) if (row.ppid === tree[i] && !tree.includes(p)) tree.push(p);
+    for (const p of tree) signal(p, "SIGTERM");
+    const lines = [
+      `stopped ${name}'s ${what} (pid ${pid}, ${tree.length} process${tree.length > 1 ? "es" : ""})`,
+    ];
+    if (!waitFor(() => tree.every((p) => !S.processOf(p)), TERM_TO_KILL_MS))
+      for (const p of tree) if (S.processOf(p)) signal(p, "SIGKILL");
+    waitFor(() => liveRecord() || !S.processOf(pid), LATE_RECORD_MS);
+    if (liveRecord()) lines.push(end());
+    return lines;
+  };
+  const claimPid = S.pendingPid(dir, name);
+  if (claimPid) {
+    const args = S.processTable().get(claimPid)?.args ?? "";
+    if (S.wrapperName(args) === name) return stopTree(claimPid, "starting wrapper");
+    return [
+      `left ${name}'s start claim alone: its pid ${claimPid} runs ${args.slice(0, 80) || "nothing known"}`,
+    ];
+  }
+  const ran = newestRanPid(dir, name);
+  if (ran && S.processOf(ran)) {
+    const args = S.processTable().get(ran)?.args ?? "";
+    if (S.wrapperName(args) === name || runsLauncher(args, name)) return stopTree(ran, "launcher");
+  }
+  return [];
+}
+
+/**
+ * A lost agent job's agent stopped (its runner gone): the job's opener group (`pid`)
+ * TERMed first while it lives and runs open-session.sh (its trap revokes an unrun
+ * launcher), given OPENER_EXIT_MS, then the side session through `stopSide`. Returns the
+ * lines of what it stopped and whether the opener group is gone.
+ * @param {any} job @param {Record<string, string | undefined>} env
+ * @returns {{ stopped: string[], openerGone: boolean }}
+ */
+export function stopLostAgent(job, env) {
+  /** @type {string[]} */
+  const stopped = [];
+  const pid = Number(job?.pid) || 0;
+  if (pid > 1 && groupLive(pid)) {
+    const args = sessionsMod().processTable().get(pid)?.args ?? "";
+    if (/(^|\/)open-session\.sh(\s|$)/.test(args)) {
+      signal(-pid, "SIGTERM");
+      stopped.push(`stopped ${job.session}'s opener (pid ${pid})`);
+      waitFor(() => !groupLive(pid), OPENER_EXIT_MS);
+    }
+  }
+  const openerGone = !(pid > 1 && groupLive(pid));
+  stopped.push(...stopSide(job, env));
+  return { stopped, openerGone };
+}
+
 // ---- the commands ----------------------------------------------------------------
 
 /**
@@ -320,6 +482,7 @@ export function superviseAgent(record, env) {
   const sessions = sessionsDirOf(env, cwd);
   const poll = Math.max(1, Number(env.RISA_JOB_POLL_MS) || 1000);
   let ended = false;
+  let stopping = false;
   /** @type {number | null | undefined} */ let thenPid = null;
   /** @type {NodeJS.Timeout | undefined} */ let timer;
   const end = (/** @type {object} */ result) => {
@@ -327,6 +490,18 @@ export function superviseAgent(record, env) {
     ended = true;
     if (timer) clearInterval(timer);
     thenPid = finishJob(id, env, dir, log, result, close);
+  };
+  /** The side session stopped, whatever its stage, each thing stopped logged. */
+  const stopAgent = () => {
+    for (const line of stopSide(record, env)) say(`--- ${line}`);
+  };
+  /** A failed end: its line, the side session stopped, state failed. @param {string} line */
+  const fail = (line) => {
+    if (ended) return;
+    if (timer) clearInterval(timer);
+    say(line);
+    stopAgent();
+    end({ state: "failed", exit: 1, signal: null });
   };
   process.on("SIGHUP", () => {});
   process.on("SIGINT", () => {});
@@ -339,14 +514,29 @@ export function superviseAgent(record, env) {
       }
       return;
     }
-    if (ended) return;
-    if (launcher.pid && launching)
-      try {
-        process.kill(-launcher.pid, "SIGTERM");
-      } catch {
-        // gone
-      }
-    end({ state: "stopped", exit: null, signal: "SIGTERM" });
+    if (ended || stopping) return;
+    stopping = true;
+    if (timer) clearInterval(timer);
+    let done = false;
+    const stopped = () => {
+      if (done || ended) return;
+      done = true;
+      stopAgent();
+      end({ state: "stopped", exit: null, signal: "SIGTERM" });
+    };
+    if (!(launcher.pid && launching)) return stopped();
+    // The opener first: its trap revokes a launcher it wrote that hasn't run; then
+    // whatever claim or record showed in the race.
+    const wait = setTimeout(stopped, OPENER_EXIT_MS);
+    launcher.once("exit", () => {
+      clearTimeout(wait);
+      stopped();
+    });
+    try {
+      process.kill(-launcher.pid, "SIGTERM");
+    } catch {
+      // gone
+    }
   });
   const configDir = record.configDir || join(env.HOME || homedir(), ".claude");
   let launching = true;
@@ -383,8 +573,7 @@ export function superviseAgent(record, env) {
   writeRecord(dir, { ...readRecord(dir, id), pid: launcher.pid ?? null });
   launcher.on("error", (e) => {
     launching = false;
-    say(`job: ${record.session} didn't start: ${e.message}`);
-    end({ state: "failed", exit: 1, signal: null });
+    if (!stopping) fail(`job: ${record.session} didn't start: ${e.message}`);
   });
   /** The result, once its file is there: the log, the session stopped, done. */
   const result = () => {
@@ -396,28 +585,35 @@ export function superviseAgent(record, env) {
     } catch {
       return false;
     }
+    if (timer) clearInterval(timer);
     say(text.replace(/\n$/, ""));
-    const stopped = stopSession(record, env);
-    if (stopped) say(`--- ${stopped}`);
+    stopAgent();
     const failed = isFailedResult(text);
     end({ state: failed ? "failed" : "done", exit: failed ? 1 : 0, signal: null });
     return true;
   };
   launcher.on("exit", (code) => {
     launching = false;
-    if (ended) return;
-    if (code !== 0) {
-      say(`job: ${record.session} didn't open in a tab (open-session.sh exited ${code})`);
-      return end({ state: "failed", exit: 1, signal: null });
-    }
+    if (ended || stopping) return;
+    if (code !== 0)
+      return fail(`job: ${record.session} didn't open in a tab (open-session.sh exited ${code})`);
+    const opened = Date.now();
+    const graceMs = Number(env.RISA_JOB_START_GRACE_MS);
+    const grace =
+      env.RISA_JOB_START_GRACE_MS && Number.isFinite(graceMs) && graceMs >= 0
+        ? graceMs
+        : requestsMod().START_CONFIRM_MS;
     const check = () => {
-      if (ended || result()) return;
-      const { isLive, processOf, readRecord: readSession } = sessionsMod();
+      if (ended || stopping || result()) return;
+      const { isLive, pendingPid, processOf, readRecord: readSession } = sessionsMod();
       const s = /** @type {any} */ (readSession(sessions, record.session));
       if (s && isLive(s, processOf(s.pid ?? 0))) return;
+      // Still starting: a live wrapper holds the claim (each of its steps is bounded), or
+      // the start grace hasn't run out with no record yet.
+      if (pendingPid(sessions, record.session)) return;
+      if (!s && Date.now() - opened < grace) return;
       if (result()) return;
-      say(`job: ${record.session} ended with no result (no message opening "${resultLine(id)}")`);
-      end({ state: "failed", exit: 1, signal: null });
+      fail(`job: ${record.session} ended with no result (no message opening "${resultLine(id)}")`);
     };
     timer = setInterval(check, poll);
     check();
