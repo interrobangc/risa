@@ -20,7 +20,7 @@
 //   move, `move`, then `worktrees`, then `state`; then `config`; then one `claude` per
 //   Claude home (claudeHomes) and project to move, home by home; `autostart` when the job
 //   was installed at the start; `doc` last. Nothing to move: no steps.
-// - autostartState(env): the watchdog's autostart job now (autostart.mjs's where), null
+// - autostartState(env): the watchdog's autostart job now (dispatch/autostart.ts's where), null
 //   when none is installed or the host can't be told, else { installed, loaded, main,
 //   tool }: its project dir (jobMainOf) and the loops/ folder whose prd.sh it runs.
 // - claudeHomes({ machine, env }): the Claude config folders the machine uses: the default
@@ -90,7 +90,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { folderPath } from "./account-links.mjs";
-import { jobMainOf, jobToolOf, LABEL, where } from "./autostart.mjs";
+import { jobMainOf, jobToolOf, LABEL, where } from "./dispatch/autostart.ts";
 import { configIn, configPath, loadConfig } from "./config.mjs";
 import { autostartScript } from "./install.mjs";
 import { claudeHome, claudeState, projectFolder } from "./host.mjs";
@@ -900,7 +900,7 @@ function doAutostart(/** @type {Journal} */ journal, /** @type {Env} */ env) {
   const script = autostartScript(start.tool);
   if (!script)
     throw new Error(
-      `${join(start.tool, "autostart.mjs")} is gone: risa install <version>, then risa autostart install`,
+      `${join(start.tool, "dispatch", "autostart.ts")} is gone: risa install <version>, then risa autostart install`,
     );
   // The child's job label comes from its config, as LABEL here did from this process's.
   const own = /** @type {NodeJS.ProcessEnv} */ ({ ...process.env, ...env, RISA_CONFIG: configPath() });
