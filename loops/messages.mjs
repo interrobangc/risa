@@ -334,10 +334,14 @@ export function createMessage(
   }
 }
 
-/** The undone messages, oldest first; deletes the files done over a day ago. @param {string} dir @param {{ now?: number }} [opts] */
-export function listMessages(dir, { now } = {}) {
+/**
+ * The undone messages, oldest first; deletes the files done over a day ago. With `done`,
+ * the done ones still kept too (a wake's look across both backlog folders: job-watch.ts tell).
+ * @param {string} dir @param {{ now?: number, done?: boolean }} [opts]
+ */
+export function listMessages(dir, { now, done = false } = {}) {
   return readAll(dir, now ?? Date.now())
-    .filter((m) => !m.doneAt)
+    .filter((m) => done || !m.doneAt)
     .sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt) || idOf(a) - idOf(b));
 }
 
