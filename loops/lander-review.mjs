@@ -27,7 +27,8 @@ import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWav
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own `risa` folder: first on the agent's PATH. */
 export const BIN = join(HERE, "..", "bin");
-const PRD_SH = join(HERE, "prd.sh");
+/** `job` is a front command: prd.sh refuses it, so a review agent starts bin/risa itself. */
+export const RISA = join(BIN, "risa");
 /** The review agent's model. */
 export const REVIEW_MODEL = "sonnet";
 /** The longest --why a verdict takes. */
@@ -148,13 +149,23 @@ export async function agentEnv(env, bin = BIN, account) {
 }
 
 /**
+ * The command that starts a review agent: this release's `bin/risa job agent`. Pure.
+ * @param {{ label: string, model: string, prompt: string }} a
+ * @returns {[string, string[]]}
+ */
+export function agentCommand(a) {
+  return [RISA, ["job", "agent", "--model", a.model, "--label", a.label, "--", a.prompt]];
+}
+
+/**
  * Start a side session: DEPS.agent when given (tests), else this release's
  * `risa job agent --model M --label L -- <prompt>` in CWD under ENV. Returns the job's id.
  * @param {any} deps @param {{ label: string, model: string, prompt: string, cwd: string, env: NodeJS.ProcessEnv }} a
  */
 export function startAgent(deps, a) {
   if (deps.agent) return deps.agent(a);
-  const r = spawnSync(PRD_SH, ["job", "agent", "--model", a.model, "--label", a.label, "--", a.prompt], {
+  const [cmd, args] = agentCommand(a);
+  const r = spawnSync(cmd, args, {
     cwd: a.cwd,
     env: a.env,
     encoding: "utf8",

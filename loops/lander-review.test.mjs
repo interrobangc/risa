@@ -390,3 +390,12 @@ describe("the prompt's parts", () => {
     expect(sliceCriteria(plan, 3)).toBeNull();
   });
 });
+
+describe("the review agent's command", () => {
+  it("starts this release's bin/risa job agent, never prd.sh, which refuses front commands (RISA-1984)", () => {
+    const [cmd, args] = reviewSeam.agentCommand({ label: "review-crust-1", model: "sonnet", prompt: "read" });
+    expect(cmd).toBe(join(BIN, "risa"));
+    expect(cmd.endsWith(join("bin", "risa"))).toBe(true);
+    expect(args).toEqual(["job", "agent", "--model", "sonnet", "--label", "review-crust-1", "--", "read"]);
+  });
+});
