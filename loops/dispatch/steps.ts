@@ -622,10 +622,16 @@ export function watchStep(
   const requests = readRequests(p.requests);
   const watched = requests.filter((r) => r.state === "opened" && r.openingAt && !r.confirmedAt);
   if (!watched.length) return false;
+  // A process table that can't be read (ps fails even on this process) leaves every
+  // liveness unknown: only a confirm, which needs none, applies (RISA-2208).
+  const inspected = processOf(process.pid) !== null;
   const claims = watched.flatMap((r) => {
     const c = readPending(p.sessions, r.session);
     if (!c) return [];
-    const live = isLive({ pid: c.pid, started: c.started }, processOf(c.pid, now), now);
+    // Sampled now, not at the tick's start: ps's elapsed time is counted from the clock read
+    // with it, and a tick's `now` minutes old makes a live wrapper read as another process.
+    const at = Date.now();
+    const live = isLive({ pid: c.pid, started: c.started }, processOf(c.pid, at), at);
     return [{ name: r.session, pid: c.pid, started: c.started, live }];
   });
   const decisions = watchDecision({
@@ -633,7 +639,10 @@ export function watchStep(
     sessions: g.records.map((r) => ({ name: r.name, record: r.record, live: r.live })),
     claims,
     now,
-  }).filter((d) => d.action !== "wait" && (retry || d.action !== "retry"));
+  }).filter(
+    (d) => d.action !== "wait" && (retry || d.action !== "retry") && (inspected || d.action === "confirm"),
+  );
+  if (!inspected && !dryRun) out("session watch: the process table can't be read; only confirms apply");
   if (dryRun) {
     for (const d of decisions)
       out(`session watch ${d.request.id}: would ${d.action} ${d.request.session} (${d.why})`);

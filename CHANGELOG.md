@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **Back to normal:** a session start counts only once the session is seen starting, and the dispatcher's start watch confirms each opened request within 3 minutes, else retries it once and then fails it with a notice to the requester (`risa session wait <rN>` waits on it); topic starts and `prd.sh plan`/hotfix `--open` get the same start check. A named tab runs a launcher file, so a tab that ran nothing is told apart from a session that died early. Side jobs end with their agent, and the job tick stops a lost agent's side session. A tooling test fails `pnpm check` on a caller of a removed path or a refused command. The backlog session gets its own mailbox, and the landing queue keeps a live head until its merge starts. A project does nothing (RISA-2168, RISA-2169, RISA-2177, RISA-2178, RISA-2179, RISA-2171, RISA-1761, RISA-2180).
+
 ## v0.12.1
 
 - **The autostart installer moves to `loops/dispatch/autostart.ts`** (`loops/autostart.mjs` stays as a stand-in): `risa install`'s autostart step now needs Node 22.18 or newer on PATH. On `autostart=failed`, run `risa autostart install` under Node 24 (RISA-2101).

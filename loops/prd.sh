@@ -110,7 +110,15 @@ case $cmd in
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") plan $(printf %q "$topic")"
         for a in ${items[@]+"${items[@]}"}; do line+=" $(printf %q "$a")"; done
         line+=")\""
-        exec "$bin/open-session.sh" --command "$line" --title "plan-$topic" --background
+        # Its start checked (the session's name), and a claim given 45s to settle: the
+        # opener's worst case fits a tool call's 2 minutes; 67 (still starting) is a start.
+        rc=0
+        "$bin/open-session.sh" --command "$line" --title "plan-$topic" --background --session "plan-$topic" --claim-wait 45 || rc=$?
+        if ((rc == 67)); then
+          echo "plan-$topic: still starting: confirm plan-$topic in risa status"
+          exit 0
+        fi
+        exit "$rc"
       fi
       cd "$dir" && exec "$bin/session.sh" "plan-$topic" --kind plan --topic "$topic" -- \
         ${model_args[@]+"${model_args[@]}"} --remote-control "plan-$topic" "$("$bin/prompt.sh" plan "$topic" ${items[@]+"${items[@]}"})"
@@ -356,8 +364,12 @@ $item_notes}"
         line="cd $(printf %q "$dir") && $(printf %q "$wrapper") hotfix-$name --kind hotfix --topic $(printf %q "$name") --"
         line+=" --model $(printf %q "$model") --permission-mode $(printf %q "$pmode") --remote-control hotfix-$name"
         line+=" \"\$($(printf %q "$(cd "$bin" && pwd)/prompt.sh") hotfix $(printf %q "$name")${fix:+ $(printf %q "$fix")})\""
-        "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background --session "hotfix-$name" ||
+        # 67 (its wrapper still starting 45s after its claim) is a start: the item is claimed.
+        rc=0
+        "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background --session "hotfix-$name" --claim-wait 45 || rc=$?
+        ((rc == 0 || rc == 67)) ||
           die "hotfix: hotfix-$name's session didn't open${item:+; $item_id is left as it was}${filed:+ (filed for it: its next start takes it)}"
+        ((rc == 0)) || echo "hotfix-$name: still starting: confirm hotfix-$name in risa status"
         claim_item
         exit 0
       fi
