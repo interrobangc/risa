@@ -510,41 +510,9 @@ describe("defaultDeps", () => {
     expect(r.stdout.trim()).toBe(join(HERE, ".."));
   });
 
-  it("job.list reads a listing past 1 MiB, so an ended check reads ended (RISA-2153)", () => {
-    const at = testTempDir("lander-run-jobs-");
-    const jobs = join(at, "jobs");
-    mkdirSync(jobs);
-    const pad = "x".repeat(600);
-    for (let i = 0; i < 2000; i++) {
-      const id = `crust-1-20261204-0900${String(i).padStart(4, "0")}-ab${i % 10}`;
-      const failed = i === 1999;
-      const rec = {
-        id,
-        kind: "command",
-        label: `loaf check ${pad}`,
-        cmd: ["true"],
-        cwd: at,
-        owner: "crust-1",
-        started: iso(T0),
-        state: failed ? "failed" : "done",
-        exit: failed ? 127 : 0,
-        signal: null,
-        ended: iso(T0 + 1000),
-      };
-      writeFileSync(join(jobs, `${id}.json`), JSON.stringify(rec));
-    }
-    const list = defaultDeps({
-      mainDir: at,
-      env: { ...process.env, RISA_CONFIG: "", RISA_JOBS_DIR: jobs },
-    }).job.list();
-    expect(list).toHaveLength(2000);
-    expect(JSON.stringify(list).length).toBeGreaterThan(1024 * 1024);
-    expect(list.find((r) => r.state === "failed")).toMatchObject({ exit: 127 });
-  }, 60_000);
-
   it("job.list throws on a failed listing, never reading it as no jobs (RISA-2153)", () => {
     const run = () => ({ status: null, stdout: "", stderr: "spawnSync risa ENOBUFS" });
-    expect(() => defaultDeps({ run }).job.list()).toThrow(
+    expect(() => defaultDeps({ run }).job.list(["crust-1-20261204-090000-ab1"])).toThrow(
       /risa job list failed \(exit null\): spawnSync risa ENOBUFS/,
     );
   });

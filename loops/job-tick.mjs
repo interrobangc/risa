@@ -47,12 +47,22 @@
 // `--at` reads `HH:MM` (today, else tomorrow once past), an ISO time, or `+<n>m`.
 //
 // The cleanup: `oldJobs` picks the ended jobs (`done`, `failed`, `stopped`, `lost`)
-// whose end is past the keep, which `risa tidy` lists as safe and `--yes` deletes
-// (record, log and result file).
+// whose end is past the keep; `oldJobFiles` keeps those still named (by a live job's
+// record, an unsettled `--then`, or a lander file: its `<topic>.jobs` beside a live
+// marker) and gives each one's files. `risa tidy` lists them as safe and `--yes`
+// deletes them; each tick deletes them too (RISA-2159), so the folder stays small.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { uptime } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   JobRefusal,
@@ -250,6 +260,82 @@ export function oldJobs(records, now, keepMs, { alive, groupAlive }) {
     old.push({ id: r.id, state, endedMs, ageMs: now - endedMs });
   }
   return old.sort((a, b) => a.endedMs - b.endedMs);
+}
+
+/** Days an ended job's files are kept, by its end state (RISA_JOB_KEEP_DAYS overrides all). */
+export const JOB_KEEP_DAYS = { done: 1, failed: 3, stopped: 3, lost: 3 };
+
+/**
+ * The text that names jobs still wanted: each live job's record (a watch's poll, a
+ * `job wait <id>`), each unsettled follow-up's command, and each lander file
+ * `<topic>.jobs` (the ids its wave names) whose marker `<topic>.json` is there.
+ * @param {any[]} records @param {string} landerDir @param {(r: any) => boolean} alive
+ */
+export function namingText(records, landerDir, alive) {
+  const parts = [];
+  for (const r of records) {
+    const state = r.state === "waiting" || r.state === "running" ? jobState(r, alive(r)) : r.state;
+    if (!ENDED.includes(state)) parts.push(JSON.stringify({ cmd: r.cmd, then: r.then, watch: r.watch }));
+    else if (r.then && typeof r.then.exit !== "number" && state !== "stopped") parts.push(String(r.then.cmd));
+  }
+  let files = [];
+  try {
+    files = readdirSync(landerDir);
+  } catch {
+    // no lander folder: nothing named there
+  }
+  for (const f of files) {
+    if (!f.endsWith(".jobs") || !files.includes(`${f.slice(0, -".jobs".length)}.json`)) continue;
+    try {
+      parts.push(readFileSync(join(landerDir, f), "utf8"));
+    } catch {
+      // gone since the listing
+    }
+  }
+  return parts.join("\n");
+}
+
+/** The lander folder (lander-store.mjs landerDir's rule, without its imports). @param {Record<string, string | undefined>} env @param {string} cwd */
+const landerDirOf = (env, cwd) => {
+  if (env.RISA_LANDER_DIR) return resolve(env.RISA_LANDER_DIR);
+  const main = mainCheckout(cwd);
+  return main ? join(main, ".loops", ".lander") : "";
+};
+
+/**
+ * The ended jobs in DIR past their state's keep (JOB_KEEP_DAYS, or RISA_JOB_KEEP_DAYS for
+ * every state), less any still named (`namingText`), oldest first, each with its files
+ * (result, log, record: the record last, the job's handle). RECORDS default to DIR's.
+ * @param {string} dir @param {Record<string, string | undefined>} env @param {string} cwd @param {number} now
+ * @param {{ alive: (r: any) => boolean, groupAlive: (r: any) => boolean, records?: any[] }} o
+ * @returns {{ id: string, state: string, ageMs: number, paths: string[] }[]}
+ */
+export function oldJobFiles(dir, env, cwd, now, { alive, groupAlive, records = readRecords(dir) }) {
+  const raw = env.RISA_JOB_KEEP_DAYS;
+  const set = raw && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
+  /** @type {Record<string, number>} */
+  const keeps = set === null ? JOB_KEEP_DAYS : { done: set, failed: set, stopped: set, lost: set };
+  const withWritten = records.map((r) => {
+    try {
+      return { ...r, written: statSync(join(dir, `${r.id}.json`)).mtimeMs };
+    } catch {
+      return r;
+    }
+  });
+  const old = oldJobs(withWritten, now, Math.min(...Object.values(keeps)) * 86400_000, {
+    alive,
+    groupAlive,
+  }).filter((j) => j.ageMs > keeps[j.state] * 86400_000);
+  if (!old.length) return [];
+  const named = namingText(records, landerDirOf(env, cwd), alive);
+  return old
+    .filter((j) => !named.includes(j.id))
+    .map((j) => ({
+      id: j.id,
+      state: j.state,
+      ageMs: j.ageMs,
+      paths: [join(dir, `${j.id}.result.json`), logPath(dir, j.id), join(dir, `${j.id}.json`)],
+    }));
 }
 
 // ---- the CLI --------------------------------------------------------------------
@@ -476,6 +562,17 @@ export function tick(args, env, cwd, out, probes = {}) {
     since: signalsSince(dir, now, dry),
     bootAt: probes.bootAt !== undefined ? probes.bootAt : now - uptime() * 1000,
   });
+  // The old ended jobs go each tick (RISA-2159): a folder of thousands made each read slow.
+  const old = oldJobFiles(dir, env, cwd, now, {
+    alive,
+    groupAlive: probes.groupAlive ?? workAlive(env, cwd),
+    records,
+  });
+  if (dry && old.length) out(`job tick: would prune ${old.length} ended job${old.length === 1 ? "" : "s"}\n`);
+  else if (old.length) {
+    for (const j of old) for (const p of j.paths) rmSync(p, { force: true });
+    out(`job tick: pruned ${old.length} ended job${old.length === 1 ? "" : "s"}\n`);
+  }
   for (const a of actions) {
     const verb = a.type === "rearm" ? "re-arm" : a.type === "stop-lost" ? "stop" : a.type;
     const r = readRecord(dir, a.id);
