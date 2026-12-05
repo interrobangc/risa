@@ -65,7 +65,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
-import { branchKinds, loadConfig } from "./config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, loadConfig } from "./config.mjs";
 import { landingsOf, slicesLeft } from "./landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
 import {
@@ -288,6 +288,13 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
   const tierRank = (/** @type {string} */ tier) => PROPOSED_TIERS.indexOf(tier);
 
   /**
+   * The project config at the repo's root, in either form the reader takes: settings a
+   * landing waits for no tests on (RISA-2223). A project's own rule for it comes first.
+   * @param {string} file
+   */
+  const isProjectConfig = (file) => file === CONFIG_NAME || file === `${CONFIG_DIR}/${CONFIG_FILE}`;
+
+  /**
    * One file's tier. Markdown comes first, so a note can't match the seeds' pattern;
    * a file no rule covers asks for the suite's.
    * @param {string} file
@@ -301,6 +308,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     for (const r of byPath) if (r.re.test(file)) return { tier: r.tier, why: r.why };
     if (isHarness(file)) return { tier: harnessTier, why: "the browser harness" };
     if (isTooling(file)) return { tier: TOOLING_TIER ?? "none", why: "tooling" };
+    if (isProjectConfig(file)) return { tier: "none", why: "the project config" };
     return { tier: suiteTier, why: "a file no rule covers" };
   };
 
@@ -313,7 +321,12 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
    */
   const proposeTier = (changed, packages = new Map()) => {
     const scriptsOnly = scriptsOnlyFiles(packages);
-    let top = { tier: "none", reason: changed.length ? "docs and tooling only" : "no changes" };
+    const quiet = !changed.length
+      ? "no changes"
+      : changed.every(isProjectConfig)
+        ? "project config only"
+        : "docs and tooling only";
+    let top = { tier: "none", reason: quiet };
     for (const file of changed) {
       const { tier, why } = fileProposal(file, scriptsOnly);
       if (tierRank(tier) > tierRank(top.tier)) top = { tier, reason: `${why} (${file})` };
