@@ -3,7 +3,7 @@
 // role's password changes, so no machine is locked out.
 //
 // rotate({ env, out, err, run, connect, hubHost, now, sleep, wait, without, tools,
-// checkouts, release }) resolves to the exit code. On the hub's machine only (db-dump.mjs
+// checkouts, release }) resolves to the exit code. On the hub's machine only (db-dump.ts
 // isHubHost), with `hub.url` in machine.json (a RISA_HUB_URL naming another URL refuses).
 // Before anything is put or staged, each configured store on this machine (db-drill.mjs
 // checkoutsOf) must list `machines` in its marker (markerKinds), else `not rotated: machine
@@ -41,7 +41,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { checkoutsOf, markerKinds } from "../db-drill.mjs";
-import { isHubHost } from "../db-dump.mjs";
+import { isHubHost } from "./db-dump.ts";
 import { URL_FILE, realRun } from "./db-setup.ts";
 import { connect as connectHub, redact, versionBelow } from "../hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";

@@ -24,11 +24,11 @@
 //   node db-cli.mjs clear <kind> [--dry-run] [--main <main>]   removes a kind the marker
 //       lists from the store's files, one commit (db-cutover.mjs clear); needs the inbox
 //       store; exit 0 cleared or nothing to clear, 1 refused, 2 usage.
-//       On the hub's machine (db-dump.mjs isHubHost) it adds after the reachable line, read
+//       On the hub's machine (store/db-dump.ts isHubHost) it adds after the reachable line, read
 //       before connecting so they show with the hub down too, `last dump:`, `last drill:`
 //       (once recorded) and a line to delete ~/.risa/hub-url while that file is there.
 //   node db-cli.mjs dump   pg_dump of the hub into ~/.risa/hub-dumps, the newest 7 kept
-//       (db-dump.mjs); the tool's line and exit 1 on a failure.
+//       (store/db-dump.ts); the tool's line and exit 1 on a failure.
 //   node db-cli.mjs drill   on the hub's machine only: a scratch database rebuilt from this
 //       machine's state and the newest dump restored into a second, both dropped
 //       (db-drill.mjs); a line per step, exit 1 on any failure.
@@ -56,7 +56,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStoreRepo, storeFor } from "../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "./config.mjs";
-import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.mjs";
+import { dump, dumpsDir, isHubHost, statusLines } from "./store/db-dump.ts";
 import { digestsNow } from "./fleet-budget.mjs";
 import {
   HubDown,
