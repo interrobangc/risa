@@ -28,14 +28,16 @@ import { createNotice } from "../notices.mjs";
 import { claudeName } from "../host.mjs";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
+  applyWatch,
   readRequests,
   requestDecision,
   requestLine,
   requestNotice,
   settleRequest,
   stampRequest,
+  watchDecision,
 } from "../session-requests.mjs";
-import { processTable } from "../sessions.mjs";
+import { isLive, processOf, processTable, readPending } from "../sessions.mjs";
 import { branchKinds, toolCmd } from "../config.mjs";
 import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
 import { positive, readState, updateState } from "./state.ts";
@@ -598,6 +600,70 @@ export function settleKeepAnswers(p: ReturnType<typeof pathsOf>, out: (l: string
           : `ask ${id} ${a?.answeredAt ? `answered "${a.answer}" (unclear)` : a ? "dismissed" : "is gone"}: asking again`,
     );
   }
+}
+
+/**
+ * The start watch (session-requests.mjs watchDecision) over the opened requests:
+ * confirms, reopens (back to pending, for the request step) or fails each, and
+ * files a failure's notice for its requester. With retry false (usage limited,
+ * or another machine's home) a due retry is left opened for a later tick; its
+ * confirm and fail still run. Returns whether it wrote anything.
+ */
+export function watchStep(
+  p: ReturnType<typeof pathsOf>,
+  g: ReturnType<typeof gather>,
+  {
+    dryRun,
+    out,
+    retry,
+  }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; retry: boolean },
+) {
+  const now = g.facts.now;
+  const requests = readRequests(p.requests);
+  const watched = requests.filter((r) => r.state === "opened" && r.openingAt && !r.confirmedAt);
+  if (!watched.length) return false;
+  const claims = watched.flatMap((r) => {
+    const c = readPending(p.sessions, r.session);
+    if (!c) return [];
+    const live = isLive({ pid: c.pid, started: c.started }, processOf(c.pid, now), now);
+    return [{ name: r.session, pid: c.pid, started: c.started, live }];
+  });
+  const decisions = watchDecision({
+    requests: watched,
+    sessions: g.records.map((r) => ({ name: r.name, record: r.record, live: r.live })),
+    claims,
+    now,
+  }).filter((d) => d.action !== "wait" && (retry || d.action !== "retry"));
+  if (dryRun) {
+    for (const d of decisions)
+      out(`session watch ${d.request.id}: would ${d.action} ${d.request.session} (${d.why})`);
+    return false;
+  }
+  const done = applyWatch(p.requests, decisions, now);
+  for (const d of done) {
+    out(
+      `session watch ${d.request.id}: ${d.action === "retry" ? "reopens" : `${d.action}s`} ${d.request.session} (${d.why})`,
+    );
+    if (d.action !== "fail") continue;
+    try {
+      createNotice(p.notices, {
+        text: requestNotice(d.request, { opened: false, failed: true, why: d.why }),
+        session: DISPATCH_SESSION,
+        minutes: 360,
+        now,
+      });
+    } catch (e) {
+      // The requester reads it in `session requests`.
+      const noticeFailed = e instanceof Error ? e.message : String(e);
+      out(`  its notice failed: ${noticeFailed}`);
+      try {
+        settleRequest(p.requests, d.request.id, { state: "failed", why: d.why, noticeFailed, now });
+      } catch {
+        // The request is settled already; only its note is lost.
+      }
+    }
+  }
+  return done.length > 0;
 }
 
 /** The oldest pending session request: opened or refused, with a notice either way. Returns whether it acted. */
