@@ -1608,11 +1608,10 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     const script =
       'source "$1"; lease_group="worktree:$2"; lease_group_lock browser || exit 9; ' +
       `${wait} lease_take_over browser "$3"; lease_group_unlock`;
-    const child = spawn("bash", ["-c", script, "over-own", LEASE_SH, wt, n], {
+    const child = spawnGroup("bash", ["-c", script, "over-own", LEASE_SH, wt, n], {
       env: { ...env, ...extra },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    children.push(child);
     const p = { child, err: "" };
     child.stderr.on("data", (d) => (p.err += d));
     p.exit = new Promise((r) => child.once("exit", (code, signal) => r(code ?? signal)));
@@ -1646,7 +1645,7 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     const b = await staleWithJoiner("wt-cross-b", extra);
     const meet = join(root, "over-cross-meet");
     mkdirSync(meet);
-    const wait = `touch "${meet}/$2"; until [[ -e ${meet}/wt-cross-a && -e ${meet}/wt-cross-b ]]; do sleep 0.01; done;`;
+    const wait = `touch "${meet}/$2"; for ((i = 0; i < 1000; i++)); do [[ -e ${meet}/wt-cross-a && -e ${meet}/wt-cross-b ]] && break; sleep 0.01; done; ((i < 1000)) || exit 8;`;
     const x = overUnderOwn("wt-cross-a", b.n, extra, wait);
     const y = overUnderOwn("wt-cross-b", a.n, extra, wait);
     expect(await x.exit, x.err).toBe(0);
