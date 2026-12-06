@@ -1499,7 +1499,7 @@ async function cli({ propose, opts }) {
     console.error(`unknown tier ${declared} (${proposedTiers().join(", ")})`);
     process.exit(2);
   }
-  let text = "";
+  let text;
   let base = opts.base || "";
   const head = opts.base ? opts.head || "HEAD" : "";
   if (propose && base) {
