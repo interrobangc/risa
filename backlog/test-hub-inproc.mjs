@@ -27,7 +27,7 @@ const cp = require("node:child_process");
 /** @param {string | undefined} url */
 export const inProcUrl = (url) => String(url ?? "").startsWith("pglite:");
 
-/** @type {Worker | null} */
+/** @type {any} the worker, or null before the first call */
 let worker = null;
 const hubWorker = () => {
   if (!worker) {
