@@ -116,8 +116,15 @@
 lease_t0=""
 [[ ${BASH_SOURCE[0]} != "$0" ]] || lease_t0=${EPOCHREALTIME:-}
 
+# Only lib.sh's top, to its lib_base_only line: the repo and the few helpers used
+# here, not the project config's reads (RISA-2254). A script that sourced it whole
+# first keeps it.
 # shellcheck source=lib.sh
-declare -F env_get >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+if ! declare -F _mkdir_excl >/dev/null; then
+  lib_base_only=1
+  source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+  unset lib_base_only
+fi
 
 # The lease this process holds (lease_take sets them; lease_release clears them).
 # Callers may set lease_worktree, lease_pid and lease_cmd before taking, and
