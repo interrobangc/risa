@@ -1313,3 +1313,66 @@ describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () =
     expect(await twoAtOnce("counted", "lease_take_counted exclcounted t 1 0")).toBe(1);
   });
 });
+
+describe("one worktree's takers share a lease and a place in the queue (RISA-1784)", SLOW, () => {
+  const holdIn = async (worktree, label, extra) => {
+    const p = start(["hold", "browser", "--worktree", worktree, "--label", label], extra);
+    await until(
+      () => holdLine(p),
+      10_000,
+      () => p.err,
+    );
+    return { ...p, n: Number(holdLine(p)[1]) };
+  };
+  const mentions = (out, worktree) => out.split(worktree).length - 1;
+
+  it("gives a second taker of a worktree holding a lease that lease, not the free slot, and hands it over when the first goes", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-held") };
+    const a = await holdIn("wt-one", "suite", extra);
+    const b = await holdIn("wt-one", "retry", extra);
+    expect(b.n).toBe(a.n);
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(3 - a.n)))).toBe(false);
+    const { out } = cli(["holders", "browser"], extra);
+    expect(out).toMatch(/^browser leases: 1 of 2 held$/m);
+    expect(mentions(out, "wt-one")).toBe(1);
+
+    a.child.stdin.end();
+    await a.exit;
+    const name = join(extra.RISA_BROWSER_LEASES, String(a.n), "name");
+    expect(readFileSync(name, "utf8")).toMatch(new RegExp(`^pid=${b.child.pid}$`, "m"));
+    b.child.stdin.end();
+    await b.exit;
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(a.n)))).toBe(false);
+  });
+
+  it("queues three takers of one worktree as one waiter, and gives them one lease when it frees", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "1", RISA_BROWSER_LEASES: join(root, "join-queued") };
+    const x = await holdIn("wt-other", "suite", extra);
+    const waiting = join(extra.RISA_BROWSER_LEASES, ".waiting");
+    const takers = [];
+    for (const label of ["suite", "retry", "child"]) {
+      const p = start(["hold", "browser", "--worktree", "wt-two", "--label", label], extra);
+      await until(
+        () => p.err.includes("browser lease"),
+        10_000,
+        () => p.err,
+      );
+      takers.push(p);
+    }
+    await sleep(POLLS);
+    expect(readdirSync(waiting)).toHaveLength(1);
+
+    x.child.stdin.end();
+    await until(
+      () => takers.every((p) => holdLine(p)),
+      10_000,
+      () => takers.map((p) => p.err).join("\n"),
+    );
+    expect(new Set(takers.map((p) => holdLine(p)[1]))).toEqual(new Set(["1"]));
+    const { out } = cli(["holders", "browser"], extra);
+    expect(out).toMatch(/^browser leases: 1 of 1 held$/m);
+    expect(mentions(out, "wt-two")).toBe(1);
+    for (const p of takers) p.child.stdin.end();
+    await Promise.all([x.exit, ...takers.map((p) => p.exit)]);
+  });
+});
