@@ -19,7 +19,9 @@
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature,
 //     hotfix, side, standing-session), the velocity review (items per working lane-hour,
 //     lane-hours.mjs) and a total (cost-items.mjs): the same rows, the trunk's landings
-//     and the registry's kinds
+//     and the registry's kinds; then a line per topic, its weighted spend beside its test
+//     churn (cost-churn.mjs, from this machine's run log and check log: RISA_RUN_LOG,
+//     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
 //     exits 1 when its rows have a model id loops/token-price.mjs doesn't price (RISA-1899)
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
@@ -71,7 +73,17 @@ import { parseRegistry } from "../backlog/registry.mjs";
 import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
 import { parse as parseBacklog } from "../backlog/format.mjs";
 import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "./config.mjs";
-import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds } from "./cost-items.mjs";
+import {
+  costPerItem,
+  formatItems,
+  formatTopicChurn,
+  itemTopics,
+  landedByDay,
+  topicChurn,
+  topicKinds,
+} from "./cost-items.mjs";
+import { churnByTopic } from "./cost-churn.mjs";
+import { runLogPath } from "./run-log.mjs";
 import { laneHours } from "./lane-hours.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
@@ -970,6 +982,15 @@ export function report(mainDir, topic, f, opts = {}) {
   }
 }
 
+/** FILE's text; "" when it is missing or unreadable. @param {string} file */
+const readOrEmpty = (file) => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+};
+
 /**
  * One project's report body: by topic or by day (or --items, this project's only), as
  * printed lines and the JSON body.
@@ -996,7 +1017,17 @@ function reportBody(mainDir, topic, f, { rows, malformed, files }) {
       kinds,
       hours: laneHours(rows, { kinds }),
     });
-    return { lines: [formatItems(result)], json: result };
+    const churn = churnByTopic({
+      runLog: readOrEmpty(runLogPath(process.env, mainDir)),
+      checkLog: readOrEmpty(process.env.RISA_CHECK_LOG || join(mainDir, ".loops", ".check-times.log")),
+      ...range,
+    });
+    const list = topicChurn({ rows, churn });
+    const byTopic = Object.fromEntries(list.map(({ topic, ...t }) => [topic, t]));
+    return {
+      lines: [formatItems(result), ...formatTopicChurn(list)],
+      json: { ...result, byTopic },
+    };
   }
   const one = f.ci ? formatCi : formatTotal;
   if (f.byDay) {
