@@ -14,10 +14,10 @@
 //     command: args → { status, stdout, stderr }); ROWS, the registry's rows. A missing row is
 //     added held after TOPIC with the follow-on marker; a row that is done or not held
 //     refuses all. A part naming items moves each into the row (`set <id> prd=<row>`), one
-//     already there or finished left; any other part is added (`add feature <text> --prd
-//     <row> --status triaged`), one whose title the row already has left. Returns { row,
-//     lines, failed }: what it did, one line each, and what it couldn't, which the caller
-//     reports loudly (exit 1).
+//     already there, finished, or in progress in another topic (RISA-2346) left; any other
+//     part is added (`add feature <text> --prd <row> --status triaged`), one whose title the
+//     row already has left. Returns { row, lines, failed }: what it did, one line each, and
+//     what it couldn't, which the caller reports loudly (exit 1).
 import { CHECKPOINT_MARKER } from "../backlog/registry.mjs";
 import { FINISHED } from "../backlog/format.mjs";
 
@@ -127,6 +127,9 @@ export function fileLater({ topic, askId, later, rows, run }) {
         const item = s.status === 0 ? shown(s.stdout) : null;
         if (!item) failed.push(`${id} (${part.text}): couldn't read it: ${err(s)}`);
         else if (FINISHED.includes(item.status)) lines.push(`${id} is ${item.status}: left where it is`);
+        else if (item.status === "in-progress" && item.prd && item.prd !== row)
+          // Moving it would pull the work out from under a running topic (RISA-2346).
+          lines.push(`${id} is in progress in ${item.prd}: left where it is`);
         else {
           const r = run(["set", id, `prd=${row}`, ...note]);
           if (r.status === 0) lines.push(`${id} moved to ${row} (from ${item.prd || "no topic"})`);

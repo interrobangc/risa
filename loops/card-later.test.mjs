@@ -172,6 +172,24 @@ describe("fileLater", () => {
     expect(alike.failed[0]).toMatch(/a look-alike exists/);
   });
 
+  it("leaves an item in progress in another topic where it is, still moving a triaged one", () => {
+    const f = fake({
+      "RISA-24": { status: "in-progress", prd: "fixes-bug", title: "definitions" },
+      "RISA-28": { status: "triaged", prd: "", title: "checks" },
+    });
+    const later = {
+      row: "lamp-rules-3",
+      parts: [{ text: "both (RISA-24, RISA-28)", ids: ["RISA-24", "RISA-28"] }],
+    };
+    const rows = [{ topic: "lamp-rules-3", flags: ["hold"] }];
+    const out = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run: f.run });
+    expect(out.failed).toEqual([]);
+    expect(f.calls.filter((c) => c[0] === "set" && c[1] === "RISA-24")).toEqual([]);
+    expect(f.items["RISA-24"].prd).toBe("fixes-bug");
+    expect(out.lines).toContain("RISA-24 is in progress in fixes-bug: left where it is");
+    expect(f.items["RISA-28"].prd).toBe("lamp-rules-3");
+  });
+
   it("does nothing for a card with no later parts", () => {
     const f = fake({});
     expect(
