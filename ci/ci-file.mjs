@@ -51,7 +51,9 @@ function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush =
   // Without the diff, nothing says whose the flake is: nothing is written.
   if (!diff.ok) return unknown(io, "could not read what the branch changed");
   const touched = diff.out ? diff.out.split("\n") : [];
-  const sorted = sortFlakes(flaky, touched, { branch, ...(found.run?.url ? { url: found.run.url } : {}) });
+  const url =
+    found.run?.url ?? (runId && flaky.some((t) => !touched.includes(t.file)) ? runUrl(io, runId) : null);
+  const sorted = sortFlakes(flaky, touched, { branch, ...(url ? { url } : {}) });
   for (const t of sorted.branch) logFailure(io, `  the branch's flake: ${failureLabel(t)}`, t);
   if (sorted.findings.length) {
     const push = !noPush && sorted.findings.some((f) => f.quarantine);
@@ -63,6 +65,23 @@ function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush =
       return unknown(io, `the quarantine commit is on ${trunk} but wasn't pushed`);
   }
   return sorted.branch.length ? EXIT.file : EXIT.green;
+}
+
+/**
+ * A run's link, for a note filed from --run (the landing's), which has no run read:
+ * a flake note's cut line points there (RISA-1843). Null when gh can't say.
+ * @param {Io} io
+ * @param {string} runId
+ */
+function runUrl(io, runId) {
+  const r = io.gh(["run", "view", runId, "--json", "url"]);
+  if (!r.ok) return null;
+  try {
+    const url = JSON.parse(r.out)?.url;
+    return typeof url === "string" && url ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
