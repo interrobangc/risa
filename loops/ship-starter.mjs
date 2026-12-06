@@ -14,7 +14,7 @@
 //       the caller passes true when there is no such tag). Any other BY refuses. Every
 //       refusal names the flags.
 //   STARTERS   the starters `--by` knows
-import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC } from "./dispatch/urgent-hotfix.mjs";
 
 /** The starters `risa ship --by` knows. */
 export const STARTERS = Object.freeze(["user", "coordinator"]);

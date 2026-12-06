@@ -30,7 +30,7 @@
 //     or, not fixes-urgent, it has fewer than caps.fixesMin waiting (the wave
 //     minimum, wave-min.mjs, RISA-1658) and no go (facts.waveGo; the CLI spends
 //     the go it rotates on: handOverGo); or, fixes-urgent, it has exactly one item
-//     waiting (urgent-hotfix.mjs urgentWaiting) and no go: the next tick routes that
+//     waiting (dispatch/urgent-hotfix.mjs urgentWaiting) and no go: the next tick routes that
 //     item to a hotfix (RISA-1659). The urgent topic waiting counts whether its pick
 //     is a start or a lone item's hotfix (RISA-1740). A non-standing topic: null. Both
 //     picks take the facts' `landed` (RISA-1003), so a landed-but-planned row
@@ -87,7 +87,7 @@ import { runThrough } from "./open-session.mjs";
 import { defaultDir, readRecord } from "./sessions.mjs";
 import { sliceStates } from "./landed.mjs";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "./dispatch-pick.mjs";
-import { urgentWaiting } from "./urgent-hotfix.mjs";
+import { urgentWaiting } from "./dispatch/urgent-hotfix.mjs";
 import { goText, spendGo } from "./wave-min.mjs";
 
 // The plan and registry reads rm.sh and land.sh share live in landed.mjs (B-431).

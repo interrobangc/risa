@@ -179,7 +179,7 @@
         "loops/lander.mjs",
         "loops/load-gate.mjs",
         "loops/ready.mjs",
-        "loops/urgent-hotfix.mjs",
+        "loops/dispatch/urgent-hotfix.mjs",
         "loops/wave-min.mjs"
       ]
     },
