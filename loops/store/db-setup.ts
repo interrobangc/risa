@@ -31,8 +31,11 @@ import { findPgTools, socketEnv } from "../pg-tools.mjs";
 
 /** The pg_hba.conf line setup appends: the fleet role, its database, the tailnet, a password. */
 export const HBA_LINE = "host fleet fleet 100.64.0.0/10 scram-sha-256";
-/** The reader's line (hub-readonly, db-reader.ts): the same, with the role `fleet_read`. */
-export const READER_HBA_LINE = "host fleet fleet_read 100.64.0.0/10 scram-sha-256";
+/**
+ * The reader's line (hub-readonly, db-reader.ts): the role `fleet_read` on DATABASE (the hub
+ * URL's, which the reader's URL names), the tailnet, a password. `host` admits ssl and not.
+ */
+export const readerHbaLine = (database: string) => `host ${database} fleet_read 100.64.0.0/10 scram-sha-256`;
 /** Where the doc's manual steps are, for a machine setup doesn't serve. */
 export const DOC = "loops/docs/hub.md (Standing it up)";
 /** The URL file, under HOME: the hand-off to each machine's config, read by nothing. */
