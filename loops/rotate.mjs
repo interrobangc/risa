@@ -214,7 +214,7 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
   if (why.startsWith(SHARE_WHY)) return why;
   // Short of the wave minimum (RISA-1658): no wave below it without a go; the lane goes free.
   return belowWave(facts, topic) && !facts.waveGo?.[topic]
-    ? `${waiting} waiting, under the wave minimum of ${caps.fixesMin ?? DEFAULT_CAPS.fixesMin}`
+    ? `${cuttableOf(row)} waiting${cuttableOf(row) < waiting ? ` (${waiting - cuttableOf(row)} more a feature)` : ""}, under the wave minimum of ${caps.fixesMin ?? DEFAULT_CAPS.fixesMin}`
     : null;
 }
 
@@ -246,8 +246,15 @@ export function handOverGo(facts, topic, why) {
 export function belowWave(facts, topic) {
   if (topic === URGENT_TOPIC) return false;
   const row = (facts.rows ?? []).find((r) => r.topic === topic);
-  return (row?.waiting ?? 0) < (facts.caps?.fixesMin ?? DEFAULT_CAPS.fixesMin);
+  return cuttableOf(row) < (facts.caps?.fixesMin ?? DEFAULT_CAPS.fixesMin);
 }
+
+/**
+ * A row's waiting items that count toward the wave minimum: less its features, no fix a slice
+ * cuts (RISA-2285).
+ * @param {import("./dispatch/dispatch-pick.mjs").PickRow | undefined} row
+ */
+const cuttableOf = (row) => (row?.waiting ?? 0) - (row?.featureIds?.length ?? 0);
 
 /**
  * Whether TOPIC's hand-over after a landing closes it for a replan: flagged `replan`, not `done` or `hold`.

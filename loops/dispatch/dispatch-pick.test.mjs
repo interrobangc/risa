@@ -550,6 +550,17 @@ describe("rule 5: fixes topics", () => {
     expect(go({ rows: [fixes("fixes-ui", 2)] }).action).toBe("none");
   });
 
+  it("a waiting feature counts toward no wave minimum: no fix a slice cuts (RISA-2285)", () => {
+    const ids = ["B-1", "B-2", "B-3"];
+    const one = go({ rows: [fixes("fixes-ui", 3, { waitingIds: ids, featureIds: ["B-3"] })] });
+    expect(one.action).toBe("none");
+    expect(whyOf(one, "fixes-ui")).toContain("under the wave minimum of 3");
+    expect(go({ rows: [fixes("fixes-ui", 3, { waitingIds: ids, featureIds: [] })] })).toMatchObject({
+      action: "start",
+      topic: "fixes-ui",
+    });
+  });
+
   it("a go starts one below the wave minimum, and its why names who and why (RISA-1658)", () => {
     const waveGo = { "fixes-ui": { by: "coordinator", why: "a stuck release", at: "2027-01-15T08:00:00Z" } };
     expect(go({ rows: [fixes("fixes-ui", 1)], waveGo })).toMatchObject({
