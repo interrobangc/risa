@@ -40,7 +40,7 @@ describe("headroomAccount", () => {
       now: NOW,
     });
     expect(r?.account.name).toBe("lantern");
-    expect(r?.why).toMatch(/the most headroom, 60%/);
+    expect(r?.why).toMatch(/the most headroom, 60% used/);
   });
 
   it("passes over a stalled, a drained and a budget-full account", () => {
