@@ -156,6 +156,21 @@ describe("unitDrift", () => {
         join(gone, "loops", "service-run.sh"),
       );
     });
+
+  it("compares the unit's directory by real path: a symlink to the checkout fits (RISA-2386)", () => {
+    const link = join(root, "link");
+    symlinkSync(main, link);
+    const other = join(root, "other");
+    mkdirSync(other);
+    for (const kind of /** @type {const} */ (["launchd", "systemd"])) {
+      const at = (/** @type {string} */ dir) =>
+        unitFor(svc({ main: dir }), { root: ROOT, path: "/bin", kind });
+      expect(unitDrift(svc({ main }), at(link))).toBeNull();
+      expect(unitDrift(svc({ main: link }), at(main))).toBeNull();
+      expect(unitDrift(svc({ main }), at(other))).toContain(other);
+      expect(unitDrift(svc({ main }), at(join(root, "gone")))).toContain(join(root, "gone"));
+    }
+  });
 });
 
 describe("unitFor with the service's env", () => {
