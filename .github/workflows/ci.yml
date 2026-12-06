@@ -1,6 +1,6 @@
 # Risa's CI: `pnpm check` (prettier, eslint, the docs budget and headings, the tests) on GitHub's
 # own runners, in parallel jobs: `static` runs the check's scripts but its tests, `test`
-# runs the tests in four vitest shards (each with its own report and one rerun of its
+# runs the tests in seven vitest shards, balanced by ci/test-times.json (each with its own report and one rerun of its
 # failed files), and `verdict` joins the shards' reports. Its name is the one `risa ci`
 # filters runs by (ci/ci-io.mjs's WORKFLOW_NAME). `risa ci run <tier>` starts it by pushing
 # the commit to ci/<tier>/<branch> (risa-tiers.json's refPrefix), with no dispatch inputs;
@@ -120,7 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     # A real Postgres for loops/hub-claims-pg.test.mjs (the hub's races, RISA-1325), which
     # is skipped wherever RISA_TEST_PG_URL is unset. The image is pinned by digest
     # (postgres:17-alpine's index); the health check holds the steps until it answers.
@@ -155,8 +155,12 @@ jobs:
       - run: |
           git config --global user.name "Risa CI"
           git config --global user.email "ci@example.invalid"
-      # `pnpm test`'s projects, one shard of their files.
-      - run: pnpm exec vitest run --project core:unit --project tooling:unit --shard=${{ matrix.shard }}/4
+      # Vitest's workers: the runner's cores less one, read only by vitest.config.mjs (never
+      # RISA_CHECK_SLOTS, which the tests spawning loops/lease.sh inherit). A step's `env:`
+      # runs no shell, so this step writes it for the next ones.
+      - run: echo "RISA_TEST_WORKERS=$(( $(nproc) - 1 ))" >> "$GITHUB_ENV"
+      # `pnpm test`'s projects, one shard of their files (ci/test-shards.mjs splits them).
+      - run: pnpm exec vitest run --project core:unit --project tooling:unit --shard=${{ matrix.shard }}/7
         id: tests
         env:
           RISA_CI_REPORT: ${{ runner.temp }}/ci-reports/reports/vitest-${{ matrix.shard }}.json
@@ -215,7 +219,7 @@ jobs:
           STATIC_OUTCOME: ${{ needs.static.result }}
           STATIC_LOG: ${{ runner.temp }}/ci-reports/static/static.log
           TEST_OUTCOME: ${{ needs.test.result }}
-          VERDICT_SHARDS: 4
+          VERDICT_SHARDS: 7
           VERDICT_REPORT: ${{ runner.temp }}/ci-reports/reports
           VERDICT_RERUN: ${{ runner.temp }}/ci-reports/reruns
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
