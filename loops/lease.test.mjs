@@ -1463,4 +1463,55 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     expect(r.status).toBe(75);
     expect(readdirSync(join(kindDir, ".waiting"))).toEqual([]);
   });
+
+  it("lets no taker of the worktree claim a slot while its holder hands the lease to a joiner", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-handover") };
+    const marker = join(root, "join-handover-pause");
+    const a = start(["hold", "browser", "--worktree", "wt-hand", "--label", "suite"], {
+      ...extra,
+      [PAUSE_VAR]: `release:${marker}`,
+    });
+    await until(() => holdLine(a));
+    const b = await holdIn("wt-hand", "retry", extra);
+    a.child.stdin.end();
+    await until(() => existsSync(marker));
+    const c = start(["hold", "browser", "--worktree", "wt-hand", "--label", "child"], extra);
+    await sleep(POLLS);
+    writeFileSync(`${marker}.go`, "");
+    await until(
+      () => holdLine(c),
+      10_000,
+      () => c.err,
+    );
+    expect(holdLine(c)[1]).toBe(String(b.n));
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(3 - b.n)))).toBe(false);
+    for (const p of [b, c]) p.child.stdin.end();
+    await Promise.all([a.exit, b.exit, c.exit]);
+  });
+
+  it("reads the results since a killed holder's lease was taken while a joiner runs on", async () => {
+    const log = join(root, "join-run-log.jsonl");
+    const extra = { RISA_BROWSER_LEASES: join(root, "join-from"), RISA_RUN_LOG: log };
+    const event = (check, result) =>
+      JSON.stringify({ time: "2026-11-28T10:00:00Z", kind: "browser", check, result, worktree: "wt-from" }) +
+      "\n";
+    writeFileSync(log, event("before", "fail"));
+    const a = await holdIn("wt-from", "suite", extra);
+    appendFileSync(log, event("signup", "fail"));
+    const b = await holdIn("wt-from", "retry", extra);
+    a.child.kill("SIGKILL");
+    await a.exit;
+    appendFileSync(log, event("login", "pass"));
+    const w = start(["wait", "browser", "--worktree", "wt-from", "--timeout", "30"], extra);
+    await until(
+      () => w.out.includes("for wt-from's browser:"),
+      10_000,
+      () => w.out + w.err,
+    );
+    b.child.stdin.end();
+    await b.exit;
+    expect(await w.exit).toBe(1);
+    expect(w.out).toContain("  signup: fail\n");
+    expect(w.out).not.toContain('"check":"before"');
+  });
 });
