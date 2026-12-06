@@ -6,7 +6,9 @@
 # A flake hunt's 40 busy loops on 16 cores once took check leases from about a
 # minute to ten across every lane. So a load test takes a check lease first (it
 # waits its turn like a check; --expect S gives the queue its expected seconds,
-# as RISA_LEASE_EXPECT does, else the queue's rules stand), and runs with
+# as RISA_LEASE_EXPECT does, else the queue's rules stand; one under
+# RISA_LEASE_SHORT, as a one-file repro's, takes the short checks' slot past long
+# holders and waiters, RISA-1842), and runs with
 # RISA_FREE_CORES set to the cores the 1-minute load leaves free (at least 1;
 # lease.sh's lease_free_cores): the script starts no more workers than that. The command runs in a process
 # group of its own; when it ends, fails or is stopped (TERM, INT), that group
