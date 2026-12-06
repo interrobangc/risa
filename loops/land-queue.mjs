@@ -9,10 +9,9 @@
 // inserts it; the id is the order of arrival and the entry's fence: every later edit names
 // it, and one that is gone is never revived.
 //
-// - order(entries): an entry with mergingAt first; then the hot ones; then the head that
-//   has not begun its merge (headAt), which keeps its place; then the rest. Within a group,
-//   by enqueuedAt, then id (a new entry, with no id, last of its time). The first is the
-//   head.
+// - order(entries): an entry with mergingAt first; then the hot ones; then the rest. Within
+//   a group, by enqueuedAt, then id (a new entry, with no id, last of its time). The first
+//   is the head.
 // - sweep(entries, now, { cap }): drops each entry not renewed for LEASE_MS (`expired`), then
 //   sets headAt on the entry now first and clears it on the others. A renewed head is never
 //   dropped for the cap. Answers { entries, dropped, notes }: dropped [{ entry, why }];
@@ -29,8 +28,9 @@
 //     { refused, holder }. A kept place (RISA-2274; land-queue-wait.mjs keepPlace): with
 //     since (the enqueuedAt of an entry that left the head on a conflict) and keptUntil,
 //     both ISO, since before NOW and NOW not past keptUntil, the new entry's enqueuedAt is
-//     since, so it stands ahead of the entries that joined after it first did, behind the
-//     head; otherwise both are ignored and it joins at the back.
+//     since, but never before the earliest entry not hot (the head, or the head a hot
+//     entry passed, which stays next): it stands behind that one and ahead of the entries
+//     that joined after it first did; otherwise both are ignored and it joins at the back.
 //   renew({ id }) stamps renewedAt: { id, place } (0 is the head), or { gone: true }.
 //   commit({ id }) by the head stamps mergingAt, clearing notedAt when the merge starts:
 //     { id, place: 0 }; anyone else, or an id that is gone, is refused: { refused } (with gone: true for a gone id).
@@ -76,7 +76,7 @@ const ms = (now) => {
 };
 const isoOf = (t) => new Date(t).toISOString();
 const idKey = (e) => (e.id == null ? Infinity : Number(e.id));
-const group = (e) => (e.mergingAt ? 0 : e.hot ? 1 : e.headAt ? 2 : 3);
+const group = (e) => (e.mergingAt ? 0 : e.hot ? 1 : 2);
 const timeKey = (e) => {
   const t = Date.parse(e.enqueuedAt);
   return Number.isNaN(t) ? Infinity : t;
@@ -167,6 +167,10 @@ export function join(entries, args, now) {
   }
   const since = Date.parse(a.since);
   const kept = !Number.isNaN(since) && since < t && t <= Date.parse(a.keptUntil);
+  // The head, or the head a hot entry passed: the earliest not hot (a kept time is never
+  // before it, so the entries not hot keep their order by time). Equal, the id puts the
+  // new entry behind.
+  const floor = Math.min(...entries.filter((e) => !e.hot).map(timeKey));
   const entry = {
     id: null,
     project,
@@ -176,7 +180,7 @@ export function join(entries, args, now) {
     session: typeof a.session === "string" && a.session ? a.session : null,
     hot,
     hotBy: hot ? a.hotBy : null,
-    enqueuedAt: kept ? isoOf(since) : stamp,
+    enqueuedAt: kept ? isoOf(Number.isFinite(floor) ? Math.max(since, floor) : since) : stamp,
     renewedAt: stamp,
     headAt: null,
     mergingAt: null,
