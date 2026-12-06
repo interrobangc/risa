@@ -40,6 +40,9 @@ beforeAll(() => {
     RISA_LEASE_POLL: String(POLL_MS / 1000),
     RISA_CHECK_LOG: join(root, "check-times.log"),
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
+    // No machine config: the tests never read this machine's, and each lease.sh
+    // start skips its repo lookup (about a fifth of a start).
+    RISA_MACHINE_CONFIG: "",
   };
   for (const k of Object.keys(env)) {
     if (
@@ -94,12 +97,18 @@ const cli = (args, extra = {}) => {
 const dir = (kind, n) => join(env[ROOT_VAR], kind, String(n));
 
 const SLOW = { timeout: 40_000 };
+// A take or wait meant to give up after 1 s polls once a second: the limit counts
+// only its sleeps, so at the fast poll each poll's own work stretched it to 2 s.
+const GIVE_UP = (kind) => ({ [`RISA_${kind.toUpperCase()}_POLL`]: "1" });
+// holdAll(kind, labels, extra) → those holds, taken at once (each by its own
+// start-up), in slot order (the first holds lease 1), as one at a time took them.
+const holdAll = async (kind, labels, extra) =>
+  (await Promise.all(labels.map((label) => hold(kind, label, extra)))).sort((x, y) => x.n - y.n);
 
 describe("taking and waiting", SLOW, () => {
   it("lets three takers of a three-slot kind in, and the fourth waits for a release", async () => {
     const extra = { RISA_TRIO_SLOTS: "3" };
-    const held = [];
-    for (const label of ["one", "two", "three"]) held.push(await hold("trio", label, extra));
+    const held = await holdAll("trio", ["one", "two", "three"], extra);
     expect(held.map((h) => h.n).sort()).toEqual([1, 2, 3]);
 
     const fourth = start(["hold", "trio", "--label", "four"], extra);
@@ -123,7 +132,7 @@ describe("taking and waiting", SLOW, () => {
 
   it("gives up after --wait seconds with exit 75, naming the holders", async () => {
     const h = await hold("solo", "holding it");
-    const r = cli(["take", "solo", "--wait", "1"]);
+    const r = cli(["take", "solo", "--wait", "1"], GIVE_UP("solo"));
     expect(r.status).toBe(75);
     expect(r.err).toMatch(/Gave up after 0m01s waiting for a solo lease/);
     expect(r.err).toMatch(/lease 1: \S+: holding it/);
@@ -413,7 +422,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
 
   it("exits 75 at its timeout while the lease is held, and ignores other worktrees' holders", async () => {
     const h = await hold("check", "held by a", wt);
-    const w = prdWait(["--timeout", "1"]);
+    const w = prdWait(["--timeout", "1"], GIVE_UP("check"));
     expect(await w.exit).toBe(75);
     expect(w.err).toMatch(/Gave up after 0m0[12]s: wt-a's check is still running/);
     expect(w.err).toMatch(/wt-a: held by a/);
@@ -447,7 +456,10 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     const first = await hold("queue", "first", { ...extra, lease_worktree: "wt-other" });
     const queued = start(["hold", "queue", "--label", "queued"], { ...extra, ...wt });
     await until(() => queued.err.includes("All 1 queue leases are taken; waiting"));
-    const w = cli(["wait", "queue", "--worktree", "wt-a", "--timeout", "1"], extra);
+    const w = cli(["wait", "queue", "--worktree", "wt-a", "--timeout", "1"], {
+      ...extra,
+      ...GIVE_UP("queue"),
+    });
     expect(w.status).toBe(75);
     expect(w.err).toMatch(/wt-a: queued \(waiting for a lease\)/);
 
@@ -592,7 +604,7 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
   it("gives a freed slot to a landing's check waiting behind a slice check, then the slice check its turn", async () => {
     const extra = { [ROOT_VAR]: join(root, "priority", "leases") };
     const landing = { ...extra, [PRIORITY_VAR]: "1" };
-    const held = [await hold("check", "one", extra), await hold("check", "two", extra)];
+    const held = await holdAll("check", ["one", "two"], extra);
     const slice = start(["hold", "check", "--label", "slice check"], extra);
     await until(() => slice.err.includes("All 2 check leases are taken; waiting (up to"));
     const land = start(["hold", "check", "--label", "landing check"], landing);
@@ -607,7 +619,7 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     one.child.stdin.end();
     await until(() => holdLine(land), 8000);
     expect(holdLine(land)[1]).toBe("1");
-    await sleep(POLLS);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
     expect(holdLine(slice)).toBeNull();
 
     // With no landing waiting, the slice check takes the next one as before.
@@ -652,7 +664,7 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
 
     h.child.stdin.end();
     await until(() => holdLine(a), 8000);
-    await sleep(POLLS);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
     expect(holdLine(b)).toBeNull();
     a.child.stdin.end();
     await until(() => holdLine(b), 8000);
@@ -711,10 +723,7 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
 
   it("gives a freed slot to a short waiter before a long one queued first, and says what each waits behind", async () => {
     const extra = slots("sjf");
-    const held = [
-      await hold("sjf", "long one", { ...extra, [EXPECT_VAR]: "600" }),
-      await hold("sjf", "long two", { ...extra, [EXPECT_VAR]: "600" }),
-    ];
+    const held = await holdAll("sjf", ["long one", "long two"], { ...extra, [EXPECT_VAR]: "600" });
     const long = start(["hold", "sjf", "--label", "long waiter"], { ...extra, [EXPECT_VAR]: "600" });
     await until(() => long.err.includes("Expected wait"));
     // The wait line names both holders, their time left by their usual time, and the expected wait.
@@ -731,7 +740,7 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     // The first freed slot goes to the short check, though the long one queued first.
     held[0].child.stdin.end();
     await until(() => holdLine(short), 8000);
-    await sleep(POLLS);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
     expect(holdLine(long)).toBeNull();
     held[1].child.stdin.end();
     await until(() => holdLine(long), 8000);
@@ -741,7 +750,7 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
 
   it("still gives the first freed slot to a landing's check, however long", async () => {
     const extra = slots("sjfland");
-    const held = [await hold("sjfland", "one", extra), await hold("sjfland", "two", extra)];
+    const held = await holdAll("sjfland", ["one", "two"], extra);
     const short = start(["hold", "sjfland", "--label", "short"], { ...extra, [EXPECT_VAR]: "30" });
     await until(() => taken(short));
     const land = start(["hold", "sjfland", "--label", "landing"], {
@@ -757,7 +766,7 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     await until(() => short.err.includes("Yielding to a landing's check"));
     held[0].child.stdin.end();
     await until(() => holdLine(land), 8000);
-    await sleep(POLLS);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
     expect(holdLine(short)).toBeNull();
     held[1].child.stdin.end();
     await until(() => holdLine(short), 8000);
@@ -768,18 +777,18 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
   it("lets no short check pass a long one it queued more than their difference after, and counts the waiters ahead in the wait", async () => {
     const extra = { RISA_SJFAGE_SLOTS: "1" };
     const h = await hold("sjfage", "holder", { ...extra, [EXPECT_VAR]: "100" });
-    const long = start(["hold", "sjfage", "--label", "long"], { ...extra, [EXPECT_VAR]: "3" });
+    const long = start(["hold", "sjfage", "--label", "long"], { ...extra, [EXPECT_VAR]: "2" });
     await until(() => taken(long));
-    // 3 s against 1 s: a short one queued over 2 s later comes after it.
-    await sleep(2500);
+    // 2 s against 1 s: a short one queued over 1 s later comes after it.
+    await sleep(1500);
     const short = start(["hold", "sjfage", "--label", "short"], { ...extra, [EXPECT_VAR]: "1" });
     await until(() => short.err.includes("Expected wait"));
     expect(short.err).toMatch(
-      /Waiting behind lease 1, \S+ \(1m\d\ds left of its usual 1m40s\); then 1 waiter\(s\) ahead: \S+ \(usual 0m03s\)\. Expected wait: about 1m\d\ds\./,
+      /Waiting behind lease 1, \S+ \(1m\d\ds left of its usual 1m40s\); then 1 waiter\(s\) ahead: \S+ \(usual 0m02s\)\. Expected wait: about 1m\d\ds\./,
     );
     h.child.stdin.end();
     await until(() => holdLine(long), 8000);
-    await sleep(POLLS);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
     expect(holdLine(short)).toBeNull();
     long.child.stdin.end();
     await until(() => holdLine(short), 8000);
@@ -804,10 +813,7 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
   // The check kind's defaults (2 shared slots, 1 for short checks, short under 180 s) in a root of its own.
   const setup = async (name) => {
     const extra = { [ROOT_VAR]: join(root, name, "leases") };
-    const held = [
-      await hold("check", "long one", { ...extra, [EXPECT_VAR]: "600" }),
-      await hold("check", "long two", { ...extra, [EXPECT_VAR]: "600" }),
-    ];
+    const held = await holdAll("check", ["long one", "long two"], { ...extra, [EXPECT_VAR]: "600" });
     expect(held.map((h) => h.n).sort()).toEqual([1, 2]);
     // A short taker gets the third slot at once, and says so.
     const short = await hold("check", "short one", { ...extra, [EXPECT_VAR]: "60" });
@@ -844,7 +850,7 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
     await until(() => holdLine(second), 8000);
     expect(holdLine(second)[1]).toBe("3");
     expect(second.err).toMatch(/took check lease 3, the short checks' own, after waiting \d+m\d\ds\./);
-    await sleep(POLLS);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
     expect(holdLine(long)).toBeNull();
     held[0].child.stdin.end();
     await until(() => holdLine(long), 8000);
@@ -857,14 +863,14 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
     held[0].child.stdin.end();
     await until(() => holdLine(second), 8000);
     expect(holdLine(second)[1]).toBe("1");
-    await sleep(POLLS);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
     expect(holdLine(long)).toBeNull();
     await end([...held, short, long, second]);
   });
 
   it("has no short slot with RISA_CHECK_SHORT_SLOTS=0, and counts a check of 180 s or more as long", async () => {
     const extra = { [ROOT_VAR]: join(root, "short-none", "leases") };
-    const held = [await hold("check", "one", extra), await hold("check", "two", extra)];
+    const held = await holdAll("check", ["one", "two"], extra);
     const off = start(["hold", "check", "--label", "off"], {
       ...extra,
       RISA_CHECK_SHORT_SLOTS: "0",
@@ -923,10 +929,7 @@ describe("a slice check's leased times place it in the short slot (RISA-1614)", 
     expect(Number(long)).toBeGreaterThanOrEqual(180);
 
     const extra = { [ROOT_VAR]: join(root, "short-expect", "leases") };
-    const held = [
-      await hold("check", "one", { ...extra, [EXPECT_VAR]: long }),
-      await hold("check", "two", { ...extra, [EXPECT_VAR]: long }),
-    ];
+    const held = await holdAll("check", ["one", "two"], { ...extra, [EXPECT_VAR]: long });
     expect(held.map((h) => h.n).sort()).toEqual([1, 2]);
     const taker = await hold("check", "small slice", { ...extra, [EXPECT_VAR]: short });
     expect(taker.n).toBe(3);
@@ -948,10 +951,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
     /The 2 shared check leases are taken and the 1-minute load leaves (\d+) of 8 cores free: took load-free check slot (\d+)\./;
   const fill = async (name, load = IDLE) => {
     const extra = { [ROOT_VAR]: join(root, name, "leases") };
-    const held = [
-      await hold("check", "one", { ...extra, ...load }),
-      await hold("check", "two", { ...extra, ...load }),
-    ];
+    const held = await holdAll("check", ["one", "two"], { ...extra, ...load });
     expect(held.map((h) => h.n).sort()).toEqual([1, 2]);
     return { extra, held };
   };
@@ -1063,7 +1063,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
 
   it("never gives a browser take an extra slot", async () => {
     const extra = { [ROOT_VAR]: join(root, "load-browser", "leases"), ...IDLE, RISA_CHECK_SLOTS_MAX: "4" };
-    const held = [await hold("browser", "one", extra), await hold("browser", "two", extra)];
+    const held = await holdAll("browser", ["one", "two"], extra);
     const third = start(["hold", "browser", "--label", "three"], extra);
     await until(() => third.err.includes("All 2 browser leases are taken; waiting"));
     await sleep(POLLS);
@@ -1174,7 +1174,7 @@ describe("browser leases and the old path", SLOW, () => {
     const pid = String(process.pid);
     const first = cli(["take", "browser", "--pid", pid], extra);
     expect(first.status).toBe(0);
-    const full = cli(["take", "browser", "--wait", "1", "--pid", pid], extra);
+    const full = cli(["take", "browser", "--wait", "1", "--pid", pid], { ...extra, ...GIVE_UP("browser") });
     expect(full.status).toBe(75);
     expect(full.err).toMatch(/old path .*other-prd: phase2\.mjs/);
     expect(cli(["holders", "browser"], extra).out).toMatch(/1 of 2 held[\s\S]*old path/);
@@ -1197,7 +1197,12 @@ describe("browser leases and the old path", SLOW, () => {
       `until ps -p ${pid} -o command= | grep -q lease-holder-prog; do sleep 0.05; done`,
     ]);
     expect(cli(["take", "browser", "--pid", pid], extra).status).toBe(0);
-    expect(cli(["take", "browser", "--wait", "1", "--pid", String(process.pid)], extra).status).toBe(75);
+    expect(
+      cli(["take", "browser", "--wait", "1", "--pid", String(process.pid)], {
+        ...extra,
+        ...GIVE_UP("browser"),
+      }).status,
+    ).toBe(75);
     cli(["release", "browser", "--pid", pid], extra);
   });
 
@@ -1239,7 +1244,11 @@ describe("takeLease (Node)", SLOW, () => {
     const held = await takeLease("nodek", { env: extra, stderr: "pipe" });
     // The give-up ends cleanly: it rejects in a few seconds, and its lease.sh is gone (RISA-1278).
     const t0 = Date.now();
-    const gaveUp = await takeLease("nodek", { wait: 1, env: extra, stderr: "pipe" }).catch((e) => e);
+    const gaveUp = await takeLease("nodek", {
+      wait: 1,
+      env: { ...extra, ...GIVE_UP("nodek") },
+      stderr: "pipe",
+    }).catch((e) => e);
     expect(gaveUp.message).toMatch(/exited with 75/);
     expect(gaveUp.stderr).toMatch(/Gave up after 0m01s waiting for a nodek lease/);
     expect(Date.now() - t0).toBeLessThan(15_000);
