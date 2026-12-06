@@ -18,6 +18,7 @@ import { queueLine } from "./queue.ts";
 import "../config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { tempDir } from "../test-temp.mjs";
+import { DEFAULT_NAMES, usage } from "../usage.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -158,11 +159,8 @@ describe("pnpm prd queue", () => {
     expect(existsSync(join(loops, ".queue"))).toBe(false);
   });
 
-  it("is in pnpm prd help as a move to the front", () => {
-    const help = spawnSync("bash", [join(main, "loops/prd.sh"), "help"], {
-      encoding: "utf8",
-      env,
-    }).stdout;
+  it("is in the help text as a move to the front", () => {
+    const help = usage(DEFAULT_NAMES);
     expect(help).toMatch(/^ {4}queue <topic> {2,}put the topic first in the PRD registry and return/m);
     expect(help).not.toContain("--manual");
     expect(help).toMatch(/^ {4}dispatch --pause \[<why>\]\|--resume\|--stop/m);
