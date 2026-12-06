@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import * as landSeam from "./lander-land.mjs";
 import { CHECKPOINT_LINE, fileMeasure, landerTopics, measureDue } from "./lander-measure.mjs";
 import { newWave, nextSteps, applyResult } from "./lander-plan.mjs";
-import { readWave, writeWave } from "./lander-store.mjs";
+import { readWave, writeWave } from "./dispatch/lander-store.ts";
 import { doJob } from "./lander.mjs";
 import { appendEvent } from "./run-log.mjs";
 import { testTempDir } from "./test-temp.mjs";

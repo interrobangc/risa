@@ -24,7 +24,7 @@ import {
   withLock,
   writeMarker,
   writeWave,
-} from "./lander-store.mjs";
+} from "./dispatch/lander-store.ts";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -651,7 +651,7 @@ describe("the record on the hub", () => {
 });
 
 describe("the lock", () => {
-  const STORE = join(HERE, "lander-store.mjs");
+  const STORE = join(HERE, "dispatch", "lander-store.ts");
   const lockFile = (/** @type {string} */ dir) => join(dir, "crust.lock");
 
   it("a second withLock from another process throws LockBusy while the first runs, however old the lock file", () => {
