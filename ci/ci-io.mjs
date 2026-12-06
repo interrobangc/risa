@@ -167,7 +167,7 @@ function backlogItems() {
 
 /** One run-log event, in the main checkout's log wherever the run started; a failed write logs one line. */
 function record(/** @type {string} */ kind, /** @type {object} */ fields) {
-  let ok = false;
+  let ok;
   try {
     ok = appendEvent(
       runLogPath(process.env, mainCheckout()),
