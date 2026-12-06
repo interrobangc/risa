@@ -119,6 +119,24 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     expect(commitItems(table, 3, ids)).toEqual(["RISA-901"]);
   });
 
+  it("reads the commit ids inline on the Status label line, (+id) kept (RISA-2394)", () => {
+    const body = `## Slice 1: A\n\nNothing here.\n\n## Slice 2: B\n\nNothing here.\n`;
+    const plan = `# P\n\n## Status\n\nCommit ids per slice: 1 RISA-899 (+RISA-12), 2 RISA-900, 3 RISA-900.\n\n${body}`;
+    expect(commitItems(plan, 1, ids)).toEqual(["RISA-899", "RISA-12"]);
+    expect(commitItems(plan, 2, ids)).toEqual(["RISA-900"]);
+  });
+
+  it("never reads a commit id from a Status table that isn't the id list (RISA-2394)", () => {
+    const body = `## Slice 1: A\n\nNothing here.\n\n## Slice 2: B\n\nNothing here.\n`;
+    const state = `| Slice | State |\n| --- | --- |\n| 1 | merged (see RISA-777) |\n| 2 | merged (see RISA-778) |\n\n`;
+    const inline = `# P\n\n## Status\n\nCommit ids per slice: 1 RISA-900, 2 RISA-901.\n\n${state}${body}`;
+    expect(commitItems(inline, 1, ids)).toEqual(["RISA-900"]);
+    expect(commitItems(inline, 2, ids)).toEqual(["RISA-901"]);
+    expect(commitItems(inline.replace(", 2 RISA-901", ""), 2, ids)).toEqual([]);
+    const unread = `# P\n\n## Status\n\nCommit ids per slice: kept by the orchestrator.\n\n${state}${body}`;
+    expect(commitItems(unread, 1, ids)).toEqual([]);
+  });
+
   it("prints the commit line's end from the command line", () => {
     const id = `${backlogIds().prefix}12`;
     const fixes = `# P\n\n## Slice 1: A\n\n**Build (${id}):** x.\n\n## Slice 2: B\n\nNo id.\n`;

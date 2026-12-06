@@ -128,9 +128,12 @@ export function sliceItems(sectionText, ids) {
 
 /**
  * Slice n's backlog ids from the plan's _Status_, where an orchestrator keeps
- * them under "Commit ids per slice" (a heading or a line), as a list
+ * them under "Commit ids per slice": inline on the label line
+ * ("Commit ids per slice: 1 RISA-899 (+RISA-12), 2 RISA-900", entries split by
+ * commas), or, under a label that ends there (a heading or a line), as a list
  * ("- Slice 2: RISA-900", "- 2 → RISA-900") or a table ("| 2 | RISA-900 |")
  * (RISA-2394). Its rows run to the next heading or the blank line after them.
+ * A label carrying anything else reads no block: none beats a wrong id.
  * @param {string} planText
  * @param {number|string} n
  * @param {{ pattern: string, lookupPattern?: string, normalize?: (id: string) => string }} [ids]
@@ -147,8 +150,24 @@ export function statusItems(planText, n, ids) {
   if (at >= end) return [];
   ids ??= backlogIds();
   const idRe = new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g");
+  const idsIn = (text) => [
+    ...new Set((text.match(idRe) ?? []).map((id) => (ids.normalize ? ids.normalize(id) : id))),
+  ];
+  const sliceOf = (text) => /^\s*(?:\*\*)?(?:slice\s+)?(\d+)\b/i.exec(text);
   // The label line's own level, when it is a heading: its rows end at the next heading.
   const labelHeading = hs.find((o) => o.at === at);
+  const label = /commit ids per slice/i.exec(lines[at]);
+  const after = lines[at].slice(label.index + label[0].length);
+  if (!labelHeading && idsIn(after).length) {
+    // Inline: "<n> RISA-a (+RISA-b)" entries split by commas outside parentheses.
+    for (const entry of after.replace(/^[\s*:—–-]+/, "").split(/[,;](?![^(]*\))/)) {
+      const m = sliceOf(entry);
+      if (m && Number(m[1]) === Number(n)) return idsIn(entry.slice(m[0].length));
+    }
+    return [];
+  }
+  // Anything else on the label line: the block after it may not be the id list.
+  if (!labelHeading && after.replace(/[\s*:—–-]/g, "")) return [];
   let seen = false;
   for (let i = at + 1; i < end; i++) {
     const line = lines[i];
@@ -161,11 +180,10 @@ export function statusItems(planText, n, ids) {
     // The row's slice: the first number after a bullet, or in a table's first cell.
     const cells = /^\s*\|/.test(line) ? line.split("|").slice(1) : null;
     const head = cells ? (cells[0] ?? "") : line.replace(/^\s*(?:[-*]|\d+\.)\s+/, "");
-    const m = /^\s*(?:\*\*)?(?:slice\s+)?(\d+)\b/i.exec(head);
+    const m = sliceOf(head);
     if (!m || Number(m[1]) !== Number(n)) continue;
-    const rest = cells ? cells.slice(1).join("|") : head.slice(m[0].length);
-    const found = (rest.match(idRe) ?? []).map((id) => (ids.normalize ? ids.normalize(id) : id));
-    if (found.length) return [...new Set(found)];
+    const found = idsIn(cells ? cells.slice(1).join("|") : head.slice(m[0].length));
+    if (found.length) return found;
   }
   return [];
 }
