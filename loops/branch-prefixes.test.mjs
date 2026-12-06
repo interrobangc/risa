@@ -102,8 +102,11 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   });
 
   it("prd's help names the branches by their prefixes", () => {
-    const { status, out } = sh(main, "prd.sh", "help");
-    expect(status).toBe(0);
+    const runs = ["help", "land", "check"].map((w) =>
+      w === "help" ? sh(main, "prd.sh", w) : sh(main, "prd.sh", w, "--help"),
+    );
+    expect(runs.map((r) => r.status)).toEqual([0, 0, 0]);
+    const out = runs.map((r) => r.out).join("");
     expect(out).toContain("land quick/<name> --pr|--local");
     expect(out).toContain("land draft/<topic>");
     expect(out).toContain("On a part/ branch that is all");
@@ -112,11 +115,14 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   });
 
   it("prd's help prints its backticked words verbatim, with nothing on stderr (B-766)", () => {
-    const r = spawnSync("bash", [join(main, "loops/prd.sh"), "help"], {
-      cwd: main,
-      encoding: "utf8",
-      env,
-    });
+    const runs = ["plan", "wait", "inbox"].map((w) =>
+      spawnSync("bash", [join(main, "loops/prd.sh"), w, "--help"], { cwd: main, encoding: "utf8", env }),
+    );
+    const r = {
+      status: Math.max(...runs.map((x) => x.status ?? 1)),
+      stderr: runs.map((x) => x.stderr).join(""),
+      stdout: runs.map((x) => x.stdout).join(""),
+    };
     expect(r.status).toBe(0);
     expect(r.stderr).toBe("");
     expect(r.stdout).toContain("a `design` row's planner");

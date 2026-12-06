@@ -17,6 +17,7 @@ import {
   stuckClock,
   stuckDecision,
   stuckSettings,
+  stuckWatched,
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
@@ -29,6 +30,9 @@ import { claudeName } from "../host.mjs";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   applyWatch,
+  coordinatorText,
+  fromCoordinator,
+  markRequest,
   readRequests,
   requestDecision,
   requestLine,
@@ -38,7 +42,8 @@ import {
   watchDecision,
 } from "../session-requests.mjs";
 import { isLive, processOf, processTable, readPending } from "../sessions.mjs";
-import { branchKinds, toolCmd } from "../config.mjs";
+import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
+import { send } from "../message.mjs";
 import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
@@ -365,10 +370,12 @@ export function stuckStep(
     // Reopened on its conversation, and when (RISA-1303).
     reopenedAt: reopenedAtOf(r.record),
   }));
-  const watched = sessions.filter((s) => s.live && s.managed && s.auto && s.kind === "prd" && s.topic);
+  const watched = sessions.filter(stuckWatched);
   const heartbeats = watched.length ? readHeartbeats(heartbeatDirOf(p.sessions)) : [];
   // A watched session's newest notification with no reply after it (RISA-1033).
+  // A planner's notifications aren't watched (RISA-2225): its transcript isn't read.
   for (const s of watched) {
+    if (s.kind === "plan") continue;
     const own = heartbeats.find((h) => h.session === s.name && h.pid === s.pid && !h.agent);
     s.notifiedAt = transcriptNotifiedAt(own?.transcript);
   }
@@ -395,6 +402,7 @@ export function stuckStep(
   const watch: Record<string, { state: any; marks: { slice: string; at: string }[]; live: string[] }> = {};
   const kinds = branchKinds();
   for (const s of watched) {
+    if (s.kind === "plan") continue;
     const dir = join(p.watch, s.topic as string);
     watch[s.topic as string] = {
       state: readJson(join(dir, "state.json")),
@@ -602,26 +610,101 @@ export function settleKeepAnswers(p: ReturnType<typeof pathsOf>, out: (l: string
   }
 }
 
+/** Sends TEXT to this project's own mailbox (message.mjs send), the one the coordinator reads. */
+export type Tell = (text: string) => void;
+
+/** The default Tell: message.mjs's send to the own project, from the dispatcher, under P.main's config. */
+export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv): Tell {
+  return (text) => {
+    const file = env.RISA_CONFIG || configIn(p.main);
+    if (!file) throw new Error(`no project config in ${p.main}`);
+    // The dispatcher's own send: never the coordinator's or a job's (send's backlog-folder routing).
+    const { RISA_JOB_ID: _job, ...rest } = env;
+    const sendEnv = { ...rest, RISA_CONFIG: file, RISA_SESSION_NAME: DISPATCH_SESSION };
+    const { config } = loadConfig({ path: file, env: sendEnv });
+    send({ main: p.main, project: storeNameOf(config), text, session: DISPATCH_SESSION, env: sendEnv });
+  };
+}
+
+/**
+ * Tells the coordinator's mailbox TEXT once per KEY (RISA-2257): a start it ordered that parked or
+ * failed, or the dispatcher's urgent hotfix that didn't open. The key goes in the dispatcher's
+ * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
+ * (its line says so); dispatch-pick.mjs coordinatorTells drops it once its cause passed.
+ * Returns whether it sent.
+ */
+export function tellOnce(
+  p: ReturnType<typeof pathsOf>,
+  key: string,
+  text: string,
+  { tell, out, now }: { tell: Tell; out: (l: string) => void; now: number },
+) {
+  if (readState(p.state).coordinatorTold?.[key]) return false;
+  updateState(p.state, (s) => {
+    s.coordinatorTold = { ...s.coordinatorTold, [key]: new Date(now).toISOString() };
+  });
+  try {
+    tell(text);
+    out(`  ${key}: told the coordinator's mailbox`);
+    return true;
+  } catch (e) {
+    out(`  ${key}: its coordinator message failed: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
+
+/**
+ * Tells the coordinator's mailbox TEXT about R, a request it filed; a failed send is
+ * noted on R (tellFailed), as a failed notice is (RISA-2230). Returns whether it sent.
+ */
+function tellCoordinator(
+  p: ReturnType<typeof pathsOf>,
+  r: { id: string },
+  text: string,
+  { tell, out }: { tell: Tell; out: (l: string) => void },
+) {
+  try {
+    tell(text);
+    out(`  told the coordinator's mailbox`);
+    return true;
+  } catch (e) {
+    const tellFailed = e instanceof Error ? e.message : String(e);
+    out(`  its coordinator message failed: ${tellFailed}`);
+    try {
+      markRequest(p.requests, r.id, { tellFailed });
+    } catch {
+      // The request is gone; only its note is lost.
+    }
+    return false;
+  }
+}
+
 /**
  * The start watch (session-requests.mjs watchDecision) over the opened requests:
  * confirms, reopens (back to pending, for the request step) or fails each, and
  * files a failure's notice for its requester. With retry false (usage limited,
  * or another machine's home) a due retry is left opened for a later tick; its
- * confirm and fail still run. Returns whether it wrote anything.
+ * confirm and fail still run. A failure of the coordinator's request is told to its
+ * mailbox too (TELL), and a refused one of its whose session is later seen live (a
+ * record started at or after its openingAt) is told once that it came up (liveToldAt).
+ * Returns whether it wrote anything.
  */
 export function watchStep(
   p: ReturnType<typeof pathsOf>,
   g: ReturnType<typeof gather>,
   {
     dryRun,
+    env,
     out,
     retry,
-  }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; retry: boolean },
+    tell = mailboxTell(p, env),
+  }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; retry: boolean; tell?: Tell },
 ) {
   const now = g.facts.now;
   const requests = readRequests(p.requests);
+  const cameUp = upStep(p, g, requests, { dryRun, out, tell });
   const watched = requests.filter((r) => r.state === "opened" && r.openingAt && !r.confirmedAt);
-  if (!watched.length) return false;
+  if (!watched.length) return cameUp;
   // A process table that can't be read (ps fails even on this process) leaves every
   // liveness unknown: only a confirm, which needs none, applies (RISA-2208).
   const inspected = processOf(process.pid) !== null;
@@ -654,6 +737,11 @@ export function watchStep(
       `session watch ${d.request.id}: ${d.action === "retry" ? "reopens" : `${d.action}s`} ${d.request.session} (${d.why})`,
     );
     if (d.action !== "fail") continue;
+    if (fromCoordinator(d.request))
+      tellCoordinator(p, d.request, coordinatorText(d.request, { outcome: "failed", why: d.why }), {
+        tell,
+        out,
+      });
     try {
       createNotice(p.notices, {
         text: requestNotice(d.request, { opened: false, failed: true, why: d.why }),
@@ -672,10 +760,47 @@ export function watchStep(
       }
     }
   }
-  return done.length > 0;
+  return done.length > 0 || cameUp;
 }
 
-/** The oldest pending session request: opened or refused, with a notice either way. Returns whether it acted. */
+/**
+ * The coordinator's refused requests whose session came up after all (r14): its record
+ * live and started at or after the request's openingAt (the opener ran), not yet told.
+ * Each is told once, stamped liveToldAt even when the send failed (tellFailed says so).
+ */
+function upStep(
+  p: ReturnType<typeof pathsOf>,
+  g: ReturnType<typeof gather>,
+  requests: ReturnType<typeof readRequests>,
+  { dryRun, out, tell }: { dryRun: boolean; out: (l: string) => void; tell: Tell },
+) {
+  const second = (at: string | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
+  const up = requests.filter(
+    (r) =>
+      r.state === "refused" &&
+      fromCoordinator(r) &&
+      r.openingAt &&
+      !r.liveToldAt &&
+      g.records.some(
+        (x) => x.name === r.session && x.live && second(x.record?.started) >= second(r.openingAt),
+      ),
+  );
+  for (const r of up) {
+    if (dryRun) {
+      out(`session watch ${r.id}: would tell the coordinator ${r.session} came up after all`);
+      continue;
+    }
+    out(`session watch ${r.id}: refused, but ${r.session} came up after all`);
+    markRequest(p.requests, r.id, { liveToldAt: new Date(g.facts.now).toISOString() });
+    tellCoordinator(p, r, coordinatorText(r, { outcome: "up" }), { tell, out });
+  }
+  return !dryRun && up.length > 0;
+}
+
+/**
+ * The oldest pending session request: opened or refused, with a notice either way, and a
+ * refusal of the coordinator's told to its mailbox (TELL). Returns whether it acted.
+ */
 export function requestStep(
   p: ReturnType<typeof pathsOf>,
   g: ReturnType<typeof gather>,
@@ -684,7 +809,14 @@ export function requestStep(
     env,
     out,
     starting,
-  }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; starting: string[] },
+    tell = mailboxTell(p, env),
+  }: {
+    dryRun: boolean;
+    env: NodeJS.ProcessEnv;
+    out: (l: string) => void;
+    starting: string[];
+    tell?: Tell;
+  },
 ) {
   const now = g.facts.now;
   const state = readState(p.state);
@@ -759,6 +891,9 @@ export function requestStep(
     now,
   });
   out(`session request ${request.id}: ${opened ? `opened ${request.session}` : `refused (${why})`}`);
+  // The coordinator reads no board notice: its refused request is told to its mailbox too (RISA-2230).
+  if (!opened && fromCoordinator(request))
+    tellCoordinator(p, request, coordinatorText(request, { outcome: "refused", why }), { tell, out });
   try {
     createNotice(p.notices, {
       text: requestNotice(request, { opened, why }),

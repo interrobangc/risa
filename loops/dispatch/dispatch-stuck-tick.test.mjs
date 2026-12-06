@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "../dispatch.mjs";
-import { STUCK_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.ts";
+import { STUCK_OPTIONS, STUCK_PLAN_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.ts";
+import { spawnGroup } from "../test-temp.mjs";
 import {
   loops,
   sessions,
@@ -243,6 +244,54 @@ describe("the stuck tick", () => {
     }
     setClock(T0 + 30 * 60);
     expect(ok()).toContain("stuck: prd-x asked");
+  });
+
+  // RISA-2225: a managed planner idle on its Agent call, its plan skeptic dead.
+  it("files one planner stall question with no rotation, and dismisses it once the planner is active", () => {
+    const child = spawnGroup("bash", ["-c", "while :; do sleep 1; done"], { stdio: "ignore" });
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, "plan-t.json"),
+      JSON.stringify({
+        pid: child.pid,
+        kind: "plan",
+        topic: "t",
+        managed: true,
+        started: new Date().toISOString(),
+      }),
+    );
+    const planBeat = (lastSecs, file = "session.json", extra = {}) => {
+      mkdirSync(join(heartbeats(), "plan-t"), { recursive: true });
+      writeFileSync(
+        join(heartbeats(), "plan-t", file),
+        JSON.stringify({
+          session: "plan-t",
+          pid: child.pid,
+          agent: file === "session.json" ? null : file.replace(/\.json$/, ""),
+          lastStart: iso(lastSecs),
+          lastEnd: iso(lastSecs),
+          stoppedAt: null,
+          running: {},
+          ...extra,
+        }),
+      );
+    };
+    planBeat(T0 - 40 * 60, "session.json", { running: { t1: { tool: "Agent", at: iso(T0 - 40 * 60) } } });
+    planBeat(T0 - 35 * 60, "s1.json");
+    expect(ok()).toContain("stuck: plan-t asked (");
+    const [a] = stuckAsks();
+    expect(a).toMatchObject({ kind: "question", topic: "t", options: STUCK_PLAN_OPTIONS, defaults: false });
+    expect(a.options).not.toContain(STUCK_OPTIONS[0]);
+    setClock(T0 + 60);
+    ok();
+    expect(stuckAsks()).toHaveLength(1);
+    // Active again: the stall clears and its question is dismissed.
+    planBeat(T0 + 100);
+    setClock(T0 + 180);
+    expect(ok()).toContain("stuck: plan-t cleared");
+    expect(askFile(a.id).doneAt).toBeTruthy();
+    expect(calls("rotate")).toEqual([]);
+    rmSync(join(sessions, "plan-t.json"));
   });
 
   it("several going quiet together raise one report and no question", () => {

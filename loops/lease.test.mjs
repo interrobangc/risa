@@ -466,7 +466,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     h.child.stdin.end();
     await h.exit;
     expect(await w.exit).toBe(1); // done, with no result recorded
-    const help = spawnSync("bash", [PRD_SH, "help"], { env, encoding: "utf8" }).stdout;
+    const help = spawnSync("bash", [PRD_SH, "wait", "--help"], { env, encoding: "utf8" }).stdout;
     expect(help).toMatch(/\(default 160 s,\s+under the harness's ~170 s foreground limit\)/);
   });
 
@@ -499,8 +499,8 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     await blocker.exit;
   });
 
-  it("is in pnpm prd help, defaulting to the check kind", () => {
-    const help = spawnSync("bash", [PRD_SH, "help"], { env, encoding: "utf8" }).stdout;
+  it("is in risa wait --help, defaulting to the check kind", () => {
+    const help = spawnSync("bash", [PRD_SH, "wait", "--help"], { env, encoding: "utf8" }).stdout;
     expect(help).toMatch(/^ {4}wait \[check\|browser\|<kind>\] \[--timeout <s>\]/m);
     expect(help).toContain("never `pgrep -f`");
   });

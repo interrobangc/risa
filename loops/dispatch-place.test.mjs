@@ -503,3 +503,120 @@ describe("the placement in the tick away from home", () => {
     nothingPlaced(r);
   });
 });
+
+// ---- a stray .loops folder at a start (RISA-2232) --------------------------------
+
+describe("a start on a .loops folder that isn't the topic's worktree", () => {
+  useDispatchRepo();
+
+  /** @type {NodeJS.ProcessEnv} */
+  let saved;
+  /** @type {string} */
+  let cwd;
+  beforeEach(() => {
+    saved = { ...process.env };
+    Object.assign(process.env, fixtureEnv, { STUB_NEW_MAKE: "1" });
+    cwd = process.cwd();
+    process.chdir(fixtureMain);
+  });
+  afterEach(() => {
+    process.chdir(cwd);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+  /** One tick in this process. */
+  const tickOnce = async () => {
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const env = { ...fixtureEnv, STUB_NEW_MAKE: "1" };
+    return tick(pathsOf(fixtureMain, env), { env, say: () => {} });
+  };
+  const listed = (/** @type {string} */ dir) =>
+    execFileSync("git", ["-C", fixtureMain, "worktree", "list", "--porcelain"], { encoding: "utf8" })
+      .split("\n")
+      .includes(`worktree ${dir}`);
+
+  it("removes a leftover holding only node_modules, makes the worktree and opens one orchestrator", async () => {
+    const dir = join(fixtureLoops, "t");
+    mkdirSync(join(dir, "node_modules", "left"), { recursive: true });
+    setRows([{ topic: "t", state: "planned" }]);
+    const r = await tickOnce();
+    expect(r.action).toBe("start");
+    expect(calls("new")).toEqual(["prd t"]);
+    expect(listed(dir)).toBe(true);
+    expect(existsSync(join(dir, "node_modules"))).toBe(false);
+    expect(openCalls()).toHaveLength(1);
+  });
+
+  it("refuses a folder holding anything else: no launch, the refusal logged once, forgotten once it's gone", async () => {
+    const dir = join(fixtureLoops, "u");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "notes.txt"), "mine\n");
+    setRows([{ topic: "u", state: "planned" }]);
+    try {
+      const first = await tickOnce();
+      const second = await tickOnce();
+      const naming = (/** @type {any} */ r) => r.lines.filter((/** @type {string} */ l) => l.includes(dir));
+      expect(naming(first)).toHaveLength(1);
+      expect(naming(second)).toEqual([]);
+      expect(calls("new")).toEqual([]);
+      expect(openCalls()).toEqual([]);
+      expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("mine\n");
+      rmSync(dir, { recursive: true, force: true });
+      setRows([]);
+      await tickOnce();
+      expect(
+        JSON.parse(readFileSync(join(fixtureLoops, ".dispatch.json"), "utf8")).strayFolders,
+      ).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---- a start the coordinator ordered whose new.sh fails (RISA-2257) ---------------
+
+describe("a start the coordinator ordered whose new.sh fails", () => {
+  useDispatchRepo();
+
+  /** @type {NodeJS.ProcessEnv} */
+  let saved;
+  /** @type {string} */
+  let cwd;
+  beforeEach(() => {
+    saved = { ...process.env };
+    Object.assign(process.env, fixtureEnv, { STUB_NEW_FAIL: "1" });
+    cwd = process.cwd();
+    process.chdir(fixtureMain);
+  });
+  afterEach(() => {
+    process.chdir(cwd);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+  /** Two ticks in this process, on BY's wave go for t: the coordinator mailbox messages they send. */
+  const twoTicks = async (/** @type {string} */ by) => {
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const { writeGo } = await import(scripts("dispatch/wave-min.mjs"));
+    writeGo(join(fixtureLoops, ".wave-go"), "t", { by, why: "one bug", at: "2026-12-06T00:00:00Z" });
+    setRows([{ topic: "t", state: "planned" }]);
+    const env = { ...fixtureEnv, STUB_NEW_FAIL: "1" };
+    /** @type {string[]} */
+    const told = [];
+    for (let i = 0; i < 2; i++)
+      await tick(pathsOf(fixtureMain, env), {
+        env,
+        say: () => {},
+        tell: (/** @type {string} */ t) => told.push(t),
+      });
+    rmSync(join(fixtureLoops, ".wave-go"), { recursive: true, force: true });
+    return told;
+  };
+
+  it("tells the coordinator's mailbox once over two ticks, with new.sh's reason; a user's go tells none", async () => {
+    const told = await twoTicks("coordinator");
+    expect(calls("new")).toEqual(["prd t", "prd t"]);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("no room");
+    expect(await twoTicks("user")).toEqual([]);
+  });
+});

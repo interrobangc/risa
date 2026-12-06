@@ -165,9 +165,10 @@ export const SHARE_WHY = "fixes topics hold";
  *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
  *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.mjs);
  *   waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
- * @typedef {{ items: string[], by: string[], parked?: boolean }} StandingRun
+ * @typedef {{ items: string[], by: string[], parked?: boolean, coordinator?: boolean }} StandingRun
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
- *   running topics that held hot files then; parked: it closed with those items untouched
+ *   running topics that held hot files then; parked: it closed with those items untouched;
+ *   coordinator: the start was the coordinator's order (its wave go, coordinatorOrdered)
  * @typedef {{ topic?: string, why: string }} Reason
  * @typedef {{ action: "start" | "plan" | "hotfix" | "reopen" | "ask" | "resume" | "none", topic?: string,
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
@@ -321,7 +322,12 @@ export function standingRun(facts, topic) {
   if (!row?.flags?.includes("standing") || !row.waitingIds) return null;
   const running = runningTopics(facts);
   const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && (r.hot ?? []).some(Boolean));
-  return by.length ? { items: [...row.waitingIds], by: by.map((r) => r.topic) } : null;
+  if (!by.length) return null;
+  return {
+    items: [...row.waitingIds],
+    by: by.map((r) => r.topic),
+    ...(coordinatorOrdered(facts, topic) ? { coordinator: true } : {}),
+  };
 }
 
 /**
@@ -347,8 +353,9 @@ export function standingMemory(runs = {}, facts) {
   /** @type {Record<string, StandingRun>} */
   const parked = {};
   for (const [topic, run] of Object.entries(runs)) {
+    const order = run.coordinator ? { coordinator: true } : {};
     if (hasWorktree.has(topic)) {
-      kept[topic] = { items: run.items, by: run.by };
+      kept[topic] = { items: run.items, by: run.by, ...order };
       continue;
     }
     const row = (facts.rows ?? []).find((r) => r.topic === topic);
@@ -357,7 +364,7 @@ export function standingMemory(runs = {}, facts) {
     const had = new Set(run.items);
     if (!ids.every((id) => had.has(id))) continue;
     if (!run.parked && ids.length !== had.size) continue;
-    kept[topic] = parked[topic] = { items: run.items, by: run.by, parked: true };
+    kept[topic] = parked[topic] = { items: run.items, by: run.by, parked: true, ...order };
   }
   return { runs: kept, parked };
 }
@@ -374,6 +381,67 @@ export function parkedBlock(row, run, running) {
   const had = new Set(run.items);
   const fresh = row.waitingIds ? row.waitingIds.some((id) => !had.has(id)) : (row.waiting ?? 0) > had.size;
   return fresh ? null : run.by;
+}
+
+/**
+ * Whether TOPIC's start is the coordinator's order (RISA-2257): its wave go (`dispatch
+ * --wave-go <topic> --by coordinator`) is the coordinator's.
+ * @param {PickFacts} facts @param {string} topic
+ */
+export const coordinatorOrdered = (facts, topic) => facts.waveGo?.[topic]?.by === "coordinator";
+
+/**
+ * The coordinator's mailbox messages on its parked starts (RISA-2257): one per parked
+ * standing row (parkedBlock) whose start it ordered, before it (its go waits) or at it (the
+ * run remembers), keyed `park:<topic>`, naming the topics it waits on and what clears it.
+ * @param {PickFacts} facts @returns {{ key: string, topic: string, text: string }[]}
+ */
+export function parkTells(facts) {
+  const running = runningTopics(facts);
+  return (facts.rows ?? []).flatMap((r) => {
+    const run = facts.parked?.[r.topic];
+    const by = parkedBlock(r, run, running);
+    if (!by || !(run?.coordinator || coordinatorOrdered(facts, r.topic))) return [];
+    const n = r.waiting ?? run?.items.length ?? 0;
+    const ending = by.length === 1 ? `${by[0]} ending` : "one of them ending";
+    const rm = by.map((t) => `\`${toolCmd.prd} rm ${t}\` if ${t} is held with nothing of its own`).join("; ");
+    return [
+      {
+        key: `park:${r.topic}`,
+        topic: r.topic,
+        text: [
+          `Your order to start ${r.topic} is parked: its ${n} waiting item${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} on ${by.join(", ")}'s hot files, so it won't start.`,
+          `Clears: a new item or ${ending} starts it; ${rm}.`,
+        ].join("\n"),
+      },
+    ];
+  });
+}
+
+/**
+ * The dispatcher's coordinator messages (state coordinatorTold: key → when told) brought up to
+ * FACTS (RISA-2257): TOLD less each key whose cause has passed (`park:<topic>` once it isn't a
+ * parked tell any more, its topic running included; `start:<topic>` once the topic runs or its
+ * coordinator's go is gone; `hotfix:<name>` once its item isn't the lone urgent one waiting),
+ * and the park tells not yet told, which the tick sends and keys.
+ * @param {Record<string, string> | undefined} told @param {PickFacts} facts
+ * @returns {{ told: Record<string, string>, due: { key: string, topic: string, text: string }[] }}
+ */
+export function coordinatorTells(told = {}, facts) {
+  const running = runningTopics(facts);
+  const parks = parkTells(facts);
+  const lone = loneUrgent(facts);
+  const holds = (/** @type {string} */ key) => {
+    const at = key.indexOf(":");
+    const kind = key.slice(0, at);
+    const name = key.slice(at + 1);
+    if (kind === "park") return parks.some((t) => t.key === key);
+    if (kind === "start") return !running.has(name) && coordinatorOrdered(facts, name);
+    if (kind === "hotfix") return lone?.name === name;
+    return false;
+  };
+  const kept = Object.fromEntries(Object.entries(told).filter(([k]) => holds(k)));
+  return { told: kept, due: parks.filter((t) => !(t.key in kept)) };
 }
 
 /** @param {PickFacts} facts @returns {Pick} */

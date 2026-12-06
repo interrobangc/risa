@@ -321,6 +321,16 @@ const minutesOf = (/** @type {string} */ key, /** @type {number} */ fallback) =>
   const n = Number(v);
   return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
 };
+/** The refusal for TOPIC's card still in this machine's queue (neither filed nor refused), else null. */
+function queuedCard(/** @type {string} */ dir, /** @type {string} */ topic) {
+  const held = queueEntries(dir).find(
+    (x) => !x.hubId && x.refused == null && x.doc?.card === true && x.doc?.topic === topic,
+  );
+  return held
+    ? `${topic}'s card is already queued here as ${held.id}: it is filed when the hub is back; nothing was filed`
+    : null;
+}
+
 /** A days knob from the environment (fractions allowed), else FALLBACK; anything but a number at least 0 is refused. */
 const daysOf = (/** @type {string} */ key, /** @type {number} */ fallback) => {
   const v = process.env[key];
@@ -409,18 +419,21 @@ async function ask(argv) {
         return fail(`${e instanceof Error ? e.message : e}; nothing was filed`);
       }
     };
-    let why = null;
-    try {
-      why = secondCard(dir, input.topic, { rows });
-    } catch (e) {
-      // A hub out of reach: createAsk queues the card here (asks-queue.mjs), unless this
-      // machine's queue already holds one for the topic (RISA-2265).
-      if (!hubOut(e)) throw e;
-      const held = queueEntries(dir).find(
-        (x) => !x.hubId && x.refused == null && x.doc?.card === true && x.doc?.topic === input.topic,
-      );
-      if (held)
-        why = `${input.topic}'s card is already queued here as ${held.id}: it is filed when the hub is back; nothing was filed`;
+    // This machine's queue may hold the topic's card, the hub out of reach or back but not
+    // yet flushed (RISA-2265, RISA-2267): createAsk would file a second.
+    let why = queuedCard(dir, input.topic);
+    if (!why) {
+      try {
+        why = secondCard(dir, input.topic, { rows });
+      } catch (e) {
+        // A hub out of reach: createAsk queues the card here (asks-store.mjs). Only HubDown
+        // queues: a too-old hub (HubOld) would fail createAsk after the skeptic record is
+        // spent, so it fails here, the record unspent (RISA-2268).
+        if (/** @type {any} */ (e)?.name !== "HubDown") {
+          if (hubOut(e)) fail(`${/** @type {Error} */ (e).message}; nothing was filed`);
+          throw e;
+        }
+      }
     }
     if (why) fail(why);
   }

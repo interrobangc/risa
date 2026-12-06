@@ -2,11 +2,11 @@
 // inventory.mjs): what it finds and plans after a cold boot, with everything up, with
 // a live or dead dispatcher, a down record or a cut-off landing; and that it changes
 // nothing on disk. The throwaway repo and fakes are recover-fixture.mjs's.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sharedNames } from "./config.mjs";
+import { DEFAULT_NAMES, usage } from "./usage.ts";
 import {
   DEAD_PID,
   root,
@@ -209,8 +209,8 @@ describe("recover --dry-run", () => {
     expect(calls()).not.toMatch(/^(stack|test-db|serve|sleep) /m);
   });
 
-  it("lists recover and down in pnpm prd help", () => {
-    const r = spawnSync("bash", [join(main, "loops/prd.sh"), "help"], { encoding: "utf8", env });
+  it("lists recover and down in the help text", () => {
+    const r = { stdout: usage(DEFAULT_NAMES) };
     expect(r.stdout).toMatch(/recover \[--at HH:MM\] \[--wait\]/);
     expect(r.stdout).toMatch(/recover --dry-run \[--json\]/);
     expect(r.stdout).toMatch(/^ {4}down {2,}before a planned restart/m);

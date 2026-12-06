@@ -45,24 +45,26 @@ if [[ ${1:-} == db && ${2:-} == migrate && " ${*:3} " == *" --db "* ]]; then
   shift
   exec node "$root/loops/db-cli.mjs" "$@"
 fi
-# The route (RISA-1902): one line, its fields split on the unit separator, read and
-# never evaluated. A front record starts its file here (the command word passed on or
-# dropped, the backlog's config loaded first, as its fields say); any other goes to
-# prd.sh with the record as `--route`, so prd.sh doesn't look it up again (an argument,
-# never a variable: a variable would reach every `risa` the command starts). An unknown
-# word (exit 3) goes to prd.sh with no record: it answers the word, once. Any other
-# failure is most likely a Node too old to strip types: nvm's Node 24 goes first on the
-# PATH and the lookup runs once more; a second failure prints its error and exits 1.
+# The route (RISA-1902): the word and the arguments after it go to the lookup, which
+# decides (a directly-run command asked for help comes back for prd.sh); one line, its
+# fields split on the unit separator, read and never evaluated. A front record starts its
+# file here (the command word passed on or dropped, the backlog's config loaded first, as
+# its fields say); any other goes to prd.sh with the record as `--route`, so prd.sh
+# doesn't look it up again (an argument, never a variable: a variable would reach every
+# `risa` the command starts). An unknown word (exit 3) goes to prd.sh with no record: it
+# answers the word, once. Any other failure is most likely a Node too old to strip types:
+# nvm's Node 24 goes first on the PATH and the lookup runs once more; a second failure
+# prints its error and exits 1.
 route_word=${1:-help}
 route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
 route_rc=0
-route=$(node "$root/loops/route.ts" "$route_word" 2>"$route_errf") || route_rc=$?
+route=$(node "$root/loops/route.ts" "$route_word" "${@:2}" 2>"$route_errf") || route_rc=$?
 if ((route_rc != 0 && route_rc != 3)); then
   route_dir=$(node "$root/loops/host.mjs" node-dir 24 2>/dev/null || true)
   if [[ -n $route_dir ]]; then
     export PATH=$route_dir:$PATH
     route_rc=0
-    route=$(node "$root/loops/route.ts" "$route_word" 2>"$route_errf") || route_rc=$?
+    route=$(node "$root/loops/route.ts" "$route_word" "${@:2}" 2>"$route_errf") || route_rc=$?
   fi
 fi
 route_err=$(cat "$route_errf")

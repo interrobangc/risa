@@ -11,6 +11,7 @@ import {
   REOPEN_OPTIONS,
   ROTATING_GRACE_MS,
   URGENT_TOPIC,
+  coordinatorTells,
   fixesShare,
   formatPick,
   hotCollision,
@@ -1254,6 +1255,34 @@ describe("a parked standing topic (RISA-1569)", () => {
       standingMemory(parked, { rows: [med, fixes(["RISA-1421", "RISA-1700"])], ...base }).parked,
     ).toEqual({});
     expect(standingMemory(parked, { rows: [fixes(["RISA-1421"])] }).runs).toEqual({});
+  });
+
+  it("a start the coordinator ordered that parks is told once over two ticks, naming the parking topic and the fix; another start's never (RISA-2257)", () => {
+    const coordinatorGo = { by: "coordinator", why: "two bugs", at: "2026-11-21T11:00:00Z" };
+    const startFacts = {
+      rows: [med, fixes(["RISA-1420", "RISA-1421"])],
+      worktrees: [prdWt("med-intervals-6"), prdWt("fixes-bug")],
+      waveGo: { "fixes-bug": coordinatorGo },
+    };
+    /** Two ticks over FACTS' standing memory from RUN (its go spent at the start): the messages each sends. */
+    const ticks = (/** @type {any} */ run) => {
+      const facts = { rows: startFacts.rows, ...runningFacts(["med-intervals-6"]) };
+      /** @type {Record<string, string>} */
+      let told = {};
+      return [1, 2].map(() => {
+        const { parked: now } = standingMemory({ "fixes-bug": run }, facts);
+        const r = coordinatorTells(told, { ...facts, parked: now });
+        told = { ...r.told, ...Object.fromEntries(r.due.map((t) => [t.key, "x"])) };
+        return r.due;
+      });
+    };
+    const [first, second] = ticks(standingRun(startFacts, "fixes-bug"));
+    expect(first).toHaveLength(1);
+    expect(first[0].text).toContain("med-intervals-6's hot files");
+    expect(first[0].text).toContain(" rm med-intervals-6` if med-intervals-6 is held");
+    expect(second).toEqual([]);
+    const byUser = { ...startFacts, waveGo: { "fixes-bug": { ...coordinatorGo, by: "user" } } };
+    expect(ticks(standingRun(byUser, "fixes-bug")).flat()).toEqual([]);
   });
 });
 

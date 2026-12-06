@@ -186,6 +186,11 @@ export type DispatchState = {
   stopRequest?: { pid: number; by: string } | null;
   designSent?: Record<string, string>;
   standing?: Record<string, StandingRun>;
+  // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
+  strayFolders?: string[];
+  // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`) → when (RISA-2257):
+  // a repeat tick sends none; dispatch-pick.mjs coordinatorTells drops a key once its cause passed.
+  coordinatorTold?: Record<string, string>;
   hubDown?: boolean;
   offer?: Offer | null;
   /** Consecutive ticks whose tab opens timed out (tick-steps.ts tabHold, RISA-2142). */
