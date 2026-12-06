@@ -36,7 +36,7 @@ import {
   WAKE_CAP,
   WAKE_TRIES,
   landRefusal,
-} from "./lander-exceptions.mjs";
+} from "./dispatch/lander-exceptions.ts";
 
 export const KINDS = [
   "check",

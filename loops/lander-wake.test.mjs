@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { EXCEPTIONS } from "./lander-exceptions.mjs";
+import { EXCEPTIONS } from "./dispatch/lander-exceptions.ts";
 import { applyResult, newWave } from "./lander-plan.mjs";
 import { readBack, readWave, writeWave } from "./dispatch/lander-store.ts";
 import { doJob, stepWave } from "./lander.mjs";
