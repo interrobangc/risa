@@ -358,7 +358,7 @@ land_log_end() {
     first=${refuse_why%%$'\n'*}
     [[ -z $first ]] || refusal+=("why=${first:0:200}")
   fi
-  run_log land-end "branch=$branch" "path=$path" "exit:=$rc" "landed:=$landed" "seconds:=$SECONDS" \
+  run_log land-end "branch=$branch" "path=$path" "exit:=$rc" "landed:=$landed" "seconds:=$SECONDS" "reruns:=$gate_reruns" \
     "step=$journal_at" ${refusal[@]+"${refusal[@]}"}
   exit "$rc"
 }
