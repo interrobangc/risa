@@ -563,11 +563,13 @@ export function tick(args, env, cwd, out, probes = {}) {
     bootAt: probes.bootAt !== undefined ? probes.bootAt : now - uptime() * 1000,
   });
   // The old ended jobs go each tick (RISA-2159): a folder of thousands made each read slow.
+  // A job this tick acts on (a re-arm, a lost report) is kept: its record is the action's input.
+  const acted = new Set(actions.map((a) => a.id));
   const old = oldJobFiles(dir, env, cwd, now, {
     alive,
     groupAlive: probes.groupAlive ?? workAlive(env, cwd),
     records,
-  });
+  }).filter((j) => !acted.has(j.id));
   if (dry && old.length) out(`job tick: would prune ${old.length} ended job${old.length === 1 ? "" : "s"}\n`);
   else if (old.length) {
     for (const j of old) for (const p of j.paths) rmSync(p, { force: true });

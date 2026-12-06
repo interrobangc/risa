@@ -140,6 +140,56 @@ describe("the job tick prunes old ended jobs (RISA-2159)", () => {
   });
 });
 
+describe("the job tick keeps an old job it acts on (RISA-2159 review)", () => {
+  /** @type {string} */ let root;
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("re-arms a long-lost --rearm job and a stale waiting one instead of pruning them", () => {
+    root = realpathSync(tempDir("tick-keep-"));
+    const jobs = join(root, "jobs");
+    mkdirSync(jobs, { recursive: true });
+    const now = Date.now();
+    for (const [id, state] of [
+      ["lost-rearm", "running"],
+      ["stale-wait", "waiting"],
+    ]) {
+      const rec = {
+        id,
+        kind: "command",
+        label: id,
+        cmd: ["true"],
+        owner: "loaf",
+        state,
+        rearm: true,
+        started: ago(6, now),
+        runnerPid: 999999,
+        pid: 999999,
+      };
+      writeFileSync(join(jobs, `${id}.json`), JSON.stringify(rec));
+      const at = new Date(now - 5 * DAY);
+      utimesSync(join(jobs, `${id}.json`), at, at);
+    }
+    /** @type {string[]} */
+    const lines = [];
+    const env = {
+      ...process.env,
+      RISA_JOBS_DIR: jobs,
+      RISA_LANDER_DIR: join(root, "lander"),
+      RISA_JOB_KEEP_DAYS: "",
+      RISA_SIGNAL: "off",
+    };
+    tick(["--dry-run"], env, root, (s) => void lines.push(s), {
+      alive: () => false,
+      groupAlive: () => false,
+      bootAt: 0,
+    });
+    const text = lines.join("");
+    expect(text).not.toMatch(/prune/);
+    expect(text).toMatch(/would re-arm lost-rearm/);
+    expect(text).toMatch(/would re-arm stale-wait/);
+  });
+});
+
 describe("tidy-cli.mjs and old jobs", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
