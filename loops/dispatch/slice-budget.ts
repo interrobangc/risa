@@ -13,7 +13,8 @@
 // record was never ended, RISA-2378) never counts; it is named as stale, so the
 // wait line can say which to end. A slice that has handed off and waits for its merge
 // (RISA-2380: its final hand-off is in, slice-handoff.mjs readHandoff, and its session's
-// own heartbeat is stopped, with no call or background work out and no wake since) is
+// own heartbeat is stopped, with no call or background work out but its own dev server,
+// RISA-2400, and no wake since) is
 // finished, not live: it holds no slot. One handed off and at work again (a fix after
 // review) is live.
 //
@@ -70,10 +71,33 @@ type Beat = {
   background?: Record<string, unknown> | null;
 };
 
-/** Whether a session's own heartbeat is idle: its turn stopped, nothing out, no wake since. */
+/** A step of a command that only sets up: a cd, or an env assignment's export. */
+const SETUP = /^(cd|export)\s/;
+/** The session's own dev server (`risa serve`, or `pnpm prd serve`), bare or in a job, never its stop. */
+const SERVE = /^(?:risa\s+job\s+run\s.*?\s--\s+)?(?:risa|pnpm\s+prd)\s+serve(?:\s|$)/;
+
+/**
+ * Whether a background entry is the session's own dev server, as the heartbeat records its
+ * Bash command (RISA-2400): every step a cd or the serve, and one the serve. Pure.
+ */
+export function isDevServer(entry: unknown) {
+  const command = (entry as { command?: unknown } | null)?.command;
+  if (typeof command !== "string") return false;
+  const steps = command
+    .split(/&&|;|\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const serves = steps.filter((s) => SERVE.test(s) && !/\s--stop\b/.test(s));
+  return serves.length > 0 && steps.every((s) => serves.includes(s) || SETUP.test(s));
+}
+
+/**
+ * Whether a session's own heartbeat is idle: its turn stopped, nothing out but its own dev
+ * server (a stack slice's runs in the background, RISA-2400), no wake since.
+ */
 const idle = (h: Beat) =>
   !working(h) &&
-  Object.keys(h.background ?? {}).length === 0 &&
+  Object.values(h.background ?? {}).every(isDevServer) &&
   !(h.busyAt && Date.parse(h.busyAt) > Date.parse(h.stoppedAt as string));
 
 /**
