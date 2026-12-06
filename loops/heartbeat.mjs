@@ -66,8 +66,9 @@
 // session_id equals both RISA_SESSION_ID and the record's sessionId (a copy of the
 // conversation, or the daemon's other session, has another id); else none.
 //
-// Standing sessions' Claude ids (tagClaude, on every hook call of the live session,
-// before its heartbeat): a backlog, inbox, coordinator or tender record whose hook
+// Standing, hotfix, side and recovery sessions' Claude ids (tagClaude, on every hook call
+// of the live session, before its heartbeat): a backlog, inbox, coordinator, tender,
+// hotfix, side or recovery record whose hook
 // input carries a session_id other than the record's `claudeTagged` appends run-log
 // event `session-claude` { sessionKind, name, id, transcript } (once per id) to
 // RISA_RUN_LOG, else .run-log.jsonl beside the sessions folder, then stores the id
@@ -391,15 +392,18 @@ export function sessionPidFor(env, record, input) {
 /** The record kinds whose Claude ids are tagged: the standing sessions. */
 const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
 
+/** The record kinds claudeTag tags: the standing kinds, hotfix, side and recovery (cost-measure-4). */
+const TAGGED = new Set([...STANDING, "hotfix", "side", "recovery"]);
+
 /**
  * The `session-claude` event's fields for a hook INPUT of RECORD (named NAME), or
- * null when it tags nothing: not a standing kind, a subagent's call, no session id or
+ * null when it tags nothing: not a tagged kind (TAGGED), a subagent's call, no session id or
  * transcript, or the id the record has already tagged. Pure.
  * @param {any} record @param {string} name @param {unknown} input
  * @returns {{ sessionKind: string, name: string, id: string, transcript: string } | null}
  */
 export function claudeTag(record, name, input) {
-  if (!record || typeof record !== "object" || !STANDING.has(record.kind)) return null;
+  if (!record || typeof record !== "object" || !TAGGED.has(record.kind)) return null;
   const c = claudeInput(input);
   if (!c || c.agent || !c.sessionId || !c.transcript) return null;
   if (c.sessionId === record.claudeTagged) return null;

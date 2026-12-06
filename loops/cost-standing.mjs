@@ -6,10 +6,18 @@
 // the session kind, each with `kind` (the same) and `subagent`, line `orchestration` or
 // `subagent`. Untagged transcripts stay out.
 //
+// Hotfix, side and recovery sessions (cost-measure-4, RISA-1892..1894) are tagged the same
+// way; their rows go under topic = kind = the session kind, line = the event's session name
+// (`hotfix-<t>`, `side-<id>`, `recover`), subagent rows too (only the mark sets them apart).
+// One whose transcript sits in a topic worktree's projects folder (cost.mjs folderTopic: a
+// planner's or orchestrator's job agent runs in the caller's cwd) is skipped: that topic's
+// ledger reads it, and stays its one writer (a put by message id overwrites topic and kind).
+//
 // - standingTranscripts(events, { since, files }): pure. FILES maps each path that exists
 //   (an event's transcript and its subagents' files) to its mtime (ms); the transcripts
 //   to read: { path, kind, subagent } for those whose mtime is at or after SINCE (ms; none:
-//   every one), one per path, the first event naming it giving its kind.
+//   every one), one per path, the first event naming it giving its kind; a hotfix, side or
+//   recovery event's carry `line` (its name), and SKIP(transcript) true leaves one out.
 // - sweepStanding({ main, project, env, hub }): the runner. No hub configured (hubConfigured):
 //   { status: "no-hub" }, nothing read. Else it takes the lock (a folder beside the run log,
 //   made by mkdirSync without recursive, so one run holds it; one older than 10 minutes is
@@ -48,7 +56,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { hubConfigured, parseTranscript } from "./cost.mjs";
+import { folderTopic, hubConfigured, parseTranscript } from "./cost.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
@@ -69,15 +77,18 @@ const subagentsOf = (/** @type {string} */ transcript) =>
 
 const AGENT = /^agent-[^/\\]*\.jsonl$/;
 
+/** The standing kinds: their rows' line is `orchestration` or `subagent`; any other tagged kind's, its session's name. */
+const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
+
 /**
  * The transcripts the sweep reads: each `session-claude` event's transcript and its
  * subagents' files that FILES holds, with mtime at or after SINCE, one per path.
  * @param {any[]} events the run log's events
- * @param {{ since?: number | null, files: Map<string, number> }} opts
- * @returns {{ path: string, kind: string, subagent: boolean }[]}
+ * @param {{ since?: number | null, files: Map<string, number>, skip?: (transcript: string) => boolean }} opts
+ * @returns {{ path: string, kind: string, subagent: boolean, line?: string }[]}
  */
-export function standingTranscripts(events, { since = null, files }) {
-  /** @type {{ path: string, kind: string, subagent: boolean }[]} */
+export function standingTranscripts(events, { since = null, files, skip = () => false }) {
+  /** @type {{ path: string, kind: string, subagent: boolean, line?: string }[]} */
   const out = [];
   const seen = new Set();
   const paths = [...files.keys()];
@@ -85,6 +96,9 @@ export function standingTranscripts(events, { since = null, files }) {
     if (e?.kind !== "session-claude") continue;
     const { transcript, sessionKind: kind } = e;
     if (typeof transcript !== "string" || !transcript || typeof kind !== "string" || !kind) continue;
+    const named = !STANDING.has(kind);
+    const line = named && typeof e.name === "string" && e.name ? e.name : kind;
+    if (named && (seen.has(transcript) || skip(transcript))) continue;
     const subs = subagentsOf(transcript);
     const candidates = [
       { path: transcript, subagent: false },
@@ -97,7 +111,7 @@ export function standingTranscripts(events, { since = null, files }) {
       const mtime = files.get(path);
       if (mtime === undefined || seen.has(path)) continue;
       seen.add(path);
-      if (since == null || mtime >= since) out.push({ path, kind, subagent });
+      if (since == null || mtime >= since) out.push({ path, kind, subagent, ...(named ? { line } : {}) });
     }
   }
   return out;
@@ -199,8 +213,13 @@ function lockTime(/** @type {string} */ lock) {
   }
 }
 
-/** A parsed row as the hub's: line, kind and subagent set. */
-const standingRow = (/** @type {any} */ r, /** @type {string} */ kind, /** @type {boolean} */ subagent) => ({
+/** A parsed row as the hub's: line (LINE, else a standing kind's), kind and subagent set. */
+const standingRow = (
+  /** @type {any} */ r,
+  /** @type {string} */ kind,
+  /** @type {boolean} */ subagent,
+  /** @type {string | undefined} */ line,
+) => ({
   id: r.id,
   model: r.model,
   input: r.input,
@@ -211,7 +230,7 @@ const standingRow = (/** @type {any} */ r, /** @type {string} */ kind, /** @type
   ...(r.ci ? { ci: true } : {}),
   ...(r.runs ? { runs: r.runs } : {}),
   ...(r.at ? { at: r.at } : {}),
-  line: subagent ? "subagent" : "orchestration",
+  line: line ?? (subagent ? "subagent" : "orchestration"),
   kind,
   subagent,
 });
@@ -234,11 +253,18 @@ export function sweepStanding({ main, project, env = process.env, hub, now = Dat
     // carry an mtime below it; one after the lock was made carries the lock's or later.
     const start = Math.min(taken, Math.floor(lockTime(lock) ?? taken));
     const events = readEvents(log);
-    const read = standingTranscripts(events, { since: readStamp(stamp), files: filesOf(events) });
+    /** @type {Map<string, boolean>} each projects folder's answer, read once */
+    const topical = new Map();
+    const skip = (/** @type {string} */ t) => {
+      const folder = dirname(t);
+      if (!topical.has(folder)) topical.set(folder, folderTopic(main, folder) !== null);
+      return /** @type {boolean} */ (topical.get(folder));
+    };
+    const read = standingTranscripts(events, { since: readStamp(stamp), files: filesOf(events), skip });
     if (!read.length) return { status: "nothing" };
     /** @type {Map<string, Map<string, any>>} */
     const byKind = new Map();
-    for (const { path, kind, subagent } of read) {
+    for (const { path, kind, subagent, line } of read) {
       let text;
       try {
         text = readFileSync(path, "utf8");
@@ -248,7 +274,7 @@ export function sweepStanding({ main, project, env = process.env, hub, now = Dat
       if (!byKind.has(kind)) byKind.set(kind, new Map());
       const rows = /** @type {Map<string, any>} */ (byKind.get(kind));
       for (const r of parseTranscript(text, { file: path }).rows)
-        rows.set(r.id, standingRow(r, kind, subagent));
+        rows.set(r.id, standingRow(r, kind, subagent, line));
     }
     let n = 0;
     for (const [kind, rows] of [...byKind].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

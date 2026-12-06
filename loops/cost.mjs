@@ -17,8 +17,9 @@
 //     exits 1 when its rows have a model id loops/token-price.mjs doesn't price (RISA-1899)
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
 //   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
-//                                                   tagged backlog, inbox, coordinator and tender
-//                                                   transcripts changed since its last run; quiet
+//                                                   tagged backlog, inbox, coordinator, tender,
+//                                                   hotfix, side and recovery transcripts changed
+//                                                   since its last run; quiet
 //                                                   with nothing to put or no hub configured;
 //                                                   --backfill first tags the named backlog
 //                                                   sessions' older transcripts (backfillNamed)
@@ -56,7 +57,7 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
@@ -481,7 +482,20 @@ export function claudeProjectDirs(env = process.env) {
 const foldersOf = (/** @type {string | string[]} */ projects) =>
   Array.isArray(projects) ? projects : [projects];
 
-const loopsPrefix = (/** @type {string} */ main) => `${projectFolder(join(main, ".loops"))}-`;
+/** The projects folder name's start that MAIN's `.loops/<name>` worktrees share. */
+export const loopsPrefix = (/** @type {string} */ main) => `${projectFolder(join(main, ".loops"))}-`;
+
+/**
+ * The topic whose ledger reads the projects folder FOLDER (its sessions on that topic's
+ * prd, plan or slice branch, in one of MAIN's `.loops` worktrees, as findTopics and
+ * topicFolders map them), else null: a hotfix worktree's, the main checkout's or another
+ * repo's folder is no topic's.
+ */
+export function folderTopic(/** @type {string} */ main, /** @type {string} */ folder, kinds = branchKinds()) {
+  if (!basename(folder).startsWith(loopsPrefix(main))) return null;
+  const branch = branchOf(folder);
+  return kinds.nameOf(branch, "prd") || kinds.nameOf(branch, "plan") || kinds.sliceOf(branch)?.topic || null;
+}
 
 /**
  * MAIN's registry topics (the store's copy with inbox.planning: backlogText, parsed), else

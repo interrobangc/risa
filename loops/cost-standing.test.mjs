@@ -27,6 +27,7 @@ import {
   sweepPaths,
   sweepStanding,
 } from "./cost-standing.mjs";
+import { writeLedger } from "./cost.mjs";
 import { claudeTag } from "./heartbeat.mjs";
 import { projectFolder } from "./host.mjs";
 import { costKindsSchema, costRows } from "./hub-cost.mjs";
@@ -90,12 +91,13 @@ const event = (
   /** @type {string} */ sessionKind,
   /** @type {string} */ id,
   /** @type {string} */ transcript,
+  name = sessionKind,
 ) =>
   JSON.stringify({
     time: "2026-12-01T09:00:00.000Z",
     kind: "session-claude",
     sessionKind,
-    name: sessionKind,
+    name,
     id,
     transcript,
   });
@@ -386,6 +388,126 @@ describe("sweepStanding", () => {
   });
 });
 
+describe("hotfix, side and recovery sessions (cost-measure-4)", () => {
+  it("claudeTag tags a hotfix, a side and a recovery record, not a slice or prd one", () => {
+    const input = { session_id: "c1", transcript_path: "/fixture/projects/-fixture-main/c1.jsonl" };
+    const tag = (/** @type {string} */ kind, /** @type {string} */ name) =>
+      claudeTag({ kind }, name, input)?.sessionKind ?? null;
+    expect([
+      tag("hotfix", "hotfix-demo"),
+      tag("side", "side-j1"),
+      tag("recovery", "recover"),
+      tag("slice", "slice-demo-1"),
+      tag("prd", "prd-demo"),
+    ]).toEqual(["hotfix", "side", "recovery", null, null]);
+  });
+
+  /** A checkout whose run log tags a hotfix (with a subagent), a side and a recovery transcript, and a side one in plan-demo's worktree folder. */
+  function named(tag = "nm") {
+    const root = testTempDir("cost-standing-named-");
+    const main = join(root, "main");
+    const projects = join(root, "projects");
+    const folder = join(projects, projectFolder(main));
+    const plan = join(projects, projectFolder(join(main, ".loops", "plan-demo")));
+    const files = {
+      hotfix: join(folder, "h1.jsonl"),
+      sub: join(folder, "h1", "subagents", "agent-y.jsonl"),
+      side: join(folder, "s1.jsonl"),
+      recovery: join(folder, "r1.jsonl"),
+      planned: join(plan, "p1.jsonl"),
+    };
+    put(files.hotfix, jsonl(user("fix"), reply(`${tag}-h1`, 10)));
+    put(files.sub, jsonl(user("look"), reply(`${tag}-y1`, 20)));
+    put(files.side, jsonl(user("job"), reply(`${tag}-s1`, 30)));
+    put(files.recovery, jsonl(user("heal"), reply(`${tag}-r1`, 40)));
+    const onPlan = JSON.stringify({
+      type: "user",
+      gitBranch: "plan/demo",
+      message: { role: "user", content: "x" },
+    });
+    put(files.planned, jsonl(onPlan, reply(`${tag}-p1`, 50)));
+    for (const f of Object.values(files)) age(f);
+    const log = join(main, ".loops", ".run-log.jsonl");
+    put(
+      log,
+      jsonl(
+        event("hotfix", "h1", files.hotfix, "hotfix-demo"),
+        event("side", "s1", files.side, "side-j1"),
+        event("recovery", "r1", files.recovery, "recover"),
+        event("side", "p1", files.planned, "side-j2"),
+        // The same transcript reached twice (a second hook's event).
+        event("hotfix", "h1", files.hotfix, "hotfix-demo"),
+      ),
+    );
+    const env = {
+      ...process.env,
+      RISA_MAIN: main,
+      RISA_CLAUDE_PROJECTS: projects,
+      RISA_RUN_LOG: log,
+      RISA_HUB_URL: HUB,
+    };
+    delete env.RISA_SESSIONS_DIR;
+    return { root, main, env, files };
+  }
+
+  it("puts them under topic and kind = the session kind, line = the session's name, each row once; skips a topic worktree's", () => {
+    const fx = named();
+    const p = project();
+    expect(sweepStanding({ main: fx.main, project: p, env: fx.env })).toEqual({
+      status: "put",
+      rows: 4,
+      files: 4,
+    });
+    expect(shape(costRows(p, {}, { env: fx.env }))).toEqual([
+      ["nm-h1", "hotfix", "hotfix", false, "hotfix-demo", 10],
+      ["nm-r1", "recovery", "recovery", false, "recover", 40],
+      ["nm-s1", "side", "side", false, "side-j1", 30],
+      ["nm-y1", "hotfix", "hotfix", true, "hotfix-demo", 20],
+    ]);
+  });
+
+  it("a side transcript in plan-demo's folder ends under the topic with no kind, its ledger written before or after the sweep", () => {
+    // The hub keys a row by its message id alone: each order has its own fixture's ids.
+    const one = named("pa");
+    const after = project();
+    sweepStanding({ main: one.main, project: after, env: one.env });
+    writeLedger(one.main, after, "demo", { env: one.env });
+    const two = named("pb");
+    const before = project();
+    writeLedger(two.main, before, "demo", { env: two.env });
+    sweepStanding({ main: two.main, project: before, env: two.env });
+    expect(
+      [after, before].map((p) =>
+        costRows(p, {}, { env: one.env })
+          .filter((r) => r.id.endsWith("-p1"))
+          .map((r) => [r.topic, r.kind ?? null]),
+      ),
+    ).toEqual([[["demo", null]], [["demo", null]]]);
+  });
+
+  it("the plain per-topic report lists the hotfix, side and recovery lines beside the standing kinds'", () => {
+    const fx = named("rp");
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const name = project();
+    const configPath = join(fx.root, "risa.json");
+    writeFileSync(configPath, JSON.stringify({ ...config, name }));
+    appendFileSync(
+      fx.env.RISA_RUN_LOG ?? "",
+      jsonl(event("backlog", "b9", fx.files.recovery.replace("r1", "b9"))),
+    );
+    put(fx.files.recovery.replace("r1", "b9"), jsonl(user("b"), reply("rp-b9", 60)));
+    sweepStanding({ main: fx.main, project: name, env: fx.env });
+    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "report"], {
+      encoding: "utf8",
+      env: { ...fx.env, RISA_CONFIG: configPath },
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout.split("\n").map((l) => l.split(":")[0])).toEqual(
+      expect.arrayContaining(["backlog", "hotfix", "recovery", "side"]),
+    );
+  });
+});
+
 describe("backfillNamed (RISA-1813)", () => {
   it("tags a named backlog transcript once, leaves the others out and removes the stamp", () => {
     const root = testTempDir("cost-standing-backfill-");
@@ -497,11 +619,23 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     writeFileSync(join(tool, "risa.json"), JSON.stringify({ ...config, name: "tool" }, null, 2));
     copyLoops(tool, {
-      roots: [...SESSION_SH.roots, "loops/cost.mjs", "loops/hub-ops.mjs"],
+      roots: [
+        ...SESSION_SH.roots,
+        "loops/cost.mjs",
+        "loops/hub-ops.mjs",
+        "loops/context.mjs",
+        "loops/headless.mjs",
+      ],
       extra: SESSION_SH.extra,
     });
     copyBacklog(tool, { cli: false, roots: ["loops/cost.mjs", "loops/hub-ops.mjs"] });
     symlinkSync(join(ROOT, "node_modules"), join(tool, "node_modules"));
+    // A planner's worktree, where its job agents run (a side runs in its caller's cwd).
+    const git = (/** @type {string[]} */ ...a) =>
+      runGroup("git", ["-C", tool, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", ...a]);
+    git("add", "risa.json");
+    git("commit", "-q", "-m", "fixture");
+    git("worktree", "add", "-q", "-b", "plan/demo", join(tool, ".loops", "plan-demo"));
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);
     chmodSync(stub, 0o755);
@@ -560,6 +694,71 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
     } finally {
       r.stopGroup();
     }
+  });
+
+  // Claude Code's part, stubbed: a tab session's hook call under its environment; a --bg
+  // launch's environment noted, the launch refused.
+  const HOOK_STUB = `#!/usr/bin/env bash
+for a in "$@"; do
+  if [[ $a == --bg ]]; then node -e 'process.stdout.write(JSON.stringify(process.env))' > "$STUB_STATE/bg-env.json"; exit 1; fi
+done
+printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' "$STUB_ID" "$STUB_TRANSCRIPT" | node "$RISA_CONTEXT_HOOK" hook
+`;
+
+  it("a side session's hook, tab or headless, started in a worktree, tags it in the main checkout's run log", () => {
+    const stub = join(root, "claude-hook-stub");
+    writeFileSync(stub, HOOK_STUB);
+    chmodSync(stub, 0o755);
+    const worktree = join(tool, ".loops", "plan-demo");
+    const sideEnv = { ...env, RISA_CLAUDE_BIN: stub, STUB_TRANSCRIPT: transcript };
+    delete sideEnv.RISA_RUN_LOG;
+    const session = (/** @type {string} */ name, /** @type {string[]} */ flags, /** @type {object} */ more) =>
+      runGroup("bash", [join(tool, "loops/session.sh"), name, "--kind", "side", ...flags, "--", "a prompt"], {
+        cwd: worktree,
+        encoding: "utf8",
+        env: { ...sideEnv, ...more },
+      });
+    expect(session("side-tab", [], { STUB_ID: "side-tab-id" }).status).toBe(0);
+
+    expect(session("side-bg", ["--headless"], {}).status).toBe(1);
+    const bg = JSON.parse(readFileSync(join(state, "bg-env.json"), "utf8"));
+    // The record session.sh writes once the launch is listed, then a hook call under the launch's environment.
+    const set = runGroup(
+      process.execPath,
+      [
+        join(tool, "loops/sessions.mjs"),
+        "set",
+        "side-bg",
+        "kind=side",
+        "headless=true",
+        `pid=${process.pid}`,
+        `sessionId=${bg.RISA_SESSION_ID}`,
+      ],
+      { encoding: "utf8", env: bg },
+    );
+    expect(set.status).toBe(0);
+    const input = JSON.stringify({
+      session_id: bg.RISA_SESSION_ID,
+      transcript_path: transcript,
+      hook_event_name: "PostToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "ls" },
+    });
+    runGroup(process.execPath, [join(tool, "loops/context.mjs"), "hook"], {
+      input,
+      encoding: "utf8",
+      env: bg,
+    });
+
+    const events = readFileSync(join(tool, ".loops", ".run-log.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.kind === "session-claude");
+    expect(events.map((e) => [e.sessionKind, e.name, e.transcript])).toEqual([
+      ["side", "side-tab", transcript],
+      ["side", "side-bg", transcript],
+    ]);
   });
 
   it("not for a slice, prd or hotfix session", async () => {
