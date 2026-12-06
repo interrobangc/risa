@@ -4,9 +4,12 @@
 // (loops/usage.ts, ddd-command-router-1-2), whose text holds those lines once moved
 // out of prd.sh's heredoc. check-tooling.mjs's tooling
 // step (diffTests) and check-plan.mjs's --script-tests (check-hook.sh's `named`)
-// read it the same way; check-plan.mjs's prdTests picks the tests.
+// read it the same way; check-plan.mjs's prdTests picks the tests. And the command
+// modules the route table names whose options or usage lines a diff changed
+// (optionChange, RISA-2393), for check-plan.mjs's helpTests.
 import { spawnSync } from "node:child_process";
-import { basename } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 
 /** The script whose help lines and case arms narrow its tests. */
 export const PRD_SH = "loops/prd.sh";
@@ -219,6 +222,26 @@ export function usageChange(before, after, hunks) {
 }
 
 /**
+ * FILE of ROOT at the merge base with BASE and at HEAD, and the hunks between; null when
+ * git can't tell (FILE new or gone).
+ * @param {string} root
+ * @param {string} base
+ * @param {string} file
+ * @returns {{ before: string, after: string, hunks: Hunk[] } | null}
+ */
+function repoSides(root, base, file) {
+  const git = (/** @type {string[]} */ ...args) =>
+    spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
+  const since = git("merge-base", base, "HEAD").stdout.trim();
+  if (!since) return null;
+  const before = git("show", `${since}:${file}`);
+  const after = git("show", `HEAD:${file}`);
+  const hunks = git("diff", "-U0", "--no-renames", since, "HEAD", "--", file);
+  if (before.status !== 0 || after.status !== 0 || hunks.status !== 0) return null;
+  return { before: before.stdout, after: after.stdout, hunks: diffHunks(hunks.stdout) };
+}
+
+/**
  * READ on FILE of ROOT between the merge base with BASE and HEAD; null when git can't
  * tell (FILE new or gone) or the change can't be narrowed.
  * @param {string} root
@@ -228,15 +251,76 @@ export function usageChange(before, after, hunks) {
  * @returns {PrdChange | null}
  */
 function repoChange(root, base, file, read) {
-  const git = (/** @type {string[]} */ ...args) =>
-    spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
-  const since = git("merge-base", base, "HEAD").stdout.trim();
-  if (!since) return null;
-  const before = git("show", `${since}:${file}`);
-  const after = git("show", `HEAD:${file}`);
-  const hunks = git("diff", "-U0", "--no-renames", since, "HEAD", "--", file);
-  if (before.status !== 0 || after.status !== 0 || hunks.status !== 0) return null;
-  return read(before.stdout, after.stdout, diffHunks(hunks.stdout));
+  const sides = repoSides(root, base, file);
+  return sides && read(sides.before, sides.after, sides.hunks);
+}
+
+/** The route table: the file each command runs (ddd-command-router-1). */
+export const ROUTES_TS = "loops/routes.ts";
+
+/**
+ * The command files the route table's text names (its front, node, script and ts
+ * entries' third argument), less prd.sh and ROUTE_FILES, whose changes select every
+ * test running prd.sh already.
+ * @param {string} text the route table's text
+ * @returns {string[]}
+ */
+export function commandFiles(text) {
+  const files = new Set();
+  for (const m of text.matchAll(/^\s*(?:front|node|script|ts)\(\s*"[^"]+",\s*"[^"]+",\s*"([^"]+)"/gm))
+    files.add(m[1]);
+  files.delete(PRD_SH);
+  for (const f of ROUTE_FILES) files.delete(f);
+  return [...files].sort();
+}
+
+/** A line of option parsing or usage text: a `--flag`, the USAGE constant, a `usage:` line. */
+const OPTION_LINE = /--[a-z][\w-]*|\bUSAGE\b|\busage:/;
+/** A comment line (JS, TS or shell). */
+const COMMENT_LINE = /^\s*(\/\/|\/?\*|#)/;
+
+/**
+ * Whether a diff of a command file changed its option parsing or usage text (RISA-2393):
+ * a changed line, on either side, not a comment, naming a `--flag`, its USAGE constant or
+ * a `usage:` line. Any other change to the module (its logic, its comments) doesn't.
+ * @param {string} before the file at the base
+ * @param {string} after the file at the head
+ * @param {Hunk[]} hunks
+ */
+export function optionChange(before, after, hunks) {
+  const old = before.split("\n");
+  const now = after.split("\n");
+  const lines = (/** @type {string[]} */ all, /** @type {number} */ start, /** @type {number} */ count) =>
+    count ? all.slice(start - 1, start - 1 + count) : [];
+  return hunks.some((h) =>
+    [...lines(now, h.newStart, h.newCount), ...lines(old, h.oldStart, h.oldCount)].some(
+      (l) => !COMMENT_LINE.test(l) && OPTION_LINE.test(l),
+    ),
+  );
+}
+
+/**
+ * The CHANGED command files (commandFiles of ROOT's route table) whose options or usage
+ * lines changed since the merge base with BASE (optionChange); one git can't read (new
+ * or gone) counts as changed. None when the route table can't be read.
+ * @param {string} root
+ * @param {string} base
+ * @param {string[]} changed
+ * @returns {string[]}
+ */
+export function repoOptionChanges(root, base, changed) {
+  let text;
+  try {
+    text = readFileSync(join(root, ROUTES_TS), "utf8");
+  } catch {
+    return [];
+  }
+  const commands = new Set(commandFiles(text));
+  return changed.filter((f) => {
+    if (!commands.has(f)) return false;
+    const sides = repoSides(root, base, f);
+    return !sides || optionChange(sides.before, sides.after, sides.hunks);
+  });
 }
 
 /**

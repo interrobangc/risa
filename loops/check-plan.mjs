@@ -87,9 +87,11 @@ import {
   ROUTE_FILES,
   USAGE_TS,
   namesCommand,
+  repoOptionChanges,
   repoPrdChange,
   repoUsageChange,
 } from "./prd-commands.mjs";
+import { importerTests } from "./importer-tests.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -535,7 +537,9 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * keeps only its tests naming them (prdTests, RISA-1570). A changed route table or lookup
  * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh; a changed help-text
  * module (USAGE_TS) with USAGE (its usage text's commands, usageChange) the tests prdTests
- * picks for them, without it every test running prd.sh. A test importing
+ * picks for them, without it every test running prd.sh. A changed command file whose
+ * options or usage lines changed (HELP, prd-commands.mjs's repoOptionChanges) adds the
+ * help tests reading its text (helpTests, RISA-2393). A test importing
  * a fixture module (FIXTURE, `recover-fixture.mjs`) that runs the script
  * (helperRuns) runs it too (RISA-1404).
  * @param {string[]} changed files changed against the base
@@ -545,9 +549,18 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * @param {{ file: string, text: string }[]} [helpers] the fixture modules the tests import
  *   (helperImports), each with its text
  * @param {import("./prd-commands.mjs").PrdChange | null} [usage]
+ * @param {string[]} [help] the changed command files whose options or usage lines changed
  * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[] }}
  */
-export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, helpers = [], usage = null) {
+export function scriptTests(
+  changed,
+  tests,
+  guards = GUARD_TESTS,
+  prd = null,
+  helpers = [],
+  usage = null,
+  help = [],
+) {
   const own = new Set(changed);
   const imports = new Map(tests.map((t) => [t, helperImports(t)]));
   /** The tests running SCRIPT themselves or through a helper they import (helperRuns). */
@@ -584,6 +597,7 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, he
   if (changed.includes(USAGE_TS))
     for (const t of usage ? prdTests(tests, usage) : running(PRD_SH))
       if (!own.has(t.file)) picked.add(t.file);
+  for (const t of helpTests(tests, help)) if (!own.has(t.file)) picked.add(t.file);
   for (const f of guardTests(
     changed,
     tests.map((t) => t.file),
@@ -671,6 +685,22 @@ export function prdTests(tests, { help, cases }) {
       (runs.includes(t) && cases.some((c) => namesCommand(t, c))),
   );
   return picked.length ? picked : runs;
+}
+
+/**
+ * The help tests of FILES, command files whose options or usage lines changed (RISA-2393):
+ * the tests reading the help text (importing USAGE_TS) that name one of FILES' paths as a
+ * string (`usageIn("loops/job.mjs")`), so a flag added without its help line fails at the
+ * slice check, not at the landing's gate. Neither an import nor a run reaches them.
+ * @param {{ file: string, text: string }[]} tests
+ * @param {string[]} files
+ * @returns {{ file: string, text: string }[]}
+ */
+export function helpTests(tests, files) {
+  if (!files.length) return [];
+  const readers = new Set(importerTests([USAGE_TS], tests));
+  const named = files.map((f) => new RegExp(`["'\`]${escapeRe(f)}["'\`]`));
+  return tests.filter((t) => readers.has(t.file) && named.some((re) => re.test(t.text)));
 }
 
 /** The calls whose string argument naming a script runs it, builds its path or copies it into a fixture. */
@@ -828,7 +858,8 @@ const callee = (/** @type {string} */ text, /** @type {number} */ open) =>
 
 /**
  * `--script-tests`: scriptTests on the repo's tracked test files, read once each; with
- * BASE, loops/prd.sh's and the help-text module's diffs since its merge base read for prdTests.
+ * BASE, loops/prd.sh's and the help-text module's diffs since its merge base read for prdTests,
+ * and the command files' for helpTests.
  */
 function scriptTestsCli(
   /** @type {string} */ repo,
@@ -864,7 +895,8 @@ function scriptTestsCli(
     }
   const prd = base && changed.includes(PRD_SH) ? repoPrdChange(repo, base) : null;
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
-  const found = scriptTests(changed, tests, GUARD_TESTS, prd, helpers, usage);
+  const help = base ? repoOptionChanges(repo, base, changed) : [];
+  const found = scriptTests(changed, tests, GUARD_TESTS, prd, helpers, usage, help);
   const {
     mode,
     tests: picked,

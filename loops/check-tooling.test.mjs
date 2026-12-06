@@ -603,3 +603,84 @@ describe("capScriptTests: a slice quick check's script tests under its cap (RISA
     }
   });
 });
+
+// RISA-2393: a flag added to loops/job.mjs without its help line passed the slice check
+// (prd-help.test.mjs reads job.mjs's USAGE by its path: no import or run reaches it) and
+// failed at the landing's gate. A change to a command file's options or usage lines now
+// selects the help tests naming it; a helper's change, or the command's logic alone, doesn't.
+describe("the help tests of a command's changed options (RISA-2393)", () => {
+  const JOB = (flag = "", body = "1") =>
+    [
+      `const USAGE = "usage: risa job list [--json${flag}]";`,
+      "export function list(args) {",
+      '  for (const a of args) if (a === "--json") continue;',
+      ...(flag ? [`  for (const a of args) if (a === "${flag.trim()}") continue;`] : []),
+      `  return ${body};`,
+      "}",
+      "",
+    ].join("\n");
+  // Split so this file's own text doesn't read as a help test importing usage.ts.
+  const READS_USAGE = "import { usage } from " + '"./usage.ts";\n';
+  const BASE = {
+    "loops/routes.ts": [
+      "export const routes = [",
+      '  front("job", "dispatch", "loops/job.mjs", { help: "lines" }),',
+      '  ts("wait", "checks", "loops/arms.ts"),',
+      "];",
+      "",
+    ].join("\n"),
+    "loops/usage.ts": "export const usage = () => '';\n",
+    "loops/job.mjs": JOB(),
+    "loops/fmt.mjs": 'export const fmt = (a) => (a === "--json" ? 1 : 0);\n',
+    "loops/job.test.mjs": 'import { list } from "./job.mjs";\n',
+    "loops/fmt.test.mjs": 'import { fmt } from "./fmt.mjs";\n',
+    "loops/prd-help.test.mjs": READS_USAGE + 'usageIn("loops/job.mjs");\n',
+    "loops/help-other.test.mjs": READS_USAGE + 'usageIn("loops/report.mjs");\n',
+  };
+  /** BASE committed, then AFTER over it: repoDiffTests and check-plan's --script-tests against BASE. */
+  const picked = (after) => {
+    const dir = realpathSync(tempDir("check-tooling-help-"));
+    try {
+      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+      const commit = (files, m) => {
+        for (const [f, text] of Object.entries(files)) {
+          mkdirSync(join(dir, f, ".."), { recursive: true });
+          writeFileSync(join(dir, f), text);
+        }
+        git("add", "-A");
+        git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", m);
+      };
+      git("init", "-q", "-b", "main");
+      commit(BASE, "base");
+      commit(after, "change");
+      const tooling = repoDiffTests(dir, "HEAD~1");
+      const cli = new URL("./check-plan.mjs", import.meta.url).pathname;
+      const script = runGroup("node", [cli, "--script-tests", "--repo", dir, "--base", "HEAD~1"], {
+        input: Object.keys(after).join("\n") + "\n",
+        encoding: "utf8",
+        limit: 60,
+      });
+      return {
+        tooling: tooling?.mode === "narrow" ? tooling.tests : tooling,
+        script: script.stdout.split("\n")[1],
+      };
+    } finally {
+      removeTemp(dir);
+    }
+  };
+
+  it("selects loops/prd-help.test.mjs for a flag added to loops/job.mjs, not for a helper's or the logic's change", () => {
+    const flag = picked({ "loops/job.mjs": JOB(" --tail") });
+    expect(flag.tooling).toContain("loops/prd-help.test.mjs");
+    expect(flag.tooling).not.toContain("loops/help-other.test.mjs");
+    expect(flag.script).toContain("loops/prd-help.test.mjs");
+    for (const after of [
+      { "loops/fmt.mjs": 'export const fmt = (a) => (a === "--tail" ? 1 : 0);\n' },
+      { "loops/job.mjs": JOB("", "2") },
+    ]) {
+      const other = picked(after);
+      expect(other.tooling).not.toContain("loops/prd-help.test.mjs");
+      expect(other.script).not.toContain("loops/prd-help.test.mjs");
+    }
+  });
+});

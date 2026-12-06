@@ -22,7 +22,8 @@
 //     prints the blocks, or nothing (exit 1) when the plan has no such slice
 //   node slice-brief.mjs <n> <topic> --commit            (the plan on stdin)
 //     prints what the prompt's commit-subject line ends with: the slice's backlog
-//     ids, or, naming none, to ask the orchestrator (RISA-2002)
+//     ids (the plan's _Status_ "Commit ids per slice", else its Build line), or,
+//     naming none, to ask the orchestrator (RISA-2002, RISA-2394)
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { backlogIds } from "./config.mjs";
@@ -123,6 +124,77 @@ export function sliceItems(sectionText, ids) {
   const lead = /\*\*Build\b(.*?)\*\*/i.exec(line)?.[1] ?? "";
   const inLead = find(lead);
   return inLead.length ? inLead : find(line);
+}
+
+/**
+ * Slice n's backlog ids from the plan's _Status_, where an orchestrator keeps
+ * them under "Commit ids per slice": inline on the label line
+ * ("Commit ids per slice: 1 RISA-899 (+RISA-12), 2 RISA-900", entries split by
+ * commas), or, under a label that ends there (a heading or a line), as a list
+ * ("- Slice 2: RISA-900", "- 2 → RISA-900") or a table ("| 2 | RISA-900 |")
+ * (RISA-2394). Its rows run to the next heading or the blank line after them.
+ * A label carrying anything else reads no block: none beats a wrong id.
+ * @param {string} planText
+ * @param {number|string} n
+ * @param {{ pattern: string, lookupPattern?: string, normalize?: (id: string) => string }} [ids]
+ * @returns {string[]}
+ */
+export function statusItems(planText, n, ids) {
+  const lines = planText.split(/\r?\n/);
+  const hs = headings(lines);
+  const status = hs.find((o) => o.level >= 2 && norm(o.text) === "status");
+  if (!status) return [];
+  const end = sectionEnd(lines, hs, status);
+  let at = status.at + 1;
+  while (at < end && !/commit ids per slice/i.test(lines[at])) at++;
+  if (at >= end) return [];
+  ids ??= backlogIds();
+  const idRe = new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g");
+  const idsIn = (text) => [
+    ...new Set((text.match(idRe) ?? []).map((id) => (ids.normalize ? ids.normalize(id) : id))),
+  ];
+  const sliceOf = (text) => /^\s*(?:\*\*)?(?:slice\s+)?(\d+)\b/i.exec(text);
+  // The label line's own level, when it is a heading: its rows end at the next heading.
+  const labelHeading = hs.find((o) => o.at === at);
+  const label = /commit ids per slice/i.exec(lines[at]);
+  const after = lines[at].slice(label.index + label[0].length);
+  if (!labelHeading && idsIn(after).length) {
+    // Inline: "<n> RISA-a (+RISA-b)" entries split by commas outside parentheses.
+    for (const entry of after.replace(/^[\s*:—–-]+/, "").split(/[,;](?![^(]*\))/)) {
+      const m = sliceOf(entry);
+      if (m && Number(m[1]) === Number(n)) return idsIn(entry.slice(m[0].length));
+    }
+    return [];
+  }
+  // Anything else on the label line: the block after it may not be the id list.
+  if (!labelHeading && after.replace(/[\s*:—–-]/g, "")) return [];
+  let seen = false;
+  for (let i = at + 1; i < end; i++) {
+    const line = lines[i];
+    if (hs.some((o) => o.at === i && (!labelHeading || o.level <= labelHeading.level))) break;
+    if (!line.trim()) {
+      if (seen) break;
+      continue;
+    }
+    seen = true;
+    // The row's slice: the first number after a bullet, or in a table's first cell.
+    const cells = /^\s*\|/.test(line) ? line.split("|").slice(1) : null;
+    const head = cells ? (cells[0] ?? "") : line.replace(/^\s*(?:[-*]|\d+\.)\s+/, "");
+    const m = sliceOf(head);
+    if (!m || Number(m[1]) !== Number(n)) continue;
+    const found = idsIn(cells ? cells.slice(1).join("|") : head.slice(m[0].length));
+    if (found.length) return found;
+  }
+  return [];
+}
+
+/**
+ * The ids slice n's commits end with: the plan's _Status_ list of commit ids per
+ * slice, else its section's Build line (RISA-2002, RISA-2394).
+ */
+export function commitItems(planText, n, ids) {
+  const fromStatus = statusItems(planText, n, ids);
+  return fromStatus.length ? fromStatus : sliceItems(sliceSection(planText, n)?.text ?? "", ids);
 }
 
 /** What the prompt's commit-subject line ends with, for slice n and its items. */
@@ -317,7 +389,7 @@ function main(argv) {
   }
   const planText = readFileSync(0, "utf8");
   if (ci >= 0) {
-    process.stdout.write(`${commitTail(n, sliceItems(sliceSection(planText, n)?.text ?? ""))}\n`);
+    process.stdout.write(`${commitTail(n, commitItems(planText, n))}\n`);
     return 0;
   }
   let prdText = "";
