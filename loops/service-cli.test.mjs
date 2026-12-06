@@ -302,6 +302,32 @@ describe("risa service status in main, with copies", () => {
   });
 });
 
+describe("risa service status with a stale unit", () => {
+  it("flags a unit written for another checkout, naming the restart; a fresh restart clears it", async () => {
+    expect((await run(main, ["restart", "web"])).code).toBe(0);
+    started(main, "web");
+    const plist = join(root, "services", `${label}.plist`);
+    const old = join(root, "old-main");
+    writeFileSync(
+      plist,
+      readFileSync(plist, "utf8").replaceAll(`<string>${main}</string>`, `<string>${old}</string>`),
+    );
+    const stale = await run(main, ["status"]);
+    expect(stale.code).toBe(1);
+    const lines = stale.out.split("\n");
+    expect(lines[0]).toMatch(/^web {2}:5175 {2}up /);
+    expect(lines[1]).toMatch(/^ {2}unit stale: .*: risa service restart web$/);
+    expect(lines[1]).toContain(old);
+    expect(JSON.parse((await run(main, ["status", "--json"])).out)[0].drift).toContain(old);
+    expect((await run(main, ["restart", "web"])).code).toBe(0);
+    started(main, "web");
+    const fresh = await run(main, ["status"]);
+    expect(fresh.code, fresh.out).toBe(0);
+    expect(fresh.out).not.toContain("unit stale");
+    expect(JSON.parse((await run(main, ["status", "--json"])).out)[0].drift).toBeNull();
+  });
+});
+
 describe("bin/risa service", () => {
   it("prints the usage on --help", () => {
     const r = spawnSync(RISA, ["service", "--help"], { cwd: main, encoding: "utf8", env });
