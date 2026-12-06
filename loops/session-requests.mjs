@@ -45,7 +45,7 @@ import { dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
-import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "./keep-alive.mjs";
+import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "./dispatch/keep-alive.mjs";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "./notices.mjs";
 import { CLAUDE } from "./host.mjs";
 import {

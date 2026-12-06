@@ -20,7 +20,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.mjs";
 import { label, personaFor, poolOf, shortLabel } from "./flavor.mjs";
-import { hasRemoteControl, remoteNamesOf } from "./keep-alive.mjs";
+import { hasRemoteControl, remoteNamesOf } from "./dispatch/keep-alive.mjs";
 import { backlogRemoteOf } from "./session-requests.mjs";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
 import { recordVerdict } from "./skeptics.mjs";
