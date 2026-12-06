@@ -131,7 +131,8 @@ lease_group="" lease_joined=""
 # waiting mark (as the write one), "release:<marker>" in a release's hand-over
 # between moving the name aside and handing the lease on (as the write one),
 # "drop:<marker>" in a release between its look for joiners and the delete,
-# "hand:<marker>" in a hand-over before it publishes the joiner's name file.
+# "hand:<marker>" in a hand-over before it publishes the joiner's name file,
+# "over:<marker>" in a take-over of a stale lease before its group mutex.
 lease_test_hook=${RISA_LEASE_TEST_PAUSE:-}
 
 lease_valid_kind() { [[ $1 =~ ^[a-z][a-z0-9-]*$ ]]; }
@@ -541,7 +542,7 @@ lease_claim() {
   trap 'lease_deferred=TERM' TERM
   trap 'lease_deferred=INT' INT
   if _mkdir_excl "$2/$3"; then
-    [[ -z $lease_test_hook || $lease_test_hook == write:* || $lease_test_hook == mark:* || $lease_test_hook == release:* || $lease_test_hook == drop:* || $lease_test_hook == hand:* ]] || lease_test_pause "$lease_test_hook"
+    [[ -z $lease_test_hook || $lease_test_hook == write:* || $lease_test_hook == mark:* || $lease_test_hook == release:* || $lease_test_hook == drop:* || $lease_test_hook == hand:* || $lease_test_hook == over:* ]] || lease_test_pause "$lease_test_hook"
     lease_clock
     lease_kind=$1 lease_path=$2/$3 lease_n=$3 lease_started=$lease_now lease_from=""
     log=$(lease_result_log "$1")
@@ -582,8 +583,13 @@ lease_take_over() {
     # Under the group mutex, unless this take holds one already (its own
     # group's, from lease_group_lease), so a joiner can't release mid-hand-over.
     local own_lock=$lease_group_held
+    [[ $lease_test_hook != over:* ]] || lease_test_write_pause "${lease_test_hook#over:}"
     [[ -n $own_lock ]] || lease_release_lock "$d" "$1"
-    if [[ -f $d/name ]] && lease_hand_over "$d" "$d/name" "$1"; then
+    # Read again under it: a release (cleanup's release --pid of the dead
+    # holder) may have handed the lease to a live joiner meanwhile (RISA-2260).
+    if [[ ! -d $d ]] || lease_alive "$d" "$1"; then
+      [[ -n $own_lock ]] || lease_group_unlock
+    elif [[ -f $d/name ]] && lease_hand_over "$d" "$d/name" "$1"; then
       [[ -n $own_lock ]] || lease_group_unlock
       echo "Handing stale $1 lease $2 to a live taker that joined it: $(lease_line "$d")." >&2
     else
