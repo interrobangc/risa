@@ -6,7 +6,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks.mjs";
 import { thisMachine } from "../live-backend.mjs";
-import { standingMemory, waitedItems } from "../dispatch-pick.mjs";
+import { standingMemory, waitedItems } from "./dispatch-pick.mjs";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "../job.mjs";
 import { live as liveWait } from "../job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";

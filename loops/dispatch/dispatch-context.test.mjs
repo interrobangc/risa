@@ -25,7 +25,7 @@ import {
   rotationGate,
   runsPrdCommand,
 } from "./dispatch-context.ts";
-import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch-pick.mjs";
+import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.mjs";
 import { copyBacklog } from "../test-backlog-files.mjs";
 import { copyLoops } from "../test-loops-files.mjs";
 import "../config-fixture.mjs";

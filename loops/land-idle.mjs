@@ -11,7 +11,7 @@
 //     topic (by topic, or by the session's name) came after that landing. A
 //     refused or failed rotate (run-log.mjs noRotation: its opener failed, or
 //     --self saw no start) isn't one: the lane is still held. Then, with no slice
-//     worktree of the topic, no open question for it (dispatch-pick.mjs
+//     worktree of the topic, no open question for it (dispatch/dispatch-pick.mjs
 //     openQuestions, the pick's questionOf), idle by finish.mjs's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
 //     old) and nothing runnable (a standing row: rotate.mjs standingClose's
@@ -47,7 +47,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds } from "./config.mjs";
 import { rotationGate } from "./dispatch/dispatch-context.ts";
-import { openQuestions } from "./dispatch-pick.mjs";
+import { openQuestions } from "./dispatch/dispatch-pick.mjs";
 import { idleOf } from "./finish.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { parseRunLog } from "./metrics.mjs";
@@ -187,7 +187,7 @@ export function landIdleMin(env = process.env) {
  * The facts landIdleDecide reads. Never throws on a missing run log or heartbeat folder.
  * @param {{ main: string, env?: NodeJS.ProcessEnv, sessionsDir: string,
  *   records: { name: string, record: import("./sessions.mjs").SessionRecord, live: boolean }[],
- *   pickFacts: import("./dispatch-pick.mjs").PickFacts & { rows: any[], asks?: any[], worktrees?: { branch: string }[] },
+ *   pickFacts: import("./dispatch/dispatch-pick.mjs").PickFacts & { rows: any[], asks?: any[], worktrees?: { branch: string }[] },
  *   paused?: boolean, draining?: boolean, runLog?: string,
  *   claimed?: (topic: string) => string[] }} opts
  * @returns {LandIdleFacts}
@@ -258,7 +258,7 @@ export function gatherLandIdle(opts) {
  * none of its items claimed, and standingClose's reason (nothing runnable). The test
  * the land-idle backstop runs, shared with the stuck watch's ask (RISA-1124). Reads the
  * backlog through CLAIMED; never throws (unreadable: something may be runnable).
- * @param {import("./dispatch-pick.mjs").PickFacts & { rows?: any[], worktrees?: { branch: string }[] }} pickFacts
+ * @param {import("./dispatch/dispatch-pick.mjs").PickFacts & { rows?: any[], worktrees?: { branch: string }[] }} pickFacts
  * @param {string} topic
  * @param {{ claimed?: (topic: string) => string[], main?: string }} opts
  * @returns {string | null}

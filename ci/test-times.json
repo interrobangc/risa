@@ -138,7 +138,7 @@
     "loops/dispatch-no-row.test.mjs": 0.9,
     "loops/dispatch-outage-check.test.mjs": 26.1,
     "loops/dispatch-outage.test.mjs": 31.8,
-    "loops/dispatch-pick.test.mjs": 0,
+    "loops/dispatch/dispatch-pick.test.mjs": 0,
     "loops/dispatch-place.test.mjs": 10,
     "loops/dispatch-published.test.mjs": 0.6,
     "loops/dispatch-release.test.mjs": 0.1,

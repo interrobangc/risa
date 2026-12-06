@@ -22,7 +22,7 @@
 //     (`rm`) instead of opening a fresh session, or null to rotate as now
 //     (RISA-952: fixes-ui idled 4 h holding the one lane with only an item that
 //     waited on another topic). Decided by the dispatcher's own pick
-//     (dispatch-pick.mjs) on the facts as they'd be with the topic closed:
+//     (dispatch/dispatch-pick.mjs) on the facts as they'd be with the topic closed:
 //     nothing waiting; or the pick wouldn't start it even with a lane free (an
 //     After not done, a hot file a running topic shares, `hold`); or, with the
 //     real caps, fixes-urgent waits and would take the lane it frees, or the
@@ -86,7 +86,7 @@ import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.mjs";
 import { defaultDir, readRecord } from "./sessions.mjs";
 import { sliceStates } from "./landed.mjs";
-import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "./dispatch-pick.mjs";
+import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "./dispatch/dispatch-pick.mjs";
 import { urgentWaiting } from "./dispatch/urgent-hotfix.mjs";
 import { goText, spendGo } from "./dispatch/wave-min.mjs";
 
@@ -145,7 +145,7 @@ export const heldSlices = (/** @type {string} */ planText) =>
  * Why a standing topic's hand-over closes it rather than opening a fresh session, or null to rotate.
  * Call it only after a landing: no slice in flight, not mid-wave, nothing but docs past the
  * branch's last landing (rotate.sh checks those).
- * @param {import("./dispatch-pick.mjs").PickFacts} facts the dispatcher's (dispatch.mjs's gather)
+ * @param {import("./dispatch/dispatch-pick.mjs").PickFacts} facts the dispatcher's (dispatch.mjs's gather)
  * @param {string} topic
  * @param {{ claimed?: string[] }} [more] `claimed`: the ids of its items in-progress under its prd/ branch
  * @returns {string | null}
@@ -173,7 +173,7 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
   // The landed guard's facts (rule 8; gather's landedTopics): a landed-but-planned row starts in
   // neither pick, as in the dispatcher's own (RISA-1003: left out, the topic closed and restarted).
   const landed = facts.landed ?? {};
-  const whyOf = (/** @type {import("./dispatch-pick.mjs").Pick} */ p) =>
+  const whyOf = (/** @type {import("./dispatch/dispatch-pick.mjs").Pick} */ p) =>
     p.reasons.find((r) => r.topic === topic)?.why ?? p.why ?? "not started";
   // Alone, with a lane free: what keeps the pick from starting it, whatever else waits. The
   // fixes minimum is left out here (a running lane is no start): the test below weighs it.
@@ -221,14 +221,14 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
 /** standingClose's reason when the urgent topic has one item left. */
 export const LONE_URGENT_WHY = "one urgent item left: it goes to a hotfix";
 
-/** Whether TOPIC is the urgent topic with exactly one item waiting. @param {import("./dispatch-pick.mjs").PickFacts} facts @param {string} topic */
+/** Whether TOPIC is the urgent topic with exactly one item waiting. @param {import("./dispatch/dispatch-pick.mjs").PickFacts} facts @param {string} topic */
 export const loneLeft = (facts, topic) => topic === URGENT_TOPIC && urgentWaiting(facts).length === 1;
 
 /**
  * The go a hand-over that rotates (standingClose said WHY: null) spends, and the log's words for
  * it, or null: one below the wave minimum (RISA-1658), or the urgent topic's one item, a wave and
  * not a hotfix (RISA-1659).
- * @param {import("./dispatch-pick.mjs").PickFacts} facts @param {string} topic @param {string | null} why
+ * @param {import("./dispatch/dispatch-pick.mjs").PickFacts} facts @param {string} topic @param {string | null} why
  * @returns {{ go: import("./dispatch/wave-min.mjs").WaveGo, what: string } | null}
  */
 export function handOverGo(facts, topic, why) {
@@ -241,7 +241,7 @@ export function handOverGo(facts, topic, why) {
 
 /**
  * Whether TOPIC, a fixes topic other than fixes-urgent, has fewer than the wave minimum waiting.
- * @param {import("./dispatch-pick.mjs").PickFacts} facts @param {string} topic
+ * @param {import("./dispatch/dispatch-pick.mjs").PickFacts} facts @param {string} topic
  */
 export function belowWave(facts, topic) {
   if (topic === URGENT_TOPIC) return false;

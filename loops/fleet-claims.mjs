@@ -172,7 +172,7 @@ export function stale(/** @type {Claim} */ claim, /** @type {number} */ now) {
  * counts it out of the lane cap; its landed claim makes a non-standing row done. A
  * standing row ignores a landed claim; a done row stays done; MACHINE's own claims are
  * left alone. NOTES: one line per effect.
- * @template {import("./dispatch-pick.mjs").PickFacts} F
+ * @template {import("./dispatch/dispatch-pick.mjs").PickFacts} F
  * @param {F} facts @param {Claims | null | undefined} claims
  * @param {{ project: string, machine: string }} opts
  * @returns {{ facts: F, notes: string[] }}

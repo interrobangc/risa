@@ -2,7 +2,7 @@
 // offer, RISA-1194) as unit cases: the claim and the store's edits are injected fakes, the
 // pick the real one. All projects, machines, accounts and topics are fictional.
 import { describe, expect, it } from "vitest";
-import { pick } from "./dispatch-pick.mjs";
+import { pick } from "./dispatch/dispatch-pick.mjs";
 import {
   RENEW_MS,
   applyClaims,

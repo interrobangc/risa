@@ -22,7 +22,7 @@ import {
   pick,
   planRestartsKept,
   standingRun,
-} from "../dispatch-pick.mjs";
+} from "./dispatch-pick.mjs";
 import { drainSettings, stalledSessions } from "../drain.mjs";
 import { headlessKinds, laneCapOf, loadMachineConfig } from "../machine.mjs";
 import { belowWave } from "../rotate.mjs";
@@ -116,7 +116,7 @@ import type { Watcher } from "./watcher.ts";
 import type { Release } from "../releases.mjs";
 import type { PinMark } from "../landing/pin-bump.ts";
 import type { Ranks } from "../fleet-records.mjs";
-import type { Pick as DispatchPick } from "../dispatch-pick.mjs";
+import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
 
 /** The project's config, or null when it doesn't load (the orchestrator's model: today's). */

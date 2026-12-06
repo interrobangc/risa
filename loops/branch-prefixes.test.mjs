@@ -14,7 +14,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prdOf } from "./check-times.mjs";
-import { worktreeKind } from "./dispatch-pick.mjs";
+import { worktreeKind } from "./dispatch/dispatch-pick.mjs";
 import { parentOf } from "./inventory-facts.mjs";
 import { classify } from "./inventory.mjs";
 import { branchKind } from "./metrics.mjs";
