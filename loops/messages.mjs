@@ -19,8 +19,10 @@
 // RISA_CONSOLE_DIR (else ~/.risa/console/); otherwise it reads as a peer's message
 // marked an unverified console claim. Nothing is dropped.
 //
-// A console message to a recorded session other than `backlog` (console-direct) waits in
-// that session's own mailbox, `<main>/.loops/.messages-to/<session>/` (sessionMailbox),
+// A console message to a recorded session other than `backlog` and `coordinator`
+// (console-direct) waits in that session's own mailbox,
+// `<main>/.loops/.messages-to/<session>/` (sessionMailbox); `coordinator`'s is the project
+// mailbox, the one it reads (RISA-2383),
 // the same file format; it and its queued copy also keep `session`, the record's name.
 //
 // The backlog session's own folder (RISA-1761), `<main>/.loops/.messages-to/backlog/`
@@ -209,14 +211,14 @@ export const ownMailbox = (main, env = process.env) => env.RISA_MESSAGES_DIR || 
 const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
- * A recorded session's own mailbox (console-direct): `backlog`'s is the project's own
- * (ownMailbox), any other name's `<main>/.loops/.messages-to/<name>/`. The one place a
+ * A recorded session's own mailbox (console-direct): `backlog`'s and `coordinator`'s are
+ * the project's own (ownMailbox; the coordinator reads no other, RISA-2383), any other name's `<main>/.loops/.messages-to/<name>/`. The one place a
  * session's mailbox path is built. Throws a MessageError on a name that isn't a
  * session name (the records' rule).
  * @param {string} main @param {string} name @param {NodeJS.ProcessEnv} [env]
  */
 export function sessionMailbox(main, name, env = process.env) {
-  if (name === "backlog") return ownMailbox(main, env);
+  if (name === "backlog" || name === "coordinator") return ownMailbox(main, env);
   if (!SESSION_NAME.test(String(name ?? ""))) throw new MessageError(`not a session name: ${name}`);
   return join(main, ".loops", ".messages-to", name);
 }
