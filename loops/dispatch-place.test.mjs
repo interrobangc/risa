@@ -620,3 +620,65 @@ describe("a start the coordinator ordered whose new.sh fails", () => {
     expect(await twoTicks("user")).toEqual([]);
   });
 });
+
+// ---- a start the coordinator ordered whose tab fails (RISA-2277) ----------------
+
+describe("a start the coordinator ordered whose tab never opens or whose session ends at once", () => {
+  useDispatchRepo();
+
+  /** @type {NodeJS.ProcessEnv} */
+  let saved;
+  /** @type {string} */
+  let cwd;
+  beforeEach(() => {
+    saved = { ...process.env };
+    cwd = process.cwd();
+    process.chdir(fixtureMain);
+  });
+  afterEach(() => {
+    process.chdir(cwd);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+  /** TICKS ticks in this process on BY's wave go for t, the opener failing with EXIT: the mailbox messages. */
+  const ticks = async (/** @type {string} */ by, /** @type {number} */ n, /** @type {string} */ exit) => {
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const { writeGo } = await import(scripts("dispatch/wave-min.mjs"));
+    const env = { ...fixtureEnv, STUB_NEW_MAKE: "1", STUB_OPEN_FAIL: "prd-t", STUB_OPEN_EXIT: exit };
+    Object.assign(process.env, env);
+    writeGo(join(fixtureLoops, ".wave-go"), "t", { by, why: "one bug", at: "2026-12-06T00:00:00Z" });
+    setRows([{ topic: "t", state: "planned" }]);
+    /** @type {string[]} */
+    const told = [];
+    try {
+      for (let i = 0; i < n; i++)
+        await tick(pathsOf(fixtureMain, env), {
+          env,
+          say: () => {},
+          tell: (/** @type {string} */ t) => told.push(t),
+        });
+      return { told, goLeft: existsSync(join(fixtureLoops, ".wave-go", "t.json")) };
+    } finally {
+      rmSync(join(fixtureLoops, ".wave-go"), { recursive: true, force: true });
+      if (existsSync(join(fixtureLoops, "t")))
+        execFileSync("git", ["-C", fixtureMain, "worktree", "remove", "--force", join(fixtureLoops, "t")]);
+    }
+  };
+
+  it("a tab that never opens tells once over two ticks with the reason and keeps the go; a user's go tells none", async () => {
+    const r = await ticks("coordinator", 2, "1");
+    expect(calls("new")).toEqual(["prd t", "prd t"]);
+    expect(r.told).toHaveLength(1);
+    expect(r.told[0]).toContain("start t ");
+    expect(r.told[0]).toContain("no tab");
+    expect(r.goLeft).toBe(true);
+    expect((await ticks("user", 2, "1")).told).toEqual([]);
+  });
+
+  it("a session that ends at once (66) below the wave minimum tells once after its go is spent", async () => {
+    const r = await ticks("coordinator", 1, "66");
+    expect(r.goLeft).toBe(false);
+    expect(r.told).toHaveLength(1);
+    expect(r.told[0]).toContain("no tab");
+  });
+});

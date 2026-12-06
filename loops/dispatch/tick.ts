@@ -1138,6 +1138,8 @@ export function tick(
         return gone.ok ? `; ${name} removed` : `; removing ${name} ${result(gone)}`;
       };
       if (there.state === "stray") out(`  ${session}: ${there.clear()}`);
+      // Decided before spendGo (below) takes the go, so a spent go still names the coordinator.
+      const ordered = kind === "prd" && coordinatorOrdered(facts, topic);
       if (fresh) {
         const made = run("bash", [join(bin, "new.sh"), kind, topic], {
           cwd: p.main,
@@ -1149,7 +1151,7 @@ export function tick(
         const partial = !made.ok && existsSync(dir) ? undo(true) : "";
         out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}${made.ok ? "" : unplace()}`);
         // A start the coordinator ordered is told to its mailbox, once until the topic runs (RISA-2257).
-        if (!made.ok && kind === "prd" && coordinatorOrdered(facts, topic))
+        if (!made.ok && ordered)
           tellOnce(
             p,
             `start:${topic}`,
@@ -1241,6 +1243,16 @@ export function tick(
         // ended record; the worktree stays.
         restarted();
         out(`  ${session}: ${failed}started, but ended at once (${result(opened)}); its death counts`);
+        if (ordered)
+          tellOnce(
+            p,
+            `start:${topic}`,
+            [
+              `Your order to start ${topic} failed: its session started but ended at once (${result(opened)}); its death counts.`,
+              `Clears: read ${session}'s log for why it ended; the dispatcher reopens it as a death, and your go is spent (\`${toolCmd.prd} dispatch --wave-go ${topic} --by coordinator --why <text>\` gives another).`,
+            ].join("\n"),
+            { tell: tellTo(), out, now },
+          );
       } else {
         // The tab never opened: not a death. The worktree made for it goes, so it
         // holds no slot and a later tick starts again.
@@ -1248,6 +1260,16 @@ export function tick(
         // A start that never ran closed nothing: no parking on it, and its go stays.
         if (choice.action === "start") updateState(p.state, (s) => void delete s.standing?.[topic]);
         if (go) writeGo(p.waveGo, topic, go);
+        if (ordered)
+          tellOnce(
+            p,
+            `start:${topic}`,
+            [
+              `Your order to start ${topic} failed: ${neverOpened(opened)}.`,
+              `Clears: fix the tab opener; the dispatcher retries each tick, your go kept (\`${toolCmd.prd} dispatch --wave-go ${topic} --why none\` takes it back).`,
+            ].join("\n"),
+            { tell: tellTo(), out, now },
+          );
       }
       break;
     }
