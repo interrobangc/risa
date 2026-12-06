@@ -872,6 +872,7 @@ export function list(args, env, cwd, out) {
   if (hidden) out(`${hidden} ended: risa job list${mine ? " --mine" : ""} --all lists them\n`);
 }
 
+// eslint-disable-next-line no-control-regex -- the escape codes themselves (CSI, OSC, the two-byte ones)
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g;
 /** The bytes `tailLines` reads per step from the log's end. */
 const TAIL_CHUNK = 64 * 1024;
