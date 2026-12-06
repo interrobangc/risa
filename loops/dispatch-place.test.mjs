@@ -572,3 +572,51 @@ describe("a start on a .loops folder that isn't the topic's worktree", () => {
     }
   });
 });
+
+// ---- a start the coordinator ordered whose new.sh fails (RISA-2257) ---------------
+
+describe("a start the coordinator ordered whose new.sh fails", () => {
+  useDispatchRepo();
+
+  /** @type {NodeJS.ProcessEnv} */
+  let saved;
+  /** @type {string} */
+  let cwd;
+  beforeEach(() => {
+    saved = { ...process.env };
+    Object.assign(process.env, fixtureEnv, { STUB_NEW_FAIL: "1" });
+    cwd = process.cwd();
+    process.chdir(fixtureMain);
+  });
+  afterEach(() => {
+    process.chdir(cwd);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+  /** Two ticks in this process, on BY's wave go for t: the coordinator mailbox messages they send. */
+  const twoTicks = async (/** @type {string} */ by) => {
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const { writeGo } = await import(scripts("dispatch/wave-min.mjs"));
+    writeGo(join(fixtureLoops, ".wave-go"), "t", { by, why: "one bug", at: "2026-12-06T00:00:00Z" });
+    setRows([{ topic: "t", state: "planned" }]);
+    const env = { ...fixtureEnv, STUB_NEW_FAIL: "1" };
+    /** @type {string[]} */
+    const told = [];
+    for (let i = 0; i < 2; i++)
+      await tick(pathsOf(fixtureMain, env), {
+        env,
+        say: () => {},
+        tell: (/** @type {string} */ t) => told.push(t),
+      });
+    rmSync(join(fixtureLoops, ".wave-go"), { recursive: true, force: true });
+    return told;
+  };
+
+  it("tells the coordinator's mailbox once over two ticks, with new.sh's reason; a user's go tells none", async () => {
+    const told = await twoTicks("coordinator");
+    expect(calls("new")).toEqual(["prd t", "prd t"]);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("no room");
+    expect(await twoTicks("user")).toEqual([]);
+  });
+});

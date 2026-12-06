@@ -18,6 +18,8 @@ import { check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
+  coordinatorOrdered,
+  coordinatorTells,
   formatPick,
   pick,
   planRestartsKept,
@@ -48,7 +50,7 @@ import { heldText } from "../../backlog/registry.mjs";
 import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../release-cycle.mjs";
 import { readReadings } from "../usage.mjs";
-import { inboxStore, loadConfig } from "../config.mjs";
+import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
 import {
   HELPER_SESSION,
   OWN_ROOT,
@@ -71,11 +73,14 @@ import {
   landerStep,
   processLines,
   pushStep,
+  mailboxTell,
   requestStep,
   watchStep,
   settleKeepAnswers,
   stuckStep,
+  tellOnce,
 } from "./steps.ts";
+import type { Tell } from "./steps.ts";
 import { holdStep } from "./drain.ts";
 import { finishStep, hubPinMarks, landIdleStep, pinRefusalStep, pinStep } from "./resume.ts";
 import {
@@ -171,6 +176,8 @@ export function tick(
     outage = outageCheck as typeof outageCheck | null,
     backlogHub = backlogOnHubOf,
     toolRoot = OWN_ROOT,
+    // The coordinator's mailbox (RISA-2257): message.mjs's send to this project's own unless given.
+    tell = null as Tell | null,
   } = {},
 ) {
   const lines = [];
@@ -225,6 +232,7 @@ export function tick(
   }
   const { facts, records } = g;
   const now = facts.now;
+  const tellTo = () => tell ?? mailboxTell(p, env);
   if (!dryRun && g.state.hubDown) updateState(p.state, (s) => void delete s.hubDown);
 
   if (!dryRun) {
@@ -241,6 +249,18 @@ export function tick(
     // The standing memory brought up to this tick's facts (RISA-1569): parked, kept or forgotten.
     if (JSON.stringify(g.standing) !== JSON.stringify(g.state.standing ?? {}))
       updateState(p.state, (s) => void (s.standing = g.standing));
+    // The coordinator's messages (RISA-2257): a key whose cause passed goes, and a start it
+    // ordered that is parked on another topic's hot files is told to its mailbox once.
+    const told = coordinatorTells(g.state.coordinatorTold, facts);
+    if (JSON.stringify(told.told) !== JSON.stringify(g.state.coordinatorTold ?? {}))
+      updateState(p.state, (s) => {
+        s.coordinatorTold = told.told;
+        if (Object.keys(told.told).length === 0) delete s.coordinatorTold;
+      });
+    for (const t of told.due) {
+      out(`${t.topic}: parked on a start the coordinator ordered`);
+      tellOnce(p, t.key, t.text, { tell: tellTo(), out, now });
+    }
     // The pause that lifts when its item ships (--pause --until), before the pick.
     if (facts.paused && g.state.paused?.until) holdStep(p, g, { env, out, list: releases });
     // The pin bump's refusals, before the work switch and home gate (pinRefusalStep); its
@@ -1128,6 +1148,17 @@ export function tick(
         // managed record holds a slot as one opened by hand; a later tick retries.
         const partial = !made.ok && existsSync(dir) ? undo(true) : "";
         out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}${made.ok ? "" : unplace()}`);
+        // A start the coordinator ordered is told to its mailbox, once until the topic runs (RISA-2257).
+        if (!made.ok && kind === "prd" && coordinatorOrdered(facts, topic))
+          tellOnce(
+            p,
+            `start:${topic}`,
+            [
+              `Your order to start ${topic} failed: new.sh ${kind} ${topic} ${result(made)}.`,
+              `Clears: fix what new.sh says; the dispatcher retries each tick, your go kept (\`${toolCmd.prd} dispatch --wave-go ${topic} --why none\` takes it back).`,
+            ].join("\n"),
+            { tell: tellTo(), out, now },
+          );
         if (!made.ok) break;
       }
       // The account it opens on (headroomAccount): every launch of the session, rotations
@@ -1235,6 +1266,17 @@ export function tick(
       out(
         `  hotfix-${name} for ${item}: ${result(r)}${r.ok ? "" : `; ${item} is left waiting, a later tick retries`}`,
       );
+      // Told to the coordinator's mailbox, once while the item stays the lone one (RISA-2257).
+      if (!r.ok)
+        tellOnce(
+          p,
+          `hotfix:${name}`,
+          [
+            `The dispatcher's hotfix-${name} for urgent ${item} didn't open: ${result(r)}.`,
+            `Clears: fix that; a later tick retries, or open it yourself: \`${toolCmd.prd} hotfix ${name} --item ${item} --by coordinator --open\`.`,
+          ].join("\n"),
+          { tell: tellTo(), out, now },
+        );
       break;
     }
     case "reopen": {

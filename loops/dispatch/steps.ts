@@ -623,6 +623,33 @@ export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEn
 }
 
 /**
+ * Tells the coordinator's mailbox TEXT once per KEY (RISA-2257): a start it ordered that parked or
+ * failed, or the dispatcher's urgent hotfix that didn't open. The key goes in the dispatcher's
+ * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
+ * (its line says so); dispatch-pick.mjs coordinatorTells drops it once its cause passed.
+ * Returns whether it sent.
+ */
+export function tellOnce(
+  p: ReturnType<typeof pathsOf>,
+  key: string,
+  text: string,
+  { tell, out, now }: { tell: Tell; out: (l: string) => void; now: number },
+) {
+  if (readState(p.state).coordinatorTold?.[key]) return false;
+  updateState(p.state, (s) => {
+    s.coordinatorTold = { ...s.coordinatorTold, [key]: new Date(now).toISOString() };
+  });
+  try {
+    tell(text);
+    out(`  ${key}: told the coordinator's mailbox`);
+    return true;
+  } catch (e) {
+    out(`  ${key}: its coordinator message failed: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
+
+/**
  * Tells the coordinator's mailbox TEXT about R, a request it filed; a failed send is
  * noted on R (tellFailed), as a failed notice is (RISA-2230). Returns whether it sent.
  */
