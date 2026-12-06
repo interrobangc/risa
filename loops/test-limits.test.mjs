@@ -22,22 +22,23 @@ const root = tempDir("risa-test-limits-");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("testLimits", () => {
-  it("keeps today's 20 s test and 10 s hook limits at a low or unread load", () => {
-    expect(BASE).toEqual({ testTimeout: 20_000, hookTimeout: 10_000 });
+  // RISA-2300: a cold PGlite boot and migrate in a beforeAll took up to 21 s on a slow CI shard.
+  it("keeps the 20 s test and 60 s hook limits at a low or unread load", () => {
+    expect(BASE).toEqual({ testTimeout: 20_000, hookTimeout: 60_000 });
     for (const load of [null, undefined, 0, 3, 15]) {
-      expect(testLimits({ load })).toEqual({ testTimeout: 20_000, hookTimeout: 10_000, scale: 1 });
+      expect(testLimits({ load })).toEqual({ testTimeout: 20_000, hookTimeout: 60_000, scale: 1 });
     }
-    expect(testLimits()).toMatchObject({ testTimeout: 20_000, hookTimeout: 10_000 });
+    expect(testLimits()).toMatchObject({ testTimeout: 20_000, hookTimeout: 60_000 });
   });
 
   // RISA-1096: the run adds its own load after the config reads it, so the limits rise twice as steeply.
   it("rises with the load twice as steeply as the check budget, at most five times", () => {
     expect(STEEP).toEqual({ slope: 2, max: 5 });
-    expect(testLimits({ load: 30 })).toEqual({ testTimeout: 60_000, hookTimeout: 30_000, scale: 3 });
-    expect(testLimits({ load: 22.5 })).toMatchObject({ testTimeout: 40_000, hookTimeout: 20_000 });
-    expect(testLimits({ load: 38 })).toMatchObject({ testTimeout: 81_333, hookTimeout: 40_667 });
+    expect(testLimits({ load: 30 })).toEqual({ testTimeout: 60_000, hookTimeout: 180_000, scale: 3 });
+    expect(testLimits({ load: 22.5 })).toMatchObject({ testTimeout: 40_000, hookTimeout: 120_000 });
+    expect(testLimits({ load: 38 })).toMatchObject({ testTimeout: 81_333, hookTimeout: 244_000 });
     expect(testLimits({ load: 35 }).testTimeout).toBeGreaterThan(testLimits({ load: 20 }).testTimeout);
-    expect(testLimits({ load: 200 })).toEqual({ testTimeout: 100_000, hookTimeout: 50_000, scale: 5 });
+    expect(testLimits({ load: 200 })).toEqual({ testTimeout: 100_000, hookTimeout: 300_000, scale: 5 });
     for (const load of [20, 22.5, 30, 38]) expect(testScale(load)).toBeCloseTo(1 + 2 * (loadScale(load) - 1));
     for (const load of [20, 38, 90]) expect(testScale(load)).toBeGreaterThan(loadScale(load));
   });
@@ -118,12 +119,12 @@ describe("testLoad", () => {
     for (const bad of ["", "busy", "1 -2 3"]) expect(peakLoad(bad)).toBeNull();
     expect(testLimits({ load: peakLoad("50 14 8") })).toEqual({
       testTimeout: 100_000,
-      hookTimeout: 50_000,
+      hookTimeout: 300_000,
       scale: 5,
     });
     expect(testLimits({ load: peakLoad("3 4 5") })).toEqual({
       testTimeout: 20_000,
-      hookTimeout: 10_000,
+      hookTimeout: 60_000,
       scale: 1,
     });
   });
@@ -213,14 +214,14 @@ describe("vitest.config.mjs", () => {
 
   it("gives every project today's limits at a low load and raised ones at a high load", () => {
     expect(limits("4")).toEqual([
-      ["core:unit", 20_000, 10_000],
-      ["tooling:unit", 20_000, 10_000],
-      ["tooling:browser", 20_000, 10_000],
+      ["core:unit", 20_000, 60_000],
+      ["tooling:unit", 20_000, 60_000],
+      ["tooling:browser", 20_000, 60_000],
     ]);
     expect(limits("30")).toEqual([
-      ["core:unit", 60_000, 30_000],
-      ["tooling:unit", 60_000, 30_000],
-      ["tooling:browser", 60_000, 30_000],
+      ["core:unit", 60_000, 180_000],
+      ["tooling:unit", 60_000, 180_000],
+      ["tooling:browser", 60_000, 180_000],
     ]);
   });
 
@@ -232,8 +233,8 @@ describe("vitest.config.mjs", () => {
     expect(workers("15", one)).toBeNull();
     expect(workers("38", one)).toBe(testWorkers({ load: 38, cores, slots: 1 }));
     if (cores > 3) expect(workers("38", one)).toBeLessThan(cores - 1);
-    expect(limits("38")[0]).toEqual(["core:unit", 81_333, 40_667]);
-    expect(limits("10")[0]).toEqual(["core:unit", 20_000, 10_000]);
+    expect(limits("38")[0]).toEqual(["core:unit", 81_333, 244_000]);
+    expect(limits("10")[0]).toEqual(["core:unit", 20_000, 60_000]);
   });
 
   // RISA-1275: the check slots (else 2) share the cores even at a low load.
@@ -252,8 +253,8 @@ describe("vitest.config.mjs", () => {
   it("raises them at a 1-minute load of 50 on the machine even while the 5-minute is low", () => {
     const file = join(root, "loadavg-config");
     writeFileSync(file, "50.00 14.00 8.00");
-    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file })) expect([t, h]).toEqual([100_000, 50_000]);
+    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file })) expect([t, h]).toEqual([100_000, 300_000]);
     writeFileSync(file, "3.00 4.00 5.00");
-    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file })) expect([t, h]).toEqual([20_000, 10_000]);
+    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file })) expect([t, h]).toEqual([20_000, 60_000]);
   });
 });
