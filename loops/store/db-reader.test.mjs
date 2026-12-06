@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbMain } from "../db-cli.mjs";
 import { READ_URL_FILE, reader, readerSteps } from "./db-reader.ts";
-import { HBA_LINE, READER_HBA_LINE } from "./db-setup.ts";
+import { HBA_LINE, readerHbaLine } from "./db-setup.ts";
 import { testTempDir } from "../test-temp.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";
@@ -27,8 +27,9 @@ const READY = {
 /**
  * A fictional hub's machine: HOME (with or without the URL file), pg_hba.conf in a temp
  * folder, and RUN answering psql's reads from STATE.
+ * HBA: whether pg_hba.conf holds the reader's `fleet` line; URL: the hub's.
  * @param {Partial<{ schema: boolean, role: boolean, grants: boolean, hba: boolean,
- *   urlFile: boolean, superuser: string | null }>} [over]
+ *   urlFile: boolean, superuser: string | null, url: string }>} [over]
  */
 function hub(over = {}) {
   const s = {
@@ -38,11 +39,12 @@ function hub(over = {}) {
     hba: false,
     urlFile: false,
     superuser: /** @type {string | null} */ ("t"),
+    url: HUB,
     ...over,
   };
   const home = testTempDir("db-reader-home-");
   const hbaFile = join(testTempDir("db-reader-pg-"), "pg_hba.conf");
-  writeFileSync(hbaFile, `local all all trust\n${HBA_LINE}\n${s.hba ? `${READER_HBA_LINE}\n` : ""}`);
+  writeFileSync(hbaFile, `local all all trust\n${HBA_LINE}\n${s.hba ? `${readerHbaLine("fleet")}\n` : ""}`);
   if (s.urlFile) {
     mkdirSync(join(home, ".risa"), { recursive: true });
     writeFileSync(join(home, READ_URL_FILE), "postgres://fleet_read:old@100.101.102.103:5433/fleet\n", {
@@ -70,7 +72,7 @@ function hub(over = {}) {
   const lines = [];
   /** @type {string[]} */
   const errs = [];
-  const env = { HOME: home, RISA_HUB_URL: HUB, RISA_MACHINE_CONFIG: "", PATH: "/nowhere", PGPASSWORD: "x" };
+  const env = { HOME: home, RISA_HUB_URL: s.url, RISA_MACHINE_CONFIG: "", PATH: "/nowhere", PGPASSWORD: "x" };
   const opts = {
     run,
     env,
@@ -148,7 +150,7 @@ describe("reader", () => {
     expect(m.calls.some((c) => c.input?.includes(secret))).toBe(true);
     expect(m.calls.some((c) => c.input?.includes('create role "fleet_read" login'))).toBe(true);
     expect(m.calls.some((c) => c.input?.includes("alter default privileges for role"))).toBe(true);
-    expect(readFileSync(m.hbaFile, "utf8").split("\n")).toContain(READER_HBA_LINE);
+    expect(readFileSync(m.hbaFile, "utf8").split("\n")).toContain(readerHbaLine("fleet"));
     expect(m.calls.some((c) => c.input?.includes("pg_reload_conf"))).toBe(true);
     // Psql on the local socket, in the hub's database and port, with no PG variable.
     for (const c of m.calls) expect(c.args.join(" ")).toMatch(/-p 5433 -d fleet/);
@@ -164,6 +166,27 @@ describe("reader", () => {
     expect(m.lines.filter((l) => l.startsWith("did: ")).length).toBe(did);
     const reloads = m.calls.filter((c) => c.input?.includes("pg_reload_conf")).length;
     expect(reloads).toBe(_id === "hba" ? 1 : 0);
+  });
+
+  it("adds the line for the hub URL's database (risa), though the fleet line is there; then ok", async () => {
+    const m = hub({
+      role: true,
+      grants: true,
+      hba: true,
+      urlFile: true,
+      url: HUB.replace(/\/fleet$/, "/risa"),
+    });
+    expect(await reader({ ...m.opts, dryRun: true })).toBe(0);
+    expect(m.lines.filter((l) => l.startsWith("would: "))).toHaveLength(2);
+    expect(await reader(m.opts)).toBe(0);
+    expect(readFileSync(m.hbaFile, "utf8").split("\n")).toContain(
+      "host risa fleet_read 100.64.0.0/10 scram-sha-256",
+    );
+    expect(m.calls.filter((c) => c.input?.includes("pg_reload_conf"))).toHaveLength(1);
+    m.lines.length = 0;
+    expect(await reader(m.opts)).toBe(0);
+    expect(m.lines.every((l) => l.startsWith("ok: "))).toBe(true);
+    expect(m.calls.filter((c) => c.input?.includes("pg_reload_conf"))).toHaveLength(1);
   });
 
   it("keeps an existing role's password: no statement names one, the file left as it is", async () => {
