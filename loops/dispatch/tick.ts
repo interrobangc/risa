@@ -63,15 +63,7 @@ import {
 } from "./base.ts";
 import { countRestart, projectName, readState, undeliveredIds, updateState } from "./state.ts";
 import { backlog, fleetModule, homeModule, run } from "./run.ts";
-import {
-  designStep,
-  doneTopicsFor,
-  endSuperseded,
-  gather,
-  noPushWhy,
-  noRowLines,
-  pushLineOf,
-} from "./facts.ts";
+import { doneTopicsFor, endSuperseded, gather, noPushWhy, noRowLines, pushLineOf } from "./facts.ts";
 import {
   contextStep,
   inboxReportStep,
@@ -516,12 +508,6 @@ export function tick(
       needsTab: () => !headlessHere(env).includes("prd"),
       why: "iTerm looks hung, so tab opens wait",
     });
-  // A design topic waiting only on its review: its backlog session hears, once per plan.
-  try {
-    for (const l of designStep(p, choice, pickFacts, { dryRun, env, now: facts.now })) out(l);
-  } catch (e) {
-    out(`design: ${e instanceof Error ? e.message : String(e)}`);
-  }
   // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
