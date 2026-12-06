@@ -1,5 +1,5 @@
 // The lander's land seam (fix-lander slice 6, PRD _The steps_ 7 to 10): the wave's PR, Codex's
-// verdict, the landing and the work after it. It decides nothing: loops/lander-plan.mjs chooses
+// verdict, the landing and the work after it. It decides nothing: loops/dispatch/lander-plan.ts chooses
 // each step and reads each job's end; these handlers start the jobs and do the parts.
 //
 //   steps.codex       a job of `risa review <topic> --wait` (its exit is the verdict)
@@ -22,7 +22,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { lastLanding } from "./landed.mjs";
-import { LINES_KEPT, writeStatusRows } from "./lander-plan.mjs";
+import { LINES_KEPT, writeStatusRows } from "./dispatch/lander-plan.ts";
 import { writeWave } from "./dispatch/lander-store.ts";
 import { fileMeasure, measureDue } from "./dispatch/lander-measure.ts";
 import { readRunLog } from "./report.mjs";

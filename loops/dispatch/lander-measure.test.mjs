@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as landSeam from "../lander-land.mjs";
 import { CHECKPOINT_LINE, fileMeasure, landerTopics, measureDue } from "./lander-measure.ts";
-import { newWave, nextSteps, applyResult } from "../lander-plan.mjs";
+import { newWave, nextSteps, applyResult } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
 import { doJob } from "../lander.mjs";
 import { appendEvent } from "../run-log.mjs";

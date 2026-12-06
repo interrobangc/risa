@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import * as reg from "../backlog/registry.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HubDown } from "./hub-db.mjs";
-import { newWave } from "./lander-plan.mjs";
+import { newWave } from "./dispatch/lander-plan.ts";
 import { commands } from "./lander-start.mjs";
 import { readMarker, readWave, writeWave } from "./dispatch/lander-store.ts";
 import { claimPending, processOf, readRecord, writeRecord } from "./sessions.mjs";
