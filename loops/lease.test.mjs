@@ -1548,6 +1548,25 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     expect(c.status, c.err).toBe(0);
   });
 
+  it("takes over another worktree's stale lease under its own kind's group lock, at once", async () => {
+    // No lease root to fall back on: a group lock taken under any other kind's directory fails.
+    const extra = {
+      RISA_BROWSER_SLOTS: "1",
+      RISA_BROWSER_LEASES: join(root, "stale-kind"),
+      [ROOT_VAR]: join(root, "no-root"),
+    };
+    const a = start(["hold", "browser", "--worktree", "wt-stale", "--label", "suite"], extra);
+    await until(() => holdLine(a));
+    a.child.kill("SIGKILL");
+    await a.exit;
+    const other = spawn("sleep", ["30"]);
+    children.push(other);
+    const t0 = Date.now();
+    const c = cli(["take", "browser", "--wait", "0", "--pid", String(other.pid)], extra);
+    expect(c.status, c.err).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(3_000);
+  });
+
   it("reads the results since a killed holder's lease was taken while a joiner runs on", async () => {
     const log = join(root, "join-run-log.jsonl");
     const extra = { RISA_BROWSER_LEASES: join(root, "join-from"), RISA_RUN_LOG: log };
