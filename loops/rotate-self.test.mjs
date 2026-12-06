@@ -650,6 +650,8 @@ describe("pnpm prd rotate --self", () => {
       );
       expect(old.out).not.toContain("did not start");
       expect(record("backlog")).toMatchObject({ pid: old.pid, rotating: true });
+      // The tab's line names this rotate --self as its waiter, alive as the tab opened (RISA-2216).
+      expect(stateFile("waiter.args")).toMatch(/rotate\.sh/);
       await finish(old);
     });
   });
