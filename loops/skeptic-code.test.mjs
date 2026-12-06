@@ -1,13 +1,12 @@
 // The code-review record and its brief (skeptic-placement): the store's `code` kind, its
 // rounds against a throwaway git repo, and `skeptic record` / `brief code` run in that
 // repo with RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic.
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { markLanded } from "./land-skeptic.mjs";
 import { codeBriefRefusal, codeRound, formatRecords, listRecords, recordVerdict } from "./skeptics.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic.mjs");
 const TIP = "a".repeat(40);
@@ -62,7 +61,7 @@ describe("the code record", () => {
 
 describe("rounds and the brief, in a repo", () => {
   const git = (...a) => {
-    const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };
@@ -75,7 +74,7 @@ describe("rounds and the brief, in a repo", () => {
   const run = (...args) => {
     const env = { ...process.env, RISA_SKEPTIC_DIR: dir, BACKLOG_BY: "" };
     delete env.RISA_SESSION;
-    const r = spawnSync(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
+    const r = runGroup(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
   const evidence = (text) => {
@@ -118,7 +117,7 @@ describe("rounds and the brief, in a repo", () => {
   beforeAll(() => {
     // The fixture's trunk is dev: a topic branch off it with a wave, a fix on it, and a later wave.
     repo = mkdtempSync(join(root, "repo-"));
-    spawnSync("git", ["-C", repo, "init", "-q", "-b", "dev"]);
+    runGroup("git", ["-C", repo, "init", "-q", "-b", "dev"]);
     for (const [k, v] of [
       ["user.email", "test@example.com"],
       ["user.name", "Test"],

@@ -117,7 +117,8 @@ describe("land.sh's --force and --no-review", () => {
   });
 
   it("--skeptic and --by-user need a flag to cover, and not both", () => {
-    expect(seam(["--by-user"]).stderr).toContain("go with --force or --no-review");
+    // (--by-user alone passes a topic wave's code review: land-code-gate.test.mjs.)
+    expect(seam(["--skeptic", "s1"]).stderr).toContain("go with --force or --no-review");
     expect(seam(["--force", "--by-user", "--skeptic", "s1"]).stderr).toContain("not both");
   });
 

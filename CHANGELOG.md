@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Codex is asked only by fix topics and hotfixes:** `risa prd pr` comments `@codex review` on each push's PR for a `hotfix/` branch or a `standing` row's branch (a failed ask warns; the PR stays open); a topic's PR asks nothing and says its code review (`risa prompt skeptic code`) gates it. Turn off Codex's automatic PR review on GitHub once, on this release (RISA-2207).
+- **Topic waves land on a code-review go for their tip, and Codex no longer gates them:** `risa land` refuses a `prd/` branch whose row isn't `standing` (no registry or no row counts as one), its diff not Markdown only, without a code record (`risa prompt skeptic code`, then `skeptic record --kind code`) whose `go` or `override` names its tip, or a go on an older tip with only trunk merges and docs commits since; `--by-user` passes it, noted in the report, and the refusal (cause `code-review`) names the review to run. A topic PR whose head isn't the local tip is pushed (never forced). Fix topics (`standing`) and hotfixes keep Codex's gate. A project records a code review on each wave's tip before it lands (RISA-2207).
 
 ## v0.13.0
 
