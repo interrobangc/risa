@@ -17,9 +17,13 @@ tester.run("run-group", plugin.rules["run-group"], {
 });
 
 tester.run("fixture-copy", plugin.rules["fixture-copy"], {
-  valid: [`cpSync(src, dest);`],
+  valid: [`cpSync(src, dest);`, `for (const d of ["bin", "ci"]) cpSync(join(HERE, d), join(repo, d));`],
   invalid: [
     { code: `cpSync(join(ROOT, "loops"), dest);`, errors: [{ messageId: "fixtureCopy" }] },
     { code: `copyFileSync("backlog/x.mjs", d);`, errors: [{ messageId: "fixtureCopy" }] },
+    {
+      code: `for (const d of ["bin", "loops", "ci"]) cpSync(join(HERE, d), join(repo, d));`,
+      errors: [{ messageId: "fixtureCopy" }],
+    },
   ],
 });

@@ -1,12 +1,12 @@
 // lint-rules.mjs: Risa's local ESLint plugin, two rules over test files
-// (eslint.config.mjs turns them on for *.test.mjs and *.test.ts).
+// (eslint.config.mjs turns them on for *.test.mjs).
 //   risa/run-group: a test starts child processes through runGroup or
 //     spawnGroup (loops/test-temp.mjs), so nothing outlives a killed test; an
 //     import or require of node:child_process is flagged.
 //   risa/fixture-copy: a test copies loops/ and backlog/ through copyLoops,
 //     copyLoopsFolders or copyBacklog, never a list of its own; a copyFileSync,
 //     cpSync or cp call whose arguments hold a "loops" or "backlog" path
-//     literal is flagged.
+//     literal, or a for-of variable over an array holding one, is flagged.
 // KNOWN_EXCEPTIONS lists the test files that broke each rule when it landed;
 // the config turns the rule off for them. The list only shrinks.
 
@@ -20,20 +20,66 @@ const isFixturePath = (value) =>
 
 /**
  * Whether a node, or any node under it, is a string literal naming loops/ or
- * backlog/ (a template literal counts by its fixed parts' first piece).
+ * backlog/ (a template literal counts by its fixed parts' first piece). An
+ * identifier counts by what `bound` returns for it: the array entries a for-of
+ * walks it through.
  * @param {any} node
+ * @param {(id: any) => any[]} bound
  * @returns {boolean}
  */
-const holdsFixturePath = (node) => {
+const holdsFixturePath = (node, bound) => {
   if (!node || typeof node.type !== "string") return false;
   if (node.type === "Literal") return isFixturePath(node.value);
   if (node.type === "TemplateLiteral" && node.expressions.length === 0)
     return isFixturePath(node.quasis[0]?.value.cooked);
+  if (node.type === "Identifier") return bound(node).some((entry) => holdsFixturePath(entry, () => []));
   for (const [key, child] of Object.entries(node)) {
     if (key === "parent" || key === "loc" || key === "range") continue;
-    if (Array.isArray(child) ? child.some(holdsFixturePath) : holdsFixturePath(child)) return true;
+    const kids = Array.isArray(child) ? child : [child];
+    if (kids.some((kid) => holdsFixturePath(kid, bound))) return true;
   }
   return false;
+};
+
+/**
+ * The variable an identifier names, from the scope it is read in outward.
+ * @param {any} scope
+ * @param {string} name
+ */
+const findVariable = (scope, name) => {
+  for (let s = scope; s; s = s.upper) {
+    const found = s.set.get(name);
+    if (found) return found;
+  }
+  return undefined;
+};
+
+/**
+ * The entries of an array literal, or of the const array an identifier names.
+ * @param {any} scope
+ * @param {any} node
+ * @returns {any[]}
+ */
+const arrayEntries = (scope, node) => {
+  if (node?.type === "ArrayExpression") return node.elements;
+  if (node?.type !== "Identifier") return [];
+  const def = findVariable(scope, node.name)?.defs[0];
+  if (def?.type !== "Variable" || def.parent.kind !== "const") return [];
+  return def.node.init?.type === "ArrayExpression" ? def.node.init.elements : [];
+};
+
+/**
+ * The entries a for-of binding walks: `for (const d of ["loops", …])` or of a
+ * const array; nothing for any other binding.
+ * @param {any} scope
+ * @param {any} id
+ * @returns {any[]}
+ */
+const forOfEntries = (scope, id) => {
+  const def = findVariable(scope, id.name)?.defs[0];
+  const loop = def?.type === "Variable" ? def.parent.parent : undefined;
+  if (loop?.type !== "ForOfStatement" || loop.left !== def.parent) return [];
+  return arrayEntries(scope, loop.right);
 };
 
 /** @param {any} callee */
@@ -97,7 +143,11 @@ const fixtureCopy = {
       /** @param {any} node */
       CallExpression(node) {
         const name = calleeName(node.callee);
-        if (name && COPY_CALLS.has(name) && node.arguments.some(holdsFixturePath))
+        if (!name || !COPY_CALLS.has(name)) return;
+        const scope = context.sourceCode.getScope(node);
+        /** @param {any} id */
+        const bound = (id) => forOfEntries(scope, id);
+        if (node.arguments.some((/** @type {any} */ arg) => holdsFixturePath(arg, bound)))
           context.report({ node, messageId: "fixtureCopy" });
       },
     };
@@ -396,12 +446,15 @@ export const KNOWN_EXCEPTIONS = {
     "release/ship.test.mjs",
   ],
   "fixture-copy": [
+    "backlog/origin.test.mjs",
     "loops/backlog-lock.test.mjs",
     "loops/config-folder-sh.test.mjs",
     "loops/context-hook-link.test.mjs",
     "loops/coordinator-prompt.test.mjs",
     "loops/coordinator-session.test.mjs",
+    "loops/dev-sync.test.mjs",
     "loops/dispatch/load-gate.test.mjs",
+    "loops/dispatch/queue.test.mjs",
     "loops/drain.test.mjs",
     "loops/finish-cli.test.mjs",
     "loops/finish-tick.test.mjs",
@@ -410,6 +463,8 @@ export const KNOWN_EXCEPTIONS = {
     "loops/headless-side.test.mjs",
     "loops/headless-slice.test.mjs",
     "loops/headless.test.mjs",
+    "loops/home.test.mjs",
+    "loops/install.test.mjs",
     "loops/job-agent.test.mjs",
     "loops/lander-start.test.mjs",
     "loops/ls.test.mjs",
@@ -417,9 +472,13 @@ export const KNOWN_EXCEPTIONS = {
     "loops/new.test.mjs",
     "loops/notices.test.mjs",
     "loops/peers.test.mjs",
+    "loops/pin-target.test.mjs",
+    "loops/prd-help.test.mjs",
     "loops/prompt-store.test.mjs",
     "loops/prompt.test.mjs",
     "loops/review.test.mjs",
+    "loops/rm-ledger.test.mjs",
+    "loops/route-golden.test.mjs",
     "loops/session-headless-resume.test.mjs",
     "loops/session-memory.test.mjs",
     "loops/session.test.mjs",

@@ -2,7 +2,9 @@ import js from "@eslint/js";
 import globals from "globals";
 import { KNOWN_EXCEPTIONS, plugin as risa } from "./loops/lint-rules.mjs";
 
-const TEST_FILES = ["**/*.test.mjs", "**/*.test.ts"];
+// No *.test.ts: the config has no TypeScript parser, so a .test.ts with type
+// syntax would fail lint with a parse error.
+const TEST_FILES = ["**/*.test.mjs"];
 
 export default [
   {
