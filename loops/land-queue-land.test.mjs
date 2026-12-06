@@ -314,6 +314,52 @@ wait`,
   });
 });
 
+describe("land.sh in the landing queue: a conflict at the head keeps its place (RISA-2274)", () => {
+  // Keep minutes: the default hour, or 30 ms, gone before the landing joins again.
+  it.each([
+    ["within the bound joins ahead of an entry that queued after it first did", undefined, ["b", "x", "c"]],
+    ["past the bound joins at the back", "0.0005", ["b", "c", "x"]],
+  ])("%s", (_, keep, want) => {
+    const wt = join(repo, ".loops", "throwaway-x");
+    prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
+    toOrigin({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change");
+    const first = land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"], {
+      ...(keep ? { RISA_LAND_QUEUE_KEEP: keep } : {}),
+    });
+    expect(first.status, out(first)).not.toBe(0);
+    expect(first.stderr).toContain("keeps its place in the landing queue until");
+    expect(entries()).toEqual([]);
+    // B goes to the head while A is away; C queues after it.
+    expect(joinAs("prd/throwaway-b").place).toBe(0);
+    joinAs("prd/throwaway-c");
+    // The orchestrator resolves the conflict and pushes.
+    spawnSync("git", ["-C", wt, "merge", "--abort"]);
+    spawnSync("git", ["-C", wt, "merge", "-q", "dev"]);
+    writeFileSync(join(wt, SHARED), LINES.replace("a\n", "x\n"));
+    execFileSync("git", ["-C", wt, "commit", "-qam", "merge dev"]);
+    execFileSync("git", ["-C", wt, "push", "-q", "origin", "prd/throwaway-x"]);
+    // A joins again; once its place is read, B and C leave and A lands.
+    const r = drive(
+      `(${prd("throwaway-x")}) &
+${until(`grep -q "throwaway-x joined" "$R/x.out" 2>/dev/null`)}
+node --input-type=module -e '
+const { fileCall } = await import(process.cwd() + "/loops/land-queue-file.mjs");
+const { writeFileSync } = await import("node:fs");
+const c = fileCall(process.env.RISA_LAND_QUEUE_FILE), project = process.env.P;
+const all = c("landing.list", { project });
+writeFileSync(process.env.R + "/order.json", JSON.stringify(all.map((e) => e.branch.slice(-1))));
+for (const e of all) if (!e.branch.endsWith("-x")) c("landing.edit", { project, edit: "leave", args: { id: e.id } });
+'
+wait`,
+      { P: project() },
+    );
+    expect(r.status, out(r)).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "order.json"), "utf8"))).toEqual(want);
+    expect(rc("x"), said("x")).toBe(0);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+});
+
 describe("land.sh in the landing queue: a sync at the head stales Codex's clean verdict (RISA-2245)", () => {
   const codexDir = () => join(root, "codex");
   /** prd/throwaway-x, Codex clean on CLEAN (its tip by default), and origin's dev moved under its file. */

@@ -13,10 +13,14 @@
 //     every RISA_LAND_QUEUE_POLL seconds (15) until the entry is the head; a gone entry
 //     joins again (at the back). One LOG line on each join (the place and the head's
 //     branch), one on becoming the head. → { id } (not live: { id: null }). A join
-//     refused (the branch queued from another machine) throws QueueRefused.
+//     refused (the branch queued from another machine) throws QueueRefused. KEEP (a
+//     keepPlace answer) makes every join ask for that kept place (land-queue.mjs join).
 //   hold({ id, pid, sleep }): renews on the same poll for as long as PID lives, whatever
 //     the place; PID gone: leaves and answers { gone: false }; the entry gone: { gone: true }
 //     at once. A hub that can't answer is tried again next poll.
+//   keepPlace({ id, now? }): the place entry ID keeps once it leaves the head on a conflict
+//     (RISA-2274): { branch, since: its enqueuedAt, until: NOW + keepMs } (ISO), or null when the
+//     entry is gone (not live: null).
 //   place({ id }): one renew: "head", "waiting" or "gone" (not live: "head").
 //   commit({ id }): { ok: true }, or { ok: false, refused, gone? } (not live: { ok: true }).
 //   leave({ id }): { ok: true, left } (not live: { ok: true }).
@@ -28,6 +32,7 @@ import { loadConfig } from "./config.mjs";
 import { targetOf } from "./fleet-digest.mjs";
 import { HubDown, HubOld } from "./hub-db.mjs";
 import { fileCall } from "./land-queue-file.mjs";
+import { keepMs } from "./land-queue.mjs";
 import { defaultHub, liveBackend } from "./live-backend.mjs";
 
 /** The default poll, in seconds. */
@@ -108,16 +113,25 @@ function setup({ project, env = process.env, call, live, config, store }) {
  * @param {{ project: string, branch: string, kind?: string, hot?: boolean, hotBy?: string | null,
  *   machine: string, session?: string | null, env?: NodeJS.ProcessEnv, call?: Function,
  *   live?: boolean, config?: any, store?: any, log?: (line: string) => void,
- *   sleep?: (ms: number) => Promise<unknown> }} opts
+ *   sleep?: (ms: number) => Promise<unknown>, keep?: { since: string, until: string } | null }} opts
  * @returns {Promise<{ id: number | null }>}
  */
 export async function enter(opts) {
   const { project, branch, kind = "land", hot = false, hotBy = null, machine, session = null } = opts;
+  const kept = opts.keep ? { since: opts.keep.since, keptUntil: opts.keep.until } : {};
   const { log = stderrLog, sleep = realSleep } = opts;
   const q = setup(opts);
   if (!q.live) return { id: null };
   const join = async () => {
-    const r = await q.edit("join", { branch, kind, machine, session, hot, hotBy: hot ? hotBy : null });
+    const r = await q.edit("join", {
+      branch,
+      kind,
+      machine,
+      session,
+      hot,
+      hotBy: hot ? hotBy : null,
+      ...kept,
+    });
     if (r?.refused) throw new QueueRefused(`land: ${r.refused}`);
     let head = branch;
     if (r.place > 0) head = (await q.run("landing.list", {}))?.[0]?.branch ?? "?";
@@ -176,6 +190,26 @@ export async function hold(opts) {
     }
     await sleep(q.poll);
   }
+}
+
+/**
+ * The place entry ID keeps once it leaves the head on a conflict.
+ * @param {{ project: string, id: number, now?: number, env?: NodeJS.ProcessEnv, call?: Function,
+ *   live?: boolean, config?: any, store?: any }} opts
+ * @returns {Promise<{ branch: string, since: string, until: string } | null>}
+ */
+export async function keepPlace(opts) {
+  const q = setup(opts);
+  if (!q.live) return null;
+  const r = await q.run("landing.list", {});
+  const entry = (Array.isArray(r) ? r : []).find((e) => Number(e.id) === Number(opts.id));
+  if (!entry) return null;
+  const now = opts.now ?? Date.now();
+  return {
+    branch: entry.branch,
+    since: entry.enqueuedAt,
+    until: new Date(now + keepMs(opts.env)).toISOString(),
+  };
 }
 
 /**
