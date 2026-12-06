@@ -285,6 +285,58 @@ describe("checkAnchors", () => {
     ]);
   });
 
+  it("resolves a module-relative path against the nearest repo path before it, never the repo root (RISA-2161)", () => {
+    const files = {
+      "loops/backlog/x.mjs": "export const x = 1;\n",
+      "loops/db-cli.mjs": "export function dbCli() {}\n",
+      "backlog/backlog.mjs": "export const b = 1;\n",
+    };
+    const body = "Move `loops/backlog/x.mjs` to call `../db-cli.mjs`; then `../../backlog/backlog.mjs`.";
+    expect(checkAnchors({ planText: plan(body), base: fakeBase(files) })).toEqual({
+      checked: [1],
+      misses: [],
+      warnings: [],
+    });
+    const { "loops/db-cli.mjs": _, ...without } = files;
+    expect(checkAnchors({ planText: plan(body), base: fakeBase(without) }).misses).toEqual([
+      { slice: 1, kind: "path", path: "loops/db-cli.mjs" },
+    ]);
+    const dir = "Under `loops/backlog/`, read `../../backlog/backlog.mjs`.";
+    expect(checkAnchors({ planText: plan(dir), base: fakeBase(files) }).misses).toEqual([]);
+    const lone = checkAnchors({ planText: plan("Call `../db-cli.mjs` first."), base: fakeBase(files) });
+    expect(lone.misses).toEqual([]);
+    expect(lone.warnings.map((w) => w.text)).toEqual([
+      "relative path `../db-cli.mjs` has no repo path before it to resolve against",
+    ]);
+  });
+
+  it("reads a tsconfig key beside a module path as no symbol of the module, but still misses a real one (RISA-2161)", () => {
+    const files = {
+      "loops/db-dump.mjs": "export function dumpDb() {}\n",
+      "tsconfig.json": '{ "checkJsSkip": ["loops/db-dump.mjs"] }\n',
+    };
+    for (const body of [
+      "Take `loops/db-dump.mjs` off `checkJsSkip` once it type-checks.",
+      "Remove `loops/db-dump.mjs` from `checkJsSkip`.",
+      "Fix `loops/db-dump.mjs` (`checkJsSkip`) so it type-checks.",
+    ])
+      expect(checkAnchors({ planText: plan(body), base: fakeBase(files) }).misses).toEqual([]);
+    const noConfig = { ...files, "tsconfig.json": "{}\n" };
+    const named = "Fix `loops/db-dump.mjs` (`checkJsSkip`); its entry in `tsconfig.json` goes.";
+    expect(checkAnchors({ planText: plan(named), base: fakeBase(files) }).misses).toEqual([]);
+    const gone = "Edit `loops/db-dump.mjs` `dumpGone`; its entry in `tsconfig.json` goes.";
+    expect(checkAnchors({ planText: plan(gone), base: fakeBase(noConfig) }).misses).toEqual([
+      { slice: 1, kind: "symbol", path: "loops/db-dump.mjs", symbol: "dumpGone" },
+    ]);
+    expect(
+      checkAnchors({ planText: plan("Edit `loops/db-dump.mjs` `dumpGone`."), base: fakeBase(files) }).misses,
+    ).toEqual([{ slice: 1, kind: "symbol", path: "loops/db-dump.mjs", symbol: "dumpGone" }]);
+    const valued = { ...files, "tsconfig.json": '{ "checkJsSkip": ["loops/dumpGone.mjs"] }\n' };
+    expect(
+      checkAnchors({ planText: plan("Edit `loops/db-dump.mjs` `dumpGone`."), base: fakeBase(valued) }).misses,
+    ).toEqual([{ slice: 1, kind: "symbol", path: "loops/db-dump.mjs", symbol: "dumpGone" }]);
+  });
+
   it("skips a slice with no table row that a merge subject for its topic names", () => {
     const planText = `${plan("`scripts/loops/gone.mjs`", 3)}\n### Slice 4: other\n\n\`scripts/loops/gone.mjs\`\n`;
     const subjects = "feat(t): thing (slice 3, RISA-9)\nfeat(u): theirs (slice 4)\n";

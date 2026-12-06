@@ -29,7 +29,18 @@
 //     with spaces and bare dotfile names (`.claude.json`: a home or machine
 //     file as often as the repo's) are not anchors, nor is a word after a
 //     comma beside a path ("`package.json` version, `pid`"), nor one after a
-//     clause's conjunction ("`a.json`, and `UPDATED` contains", RISA-1387). Line-number
+//     clause's conjunction ("`a.json`, and `UPDATED` contains", RISA-1387).
+//     A path starting `../` or `./` is relative to a module: it resolves against
+//     the directory of the nearest backticked repo path with a slash before it in
+//     the slice body (a file's folder, or a folder itself: `loops/backlog/`), and
+//     is checked as that path, a miss naming it resolved; with no such path
+//     before it, or one that climbs above the repo, it is a warning (its base
+//     can't be pinned), never a repo-root path (RISA-2161).
+//     A symbol after a moving preposition ("`x.mjs` off `checkJsSkip`": from,
+//     to, into, out of) is no symbol of that path, which moves in or out of it;
+//     one missing from its file passes when `tsconfig.json` on <ref> holds it
+//     (a config key, RISA-2161); a slice merely naming `tsconfig.json` exempts
+//     nothing else. Line-number
 //     anchors (`file.mjs ~158`) are warnings (slice-fields.mjs lineAnchors):
 //     name the function instead.
 //     Also each backticked identifier not beside a path, when code-shaped
@@ -60,7 +71,7 @@
 // a git failure leaves just the tables).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, posix } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "./slice-fields.mjs";
 import { fieldsErrorLine, planBudget } from "./check-plan.mjs";
@@ -105,6 +116,10 @@ const LIST_GAP = /^\s*(?:,|and|or|,\s*and|,\s*or|\/)?\s*$/;
 const SYMBOL_GAP = /^[^.;!?),]{0,24}$/;
 /** A first symbol's gap starting with a conjunction ("`path` and `fn`") is a clause, not a list. */
 const CONJUNCTION_GAP = /^\s*(?:and|or|but|while|where|which|then)\b/i;
+/** A first symbol's gap that moves the path in or out of it ("`x.mjs` off `checkJsSkip`"): a container, not a symbol (RISA-2161). */
+const MOVING_GAP = /^\s*(?:off|from|to|into|onto|out\s+of)\s*$/i;
+/** A module-relative path: `../x.mjs`, `./x.mjs`, `../../backlog/` (RISA-2161). */
+const RELATIVE = /^(?:\.\.?\/)+[^\s<>*{}$?[\]:"'|\\]*$/;
 /** Words that look like identifiers but name no symbol. */
 const NOT_SYMBOLS = new Set(["null", "undefined", "true", "false", "yes", "no", "none"]);
 
@@ -129,7 +144,19 @@ export function asPath(/** @type {string} */ text, /** @type {Set<string>} */ to
 }
 
 /**
- * A slice body's anchors: { paths: [{ path, isNew }], symbols: [{ path, symbol }], loose: string[],
+ * A module-relative span resolved against the nearest repo path before it
+ * (its folder, or itself when a folder), or null when there is none or it
+ * climbs above the repo (RISA-2161).
+ */
+export function resolveRelative(/** @type {string} */ text, /** @type {string | null} */ from) {
+  if (!from) return null;
+  const dir = FILE_EXT.test(from) ? posix.dirname(from) : from;
+  const p = posix.normalize(posix.join(dir, text)).replace(/\/+$/, "");
+  return p === "." || p === ".." || p.startsWith("../") ? null : p;
+}
+
+/**
+ * A slice body's anchors: { paths: [{ path, isNew, rel? }], unpinned: string[], symbols: [{ path, symbol }], loose: string[],
  * adds: string[] }: `adds` holds the names the slice says it adds (their last names, RISA-1597).
  * A symbol belongs to the path it follows on the same line, across short gaps
  * (`path` plus `fn`, `path` (`fn`, `fn2`)); a code-shaped identifier beside no
@@ -143,6 +170,9 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
   const symbols = [];
   const loose = [];
   const adds = [];
+  const unpinned = []; // relative paths with no base before them (RISA-2161)
+  /** @type {string | null} */
+  let from = null; // the nearest repo path with a slash: a relative path's base
   let inFence = false;
   for (const line of body.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) {
@@ -158,14 +188,23 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
     for (const span of codeSpans(line)) {
       const gap = line.slice(prevEnd, span.start);
       prevEnd = span.end;
-      const path = asPath(span.text, tops);
+      const rel = RELATIVE.test(span.text) && (FILE_EXT.test(span.text) || span.text.endsWith("/"));
+      const path = rel ? resolveRelative(span.text, from) : asPath(span.text, tops);
+      if (rel && !path) {
+        if (!unpinned.includes(span.text)) unpinned.push(span.text);
+        owner = null;
+        prevNew = false;
+        prevAdded = false;
+        continue;
+      }
       if (path) {
+        if (!rel && path.includes("/")) from = path;
         const isNew =
           NEW_BEFORE.test(line.slice(0, span.start)) ||
           NEW_AFTER.test(line.slice(span.end)) ||
           UNDER_RUNTIME.test(line.slice(span.end)) ||
           (prevNew && LIST_GAP.test(gap));
-        paths.push({ path, isNew });
+        paths.push(rel ? { path, isNew, rel: span.text } : { path, isNew });
         owner = isNew ? null : path;
         listed = 0;
         prevNew = isNew;
@@ -181,7 +220,9 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
       // more follow as a list (`fn`, `fn2` and `fn3`); anything else ends it.
       const beside = listed
         ? LIST_GAP.test(gap)
-        : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, "")) && !CONJUNCTION_GAP.test(gap);
+        : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, "")) &&
+          !CONJUNCTION_GAP.test(gap) &&
+          !MOVING_GAP.test(gap);
       if (!owner || !beside || !IDENT.test(span.text) || NOT_SYMBOLS.has(span.text)) {
         owner = null;
         if (codeShaped(span.text) && !added && !loose.includes(span.text)) loose.push(span.text);
@@ -191,7 +232,7 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
       if (!added) symbols.push({ path: owner, symbol: span.text });
     }
   }
-  return { paths, symbols, loose, adds };
+  return { paths, symbols, loose, adds, unpinned };
 }
 
 export { mergedSlices };
@@ -243,7 +284,12 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
     for (const a of lineAnchors(body))
       warnings.push({ slice: n, text: `line-number anchor "${a}": name the file and function instead` });
     const own = sliceFields(planText, n).check; // the slice's own test files, likely new
-    const { paths, symbols, loose, adds } = anchorsOf(body, tops);
+    const { paths, symbols, loose, adds, unpinned } = anchorsOf(body, tops);
+    for (const r of unpinned)
+      warnings.push({
+        slice: n,
+        text: `relative path \`${r}\` has no repo path before it to resolve against`,
+      });
     const added = new Set(adds); // names this slice adds: none is a miss anywhere in it (RISA-1597)
     // its own test files, and every mention of a file the slice says it creates
     const makes = paths.filter((p) => p.isNew).map((p) => p.path);
@@ -264,8 +310,11 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
       if (!r.files.length) continue; // a directory, ignored, or created earlier
       const word = symbolWord(symbol);
       const re = new RegExp(`(?<![\\w$])${word.replace(/\$/g, "\\$")}(?![\\w$])`);
-      if (!r.files.some((f) => re.test(base.read(f) ?? "")) && !named.has(word))
-        misses.push({ slice: n, kind: "symbol", path, symbol });
+      if (r.files.some((f) => re.test(base.read(f) ?? "")) || named.has(word)) continue;
+      // a tsconfig property name, not the module's; a string value (a file name) is no key (RISA-2161)
+      const configKey = new RegExp(`"${word.replace(/\$/g, "\\$")}"\\s*:`);
+      if (configKey.test(base.read("tsconfig.json") ?? "")) continue;
+      misses.push({ slice: n, kind: "symbol", path, symbol });
     }
     for (const id of loose) {
       if (!base.grep || earlier.has(symbolWord(id)) || added.has(symbolWord(id))) continue;
