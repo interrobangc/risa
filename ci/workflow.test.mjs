@@ -3,7 +3,7 @@
 // with no inputs), the trunk's push and PR triggers (none from a prd/ or hotfix/ PR),
 // every action pinned to a SHA, and its concurrency (a main push never cancelled), its
 // jobs (prior, which carries a ci/ verdict for the same tree and skips the rest; static,
-// seven test shards, verdict), the verdict it uploads pass or fail
+// the test shards, one count in the matrix, --shard and VERDICT_SHARDS, verdict), the verdict it uploads pass or fail
 // (write-verdict.mjs, joining the shards' reports), read back as `ci run --wait`
 // reads it (ci-runs.mjs's readVerdict).
 // A line-based read of the file: the workflow keeps to flow-style lists for this.
@@ -167,6 +167,13 @@ const jobField = (/** @type {string} */ name, /** @type {string} */ key) =>
 /** A `run:` step's command. */
 const runOf = (/** @type {string} */ step) => field(step, "run") ?? "";
 
+/** The test job's shard count, read once from its matrix (`shard: [1, …, n]`, n the count). */
+const SHARDS = (() => {
+  const list = /^ {8}shard: \[([^\]]*)\]$/m.exec(job("test"))?.[1] ?? "";
+  const shards = list.split(",").map((n) => Number(n.trim()));
+  return shards.every((n, i) => n === i + 1) ? shards.length : NaN;
+})();
+
 describe("the CI workflow's jobs", () => {
   it("are prior, static, test and verdict", () => {
     const names = [...(block(workflow, "jobs") ?? "").matchAll(/^ {2}([\w-]+):/gm)].map((m) => m[1]);
@@ -181,11 +188,12 @@ describe("the CI workflow's jobs", () => {
     expect(steps("static").some((s) => /vitest|pnpm test/.test(s))).toBe(false);
   });
 
-  it("runs pnpm test's projects in a matrix of seven shards, never stopping the others", () => {
-    expect(job("test")).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6, 7\]$/m);
+  it("runs pnpm test's projects in a matrix of 1 to the shard count, never stopping the others", () => {
+    expect(SHARDS).toBeGreaterThan(1);
     expect(job("test")).toMatch(/^ {6}fail-fast: false$/m);
     const step = stepOf("test", /--shard=/);
-    expect(runOf(step)).toMatch(/^pnpm exec vitest run .*--shard=\$\{\{ matrix\.shard \}\}\/7$/);
+    expect(runOf(step)).toMatch(/^pnpm exec vitest run .*--shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/);
+    expect(Number(/\/(\d+)$/.exec(runOf(step))?.[1])).toBe(SHARDS);
     for (const project of String(scripts.test).match(/--project \S+/g) ?? [])
       expect(runOf(step)).toContain(project);
     expect(field(step, "RISA_CI_REPORT")).toContain("${{ matrix.shard }}");
@@ -378,7 +386,7 @@ describe("the CI workflow's verdict", () => {
     expect(field(writer, "VERDICT_REPORT")).toBe(landed(field(first, "RISA_CI_REPORT") ?? ""));
     expect(field(writer, "VERDICT_RERUN")).toBe(landed(field(rerun, "RISA_CI_REPORT") ?? ""));
     expect(field(writer, "VERDICT_REPORT")).not.toBe(field(writer, "VERDICT_RERUN"));
-    expect(field(writer, "VERDICT_SHARDS")).toBe("7");
+    expect(field(writer, "VERDICT_SHARDS")).toBe(String(SHARDS));
   });
 
   it("hands the writer the static job's log, which keeps its checks' exit code (RISA-1541)", () => {
