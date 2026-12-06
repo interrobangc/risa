@@ -5,8 +5,8 @@
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { SHARE_WHY, pick } from "./dispatch-pick.mjs";
-import { calls, logText, loops, ok, root, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { SHARE_WHY, pick } from "../dispatch-pick.mjs";
+import { calls, logText, loops, ok, root, scripts, setRows, useDispatchRepo } from "../dispatch-fixture.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
 
 useDispatchRepo();

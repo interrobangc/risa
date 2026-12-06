@@ -22,6 +22,8 @@
 //   markdownOnly: the wave's diff is Markdown only; mergeHalfDone: a merge stands half done in
 //   the topic's worktree; jobs: { [id]: { state, exit, cause, why } };
 //   agents: { [id]: { state: "live" | "ended" } } (wakes, review agents; an id not there is live);
+//   topicHead: the topic branch's head and origin's, read while a retry's push check is due
+//     ({ local, origin, relation: "level" | "ahead" | "behind" | "diverged" | null, why });
 //   asks: { [id]: { open, answer } }; drain: the drain's state (draining, limited: no wake or review agent starts);
 //   slices: { [n]: { handoff: { final, head, at }, tip, clean, check: { head, pass },
 //     review: { head, verdict: "pass" | "send-back", at }, files: [...],
@@ -105,7 +107,16 @@ export function newWave({ project, topic, wave, slices, subject, machine, now })
     })),
     exceptions: [],
     nextException: 1,
-    landing: { pr: null, codex: null, codexRuns: 0, noReview: false, refusals: 0, busyRuns: 0, landed: null },
+    landing: {
+      pr: null,
+      codex: null,
+      codexRuns: 0,
+      noReview: false,
+      refusals: 0,
+      busyRuns: 0,
+      landed: null,
+      pushCheck: false,
+    },
     jobs: {},
     wakes: 0,
     backAsked: null,
@@ -377,6 +388,7 @@ function landingSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
       ? [{ ...step, key: "pr", record: true, ended: { exit: 0 } }]
       : [raise("unrecognised", null, `risa pr ended with exit ${g.ended.exit}`, { jobKey: "pr" })];
   }
+  if (L.pushCheck && !L.landed) return pushSteps(wave, facts);
   if (!facts.markdownOnly && !L.noReview && !L.codex) {
     const step = { kind: "codex", slice: null };
     const g = jobGate(wave, facts, "codex", step, { own75: true });
@@ -421,6 +433,45 @@ function landingSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
       : [raise("land-refused", null, refusal, { jobKey: "land" })];
   }
   return afterLand(wave, facts);
+}
+
+/**
+ * A retry's push check (RISA-2233): a review-finding or land-refused retry resumes only once
+ * the topic branch on origin is the local one. Level: nothing to push. Local ahead: `risa pr`
+ * runs again as the `pr` job (its push, fast-forward only, never forced). Behind or diverged:
+ * `unrecognised`, naming both heads, and nothing pushed.
+ */
+function pushSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
+  const step = { kind: "pr", slice: null, subject: wave.subject, push: true };
+  if (wave.jobs.pr) {
+    const g = jobGate(wave, facts, "pr", step);
+    if (g.steps) return g.steps;
+    if (g.ended?.exit === 0) return [{ ...step, key: "pr", record: true, ended: { exit: 0 } }];
+    return [
+      raise("unrecognised", null, `risa pr (the push before a retry) ended with exit ${g.ended?.exit}`, {
+        jobKey: "pr",
+      }),
+    ];
+  }
+  const h = facts.topicHead;
+  const short = (/** @type {any} */ x) => (x ? String(x).slice(0, 7) : "none");
+  if (h?.relation === "level") return [{ ...step, key: "pr", record: true, level: true }];
+  if (h?.relation === "ahead") return [{ ...step, key: "pr" }];
+  if (h?.relation === "behind" || h?.relation === "diverged")
+    return [
+      raise(
+        "unrecognised",
+        null,
+        `the topic branch is ${h.relation === "behind" ? "behind" : "diverged from"} origin's: local ${short(h.local)}, origin ${short(h.origin)}; it is never pushed forced: settle the branch, then retry`,
+      ),
+    ];
+  return [
+    raise(
+      "unrecognised",
+      null,
+      `couldn't compare the topic branch with origin's before a retry (local ${short(h?.local)}, origin ${short(h?.origin)}): ${h?.why ?? "no heads read"}`,
+    ),
+  ];
 }
 
 /** The work after a landing, as a job. */
@@ -690,7 +741,17 @@ export function applyResult(wave, step, result = {}, now = Date.now()) {
       break;
     }
     case "pr":
-      if (step.ended) {
+      if (step.push && (step.ended || step.level)) {
+        delete w.jobs.pr;
+        w.landing.pushCheck = false;
+        if (step.level) said = "level with origin: nothing to push";
+        else {
+          // A new head on origin needs Codex's verdict again; a passed one stands.
+          if (w.landing.codex === "clean") w.landing.codex = null;
+          w.landing.codexRuns = 0;
+          said = "pushed the topic branch";
+        }
+      } else if (step.ended) {
         delete w.jobs.pr;
         w.landing.pr = r.pr ?? true;
       } else {
@@ -819,6 +880,9 @@ function resolve(/** @type {Wave} */ w, /** @type {Step} */ step, /** @type {str
         slice.reviewSince = at;
         slice.reviewEnds = 0;
       }
+      // A wake's fix may stand only in the local topic branch: it is pushed before the step
+      // runs again (pushSteps).
+      if (ex.case === "land-refused" || ex.case === "review-finding") w.landing.pushCheck = true;
       if (ex.case === "land-refused") {
         w.landing.refusals = 0;
         w.landing.busyRuns = 0;

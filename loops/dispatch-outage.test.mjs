@@ -31,7 +31,7 @@ import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { ROOT } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
-import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC } from "./dispatch/urgent-hotfix.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

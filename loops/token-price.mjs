@@ -22,14 +22,15 @@ import { join } from "node:path";
 import { claudeProjects } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 
-/** When PRICES was read: the claude-api skill's pricing reference (its cache of 2026-11-03). */
-export const PRICES_READ = "2026-11-27";
+/** When PRICES was read: Anthropic's published pricing page (platform.claude.com/docs/en/about-claude/pricing). */
+export const PRICES_READ = "2026-12-05";
 
 /**
  * US dollars per million tokens, Anthropic first-party rates: input, output, a
  * 5-minute and a 1-hour cache write, a cache read. Haiku 5.5 is its rate card for
  * prompts of 100K tokens or fewer. A dated id (claude-opus-4-5-20251101) prices as
- * its longest key prefix.
+ * its longest key prefix. The retired Opus 4 and Sonnet 4 are keyed by their dated ids,
+ * so that an unknown claude-opus-4-n never prices as Opus 4 by prefix.
  */
 export const PRICES = {
   "claude-fable-5-2": { input: 8, output: 40, write5m: 10, write1h: 16, read: 0.2 },
@@ -43,9 +44,14 @@ export const PRICES = {
   "claude-opus-4-8": { input: 5, output: 25, write5m: 6.25, write1h: 10, read: 0.5 },
   "claude-opus-4-7": { input: 5, output: 25, write5m: 6.25, write1h: 10, read: 0.5 },
   "claude-opus-4-6": { input: 5, output: 25, write5m: 6.25, write1h: 10, read: 0.5 },
+  "claude-opus-4-5": { input: 5, output: 25, write5m: 6.25, write1h: 10, read: 0.5 },
+  "claude-opus-4-1": { input: 15, output: 75, write5m: 18.75, write1h: 30, read: 1.5 },
+  "claude-opus-4-20250514": { input: 15, output: 75, write5m: 18.75, write1h: 30, read: 1.5 },
   "claude-sonnet-5-5": { input: 2, output: 10, write5m: 2.5, write1h: 4, read: 0.1 },
   "claude-sonnet-5": { input: 2, output: 10, write5m: 2.5, write1h: 4, read: 0.2 },
   "claude-sonnet-4-6": { input: 3, output: 15, write5m: 3.75, write1h: 6, read: 0.3 },
+  "claude-sonnet-4-5": { input: 3, output: 15, write5m: 3.75, write1h: 6, read: 0.3 },
+  "claude-sonnet-4-20250514": { input: 3, output: 15, write5m: 3.75, write1h: 6, read: 0.3 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, write5m: 0.125, write1h: 0.2, read: 0.01 },
   "claude-haiku-4-5": { input: 1, output: 5, write5m: 1.25, write1h: 2, read: 0.1 },
 };
@@ -114,6 +120,21 @@ export function priceOf(/** @type {string} */ model, prices = PRICES) {
     .filter((k) => model.startsWith(`${k}-`))
     .sort((a, b) => b.length - a.length)[0];
   return key ? prices[key] : null;
+}
+
+/**
+ * The sorted model ids of ROWS that have tokens PRICES can't price (priceOf null). A row
+ * with no tokens (Claude Code's own `<synthetic>`) never counts. `risa cost` fails on any.
+ * @param {{ model: string, input?: number, output?: number, cacheRead?: number,
+ *   cacheWrite?: number }[]} rows
+ */
+export function unpricedModels(rows, prices = PRICES) {
+  const out = new Set();
+  for (const r of rows) {
+    const tokens = pos(r.input) + pos(r.output) + pos(r.cacheRead) + pos(r.cacheWrite);
+    if (tokens > 0 && !priceOf(r.model, prices)) out.add(r.model);
+  }
+  return [...out].sort();
 }
 
 /**

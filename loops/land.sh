@@ -965,7 +965,9 @@ run_gate() {
 # branch's quick base to its last slice or sync merge, so the record's base doesn't
 # say what it tested): the gate reads it, says so and runs nothing (its run-log line's
 # record names the mode). A changed tip, a trunk the tip lacks, a quick base elsewhere
-# or a quick record on a tip with a merge since the trunk runs them.
+# or a quick record on a tip with a merge since the trunk runs them. So does a capped
+# record (`--capped`, RISA-2174): its unit step narrowed past the cap, leaving tests
+# to CI that tier none never runs; the gate says so.
 tooling_tested=""
 tooling_gate() {
   [[ -n $queue_live ]] || return 0
@@ -993,7 +995,11 @@ tooling_gate() {
   }
   local rec_tip="" rec_mode="" rec_base="" rec_rest=""
   read -r rec_tip rec_mode rec_base rec_rest 2> /dev/null < "$(checked_file "$dir")" || true
-  if [[ $rec_tip == "$tip" ]] && git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null &&
+  local rec_capped=""
+  [[ $rec_base == --capped || ($rec_mode == quick && $rec_rest == --capped*) ]] && rec_capped=1
+  if [[ $rec_tip == "$tip" && -n $rec_capped ]]; then
+    echo "the $rec_mode check recorded on ${tip:0:7} was capped (its unit step narrowed past RISA_AFFECTED_CAP, leaving tests to CI): not reading it"
+  elif [[ $rec_tip == "$tip" ]] && git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null &&
     [[ $rec_mode == full || ($rec_mode == quick && -n $rec_base &&
       $(git -C "$main" rev-parse -q --verify "$rec_base^{commit}" 2> /dev/null) == $(git -C "$main" rev-parse "$drift_ref^{commit}") &&
       -z $(git -C "$main" rev-list --first-parent --merges -n 1 "$tip" --not "$drift_ref" 2> /dev/null)) ]]; then

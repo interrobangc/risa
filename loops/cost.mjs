@@ -13,6 +13,8 @@
 //   node loops/cost.mjs report --items [--since <date>] [--until <date>] [--json]
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature) and
 //     a total (cost-items.mjs): the same rows, the trunk's landings and the registry's kinds
+//     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
+//     exits 1 when its rows have a model id loops/token-price.mjs doesn't price (RISA-1899)
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
 //   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
 //                                                   tagged backlog, inbox, coordinator and tender
@@ -30,9 +32,10 @@
 // every character but a letter or digit as `-`), each session's .jsonl and the
 // subagents/agent-*.jsonl beside it with its meta.json. A plan-<topic> folder is
 // the planning only while no registry row or prd/plan-<topic> branch makes
-// plan-<topic> a topic of its own (isTopic). The projects folder is
-// RISA_CLAUDE_PROJECTS, else $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects
-// (host.mjs's claudeProjects). The ledger keeps the rows (by message id: model, the
+// plan-<topic> a topic of its own (isTopic). The projects folders are every Claude
+// account's on the machine (claudeProjectDirs, RISA-1891): RISA_CLAUDE_PROJECTS alone when
+// set, else the machine config's accounts', its repos' claudeConfigDir's and the current
+// one's (host.mjs's claudeProjects), each read once. The ledger keeps the rows (by message id: model, the
 // four counts, the line) after the transcripts are gone: the hub's cost rows
 // (hub-cost.mjs, written by `ledger`, which rm runs) under the project's name. The
 // old ledger files, .loops/.cost/<topic>.json, are read only by `report import` (which
@@ -51,7 +54,8 @@
 // neither, no hub is configured (the git-only mode), which isn't a down hub.
 // The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -64,8 +68,8 @@ import { claudeProjects, projectFolder } from "./host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
 import { costRows, costTopics, putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
-import { HUB_VAR } from "./machine.mjs";
-import { tokensOf } from "./token-price.mjs";
+import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
+import { tokensOf, unpricedModels } from "./token-price.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -440,6 +444,43 @@ function branchOf(/** @type {string} */ folder) {
   return "";
 }
 
+/**
+ * The Claude projects folders transcripts are read from: RISA_CLAUDE_PROJECTS alone when
+ * set; else the `projects` folder of the current account (claudeProjects), of every
+ * machine config account (`~` expanded) and of each repo's claudeConfigDir (one path or
+ * each role's), the same folder by real path once and a missing one left out. No machine
+ * config: the current folder alone. Throws MachineConfigError when the machine config
+ * doesn't load.
+ * @param {NodeJS.ProcessEnv} [env] @returns {string[]}
+ */
+export function claudeProjectDirs(env = process.env) {
+  if (env.RISA_CLAUDE_PROJECTS) return [env.RISA_CLAUDE_PROJECTS];
+  const machine = loadMachineConfig({ env });
+  const home = env.HOME || homedir();
+  const configDirs = [
+    ...accountsOf(machine).map((a) => a.dir.replace(/^~(?=\/)/, home)),
+    ...(machine?.repos ?? []).flatMap((r) =>
+      typeof r.claudeConfigDir === "string" ? [r.claudeConfigDir] : Object.values(r.claudeConfigDir ?? {}),
+    ),
+  ];
+  /** @type {Map<string, string>} */
+  const byReal = new Map();
+  for (const dir of [claudeProjects(env), ...configDirs.map((d) => join(d, "projects"))]) {
+    let real;
+    try {
+      real = realpathSync(dir);
+    } catch {
+      continue;
+    }
+    if (!byReal.has(real) && isDir(real)) byReal.set(real, dir);
+  }
+  return [...byReal.values()];
+}
+
+/** PROJECTS (one projects folder or several) as a list. */
+const foldersOf = (/** @type {string | string[]} */ projects) =>
+  Array.isArray(projects) ? projects : [projects];
+
 const loopsPrefix = (/** @type {string} */ main) => `${projectFolder(join(main, ".loops"))}-`;
 
 /**
@@ -492,7 +533,7 @@ export function isTopic(
 }
 
 /**
- * The projects folders of TOPIC's worktrees under PROJECTS, each with its
+ * The projects folders of TOPIC's worktrees under PROJECTS (one folder or several), each with its
  * worktree's name. A folder whose sessions' branch says it is another kind (a
  * <topic>-<n> folder that is topic <topic>-<n>'s own, say) is left out, and so
  * is the plan-<topic> folder when PLANTOPIC (plan-<topic> is a topic of its own). With
@@ -501,7 +542,7 @@ export function isTopic(
 export function topicFolders(
   /** @type {string} */ main,
   /** @type {string} */ topic,
-  /** @type {string} */ projects,
+  /** @type {string | string[]} */ projects,
   kinds = branchKinds(),
   planTopic = isTopic(main, `plan-${topic}`, kinds),
   /** @type {string | undefined} */ since = undefined,
@@ -510,50 +551,54 @@ export function topicFolders(
   const want = projectFolder(topic);
   /** @type {{ folder: string, worktree: string }[]} */
   const out = [];
-  for (const name of list(projects)) {
-    if (!name.startsWith(prefix)) continue;
-    const rest = name.slice(prefix.length);
-    const folder = join(projects, name);
-    const slice = rest.startsWith(`${want}-`) ? /^(\d+)$/.exec(rest.slice(want.length + 1))?.[1] : undefined;
-    const worktree =
-      rest === want
-        ? topic
-        : rest === `plan-${want}` && !planTopic
-          ? `plan-${topic}`
-          : slice
-            ? `${topic}-${slice}`
-            : null;
-    if (!worktree) continue;
-    if (since && !transcriptFiles(folder, { since }).length) continue;
-    const branch = branchOf(folder);
-    const s = kinds.sliceOf(branch);
-    const theirs = slice ? !!branch && !(s?.topic === topic && s.n === slice) : !!s;
-    if (theirs) continue;
-    out.push({ folder, worktree });
-  }
+  for (const root of foldersOf(projects))
+    for (const name of list(root)) {
+      if (!name.startsWith(prefix)) continue;
+      const rest = name.slice(prefix.length);
+      const folder = join(root, name);
+      const slice = rest.startsWith(`${want}-`)
+        ? /^(\d+)$/.exec(rest.slice(want.length + 1))?.[1]
+        : undefined;
+      const worktree =
+        rest === want
+          ? topic
+          : rest === `plan-${want}` && !planTopic
+            ? `plan-${topic}`
+            : slice
+              ? `${topic}-${slice}`
+              : null;
+      if (!worktree) continue;
+      if (since && !transcriptFiles(folder, { since }).length) continue;
+      const branch = branchOf(folder);
+      const s = kinds.sliceOf(branch);
+      const theirs = slice ? !!branch && !(s?.topic === topic && s.n === slice) : !!s;
+      if (theirs) continue;
+      out.push({ folder, worktree });
+    }
   return out;
 }
 
 /**
- * The topics with transcripts under PROJECTS, by their sessions' prd or plan branch.
+ * The topics with transcripts under PROJECTS (one folder or several), by their sessions' prd or plan branch.
  * With SINCE (YYYY-MM-DD), only folders with a transcript file written on or after its
  * day count: a topic with none left has no row in the range.
  */
 export function findTopics(
   /** @type {string} */ main,
-  /** @type {string} */ projects,
+  /** @type {string | string[]} */ projects,
   kinds = branchKinds(),
   /** @type {string | undefined} */ since = undefined,
 ) {
   const found = new Set();
   const prefix = loopsPrefix(main);
-  for (const name of list(projects)) {
-    if (!name.startsWith(prefix)) continue;
-    if (since && !transcriptFiles(join(projects, name), { since }).length) continue;
-    const branch = branchOf(join(projects, name));
-    const topic = kinds.nameOf(branch, "prd") ?? kinds.nameOf(branch, "plan");
-    if (topic) found.add(topic);
-  }
+  for (const root of foldersOf(projects))
+    for (const name of list(root)) {
+      if (!name.startsWith(prefix)) continue;
+      if (since && !transcriptFiles(join(root, name), { since }).length) continue;
+      const branch = branchOf(join(root, name));
+      const topic = kinds.nameOf(branch, "prd") ?? kinds.nameOf(branch, "plan");
+      if (topic) found.add(topic);
+    }
   return [...found].sort();
 }
 
@@ -568,8 +613,8 @@ export function readLedger(/** @type {string} */ main, /** @type {string} */ top
 }
 
 /**
- * TOPIC's transcript rows (attributed, one per message id), the malformed count and the
- * files read. With SINCE (YYYY-MM-DD), a file last written before its day isn't read.
+ * TOPIC's transcript rows (attributed, one per message id, from every account's projects
+ * folder: claudeProjectDirs), the malformed count and the files read. With SINCE (YYYY-MM-DD), a file last written before its day isn't read.
  * REGISTRY gives the registry's topics (registryOnce shares one read across topics).
  * @param {string} main @param {string} topic @param {NodeJS.ProcessEnv} [env]
  * @param {{ since?: string, registry?: () => Set<string> }} [opts]
@@ -577,7 +622,7 @@ export function readLedger(/** @type {string} */ main, /** @type {string} */ top
 export function transcriptRows(main, topic, env = process.env, { since, registry } = {}) {
   const kinds = branchKinds();
   const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
-  const parsed = topicFolders(main, topic, claudeProjects(env), kinds, planTopic, since).flatMap(
+  const parsed = topicFolders(main, topic, claudeProjectDirs(env), kinds, planTopic, since).flatMap(
     ({ folder, worktree }) => readFolder(folder, worktree, { since }),
   );
   const fresh = attribute(
@@ -630,7 +675,7 @@ export function collect(main, project, { topic, since, until, env = process.env,
   let malformed = 0;
   let files = 0;
   const registry = registryOnce(main);
-  const live = (topic ? [topic] : findTopics(main, claudeProjects(env), branchKinds(), since)).flatMap(
+  const live = (topic ? [topic] : findTopics(main, claudeProjectDirs(env), branchKinds(), since)).flatMap(
     (t) => {
       const got = transcriptRows(main, t, env, { since, registry });
       malformed += got.malformed;
@@ -719,7 +764,7 @@ export function importLedgers(main, project, { env = process.env, hub } = {}) {
     const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
     /** @type {Map<string, Row>} */
     const seen = new Map();
-    for (const { folder, worktree } of topicFolders(main, topic, claudeProjects(env), kinds, planTopic))
+    for (const { folder, worktree } of topicFolders(main, topic, claudeProjectDirs(env), kinds, planTopic))
       for (const p of readFolder(folder, worktree)) for (const r of p.rows) seen.set(r.id, r);
     let dated = 0;
     const rows = readLedger(main, topic).map((/** @type {Row} */ r) => {
@@ -745,6 +790,22 @@ export function importLedgers(main, project, { env = process.env, hub } = {}) {
  */
 export const hubDownLine = (/** @type {unknown} */ e, done = "nothing was done") =>
   `cost: the hub is ${/** @type {any} */ (e)?.name === "HubOld" ? "too old" : "down"}, and ${done}: the cost rows are kept on it (${e instanceof Error ? e.message : String(e)})`;
+
+/**
+ * Exits 1 naming the problem when the machine config doesn't load: the report and the
+ * ledger read every account's folders from it (claudeProjectDirs), never a part of them.
+ */
+function projectDirsOrExit() {
+  try {
+    claudeProjectDirs();
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    console.error(
+      `cost: the machine config doesn't load, so not every account's transcripts can be read:\n${e.message}`,
+    );
+    process.exit(1);
+  }
+}
 
 const hubFault = (/** @type {unknown} */ e) => ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
 
@@ -801,8 +862,37 @@ function parseArgs(/** @type {string[]} */ argv) {
   return { flags, words, report };
 }
 
-/** The report: the hub's rows and the live transcripts, by topic or by day, then the not-imported line. */
+/**
+ * The line `risa cost` writes to stderr (then exits 1) after a report over rows with a
+ * model id loops/token-price.mjs doesn't price (unpricedModels), else "": weighted spend
+ * is never silently wrong (RISA-1899). Nothing is looked up at run time.
+ * @param {{ model: string }[]} rows
+ */
+export function unpricedLine(rows) {
+  const ids = unpricedModels(/** @type {any} */ (rows));
+  return ids.length ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/token-price.mjs)` : "";
+}
+
+/**
+ * The report (printReport), then the unpriced line on stderr and exit 1 when its rows
+ * have a model id the price table lacks.
+ */
 function report(
+  /** @type {string} */ mainDir,
+  /** @type {string | undefined} */ topic,
+  /** @type {ReturnType<typeof parseArgs>["flags"]} */ f,
+) {
+  projectDirsOrExit();
+  const rows = printReport(mainDir, topic, f);
+  const line = unpricedLine(rows);
+  if (line) {
+    console.error(line);
+    process.exitCode = 1;
+  }
+}
+
+/** The report: the hub's rows and the live transcripts, by topic or by day, then the not-imported line; returns its rows. */
+function printReport(
   /** @type {string} */ mainDir,
   /** @type {string | undefined} */ topic,
   /** @type {ReturnType<typeof parseArgs>["flags"]} */ f,
@@ -828,9 +918,12 @@ function report(
   const out = (/** @type {string[]} */ lines) => {
     if (missingLine) lines.push(missingLine);
     console.log(lines.join("\n"));
+    return rows;
   };
-  const asJson = (/** @type {object} */ body) =>
+  const asJson = (/** @type {object} */ body) => {
     console.log(JSON.stringify({ ...range, ...body, notImported: missing }, null, 2));
+    return rows;
+  };
   if (f.items) {
     const { config } = loadConfig();
     const texts = [
@@ -871,7 +964,9 @@ function report(
   }
   const all = [...byTopic.keys()].sort().map((t) => ({ topic: t, ...summarise(byTopic.get(t) ?? []) }));
   if (f.json) return asJson({ topics: all, malformed });
-  out(all.length ? all.map((t) => one(t.topic, t)) : ["cost: no topics with cost rows or transcripts"]);
+  return out(
+    all.length ? all.map((t) => one(t.topic, t)) : ["cost: no topics with cost rows or transcripts"],
+  );
 }
 
 /** The standing sweep: quiet unless it put rows, a fresh run held the lock, or the hub failed it. */
@@ -932,6 +1027,7 @@ function main() {
       console.error(NO_HUB);
       process.exit(1);
     }
+    projectDirsOrExit();
     const project = loadConfigOrExit("cost").config.name;
     let counts;
     try {
@@ -947,6 +1043,7 @@ function main() {
   }
   if (cmd === "ledger") {
     if (!topic) usage();
+    projectDirsOrExit();
     const project = loadConfigOrExit("cost").config.name;
     let n;
     try {
