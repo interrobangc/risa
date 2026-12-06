@@ -83,9 +83,10 @@ export const MARKDOWN = "\\.md$";
 
 /**
  * A topic wave's code review on TIP: the topic's code records, newest first, give the
- * first whose tip is TIP, or a go (or override) on an older tip that carries to TIP
- * (carryRefusal: only plain TRUNK merges and docs commits since, the code diff the
- * reviewed one). A go or override passes; blockers or no record refuses, naming the
+ * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
+ * TRUNK merges and docs commits since, the code diff the reviewed one), so an older go
+ * never carries past a newer blockers. A go or override passes; blockers or no record
+ * refuses, naming the
  * review to run and its round (codeRound).
  * @param {string} dir @param {string} topic @param {string} tip @param {string} trunk
  * @param {string} repo a checkout holding the tip and the trunk
@@ -104,7 +105,9 @@ export function codeGo(dir, topic, tip, trunk, repo, docs = MARKDOWN) {
       found = r;
       break;
     }
-    if ((r.verdict === "go" || r.verdict === "override") && !carryRefusal(repo, trunk, r.tip, tip, docs)) {
+    // Any verdict carries: a newer blockers on an older tip stops the walk before an
+    // older go could carry past it.
+    if (!carryRefusal(repo, trunk, r.tip, tip, docs)) {
       [found, carried] = [r, r.tip];
       break;
     }
@@ -115,7 +118,9 @@ export function codeGo(dir, topic, tip, trunk, repo, docs = MARKDOWN) {
   if (found?.verdict === "override")
     return { ok: true, record: found, line: `code review: override ${found.id}: ${found.why}${from}` };
   const round = codeRound(dir, topic, tip, repo);
-  const why = found ? `${found.id} found blockers` : "no code review is recorded";
+  const why = found
+    ? `${found.id} found blockers${carried ? ` on ${short(carried)}, and only trunk merges and docs came since` : ""}`
+    : "no code review is recorded";
   return {
     ok: false,
     record: found,
