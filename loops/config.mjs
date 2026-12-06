@@ -206,6 +206,9 @@ export const SHAPE = [
   ["commands.datastoreSeed", "command"],
   // Turns on the repo's git hooks in a new worktree (none: the tool sets no hooks).
   ["commands.hooksInstall", "command?"],
+  // The line limit for a code file (lineLimit below; 600 when unset): lines:check fails a new
+  // file over it and warns on one a change pushes past it.
+  ["checks.lineLimit", "count?"],
   // The env file a stack keeps the dev server's port in (WEB_PORT), which the slice prompt names.
   ["stack.portEnv", "path?"],
   // A worktree's check build (a production build the browser checks run on), which
@@ -637,6 +640,18 @@ export function getValue(config, key) {
   for (const part of key.split(".")) at = isObject(at) ? at[part] : undefined;
   if (at === undefined) return { known: true };
   return { known: true, value: Array.isArray(at) ? at.map(String) : String(at) };
+}
+
+/** The default line limit for a code file (checks.lineLimit). */
+export const LINE_LIMIT = 600;
+
+/**
+ * The line limit for a code file: `checks.lineLimit`, else 600 (line-limit.mjs's check).
+ * @param {Record<string, any>} config a valid config
+ * @returns {number}
+ */
+export function lineLimit(config) {
+  return config.checks?.lineLimit ?? LINE_LIMIT;
 }
 
 /**

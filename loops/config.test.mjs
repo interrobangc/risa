@@ -30,6 +30,7 @@ import {
   flatten,
   getValue,
   inboxStore,
+  lineLimit,
   loadConfig,
   toolCommands,
 } from "./config.mjs";
@@ -259,6 +260,16 @@ describe("the loader", () => {
       (c) => (c.testProjects = { tooling: "a" }),
       "testProjects.tooling: must be a list",
     ],
+    [
+      "checks.lineLimit",
+      (c) => (c.checks = { lineLimit: 0 }),
+      "checks.lineLimit: must be a whole number above 0",
+    ],
+    [
+      "checks.lineLimit",
+      (c) => (c.checks = { lineLimit: "600" }),
+      "checks.lineLimit: must be a whole number above 0",
+    ],
     ["hooks.check", (c) => (c.hooks = { check: 1 }), "hooks.check: must be a command"],
     ["hooks", (c) => (c.hooks = { stakUp: "x" }), "hooks.stakUp: unknown key"],
     [
@@ -326,6 +337,15 @@ describe("the loader", () => {
     }
     expect(error).toBeInstanceOf(ConfigError);
     expect(error.problems).toEqual([`${bad}: branches.trunk: must be a branch name`]);
+  });
+});
+
+describe("lineLimit", () => {
+  it("reads checks.lineLimit, else 600", () => {
+    const set = changed((c) => (c.checks = { lineLimit: 450 }));
+    expect(configProblems(set)).toEqual([]);
+    expect(lineLimit(set)).toBe(450);
+    expect(lineLimit(changed(() => {}))).toBe(600);
   });
 });
 

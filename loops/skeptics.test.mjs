@@ -513,6 +513,7 @@ describe("the brief", () => {
       "A card breach",
       "Missed neighbours",
       "A call that is the user's",
+      "A forced commandment breach",
     ]);
     for (const title of titles) expect(plan.split(`**${title}:**`)).toHaveLength(2);
     expect(plan.indexOf(SKEPTIC_CHECKLIST)).toBeLessThan(plan.indexOf(SLICE_SIZE_RULE));
@@ -523,6 +524,29 @@ describe("the brief", () => {
     for (const text of ["**A second send-back**", "a question for the user"])
       expect(plan).not.toContain(text);
     expect(planChecklist()).not.toContain(PLAN_SKIP);
+  });
+
+  it("the plan and code briefs carry the commandments passed, or the missing-doc note; the ask brief doesn't (RISA-2323)", () => {
+    const code = { tip: "a".repeat(40), round: 1, diffStat: " a.mjs | 1 +" };
+    const plan = { topic: "t", text: "## Slice 1: x\n", prd: null };
+    const brief = (kind, principles) =>
+      skepticBrief(kind, {
+        evidence: "x",
+        rules: rules(),
+        principles,
+        ...(kind === "code" ? { plan, code } : {}),
+      });
+    for (const kind of ["plan", "code"]) {
+      const b = brief(kind, "RULE-ONE-TEXT\nRULE-TWO-TEXT");
+      expect(b).toContain("## Commandments\n\nRULE-ONE-TEXT\nRULE-TWO-TEXT");
+      expect(b.indexOf("## Commandments")).toBeLessThan(b.indexOf("## Your answer"));
+      expect(brief(kind, "(MISSING-DOC-NOTE)")).toContain("## Commandments\n\n(MISSING-DOC-NOTE)");
+    }
+    const ask = brief("ask", "RULE-ONE-TEXT");
+    expect(ask).not.toContain("## Commandments");
+    expect(ask).not.toContain("RULE-ONE-TEXT");
+    // The code brief's closed list names the breach, at the follow-up level.
+    expect(brief("code", "r")).toMatch(/^7\. A commandment breach in new code: a follow-up/m);
   });
 
   it("the plan brief caps the evidence's path hints at 10", () => {
