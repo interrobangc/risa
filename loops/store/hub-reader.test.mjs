@@ -64,7 +64,9 @@ describe("the reader role", () => {
       grant create, usage on schema public to ${OWNER};`);
     await as(db, OWNER, () => migrate(db));
     await runAll(db, readerStatements({ owner: OWNER, password: "pantry-key-1" }));
-  });
+    // A cold PGlite boot and the whole migrate: 8 s on a busy CI shard and once past the 10 s hook
+    // limit (RISA-2292), so a minute of its own.
+  }, 60_000);
   afterAll(async () => {
     await db?.end();
     removeTemp(folder);

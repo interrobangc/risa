@@ -65,9 +65,10 @@ export function usage(n: Names): string {
     watch [topic] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>]
                               record what was done (.loops/.watch/<topic>/; left: its recheck time)
     watch [topic] --handoff <n>   print slice n's hand-off (its at, head and text) and raise it; exit 1 with none
-    tend [--json]             the tender's list: live or none, then each lane problem (a stall, a dead
-                              dispatcher, a report, inbox lines) and its step (nudge, answer, to-user,
-                              to-coordinator, restart, file, ingest) with the line to run
+    tend [--json]             the tender's list: live or none, then each lane problem (a stall, a dispatcher
+                              that died or stopped ticking, never one stopped on purpose, a report, inbox
+                              lines) and its step (nudge, answer, to-user, to-coordinator, restart, file,
+                              ingest) with the line to run
     tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
     tend --stop-stuck <pid>   stop a stuck dispatcher (TERM, then KILL), only while its lock names it and its tick is stale
     tend --watch              exit printing the keys of items new since it started (every $RISA_TEND_POLL s, 30)

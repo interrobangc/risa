@@ -44,7 +44,9 @@
 //   node host.mjs tab <line> <title> <0|1>   LINE in a new tab titled TITLE (1: in the
 //       background). Exit 0 once opened, printing the kind (iterm or tmux); NO_TABS
 //       (3) when no tab can open here, printing where it looked (tabsHost's where);
-//       else osascript's or tmux's failure (stderr kept).
+//       TAB_HUNG (124) when iTerm2 doesn't answer an AppleEvent within TAB_EVENT_SECS
+//       (a dialog open in it: osascript's line kept, and one saying so); else
+//       osascript's or tmux's failure (stderr kept).
 //   node host.mjs claude|codex|gh <arg>…    runs that CLI (claude: claudeBin) with
 //       this process's stdin, stdout and stderr; exits with its exit (127: not found).
 //   node host.mjs node-dir <version>        prints the bin folder of nvm's newest
@@ -246,11 +248,19 @@ export function hostTools(env = process.env) {
   return kind === "iterm" ? ["osascript"] : kind === "tmux" ? ["tmux"] : [];
 }
 
-// argv: the command, the tab's title, "1" for the background.
+/** The most seconds iTerm2 gets to answer one of the tab's AppleEvents (RISA-2298); AppleScript's own default is 120. */
+export const TAB_EVENT_SECS = 20;
+/** The exit of a tab iTerm2 didn't answer in time: no tab opened. */
+export const TAB_HUNG = 124;
+
+// argv: the command, the tab's title, "1" for the background. Each AppleEvent is bounded
+// (with timeout), and a timed-out one (-1712: iTerm2 busy, or a dialog open in it) is
+// passed on by every try, never taken as "no window" and tried again as a new window.
 const TAB_SCRIPT = `on run argv
   set cmd to item 1 of argv
   set tabTitle to item 2 of argv
   set quiet to (item 3 of argv is "1")
+  with timeout of ${TAB_EVENT_SECS} seconds
   tell application "iTerm2"
     if not quiet then activate
     -- current window is missing value when iTerm2 is hidden, minimised or has
@@ -258,10 +268,14 @@ const TAB_SCRIPT = `on run argv
     set theWindow to missing value
     try
       set theWindow to current window
+    on error m number n
+      if n is -1712 then error m number n
     end try
     if theWindow is missing value then
       try
         set theWindow to first window
+      on error m number n
+        if n is -1712 then error m number n
       end try
     end if
     set newSession to missing value
@@ -269,16 +283,22 @@ const TAB_SCRIPT = `on run argv
       set previousTab to missing value
       try
         set previousTab to current tab of theWindow
+      on error m number n
+        if n is -1712 then error m number n
       end try
       try
         tell theWindow
           set newTab to (create tab with default profile)
         end tell
         set newSession to current session of newTab
+      on error m number n
+        if n is -1712 then error m number n
       end try
       if quiet and previousTab is not missing value then
         try
           tell previousTab to select
+        on error m number n
+          if n is -1712 then error m number n
         end try
       end if
     end if
@@ -291,6 +311,7 @@ const TAB_SCRIPT = `on run argv
       write text cmd
     end tell
   end tell
+  end timeout
 end run
 `;
 
@@ -304,11 +325,23 @@ export function openTab({ line, title, background = false }, env = process.env) 
   const { kind } = tabsHost(env);
   if (kind === "tmux") return tmuxTab({ line, title, background }, env);
   if (kind === null) return { ok: false, code: 1 };
+  // Bounded past the script's own event limit, so a hung osascript is killed, not waited on.
   const r = spawnSync("osascript", ["-", line, title, background ? "1" : "0"], {
     input: TAB_SCRIPT,
-    stdio: ["pipe", "ignore", "inherit"],
+    stdio: ["pipe", "ignore", "pipe"],
+    encoding: "utf8",
+    timeout: (TAB_EVENT_SECS + 10) * 1000,
+    killSignal: "SIGKILL",
     env,
   });
+  if (r.stderr) process.stderr.write(r.stderr);
+  const hung = r.error?.code === "ETIMEDOUT" || /\(-1712\)/.test(r.stderr ?? "");
+  if (hung) {
+    process.stderr.write(
+      `iTerm2 didn't answer within ${TAB_EVENT_SECS}s (AppleEvent timed out); no tab opened: dismiss any iTerm2 dialog, or restart iTerm2\n`,
+    );
+    return { ok: false, code: TAB_HUNG };
+  }
   const code = r.status ?? 1;
   return { ok: code === 0, code };
 }

@@ -15,12 +15,12 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 - **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to the coordinator (hub only).
 - **Fixes lanes:** 1 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (lone item: `hotfix-urgent-<n>`; `--wave-go` forces a wave); idle end.
 - **Stuck watch:** one ask per stuck orchestrator: quiet 30 min, unhandled watch action, notice unread 10 min.
-- **Fleet,** home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed lanes rotate/reopen/resume; offers. `{{prd}} fleet`, `fleet queue`.
+- **Fleet,** home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed lanes rotate/reopen/resume; offers.
 - **A start's account:** most headroom; dry: moves. **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); a gone unmarked pid: crashed.
 
 ## The route table
 
-`loops/routes.ts`: each command's kind, help, gone, notice; new: an entry. `prd.sh` hands off to `cli.ts`: `pass` execs, `bash` back to `prd.sh`, `ts` to `commands.ts` (glue `arms.ts`, held by `arms-*` tests).
+`loops/routes.ts`: each command's kind, help, gone, notice; new: an entry. `prd.sh` hands off to `cli.ts`: `pass` execs, `bash` back to `prd.sh`, `ts` to `commands.ts` (glue `arms.ts`, held by `arms-*` tests). `--help`/`-h` before `--` (`helpAsked`): the help text's lines (a subcommand's only), exit 0, no config; `risa --help`: the short list.
 
 ## The load gate
 
@@ -30,11 +30,11 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for checks, starts), which 
 
 A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending` while starting. Console mail (not backlog): `.loops/.messages-to/<name>/`; backlog's own: `backlog/`. `{{prd}} bye` ends it or lists what's open (exit 3).
 
-**Starts:** a tab runs a launcher (`.launch` → `.ran`); a request is confirmed (live 60 s, exit 0) in 3 min, retried once, else `failed` (`{{prd}} session wait`).
+**Starts:** a tab runs a launcher (`.launch` → `.ran`); a request is confirmed (live 60 s, exit 0) in 3 min, retried once, else `failed`.
 
 **`{{prd}} activity --json`**: state, jobs, `userAt`. Headless (`--bg`): `headless.mjs`.
 
-**`{{prd}} cost --items`**: spend per landed item by day and kind; the review: feature+design items per working lane-hour, fix items per fix hour, spend with and without standing.
+**`{{prd}} cost --items`**: spend per landed item by day and kind, per lane-hour and fix hour.
 
 ### Allowed commands
 
