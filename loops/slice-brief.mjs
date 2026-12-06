@@ -132,7 +132,8 @@ export function sliceItems(sectionText, ids) {
  * ("Commit ids per slice: 1 RISA-899 (+RISA-12), 2 RISA-900", entries split by
  * commas), or, under a label that ends there (a heading or a line), as a list
  * ("- Slice 2: RISA-900", "- 2 → RISA-900") or a table ("| 2 | RISA-900 |")
- * (RISA-2394). Its rows run to the next heading or the blank line after them.
+ * (RISA-2394). A range entry ("1–3 RISA-900") gives every slice in it the ids, and a
+ * parenthetical on the label ("Commit ids per slice (RISA-7):") is skipped (RISA-2401). Its rows run to the next heading or the blank line after them.
  * A label carrying anything else reads no block: none beats a wrong id.
  * @param {string} planText
  * @param {number|string} n
@@ -153,16 +154,24 @@ export function statusItems(planText, n, ids) {
   const idsIn = (text) => [
     ...new Set((text.match(idRe) ?? []).map((id) => (ids.normalize ? ids.normalize(id) : id))),
   ];
-  const sliceOf = (text) => /^\s*(?:\*\*)?(?:slice\s+)?(\d+)\b/i.exec(text);
+  // The entry's slice, or its range ("1–3 RISA-n"): every slice in it takes its ids.
+  const sliceOf = (text) => {
+    const m = /^\s*(?:\*\*)?(?:slices?\s+)?(\d+)(?:\s*[–-]\s*(\d+))?\b/i.exec(text);
+    if (!m) return null;
+    const lo = Number(m[1]);
+    const hi = m[2] === undefined ? lo : Number(m[2]);
+    return { length: m[0].length, has: (k) => Number(k) >= lo && Number(k) <= hi };
+  };
   // The label line's own level, when it is a heading: its rows end at the next heading.
   const labelHeading = hs.find((o) => o.at === at);
   const label = /commit ids per slice/i.exec(lines[at]);
-  const after = lines[at].slice(label.index + label[0].length);
+  // A parenthetical on the label itself ("Commit ids per slice (RISA-n):") is no entry.
+  const after = lines[at].slice(label.index + label[0].length).replace(/^\s*\([^)]*\)/, "");
   if (!labelHeading && idsIn(after).length) {
     // Inline: "<n> RISA-a (+RISA-b)" entries split by commas outside parentheses.
     for (const entry of after.replace(/^[\s*:—–-]+/, "").split(/[,;](?![^(]*\))/)) {
       const m = sliceOf(entry);
-      if (m && Number(m[1]) === Number(n)) return idsIn(entry.slice(m[0].length));
+      if (m?.has(n)) return idsIn(entry.slice(m.length));
     }
     return [];
   }
@@ -181,8 +190,8 @@ export function statusItems(planText, n, ids) {
     const cells = /^\s*\|/.test(line) ? line.split("|").slice(1) : null;
     const head = cells ? (cells[0] ?? "") : line.replace(/^\s*(?:[-*]|\d+\.)\s+/, "");
     const m = sliceOf(head);
-    if (!m || Number(m[1]) !== Number(n)) continue;
-    const found = idsIn(cells ? cells.slice(1).join("|") : head.slice(m[0].length));
+    if (!m?.has(n)) continue;
+    const found = idsIn(cells ? cells.slice(1).join("|") : head.slice(m.length));
     if (found.length) return found;
   }
   return [];

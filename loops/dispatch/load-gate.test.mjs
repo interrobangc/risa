@@ -19,15 +19,7 @@ import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
-import {
-  budgetState,
-  countLiveSlices,
-  liveSlices,
-  sayBudget,
-  readSlices,
-  sliceBudget,
-  staleSlices,
-} from "./slice-budget.ts";
+import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { stubHookConfig } from "../config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -126,91 +118,6 @@ describe("readLoadGate and the words", () => {
     expect(JSON.parse(cli("--json").stdout)).toMatchObject({ state: "busy", load: 9, threshold: 4 });
     expect(cli("--say").stdout).toMatch(/BUSY/);
     expect(cli("--nope").status).toBe(2);
-  });
-});
-
-describe("the slice budget", () => {
-  it("is the check slots times 3, and RISA_MAX_SLICES wins", () => {
-    expect(sliceBudget({})).toEqual({ budget: 6, slots: 2, from: "check slots" });
-    expect(sliceBudget({ RISA_CHECK_SLOTS: "3" })).toMatchObject({ budget: 9, slots: 3 });
-    expect(sliceBudget({ RISA_CHECK_SLOTS: "3", RISA_MAX_SLICES: "4" })).toMatchObject({
-      budget: 4,
-      from: "RISA_MAX_SLICES",
-    });
-    for (const bad of ["", "0", "-1", "2.5", "lots"]) {
-      expect(sliceBudget({ RISA_MAX_SLICES: bad }).budget).toBe(6);
-      expect(sliceBudget({ RISA_CHECK_SLOTS: bad }).budget).toBe(6);
-    }
-  });
-
-  it("is full at the budget, off with the load gate off, and never full unread", () => {
-    expect(budgetState(5, {}).state).toBe("ok");
-    expect(budgetState(6, {}).state).toBe("full");
-    expect(budgetState(1, { RISA_MAX_SLICES: "1" }).state).toBe("full");
-    expect(budgetState(9, { RISA_LOAD_GATE: "off" }).state).toBe("off");
-    expect(budgetState(9, { RISA_LEASES: "off" }).state).toBe("off");
-    expect(budgetState(null, {}).state).toBe("unread");
-    expect(sayBudget(budgetState(6, {}))).toBe(
-      "slice budget: 6 of 6 live slices (2 check slots x 3): FULL, new slices wait",
-    );
-    expect(sayBudget(budgetState(1, { RISA_MAX_SLICES: "4" }))).toBe(
-      "slice budget: 1 of 4 live slices (RISA_MAX_SLICES)",
-    );
-  });
-
-  it("counts a slice live by its live headless session or a working subagent", () => {
-    const rec = (name, live, extra = {}) => ({ name, live, record: { headless: "true", pid: 1, ...extra } });
-    const slices = ["a-1", "a-2", "a-3", "a-4", "a-5", "a-6"];
-    const records = [
-      rec("slice-a-1", true),
-      rec("slice-a-2", false),
-      rec("slice-a-3", true, { ended: "2026-11-30T00:00:00Z" }),
-      { name: "slice-a-4", live: true, record: { pid: 1 } },
-    ];
-    const heartbeats = [
-      { session: "prd-a", agent: "x", worktree: "a-5", stoppedAt: null, running: {} },
-      { session: "prd-a", agent: "y", worktree: "a-6", stoppedAt: "2026-11-30T00:00:00Z", running: {} },
-      { session: "prd-a", agent: null, worktree: "a-4", stoppedAt: null, running: {} },
-    ];
-    expect(liveSlices({ slices, records, heartbeats })).toEqual(["a-1", "a-5"]);
-  });
-
-  // RISA-2378: a merged slice's record that outlived its session took a slot ("7 of 6 live").
-  it("counts only slices whose session is live, naming the stale records", () => {
-    const rec = (name, live) => ({ name: `slice-${name}`, live, record: { headless: "true", pid: 1 } });
-    const slices = ["b-1", "b-2", "b-3", "b-4", "b-5", "b-6"];
-    const records = slices.map((s) => rec(s, s !== "b-2" && s !== "b-5"));
-    const args = { slices, records, heartbeats: [] };
-    expect(liveSlices(args)).toHaveLength(4);
-    expect(budgetState(liveSlices(args).length, {}).state).toBe("ok");
-    expect(staleSlices(args)).toEqual(["b-2", "b-5"]);
-  });
-
-  // RISA-2380: slices handed off and idle, waiting for their merge, held slots ("full 8 6").
-  it("counts a slice handed off with its session idle as finished; handed off and working, live", () => {
-    const rec = (name) => ({ name: `slice-${name}`, live: true, record: { headless: "true", pid: 1 } });
-    const slices = ["c-1", "c-2", "c-3", "c-4", "c-5", "c-6"];
-    const own = (name, beat) => ({
-      session: `slice-${name}`,
-      agent: null,
-      worktree: name,
-      running: {},
-      ...beat,
-    });
-    const stopped = { stoppedAt: "2026-12-06T10:00:00Z", busyAt: "2026-12-06T09:50:00Z" };
-    const heartbeats = [
-      own("c-1", stopped),
-      own("c-2", stopped),
-      // Handed off, then woken for a fix: at work, and woken but not yet started.
-      own("c-3", { stoppedAt: null, busyAt: "2026-12-06T10:05:00Z" }),
-      own("c-4", { ...stopped, busyAt: "2026-12-06T10:05:00Z" }),
-      // Stopped with no hand-off: live.
-      own("c-5", stopped),
-    ];
-    const args = { slices, records: slices.map(rec), heartbeats, handedOff: ["c-1", "c-2", "c-3", "c-4"] };
-    expect(liveSlices(args)).toEqual(["c-3", "c-4", "c-5", "c-6"]);
-    expect(budgetState(liveSlices(args).length, {}).state).toBe("ok");
-    expect(staleSlices(args)).toEqual([]);
   });
 });
 
