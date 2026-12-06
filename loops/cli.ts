@@ -1,10 +1,14 @@
 // cli.ts: the front door every `risa` command passes through (ddd-command-router-1-2), the
 // setup prd.sh's first lines did, in TypeScript. Its steps, in prd.sh's order: the command
 // word and its route (route.ts: by `--route <record>` when bin/risa hands one in, else
-// looked up here); a front entry refused; where it runs (here.ts: a config or machine
-// config that doesn't load ends it with lib.sh's line and code); `<command> --help` for a
-// `lines` entry (usage.ts); a shell whose folder is gone; the flag check of plan, start,
-// slice and hotfix; the notice board; the start.
+// looked up here); the help gate (`risa help` and a line asking for a `lines` entry's help,
+// route.ts's helpAsked: the short list or the command's lines of usage.ts, with the
+// configured names when the config loads and Risa's defaults when it doesn't, so help
+// never needs a working config); a front entry refused (one handed in as a pass record
+// too: it is printed help for or refused, never started); where it runs (here.ts: a config
+// or machine config that doesn't load ends it with lib.sh's line and code); a shell whose
+// folder is gone; the flag check of plan, start, slice and hotfix; the notice board; the
+// start.
 //
 // A ts entry starts nothing: its function (commands.ts) runs here, with the command word,
 // its arguments, where it runs and `start`, and its exit code ends this process.
@@ -67,9 +71,9 @@ process.on("SIGPIPE", () => {});
 
 const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
-const { findRoute, parseRecord, unknownLine } = await import("./route.ts");
+const { findRoute, helpAsked, parseRecord, unknownLine } = await import("./route.ts");
 const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
-const { commandUsage, namesOf } = await import("./usage.ts");
+const { DEFAULT_NAMES, commandUsage, namesOf, shortList } = await import("./usage.ts");
 const { onPath } = await import("./host.mjs");
 
 /** Ends the command: TEXT as one line on stderr, exit CODE. */
@@ -167,13 +171,29 @@ const word = args[0] || "help";
 const rest = args.slice(1);
 route ??= findRoute(word);
 if (!route) fail(unknownLine(word), 1);
-// 2. A front command runs through bin/risa, before this file and its setup.
-if (route.kind === "front") fail(`risa: ${word} runs through bin/risa (risa ${word})`, 1);
-
-// 3. Where it runs: lib.sh's setup.
 const pwd = shellDir();
 const gone = goneCwd(pwd, process.env);
 if (gone.dir !== pwd) process.chdir(gone.dir);
+
+// 2. Help first, before the refusal below and the config load: `risa help` (`--help`, `-h`,
+// no word) prints the short list, a line asking for a `lines` entry's help its lines of the
+// help text; nothing started. The configured names when the config loads, else the defaults.
+if (route.name === "help" || helpAsked(route, rest)) {
+  let names = DEFAULT_NAMES;
+  try {
+    names = namesOf(here(pwd, process.env));
+  } catch {
+    names = DEFAULT_NAMES;
+  }
+  if (!put(1, route.name === "help" ? shortList(names) : commandUsage(names, word))) process.exit(141);
+  process.exit(0);
+}
+// 3. A front command runs through bin/risa, before this file and its setup; one handed in
+// with another kind (route.ts's record for a help line) is refused all the same.
+if (route.kind === "front" || findRoute(word)?.kind === "front")
+  fail(`risa: ${word} runs through bin/risa (risa ${word})`, 1);
+
+// 4. Where it runs: lib.sh's setup.
 let h: Here;
 try {
   h = here(pwd, process.env);
@@ -182,11 +202,6 @@ try {
   throw e;
 }
 
-// 4. <command> --help (or -h) first: the command's lines of the help text, nothing started.
-if (route.help === "lines" && (rest[0] === "--help" || rest[0] === "-h")) {
-  if (!put(1, commandUsage(namesOf(h), word))) process.exit(141);
-  process.exit(0);
-}
 // 5. From a shell whose folder is gone, only the commands marked gone run.
 if (h.env.RISA_GONE_CWD && !route.gone)
   fail(

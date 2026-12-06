@@ -4,10 +4,16 @@
 // bash's `IFS=$'\x1f' read -r` splits keeping an empty field, the values inside a field by
 // a comma. The record is read, never evaluated.
 //
+// It also decides "is this line asking for help" (helpAsked), for this lookup and the
+// front door's help gate alike: a directly-run (front) command whose help comes from the
+// help text, asked for help, gets its record as a pass entry, so bin/risa sends the line
+// to the front door (prd.sh --route, then cli.ts), whose gate prints the help.
+//
 // Run as a command:
-//   node loops/route.ts <word>   prints the word's record, exit 0; an unknown word prints
-//                                one line on stderr naming the nearest command, exit 3;
-//                                no word: usage, exit 2
+//   node loops/route.ts <word> [<argument>…]
+//                                prints the word's record (lookup), exit 0; an unknown word
+//                                prints one line on stderr naming the nearest command,
+//                                exit 3; no word: usage, exit 2
 import { isMain } from "./is-main.mjs";
 import { routes } from "./routes.ts";
 import type { Default, Route } from "./routes.ts";
@@ -84,6 +90,40 @@ export function nearest(word: string, table: Route[] = routes): string | undefin
   return best;
 }
 
+/**
+ * The commands whose help comes from the help text that read `-h` as a flag of their own
+ * past their first argument: there `-h` asks for help only as the first argument. None
+ * does today (each parser that reads `-h` reads it as help).
+ */
+export const OWN_DASH_H: string[] = [];
+
+/**
+ * Whether the line `risa <ROUTE's word> REST…` asks for help the help text gives: ROUTE's
+ * help comes from the text and `--help` or `-h` stands among REST before any `--` (`-h`
+ * only first for a command in OWN_DASH_H). A command keeping its own help is never asked
+ * here: it is passed `--help` as it always was. The one predicate the lookup and the front
+ * door's gate both use.
+ */
+export function helpAsked(route: Route, rest: string[]): boolean {
+  if (route.help !== "lines") return false;
+  const end = rest.indexOf("--");
+  const before = end === -1 ? rest : rest.slice(0, end);
+  return before.some(
+    (a, i) => a === "--help" || (a === "-h" && (i === 0 || !OWN_DASH_H.includes(route.name))),
+  );
+}
+
+/**
+ * The entry the line `risa WORD REST…` takes, from TABLE, or undefined for an unknown word:
+ * WORD's entry, except that a front entry asked for help (helpAsked) comes back as a pass
+ * entry, so bin/risa hands the line to the front door and its help gate, starting nothing.
+ */
+export function lookup(word: string, rest: string[], table: Route[] = routes): Route | undefined {
+  const route = findRoute(word, table);
+  if (route?.kind === "front" && helpAsked(route, rest)) return { ...route, kind: "pass" };
+  return route;
+}
+
 /** The value as it goes into a record; throws on a separator or a newline in it. */
 function value(route: Route, field: string, v: string): string {
   if (/[\x1f,\n]/.test(v))
@@ -157,12 +197,12 @@ export function unknownLine(word: string, table: Route[] = routes): string {
 }
 
 if (isMain(import.meta.url)) {
-  const word = process.argv[2];
-  if (word === undefined || process.argv.length > 3) {
-    process.stderr.write("usage: node loops/route.ts <word>\n");
+  const [word, ...rest] = process.argv.slice(2);
+  if (word === undefined) {
+    process.stderr.write("usage: node loops/route.ts <word> [<argument>…]\n");
     process.exit(2);
   }
-  const route = findRoute(word);
+  const route = lookup(word, rest);
   if (!route) {
     process.stderr.write(`${unknownLine(word)}\n`);
     process.exit(3);
