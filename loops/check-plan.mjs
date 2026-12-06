@@ -483,6 +483,8 @@ export const GUARD_TESTS = [
   // No fixture under loops/ or ci/ lists backlog/ modules by hand (it lists backlog/*.mjs): any .mjs or .ts
   // file under loops/ or ci/, or one in backlog/.
   { test: "loops/test-backlog-files.test.mjs", reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.(mjs|ts)$/ },
+  // Every loops/ test file's loopsCopyFilter goes with copyLoopsFolders: it lists the test files (RISA-1997).
+  { test: "loops/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/ },
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
     test: "loops/doc-sections.test.mjs",

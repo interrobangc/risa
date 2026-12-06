@@ -378,3 +378,37 @@ describe("the command line", () => {
     expect(cli("--repo", repo).status).toBe(2);
   });
 });
+
+// A guard test reads files by listing them, so file-disjointness can't see it (RISA-1997).
+describe("a guard test crossing", () => {
+  const GUARD = "loops/test-loops-files.test.mjs";
+
+  it("refuses when the branch changed the guard and dev brought a file it reads", () => {
+    on("branch");
+    commit(GUARD);
+    on("dev");
+    commit("loops/x.test.mjs");
+    const v = devBrought(repo, "dev", "branch");
+    expect(v).toMatchObject({ shared: [], guards: [{ test: GUARD, file: "loops/x.test.mjs" }], lint: false });
+    expect(v.refusal).toContain(GUARD);
+    expect(v.refusal).toContain("loops/x.test.mjs");
+  });
+
+  it("refuses the reverse: the branch changed a file the guard reads and dev brought the guard", () => {
+    on("branch");
+    commit("loops/x.test.mjs");
+    on("dev");
+    commit(GUARD);
+    const v = devBrought(repo, "dev", "branch");
+    expect(v).toMatchObject({ guards: [{ test: GUARD, file: "loops/x.test.mjs" }], lint: false });
+    expect(v.refusal).toContain(GUARD);
+  });
+
+  it("still lands unsynced when dev touched a file no guard reads", () => {
+    on("branch");
+    commit(GUARD);
+    on("dev");
+    commit("web/x.ts");
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({ guards: [], refusal: null });
+  });
+});
