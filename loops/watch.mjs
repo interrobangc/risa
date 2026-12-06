@@ -18,7 +18,9 @@
 // `head` and text (exit 1 with none). A final one whose `head` is already in
 // `prd/<topic>` (`git merge-base --is-ancestor`, read once a hand-off while gathering)
 // is never raised: the slice merged at or past it, so a re-sent hand-off wakes no one
-// (action none, `hand-off of <short head> already merged`; RISA-1443).
+// (action none, `hand-off of <short head> already merged`; RISA-1443). A slice whose
+// branch tip is a parent of a merge commit on `prd/<topic>` is merged too (its branch
+// merged), idle by design: never nudged (RISA-2262).
 //
 // Headless slices (a live `slice-<topic>-<n>` record of session.sh --headless;
 // workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
@@ -53,7 +55,9 @@
 // than a clock (macOS's kern.waketime), resets the clocks to then. All quiet at
 // once: two or more quiet agents, or one and its orchestrator, quiet since within
 // the quiet limit of each other (a usage limit, a network loss) are one finding
-// and nothing is acted on; `--wait` raises a finding once.
+// and nothing is acted on; `--wait` raises a finding once. A slice merged or handed
+// off (its _Status_, its branch or its final hand-off's head merged, or a final
+// hand-off in) is idle by design and never counts toward it (RISA-2262).
 //
 // Files, per topic, in the main checkout's .loops/.watch/<topic>/ (RISA_WATCH_DIR):
 //   marks.jsonl  what the orchestrator did, appended by --mark: { slice, mark, at,
@@ -161,10 +165,11 @@ const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.
  * The watch's facts for TOPIC, from the worker reader's. Pure.
  * @param {{ topic: string, facts: ReturnType<typeof workerFacts>, plan: Record<string, string>,
  *   asks: any[], merging?: Record<string, boolean>, handoffs?: Record<string, any>,
- *   handoffsMerged?: Record<string, boolean>, jobs?: { id: string, owner?: string, state: string,
+ *   handoffsMerged?: Record<string, boolean>, branchesMerged?: Record<string, boolean>, jobs?: { id: string, owner?: string, state: string,
  *   watch?: { condition: string, tell: string } }[] }} input
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
  *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
+ *   `branchesMerged`: whether each slice's branch tip is merged into its PRD branch, by number;
  *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs)
  */
 export function watchFacts({
@@ -175,6 +180,7 @@ export function watchFacts({
   merging = {},
   handoffs = {},
   handoffsMerged = {},
+  branchesMerged = {},
   jobs = [],
 }) {
   const re = new RegExp(`^${escapeRe(topic)}-(\\d+)$`);
@@ -221,6 +227,7 @@ export function watchFacts({
       headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
       handoff: handoffs[n] ?? null,
       handoffMerged: handoffsMerged[n] === true,
+      branchMerged: branchesMerged[n] === true,
       // The latest agent's first call: a restarted agent starts its own clocks.
       firstAt: firsts.length ? iso(Math.max(...firsts)) : null,
       startedAt: firsts.length ? iso(Math.min(...firsts)) : null,
@@ -351,6 +358,7 @@ export function decide({
     }
 
     if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
+    if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");
     if (s.state === "stopped") {
       const newest = [...(marks[w.n] ?? [])].sort((a, b) => (ms(a.at) ?? 0) - (ms(b.at) ?? 0)).pop();
       const restarted = newest?.mark === "restarted";
@@ -416,9 +424,21 @@ export function decide({
   const orchQuiet = Boolean(
     orchestrator && !orchestrator.stopped && !orchestrator.running && isQuiet(orchLast),
   );
+  // A slice merged or handed off is idle by design, never part of it (RISA-2262).
+  const idle = new Set(
+    workers
+      .filter(
+        (w) =>
+          (w.status && /handed off|merged/i.test(w.status)) ||
+          w.handoffMerged ||
+          w.branchMerged ||
+          w.handoff?.final === true,
+      )
+      .map((w) => w.n),
+  );
   /** @type {{ who: string, since: number }[]} */
   const quiet = out
-    .filter((w) => w.state === "quiet" && !/_Status_/.test(w.reason))
+    .filter((w) => w.state === "quiet" && !idle.has(w.n))
     .map((w) => ({ who: w.n, since: ms(w.since) ?? 0 }));
   if (orchQuiet && orchLast !== null) quiet.push({ who: "orchestrator", since: orchLast });
   const members = quiet.filter((a) => quiet.some((b) => b !== a && Math.abs(a.since - b.since) <= quietMs));
@@ -584,6 +604,22 @@ function mergedInto(/** @type {string} */ dir, /** @type {string} */ head, /** @
 }
 
 /**
+ * Whether DIR's HEAD is a parent of a merge commit on the topic's PRD branch: the slice's
+ * branch merged (a fresh branch, only an ancestor, isn't). False on any error.
+ */
+export function branchMergedInto(/** @type {string} */ dir, /** @type {string} */ topic) {
+  try {
+    const git = (/** @type {string[]} */ args) =>
+      execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const head = git(["rev-parse", "HEAD"]).trim();
+    const merges = git(["rev-list", "--merges", "--parents", branchKinds().branch("prd", topic), "^HEAD"]);
+    return merges.split("\n").some((l) => l.split(" ").slice(2).includes(head));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * One reading: gather, decide, write the state. Never throws on a failed write.
  * @param {{ topic: string, env: NodeJS.ProcessEnv, now?: number, raise?: boolean }} opts
  */
@@ -631,6 +667,8 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
   const handoffs = {};
   /** @type {Record<string, boolean>} */
   const handoffsMerged = {};
+  /** @type {Record<string, boolean>} */
+  const branchesMerged = {};
   for (const f of facts) {
     const n = f.branch.startsWith(branchKinds().branch("slice", topic, ""))
       ? /-(\d+)$/.exec(f.name)?.[1]
@@ -638,6 +676,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     if (n) handoffs[n] = readHandoff(dirname(loops), topic, n);
     const head = n ? handoffs[n]?.head : null;
     if (n && handoffs[n]?.final === true && head) handoffsMerged[n] = mergedInto(f.dir, head, topic);
+    if (n) branchesMerged[n] = branchMergedInto(f.dir, topic);
   }
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
@@ -655,6 +694,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     merging,
     handoffs,
     handoffsMerged,
+    branchesMerged,
     jobs,
   });
   const data = readData({
