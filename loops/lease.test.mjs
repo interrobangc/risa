@@ -898,6 +898,64 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
   });
 });
 
+describe(
+  "under load: the wait counts slowed holders and the load gate, and a short lease run takes the short slot (RISA-1844, RISA-1842)",
+  SLOW,
+  () => {
+    const LEASE_RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
+
+    it("counts a holder past its usual time slowed by the load over the cores, then the load gate's wait", async () => {
+      // 4 cores at load 9: usual times count 2.25 times; a 5-minute load over 8 gates a check for RISA_LOAD_WAIT.
+      const extra = {
+        [ROOT_VAR]: join(root, "load-wait", "leases"),
+        RISA_LEASE_LOAD: "9",
+        RISA_LEASE_CORES: "4",
+        RISA_LOAD_WAIT: "120",
+        RISA_LOAD_GATE: "on", // vitest's config turns it off
+        RISA_LOAD_BUSY: "",
+      };
+      const held = await holdAll("check", ["over", "long"], { ...extra, [EXPECT_VAR]: "600" });
+      // The first holder, 100 s usual, began 150 s ago: 225 s at this load, so 75 s left, not none.
+      const name = join(held[0].path, "name");
+      const was = readFileSync(name, "utf8");
+      const now = Math.floor(Date.now() / 1000);
+      writeFileSync(
+        name,
+        was.replace(/^expect=.*$/m, "expect=100").replace(/^started=.*$/m, `started=${now - 150}`),
+      );
+      const waiter = start(["hold", "check", "--label", "waiter"], { ...extra, [EXPECT_VAR]: "600" });
+      await until(() => waiter.err.includes("Expected wait"));
+      // 75 s left plus 120 s of the load gate: about 3m15s (a second or two may pass).
+      expect(waiter.err).toMatch(/over its usual 1m40s, 1m1\ds left at this load/);
+      expect(waiter.err).toMatch(/Expected wait: about 3m1\ds \(.*2\.25x.*2m00s of the load gate/);
+      for (const h of [...held, waiter]) h.child.stdin.end();
+      await Promise.all([...held, waiter].map((h) => h.exit));
+    });
+
+    it("gives a lease run --expect 60 the short checks' slot at once past long holders and long waiters", async () => {
+      const extra = { [ROOT_VAR]: join(root, "run-short", "leases") };
+      const held = await holdAll("check", ["one", "two"], { ...extra, [EXPECT_VAR]: "600" });
+      const waiters = ["three", "four"].map((l) =>
+        start(["hold", "check", "--label", l], { ...extra, [EXPECT_VAR]: "600" }),
+      );
+      await until(() => waiters.every((w) => w.err.includes("Expected wait")));
+      const r = spawnSync(
+        "bash",
+        [LEASE_RUN_SH, "run", "--expect", "60", "--wait", "5", "--", "sh", "-c", "echo ran"],
+        {
+          env: { ...env, ...extra },
+          encoding: "utf8",
+        },
+      );
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe("ran\n");
+      expect(r.stderr).toMatch(/took check lease 3, the short checks' own\./);
+      for (const h of [...held, ...waiters]) h.child.stdin.end();
+      await Promise.all([...held, ...waiters].map((h) => h.exit));
+    });
+  },
+);
+
 describe("a slice check's leased times place it in the short slot (RISA-1614)", SLOW, () => {
   const BUDGET = new URL("./check-budget.mjs", import.meta.url).pathname;
   // A fictional check log: passing slice checks of the same steps, their seconds

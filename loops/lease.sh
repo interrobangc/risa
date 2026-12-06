@@ -57,7 +57,9 @@
 # it, never starved. With no expect anywhere (every kind but check) that is the
 # plain queue order. A waiter prints what it waits behind (the holders, each
 # with its time left by its usual time, and the waiters ahead) and the expected
-# wait. `run` drops the variable for its command, as the priority one.
+# wait, counting usual times slowed by a load over the cores and a check's load
+# gate wait after its turn (RISA-1844). `run` drops the variable for its
+# command, as the priority one.
 #
 # One taker per worktree (RISA-1784): a take that names its worktree
 # (--worktree, or lease_worktree from a sourcing caller as browser.sh) records
@@ -258,6 +260,42 @@ lease_free_cores() {
 }
 # lease_load_free → true while the 1-minute load leaves at least half the cores free.
 lease_load_free() { (($(lease_free_cores) * 2 >= $(lease_cores))); }
+# lease_load_x100 → the 1- and 5-minute loads in hundredths, "<l1> <l5>"
+# (RISA_LEASE_LOAD stubs both); nothing under a test's RISA_LEASE_ROOT unless
+# it is set, or when the load can't be read.
+lease_load_x100() {
+  local l1 l5 v out=""
+  if [[ -n ${RISA_LEASE_LOAD:-} ]]; then
+    l1=$RISA_LEASE_LOAD l5=$RISA_LEASE_LOAD
+  elif [[ -n ${RISA_LEASE_ROOT:-} ]]; then
+    return 0
+  else
+    read -r l1 l5 _ <<< "$(load_avg)"
+  fi
+  for v in "${l1:-}" "${l5:-}"; do
+    [[ $v =~ ^([0-9]+)([.,]([0-9]*))?$ ]] || return 0
+    v=${BASH_REMATCH[3]}00
+    out+=" $((10#${BASH_REMATCH[1]} * 100 + 10#${v:0:2}))"
+  done
+  echo "${out# }"
+}
+# lease_load_gate_secs L5X100 → the load gate's wait (lib.sh's load_gate_wait)
+# a check meets inside its lease once its turn comes, at a 5-minute load of
+# L5X100 hundredths (RISA-1844): RISA_LOAD_WAIT (600 s) while that is over
+# RISA_LOAD_BUSY, else the lower of the light lane's 30 (quick and slice
+# checks, the most) and twice the cores; 0 when not over, or with the gate off.
+lease_load_gate_secs() {
+  local thr=${RISA_LOAD_BUSY:-} max=${RISA_LOAD_WAIT:-600} c
+  [[ -n $1 && ${RISA_LOAD_GATE:-} != off ]] || { echo 0; return 0; }
+  [[ $max =~ ^[0-9]+$ ]] || max=600
+  if [[ $thr =~ ^[0-9]+$ ]] && ((10#$thr > 0)); then
+    thr=$((10#$thr * 100))
+  else
+    c=$(lease_cores)
+    thr=$((c * 2 < 30 ? c * 200 : 3000))
+  fi
+  if (($1 > thr)); then echo "$((10#$max))"; else echo 0; fi
+}
 # lease_short_slots KIND → the slots after the shared and load-free ones that
 # only a short take may hold (RISA-1561): RISA_<KIND>_SHORT_SLOTS, else 1 for
 # check, 0 else.
@@ -776,12 +814,23 @@ lease_short_ok() {
 # waiters ahead of it, any longer ones it went ahead of, and the expected wait:
 # the waiters ahead, in rank order, each take the slot that frees first, and
 # this one the next (RISA-1516). With a holder or a waiter ahead that records
-# no usual time, the wait is unknown.
+# no usual time, the wait is unknown. Under load (RISA-1844): with the 1-minute
+# load over the cores, each usual time counts as that many times longer (a
+# holder past its usual time still has its slowed time left), and a check adds
+# the load gate's wait it meets after its turn (lease_load_gate_secs); the line
+# then says both.
 lease_behind() {
   local kind=$1 dir now d n e s left held="" ahead="" passed=0 known=1 k mine rank i best wait slots after nums
+  local slow=100 gate=0 l1 l5 c note=""
   local -a free=() queue=()
   lease_clock
   dir=$(lease_dir "$kind") now=$lease_now slots=$(lease_slots "$kind") after=$(lease_short_after "$kind")
+  read -r l1 l5 <<< "$(lease_load_x100)"
+  if [[ -n ${l1:-} ]]; then
+    c=$(lease_cores)
+    ((l1 <= c * 100)) || slow=$((l1 / c))
+    [[ $kind != check ]] || gate=$(lease_load_gate_secs "${l5:-}")
+  fi
   nums=$(seq 1 "$after") # a load-free slot counts only while held: the load may keep it shut
   ! lease_short_ok "$kind" || nums+=" $(seq $((after + 1)) "$(lease_all_slots "$kind")")" # a short check waits for its own slot too
   for n in $nums; do
@@ -790,10 +839,12 @@ lease_behind() {
     e=$(lease_field "$d" expect) s=$(lease_field "$d" started)
     [[ $s =~ ^[0-9]+$ ]] || s=$now
     if [[ $e =~ ^[0-9]+$ ]]; then
-      left=$((10#$e - (now - s)))
+      left=$((10#$e * slow / 100 - (now - s)))
       ((left > 0)) || left=0
       free+=("$left")
-      if ((left > 0)); then
+      if ((left > 0 && now - s > 10#$e)); then
+        held+="; lease $n, $(lease_field "$d" worktree) (over its usual $(fmt_secs "$e"), $(fmt_secs "$left") left at this load)"
+      elif ((left > 0)); then
         held+="; lease $n, $(lease_field "$d" worktree) ($(fmt_secs "$left") left of its usual $(fmt_secs "$e"))"
       else
         held+="; lease $n, $(lease_field "$d" worktree) (over its usual $(fmt_secs "$e"))"
@@ -824,17 +875,20 @@ lease_behind() {
       [[ -n ${e:-} ]] || continue
       best=0
       for i in "${!free[@]}"; do if ((free[i] < free[best])); then best=$i; fi; done
-      free[best]=$((free[best] + e))
+      free[best]=$((free[best] + e * slow / 100))
     done < <(printf '%s\n' ${queue[@]+"${queue[@]}"} | sort -n)
     wait=${free[0]:-0}
     for i in "${free[@]}"; do if ((i < wait)); then wait=$i; fi; done
+    wait=$((wait + gate))
+    ((slow == 100)) || note=", usual times at $((slow / 100)).$(printf '%02d' $((slow % 100)))x for the 1-minute load $((l1 / 100)).$(printf '%02d' $((l1 % 100))) on $c cores"
+    ((gate == 0)) || note+=", then $(fmt_secs "$gate") of the load gate after its turn, RISA_LOAD_WAIT"
   fi
   printf 'Waiting behind %s' "${held:+${held#; }}"
   [[ -n $held ]] || printf 'no holder'
   [[ -z $ahead ]] || printf '; then %d waiter(s) ahead: %s' "${#queue[@]}" "${ahead#, }"
   ((passed == 0)) || printf '; ahead of %d longer waiter(s) queued before it (shortest expected first)' "$passed"
   if [[ -n $known ]]; then
-    printf '. Expected wait: about %s.\n' "$(fmt_secs "$wait")"
+    printf '. Expected wait: about %s%s.\n' "$(fmt_secs "$wait")" "${note:+ (${note#, })}"
   else
     printf '. Expected wait: unknown (a holder or a waiter ahead records no usual time).\n'
   fi
