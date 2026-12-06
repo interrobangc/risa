@@ -50,7 +50,7 @@ import { lockHolder } from "./dispatch/state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { readHandoff } from "./slice-handoff.mjs";
 import { readReadings, stallHolds, usageDirOf } from "./usage.mjs";
-import * as landSeam from "./lander-land.mjs";
+import * as landSeam from "./dispatch/lander-land.ts";
 import * as reviewSeam from "./lander-review.mjs";
 import * as startSeam from "./lander-start.mjs";
 import * as stateSeam from "./lander-state.mjs";

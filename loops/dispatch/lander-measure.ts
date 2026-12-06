@@ -10,7 +10,7 @@
 //   measureDue(events)   true at ten or more `lander` events and no `lander-measure`
 //   fileMeasure(deps)    the report and the event (nothing when not due)
 //
-// loops/lander-land.mjs runs both as an after-land part, after the `lander` event. Effects
+// loops/dispatch/lander-land.ts runs both as an after-land part, after the `lander` event. Effects
 // come from DEPS: `run` is this release's own bin/risa (tests pass a fake); `appendEvent` may
 // be replaced. A cost command that fails puts the command in the report where its number
 // would be.

@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import * as landSeam from "../lander-land.mjs";
+import * as landSeam from "./lander-land.ts";
 import { CHECKPOINT_LINE, fileMeasure, landerTopics, measureDue } from "./lander-measure.ts";
 import { newWave, nextSteps, applyResult } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
