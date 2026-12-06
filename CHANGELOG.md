@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Node older than 24 stops a start:** session.sh now checks the node on PATH first and stops at once, naming it, if it is older than 24. Every stop before claude now writes its reason into the start log. A project sets the machine's default node to 24 or newer (`nvm alias default 24`). (RISA-2311)
+
+### Other changes
+
+- **Start with an unresponsive iTerm2 tab:** when a tab open in iTerm2 won't answer, the session starts headless, or stops loudly if it needs a person. The tender test and headless.mjs now name hotfix among the headless kinds. (RISA-2298)
+
 ## v0.13.5
 
 ### Other changes
