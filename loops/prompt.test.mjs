@@ -162,7 +162,7 @@ beforeAll(() => {
   mkdirSync(join(main, "plans"), { recursive: true });
   copyLoops(main, {
     roots: ["loops/slice-brief.mjs", "loops/cross.mjs", "loops/skeptic.mjs"],
-    extra: ["prompt.sh", "lib.sh"],
+    extra: ["prompt.sh", "lib.sh", "backlog-config.sh"],
   });
   // A machine config of the `none` flavor, not this machine's: prompt.sh's flavor line
   // (flavor.mjs, through captain.mjs) stays off, as every expectation here assumes.
