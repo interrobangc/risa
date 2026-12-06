@@ -94,6 +94,13 @@
 # command (hooks.lease: `<command> <kind> [--wait S] [--label L] [--watch P]`,
 # "lease <N> <dir>" once held, 75 on giving up): keep that CLI stable.
 
+# A run's own start, before lib.sh's source: its take's or wait's limit counts
+# from here (lease_start_ms), so --wait 1 gives up a second after the command
+# began (RISA-2239). Nothing when sourced: a sourcing script's take counts from
+# its own call.
+lease_t0=""
+[[ ${BASH_SOURCE[0]} != "$0" ]] || lease_t0=${EPOCHREALTIME:-}
+
 # shellcheck source=lib.sh
 declare -F env_get >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -109,7 +116,24 @@ lease_test_hook=${RISA_LEASE_TEST_PAUSE:-}
 lease_valid_kind() { [[ $1 =~ ^[a-z][a-z0-9-]*$ ]]; }
 
 # lease_var KIND SUFFIX → RISA_<KIND>_<SUFFIX>.
-lease_var() { echo "RISA_$(tr '[:lower:]-' '[:upper:]_' <<< "$1")_$2"; }
+# Bash's own case change where it has one (4+), so a start forks no tr for each.
+lease_var() {
+  local k=$1
+  if ((BASH_VERSINFO[0] >= 4)); then k=${k^^}; else k=$(tr '[:lower:]' '[:upper:]' <<< "$k"); fi
+  echo "RISA_${k//-/_}_$2"
+}
+
+# lease_clock → set lease_now (epoch seconds) and lease_now_ms (epoch
+# milliseconds) from bash's EPOCHREALTIME, so a wait's deadline counts wall
+# time with no fork (RISA-2239); without it (bash before 5), date's seconds.
+lease_now="" lease_now_ms=""
+lease_clock() {
+  if [[ ${EPOCHREALTIME:-} =~ ^([0-9]+)[.,]([0-9]{3}) ]]; then
+    lease_now=${BASH_REMATCH[1]} lease_now_ms=$((BASH_REMATCH[1] * 1000 + 10#${BASH_REMATCH[2]}))
+  else
+    lease_now=$(date +%s) lease_now_ms=$((lease_now * 1000))
+  fi
+}
 
 # lease_env KIND SUFFIX DEFAULT → that variable's value, or DEFAULT.
 lease_env() {
@@ -143,11 +167,12 @@ lease_old_dir() {
 
 # lease_old_live KIND → how many live holders the old directory has.
 lease_old_live() {
-  local dir d count=0
+  local dir d n count=0
   dir=$(lease_old_dir "$1")
   [[ -n $dir && -d $dir ]] || { echo 0; return 0; }
   for d in "$dir"/*/; do
-    [[ -d $d && $(basename "$d") =~ ^[0-9]+$ ]] || continue
+    n=${d%/} n=${n##*/}
+    [[ -d $d && $n =~ ^[0-9]+$ ]] || continue
     lease_alive "${d%/}" "$1" && count=$((count + 1))
   done
   echo "$count"
@@ -156,10 +181,11 @@ lease_old_live() {
 # lease_held KIND → how many of the kind's shared lease directories exist (live
 # or not); the load-free and short checks' slots aren't counted.
 lease_held() {
-  local d count=0 slots
+  local d n count=0 slots
   slots=$(lease_slots "$1")
   for d in "$(lease_dir "$1")"/*/; do
-    [[ -d $d && $(basename "$d") =~ ^[0-9]+$ ]] && (($(basename "$d") <= slots)) && count=$((count + 1))
+    n=${d%/} n=${n##*/}
+    [[ -d $d && $n =~ ^[0-9]+$ ]] && ((n <= slots)) && count=$((count + 1))
   done
   echo "$count"
 }
@@ -246,15 +272,60 @@ lease_ms() {
   echo $((10#${i:-0} * 1000 + 10#${f:0:3}))
 }
 
-# lease_here → the worktree's name (main for the main checkout).
+# lease_start_ms → set t0 to the wall time a wait counts from: the run's own
+# start (lease_t0) for the first take or wait of a run, else now.
+lease_start_ms() {
+  lease_clock
+  t0=$lease_now_ms
+  if [[ $lease_t0 =~ ^([0-9]+)[.,]([0-9]{3}) ]]; then t0=$((BASH_REMATCH[1] * 1000 + 10#${BASH_REMATCH[2]})); fi
+  lease_t0=""
+}
+
+# lease_poll_sleep POLL LIMIT_MS START_MS → set waited to the wall time in ms
+# since START_MS (lease_clock, read once a poll; RISA-2239: summing the sleeps
+# left out each poll's own work, so a wait ran over), and return 1 once it has
+# reached LIMIT_MS; else sleep POLL, or only what is left when that's less, so
+# the wait gives up within one poll of its limit.
+lease_poll_sleep() {
+  local p left
+  lease_clock
+  waited=$((lease_now_ms - $3))
+  left=$(($2 - waited))
+  ((left > 0)) || return 1
+  p=$(lease_ms "$1")
+  if ((left < p)); then
+    printf -v p '%d.%03d' $((left / 1000)) $((left % 1000))
+    sleep "$p"
+  else
+    sleep "$1"
+  fi
+}
+
+# lease_here → the worktree's name (main for the main checkout), read once a
+# folder (lease_here_at): a take writes it twice.
+lease_here_at="" lease_here_v=""
 lease_here() {
   local top
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || { basename "$PWD"; return 0; }
-  if [[ $top == "$main" ]]; then echo main; else basename "$top"; fi
+  if [[ $lease_here_at != "$PWD" ]]; then
+    lease_here_at=$PWD
+    if top=$(git rev-parse --show-toplevel 2>/dev/null); then
+      if [[ $top == "$main" ]]; then lease_here_v=main; else lease_here_v=${top##*/}; fi
+    else
+      lease_here_v=${PWD##*/}
+    fi
+  fi
+  echo "$lease_here_v"
 }
 
 # A waiter's folder can go between the test and the read (RISA-1389); a missing file reads as nothing.
-lease_field() { env_get "$1/name" "$2" 2>/dev/null; }
+# As env_get (the last KEY= line, quotes dropped), read by bash itself: no grep
+# pipeline, and no test before the open for the folder to go after.
+lease_field() {
+  local line out="" found=""
+  { while IFS= read -r line || [[ -n $line ]]; do [[ $line != "$2="* ]] || out=${line#*=} found=1; done < "$1/name"; } 2>/dev/null
+  [[ -z $found ]] || echo "${out//\"/}"
+  return 0
+}
 
 # lease_mtime PATH → its modification time (epoch seconds), or 0.
 lease_mtime() { file_mtime "$1" || echo 0; }
@@ -267,6 +338,15 @@ lease_pstart() {
   read -r a b c d e _ < <(LC_ALL=C ps -p "$1" -o lstart= 2>/dev/null) || true
   [[ -z ${e:-} ]] || echo "$a $b $c $d $e"
   return 0
+}
+# lease_pinfo PID → set lease_pinfo_start (lease_pstart's) and lease_pinfo_prog
+# (the command line's first word, its folder dropped) from one ps.
+lease_pinfo_start="" lease_pinfo_prog=""
+lease_pinfo() {
+  local a="" b="" c="" d="" e="" f=""
+  read -r a b c d e f _ < <(LC_ALL=C ps -p "$1" -o lstart= -o command= 2>/dev/null) || true
+  lease_pinfo_start="" lease_pinfo_prog=${f##*/}
+  [[ -z $e ]] || lease_pinfo_start="$a $b $c $d $e"
 }
 # lease_my_pstart → set lease_my_start to lease_pstart of this taker's pid
 # (lease_pid, else $$), read once a pid.
@@ -284,7 +364,8 @@ lease_alive() {
   local pid cmd start out a b c d e rest
   if [[ ! -f $1/name ]]; then
     [[ -d $1 ]] || return 1
-    (($(date +%s) - $(lease_mtime "$1") < 60))
+    lease_clock
+    ((lease_now - $(lease_mtime "$1") < 60))
     return
   fi
   pid=$(lease_field "$1" pid)
@@ -302,8 +383,9 @@ lease_line() {
   local started
   [[ -f $1/name ]] || { echo "(being taken)"; return 0; }
   started=$(lease_field "$1" started)
+  lease_clock
   printf '%s: %s (pid %s, %s)' "$(lease_field "$1" worktree)" "$(lease_field "$1" check)" \
-    "$(lease_field "$1" pid)" "$(fmt_secs $(($(date +%s) - ${started:-$(date +%s)})))"
+    "$(lease_field "$1" pid)" "$(fmt_secs $((lease_now - ${started:-$lease_now})))"
 }
 
 # lease_list KIND → one line per held lease of KIND: "  lease N: …".
@@ -376,16 +458,18 @@ lease_holders() {
 # and the taker carries on as if the slot were taken.
 lease_write() {
   [[ -n $lease_path ]] || return 0
-  local p=$lease_path me=${lease_pid:-$$} tmp ok=""
+  local p=$lease_path me=${lease_pid:-$$} tmp ok="" expect
   tmp=$p/name.tmp.${BASHPID:-$$}
   [[ $lease_test_hook != write:* ]] || lease_test_write_pause "${lease_test_hook#write:}"
   lease_my_pstart
+  expect=$(lease_expect)
+  [[ -n $lease_started ]] || lease_clock
   if {
     printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\n' "$lease_kind" \
       "${lease_worktree:-$(lease_here)}" "${1//$'\n'/ }" "$me" "${lease_cmd-$(basename "$0")}" \
-      "$lease_my_start" "${lease_started:-$(date +%s)}"
+      "$lease_my_start" "${lease_started:-$lease_now}"
     [[ -z $lease_from ]] || printf 'from=%s\n' "$lease_from"
-    [[ -z $(lease_expect) ]] || printf 'expect=%s\n' "$(lease_expect)"
+    [[ -z $expect ]] || printf 'expect=%s\n' "$expect"
   } 2>/dev/null > "$tmp"; then
     if [[ ! -f $p/name ]]; then
       ln "$tmp" "$p/name" 2>/dev/null && ok=1
@@ -426,7 +510,8 @@ lease_claim() {
   trap 'lease_deferred=INT' INT
   if _mkdir_excl "$2/$3"; then
     [[ -z $lease_test_hook || $lease_test_hook == write:* ]] || lease_test_pause "$lease_test_hook"
-    lease_kind=$1 lease_path=$2/$3 lease_n=$3 lease_started=$(date +%s) lease_from=""
+    lease_clock
+    lease_kind=$1 lease_path=$2/$3 lease_n=$3 lease_started=$lease_now lease_from=""
     log=$(lease_result_log "$1")
     [[ -z $log ]] || lease_from=$(lease_bytes "$log")
     rc=0
@@ -455,7 +540,8 @@ lease_take_over() {
   local dir d mutex
   dir=$(lease_dir "$1") d=$dir/$2 mutex=$dir/.takeover
   if ! _mkdir_excl "$mutex"; then
-    (($(date +%s) - $(lease_mtime "$mutex") > 30)) && rmdir "$mutex" 2>/dev/null
+    lease_clock
+    ((lease_now - $(lease_mtime "$mutex") > 30)) && rmdir "$mutex" 2>/dev/null
     _mkdir_excl "$mutex" || return 0
   fi
   # The second test: a lease released while lease_alive read it is gone, not
@@ -473,11 +559,12 @@ lease_take_counted() {
   local dir mutex n rc=1
   dir=$(lease_dir "$1") mutex=$(lease_dir "$1")/.take
   if ! _mkdir_excl "$mutex"; then
-    (($(date +%s) - $(lease_mtime "$mutex") > 30)) && rmdir "$mutex" 2>/dev/null
+    lease_clock
+    ((lease_now - $(lease_mtime "$mutex") > 30)) && rmdir "$mutex" 2>/dev/null
     return 1
   fi
   if (($(lease_held "$1") + $4 < $3)); then
-    for n in $(seq 1 "$3"); do
+    for ((n = 1; n <= $3; n++)); do
       if lease_claim "$1" "$dir" "$n" && lease_write "$2"; then
         ${lease_say:-:} "Took $1 lease $n of $3 ($4 more under the old path)."
         rc=0
@@ -500,19 +587,21 @@ lease_take_counted() {
 # its label.
 lease_waiting="" lease_waiting_key=""
 lease_waiting_mark() {
-  local d what
+  local d what expect
   d=$(lease_dir "$1")/.waiting/${lease_pid:-$$}
   [[ -n $lease_waiting_key ]] || lease_waiting_key=$(lease_order_key "$1")
-  mkdir -p "$d" || return 0
+  [[ -d $d ]] || mkdir -p "$d" || return 0
+  expect=$(lease_expect)
+  lease_clock
   lease_my_pstart
   what="waiting for a lease"
   ! lease_priority || what="a landing's check, waiting for a lease ahead of slice checks"
   {
     printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\norder=%s\n' "$1" \
       "${lease_worktree:-$(lease_here)}" "${2//$'\n'/ } ($what)" "${lease_pid:-$$}" \
-      "${lease_cmd-$(basename "$0")}" "$lease_my_start" "$(date +%s)" "$lease_waiting_key"
+      "${lease_cmd-$(basename "$0")}" "$lease_my_start" "$lease_now" "$lease_waiting_key"
     ! lease_priority || echo "priority=1"
-    [[ -z $(lease_expect) ]] || echo "expect=$(lease_expect)"
+    [[ -z $expect ]] || echo "expect=$expect"
     [[ ${3:-} != 1 ]] || echo "taking=1"
   } > "$d/name.tmp.$$" && mv "$d/name.tmp.$$" "$d/name"
   lease_waiting=$d
@@ -633,7 +722,8 @@ lease_short_ok() {
 lease_behind() {
   local kind=$1 dir now d n e s left held="" ahead="" passed=0 known=1 k mine rank i best wait slots after nums
   local -a free=() queue=()
-  dir=$(lease_dir "$kind") now=$(date +%s) slots=$(lease_slots "$kind") after=$(lease_short_after "$kind")
+  lease_clock
+  dir=$(lease_dir "$kind") now=$lease_now slots=$(lease_slots "$kind") after=$(lease_short_after "$kind")
   nums=$(seq 1 "$after") # a load-free slot counts only while held: the load may keep it shut
   ! lease_short_ok "$kind" || nums+=" $(seq $((after + 1)) "$(lease_all_slots "$kind")")" # a short check waits for its own slot too
   for n in $nums; do
@@ -794,8 +884,9 @@ lease_results() {
 # results hold a failure (fail, timeout) returns 1 too. With no run to wait
 # for, it prints the last result recorded, if any, and returns 0.
 lease_wait() {
-  local kind=$1 wt=$2 timeout=$3 poll waited=0 mine announced="" log from=0 leased="" results
-  poll=$(lease_poll "$kind") # (waited counts milliseconds, so a poll may be a fraction)
+  local kind=$1 wt=$2 timeout=$3 poll waited=0 mine announced="" log from=0 leased="" results t0
+  poll=$(lease_poll "$kind") # (waited: wall milliseconds since t0, lease_poll_sleep)
+  lease_start_ms
   log=$(lease_result_log "$kind")
   [[ -z $log ]] || from=$(lease_bytes "$log")
   while :; do
@@ -825,12 +916,10 @@ lease_wait() {
       printf '%s\n%s\n' "Waiting (up to $(fmt_secs "$timeout")) for $wt's $kind:" "$mine"
       announced=1
     fi
-    if ((waited >= timeout * 1000)); then
+    if ! lease_poll_sleep "$poll" $((timeout * 1000)) "$t0"; then
       printf '%s\n%s\n' "Gave up after $(fmt_secs $((waited / 1000))): $wt's $kind is still running:" "$mine" >&2
       return 75
     fi
-    sleep "$poll"
-    waited=$((waited + $(lease_ms "$poll")))
   done
 }
 
@@ -844,16 +933,18 @@ lease_wait() {
 # when no short waiter is ahead of it (lease_ahead_short; RISA-1561).
 lease_take() {
   local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced="" ahead="" yielded="" prio_ahead=""
-  local all short="" sahead="" sfree after loadfree efree
+  local all short="" sahead="" sfree after loadfree efree t0
+  lease_start_ms # (waited: wall milliseconds since t0, lease_poll_sleep)
   lease_valid_kind "$kind" || { echo "lease: not a kind: $kind" >&2; return 64; }
   if [[ ${RISA_LEASES:-} == off ]]; then
     lease_kind=$kind lease_path="" lease_n=0
     return 0
   fi
-  dir=$(lease_dir "$kind") slots=$(lease_slots "$kind") poll=$(lease_poll "$kind") # (waited: ms)
+  dir=$(lease_dir "$kind") slots=$(lease_slots "$kind") poll=$(lease_poll "$kind")
   [[ -n $wait_max ]] || wait_max=$(lease_wait_max "$kind")
-  all=$(lease_all_slots "$kind") after=$(lease_short_after "$kind")
-  mkdir -p "$dir"
+  after=$(lease_short_after "$kind")
+  all=$((after + $(lease_short_slots "$kind")))
+  [[ -d $dir ]] || mkdir -p "$dir"
   lease_waiting_key=""
   lease_waiting_mark "$kind" "$label" 1
   while :; do
@@ -874,7 +965,7 @@ lease_take() {
         return 0
       fi
     fi
-    [[ -n $ahead ]] || ((old > 0)) || for n in $(seq 1 "$slots"); do # (with old holders, only the counted take)
+    [[ -n $ahead ]] || ((old > 0)) || for ((n = 1; n <= slots; n++)); do # (with old holders, only the counted take)
       if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
         lease_waiting_clear
         if [[ -n $announced ]]; then
@@ -912,11 +1003,11 @@ lease_take() {
         fi
       done
     fi
-    for n in $(seq 1 "$all"); do
+    for ((n = 1; n <= all; n++)); do
       lease_alive "$dir/$n" "$kind" || lease_take_over "$kind" "$n"
     done
     free="" sfree=""
-    for n in $(seq 1 "$slots"); do [[ -d $dir/$n ]] || free=1; done
+    for ((n = 1; n <= slots; n++)); do [[ -d $dir/$n ]] || free=1; done
     if ((old > 0 && $(lease_held "$kind") + old >= slots)); then free=""; fi
     [[ -n $free && -z $ahead ]] && continue # one was just freed: take it at once
     efree=""
@@ -950,6 +1041,8 @@ lease_take() {
       echo "Yielding to a landing's check: $(lease_line "$ahead")" >&2
       yielded=1
     fi
+    lease_clock
+    waited=$((lease_now_ms - t0))
     if ((waited >= wait_max * 1000)); then
       echo "Gave up after $(fmt_secs $((waited / 1000))) waiting for a $kind lease (the limit: --wait, else $(lease_var "$kind" WAIT)). Holders:" >&2
       lease_list "$kind" >&2
@@ -957,8 +1050,7 @@ lease_take() {
       return 75
     fi
     lease_wait_beat "$kind" $((waited / 1000))
-    sleep "$poll"
-    waited=$((waited + $(lease_ms "$poll")))
+    lease_poll_sleep "$poll" $((wait_max * 1000)) "$t0" || true # past the limit: the next round gives up
   done
 }
 
@@ -1039,8 +1131,9 @@ lease_main() {
       # A string from the holder's command (its program), so a reused pid isn't it.
       # From `command`, which lease_alive reads: Linux's `comm` is the main thread's
       # name, cut to 15 characters, and needn't appear in the command line.
-      lease_cmd=$(ps -p "$lease_pid" -o command= 2>/dev/null | awk '{ print $1; exit }' || true)
-      lease_cmd=${lease_cmd##*/}
+      # One ps reads it and the start time the lease records (lease_my_start).
+      lease_pinfo "$lease_pid"
+      lease_cmd=$lease_pinfo_prog lease_my_pid=$lease_pid lease_my_start=$lease_pinfo_start
       lease_take "$kind" "${label:-pid $lease_pid}" "$wait" || exit
       echo "$lease_path"
       ;;

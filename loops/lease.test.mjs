@@ -97,8 +97,8 @@ const cli = (args, extra = {}) => {
 const dir = (kind, n) => join(env[ROOT_VAR], kind, String(n));
 
 const SLOW = { timeout: 40_000 };
-// A take or wait meant to give up after 1 s polls once a second: the limit counts
-// only its sleeps, so at the fast poll each poll's own work stretched it to 2 s.
+// A take or wait meant to give up after 1 s polls once a second, so its message
+// reads a whole second (its limit counts wall time, RISA-2239).
 const GIVE_UP = (kind) => ({ [`RISA_${kind.toUpperCase()}_POLL`]: "1" });
 // holdAll(kind, labels, extra) → those holds, taken at once (each by its own
 // start-up), in slot order (the first holds lease 1), as one at a time took them.
@@ -138,6 +138,21 @@ describe("taking and waiting", SLOW, () => {
     expect(r.err).toMatch(/lease 1: \S+: holding it/);
     h.child.stdin.end();
     await h.exit;
+  });
+
+  // RISA-2239: the limit counted only the poll sleeps, so each poll's own work ran
+  // a 1 s wait to 2 s at the fast poll.
+  it("gives up within a poll of --wait, counting wall time, and still takes a free slot at once", async () => {
+    const h = await hold("wall", "holding it");
+    const t0 = Date.now();
+    expect(cli(["take", "wall", "--wait", "1"]).status).toBe(75);
+    expect(Date.now() - t0).toBeLessThan(1600);
+    h.child.stdin.end();
+    await h.exit;
+    const r = cli(["take", "wall", "--wait", "1", "--pid", String(process.pid)]);
+    expect(r.status).toBe(0);
+    expect(r.err).not.toContain("waiting");
+    expect(cli(["release", "wall", "--pid", String(process.pid)]).status).toBe(0);
   });
 
   it("stops at once, with the config's line, when the project config doesn't load", () => {
@@ -422,6 +437,9 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
 
   it("exits 75 at its timeout while the lease is held, and ignores other worktrees' holders", async () => {
     const h = await hold("check", "held by a", wt);
+    const t0 = Date.now(); // within a poll of the timeout, at the fast poll (RISA-2239)
+    expect(cli(["wait", "check", "--worktree", "wt-a", "--timeout", "1"]).status).toBe(75);
+    expect(Date.now() - t0).toBeLessThan(1600);
     const w = prdWait(["--timeout", "1"], GIVE_UP("check"));
     expect(await w.exit).toBe(75);
     expect(w.err).toMatch(/Gave up after 0m0[12]s: wt-a's check is still running/);
@@ -435,18 +453,14 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
   });
 
   it("defaults to a 160 s timeout, under the harness's foreground limit, and exits 75 at it", async () => {
-    // The wait's clock is its polls: a `sleep` that returns at once runs it out
-    // without the real 160 s, in four 40 s polls.
-    const bin = join(root, "fast-sleep");
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    // The wait's clock is wall time (RISA-2239), so this reads the limit it
+    // announces, then ends it by a release; the timeout test covers giving up.
     const h = await hold("check", "held by a", wt);
-    const w = prdWait([], { PATH: `${bin}:${process.env.PATH}`, RISA_LEASE_POLL: "40" });
-    expect(await w.exit).toBe(75);
-    expect(w.out).toMatch(/Waiting \(up to 2m40s\) for wt-a's check:/);
-    expect(w.err).toMatch(/Gave up after 2m40s: wt-a's check is still running/);
+    const w = prdWait([]);
+    await until(() => /Waiting \(up to 2m40s\) for wt-a's check:/.test(w.out));
     h.child.stdin.end();
     await h.exit;
+    expect(await w.exit).toBe(1); // done, with no result recorded
     const help = spawnSync("bash", [PRD_SH, "help"], { env, encoding: "utf8" }).stdout;
     expect(help).toMatch(/\(default 160 s,\s+under the harness's ~170 s foreground limit\)/);
   });
@@ -579,19 +593,12 @@ describe("releasing", SLOW, () => {
     expect(err).not.toMatch(/Terminated/);
   });
 
-  // RISA-1389: a waiter's folder going between the test and the read prints no grep error.
-  it("lease_field reads a name file that vanishes mid-read as nothing, with nothing on stderr", () => {
+  // RISA-1389: a waiter's folder going before the read prints no error.
+  it("lease_field reads a name file that is gone as nothing, with nothing on stderr", () => {
     const dir = realpathSync(tempDir("lease-field-"));
-    writeFileSync(join(dir, "name"), "pid=1\n");
     const r = spawnSync(
       "bash",
-      [
-        "-c",
-        'source "$1"; grep() { rm -f "$2"; command grep "$@"; }; lease_field "$2" pid',
-        "field",
-        LEASE_SH,
-        dir,
-      ],
+      ["-c", 'source "$1"; lease_field "$2" pid; lease_field "$2/gone" pid', "field", LEASE_SH, dir],
       { env, encoding: "utf8" },
     );
     expect(r.status).toBe(0);
