@@ -55,7 +55,7 @@
 // with any `lander` mark (fix-lander, PRD _The switch_): the closer after a lander wave, or a
 // restart of it, starts fresh with the resume prompt, never the conversation the start ended.
 //
-// An orchestrator's model (orchestratorModelFor, lander-model.mjs, RISA-1884): opus for a record
+// An orchestrator's model (orchestratorModelFor, dispatch/lander-model.ts, RISA-1884): opus for a record
 // with `landerBack` (a wave handed back); else, when the project's `lander.model` or the machine's
 // `sessions.landerModel` is set, its row's answer (read time-limited, as plannerModelFor reads a
 // planner's: a `lander` row takes the keys); else, or when the row can't be read, the recorded
@@ -102,7 +102,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
 import { plannerModelFor } from "./sessions/planner-model.ts";
-import { orchestratorModel } from "./lander-model.mjs";
+import { orchestratorModel } from "./dispatch/lander-model.ts";
 import { backlogText } from "../backlog/backlog-home.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
 import { isLive, pendingPid, processOf, readRecord } from "./sessions.mjs";
@@ -460,7 +460,7 @@ function configOrNull(/** @type {string} */ main, /** @type {NodeJS.ProcessEnv} 
 }
 
 /**
- * The model TOPIC's orchestrator reopens on (lander-model.mjs, RISA-1884). The row is read
+ * The model TOPIC's orchestrator reopens on (dispatch/lander-model.ts, RISA-1884). The row is read
  * (READROW) only when the answer can depend on it: never for a record with `landerBack`, never
  * when neither `lander.model` nor the machine's `sessions.landerModel` is set. A read that
  * throws gives today's answer: the record's model, else opus.
