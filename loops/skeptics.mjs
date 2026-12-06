@@ -648,7 +648,8 @@ export const SKEPTIC_CHECKLIST = `Look only for these (the closed list); check t
 1. **A false premise about today's code:** a function, export, reader or file the plan relies on doesn't do what the plan says; check it by reading the file.
 2. **A card breach:** the plan builds past the card's scope, or falls short of it (a promise no slice builds).
 3. **Missed neighbours:** a dependency, an integration point, or a hot file another topic holds.
-4. **A call that is the user's:** a decision _What to ask_ says to ask, assumed instead.`;
+4. **A call that is the user's:** a decision _What to ask_ says to ask, assumed instead.
+5. **A forced commandment breach:** the plan forces a breach of a commandment (a fact stored twice, a wait or claim with no end, one job spread over modules, a slice that can't land alone); judge it as a plan, never as code the plan prescribes.`;
 
 /**
  * The plan skeptic's checklist: the closed list and the slice-size rule. The plan brief
@@ -712,6 +713,7 @@ Look only for these (the closed list):
 4. A race, only with a trace through real code or a failing test.
 5. Tests built on a wrong assumption.
 6. Over-testing minutiae.
+7. A commandment breach in new code: a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
 
 Each finding takes one level:
 
@@ -784,6 +786,17 @@ ${body}
 `;
 }
 
+/**
+ * The commandments block of a plan or code brief: the merged principles doc (the role doc,
+ * additions included), or the note naming what was missing (skeptic.mjs passes it).
+ * @param {string | undefined} principles
+ */
+const commandmentsBlock = (principles) => `
+## Commandments
+
+${principles?.trim() || "(no commandments were passed to this brief: judge without them, and say so in your why line)"}
+`;
+
 /** The fix topics' rules, under the config's plans folder. */
 const FIXES_RULES = "plans/fixes-rules.md";
 
@@ -805,15 +818,16 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2: the round-1 blockers)
  *   code: a code brief's tip, round and the diff's --stat from the trunk
+ *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
-export function skepticBrief(kind, { evidence, rules, plan, earlier, code }) {
+export function skepticBrief(kind, { evidence, rules, plan, earlier, code, principles }) {
   if (kind === "design") throw new SkepticError(DESIGN_RETIRED);
   if (!JOB[kind])
     throw new SkepticError(
       `the skeptic's brief is ask, land, plan or stall (or code, or hard, Fable's), not ${kind}`,
     );
   if (!evidence?.trim()) throw new SkepticError("the evidence file is empty");
-  if (kind === "code") return codeBrief({ evidence, rules, plan, earlier, code });
+  if (kind === "code") return codeBrief({ evidence, rules, plan, earlier, code, principles });
   if (kind === "plan" && plan && !plan.topic) throw new SkepticError("a plan brief's topic: --topic <t>");
   if (kind !== "plan" && kind !== "ask" && plan)
     throw new SkepticError("only a plan brief names a topic (or a code brief, or an ask)");
@@ -849,7 +863,7 @@ ${JOB[kind](rules, { plan })}
 ${rules.whatToAsk}
 ${
   review
-    ? ""
+    ? commandmentsBlock(principles)
     : `
 ${fixes}
 `
@@ -864,8 +878,8 @@ The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second 
 `;
 }
 
-/** A code review's brief (skeptic-placement): the card, What to ask and the never list only. */
-function codeBrief({ evidence, rules, plan, earlier, code }) {
+/** A code review's brief (skeptic-placement): the card, What to ask, the never list and the commandments. */
+function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   if (!plan?.topic) throw new SkepticError("a code brief names its topic: --topic <t>");
   if (!FULL_SHA.test(code?.tip ?? "")) throw new SkepticError("a code brief needs the full tip: --tip <sha>");
   if (code.round !== 1 && code.round !== 2)
@@ -897,7 +911,7 @@ ${code.diffStat?.trim() || "(no diff stat)"}
 ## What is worth asking
 
 ${rules.whatToAsk}
-
+${commandmentsBlock(principles)}
 ## The evidence
 
 ${capHints(evidence)}
