@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CONFIG_NAME, configProblems } from "./config.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
-import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./lander-exceptions.mjs";
+import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./dispatch/lander-exceptions.ts";
 import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.mjs";
 import {
   LockBusy,
