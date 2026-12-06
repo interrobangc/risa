@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.13.6
+
 ### Changes a project may need to act on
 
 - **Node older than 24 stops a start:** session.sh now checks the node on PATH first and stops at once, naming it, if it is older than 24. Every stop before claude now writes its reason into the start log. A project sets the machine's default node to 24 or newer (`nvm alias default 24`). (RISA-2311)
