@@ -308,6 +308,17 @@ async function resolveCmd(args, deps) {
     const ex = wave.exceptions.find((/** @type {any} */ e) => e.id === exId);
     if (!ex || ex.state !== "open")
       return refuse(deps, `no open exception ${exId} in the ${topic} wave; nothing changed`);
+    // A pass on Codex's findings stands only on the head Codex reviewed: a fix after it is
+    // reviewed again through retry (RISA-2234).
+    if (by === "pass" && ex.case === "review-finding") {
+      const r = deps.git(["rev-parse", "--verify", "--quiet", "HEAD"], deps.topicDir(topic));
+      const now = r.status === 0 ? String(r.stdout).trim() : null;
+      if (!ex.head || ex.head !== now)
+        return refuse(
+          deps,
+          `the topic branch moved past ${ex.head ? ex.head.slice(0, 7) : "the head"} Codex reviewed: \`--by retry\` so Codex reviews the fix; nothing changed`,
+        );
+    }
     const slice = ex.slice == null ? null : wave.slices.find((/** @type {any} */ s) => s.n === ex.slice);
     if (by === "send-back" && slice) {
       const briefs = join(deps.mainDir, ".loops", ".briefs");

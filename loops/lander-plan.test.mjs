@@ -199,6 +199,18 @@ describe("each case of the exception list is raised", () => {
     expect(raised(steps())).toEqual([name]);
   });
 
+  it("review-finding records the head Codex reviewed, so a pass can be held to it", () => {
+    let { w, f } = landing();
+    w = apply(w, only(w, f), { job: "j-pr" });
+    f = { ...f, jobs: { "j-pr": { state: "ended", exit: 0 } } };
+    w = apply(w, only(w, f));
+    w = apply(w, only(w, f), { job: "j-cx" });
+    f = { ...f, jobs: { ...f.jobs, "j-cx": { state: "ended", exit: 1, head: "c0dex01" } } };
+    const s = only(w, f);
+    expect(s).toMatchObject({ kind: "raise", case: "review-finding", head: "c0dex01" });
+    expect(apply(w, s).exceptions[0]).toMatchObject({ case: "review-finding", head: "c0dex01" });
+  });
+
   it("conflict: a merge's conflict opens it", () => {
     const w = wave([1]);
     const s = only(w, facts({ slices: { 1: ready("a1") } }));

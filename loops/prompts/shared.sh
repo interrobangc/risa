@@ -97,8 +97,10 @@ override_rule="- **When the user tells you to do one of the backlog session's jo
 # question to them. Only the interactive roles' prompts carry it (backlog, task,
 # researcher, coordinator, an ask-first hotfix); the roles that file asks for a
 # relayer (planner, orchestrator, slice, tender, a run-through hotfix) don't. Its
-# text lives only here, so a change reaches every interactive role at once.
-ask_format_rule="- **The ask format:** before each question to the user (AskUserQuestion, an ask, a question in your text), first explain it in full in text: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off and your pick. Then ask one short question."
+# text lives only here, so a change reaches every interactive role at once. The
+# explanation is its own message (RISA-2222): the dialog covers the text above it,
+# so the ask that ends the reply stands alone.
+ask_format_rule="- **The ask format:** before each question to the user (AskUserQuestion, an ask, a question in your text), first explain it in full in text: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off and your pick. **The explanation is its own message, sent first:** a relayed card goes in it word for word, it lists the options in words, and it has no tool call in it. Then always end the same reply with one short AskUserQuestion, a message of its own after the explanation, that stands alone (the item, its one-line gist and the pick, \"full text above\" in the question), since the dialog hides the text above it; it pings the user. Never leave a decision as plain text only."
 # role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
 # task.sh): FILE's text under a heading, read as the backlog's --brief is (a
 # `## From the user` heading quotes the user); it dies on an unreadable or empty one.

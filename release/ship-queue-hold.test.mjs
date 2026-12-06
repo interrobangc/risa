@@ -268,23 +268,28 @@ describe("the ship's merge-back holds its place", () => {
   });
 
   it("waits when a hot entry passes it before the push, then merges again and pushes once", async () => {
-    let renews = 0;
     let hot = 0;
     let landed = "";
     const rec = recorder((c, queue) => {
       if (c.edit !== "renew") return;
-      renews++;
-      if (renews === 1) {
-        hot = queue("join", {
-          branch: "hotfix/oven",
-          kind: "land",
-          machine: "other-mac",
-          hot: true,
-          hotBy: "user",
-        }).id;
-        landed = elsewhere({ "src/oven.mjs": "hot\n" }, "fix: a hot fix");
+      if (hot) {
+        // A later renew (the ship waiting for the head again): the hot entry has landed.
+        queue("leave", { id: hot });
+        return;
       }
-      if (renews === 2) queue("leave", { id: hot });
+      // The ship's first renew after its merge is its place check before the push. The hot
+      // commit reaches origin first, then the hot entry joins just before the call: it is
+      // never left unrenewed for a lease (a fraction of a second on the fast clock) while the
+      // other clone pushes, so the place check always sees it (RISA-2202).
+      if (!slowCalls().includes("merge")) return;
+      landed = elsewhere({ "src/oven.mjs": "hot\n" }, "fix: a hot fix");
+      hot = queue("join", {
+        branch: "hotfix/oven",
+        kind: "land",
+        machine: "other-mac",
+        hot: true,
+        hotBy: "user",
+      }).id;
     });
     await shipping(rec.call);
     expect(out.join("")).toContain(

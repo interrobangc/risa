@@ -335,6 +335,37 @@ describe("resolve", () => {
     expect(f.started.filter((s) => s.cmd.includes("check"))).toEqual([]);
   }, 60_000);
 
+  it("pass on a review-finding stands only on the head Codex reviewed; retry is taken either way", async () => {
+    const f = fixture();
+    const reviewFinding = (/** @type {string | null} */ head) => {
+      const w = applyResult(
+        f.read(),
+        { kind: "raise", case: "review-finding", slice: null, evidence: { why: "2 findings" }, head },
+        {},
+        T0 + 1000,
+      );
+      writeWave(w, f.hub);
+      return w.exceptions[w.exceptions.length - 1].id;
+    };
+    const reviewed = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
+    // A fix committed after Codex's review: pass is refused, nothing changed.
+    const moved = reviewFinding(reviewed);
+    writeFileSync(join(f.topicDir, "fix.txt"), "fixed\n");
+    git(f.topicDir, ["add", "-A"]);
+    git(f.topicDir, ["commit", "-q", "-m", "fix the finding"]);
+    expect(await resolve(["crust", moved, "--by", "pass"], f.deps)).toBe(1);
+    expect(f.read().landing.codex).toBeNull();
+    expect(f.read().exceptions.find((/** @type {any} */ e) => e.id === moved).state).toBe("open");
+    // No head recorded: refused the same way.
+    expect(await resolve(["crust", reviewFinding(null), "--by", "pass"], f.deps)).toBe(1);
+    expect(await resolve(["crust", moved, "--by", "retry"], f.deps)).toBe(0);
+    // The head Codex reviewed is the worktree's: pass stands; retry is taken too.
+    const now = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
+    expect(await resolve(["crust", reviewFinding(now), "--by", "pass"], f.deps)).toBe(0);
+    expect(f.read().landing.codex).toBe("pass");
+    expect(await resolve(["crust", reviewFinding(now), "--by", "retry"], f.deps)).toBe(0);
+  }, 60_000);
+
   it("retry: the same step runs again (a check job)", async () => {
     const f = fixture();
     const id = f.raise("red-check", 1, { exit: 1 });

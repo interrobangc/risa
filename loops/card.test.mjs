@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { answerAsk, archiveAsks, createAsk, getAsk, settleDue } from "./asks.mjs";
-import { cardCommand, cardSection, findCard, readCard } from "./card.ts";
+import { findCard } from "./card-gate.mjs";
+import { cardCommand, cardSection, readCard } from "./card.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -54,7 +55,7 @@ function run(args, { flags = [] } = {}) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-describe("findCard", () => {
+describe("findCard (card-gate.mjs, which ask --card reads too)", () => {
   it("returns the newest marked ask of the topic, an archived one too", () => {
     const old = card("demo", {}, T0);
     answerAsk(dir, old.id, "Build it as carded", { now: T0 + MIN });
