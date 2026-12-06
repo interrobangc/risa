@@ -1435,12 +1435,55 @@ function trunkOwned(git, changed, { mb, trunk, head }) {
   return changed.filter((f) => !taken.has(f));
 }
 
+/**
+ * The changed files piped in, or null with none coming: a terminal's stdin, or a pipe
+ * left open with no byte within RISA_STDIN_WAIT_MS (5 s), as an agent's shell may hold
+ * (RISA-2155). Once a byte arrives it reads to the end; a pipe closed at once gives "".
+ * @returns {Promise<string | null>}
+ */
+function readPiped() {
+  const input = process.stdin;
+  if (input.isTTY) return Promise.resolve(null);
+  const set = Number(process.env.RISA_STDIN_WAIT_MS);
+  const waitMs = Number.isFinite(set) && set >= 0 && process.env.RISA_STDIN_WAIT_MS !== "" ? set : 5000;
+  return new Promise((resolve, reject) => {
+    let text = "";
+    const timer = setTimeout(() => {
+      input.destroy();
+      resolve(null);
+    }, waitMs);
+    input.setEncoding("utf8");
+    input.on("data", (chunk) => {
+      clearTimeout(timer);
+      text += chunk;
+    });
+    input.on("end", () => {
+      clearTimeout(timer);
+      resolve(text);
+    });
+    input.on("error", (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+  });
+}
+
+/**
+ * The piped text, or exit 2 with the usage line when none comes.
+ * @param {boolean} propose
+ */
+async function pipedOrUsage(propose) {
+  const text = await readPiped();
+  if (text !== null) return text;
+  console.error(`pipe the changed files in${propose ? ", or pass --base" : ""}\n${USAGE}`);
+  process.exit(2);
+}
+
 /** The CLI, after its arguments are checked. @param {{ propose: boolean, opts: Record<string, string> }} args */
 async function cli({ propose, opts }) {
   const repo = opts.repo || ".";
   if (opts.scriptTests) {
-    let piped = "";
-    for await (const chunk of process.stdin) piped += chunk;
+    const piped = await pipedOrUsage(false);
     const cap = opts["script-cap"];
     return scriptTestsCli(
       repo,
@@ -1456,7 +1499,7 @@ async function cli({ propose, opts }) {
     console.error(`unknown tier ${declared} (${proposedTiers().join(", ")})`);
     process.exit(2);
   }
-  let text = "";
+  let text;
   let base = opts.base || "";
   const head = opts.base ? opts.head || "HEAD" : "";
   if (propose && base) {
@@ -1479,11 +1522,7 @@ async function cli({ propose, opts }) {
       "\n",
     );
   } else {
-    if (process.stdin.isTTY) {
-      console.error(`pipe the changed files in${propose ? ", or pass --base" : ""}\n${USAGE}`);
-      process.exit(2);
-    }
-    for await (const chunk of process.stdin) text += chunk;
+    text = await pipedOrUsage(propose);
   }
   const changed = text.split("\n").filter(Boolean);
   if (propose) {

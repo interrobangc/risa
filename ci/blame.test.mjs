@@ -13,6 +13,7 @@ import {
   clearsBrakeNotice,
   devFindings,
   devRunPlan,
+  flakeTopicFor,
   noticeKey,
   blameSlices,
   missingModule,
@@ -1140,6 +1141,26 @@ describe("ci file", () => {
   it("files one finding for a flake two jobs saw", () => {
     const out = sortFlakes([flaky(), flaky({ job: "other" })], [], { branch: "b" });
     expect(out.findings).toHaveLength(1);
+  });
+});
+
+describe("the flake topic (RISA-1875)", () => {
+  const topicOf = (/** @type {string} */ topic) =>
+    sortFlakes([{ job: "unit", file: UNIT, name: "one" }], [], { branch: "b", topic }).findings[0].prd;
+
+  it("files in the config's key, else fixes-test, else fixes-tooling from the registry", () => {
+    expect(topicOf(flakeTopicFor("fixes-flaky", ["fixes-test"]))).toBe("fixes-flaky");
+    expect(topicOf(flakeTopicFor(undefined, ["fixes-bug", "fixes-tooling", "fixes-test"]))).toBe(
+      "fixes-test",
+    );
+    expect(topicOf(flakeTopicFor(undefined, ["fixes-bug"]))).toBe("fixes-tooling");
+  });
+
+  it("ci file files in the io's topic", () => {
+    const w = world({ branchVerdict: verdict({ kind: "flake", flaky: [test1], jobs: ["unit"] }) });
+    w.io.flakeTopic = () => "fixes-test";
+    fileFlakes({ branch: "slice/t/5", sha: SHA }, w.io);
+    expect(w.filings[0].findings[0].prd).toBe("fixes-test");
   });
 });
 
