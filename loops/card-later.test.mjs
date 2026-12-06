@@ -57,8 +57,11 @@ describe("followOnRow", () => {
   });
 });
 
-/** A fake backlog: ITEMS by id ({ status, prd, title }), recording calls; ADD's exit status. */
-function fake(items, { add = 0, failAdd = false } = {}) {
+/**
+ * A fake backlog: ITEMS by id ({ status, prd, title }), recording calls; ADD's exit status;
+ * QUEUE: add and set queue as f3 (backlog.mjs queueCommand's words), changing nothing.
+ */
+function fake(items, { add = 0, failAdd = false, queue = false } = {}) {
   const calls = [];
   let next = 100;
   const run = (args) => {
@@ -82,6 +85,8 @@ function fake(items, { add = 0, failAdd = false } = {}) {
         ? ok(`${args[1]} · feature · ${i.title}\n  status: ${i.status}\n  prd: ${i.prd}\n`)
         : { status: 1, stdout: "", stderr: `no item ${args[1]}` };
     }
+    if (queue && (args[0] === "add" || args[0] === "set"))
+      return ok(`queued f3: ${args.join(" ")} (filed when the hub is back)\n`);
     if (args[0] === "set") {
       items[args[1]].prd = args[2].slice(4);
       return ok("");
@@ -188,6 +193,28 @@ describe("fileLater", () => {
     expect(f.items["RISA-24"].prd).toBe("fixes-bug");
     expect(out.lines).toContain("RISA-24 is in progress in fixes-bug: left where it is");
     expect(f.items["RISA-28"].prd).toBe("lamp-rules-3");
+  });
+
+  it("says a queued add or move is queued, and a rerun queues neither again (RISA-2347)", () => {
+    const later = {
+      row: "lamp-rules-3",
+      parts: [
+        { text: "a lamp timer", ids: [] },
+        { text: "dimming (RISA-28)", ids: ["RISA-28"] },
+      ],
+    };
+    const rows = [{ topic: "lamp-rules-3", flags: ["hold"] }];
+    const f = fake(ITEMS(), { queue: true });
+    const first = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run: f.run });
+    expect(first.failed).toEqual([]);
+    expect(first.lines.some((l) => /\bfiled in\b|\bmoved to\b/.test(l))).toBe(false);
+    expect(first.lines.filter((l) => l.includes("(f3)"))).toHaveLength(2);
+    const queued = f.calls.filter((c) => c[0] === "add" || c[0] === "set");
+    expect(queued).toHaveLength(2);
+    const again = fake(ITEMS(), { queue: true });
+    const rerun = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run: again.run, queued });
+    expect(rerun.failed).toEqual([]);
+    expect(again.calls.filter((c) => c[0] === "add" || c[0] === "set")).toEqual([]);
   });
 
   it("does nothing for a card with no later parts", () => {
