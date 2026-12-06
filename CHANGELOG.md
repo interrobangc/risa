@@ -4,6 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Job tick prunes ended job records:** A project does nothing; the job tick now removes ended jobs past their keep (done 1 day; failed, stopped, lost 3), through the same `oldJobFiles` that `risa tidy` uses, keeping any that a live job, an unsettled `--then` or a lander `<topic>.jobs` file still names, never pruning a done job whose runner still runs its unsettled `--then`, a job it acts on that tick (so a long-lost `--rearm` or waiting job is re-armed, not deleted) or the jobs a re-armed watch names (RISA-2159)
+- **`risa job list --id`:** `risa job list` takes `--id` (repeatable) and reads only those records, and the lander lists only the ids its wave names (RISA-2159)
+- **Land syncs over CHANGELOG-only conflicts:** A project does nothing; land syncs over a drift whose only conflict is CHANGELOG Unreleased lines, and a CHANGELOG sync resolves only a branch that added Unreleased lines (RISA-1765, RISA-2159)
+- **`risa tier` on a config-only change:** `risa tier` now proposes none for a project config change alone (RISA-2223)
+
+### Other changes
+
+- **Stranded urgent claims:** A stranded urgent claim now counts as startable work for the urgent row (RISA-2175)
+- **Coordinator context trial:** The coordinator context trial is at 150k soft, 175k urgent and 200k hard (RISA-2226)
+
 ## v0.13.0
 
 ### Changes a project may need to act on
