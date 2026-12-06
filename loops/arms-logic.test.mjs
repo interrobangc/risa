@@ -260,6 +260,11 @@ const START = [
       writeFileSync(join(f.repo, ".loops/x/notes.txt"), "mine\n");
     },
   },
+  {
+    name: "a topic with a path in it, refused before any folder is cleared (PR #574)",
+    args: ["start", "../outside"],
+    setup: (f) => mkdirSync(join(f.repo, "outside/node_modules/p"), { recursive: true }),
+  },
   { name: "the gate passes", args: ["start", "x", "a b", ""] },
   { name: "the gate refuses", args: ["start", "x", "a"], env: () => ({ STUB_GATE: "refuse" }) },
   {
@@ -563,6 +568,24 @@ async function record(/** @type {[string, Case][]} */ cases) {
   await Promise.all(Array.from({ length: POOL }, worker));
   return { blocks, differ };
 }
+
+describe("start with a path for a topic (PR #574)", () => {
+  it("refuses it before clearing a node_modules-only folder outside .loops, through both doors", async () => {
+    const c = /** @type {Case} */ (START.find((x) => x.args[1] === "../outside"));
+    const f = project({});
+    c.setup?.(f);
+    try {
+      for (const door of ["risa", "prd.sh"]) {
+        const r = await runDoor(f, c, door, join(f.root, `${door}.log`));
+        expect(r.code).toBe(1);
+        expect(r.err).toContain('refused: topic "../outside"');
+        expect(existsSync(join(f.repo, "outside/node_modules/p"))).toBe(true);
+      }
+    } finally {
+      rmSync(f.root, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
 
 describe("the record of start, status-watch, tier and test-db", () => {
   it("each starts and prints as the record says, through both doors", async () => {
