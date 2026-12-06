@@ -390,6 +390,17 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     });
   });
 
+  it("places a JSON file under loops/ by the tests reading it by a relative name, not by one naming its path", () => {
+    const tests = [
+      ...TESTS,
+      { file: "loops/fixture.test.mjs", text: `const config = join(HERE, "fixture-project/risa.json");` },
+      { file: "loops/mentions.test.mjs", text: `// see loops/fixture-project/risa.json` },
+    ];
+    const modules = [{ file: "loops/config.mjs", text: `read("loops/fixture-project/risa.json")` }];
+    const r = diffTests(["loops/fixture-project/risa.json"], tests, { guards: GUARDS, modules });
+    expect(r.mode === "narrow" && r.tests).toContain("loops/fixture.test.mjs");
+  });
+
   it("still selects everything for a change it can't place: other files, a module no test imports, a script no test runs", () => {
     expect(diffTests(["package.json", "loops/docs/hub.md"], TESTS, { guards: GUARDS })).toEqual({
       mode: "full",
