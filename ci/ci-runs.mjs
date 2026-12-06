@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor } from "./ci-io.mjs";
 import { ciTiers } from "./tier-data.mjs";
 import { branchKinds, sharedNames, toolCmd } from "../loops/config.mjs";
+import { topicOfBranch } from "../loops/run-log.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
@@ -252,13 +253,35 @@ function cancelledBy(io, run, ref, sha, followed) {
     .find((r) => r.status !== "completed" || countsFor(r, readVerdict(io, r.databaseId), sha));
 }
 
+/**
+ * Record a verdict acted on in the run log (`ci-verdict`), through the Io's recorder
+ * when it has one. A narrowed run counts under its source branch; a forced-flake proof
+ * run is never a gate, so it records nothing.
+ * @param {Io} io
+ * @param {{ branch: string, tier: string, sha: string, verdict: any, reran: boolean }} at
+ */
+function recordVerdict(io, { branch, tier, sha, verdict, reran }) {
+  if (!io.record || /-forced-[0-9a-f]{8}$/.test(branch)) return;
+  const source = branch.replace(/-narrowed-[0-9a-f]{8}$/, "");
+  io.record("ci-verdict", {
+    branch: source,
+    topic: topicOfBranch(source),
+    sha,
+    tier,
+    verdict: verdict.kind,
+    reran,
+  });
+}
+
 /** Wait for a run and read its result; an infra verdict is rerun once. */
 async function awaitRun(
   /** @type {Io} */ io,
-  /** @type {{ run: Run, ref: string, sha: string, deadline: number, onVerdict?: (v: any, run: Run) => void }} */ {
+  /** @type {{ run: Run, ref: string, sha: string, tier: string, branch: string, deadline: number, onVerdict?: (v: any, run: Run) => void }} */ {
     run,
     ref,
     sha,
+    tier,
+    branch,
     deadline,
     onVerdict,
   },
@@ -319,6 +342,7 @@ async function awaitRun(
           if (verdict.kind === "infra")
             io.log(reran ? "still infra after its one rerun" : "infra: the rerun could not be started");
           writeCommitStatus(io, verdict, run.url);
+          recordVerdict(io, { branch, tier, sha, verdict, reran });
           onVerdict?.(verdict, run);
           if (!deleteRef(io, ref, sha)) io.log(`could not delete ${ref}; ${toolCmd.prd} tidy lists it`);
           return exitFor(verdict.kind);
@@ -391,7 +415,7 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
   }
   if (run.url) io.log(run.url);
   if (waitMin === null) return EXIT.green;
-  return awaitRun(io, { run, ref, sha, deadline: io.now() + waitMin * 60_000, onVerdict });
+  return awaitRun(io, { run, ref, sha, tier, branch, deadline: io.now() + waitMin * 60_000, onVerdict });
 }
 
 /**
