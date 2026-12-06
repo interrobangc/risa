@@ -116,6 +116,27 @@ describe("land.sh on an unsynced tip", () => {
       synced();
     });
 
+    // RISA-2250: raises of adjacent docs' budgets conflict only inside BUDGETS, which
+    // sync's rebuild settles with each doc's higher budget: land syncs over it too.
+    it("syncs over a conflict only in docs-budget.mjs's BUDGETS, and lands", () => {
+      const FILE = "loops/docs-budget.mjs";
+      const budgets = readFileSync(join(repo, FILE), "utf8");
+      const raise = (/** @type {string} */ doc) =>
+        budgets.replace(new RegExp(`"${doc}": [^,]+,`), `"${doc}": 1 * 99999,`);
+      commit({ "CHANGELOG.md": LOG }, "changelog");
+      git("push", "-q", "origin", "dev");
+      started({ [FILE]: raise("backlog.md"), "web/b.ts": "2", [OWN]: "own" });
+      toDev({ [FILE]: raise("hotfix.md") });
+      ciGreen();
+      const r = go({ PR_HEAD_REMOTE: "1" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      const landed = git("show", `prd/throwaway-x:${FILE}`);
+      expect(landed).toContain('"backlog.md": 1 * 99999,');
+      expect(landed).toContain('"hotfix.md": 1 * 99999,');
+      synced();
+    });
+
     it("still refuses when the merge conflicts in another file too", () => {
       commit({ "CHANGELOG.md": LOG, "docs/notes.md": NOTES }, "changelog");
       git("push", "-q", "origin", "dev");

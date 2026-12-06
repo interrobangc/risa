@@ -97,8 +97,8 @@ const cli = (args, extra = {}) => {
 const dir = (kind, n) => join(env[ROOT_VAR], kind, String(n));
 
 const SLOW = { timeout: 40_000 };
-// A take or wait meant to give up after 1 s polls once a second: the limit counts
-// only its sleeps, so at the fast poll each poll's own work stretched it to 2 s.
+// A take or wait meant to give up after 1 s polls once a second, so its message
+// reads a whole second (its limit counts wall time, RISA-2239).
 const GIVE_UP = (kind) => ({ [`RISA_${kind.toUpperCase()}_POLL`]: "1" });
 // holdAll(kind, labels, extra) → those holds, taken at once (each by its own
 // start-up), in slot order (the first holds lease 1), as one at a time took them.
@@ -138,6 +138,21 @@ describe("taking and waiting", SLOW, () => {
     expect(r.err).toMatch(/lease 1: \S+: holding it/);
     h.child.stdin.end();
     await h.exit;
+  });
+
+  // RISA-2239: the limit counted only the poll sleeps, so each poll's own work ran
+  // a 1 s wait to 2 s at the fast poll.
+  it("gives up within a poll of --wait, counting wall time, and still takes a free slot at once", async () => {
+    const h = await hold("wall", "holding it");
+    const t0 = Date.now();
+    expect(cli(["take", "wall", "--wait", "1"]).status).toBe(75);
+    expect(Date.now() - t0).toBeLessThan(1600);
+    h.child.stdin.end();
+    await h.exit;
+    const r = cli(["take", "wall", "--wait", "1", "--pid", String(process.pid)]);
+    expect(r.status).toBe(0);
+    expect(r.err).not.toContain("waiting");
+    expect(cli(["release", "wall", "--pid", String(process.pid)]).status).toBe(0);
   });
 
   it("stops at once, with the config's line, when the project config doesn't load", () => {
@@ -422,6 +437,9 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
 
   it("exits 75 at its timeout while the lease is held, and ignores other worktrees' holders", async () => {
     const h = await hold("check", "held by a", wt);
+    const t0 = Date.now(); // within a poll of the timeout, at the fast poll (RISA-2239)
+    expect(cli(["wait", "check", "--worktree", "wt-a", "--timeout", "1"]).status).toBe(75);
+    expect(Date.now() - t0).toBeLessThan(1600);
     const w = prdWait(["--timeout", "1"], GIVE_UP("check"));
     expect(await w.exit).toBe(75);
     expect(w.err).toMatch(/Gave up after 0m0[12]s: wt-a's check is still running/);
@@ -435,18 +453,14 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
   });
 
   it("defaults to a 160 s timeout, under the harness's foreground limit, and exits 75 at it", async () => {
-    // The wait's clock is its polls: a `sleep` that returns at once runs it out
-    // without the real 160 s, in four 40 s polls.
-    const bin = join(root, "fast-sleep");
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    // The wait's clock is wall time (RISA-2239), so this reads the limit it
+    // announces, then ends it by a release; the timeout test covers giving up.
     const h = await hold("check", "held by a", wt);
-    const w = prdWait([], { PATH: `${bin}:${process.env.PATH}`, RISA_LEASE_POLL: "40" });
-    expect(await w.exit).toBe(75);
-    expect(w.out).toMatch(/Waiting \(up to 2m40s\) for wt-a's check:/);
-    expect(w.err).toMatch(/Gave up after 2m40s: wt-a's check is still running/);
+    const w = prdWait([]);
+    await until(() => /Waiting \(up to 2m40s\) for wt-a's check:/.test(w.out));
     h.child.stdin.end();
     await h.exit;
+    expect(await w.exit).toBe(1); // done, with no result recorded
     const help = spawnSync("bash", [PRD_SH, "help"], { env, encoding: "utf8" }).stdout;
     expect(help).toMatch(/\(default 160 s,\s+under the harness's ~170 s foreground limit\)/);
   });
@@ -579,19 +593,12 @@ describe("releasing", SLOW, () => {
     expect(err).not.toMatch(/Terminated/);
   });
 
-  // RISA-1389: a waiter's folder going between the test and the read prints no grep error.
-  it("lease_field reads a name file that vanishes mid-read as nothing, with nothing on stderr", () => {
+  // RISA-1389: a waiter's folder going before the read prints no error.
+  it("lease_field reads a name file that is gone as nothing, with nothing on stderr", () => {
     const dir = realpathSync(tempDir("lease-field-"));
-    writeFileSync(join(dir, "name"), "pid=1\n");
     const r = spawnSync(
       "bash",
-      [
-        "-c",
-        'source "$1"; grep() { rm -f "$2"; command grep "$@"; }; lease_field "$2" pid',
-        "field",
-        LEASE_SH,
-        dir,
-      ],
+      ["-c", 'source "$1"; lease_field "$2" pid; lease_field "$2/gone" pid', "field", LEASE_SH, dir],
       { env, encoding: "utf8" },
     );
     expect(r.status).toBe(0);
@@ -1311,5 +1318,200 @@ describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () =
   it("two lease_take_counted calls on one slot: only one takes it", async () => {
     mkdirSync(join(env[ROOT_VAR], "exclcounted"), { recursive: true });
     expect(await twoAtOnce("counted", "lease_take_counted exclcounted t 1 0")).toBe(1);
+  });
+});
+
+describe("one worktree's takers share a lease and a place in the queue (RISA-1784)", SLOW, () => {
+  const holdIn = async (worktree, label, extra) => {
+    const p = start(["hold", "browser", "--worktree", worktree, "--label", label], extra);
+    await until(
+      () => holdLine(p),
+      10_000,
+      () => p.err,
+    );
+    return { ...p, n: Number(holdLine(p)[1]) };
+  };
+  const mentions = (out, worktree) => out.split(worktree).length - 1;
+
+  it("gives a second taker of a worktree holding a lease that lease, not the free slot, and hands it over when the first goes", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-held") };
+    const a = await holdIn("wt-one", "suite", extra);
+    const b = await holdIn("wt-one", "retry", extra);
+    expect(b.n).toBe(a.n);
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(3 - a.n)))).toBe(false);
+    const { out } = cli(["holders", "browser"], extra);
+    expect(out).toMatch(/^browser leases: 1 of 2 held$/m);
+    expect(mentions(out, "wt-one")).toBe(1);
+
+    a.child.stdin.end();
+    await a.exit;
+    const name = join(extra.RISA_BROWSER_LEASES, String(a.n), "name");
+    expect(readFileSync(name, "utf8")).toMatch(new RegExp(`^pid=${b.child.pid}$`, "m"));
+    b.child.stdin.end();
+    await b.exit;
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(a.n)))).toBe(false);
+  });
+
+  it("queues three takers of one worktree as one waiter, and gives them one lease when it frees", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "1", RISA_BROWSER_LEASES: join(root, "join-queued") };
+    const x = await holdIn("wt-other", "suite", extra);
+    const waiting = join(extra.RISA_BROWSER_LEASES, ".waiting");
+    const takers = [];
+    for (const label of ["suite", "retry", "child"]) {
+      const p = start(["hold", "browser", "--worktree", "wt-two", "--label", label], extra);
+      await until(
+        () => p.err.includes("browser lease"),
+        10_000,
+        () => p.err,
+      );
+      takers.push(p);
+    }
+    await sleep(POLLS);
+    expect(readdirSync(waiting)).toHaveLength(1);
+
+    x.child.stdin.end();
+    await until(
+      () => takers.every((p) => holdLine(p)),
+      10_000,
+      () => takers.map((p) => p.err).join("\n"),
+    );
+    expect(new Set(takers.map((p) => holdLine(p)[1]))).toEqual(new Set(["1"]));
+    const { out } = cli(["holders", "browser"], extra);
+    expect(out).toMatch(/^browser leases: 1 of 1 held$/m);
+    expect(mentions(out, "wt-two")).toBe(1);
+    for (const p of takers) p.child.stdin.end();
+    await Promise.all([x.exit, ...takers.map((p) => p.exit)]);
+  });
+
+  it("forgets a joiner released from another process, so the holder's release hands it nothing", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-release") };
+    const h = await holdIn("wt-rel", "suite", extra);
+    const other = spawn("sleep", ["30"]);
+    children.push(other);
+    const pid = String(other.pid);
+    const t = cli(["take", "browser", "--worktree", "wt-rel", "--pid", pid], extra);
+    expect(t.out.trim()).toBe(join(extra.RISA_BROWSER_LEASES, String(h.n)));
+    expect(cli(["release", "browser", "--pid", pid], extra).status).toBe(0);
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(h.n), "joined", pid))).toBe(false);
+    h.child.stdin.end();
+    await h.exit;
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(h.n)))).toBe(false);
+  });
+
+  it("counts a live joiner of a killed holder as the worktree's in wait", async () => {
+    const h = start(["hold", "joinwait", "--worktree", "wt-kill", "--label", "suite"]);
+    await until(() => holdLine(h));
+    const j = start(["hold", "joinwait", "--worktree", "wt-kill", "--label", "retry"]);
+    await until(() => holdLine(j));
+    h.child.kill("SIGKILL");
+    await h.exit;
+    expect(cli(["wait", "joinwait", "--worktree", "wt-kill", "--timeout", "1"]).status).toBe(75);
+    j.child.stdin.end();
+    await j.exit;
+  });
+
+  it("lets no taker of a group slip past another's claim between its key and its mark", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-race") };
+    const markA = join(root, "join-race-a"),
+      markB = join(root, "join-race-b");
+    // A has the earlier key but writes its waiting mark only after B has claimed slot 1.
+    const a = start(["hold", "browser", "--worktree", "wt-race", "--label", "a"], {
+      ...extra,
+      [PAUSE_VAR]: `mark:${markA}`,
+    });
+    await until(() => existsSync(markA));
+    const b = start(["hold", "browser", "--worktree", "wt-race", "--label", "b"], {
+      ...extra,
+      [PAUSE_VAR]: `write:${markB}`,
+    });
+    await until(() => existsSync(markB));
+    writeFileSync(`${markA}.go`, "");
+    await sleep(POLLS);
+    writeFileSync(`${markB}.go`, "");
+    await until(
+      () => holdLine(a) && holdLine(b),
+      10_000,
+      () => `${a.err}\n${b.err}`,
+    );
+    expect(holdLine(a)[1]).toBe(holdLine(b)[1]);
+    expect(readdirSync(extra.RISA_BROWSER_LEASES).filter((f) => /^\d+$/.test(f))).toHaveLength(1);
+    for (const p of [a, b]) p.child.stdin.end();
+    await Promise.all([a.exit, b.exit]);
+  });
+
+  it("hands a killed holder's lease to its live joiner before a third taker of the worktree claims a slot", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-killed") };
+    const a = await holdIn("wt-gone", "suite", extra);
+    const b = await holdIn("wt-gone", "retry", extra);
+    a.child.kill("SIGKILL");
+    await a.exit;
+    const c = await holdIn("wt-gone", "child", extra);
+    expect(c.n).toBe(b.n);
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(3 - b.n)))).toBe(false);
+    for (const p of [b, c]) p.child.stdin.end();
+    await Promise.all([b.exit, c.exit]);
+  });
+
+  it("gives up at --wait while another take of its worktree holds the group's lock", () => {
+    const kindDir = join(env[ROOT_VAR], "grouplock");
+    mkdirSync(join(kindDir, ".group-worktree_locked"), { recursive: true });
+    const r = spawnSync(
+      "bash",
+      [LEASE_SH, "take", "grouplock", "--worktree", "locked", "--wait", "1", "--pid", String(process.pid)],
+      { env, encoding: "utf8", timeout: 15_000 },
+    );
+    expect(r.status).toBe(75);
+    expect(readdirSync(join(kindDir, ".waiting"))).toEqual([]);
+  });
+
+  it("lets no taker of the worktree claim a slot while its holder hands the lease to a joiner", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-handover") };
+    const marker = join(root, "join-handover-pause");
+    const a = start(["hold", "browser", "--worktree", "wt-hand", "--label", "suite"], {
+      ...extra,
+      [PAUSE_VAR]: `release:${marker}`,
+    });
+    await until(() => holdLine(a));
+    const b = await holdIn("wt-hand", "retry", extra);
+    a.child.stdin.end();
+    await until(() => existsSync(marker));
+    const c = start(["hold", "browser", "--worktree", "wt-hand", "--label", "child"], extra);
+    await sleep(POLLS);
+    writeFileSync(`${marker}.go`, "");
+    await until(
+      () => holdLine(c),
+      10_000,
+      () => c.err,
+    );
+    expect(holdLine(c)[1]).toBe(String(b.n));
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(3 - b.n)))).toBe(false);
+    for (const p of [b, c]) p.child.stdin.end();
+    await Promise.all([a.exit, b.exit, c.exit]);
+  });
+
+  it("reads the results since a killed holder's lease was taken while a joiner runs on", async () => {
+    const log = join(root, "join-run-log.jsonl");
+    const extra = { RISA_BROWSER_LEASES: join(root, "join-from"), RISA_RUN_LOG: log };
+    const event = (check, result) =>
+      JSON.stringify({ time: "2026-11-28T10:00:00Z", kind: "browser", check, result, worktree: "wt-from" }) +
+      "\n";
+    writeFileSync(log, event("before", "fail"));
+    const a = await holdIn("wt-from", "suite", extra);
+    appendFileSync(log, event("signup", "fail"));
+    const b = await holdIn("wt-from", "retry", extra);
+    a.child.kill("SIGKILL");
+    await a.exit;
+    appendFileSync(log, event("login", "pass"));
+    const w = start(["wait", "browser", "--worktree", "wt-from", "--timeout", "30"], extra);
+    await until(
+      () => w.out.includes("for wt-from's browser:"),
+      10_000,
+      () => w.out + w.err,
+    );
+    b.child.stdin.end();
+    await b.exit;
+    expect(await w.exit).toBe(1);
+    expect(w.out).toContain("  signup: fail\n");
+    expect(w.out).not.toContain('"check":"before"');
   });
 });
