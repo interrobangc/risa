@@ -31,7 +31,7 @@ import {
   readWave,
   withLock,
   writeWave,
-} from "./lander-store.mjs";
+} from "./dispatch/lander-store.ts";
 import { loadMachineConfig } from "./machine.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

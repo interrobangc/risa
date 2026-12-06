@@ -24,7 +24,7 @@ fi
 # An attended orchestrator's questions: filed while a go-between is live, else asked in this tab.
 attended_ask="**Asking, attended.** Before each question for the user (the landing mode, a stall, any other), run \`$prd_cmd asks --go-between\`. On \`none\`, ask in this tab with AskUserQuestion and send no PushNotification. On \`live\` (the backlog session relays every question to the user), use no AskUserQuestion: $skeptic_rule Each question the skeptic leaves to the user is its own \`$prd_cmd ask --topic $topic --question \"<text>\" --option \"<a>\" --option \"<b>\" --skeptic <id> --recommend <a> --defaults\` (or \`--waits\`, below), which prints its id; send the PushNotification only for the push line it prints, if it printed one. Then run \`$prd_cmd ask --wait <id>\` in the background, with no \`--timeout\`, and carry on with what doesn't depend on the answer; you're woken when it prints. $default_rule When the user answers in this session instead, record it with \`$prd_cmd answer <id> \"<reply>\"\`."
 # A lander topic (fix-lander, PRD _The orchestrator's part_): lander_marker when this
-# machine holds the topic's marker (lander-store.mjs writeMarker's file; no hub, no node),
+# machine holds the topic's marker (dispatch/lander-store.ts writeMarker's file; no hub, no node),
 # lander_topic when the row reads with the flag `lander` (empty when the read fails). The
 # flag puts lander_block before the wave bullets; a marker with no flag read puts
 # lander_hold in their place. Neither: the prompt is as before, byte for byte.

@@ -300,7 +300,7 @@ export function namingText(records, landerDir, alive, acting = new Set()) {
   return parts.join("\n");
 }
 
-/** The lander folder (lander-store.mjs landerDir's rule, without its imports). @param {Record<string, string | undefined>} env @param {string} cwd */
+/** The lander folder (dispatch/lander-store.ts landerDir's rule, without its imports). @param {Record<string, string | undefined>} env @param {string} cwd */
 const landerDirOf = (env, cwd) => {
   if (env.RISA_LANDER_DIR) return resolve(env.RISA_LANDER_DIR);
   const main = mainCheckout(cwd);

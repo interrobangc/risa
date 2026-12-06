@@ -8,7 +8,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { applyResult, newWave } from "./lander-plan.mjs";
 import * as reviewSeam from "./lander-review.mjs";
 import { BIN, commands, sliceCriteria } from "./lander-review.mjs";
-import { askBack, readWave, writeWave } from "./lander-store.mjs";
+import { askBack, readWave, writeWave } from "./dispatch/lander-store.ts";
 import { stepWave } from "./lander.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
