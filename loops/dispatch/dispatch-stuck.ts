@@ -41,6 +41,16 @@
 // whose runner is gone as lost, so a stale one doesn't count). And no open question
 // of its topic (anyone's, the context question too).
 //
+// A live, managed planner (`plan-<topic>`, kind plan; RISA-2225) is watched under the
+// quiet rule alone: one idle on an Agent call whose subagent (its plan skeptic) died
+// without a hand-back has its own unfinished Agent call excused (as above), and its
+// dead subagent's old heartbeat doesn't count. Nothing running under it, and no open
+// question of its topic (its card's `--wait` holds the topic, asks.mjs holdsTopic). Its
+// question says to tell it to run its plan skeptic again (SendMessage plan-<topic>) and
+// offers STUCK_PLAN_OPTIONS: leave it; no rotation (rotate.sh --mid-wave is an
+// orchestrator's), so any answer leaves it. The notified, reopened and watch-action
+// rules stay an orchestrator's. The tender (tend.mjs) nudges its open question as any.
+//
 // Never: a session opened by hand (not managed, or not run-through), one rotating,
 // or one with no heartbeat of its own ever (unknown: left alone; a reopened one
 // aside, above).
@@ -80,6 +90,22 @@ export const STUCK_SESSION = "dispatch-stuck";
 export const STUCK_OPTIONS = ["rotate it now", "leave it"];
 /** The answers the question about an idle standing topic offers (RISA-1124): no mid-wave rotation. */
 export const STUCK_IDLE_OPTIONS = ["close it out", "leave it"];
+/** The answers a stalled planner's question offers (RISA-2225): no rotation. */
+export const STUCK_PLAN_OPTIONS = ["leave it"];
+
+/**
+ * Whether the stuck check watches session S: a live, managed, run-through orchestrator,
+ * or a live, managed planner (RISA-2225); never one rotating. Pure.
+ */
+export const stuckWatched = (s: {
+  live?: boolean;
+  managed?: boolean;
+  auto?: boolean;
+  kind?: string;
+  topic?: string;
+  rotating?: boolean;
+}) =>
+  !!(s.live && s.managed && s.topic && !s.rotating && ((s.kind === "prd" && s.auto) || s.kind === "plan"));
 
 const MIN = 60_000;
 
@@ -494,34 +520,35 @@ export function stuckDecision({
   };
   const eff = (t: number | null) =>
     t === null ? clockFrom : clockFrom === null ? t : Math.max(t, clockFrom);
-  const watched = sessions.filter(
-    (s) => s.live && s.managed && s.auto && s.kind === "prd" && s.topic && !s.rotating,
-  );
+  const watched = sessions.filter(stuckWatched);
 
   const fresh: { s: StuckSession; stall: NonNullable<ReturnType<typeof stallOf>> }[] = [];
   const stuck: Set<string> = new Set();
   for (const s of watched) {
     const topic = s.topic as string;
     const e = entries[s.name]?.pid === s.pid ? entries[s.name] : undefined;
+    // A planner: the quiet rule alone (RISA-2225), its subagents' heartbeats its own beats'.
+    const planner = s.kind === "plan";
     // A live headless slice session of the topic: its own heartbeat is its agent's (RISA-1496).
     const sliceName = new RegExp(`^slice-${escapeRe(topic)}-\\d+$`);
     const slices = heartbeats.filter(
       (h) =>
+        !planner &&
         !h.agent &&
         sliceName.test(String(h.session ?? "")) &&
         sessions.some((x) => x.live && x.name === h.session && x.pid === h.pid),
     );
     const stall = stallOf(
-      s,
+      planner ? { ...s, notifiedAt: null, reopenedAt: null } : s,
       heartbeats.filter((h) => h.session === s.name && h.pid === s.pid),
       {
         busy: running.has(s.name),
         job: topicJob(s, jobs) !== null,
-        sliceJob: sliceJob(topic, jobs) !== null,
+        sliceJob: !planner && sliceJob(topic, jobs) !== null,
         openAsk: topicHeld(asks, topic, e?.askId),
-        watch: watch[topic]?.state ?? null,
-        marks: watch[topic]?.marks ?? [],
-        live: watch[topic]?.live,
+        watch: planner ? null : (watch[topic]?.state ?? null),
+        marks: planner ? [] : (watch[topic]?.marks ?? []),
+        live: planner ? undefined : watch[topic]?.live,
         eff,
         limitMs,
         notifiedMs,
@@ -539,10 +566,15 @@ export function stuckDecision({
     if (!answer && e.askId) {
       const a = byId.get(e.askId);
       if (a && awaitsAnswer(a)) continue;
-      answer = a?.answeredAt ? stuckAnswer(a.answer, e.idle === true) : "leave";
+      // A planner's question offers no rotation: any answer leaves it.
+      answer = a?.answeredAt && !planner ? stuckAnswer(a.answer, e.idle === true) : "leave";
       actions.push({ type: "answered", session: s.name, answer, askId: e.askId });
     }
-    if ((answer === "rotate" || answer === "close") && !(e.triedAt && now - e.triedAt < limitMs)) {
+    if (
+      !planner &&
+      (answer === "rotate" || answer === "close") &&
+      !(e.triedAt && now - e.triedAt < limitMs)
+    ) {
       const gated = rotationGate(s.kind, gates, topic);
       actions.push(
         gated
@@ -578,6 +610,19 @@ export function stuckDecision({
   for (const { s, stall } of fresh) {
     if (together.some((t) => t.s === s)) continue;
     const topic = s.topic as string;
+    if (s.kind === "plan") {
+      actions.push({
+        type: "ask",
+        session: s.name,
+        pid: s.pid,
+        topic,
+        since: stall.since,
+        text: `${s.name} looks stuck: ${stall.why}. A planner idle on its plan skeptic whose agent died never hears back: tell it to run its plan skeptic again (SendMessage ${s.name}), or leave it?`,
+        options: STUCK_PLAN_OPTIONS,
+        idle: false,
+      });
+      continue;
+    }
     const idle = idleWhy(topic);
     actions.push({
       type: "ask",

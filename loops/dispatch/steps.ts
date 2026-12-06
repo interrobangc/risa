@@ -17,6 +17,7 @@ import {
   stuckClock,
   stuckDecision,
   stuckSettings,
+  stuckWatched,
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
@@ -365,10 +366,12 @@ export function stuckStep(
     // Reopened on its conversation, and when (RISA-1303).
     reopenedAt: reopenedAtOf(r.record),
   }));
-  const watched = sessions.filter((s) => s.live && s.managed && s.auto && s.kind === "prd" && s.topic);
+  const watched = sessions.filter(stuckWatched);
   const heartbeats = watched.length ? readHeartbeats(heartbeatDirOf(p.sessions)) : [];
   // A watched session's newest notification with no reply after it (RISA-1033).
+  // A planner's notifications aren't watched (RISA-2225): its transcript isn't read.
   for (const s of watched) {
+    if (s.kind === "plan") continue;
     const own = heartbeats.find((h) => h.session === s.name && h.pid === s.pid && !h.agent);
     s.notifiedAt = transcriptNotifiedAt(own?.transcript);
   }
@@ -395,6 +398,7 @@ export function stuckStep(
   const watch: Record<string, { state: any; marks: { slice: string; at: string }[]; live: string[] }> = {};
   const kinds = branchKinds();
   for (const s of watched) {
+    if (s.kind === "plan") continue;
     const dir = join(p.watch, s.topic as string);
     watch[s.topic as string] = {
       state: readJson(join(dir, "state.json")),
