@@ -485,7 +485,7 @@ export function verdictLine(v) {
     case "too-long":
       return `codex: not clean on ${short(v.headSha)}: the review is too long to read whole (${v.unread}); read the PR on GitHub, then land with --no-review`;
     case "out-of-credits":
-      return `codex: out of credits, no review of ${short(v.headSha)} is coming (last reviewed ${short(v.reviewedSha)}); land with --no-review, or add credits and ask again with --again`;
+      return `codex: out of credits, no review of ${short(v.headSha)} is coming (last reviewed ${short(v.reviewedSha)}); land with --no-review on a code skeptic's go for the tip, or add credits and ask again with --again`;
     case "stale":
       return `codex: stale (last reviewed ${short(v.reviewedSha)}, head ${short(v.headSha)}${v.notCarried ? `; not carried: ${v.notCarried}` : ""}): review --wait asks again itself (or --again)`;
     default:

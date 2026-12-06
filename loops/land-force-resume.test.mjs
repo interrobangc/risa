@@ -146,10 +146,88 @@ describe("land.sh's --force and --no-review", () => {
       expect(byUser.status, byUser.stderr).toBe(0);
     });
 
-    it("needs neither when Codex is out of credits", () => {
-      const r = seam(["--no-review"], {}, outOfCredits);
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("Codex is out of credits");
+    // RISA-2329: a standing row's branch (the fixture's row) or a hotfix lands
+    // unreviewed no more: the code skeptic's review of the tip stands in for Codex.
+    describe("when Codex is out of credits", () => {
+      const code = (verdict, on = tip) =>
+        recordVerdict(store(), {
+          kind: "code",
+          verdict,
+          why: "read the diff",
+          topic: "throwaway-x",
+          tip: on,
+          round: 1,
+        });
+
+      it("is refused with no code review of the tip, a land go no stand-in, naming the review", () => {
+        for (const args of [["--no-review"], ["--no-review", "--skeptic", record({ action: "no-review" })]]) {
+          const r = seam(args, {}, outOfCredits);
+          expect(r.status, r.stdout + r.stderr).not.toBe(0);
+          expect(r.stderr).toContain(
+            "Codex is out of credits, so prd/throwaway-x lands on the code skeptic's go",
+          );
+          expect(r.stderr).toContain(`prompt skeptic code --topic throwaway-x --tip ${tip} --round 1`);
+        }
+      });
+
+      it("is refused on blockers for the tip", () => {
+        code("blockers");
+        expect(seam(["--no-review"], {}, outOfCredits).stderr).toContain("found blockers");
+      });
+
+      it("lands on a code go for the tip, noted in the report", () => {
+        code("go");
+        const r = seam(["--no-review"], {}, outOfCredits);
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain(
+          "- `--no-review`: Codex is out of credits; code review: go on " + tip.slice(0, 7),
+        );
+      });
+
+      // A hotfix's review is recorded in its worktree, under hotfix-<name> (here.ts topicOf).
+      it("a hotfix lands on a code go recorded under its worktree's topic", () => {
+        git("checkout", "-qb", "hotfix/throwaway-y");
+        commit({ "loops/fix.sh": "fix" }, "fix it");
+        git("checkout", "-q", "dev");
+        const hot = git("rev-parse", "hotfix/throwaway-y");
+        const hotLand = () =>
+          spawnSync(
+            "bash",
+            ["loops/land.sh", "hotfix/throwaway-y", "--pr", "--no-review", "-m", "fix(loops): c"],
+            {
+              cwd: repo,
+              encoding: "utf8",
+              env: {
+                ...process.env,
+                PATH: `${join(root, "bin")}:${process.env.PATH}`,
+                RISA_PR_THROWAWAY: "1",
+                PR_HEAD: hot,
+                ...ciEnv(),
+                ...outOfCredits,
+              },
+            },
+          );
+        const before = hotLand();
+        expect(before.status, before.stdout + before.stderr).not.toBe(0);
+        expect(before.stderr).toContain(`prompt skeptic code --topic hotfix-throwaway-y --tip ${hot}`);
+        recordVerdict(store(), {
+          kind: "code",
+          verdict: "go",
+          why: "read the diff",
+          topic: "hotfix-throwaway-y",
+          tip: hot,
+          round: 1,
+        });
+        const r = hotLand();
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain(`code review: go on ${hot.slice(0, 7)}`);
+      });
+
+      it("lands on the user's word", () => {
+        const r = seam(["--no-review", "--by-user"], {}, outOfCredits);
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain("landing on the user's word");
+      });
     });
   });
 

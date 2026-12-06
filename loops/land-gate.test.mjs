@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, GH_CI, usePreparedLandRepo } from "./land-fixture.mjs";
+import { recordVerdict } from "./skeptics.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { spawnGroup } from "./test-temp.mjs";
 
@@ -627,7 +628,16 @@ describe("land.sh's CI gate", () => {
 
   // RISA-1580: the limit comment, then Codex's 👀 on the same head (it reacts to a
   // push or an `@codex review` before it finds it has no credits).
-  it("--no-review lands with no skeptic when Codex is out of credits, a newer 👀 or request apart", () => {
+  // RISA-2329: and on the code skeptic's go for the tip, which stands in for Codex.
+  it("--no-review lands on a code go when Codex is out of credits, a newer 👀 or request apart", () => {
+    recordVerdict(join(root, "skeptic"), {
+      kind: "code",
+      verdict: "go",
+      why: "read the diff",
+      topic: "throwaway-x",
+      tip,
+      round: 1,
+    });
     const r = land(on(verdict("green")), ["--no-review"], {
       PR_COMMENTS: JSON.stringify([
         {
@@ -652,7 +662,7 @@ describe("land.sh's CI gate", () => {
     expect(r.stdout).toContain("codex: out of credits");
     const [file] = readdirSync(join(repo, "to-test"));
     expect(readFileSync(join(repo, "to-test", file), "utf8")).toContain(
-      "`--no-review`: Codex is out of credits, so no skeptic was needed",
+      "`--no-review`: Codex is out of credits; code review: go on " + tip.slice(0, 7),
     );
   });
 

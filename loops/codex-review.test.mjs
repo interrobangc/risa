@@ -172,7 +172,7 @@ describe("codex-review verdict", () => {
     });
     expect(v.findings.map((f) => f.priority)).toEqual(["P2", "P2"]);
     expect(verdictLine(v)).toBe(
-      "codex: out of credits, no review of 7a205be is coming (last reviewed 69e9c6e); land with --no-review, or add credits and ask again with --again",
+      "codex: out of credits, no review of 7a205be is coming (last reviewed 69e9c6e); land with --no-review on a code skeptic's go for the tip, or add credits and ask again with --again",
     );
   });
 
