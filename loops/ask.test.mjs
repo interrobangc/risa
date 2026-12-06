@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { entries as queueEntries } from "./asks-queue.mjs";
+import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
 import { ON_HUB } from "./asks-store.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "./config.mjs";
@@ -368,6 +368,24 @@ describe("ask --card a second time (RISA-2229)", () => {
     expect(again.stderr).toContain("q1");
     expect(existsSync(join(skepticDir, `${second}.used`))).toBe(false);
     expect(queueEntries(asks).map((e) => e.id)).toEqual(["q1"]);
+  });
+
+  it("with the hub up refuses while t's card is still in this machine's queue, its skeptic record unspent (RISA-2267)", () => {
+    queuePut(dir, { kind: "question", card: true, topic: "t", text: TEXT }, { machine: "galley" });
+    const skeptic = recordVerdict(skepticDir, {
+      kind: "ask",
+      verdict: "ask",
+      why: "the user's call",
+      topic: "t",
+      question: TEXT,
+      offers: OFFERS,
+      askerClass: "waits",
+    }).id;
+    const r = fileCard(skeptic);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("q1");
+    expect(existsSync(join(skepticDir, `${skeptic}.used`))).toBe(false);
+    expect(filed()).toBe(0);
   });
 
   it("files the redraft after a Steer answer", () => {
