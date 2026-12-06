@@ -38,7 +38,7 @@ export const RUN_FIELDS =
 const STATUS_KEEP_MS = 7 * 24 * 3600_000;
 
 /**
- * @typedef {{ ok: boolean, out: string }} Result
+ * @typedef {{ ok: boolean, out: string, err?: string }} Result err: stderr's first line
  * @typedef {{ databaseId: number, headSha: string, headBranch?: string, status: string, conclusion?: string, createdAt: string, url?: string, workflowName?: string, attempt?: number }} Run
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ id: string, commit?: string }} BacklogRow an item as `backlog list --json` prints it
@@ -58,7 +58,11 @@ const command = (
     input,
     timeout,
   });
-  return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
+  return {
+    ok: r.status === 0,
+    out: (r.stdout ?? "").trim(),
+    err: (r.stderr ?? "").trim().split("\n")[0] || (r.error?.message ?? ""),
+  };
 };
 
 /** The main checkout: the backlog, the board and the status cache live there, for every worktree. */
