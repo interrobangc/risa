@@ -1489,6 +1489,37 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     await Promise.all([a.exit, b.exit, c.exit]);
   });
 
+  it("keeps the lease of a taker that joins while its holder releases with no joiner yet", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "1", RISA_BROWSER_LEASES: join(root, "join-drop") };
+    const marker = join(root, "join-drop-pause");
+    const a = start(["hold", "browser", "--worktree", "wt-drop", "--label", "suite"], {
+      ...extra,
+      [PAUSE_VAR]: `drop:${marker}`,
+    });
+    await until(() => holdLine(a));
+    a.child.stdin.end();
+    await until(() => existsSync(marker));
+    const b = start(["hold", "browser", "--worktree", "wt-drop", "--label", "retry"], extra);
+    await sleep(POLLS * 2);
+    writeFileSync(`${marker}.go`, "");
+    await a.exit;
+    await until(
+      () => holdLine(b),
+      10_000,
+      () => b.err,
+    );
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, holdLine(b)[1], "name"))).toBe(true);
+    const other = spawn("sleep", ["30"]);
+    children.push(other);
+    const c = cli(
+      ["take", "browser", "--worktree", "wt-else", "--wait", "0", "--pid", String(other.pid)],
+      extra,
+    );
+    expect(c.status).toBe(75);
+    b.child.stdin.end();
+    await b.exit;
+  });
+
   it("reads the results since a killed holder's lease was taken while a joiner runs on", async () => {
     const log = join(root, "join-run-log.jsonl");
     const extra = { RISA_BROWSER_LEASES: join(root, "join-from"), RISA_RUN_LOG: log };
