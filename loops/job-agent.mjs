@@ -23,7 +23,8 @@
 // The runner, for an agent job (superviseAgent): `open-session.sh --command <tabLine>
 // --title side-<id> --session side-<id> --background` in the job's cwd, which opens the
 // tab and waits for the session's record to go live; the tab runs `session.sh side-<id>
-// --kind side -- --model <m> --remote-control side-<id> "<prompt + addendum>"` with
+// --kind side -- --model <m> --remote-control <outside name> "<prompt + addendum>"` (the
+// outside name: the job's label, cleaned by outsideName, else side-<id>; RISA-2206) with
 // RISA_JOB_ID, RISA_JOBS_DIR, RISA_SESSIONS_DIR, the caller's RISA_MACHINE_CONFIG (when
 // set, even empty) and RISA_CLAUDE_CONFIG_DIR the record's
 // configDir (so a runner the tick re-armed under the dispatcher's environment still opens
@@ -149,6 +150,23 @@ export const sessionOf = (id) => `side-${id}`;
 /** The result file of job ID. @param {string} dir @param {string} id */
 export const resultPath = (dir, id) => join(dir, `${id}.result.json`);
 
+/** The longest outside name a side session's label gives. */
+export const OUTSIDE_NAME_MAX = 60;
+
+/**
+ * The name a side session goes by to the outside (its Remote Control name, which
+ * session.sh qualifies with the project): LABEL on one line, trimmed to
+ * OUTSIDE_NAME_MAX, else SESSION (RISA-2206). Pure.
+ * @param {string | undefined} label @param {string} session
+ */
+export function outsideName(label, session) {
+  const one = String(label ?? "")
+    .replace(/[\x00-\x1f\x7f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return one ? one.slice(0, OUTSIDE_NAME_MAX).trimEnd() : session;
+}
+
 /** S quoted for sh. @param {string} s */
 const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 
@@ -157,10 +175,11 @@ const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
  * job's environment, the prompt read from the record (`job-agent.mjs prompt`). A tab
  * starts from the terminal's environment, not the caller's, so the caller's
  * RISA_MACHINE_CONFIG goes along when it is set, an empty one too (machineConfig
- * undefined: unset, left out). Pure.
- * @param {{ loops: string, cwd: string, id: string, session: string, model: string, jobs: string, sessions: string, configDir: string, machineConfig?: string }} o
+ * undefined: unset, left out). The session goes by its label to the outside
+ * (outsideName); session.sh's name stays SESSION. Pure.
+ * @param {{ loops: string, cwd: string, id: string, session: string, label?: string, model: string, jobs: string, sessions: string, configDir: string, machineConfig?: string }} o
  */
-export function tabLine({ loops, cwd, id, session, model, jobs, sessions, configDir, machineConfig }) {
+export function tabLine({ loops, cwd, id, session, label, model, jobs, sessions, configDir, machineConfig }) {
   /** @type {Record<string, string>} */
   const vars = {
     RISA_JOB_ID: id,
@@ -180,7 +199,7 @@ export function tabLine({ loops, cwd, id, session, model, jobs, sessions, config
     sq(session),
     "--kind side --",
     `--model ${sq(model)}`,
-    `--remote-control ${sq(session)}`,
+    `--remote-control ${sq(outsideName(label, session))}`,
     prompt,
   ].join(" ");
 }
@@ -544,6 +563,7 @@ export function superviseAgent(record, env) {
     cwd,
     id,
     session: record.session,
+    label: record.label,
     model: record.model || DEFAULT_MODEL,
     jobs: dir,
     sessions,
