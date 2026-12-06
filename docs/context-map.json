@@ -120,6 +120,7 @@
       "name": "cost",
       "purpose": "What runs cost and how they go: tokens and prices, usage limits and their notice, metrics and bug escapes.",
       "modules": [
+        "loops/cost-churn.mjs",
         "loops/cost-items.mjs",
         "loops/cost-standing.mjs",
         "loops/cost.mjs",
