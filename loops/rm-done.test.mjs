@@ -52,6 +52,8 @@ The registry.
 | \`pheld\` | design, hold (2026-12-03: waits on the user) | — | — | planned, held |
 | \`pbheld\` | design, hold | — | — | planned on a plan branch, held |
 | \`pfree\` | design | — | — | planned, not held |
+| \`hfree\` | hold | — | \`web/\` | held, started by hand, nothing of its own |
+| \`hahead\` | hold | — | — | held, landed, a commit past dev |
 
 ## Items
 
@@ -360,6 +362,44 @@ Intro.
       expect(existsSync(join(loops, `plan-${topic}`))).toBe(false);
       expect(rowOf(topic)).toEqual(before);
       expect(git(main, "rev-parse", "HEAD")).toBe(head);
+    });
+  });
+
+  // RISA-2227: a held topic's worktree alone makes it read running (its hot files park
+  // standing topics); with nothing of its own on it, plain rm frees it, its hold kept.
+  describe("a held topic with nothing of its own", () => {
+    beforeAll(() => {
+      const todo = plan(`${MERGED}\n| 3 | 2 | not started | |`);
+      commitOnDev({
+        "plans/backlog.md": REGISTRY,
+        "plans/hfree-plan.md": todo,
+        "plans/hahead-plan.md": todo,
+      });
+      prdWorktree("hfree");
+      // Landed once, then one plan commit past dev: a commit of its own.
+      const dir = join(loops, "hahead");
+      git(main, "worktree", "add", "-q", "-b", "prd/hahead", dir, "dev");
+      writeFileSync(join(dir, "hahead.txt"), "work\n");
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "feat(hahead): work");
+      git(main, "merge", "-q", "--no-ff", "-m", "feat(hahead): land", "prd/hahead");
+      writeFileSync(join(dir, "plans/hahead-plan.md"), `${todo}\nLanded slice 2.\n`);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "docs(hahead): landed");
+    }, scaledWait(60_000));
+
+    it("is removed by plain rm with slices left, its hold kept and never marked done", () => {
+      const r = run("rm.sh", ["hfree"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(existsSync(join(loops, "hfree"))).toBe(false);
+      expect(flagsOf("hfree")).toEqual(["hold"]);
+    });
+
+    it("with a commit past the trunk still refuses, removing nothing", () => {
+      const r = run("rm.sh", ["hahead"]);
+      expect(r.status).not.toBe(0);
+      expect(existsSync(join(loops, "hahead"))).toBe(true);
+      expect(flagsOf("hahead")).toEqual(["hold"]);
     });
   });
 

@@ -27,6 +27,9 @@
 # removes it without marking it done) or --replan; a standing topic never does. With no slice
 # left and only blocked items left (RISA-1268), it removes it without --force, marking nothing
 # done (`Not marking <topic> done: <ids> blocked`): the row parks until the item unblocks.
+# A held topic with nothing of its own (RISA-2227: its row flagged hold, its branch no commit
+# past the trunk, its worktree clean, no live prd-/plan- session) is removed without --force
+# all the same, never marked done and its hold kept: its worktree alone made it read running.
 # Not marking done for another reason (a code tail, an unreadable registry or item
 # list, no slice table) removes it as before. Such a docs tail is landed in the trunk (a local merge), or
 # dropped with the branch when it changes only the topic's own plan.
@@ -256,7 +259,7 @@ fi
 # commits past its last landing in the trunk (B-431: the orchestrator's 'landed'
 # status after the final land) counts when they are docs only: a tail that
 # changes only its own plan is dropped, other Markdown is landed below.
-mark_done="" flags="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left=""
+mark_done="" flags="" held_free="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left=""
 if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   topic=${branch#"$prd_prefix"}
   if git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
@@ -334,6 +337,16 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   # With no worktree, marking done is all rm is for: short of it, nothing changes.
   [[ -z $gone || -n $mark_done ]] ||
     die "rm: $name has no worktree at $dir and isn't done (above), so nothing was changed: from the main checkout, run \`cd $main && $(tool_command prd) start $name\` to put it back, finish and land what's left there, then \`$(tool_command prd) rm $name\`"
+  # A held topic with nothing of its own (RISA-2227): its worktree is all that makes it run,
+  # so it goes without --force, its hold kept and nothing marked done.
+  if [[ -n $work_left && -z $force && -z $replan && -z $gone && -n $hot_rows ]] &&
+    node "$(dirname "$0")/landed.mjs" held "$topic" <<<"$hot_rows" &&
+    [[ $(git -C "$main" rev-list --count "$(parent_of "$branch")..$branch" 2>/dev/null) == 0 ]] &&
+    [[ -z $(git -C "$dir" status --porcelain) ]] &&
+    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/sessions.mjs" live "prd-$topic" >/dev/null 2>&1 &&
+    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/sessions.mjs" live "plan-$topic" >/dev/null 2>&1; then
+    work_left="" held_free=$topic
+  fi
   # Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
   [[ -z $work_left || -n $force || -n $replan ]] ||
     die "rm: $topic isn't done ($work_left), so nothing was removed: finish it, or remove it anyway with \`$(tool_command prd) rm $name --force\`"
@@ -525,6 +538,7 @@ if [[ -n $clear_hot ]]; then
   fi
 fi
 
+[[ -z $held_free ]] || echo "$held_free is held with nothing of its own: removed, its hold kept"
 parent=$(parent_of "$branch")
 done_what="Removed $name"
 [[ -z $gone ]] || done_what="Removed $name (its worktree was already gone)"

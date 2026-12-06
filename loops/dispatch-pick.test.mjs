@@ -1260,6 +1260,17 @@ describe("a parked standing topic (RISA-1569)", () => {
     expect(why).toMatch(/^parked: its 2 waiting items wait on med-intervals-6's hot files/);
   });
 
+  it("parked on a held topic, its reason names the risa rm that frees the hot files (RISA-2227)", () => {
+    const held = row("med-intervals-6", "running", { hot: ["loops/land.sh"], flags: ["hold"] });
+    const p = go({
+      rows: [held, fixes(["RISA-1420", "RISA-1421"])],
+      ...runningFacts(["med-intervals-6"]),
+      parked,
+    });
+    const why = p.reasons.find((r) => r.topic === "fixes-bug")?.why;
+    expect(why).toContain("`risa rm med-intervals-6`");
+  });
+
   it("is picked with one unblocked item: a new one filed", () => {
     const p = go({
       rows: [med, fixes(["RISA-1420", "RISA-1421", "RISA-1700"])],
