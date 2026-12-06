@@ -51,6 +51,8 @@ const pr = (env, ...args) =>
       GH_LOG: ghLog(),
       PR_NUMBER: "",
       RISA_PR_RETRY_SLEEP: "0",
+      // A topic's row (land-fixture's stub answers a standing one by default).
+      PRD_ROW: JSON.stringify({ flags: [] }),
       ...env,
     },
   });
