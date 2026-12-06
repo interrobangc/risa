@@ -15,7 +15,7 @@ Never ask about module layout, naming, the slice breakdown, test choices, or wor
 
 **The checkpoint is always the user's** (`docs/backlog.md`, _Follow-on topics_), never decided for them: the skeptic answers `ask`.
 
-**Unattended, or with one live:** each question is a `risa ask` past the skeptic, waited on in the background with no timeout: `--defaults` with a recommendation (the tool takes it after 30 minutes, never you), `--waits` for the [never list](preferences.md#planning-and-slices). The report is a `risa ask --report`, filed after landing and before `risa rm`. **Headless** (a `risa job agent` job, or any run that didn't open in its worktree): never EnterWorktree and never a bare `cd`; every Bash command starts `cd <worktree> && `, and Read, Edit and Write take absolute paths.
+**Unattended, or with one live:** each question is a `risa ask` past the skeptic, waited on in the background with no timeout: `--defaults` with a recommendation (the tool takes it after 30 minutes, never you), `--waits` for the [never list](preferences.md#planning-and-slices). The report is a `risa ask --report`, filed after landing and before `risa rm`. **Outside its worktree** (a `risa job agent` side session in a tab, or any run that didn't open in its worktree): never EnterWorktree and never a bare `cd`; every Bash command starts `cd <worktree> && `, and Read, Edit and Write take absolute paths.
 
 ## The plan's shape
 

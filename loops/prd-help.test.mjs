@@ -21,6 +21,11 @@ describe("the help text", () => {
     expect(out).toMatch(/^ {4}research list/m);
     expect(out).toMatch(/^ {4}research append <topic>/m);
   });
+  it("the job agent line says its side session opens in a tab, not headless (RISA-1927)", () => {
+    const line = commandUsage(DEFAULT_NAMES, "job", "agent");
+    expect(line).toMatch(/in a tab/);
+    expect(line).not.toMatch(/as a headless|Only where/);
+  });
 });
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout
