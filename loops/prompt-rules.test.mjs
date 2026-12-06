@@ -1,5 +1,5 @@
-// The trimmed role prompts keep their rules (ddd-command-router-1-5, RISA-1955): the backlog
-// and coordinator prompts (prompts/backlog.sh, prompts/coordinator.sh) moved their flag lists
+// The trimmed role prompts keep their rules (ddd-command-router-1-5, RISA-1955): the backlog,
+// coordinator, orchestrator and tender prompts (prompts/<role>.sh) moved their flag lists
 // and usage syntax to each command's `--help`, keeping every when/who rule and every rule
 // inside a flag. Rendered (prompt-render.mjs) on the sample project's config, in a temp dir:
 // each kept phrase is in its prompt, each prompt is under its size before the trim, and each
@@ -7,6 +7,31 @@
 import { describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+
+// The orchestrator's rules, in every variant the prompt record renders: two from shared.sh, rendered into it.
+const ORCHESTRATOR_KEPT = [
+  "Work only there; never in the main checkout",
+  "Wait, never poll.",
+  "No rotation while a wave's run is out or a fix is in flight",
+  "A merged slice keeps its worktree and branch until the wave's verdict is green",
+  "Land on the user's word through the PR",
+  // A topic row's wording; a standing row's ("`--force` and `--no-review` each need …") isn't in the record.
+  "`--force` needs an Opus land skeptic's `go`",
+  "One session per wave: drain, then rotate.",
+  "Never call the EnterWorktree tool",
+  "never run a bare `cd`",
+  "A `--waits` question is never decided",
+];
+
+/** The orchestrator variants the record renders: each one's arguments and its length before the trim. */
+const ORCHESTRATORS = [
+  [["T"], 20413],
+  [["T", "--auto"], 21076],
+  [["T", "--resume"], 22703],
+  [["T", "--resume", "--auto"], 23574],
+  [["fixes-x"], 21373],
+  [["fixes-x", "--auto"], 22048],
+];
 
 /** Each trimmed prompt: its kept phrases (as rendered for the sample config) and its ceiling. */
 const PROMPTS = {
@@ -43,10 +68,36 @@ const PROMPTS = {
       "never rotate",
     ],
   },
+  tender: {
+    // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
+    ceiling: 9538,
+    kept: [
+      "never use AskUserQuestion",
+      "talk to no one but the sessions you nudge and the coordinator",
+      "make no code changes and no commits of your own",
+      "A nudge goes once",
+      "The close-out answer is the one route to closing a topic",
+      "never `rotate it now`",
+      "no `--force`",
+      "never an urgent topic yourself",
+      "send the coordinator one line opening `The tender: `",
+      "Move a row only on a priority the user stated",
+      "Keep a report's `[signal <key>]` tag word for word",
+    ],
+  },
+  ...Object.fromEntries(
+    ORCHESTRATORS.map(([args, ceiling]) => [
+      `orchestrator ${args.join(" ")}`,
+      { args: ["orchestrator", ...args], ceiling, kept: ORCHESTRATOR_KEPT },
+    ]),
+  ),
 };
 
 const rendered = Object.fromEntries(
-  Object.keys(PROMPTS).map((kind) => [kind, renderPrompts(SAMPLE_CONFIG, { cases: [[kind]] })]),
+  Object.entries(PROMPTS).map(([kind, { args }]) => [
+    kind,
+    renderPrompts(SAMPLE_CONFIG, { cases: [args ?? [kind]] }),
+  ]),
 );
 
 describe.each(Object.entries(PROMPTS))("the %s prompt, trimmed", (kind, { ceiling, kept }) => {
