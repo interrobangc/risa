@@ -13,6 +13,8 @@
 //   node loops/cost.mjs report --items [--since <date>] [--until <date>] [--json]
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature) and
 //     a total (cost-items.mjs): the same rows, the trunk's landings and the registry's kinds
+//     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
+//     exits 1 when its rows have a model id loops/token-price.mjs doesn't price (RISA-1899)
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
 //   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
 //                                                   tagged backlog, inbox, coordinator and tender
@@ -67,7 +69,7 @@ import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
 import { costRows, costTopics, putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
-import { tokensOf } from "./token-price.mjs";
+import { tokensOf, unpricedModels } from "./token-price.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -860,13 +862,41 @@ function parseArgs(/** @type {string[]} */ argv) {
   return { flags, words, report };
 }
 
-/** The report: the hub's rows and the live transcripts, by topic or by day, then the not-imported line. */
+/**
+ * The line `risa cost` writes to stderr (then exits 1) after a report over rows with a
+ * model id loops/token-price.mjs doesn't price (unpricedModels), else "": weighted spend
+ * is never silently wrong (RISA-1899). Nothing is looked up at run time.
+ * @param {{ model: string }[]} rows
+ */
+export function unpricedLine(rows) {
+  const ids = unpricedModels(/** @type {any} */ (rows));
+  return ids.length ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/token-price.mjs)` : "";
+}
+
+/**
+ * The report (printReport), then the unpriced line on stderr and exit 1 when its rows
+ * have a model id the price table lacks.
+ */
 function report(
   /** @type {string} */ mainDir,
   /** @type {string | undefined} */ topic,
   /** @type {ReturnType<typeof parseArgs>["flags"]} */ f,
 ) {
   projectDirsOrExit();
+  const rows = printReport(mainDir, topic, f);
+  const line = unpricedLine(rows);
+  if (line) {
+    console.error(line);
+    process.exitCode = 1;
+  }
+}
+
+/** The report: the hub's rows and the live transcripts, by topic or by day, then the not-imported line; returns its rows. */
+function printReport(
+  /** @type {string} */ mainDir,
+  /** @type {string | undefined} */ topic,
+  /** @type {ReturnType<typeof parseArgs>["flags"]} */ f,
+) {
   if (!hubConfigured()) {
     console.error(NO_HUB);
     process.exit(1);
@@ -888,9 +918,12 @@ function report(
   const out = (/** @type {string[]} */ lines) => {
     if (missingLine) lines.push(missingLine);
     console.log(lines.join("\n"));
+    return rows;
   };
-  const asJson = (/** @type {object} */ body) =>
+  const asJson = (/** @type {object} */ body) => {
     console.log(JSON.stringify({ ...range, ...body, notImported: missing }, null, 2));
+    return rows;
+  };
   if (f.items) {
     const { config } = loadConfig();
     const texts = [
@@ -931,7 +964,9 @@ function report(
   }
   const all = [...byTopic.keys()].sort().map((t) => ({ topic: t, ...summarise(byTopic.get(t) ?? []) }));
   if (f.json) return asJson({ topics: all, malformed });
-  out(all.length ? all.map((t) => one(t.topic, t)) : ["cost: no topics with cost rows or transcripts"]);
+  return out(
+    all.length ? all.map((t) => one(t.topic, t)) : ["cost: no topics with cost rows or transcripts"],
+  );
 }
 
 /** The standing sweep: quiet unless it put rows, a fresh run held the lock, or the hub failed it. */
