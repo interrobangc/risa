@@ -281,6 +281,13 @@ describe("the wake", () => {
     expect(f.read().exceptions[0].wakes).toEqual(["w1"]);
   }, 60_000);
 
+  it("tells the wake to end with its job result line after its resolve, and after a refused one (RISA-2201)", () => {
+    const p = wakeSeam.wakePrompt("crust", { id: "e1", case: "red-check", slice: 1 });
+    const end = p.slice(p.lastIndexOf("--by ask"));
+    expect(end).toMatch(/refused/);
+    expect(end).toContain("Job result: <id>");
+  });
+
   it("draining or limited: no wake starts and the exception stays open", async () => {
     for (const drain of ["draining", "limited"]) {
       const f = fixture();

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, migrate } from "./hub-db.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { applyResult, newWave, openMerge } from "./lander-plan.mjs";
-import { askBack, readWave, writeMarker, writeWave } from "./lander-store.mjs";
+import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.mjs";
 import {
   HANDLERS,
   PRD_SH,
@@ -672,6 +672,43 @@ describe("the review's fixes", () => {
     expect(f.lines).toEqual([expect.stringMatching(/would take the hand-back asked by oven-b/)]);
     await tickAll(f.deps);
     expect(f.read().backAsked).toMatchObject({ why: "the user asked" });
+  }, 60_000);
+
+  it("a tick on a back wave stops its live wake and review agent before clearing the marker; a dry run only says so (RISA-2201)", async () => {
+    const f = fixture({ slices: [1] });
+    const w = f.read();
+    w.state = "back";
+    w.exceptions.push({
+      id: "e1",
+      case: "red-check",
+      slice: 1,
+      state: "open",
+      wakes: ["w1", "w2"],
+      tries: 2,
+      ask: null,
+    });
+    w.slices[0].reviewAgent = { id: "r1", head: f.heads[1] };
+    w.stopped = ["w1"];
+    writeWave(w, f.hub);
+    writeMarker("crust", { wave: 1, startedAt: f.wave.startedAt }, { env: f.env });
+    await tickAll({ ...f.deps, dryRun: true });
+    expect(f.stopped).toEqual([]);
+    expect(f.lines.some((l) => /would stop r1, w2\b/.test(l))).toBe(true);
+    /** @type {boolean[]} */
+    const markerThere = [];
+    await tickAll({
+      ...f.deps,
+      job: {
+        ...f.deps.job,
+        stop: (/** @type {string} */ id) => {
+          markerThere.push(readMarker("crust", { env: f.env }) != null);
+          f.stopped.push(id);
+        },
+      },
+    });
+    expect(f.stopped.sort()).toEqual(["r1", "w2"]);
+    expect(markerThere).toEqual([true, true]);
+    expect(readMarker("crust", { env: f.env })).toBeFalsy();
   }, 60_000);
 
   it("a merge retried after a kill closes the interrupted begun line; a later merge by hand is left alone (RISA-2061)", async () => {
