@@ -195,7 +195,7 @@ describe("every route answers --help and -h", () => {
     }
     for (const r of [db, dbH]) {
       expect(r.status, r.err).toBe(0);
-      expect(r.out).toBe(commandUsage(NAMES, "db"));
+      expect(r.out).toBe(commandUsage(NAMES, "db", "migrate"));
     }
     expect(logOf(f)).toEqual([]);
   }, 60_000);
