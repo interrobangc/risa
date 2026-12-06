@@ -233,20 +233,24 @@ progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
 # budget (the check slots times 3, or RISA_MAX_SLICES), polling every
 # RISA_LOAD_POLL seconds for at most RISA_SLICE_WAIT (1800), then goes ahead and
 # says so. A restart (--restart, --continue) takes no new slot; a count that
-# can't be had, RISA_LOAD_GATE=off or RISA_LEASES=off waits for nothing.
+# can't be had, RISA_LOAD_GATE=off or RISA_LEASES=off waits for nothing. Slice
+# worktrees whose session record outlived its session never count; the wait line
+# names them, so they can be removed (RISA-2378).
 if [[ $kind == slice ]] && ! ((restart || continuing)); then
   slice_budget() {
     local out
     out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" 2>/dev/null || true)
-    echo "${out:-unread - -}"
+    echo "${out:-unread - - -}"
   }
   sb_max=${RISA_SLICE_WAIT:-1800}
   [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
   sb_t0=$(date +%s) sb_said="" sb_waited=0
-  while read -r sb_state sb_count sb_budget <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
+  while read -r sb_state sb_count sb_budget sb_stale <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
     sb_waited=$(($(date +%s) - sb_t0))
     if [[ -z $sb_said ]]; then
       echo "The machine runs $sb_count live slices (budget $sb_budget; RISA_MAX_SLICES): waiting up to ${sb_max}s for a slot before slice $topic-$n (RISA_SLICE_WAIT)…"
+      [[ -z $sb_stale || $sb_stale == - ]] ||
+        echo "Not counted, their session gone (stale records; risa rm removes them): ${sb_stale//,/, }"
       progress "waiting for a slice slot ($sb_count of $sb_budget live)"
       sb_said=1
     fi

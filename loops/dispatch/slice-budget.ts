@@ -8,13 +8,17 @@
 // <topic>/<n>) whose headless session (record slice-<topic>-<n>) is live and not
 // ended, or that a live session's subagent works in and hasn't stopped in (its
 // heartbeat, heartbeat.mjs). Every repo the machine config names counts, and the
-// repo at --main (the caller's) always does.
+// repo at --main (the caller's) always does. A slice worktree whose session
+// record outlived its session (ended, or its process gone: a merged slice whose
+// record was never ended, RISA-2378) never counts; it is named as stale, so the
+// wait line can say which to end.
 //
 // new.sh waits, before a new slice's worktree, while the live slices reach the
 // budget (a restart takes no new slot). RISA_LOAD_GATE=off or RISA_LEASES=off is
 // off (never full), as for the load gate; a reading that fails is never full.
 //
-//   node slice-budget.ts [--main M]           "<full|ok|off> <count> <budget>"
+//   node slice-budget.ts [--main M]           "<full|ok|off> <count> <budget> <stale>"
+//                                             (<stale>: the stale worktrees, comma-joined, or -)
 //   node slice-budget.ts [--main M] --say     one line for people (status)
 //   node slice-budget.ts [--main M] --json    the whole reading
 import { execFileSync } from "node:child_process";
@@ -79,6 +83,16 @@ export function liveSlices({
   });
 }
 
+/**
+ * The stale slices of one repo, by worktree name: a slice worktree with a session record that
+ * outlived its session (ended or dead), and no working subagent. Pure; arguments as liveSlices.
+ */
+export function staleSlices(args: Parameters<typeof liveSlices>[0]): string[] {
+  const live = new Set(liveSlices(args));
+  const named = new Set(args.records.map((r) => r.name));
+  return args.slices.filter((name) => !live.has(name) && named.has(`slice-${name}`));
+}
+
 /** The full reading. Pure. */
 export function budgetState(count: number | null, env: Record<string, string | undefined> = {}) {
   const b = sliceBudget(env);
@@ -96,6 +110,13 @@ export function sayBudget(s: ReturnType<typeof budgetState>) {
   return `slice budget: ${s.count} of ${s.budget} live slices (${why})${
     s.state === "full" ? ": FULL, new slices wait" : ""
   }`;
+}
+
+/** The stale records skipped, for people, or "" with none. Pure. */
+export function sayStale(stale: string[]) {
+  return stale.length
+    ? `skipped ${stale.length} stale slice record(s) with no live session (end them with risa rm): ${stale.join(", ")}`
+    : "";
 }
 
 /** The slice branch a worktree has checked out, from its .git file, or null. */
@@ -164,9 +185,15 @@ export function reposOf(main: string | null, env = process.env) {
 }
 
 /** The live slices across REPOS, each "<repo>/.loops/<name>". */
-export function countLiveSlices(repos: string[], { now = Date.now() }: { now?: number } = {}) {
+export function countLiveSlices(repos: string[], opts: { now?: number } = {}) {
+  return readSlices(repos, opts).live;
+}
+
+/** The live and the stale slices across REPOS, each "<repo>/.loops/<name>". */
+export function readSlices(repos: string[], { now = Date.now() }: { now?: number } = {}) {
   const procs = startTimes(now);
   const out: string[] = [];
+  const stale: string[] = [];
   for (const main of repos) {
     const loops = join(main, ".loops");
     const slices = sliceWorktrees(loops);
@@ -184,21 +211,23 @@ export function countLiveSlices(repos: string[], { now = Date.now() }: { now?: n
     for (const r of records) if (r.live) live.set(Number(r.record.pid), r.name);
     const heartbeats = readHeartbeats(heartbeatDirOf(sessionsDir), (s, pid) => live.get(pid) === s);
     for (const name of liveSlices({ slices, records, heartbeats })) out.push(join(loops, name));
+    for (const name of staleSlices({ slices, records, heartbeats })) stale.push(join(loops, name));
   }
-  return out;
+  return { live: out, stale };
 }
 
 /** The reading on this machine for the repo at MAIN. */
 export function readSliceBudget(main: string | null, env = process.env) {
   let count = null;
   let slices: string[] = [];
+  let stale: string[] = [];
   try {
-    slices = countLiveSlices(reposOf(main, env));
+    ({ live: slices, stale } = readSlices(reposOf(main, env)));
     count = slices.length;
   } catch {
     /* unread: never full */
   }
-  return { ...budgetState(count, env), slices };
+  return { ...budgetState(count, env), slices, stale };
 }
 
 if (isMain(import.meta.url)) {
@@ -227,6 +256,6 @@ if (isMain(import.meta.url)) {
   }
   const s = readSliceBudget(main);
   if (mode === "--json") console.log(JSON.stringify(s));
-  else if (mode === "--say") console.log(sayBudget(s));
-  else console.log(`${s.state} ${s.count ?? "-"} ${s.budget}`);
+  else if (mode === "--say") console.log([sayBudget(s), sayStale(s.stale)].filter(Boolean).join("\n"));
+  else console.log(`${s.state} ${s.count ?? "-"} ${s.budget} ${s.stale.join(",") || "-"}`);
 }

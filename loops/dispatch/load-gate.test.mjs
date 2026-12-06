@@ -19,7 +19,15 @@ import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
-import { budgetState, countLiveSlices, liveSlices, sayBudget, sliceBudget } from "./slice-budget.ts";
+import {
+  budgetState,
+  countLiveSlices,
+  liveSlices,
+  sayBudget,
+  readSlices,
+  sliceBudget,
+  staleSlices,
+} from "./slice-budget.ts";
 import { stubHookConfig } from "../config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -165,6 +173,17 @@ describe("the slice budget", () => {
       { session: "prd-a", agent: null, worktree: "a-4", stoppedAt: null, running: {} },
     ];
     expect(liveSlices({ slices, records, heartbeats })).toEqual(["a-1", "a-5"]);
+  });
+
+  // RISA-2378: a merged slice's record that outlived its session took a slot ("7 of 6 live").
+  it("counts only slices whose session is live, naming the stale records", () => {
+    const rec = (name, live) => ({ name: `slice-${name}`, live, record: { headless: "true", pid: 1 } });
+    const slices = ["b-1", "b-2", "b-3", "b-4", "b-5", "b-6"];
+    const records = slices.map((s) => rec(s, s !== "b-2" && s !== "b-5"));
+    const args = { slices, records, heartbeats: [] };
+    expect(liveSlices(args)).toHaveLength(4);
+    expect(budgetState(liveSlices(args).length, {}).state).toBe("ok");
+    expect(staleSlices(args)).toEqual(["b-2", "b-5"]);
   });
 });
 
@@ -384,6 +403,14 @@ describe("the scripts that wait or warn", () => {
       beat("a2", "u-2", null);
       beat("a3", "u-3", "2026-11-30T00:00:00Z");
       expect(countLiveSlices([main]).sort()).toEqual([join(loops, "u-1"), join(loops, "u-2")]);
+      // A record whose session is gone: named stale, never counted.
+      writeFileSync(
+        join(loops, ".sessions", "slice-u-3.json"),
+        JSON.stringify({ pid: 999999, started: new Date().toISOString(), headless: "true" }),
+      );
+      const read = readSlices([main]);
+      expect(read.live.sort()).toEqual([join(loops, "u-1"), join(loops, "u-2")]);
+      expect(read.stale).toEqual([join(loops, "u-3")]);
     } finally {
       sleeper.kill();
       orchestrator.kill();
@@ -397,11 +424,18 @@ describe("the scripts that wait or warn", () => {
     const sleeper = spawn("sleep", ["300"]);
     try {
       liveSlice("v-1", "v", 1, sleeper);
+      // v-2's record outlived its session: not counted, named.
+      git(main, "worktree", "add", "-q", "-B", "slice/v/2", join(loops, "v-2"), "dev");
+      writeFileSync(
+        join(loops, ".sessions", "slice-v-2.json"),
+        JSON.stringify({ pid: 999999, started: new Date().toISOString(), headless: "true" }),
+      );
       const s = start("new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
       await until(() => /waiting up to/.test(s.out()), "the budget line");
       expect(s.out()).toMatch(
         /The machine runs 1 live slices \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
       );
+      expect(s.out()).toContain(`stale records; risa rm removes them): ${join(loops, "v-2")}`);
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       rmSync(join(loops, ".sessions", "slice-v-1.json"));
       const r = await s.done;
@@ -411,6 +445,7 @@ describe("the scripts that wait or warn", () => {
     } finally {
       sleeper.kill();
       dropSlice("v-1");
+      dropSlice("v-2");
       fresh("t-1");
     }
   });
