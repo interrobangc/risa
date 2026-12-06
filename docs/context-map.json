@@ -166,7 +166,7 @@
         "loops/job-tick.mjs",
         "loops/job-watch-rules.mjs",
         "loops/job.mjs",
-        "loops/keep-alive.mjs",
+        "loops/dispatch/keep-alive.mjs",
         "loops/lander-exceptions.mjs",
         "loops/lander-land.mjs",
         "loops/lander-measure.mjs",

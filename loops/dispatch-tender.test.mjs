@@ -1,4 +1,4 @@
-// The tender's keep-alive (queue-tender): keep-alive.mjs keptKinds and the decision for
+// The tender's keep-alive (queue-tender): dispatch/keep-alive.mjs keptKinds and the decision for
 // the `tender` kind, and dispatch.mjs's tick on dispatch-fixture.mjs's throwaway repo:
 // the open through the stub opener, RISA_TENDER=off, and a stall question held for a
 // live tender.
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "./dispatch.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { KEPT_KINDS, keepAliveDecision, keptKinds } from "./keep-alive.mjs";
+import { KEPT_KINDS, keepAliveDecision, keptKinds } from "./dispatch/keep-alive.mjs";
 import { loops, sessions, asks, openCalls, ok, T0, askFile, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
