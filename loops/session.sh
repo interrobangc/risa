@@ -28,7 +28,7 @@
 # written) exits at once, before claude: the start claim (sessions.mjs claim,
 # <name>.pending, RISA-1961), which the opener and the keep-alive also read.
 #
-# --headless (RISA-438; plan, prd, slice and side only, RISA-912, RISA-1202): the same steps up
+# --headless (RISA-438; plan, prd, slice, side and hotfix only, RISA-912, RISA-1202, RISA-2298): the same steps up
 # to the launch, then a Claude Code background session (headless.mjs launch: `claude --bg`,
 # no tab owns it) in place of claude in the foreground. The record then has
 # headless (the string "true"), pid (the session's own, from `agents --json`:
@@ -66,6 +66,8 @@
 # (a failed step, a die of the script's own) names its reason in that log too
 # (RISA-2308, RISA-2311), and a node on PATH older than Risa's 24 stops the start
 # there, naming it: the machine's Node is its own config to fix, never switched here.
+# RISA_START_NOTE, when set, is that log's second line (why the caller started it so:
+# headless in place of a tab iTerm2 didn't open, RISA-2298), and not passed on.
 #
 # Memory: with an inbox store, `backlog memory sync --when start` runs before every launch
 # (tab or headless) and `--when end` after a tab session ends, in the session's config
@@ -117,6 +119,10 @@ start_step() {
 }
 start_name=${1:-}
 start_line "begun (pid $$)"
+# Why the caller started it this way (RISA_START_NOTE: a headless start in place of a tab
+# iTerm2 didn't open, RISA-2298), in the trace before any step.
+[[ -z ${RISA_START_NOTE:-} ]] || start_line "$RISA_START_NOTE"
+unset RISA_START_NOTE
 
 # bounded STEP NOTE CMD… (RISA-1963) → runs CMD (stdin /dev/null), its stdout in
 # bounded_out and its code returned, but for at most RISA_START_STEP_TIMEOUT seconds
@@ -254,7 +260,7 @@ esac
 role_field="role=$role"
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
-  case $kind in prd | plan | slice | side) ;; *) die "session.sh: only plan, prd, slice and side sessions run headless, not $kind" ;; esac
+  case $kind in prd | plan | slice | side | hotfix) ;; *) die "session.sh: only plan, prd, slice, side and hotfix sessions run headless, not $kind" ;; esac
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
 fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}
@@ -323,7 +329,8 @@ done
 # step fails or times out clears the record's (RISA-1974): the record merges, and
 # the last conversation's id left in it would have a reopen resume that one.
 claude_session="" clear_session=false prev=""
-if [[ $kind == hotfix ]]; then
+# Headless, the launcher picks the id (headless.mjs launch: --session-id) and the record keeps it.
+if [[ $kind == hotfix ]] && ! $headless; then
   given=false
   for a in "$@"; do
     if [[ $prev == --session-id || $prev == --resume || $prev == -r ]] && [[ $a != -* ]]; then claude_session=$a; given=true; break; fi

@@ -824,6 +824,37 @@ function readHung(file: string): { hungAt: number; probedAt?: number } | null {
   }
 }
 
+/** An opener's exit when iTerm2 didn't answer the tab's AppleEvent in time (host.mjs TAB_HUNG, open-session.sh). */
+const TAB_HUNG_CODE = 124;
+
+/**
+ * Marks the tab host hung (P.tabsHung) and posts the one notice naming the fix, WHY leading
+ * it: the tick's streak, or an opener outside a tick whose tab iTerm2 didn't answer
+ * (run.ts --tabs-hung, RISA-2298). Already marked: nothing (false), so the notice goes once.
+ */
+export function markTabsHung(
+  p: Pick<ReturnType<typeof import("./state.ts").pathsOf>, "tabsHung" | "notices">,
+  { now, why, session = DISPATCH_SESSION }: { now: number; why: string; session?: string },
+  out: (l: string) => void,
+): boolean {
+  const mark = `${JSON.stringify({ hungAt: now })}\n`;
+  try {
+    // Exclusive: two openers timing out at once post one notice.
+    writeFileSync(p.tabsHung, mark, { flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST" || readHung(p.tabsHung)) return false;
+    writeFileSync(p.tabsHung, mark);
+  }
+  const text = `iTerm looks hung: ${why}. ${TAB_FIX}; tab opens wait for a probe (or rm .loops/.tabs-hung)`;
+  try {
+    createNotice(p.notices, { text, session, minutes: 24 * 60, now });
+    out(`tabs: marked hung; told the user (${TAB_FIX})`);
+  } catch (e) {
+    out(`tabs: marked hung; its notice failed (${e instanceof Error ? e.message : String(e)})`);
+  }
+  return true;
+}
+
 /**
  * One tick's watch on its tab opens (RISA-2142): an opener that times out (a hung osascript, an
  * iTerm dialog) on TAB_HUNG_AFTER ticks running, across any sessions, marks the host hung
@@ -860,7 +891,7 @@ export function tabHold(
     saw(r: TabResult) {
       if (r.held) return;
       if (r.ok) opened = true;
-      else if (r.timedOut) timed = true;
+      else if (r.timedOut || r.code === TAB_HUNG_CODE) timed = true;
     },
     /** The tick's outcome, written once (a second call does nothing). */
     finish(out: (l: string) => void) {
@@ -883,14 +914,7 @@ export function tabHold(
       const next = opened ? 0 : timed ? before + 1 : before;
       if (next !== streak) write((s) => void (next ? (s.tabTimeouts = next) : delete s.tabTimeouts));
       if (next < TAB_HUNG_AFTER) return;
-      writeFileSync(p.tabsHung, `${JSON.stringify({ hungAt: now })}\n`);
-      const text = `iTerm looks hung: tab opens timed out on ${next} ticks running. ${TAB_FIX}; tab opens wait for a probe (or rm .loops/.tabs-hung)`;
-      try {
-        createNotice(p.notices, { text, session: DISPATCH_SESSION, minutes: 24 * 60, now });
-        out(`tabs: marked hung; told the user (${TAB_FIX})`);
-      } catch (e) {
-        out(`tabs: marked hung; its notice failed (${e instanceof Error ? e.message : String(e)})`);
-      }
+      markTabsHung(p, { now, why: `tab opens timed out on ${next} ticks running` }, out);
     },
   };
 }

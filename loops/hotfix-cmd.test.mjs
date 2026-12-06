@@ -9,7 +9,9 @@
 // reserved (RISA-1735): a start whose reservation names a live pid refuses another, a
 // dead one's is taken over under a lock (RISA-1742), and any end lets it go. A given brief starts with the item's
 // id (RISA-1736). A rerun with no --item restores its recorded item through the same
-// checks (RISA-2187). A throwaway repo with the fixture backlog, new.sh stubbed to make only
+// checks (RISA-2187). A tab iTerm2 doesn't answer (the opener's 124, RISA-2298): an agent's
+// or the coordinator's hotfix starts headless, the host marked hung; the user's stops,
+// naming -1712 and the fix, starting nothing. A throwaway repo with the fixture backlog, new.sh stubbed to make only
 // the worktree's folder.
 import { execFileSync } from "node:child_process";
 import {
@@ -42,10 +44,22 @@ loops=$(cd "$(dirname "$0")/.." && pwd)/.loops
 mkdir -p "$loops/hotfix-$2"
 echo "$*" >> "$loops/new.log"
 `;
-// open-session.sh: its --command line in a file; OPEN_FAILS=1 fails the open.
+// open-session.sh: its --command line in a file; OPEN_FAILS=<code> fails the open with it
+// (124: iTerm2 didn't answer).
 const OPEN_SH = `#!/usr/bin/env bash
-[[ \${OPEN_FAILS:-} == 1 ]] && { echo "no tab" >&2; exit 1; }
+[[ -n \${OPEN_FAILS:-} ]] && { echo "no tab" >&2; exit "$OPEN_FAILS"; }
 printf '%s\\n' "$2" > "$(cd "$(dirname "$0")/.." && pwd)/.loops/open.log"
+`;
+
+// session.sh, prompt.sh and dispatch/run.ts: each call's args (and session.sh's start note) in a log.
+const SESSION_SH = `#!/usr/bin/env bash
+printf '%s|%s\\n' "\${RISA_START_NOTE:-}" "$*" >> "$(cd "$(dirname "$0")/.." && pwd)/.loops/session.log"
+`;
+const PROMPT_SH = `#!/usr/bin/env bash
+echo "prompt $*"
+`;
+const RUN_TS = `const fs = process.getBuiltinModule("node:fs"), path = process.getBuiltinModule("node:path");
+fs.appendFileSync(path.join(path.dirname(process.argv[1]), "../../.loops/run.log"), process.argv.slice(2).join(" ") + "\\n");
 `;
 
 describe("prd.sh hotfix: the name check and --item", () => {
@@ -90,9 +104,13 @@ describe("prd.sh hotfix: the name check and --item", () => {
       extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
+    mkdirSync(join(main, "loops/dispatch"), { recursive: true });
     for (const [f, text] of [
       ["new.sh", NEW_SH],
       ["open-session.sh", OPEN_SH],
+      ["session.sh", SESSION_SH],
+      ["prompt.sh", PROMPT_SH],
+      ["dispatch/run.ts", RUN_TS],
     ]) {
       writeFileSync(join(main, "loops", f), text);
       chmodSync(join(main, "loops", f), 0o755);
@@ -106,7 +124,9 @@ describe("prd.sh hotfix: the name check and --item", () => {
         item("B-2", "Gadget list sorts twice", "ready") +
         item("B-3", "Sprocket form loses its draft", "triaged") +
         item("B-4", "Cog report skips a week", "triaged") +
-        item("B-5", "Lever menu flickers", "triaged"),
+        item("B-5", "Lever menu flickers", "triaged") +
+        item("B-6", "Dial reading lags", "triaged") +
+        item("B-7", "Knob label wraps", "triaged"),
     );
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
@@ -240,5 +260,30 @@ describe("prd.sh hotfix: the name check and --item", () => {
     const again = prd("c", "--open");
     expect(again.status, again.out).toBe(0);
     expect(show("B-5").match(/Hotfix hotfix-c opened by/g)).toHaveLength(1);
+  });
+
+  it("a tab iTerm2 doesn't answer: the coordinator's hotfix starts headless, saying so, and claims its item (RISA-2298)", () => {
+    env.OPEN_FAILS = "124";
+    const r = prd("h", "--item", "B-6", "--by", "coordinator", "--open");
+    env.OPEN_FAILS = "";
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("started it headless instead");
+    const [note, args] = readFileSync(join(loops, "session.log"), "utf8").trim().split("|");
+    expect(args).toMatch(/^hotfix-h --kind hotfix --topic h --headless -- /);
+    expect(note).toContain("-1712");
+    expect(readFileSync(join(loops, "run.log"), "utf8")).toMatch(/^--tabs-hung /);
+    expect(show("B-6")).toContain("Hotfix hotfix-h opened by coordinator");
+  });
+
+  it("a tab iTerm2 doesn't answer: the user's hotfix stops, naming -1712 and the fix, and starts nothing (RISA-2298)", () => {
+    rmSync(join(loops, "session.log"), { force: true });
+    env.OPEN_FAILS = "124";
+    const r = prd("u", "--item", "B-7", "--by", "user", "--open");
+    env.OPEN_FAILS = "";
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toContain("-1712");
+    expect(r.out).toContain("dismiss the iTerm2 dialog, or restart iTerm2");
+    expect(existsSync(join(loops, "session.log"))).toBe(false);
+    expect(show("B-7")).toMatch(/^ {2}status: triaged$/m);
   });
 });

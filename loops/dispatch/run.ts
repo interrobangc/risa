@@ -290,4 +290,37 @@ export function tabCli(args: string[], env = process.env) {
   return r.code ?? 1;
 }
 
-if (isMain(import.meta.url)) process.exit(tabCli(process.argv.slice(2)));
+/**
+ * `node run.ts --tabs-hung <main> <why>`: an opener outside a tick whose tab iTerm2 didn't answer
+ * (exit 124: rotate.sh, prd.sh hotfix --open; RISA-2298) marks the host hung in MAIN's
+ * `.loops`, posting the one notice (tick-steps.ts markTabsHung, RISA-2142's mark): the
+ * dispatcher's tab opens then wait for its probe. Already marked: nothing. Its line goes to
+ * stderr; it never fails its caller over the mark (exit 0).
+ */
+export async function tabsHungCli(args: string[], env = process.env) {
+  const [main, why] = args;
+  if (!main || !why) {
+    console.error("run.ts: usage: run.ts --tabs-hung <main> <why>");
+    return 2;
+  }
+  try {
+    // Loaded here, not at the top: tick-steps.ts imports this file.
+    const [{ markTabsHung }, { pathsOf: paths }] = await Promise.all([
+      import("./tick-steps.ts"),
+      import("./state.ts"),
+    ]);
+    markTabsHung(paths(main, env), { now: Date.now(), why, session: env.RISA_SESSION || "risa" }, (l) =>
+      console.error(l),
+    );
+  } catch (e) {
+    console.error(`tabs: couldn't mark iTerm hung (${e instanceof Error ? e.message : String(e)})`);
+  }
+  return 0;
+}
+
+if (isMain(import.meta.url)) {
+  const args = process.argv.slice(2);
+  // Not a top-level await: tick-steps.ts imports this module, which must finish first.
+  if (args[0] === "--tabs-hung") void tabsHungCli(args.slice(1)).then((c) => (process.exitCode = c));
+  else process.exit(tabCli(args));
+}

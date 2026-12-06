@@ -29,7 +29,7 @@
 //       RISA_SESSION_PID set empty (the daemon's copy of another session's pid
 //       is never this one's), every other RISA_* (a side's RISA_JOB_ID among them,
 //       and launch's RISA_CONTEXT_LINK: contextLink(here, path), the `risa` the hooks follow)
-//       and PATH of ENV. Only plan, prd, slice and side run headless; any other
+//       and PATH of ENV. Only plan, prd, slice, side and hotfix run headless; any other
 //       kind throws. A slice (RISA-912) takes the prd kind's BASE, plus a Stop hook
 //       beside BASE's own (`node <loops>/slice-handoff.mjs`, the hand-off writer)
 //       and RISA_CONTEXT_HOOK set to <loops>/slice-context.mjs (its context hook).
@@ -87,10 +87,13 @@ import { defaultDir, isLive, liveDirRefusal, processOf, readRecord, writeRecord 
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The kinds that may run headless: planners, orchestrators, slices and side agents (agent jobs). */
-export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side"]);
+/**
+ * The kinds that may run headless: planners, orchestrators, slices, side agents (agent jobs) and
+ * hotfixes (an agent's, when iTerm2 won't open its tab: RISA-2298).
+ */
+export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side", "hotfix"]);
 
-/** The kinds as words: `plan, prd, slice and side`. */
+/** The kinds as words: `plan, prd, slice, side and hotfix`. */
 export const kindsWords = (/** @type {readonly string[]} */ kinds = HEADLESS_KINDS) =>
   kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}`;
 

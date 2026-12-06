@@ -99,7 +99,7 @@ describe("settingsFor a side", () => {
   });
 
   it("still refuses a backlog", () => {
-    expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice and side/);
+    expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice, side and hotfix/);
   });
 });
 
