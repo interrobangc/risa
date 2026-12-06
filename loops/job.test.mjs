@@ -15,6 +15,7 @@ import {
   readRecord,
   readRecords,
   runnerAlive,
+  tailLines,
   writeRecord,
 } from "./job.mjs";
 
@@ -471,4 +472,59 @@ describe("job list --id (RISA-2159)", () => {
     expect(list[0]).toMatchObject({ state: "failed", exit: 127 });
     expect(readFileSync(join(lander, "loaf.jobs"), "utf8")).toBe(`${ids[7]}\n${ids[300]}\n`);
   }, 30_000);
+});
+
+describe("job list --json --tail (RISA-2369)", () => {
+  const job = (/** @type {string[]} */ args) => {
+    const r = runGroup("node", [CLI, ...args], { encoding: "utf8", env });
+    return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
+  };
+  const record = (/** @type {string} */ id) =>
+    writeRecord(dir, {
+      id,
+      kind: "command",
+      label: id,
+      cmd: ["true"],
+      cwd: dir,
+      owner: "loaf-1",
+      started: "2026-12-04T09:00:00.000Z",
+      state: "done",
+      exit: 0,
+      signal: null,
+      ended: "2026-12-04T09:00:01.000Z",
+    });
+
+  it("gives each job its log's last lines, ANSI stripped, [] with no log, and a waiting job its at", () => {
+    record("loaf-1-20261204-090000-aaaa");
+    record("loaf-1-20261204-090001-bbbb");
+    writeFileSync(
+      join(dir, "loaf-1-20261204-090000-aaaa.log"),
+      "one\n\x1b[31mtwo\x1b[0m\n\x1b[1;32m✓ three\x1b[0m done\n",
+    );
+    const waiting = job(["start", "--at", "+60m", "--", "true"]);
+    expect(waiting.status, waiting.err).toBe(0);
+    const id = waiting.out.trim();
+    const r = job(["list", "--json", "--all", "--tail", "2"]);
+    expect(r.status, r.err).toBe(0);
+    const byId = Object.fromEntries(JSON.parse(r.out).map((/** @type {any} */ j) => [j.id, j]));
+    expect(byId["loaf-1-20261204-090000-aaaa"].tail).toEqual(["two", "✓ three done"]);
+    expect(byId["loaf-1-20261204-090001-bbbb"].tail).toEqual([]);
+    expect(byId[id]).toMatchObject({ state: "waiting", tail: [] });
+    expect(Date.parse(byId[id].at)).toBeGreaterThan(Date.now());
+    for (const j of JSON.parse(job(["list", "--json", "--all"]).out)) expect(j).not.toHaveProperty("tail");
+    for (const bad of ["0", "x", "-1"]) expect(job(["list", "--json", "--tail", bad]).status).toBe(2);
+    expect(job(["list", "--json", "--tail"]).status).toBe(2);
+  });
+
+  it("reads a log larger than its chunk from the end, whole lines only", () => {
+    const log = join(dir, "big.log");
+    const lines = Array.from({ length: 30_000 }, (_, i) => `line ${i} ${"é".repeat(i % 7)}`);
+    writeFileSync(log, `${lines.join("\n")}\n`);
+    expect(tailLines(log, 3)).toEqual(lines.slice(-3));
+    expect(tailLines(log, 10_000)).toEqual(lines.slice(-10_000));
+    writeFileSync(log, "a\nb");
+    expect(tailLines(log, 5)).toEqual(["a", "b"]);
+    writeFileSync(log, "");
+    expect(tailLines(log, 5)).toEqual([]);
+  });
 });

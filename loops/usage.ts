@@ -282,7 +282,8 @@ export function usage(n: Names): string {
                               (prd-<topic>, plan-<topic>, backlog), or declared in the worktree; a line per wait
     job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
     job list [--mine] [--all] [--json] [--id <id>…]   running, waiting and lost jobs (--all: ended ones too);
-                              --mine: yours, in this checkout; --id (repeatable): only those, ended ones too
+                              --mine: yours, in this checkout; --id (repeatable): only those, ended ones too;
+                              --json --tail <n>: each job's last n log lines too
     job show <id>             its record's fields and its log's last 30 lines
     job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
                               session too
