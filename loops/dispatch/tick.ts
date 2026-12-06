@@ -45,7 +45,7 @@ import { claudeName } from "../host.mjs";
 import { topicFolder } from "../topic-folder.mjs";
 import { inboxDirOf, inboxUntrusted } from "../open-session.mjs";
 import { plannerModel } from "../sessions/planner-model.ts";
-import { orchestratorModel } from "../lander-model.mjs";
+import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
 import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../release-cycle.mjs";
@@ -1206,7 +1206,7 @@ export function tick(
         accountAt: opensOn ? new Date(now).toISOString() : undefined,
       });
       const row = facts.rows.find((r) => r.topic === topic);
-      // A planner: its row's model. An orchestrator: lander-model.mjs's answer for its row
+      // A planner: its row's model. An orchestrator: dispatch/lander-model.ts's answer for its row
       // (RISA-1884); an unflagged row keeps today's opus, so only the record's `landerBack` goes in.
       const model =
         kind === "plan"
