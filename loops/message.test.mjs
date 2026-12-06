@@ -13,7 +13,15 @@ import { CLAIMS_FILE } from "./fleet-claims.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { consoleTarget, routeFor } from "./message.mjs";
-import { MAX_TEXT, listMessages, mailboxDir, parseQueue, sessionMailbox, storeFileFor } from "./messages.mjs";
+import {
+  MAX_TEXT,
+  backlogMailbox,
+  listMessages,
+  mailboxDir,
+  parseQueue,
+  sessionMailbox,
+  storeFileFor,
+} from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { processOf } from "./sessions.mjs";
 import { scaledWait } from "./test-limits.mjs";
@@ -481,8 +489,11 @@ describe("consoleTarget", () => {
   ]);
   const none = () => false;
 
-  it("files backlog as before, a live record in its mailbox, and queues an unknown name", () => {
+  it("files backlog and coordinator by role, a live record in its mailbox, and queues an unknown name", () => {
     expect(consoleTarget("backlog", { records: new Map(), claimed: none })).toEqual({ kind: "backlog" });
+    expect(consoleTarget("coordinator", { records: new Map(), claimed: none })).toEqual({
+      kind: "coordinator",
+    });
     expect(consoleTarget("prd-alpha", { records, claimed: none })).toEqual({ kind: "session" });
     expect(consoleTarget("slice-gamma-1", { records, claimed: none })).toEqual({ kind: "queue" });
   });
@@ -691,13 +702,38 @@ describe("message --console to a session (console-direct)", () => {
     expect(s.queue()).toEqual([]);
   });
 
-  it("files backlog in this project's own mailbox, as before", () => {
+  it("files backlog in the backlog session's own folder, never the coordinator's mailbox (RISA-2383)", () => {
     const s = studio();
     const r = s.run(signed("backlog"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("filed console message c-backlog as m1");
-    expect(listMessages(join(s.dir, "box"))).toMatchObject([{ via: "console", console: { to: "backlog" } }]);
+    expect(r.stdout.trim()).toBe("filed console message c-backlog as m1 for backlog");
+    expect(listMessages(backlogMailbox(s.main))).toMatchObject([
+      { via: "console", console: { to: "backlog" } },
+    ]);
+    expect(existsSync(join(s.dir, "box"))).toBe(false);
+  });
+
+  it("files coordinator in the project mailbox the coordinator reads, live or not (RISA-2383)", () => {
+    const s = studio();
+    writeFileSync(
+      join(s.main, ".loops", ".sessions", "coordinator.json"),
+      JSON.stringify({ ...LIVE, kind: "coordinator" }),
+    );
+    const r = s.run(signed("coordinator"));
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe("filed console message c-coordinator as m1 for coordinator");
+    expect(listMessages(join(s.dir, "box"))).toMatchObject([
+      { via: "console", console: { to: "coordinator" } },
+    ]);
+    expect(existsSync(join(s.main, ".loops", ".messages-to", "coordinator"))).toBe(false);
+    // Ended, it still files there: the backlog session reads that mailbox with no coordinator live.
+    const ended = studio();
+    const e = ended.run(signed("coordinator"));
+    expect(e.status).toBe(0);
+    expect(listMessages(join(ended.dir, "box"))).toHaveLength(1);
+    expect(ended.queue()).toEqual([]);
   });
 
   it("refuses a name that isn't a session's, naming the rule", () => {

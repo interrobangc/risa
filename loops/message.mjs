@@ -59,8 +59,10 @@
 // tender or the coordinator is gone at a read. --done takes any undone message.
 //
 // --console's `to` is a session's record name (sessions.mjs isSessionName; console-direct),
-// resolved by consoleTarget over the main checkout's records: `backlog` files in this
-// project's own mailbox, as before; a live record here, in that session's own
+// resolved by consoleTarget over the main checkout's records: `backlog` files in the
+// backlog session's own folder (messages.mjs backlogMailbox), which only it reads, and
+// `coordinator` in this project's mailbox, the one the coordinator reads (and the backlog
+// session while no coordinator is live) (RISA-2383: they were swapped and lost); a live record here, in that session's own
 // (messages.mjs sessionMailbox); an ended one is refused, naming it, unless the fleet
 // claims show another machine running its topic; `slice-<topic>-<n>` with no record while
 // `prd-<topic>` is live here is refused, naming `prd-<topic>` (a subagent slice has no
@@ -391,7 +393,7 @@ export function fileConsole(dir, raw, { project, machine, now, session = null })
 }
 
 /**
- * @typedef {{ kind: "backlog" } | { kind: "session" } | { kind: "queue" }
+ * @typedef {{ kind: "backlog" } | { kind: "coordinator" } | { kind: "session" } | { kind: "queue" }
  *   | { kind: "refused", why: string }} ConsoleTarget
  */
 
@@ -410,6 +412,7 @@ const topicOf = (/** @type {string} */ name, /** @type {{ topic?: string } | nul
  */
 export function consoleTarget(to, { records, claimed }) {
   if (to === "backlog") return { kind: "backlog" };
+  if (to === "coordinator") return { kind: "coordinator" };
   const here = records.get(to);
   if (here?.live) return { kind: "session" };
   if (here) {
@@ -471,7 +474,9 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   if (target.kind !== "queue") {
     const { config } = loadConfig({ env });
     const self = { project: storeNameOf(config), machine: machineName(env), now: hubOpts.now };
-    if (target.kind === "backlog") return fileConsole(ownMailbox(main, env), raw, self);
+    if (target.kind === "backlog") return `${fileConsole(backlogMailbox(main), raw, self)} for backlog`;
+    if (target.kind === "coordinator")
+      return `${fileConsole(ownMailbox(main, env), raw, self)} for coordinator`;
     return `${fileConsole(sessionMailbox(main, signed.to, env), raw, { ...self, session: signed.to })} for ${signed.to}`;
   }
   const f = factsNow();

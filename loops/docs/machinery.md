@@ -28,7 +28,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for checks, starts), which 
 
 ## Recorded sessions
 
-A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending` while starting. Console mail (not backlog): `.loops/.messages-to/<name>/`; backlog's own: `backlog/`. `{{prd}} bye` ends it or lists what's open (exit 3).
+A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending` while starting. Console mail: `.messages-to/<name>/` (backlog: `backlog/`; coordinator: `.messages/`). `{{prd}} bye` ends it or lists what's open (exit 3).
 
 **Starts:** a tab runs a launcher (`.launch` → `.ran`); a request is confirmed (live 60 s, exit 0) in 3 min, retried once, else `failed`.
 
