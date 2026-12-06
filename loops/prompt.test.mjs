@@ -1547,6 +1547,17 @@ describe("the go-between", () => {
     }
     // The coordinator's Asking bullet sends anything for the user through the backlog session (RISA-1747).
     expect(ok("coordinator")).toContain("never as text in this tab");
+    // The start settles the undone messages (delivered ones too) before the watch (RISA-2198).
+    {
+      const text = ok("coordinator");
+      const start = text.split("\n").find((l) => l.startsWith("- **The start:**")) ?? "";
+      expect(start).toContain("`pnpm prd messages` (oldest first");
+      expect(start).toContain("`pnpm prd messages --done <id>`");
+      const last = text.trimEnd().split("\n").at(-1) ?? "";
+      expect(last.indexOf("undone message")).toBeGreaterThan(-1);
+      expect(last.indexOf("undone message")).toBeLessThan(last.indexOf("mailbox watch"));
+      expect(text.indexOf("- **The start:**")).toBeLessThan(text.indexOf("messages --wait"));
+    }
     // After a brief, the free-to-answer question is its own one AskUserQuestion, before the brief's lines.
     const brief = ok("backlog", "--brief", quoted);
     expect(brief).toContain("With questions open, first ask one AskUserQuestion: whether the user is free");
@@ -1877,8 +1888,22 @@ describe("hotfix", () => {
       expect(text).not.toContain("PR or local?");
     });
 
+    // RISA-2167: a run-through hotfix ends itself on its starter's go; the user ends theirs.
+    for (const [by, told] of [
+      ["coordinator", "the coordinator"],
+      ["agent", "the coordinator"],
+      ["orchestrator", "that orchestrator"],
+    ])
+      it(`one the ${by} started checks in with ${told} when done and runs bye on its go`, () => {
+        const line = started(by)
+          .split("\n")
+          .find((l) => l.startsWith("- **When you are done**"));
+        expect(line).toContain(`check in with ${told}, and on its go run \`pnpm prd bye\``);
+      });
+
     it("one the user started, or with no record, still asks", () => {
       for (const text of [started("user"), ok("hotfix", "trim", "Trim the day summary")]) {
+        expect(text).not.toContain("**When you are done**");
         expect(text).toContain('**"PR or local?"**');
         expect(text).toContain("**Ask the user before every step that takes time or changes shared state**");
         expect(text).not.toContain("**Run it through: the");

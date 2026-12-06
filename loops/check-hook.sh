@@ -372,9 +372,12 @@ narrow_own() {
   own_files=(${out[@]+"${out[@]}"})
 }
 # say_capped: the one line saying the unit step narrowed (over_cap): what it
-# kept, and what it dropped for passing the cap alone.
+# kept, and what it dropped for passing the cap alone. It marks the run capped
+# (RISA-2174): `check` touches RISA_CHECK_CAPPED's file for it, and records the pass
+# as capped, which land's tier-none tooling gate won't take for its tests.
 say_capped() {
   local kept=("the Check files" "the changed tests") gone=() what drop=""
+  [[ -z ${RISA_CHECK_CAPPED:-} ]] || : > "$RISA_CHECK_CAPPED"
   if ((named_count)); then
     gone+=("the $named_count tests naming changed scripts")
   else

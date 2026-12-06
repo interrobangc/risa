@@ -28,9 +28,9 @@
 //     real caps, fixes-urgent waits and would take the lane it frees, or the
 //     other fixes topics already hold the fixes share (rule 5: the lane cap - 1);
 //     or, not fixes-urgent, it has fewer than caps.fixesMin waiting (the wave
-//     minimum, wave-min.mjs, RISA-1658) and no go (facts.waveGo; the CLI spends
+//     minimum, dispatch/wave-min.mjs, RISA-1658) and no go (facts.waveGo; the CLI spends
 //     the go it rotates on: handOverGo); or, fixes-urgent, it has exactly one item
-//     waiting (urgent-hotfix.mjs urgentWaiting) and no go: the next tick routes that
+//     waiting (dispatch/urgent-hotfix.mjs urgentWaiting) and no go: the next tick routes that
 //     item to a hotfix (RISA-1659). The urgent topic waiting counts whether its pick
 //     is a start or a lone item's hotfix (RISA-1740). A non-standing topic: null. Both
 //     picks take the facts' `landed` (RISA-1003), so a landed-but-planned row
@@ -87,8 +87,8 @@ import { runThrough } from "./open-session.mjs";
 import { defaultDir, readRecord } from "./sessions.mjs";
 import { sliceStates } from "./landed.mjs";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "./dispatch-pick.mjs";
-import { urgentWaiting } from "./urgent-hotfix.mjs";
-import { goText, spendGo } from "./wave-min.mjs";
+import { urgentWaiting } from "./dispatch/urgent-hotfix.mjs";
+import { goText, spendGo } from "./dispatch/wave-min.mjs";
 
 // The plan and registry reads rm.sh and land.sh share live in landed.mjs (B-431).
 export { doneFlags, sliceStates, slicesLeft } from "./landed.mjs";
@@ -229,7 +229,7 @@ export const loneLeft = (facts, topic) => topic === URGENT_TOPIC && urgentWaitin
  * it, or null: one below the wave minimum (RISA-1658), or the urgent topic's one item, a wave and
  * not a hotfix (RISA-1659).
  * @param {import("./dispatch-pick.mjs").PickFacts} facts @param {string} topic @param {string | null} why
- * @returns {{ go: import("./wave-min.mjs").WaveGo, what: string } | null}
+ * @returns {{ go: import("./dispatch/wave-min.mjs").WaveGo, what: string } | null}
  */
 export function handOverGo(facts, topic, why) {
   const go = facts.waveGo?.[topic];

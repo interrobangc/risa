@@ -9,7 +9,8 @@
 //                            backlog plans save`, or a commit for a repo topic), event, measure
 //                            (loops/lander-measure.mjs, at the tenth lander event)
 //   facts             a refused landing's cause and why, from the run log's newest land-end
-//                     event of the branch; Codex's findings for an exit 1
+//                     event of the branch; Codex's findings for an exit 1; while a retry's
+//                     push check is due, the topic branch's head against origin's (topicHead)
 //
 // Each after-land part is skipped by loops/lander.mjs doJob when its step line is there. The
 // report's part also writes a line before it files, so a rerun after a crash between the filing
@@ -94,6 +95,40 @@ export function landEndOf(list, branch, since) {
  * @param {any} wave @param {any} f the facts so far @param {any} deps
  */
 export function facts(wave, f, deps) {
+  const head = wave.landing?.pushCheck && !wave.jobs?.pr ? { topicHead: topicHead(wave.topic, deps) } : {};
+  return { ...head, ...jobFacts(wave, f, deps) };
+}
+
+/**
+ * The topic branch's head and origin's, after a fetch of origin's: `relation` is level, ahead
+ * (origin's is an ancestor of the local one), behind, diverged, or null with `why`.
+ * @param {string} topic @param {any} deps
+ * @returns {{ local: string | null, origin: string | null, relation: string | null, why: string | null }}
+ */
+export function topicHead(topic, deps) {
+  const dir = deps.topicDir(topic);
+  const branch = prdOf(deps, topic);
+  const git = (/** @type {string[]} */ args) => deps.git(args, dir);
+  const sha = (/** @type {string} */ ref) => {
+    const r = git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  const fetched = git(["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  const local = sha(`refs/heads/${branch}`);
+  const origin = sha(`refs/remotes/origin/${branch}`);
+  if (fetched.status !== 0)
+    return { local, origin, relation: null, why: `git fetch origin ${branch}: ${fetched.stderr.trim()}` };
+  if (!local || !origin)
+    return { local, origin, relation: null, why: `no ${local ? "origin" : "local"} ${branch}` };
+  if (local === origin) return { local, origin, relation: "level", why: null };
+  const under = (/** @type {string} */ a, /** @type {string} */ b) =>
+    git(["merge-base", "--is-ancestor", a, b]).status === 0;
+  const relation = under(origin, local) ? "ahead" : under(local, origin) ? "behind" : "diverged";
+  return { local, origin, relation, why: null };
+}
+
+/** The job facts: a refused landing's cause and why, Codex's findings. */
+function jobFacts(/** @type {any} */ wave, /** @type {any} */ f, /** @type {any} */ deps) {
   const land = wave.jobs?.land?.id;
   const codex = wave.jobs?.codex?.id;
   const ended = (/** @type {string | undefined} */ id, /** @type {(exit: number) => boolean} */ test) =>
