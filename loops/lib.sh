@@ -202,7 +202,7 @@ find_repo() {
 }
 find_repo || true
 
-# The helpers lease.sh uses, above the line it stops at: lease.sh sets
+# The helpers lease.sh and lease-run.sh use, above the line it stops at: lease.sh sets
 # lib_base_only and sources this file only to here, so a lease take skips the
 # rest (the project config's reads and the variables from it; RISA-2254). Every
 # other script sources it whole.
@@ -247,6 +247,15 @@ _mkdir_excl() {
   perl -e 'mkdir $ARGV[0] or exit 1' "$1" 2>/dev/null || rc=$?
   ((rc == 127)) || return "$rc"
   node -e 'require("fs").mkdirSync(process.argv[1])' "$1" 2>/dev/null
+}
+
+# pid_tree PID → PID and every process under it, one per line (a pgrep -P walk).
+# List a tree before killing it: a child whose parent dies goes to init, out of
+# reach (lease-run.sh's stop, session.sh's bounded; RISA-1573, RISA-2007).
+pid_tree() {
+  local c
+  echo "$1"
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
 }
 
 [[ -z ${lib_base_only:-} ]] || return 0
@@ -1260,14 +1269,6 @@ with_typegen_lock() {
   if ("$@"); then status=0; else status=$?; fi
   rm -rf "$lock"
   return "$status"
-}
-# pid_tree PID → PID and every process under it, one per line (a pgrep -P walk).
-# List a tree before killing it: a child whose parent dies goes to init, out of
-# reach (lease-run.sh's stop, session.sh's bounded; RISA-1573, RISA-2007).
-pid_tree() {
-  local c
-  echo "$1"
-  for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
 }
 # _typegen_lock_own LOCK PID → writes PID and its start time into LOCK.
 _typegen_lock_own() { printf '%s\n%s\n' "$2" "$(ps -p "$2" -o lstart= 2>/dev/null | xargs)" > "$1/holder.tmp" && mv "$1/holder.tmp" "$1/holder"; }
