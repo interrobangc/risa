@@ -54,13 +54,17 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * path in its child's env (RISA-1364); no hub (machine.mjs hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
  * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
- * session's state variables. Everything else passes through.
+ * session's state variables. With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
+ * test-setup.mjs), never an inherited one, so no test clones into the machine's
+ * ~/.risa/inbox-store (inbox-store.mjs storeRoot); without it, an inherited value is dropped
+ * (RISA-2184). A test that wants its own store sets its own. Everything else passes through.
  */
-export function hermeticEnv(env) {
+export function hermeticEnv(env, { inboxStore } = {}) {
   const out = {};
   for (const [name, value] of Object.entries(env)) {
     if (SESSION_VARS.includes(name)) continue;
     if (SESSION_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
+    if (name === "RISA_INBOX_STORE") continue;
     out[name] = value;
   }
   out.RISA_CONFIG = env.RISA_TEST_CONFIG || FIXTURE_CONFIG;
@@ -70,5 +74,6 @@ export function hermeticEnv(env) {
   out.RISA_SERVICES_CONFIG = "";
   out.RISA_HUB_URL = "";
   out.RISA_TAILSCALE = NO_TAILSCALE;
+  if (inboxStore) out.RISA_INBOX_STORE = inboxStore;
   return out;
 }
