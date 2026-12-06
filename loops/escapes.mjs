@@ -18,7 +18,8 @@
 //     filed eight days after counts for none. A bug the landing itself carries (its id
 //     among the landing's) is its fix, never its escape, except by reopen.
 //   - escapeTotals(result): landings, how many let a bug through, escapes, and the rate
-//     (landings with an escape over landings).
+//     (landings with an escape over landings), and byKind { reopen, named, files }: an
+//     escape counted once per rule in its rules.
 //   - readLandings(repo, trunk, since): the trunk's first-parent merges (since a date,
 //     when given), newest first: sha, date (ISO, the committer's), the backlog ids in
 //     the subject, the files the merge changed against its first parent.
@@ -29,7 +30,7 @@
 //     since `backlog list --json` carries no notes.
 //   - filesIn(repo): a commit's changed files, by git ([] when it can't be read).
 //   - formatEscapes(result, since): the text report: a line per landing with escapes,
-//     then the totals, then how many common files were set aside (naming up to five).
+//     then the totals, a by-kind line, then how many common files were set aside (naming up to five).
 import { execFileSync } from "node:child_process";
 
 import { backlogIds, loadConfig } from "./config.mjs";
@@ -102,11 +103,14 @@ export function escapes({ landings, bugs, filesOf, days = 7, share = 0.1, floor 
 /** @param {ReturnType<typeof escapes>} escaped */
 export function escapeTotals({ landings: result }) {
   const withEscapes = result.filter((l) => l.escapes.length).length;
+  const byKind = { reopen: 0, named: 0, files: 0 };
+  for (const l of result) for (const e of l.escapes) for (const r of e.rules) byKind[r] += 1;
   return {
     landings: result.length,
     withEscapes,
     escapes: result.reduce((n, l) => n + l.escapes.length, 0),
     rate: result.length ? withEscapes / result.length : null,
+    byKind,
   };
 }
 
@@ -208,6 +212,8 @@ export function formatEscapes(escaped, since) {
       ? `Landings: ${t.landings}, ${t.withEscapes} with escapes (${pct(t.rate)}); escapes ${t.escapes}`
       : "Landings: none in the range",
   );
+  if (t.landings)
+    out.push(`by kind: reopen ${t.byKind.reopen} · named ${t.byKind.named} · files ${t.byKind.files}`);
   const named = common.slice(0, 5).join(", ") + (common.length > 5 ? `, and ${common.length - 5} more` : "");
   out.push(
     `Common files set aside from the files rule: ${common.length}${common.length ? ` (${named})` : ""}`,
