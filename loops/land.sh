@@ -1729,10 +1729,19 @@ code_gate() {
   refuse_cause=code-review
   die "$out"
 }
-# mark_landed → the next landing's declines start after this one. Never fails it.
+# code_topic → the topic a code review of this branch is recorded under: a hotfix's
+# worktree name (hotfix-<name>, here.ts topicOf's answer there), else the topic (RISA-2329).
+code_topic() {
+  [[ $branch == "$hotfix_prefix"* ]] && echo "hotfix-${topic//\//-}" || echo "$topic"
+}
+# mark_landed → the next landing's declines (and a hotfix's code rounds) start after
+# this one. Never fails it.
 mark_landed() {
-  node "$(dirname "$0")/land-skeptic.mjs" landed --dir "$skeptic_dir" --topic "$topic" 2>/dev/null ||
-    echo "warning: couldn't mark the landing in the skeptic store (ignored)" >&2
+  local t
+  for t in "$topic" $([[ $(code_topic) == "$topic" ]] || code_topic); do
+    node "$(dirname "$0")/land-skeptic.mjs" landed --dir "$skeptic_dir" --topic "$t" 2>/dev/null ||
+      echo "warning: couldn't mark the landing in the skeptic store (ignored)" >&2
+  done
 }
 # closing_items → the ids (comma-separated) of the items this landing closes: the
 # topic's items marked done (ready), read before the merge makes them landed.
@@ -2160,9 +2169,10 @@ pr_ready() {
 # a topic wave's does (land-skeptic.mjs code): a go or override passes, noted once; else
 # the user's word (--by-user); else it refuses, cause code-review, naming the review to
 # run. Read on every pr_ready, so a sync's new tip needs its own go (or a carried one).
+# A hotfix's review is its worktree's topic (code_topic), as `skeptic record` there names it.
 credits_gate() {
   local out rc=0 noted
-  out=$(node "$land_here/land-skeptic.mjs" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
+  out=$(node "$land_here/land-skeptic.mjs" code --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
     --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
   if ((rc == 0)); then
     noted="- \`--no-review\`: Codex is out of credits; $out"$'\n'
