@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.15.1
+
 ### Changes a project may need to act on
 
 - **Tier time ceilings in the CI verdict:** the time table gains a per-tier seconds ceiling, ratcheted on refresh, and a passing run whose tier total exceeds its ceiling now gets a `time` verdict that names the files that grew. A project does nothing. (RISA-2236)
