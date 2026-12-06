@@ -754,16 +754,21 @@ describe("pnpm prd open", () => {
     ok(["auto", "--background"]);
     const script = tabScript();
     // current window is missing value when iTerm2 is hidden, minimised or has no key window.
-    expect(script).toMatch(/try\s+set theWindow to current window\s+end try/);
     expect(script).toMatch(
-      /if theWindow is missing value then\s+try\s+set theWindow to first window\s+end try\s+end if/,
+      /try\s+set theWindow to current window\s+on error m number n\s+if n is -1712 then error m number n\s+end try/,
     );
+    expect(script).toMatch(
+      /if theWindow is missing value then\s+try\s+set theWindow to first window\s+on error m number n\s+if n is -1712 then error m number n\s+end try\s+end if/,
+    );
+    // Each try passes a timed-out event on (RISA-2298): a hung iTerm2 is never taken as no window.
     // Its tab is addressed only once a window is in hand, and never fails the open.
     const inWindow = script.slice(script.indexOf("if theWindow is not missing value then"));
     expect(script.indexOf("if theWindow is not missing value then")).toBeLessThan(
       script.indexOf("current tab of theWindow"),
     );
-    expect(inWindow).toMatch(/try\s+set previousTab to current tab of theWindow\s+end try/);
+    expect(inWindow).toMatch(
+      /try\s+set previousTab to current tab of theWindow\s+on error m number n\s+if n is -1712 then error m number n\s+end try/,
+    );
     expect(script).toMatch(
       /if quiet and previousTab is not missing value then\s+try\s+tell previousTab to select/,
     );
