@@ -72,8 +72,12 @@ const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 const MODULE = /\.[cm]?[jt]sx?$/;
 /** Where a script's tests are found by their text (check-plan.mjs's SCRIPT_DIRS). */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
-/** A data file in a folder (not the root's package.json or tsconfig.json): its readers name its path. */
-const DATA = /^[^/]+\/.+\.json$/;
+/**
+ * A data file in a folder outside SCRIPT_DIRS (not the root's package.json or tsconfig.json):
+ * its readers name its path. One in SCRIPT_DIRS stays with runsScript, which finds the
+ * tests reading it by a name relative to their own folder (fixture-project/risa.json).
+ */
+const DATA = /^(?!(?:loops|ci|bin)\/)[^/]+\/.+\.json$/;
 /**
  * A data file's tests (RISA-2405): those naming its path, and those importing a module
  * naming it (docs/context-map.json: loops/context-map.mjs's tests).
