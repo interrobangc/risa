@@ -4,6 +4,17 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **`review --wait` asks again once per head:** a push during the wait never sits out the timeout, and it says Codex reviews a later push only when asked; a project does nothing (RISA-1766)
+- **Land's tooling gate rejects capped check records:** a pass whose unit step was capped is recorded with `--capped`, and at tier none land runs the tooling tests instead of reusing it, saying it was capped; a project does nothing (RISA-2174)
+
+### Other changes
+
+- **Undone messages settled at coordinator start:** a coordinator's start settles its undone messages from `risa messages` before the mailbox watch (RISA-2198)
+- **Lander retries push the topic branch:** on a review-finding or land-refused retry, a local head ahead of origin's runs `risa pr` again (never forced) before waiting, a level one pushes nothing, and a behind or diverged one raises unrecognised, naming both heads (RISA-2233)
+- **Done run-through hotfixes check in:** a done run-through hotfix checks in with its starter and runs `bye` on its go (RISA-2167)
+
 ## v0.13.1
 
 ### Changes a project may need to act on
