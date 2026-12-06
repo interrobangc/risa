@@ -8,7 +8,7 @@
 //                    skipped by the three above (loops/scratch-tests.test.mjs guards it):
 //                    RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>
 // Each reads the fixture project's config (loops/test-setup.mjs), never a checkout's.
-// The test (20 s) and hook (10 s) limits grow with the machine's load above 15 (the higher of its 1- and 5-minute loads),
+// The test (20 s) and hook (60 s) limits grow with the machine's load above 15 (the higher of its 1- and 5-minute loads),
 // twice as steeply as the check budget, up to five times; above that load the workers drop by the check budget's
 // scale, from Vitest's own count (the cores less one), so a busy machine's run adds less to its own load
 // (loops/test-limits.mjs; RISA_TEST_LOAD sets the load; RISA-1096).
