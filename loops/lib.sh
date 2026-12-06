@@ -202,6 +202,55 @@ find_repo() {
 }
 find_repo || true
 
+# The helpers lease.sh uses, above the line it stops at: lease.sh sets
+# lib_base_only and sources this file only to here, so a lease take skips the
+# rest (the project config's reads and the variables from it; RISA-2254). Every
+# other script sources it whole.
+
+# env_get FILE KEY → the value of KEY in an env file, or nothing.
+env_get() { [[ -f $1 ]] && grep "^$2=" "$1" | tail -1 | cut -d= -f2- | tr -d '"' || true; }
+
+die() { echo "$*" >&2; exit 1; }
+
+# fmt_secs N → 1m05s.
+fmt_secs() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
+
+# load_avg → the 1, 5 and 15 minute load averages.
+# One clean line: sysctl on macOS, uptime on Linux (where sysctl prints nothing).
+load_avg() {
+  local l
+  l=$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | xargs) || l=""
+  [[ -n $l ]] || l=$(uptime 2>/dev/null | sed 's/.*load average[s]*: //' | tr -d ',') || l=""
+  echo "$l"
+}
+
+# file_mtime PATH → its modification time (epoch seconds); false when it can't be
+# read. GNU's form first: on Linux, `stat -f %m` prints a `File:` block to stdout
+# before it fails, so only an all-digit answer counts.
+file_mtime() {
+  local t
+  t=$(stat -c %Y "$1" 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]] && { echo "$t"; return 0; }
+  t=$(stat -f %m "$1" 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]] && { echo "$t"; return 0; }
+  return 1
+}
+
+# _mkdir_excl DIR → makes DIR, false when it is there, through mkdir(2) itself
+# (Perl's, a start of a few milliseconds; Node's where there is no perl): the
+# mkdir command isn't always exclusive. Ubuntu 26.04's (Rust coreutils) checks
+# first and takes a create that fails on a folder now there as made, so two
+# started at once both "made" one folder and both took the lock (RISA-1430, CI on
+# ubuntu-26.04). A folder already there costs no start. Node's start was most of
+# a lease take's own time (RISA-2254).
+_mkdir_excl() {
+  [[ ! -e $1 ]] || return 1
+  local rc=0
+  perl -e 'mkdir $ARGV[0] or exit 1' "$1" 2>/dev/null || rc=$?
+  ((rc == 127)) || return "$rc"
+  node -e 'require("fs").mkdirSync(process.argv[1])' "$1" 2>/dev/null
+}
+
+[[ -z ${lib_base_only:-} ]] || return 0
+
 # work_switch WHO → returns when the machine config lets work start in $main (the
 # work switch, machine.mjs); off, it prints one line naming the switch and
 # RISA_WORK_SELF and exits 3. Only commands that start work ask it (start, queue,
@@ -477,9 +526,6 @@ release_slot() {
   return 0
 }
 
-# env_get FILE KEY → the value of KEY in an env file, or nothing.
-env_get() { [[ -f $1 ]] && grep "^$2=" "$1" | tail -1 | cut -d= -f2- | tr -d '"' || true; }
-
 # prd_count → how many PRD integration worktrees exist.
 prd_count() {
   local d n=0
@@ -488,8 +534,6 @@ prd_count() {
   done
   echo "$n"
 }
-
-die() { echo "$*" >&2; exit 1; }
 
 # end_pid PID LABEL [SECS] → end a session's process: TERM, then KILL after SECS
 # seconds (default 10). For the end command and rm.sh, which ends its caller's own
@@ -899,28 +943,6 @@ trunk_unquarantined() {
 
 # Machine-wide leases (browser checks, check) live in lease.sh.
 
-# fmt_secs N → 1m05s.
-fmt_secs() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
-
-# load_avg → the 1, 5 and 15 minute load averages.
-# One clean line: sysctl on macOS, uptime on Linux (where sysctl prints nothing).
-load_avg() {
-  local l
-  l=$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | xargs) || l=""
-  [[ -n $l ]] || l=$(uptime 2>/dev/null | sed 's/.*load average[s]*: //' | tr -d ',') || l=""
-  echo "$l"
-}
-
-# file_mtime PATH → its modification time (epoch seconds); false when it can't be
-# read. GNU's form first: on Linux, `stat -f %m` prints a `File:` block to stdout
-# before it fails, so only an all-digit answer counts.
-file_mtime() {
-  local t
-  t=$(stat -c %Y "$1" 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]] && { echo "$t"; return 0; }
-  t=$(stat -f %m "$1" 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]] && { echo "$t"; return 0; }
-  return 1
-}
-
 # The load gate (dispatch/load-gate.mjs decides; busy is the 5-minute load over
 # RISA_LOAD_BUSY, default twice the cores). load_gate → "<busy|ok|off|unread>
 # <load> <threshold> <cores>"; a missing or failing script reads as unread (not busy).
@@ -1247,12 +1269,6 @@ pid_tree() {
   echo "$1"
   for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
 }
-# _mkdir_excl DIR → makes DIR, false when it is there, through mkdir(2) itself
-# (Node's): the mkdir command isn't always exclusive. Ubuntu 26.04's (Rust
-# coreutils) checks first and takes a create that fails on a folder now there as
-# made, so two started at once both "made" one folder and both took the lock
-# (RISA-1430, CI on ubuntu-26.04). A folder already there costs no Node start.
-_mkdir_excl() { [[ ! -e $1 ]] && node -e 'require("fs").mkdirSync(process.argv[1])' "$1" 2>/dev/null; }
 # _typegen_lock_own LOCK PID → writes PID and its start time into LOCK.
 _typegen_lock_own() { printf '%s\n%s\n' "$2" "$(ps -p "$2" -o lstart= 2>/dev/null | xargs)" > "$1/holder.tmp" && mv "$1/holder.tmp" "$1/holder"; }
 # _typegen_lock_pid LOCK → the holder's pid, or nothing.
