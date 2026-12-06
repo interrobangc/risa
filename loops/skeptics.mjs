@@ -335,11 +335,11 @@ function checkAsk(record, wanted) {
     return record.verdict === "no" ? { ok: true } : no(`${record.id} is a land go: nothing to ask the user`);
   if (record.kind === "design") return no(`${record.id} is a design record: ${DESIGN_RETIRED}`);
   if (record.kind === "plan")
-    return record.verdict === "send-back" || record.verdict === "findings"
-      ? { ok: true }
-      : no(
-          `${record.id} is a plan ${record.verdict}: nothing to ask the user (only a findings' "your call" is theirs)`,
-        );
+    return record.verdict === "go"
+      ? no(
+          `${record.id} is a plan go: nothing to ask the user (only a findings' or a redesign's "your call" is theirs)`,
+        )
+      : { ok: true };
   if (record.kind === "stall") {
     if (record.verdict !== "ask")
       return no(

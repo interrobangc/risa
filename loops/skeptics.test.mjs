@@ -264,6 +264,12 @@ describe("the checker", () => {
     expect(check(plan(), wantAsk())).toEqual({ ok: true });
   });
 
+  it("lets an ask take a plan pass's findings or redesign (a your-call finding), never its go", () => {
+    expect(check(plan({ verdict: "findings" }), wantAsk())).toEqual({ ok: true });
+    expect(check(plan({ verdict: "redesign", pass: 1 }), wantAsk())).toEqual({ ok: true });
+    expect(check(plan({ verdict: "go" }), wantAsk()).reason).toMatch(/plan go: nothing to ask/);
+  });
+
   it.each([
     ["a decide, pointing at --decided", () => decide(), wantAsk(), /--decided --skeptic/],
     ["a land go", () => land(), wantAsk(), /land go/],
