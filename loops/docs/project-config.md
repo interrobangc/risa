@@ -18,6 +18,8 @@
 
 **Stale stacks:** `hooks.migrationsBehind <dir>` fails a trailing stack; `serve`, browser checks, `recover` refuse, naming `commands.datastoreReset`.
 
+**CI flakes:** `backlog.flakeTopic` files them; unset, the first of `fixes-test`, `fixes-tooling` with a registry row, else `fixes-tooling`.
+
 **Card gate:** `planning.card` (default on); `false` turns it off here.
 
 **Services:** `risa doc services "Declaring and opting in"`.
