@@ -12,6 +12,7 @@ import { loadConfig } from "../loops/config.mjs";
 import { gh } from "../loops/host.mjs";
 import { flakeTopicFor } from "./blame.mjs";
 import { createNotice, listNotices, withdrawNotice } from "../loops/notices.mjs";
+import { appendEvent, runLogPath } from "../loops/run-log.mjs";
 
 /** The workflow's name. Runs are filtered by it: `gh run list --workflow` 404s until ci.yml is on the default branch. */
 export const WORKFLOW_NAME = "CI";
@@ -45,7 +46,8 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ id: string, commit?: string }} BacklogRow an item as `backlog list --json` prints it
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, flakeTopic?: () => string, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string> }} Io
+ * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, flakeTopic?: () => string, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void }} Io
+ *   record: appends one event to the run log (a CI verdict); fakes may leave it out
  */
 
 const command = (
@@ -163,6 +165,21 @@ function backlogItems() {
   }
 }
 
+/** One run-log event, in the main checkout's log wherever the run started; a failed write logs one line. */
+function record(/** @type {string} */ kind, /** @type {object} */ fields) {
+  let ok;
+  try {
+    ok = appendEvent(
+      runLogPath(process.env, mainCheckout()),
+      kind,
+      /** @type {Record<string, unknown>} */ (fields),
+    );
+  } catch {
+    ok = false;
+  }
+  if (!ok) console.log(`warning: could not record the ${kind} event in the run log`);
+}
+
 /** One line from the terminal. */
 async function askTerminal(/** @type {string} */ question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -185,6 +202,7 @@ export const realIo = () => ({
   session: () => process.env.RISA_SESSION_NAME ?? "",
   terminal: () => !!process.stdin.isTTY && !!process.stdout.isTTY,
   ask: askTerminal,
+  record,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
   log: (line) => console.log(line),
