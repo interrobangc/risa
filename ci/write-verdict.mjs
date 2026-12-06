@@ -44,6 +44,8 @@ import { VERDICT_VERSION } from "./ci-runs.mjs";
 export const MAX_TESTS = 50;
 /** A failure message's cap: enough for an assertion's numbers and a locator's error, small for a verdict. */
 export const MAX_MESSAGE = 500;
+/** An assertion diff's cap: a flake's note quotes it after the message (RISA-1843). */
+export const MAX_DIFF = 2000;
 
 const plain = (/** @type {unknown} */ text) =>
   // eslint-disable-next-line no-control-regex -- the colour codes themselves
@@ -82,6 +84,17 @@ export function failureMessage(a) {
 }
 
 /**
+ * A failed test's first assertion diff (a `failureDetails` entry's `diff`), ANSI codes
+ * stripped, capped at MAX_DIFF, or "" with none: vitest's own `failureMessages` carry none.
+ * @param {{ failureDetails?: unknown }} a
+ */
+export function failureDiff(a) {
+  const details = Array.isArray(a?.failureDetails) ? a.failureDetails : [];
+  const text = details.map((/** @type {any} */ d) => plain(d?.diff)).find(Boolean) ?? "";
+  return text.length > MAX_DIFF ? `${text.slice(0, MAX_DIFF - 1)}…` : text;
+}
+
+/**
  * The failed files and tests in vitest's JSON report, paths relative to `root`, each
  * test with its first failure message (failureMessage) when it has one.
  * @param {any} report
@@ -90,7 +103,8 @@ export function failureMessage(a) {
  */
 export function failuresOf(report, job, root) {
   /** @type {string[]} */ const files = [];
-  /** @type {{ job: string, file: string, name: string, message?: string }[]} */ const tests = [];
+  /** @type {{ job: string, file: string, name: string, message?: string, diff?: string }[]} */ const tests =
+    [];
   for (const result of report?.testResults ?? []) {
     const name = String(result.name ?? "");
     const file = isAbsolute(name) ? relative(root, name) : name;
@@ -99,7 +113,14 @@ export function failuresOf(report, job, root) {
     files.push(file);
     for (const a of failed) {
       const message = failureMessage(a);
-      tests.push({ job, file, name: String(a.fullName ?? a.title ?? ""), ...(message ? { message } : {}) });
+      const diff = failureDiff(a);
+      tests.push({
+        job,
+        file,
+        name: String(a.fullName ?? a.title ?? ""),
+        ...(message ? { message } : {}),
+        ...(diff ? { diff } : {}),
+      });
     }
   }
   return { files, tests };

@@ -447,6 +447,19 @@ describe("a clean verdict carried over dev merges", () => {
       expect(checkDocs(pr(head, [head, "running"], [[reviewed, "completed"]])).state).toBe("clean");
     });
 
+    // RISA-1759 reopen (risa-console PR #43): a project's own docs/ fold.
+    it("carries over a commit changing only a project's docs/testing.md, not over a code commit", () => {
+      mkdirSync(join(repo, "docs"), { recursive: true });
+      const head = commit({ "docs/testing.md": "# Testing\n" }, "docs fold");
+      expect(checkDocs(pr(head, [reviewed, "completed"]))).toMatchObject({
+        state: "clean",
+        carriedFrom: reviewed,
+        carriedOver: "docs",
+      });
+      const code = commit({ "mine.txt": lines(1, 5) }, "more work");
+      expect(checkDocs(pr(code, [head, "completed"]))).toMatchObject({ state: "stale" });
+    });
+
     it("isn't clean when a code file changed since too", () => {
       planCommit();
       const head = commit({ "mine.txt": lines(1, 5) }, "more work");

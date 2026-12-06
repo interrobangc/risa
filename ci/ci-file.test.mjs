@@ -4,10 +4,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
 import { fileFlakes, fileZoneVerdict } from "./ci-file.mjs";
 import { EXIT } from "./ci-io.mjs";
 import { applyFindings, findingKey, keyMark } from "./filing.mjs";
+import { buildVerdict } from "./write-verdict.mjs";
 
 const TESTED = "c".repeat(40);
 const FIX = "f".repeat(40);
@@ -165,5 +167,72 @@ describe("the trunk blame and ci file read", () => {
     fileFlakes({ branch: "slice/t/5", sha: TESTED, runId: "9" }, failed.io);
     expect(failed.lines).toEqual(["verdict: unknown (could not fetch main)"]);
     expect(lines).toEqual(["verdict: unknown (could not read what the branch changed)"]);
+  });
+});
+
+// RISA-1843: a flake's note held only a cut message, so a plan guessed the wrong test.
+describe("a flake's note", () => {
+  const NAME = "places > keeps the order of 26 places";
+  const MESSAGE = "AssertionError: expected [ { …(26) } ] to match object [ { place: 'a' } ]";
+  const DIFF = `- Expected\n+ Received\n${Array.from({ length: 200 }, (_, i) => `-   place: "p${i}"`).join("\n")}`;
+  const URL_ = "https://ci.example/run/46820238659";
+
+  /** The note `ci file` files for run 9, whose verdict comes from a report with the given diff. */
+  function noteFor(/** @type {string} */ diff) {
+    const verdict = buildVerdict({
+      commit: TESTED,
+      runId: "9",
+      tier: "slice",
+      jobs: ["unit"],
+      outcome: "failure",
+      report: {
+        testResults: [
+          {
+            name: FILE,
+            status: "failed",
+            assertionResults: [
+              { fullName: NAME, status: "failed", failureDetails: [{ message: MESSAGE, diff }] },
+            ],
+          },
+        ],
+      },
+      rerun: {
+        testResults: [
+          { name: FILE, status: "passed", assertionResults: [{ fullName: NAME, status: "passed" }] },
+        ],
+      },
+    });
+    /** @type {any[]} */ const filed = [];
+    const io = /** @type {any} */ ({
+      git: () => ({ ok: true, out: "" }),
+      gh: (/** @type {string[]} */ args) => {
+        if (args[0] === "run" && args[1] === "view") return { ok: true, out: JSON.stringify({ url: URL_ }) };
+        writeFileSync(join(args[args.indexOf("--dir") + 1] ?? "", "verdict.json"), JSON.stringify(verdict));
+        return { ok: true, out: "" };
+      },
+      log: () => {},
+      fileFindings: (/** @type {any[]} */ findings) => {
+        filed.push(...findings);
+        return { filed: [], removed: [], pushed: true };
+      },
+    });
+    fileFlakes({ branch: "slice/t/5", sha: TESTED, base: "b".repeat(40), runId: "9", noPush: true }, io);
+    expect(filed).toHaveLength(1);
+    return /** @type {string} */ (filed[0].note);
+  }
+
+  it("leads with the test's file and name, keeps the message, and cuts only the diff's tail", () => {
+    const note = noteFor(DIFF);
+    expect(note.startsWith(`${FILE}: ${NAME}: `)).toBe(true);
+    expect(note.length).toBeLessThanOrEqual(MAX_NOTE);
+    expect(note).toContain(`First failure: ${MESSAGE} Diff: - Expected + Received - place: "p0"`);
+    expect(note).not.toContain('"p199"');
+    expect(note).toMatch(/ … \(cut \d+ characters; the whole failure is in .+\)$/);
+  });
+
+  it("keeps a short diff whole, with no cut line", () => {
+    const note = noteFor("- 1\n+ 2");
+    expect(note).toContain(`First failure: ${MESSAGE} Diff: - 1 + 2`);
+    expect(note).not.toContain("(cut ");
   });
 });
