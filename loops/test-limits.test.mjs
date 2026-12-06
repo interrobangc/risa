@@ -181,6 +181,7 @@ describe("scaledWait", () => {
   it.each([
     "land-unsynced.test.mjs",
     "land-unsynced-sync.test.mjs",
+    "land-unsynced-sync-instead.test.mjs",
     "land-unsynced-brake.test.mjs",
     "land-unsynced-worktree.test.mjs",
   ])("%s takes the fixture's scaled limits", (file) => {
