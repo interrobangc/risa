@@ -338,6 +338,31 @@ describe("session.sh's start steps (RISA-1963)", () => {
       expect(log).toMatch(new RegExp(`start: ${step.replace(".", "\\.")} \\d+ms$`, "m"));
     expect(log).toMatch(/start: exec \d+ms since begun$/m);
   });
+
+  it("a start step that fails keeps its stderr in the trace, and the start says it stopped (RISA-2308)", () => {
+    // A tool copy whose session-names.mjs fails with a reason on stderr.
+    const broken = join(root, "broken-tool");
+    repo(broken, "tool");
+    mkdirSync(join(broken, "loops"));
+    copyLoops(broken, SESSION_SH);
+    cpSync(join(HERE, "prompts"), join(broken, "loops/prompts"), { recursive: true });
+    writeFileSync(
+      join(broken, "loops/session-names.mjs"),
+      `console.error("names: the flavor file is gone");\nprocess.exit(1);\n`,
+    );
+    const r = runGroup(
+      "bash",
+      [join(broken, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+      { cwd: project, encoding: "utf8", env },
+    );
+    expect(r.status).toBe(1);
+    expect(existsSync(join(state, "args"))).toBe(false);
+    // The step's stderr still reaches the terminal, and the trace keeps it.
+    expect(r.stderr).toMatch(/names: the flavor file is gone/);
+    const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
+    expect(log).toMatch(/start: session-names failed \(exit 1\): names: the flavor file is gone/);
+    expect(log).toMatch(/start: stopped \(exit 1\) before claude$/m);
+  });
 });
 
 describe("session.sh's conversation id when its step times out (RISA-1974)", () => {

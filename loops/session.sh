@@ -126,12 +126,16 @@ start_line "begun (pid $$)"
 # starts (RISA-2007). Its tree is listed first (lib.sh's pid_tree), then each pid is
 # killed, all in the session's own process group: never a group of its own, which
 # would escape a kill of the session's (RISA-2007's reverted slice 239).
+# CMD's stderr goes to stderr once it ends; when CMD fails, its last lines go to the
+# trace too (`STEP failed (exit N): …`), so a start that stops in a tab that then
+# closes still names its reason in the log (RISA-2308).
 bounded() {
-  local step=$1 note=$2 secs=${RISA_START_STEP_TIMEOUT:-30} pid watch code=0 out p
+  local step=$1 note=$2 secs=${RISA_START_STEP_TIMEOUT:-30} pid watch code=0 out err p
   shift 2
   bounded_out="" bounded_late=""
   out=$(mktemp "${TMPDIR:-/tmp}/risa-start.XXXXXX") || out=/dev/null
-  "$@" < /dev/null > "$out" &
+  err=$(mktemp "${TMPDIR:-/tmp}/risa-start.XXXXXX") || err=/dev/stderr
+  "$@" < /dev/null > "$out" 2> "$err" &
   pid=$!
   trap 'bounded_late=1' USR1
   (
@@ -148,6 +152,7 @@ bounded() {
     for p in $(pid_tree "$pid"); do kill -KILL "$p" 2> /dev/null || true; done
     trap - USR1
     [[ $out == /dev/null ]] || rm -f "$out"
+    [[ $err == /dev/stderr ]] || { cat "$err" >&2 2> /dev/null; rm -f "$err"; }
     echo "session.sh: ${start_name:-?}'s start step $step gave no answer in ${secs}s; $note" >&2
     start_line "$step gave no answer in ${secs}s; $note"
     return 124
@@ -155,6 +160,11 @@ bounded() {
   kill -TERM "$watch" 2> /dev/null || true
   wait "$watch" 2> /dev/null || true
   trap - USR1
+  if [[ $err != /dev/stderr ]]; then
+    cat "$err" >&2 2> /dev/null || true
+    ((code == 0)) || start_line "$step failed (exit $code): $(tail -n 5 "$err" 2> /dev/null | tr '\n' ' ')"
+    rm -f "$err"
+  fi
   if [[ $out != /dev/null ]]; then
     bounded_out=$(< "$out")
     rm -f "$out"
@@ -243,7 +253,9 @@ claim_out=$(node "$bin/sessions.mjs" claim "$name" $$ 2>&1) || {
 }
 release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions.mjs" release "$name" "$1" 2> /dev/null || true; }
 wrapper_pid=$$
-trap 'release_claim "$wrapper_pid"' EXIT
+# A start that exits before claude says so in the trace, with its exit (RISA-2308).
+start_stopped() { ((!$1)) || start_line "stopped (exit $1) before claude"; }
+trap 'start_stopped $?; release_claim "$wrapper_pid"' EXIT
 
 # The permission mode, always explicit (RISA-1391): the args' own --permission-mode,
 # else the machine config's sessions.permissionMode (machine.mjs, default auto), so a
@@ -540,7 +552,7 @@ esac
 # the session's. In the foreground, so claude keeps the terminal and its input.
 # It also leaves the pid in PIDFILE, so the end is recorded only against it.
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
-trap 'rm -f "$pidfile"; release_claim "$wrapper_pid"' EXIT
+trap 'rc=$?; [[ -s $pidfile ]] || start_stopped $rc; rm -f "$pidfile"; release_claim "$wrapper_pid"' EXIT
 # The record's write is bounded and traced too (bounded, start_step: exported for the
 # child, and taken back off before claude gets its environment). The record written,
 # the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
