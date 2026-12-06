@@ -154,6 +154,7 @@ function jobFacts(/** @type {any} */ wave, /** @type {any} */ f, /** @type {any}
     jobs[codex] = {
       ...jobs[codex],
       why: e ? `${e.findings ?? "?"} findings on ${e.head ?? "the head"} (PR ${e.pr ?? "?"})` : null,
+      head: e?.head ?? null,
     };
   }
   return { jobs };
