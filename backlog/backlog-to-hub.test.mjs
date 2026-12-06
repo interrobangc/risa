@@ -1,9 +1,10 @@
 // The move (fleet-backlog slice 7): a fictional project whose backlog and archive are in
 // the inbox store moves to an empty PGlite hub. moveToHub runs in this process on the real
-// hub (hubCall, a child per call) and on fakes that wrap it for the failures; the command
+// hub (hubCall, run in process: test-hub-inproc.mjs) and on fakes that wrap it for the failures; the command
 // runs as a child, once from a fake installed release (HOME/.risa/releases/v9.9.9: the
 // command's backlog/ and loops/ modules, found by copyBacklog and copyLoops, and db/). A hub folder is migrated once for the file
-// and copied for each test, never open while a child runs.
+// and copied for each test, never open while a child runs. The installed release's command
+// runs its own hub child.
 import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -20,6 +21,8 @@ import { normal, toRows, toTexts } from "./backlog-rows.mjs";
 import { moveToHub, refreeze } from "./backlog-to-hub.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
+import { hubInProcEnv } from "./test-hub-hook.mjs";
+import { inProcHub } from "./test-hub-inproc.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
@@ -84,6 +87,7 @@ const envOf = (/** @type {Record<string, string>} */ over = {}) => ({
   RISA_CONFIG: side.config,
   RISA_INBOX_STORE: side.clones,
   RISA_HUB_URL: hubUrl(),
+  ...hubInProcEnv(),
   ...over,
 });
 const config = () => loadConfig({ path: side.config, env: envOf() }).config;
@@ -143,7 +147,9 @@ function backlog(
   return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
 }
 
+/** @type {() => void} */ let ownHub;
 beforeAll(async () => {
+  ownHub = inProcHub();
   root = realpathSync(tempDir("backlog-to-hub-"));
   const b = fmt.parse(SEED);
   const a = fmt.parse(`${fmt.ARCHIVE_PREAMBLE}\n\n## Items\n\n${ITEM(3, "Rake the gravel path", "landed")}`);
@@ -157,7 +163,10 @@ beforeAll(async () => {
     await db.end();
   }
 }, 180_000);
-afterAll(() => removeTemp(root));
+afterAll(() => {
+  ownHub?.();
+  removeTemp(root);
+});
 
 beforeEach(() => {
   const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
@@ -594,7 +603,8 @@ describe("backlog to-hub, as a child", () => {
       "records",
       quiet,
     );
-    const env = { HOME: home };
+    // The release's own hub child, never this checkout's in-process run.
+    const env = { HOME: home, T_HUB_INPROC: "" };
     const r = backlog(["to-hub"], env, cli);
     expect({ status: r.status, out: r.out }, r.err).toEqual({
       status: 0,

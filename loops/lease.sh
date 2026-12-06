@@ -129,7 +129,10 @@ lease_group="" lease_joined=""
 # (lease_test_pause), "write:<marker>" before it writes the name file
 # (lease_test_write_pause), "mark:<marker>" between its queue key and its first
 # waiting mark (as the write one), "release:<marker>" in a release's hand-over
-# between moving the name aside and handing the lease on (as the write one).
+# between moving the name aside and handing the lease on (as the write one),
+# "drop:<marker>" in a release between its look for joiners and the delete,
+# "hand:<marker>" in a hand-over before it publishes the joiner's name file,
+# "over:<marker>" in a take-over of a stale lease before its group mutex.
 lease_test_hook=${RISA_LEASE_TEST_PAUSE:-}
 
 lease_valid_kind() { [[ $1 =~ ^[a-z][a-z0-9-]*$ ]]; }
@@ -539,7 +542,7 @@ lease_claim() {
   trap 'lease_deferred=TERM' TERM
   trap 'lease_deferred=INT' INT
   if _mkdir_excl "$2/$3"; then
-    [[ -z $lease_test_hook || $lease_test_hook == write:* || $lease_test_hook == mark:* || $lease_test_hook == release:* ]] || lease_test_pause "$lease_test_hook"
+    [[ -z $lease_test_hook || $lease_test_hook == write:* || $lease_test_hook == mark:* || $lease_test_hook == release:* || $lease_test_hook == drop:* || $lease_test_hook == hand:* || $lease_test_hook == over:* ]] || lease_test_pause "$lease_test_hook"
     lease_clock
     lease_kind=$1 lease_path=$2/$3 lease_n=$3 lease_started=$lease_now lease_from=""
     log=$(lease_result_log "$1")
@@ -577,11 +580,22 @@ lease_take_over() {
   # The second test: a lease released while lease_alive read it is gone, not
   # stale, and the directory there now may be a new taker's (B-867).
   if [[ -d $d ]] && ! lease_alive "$d" "$1" && [[ -d $d ]]; then
-    if [[ -f $d/name ]] && lease_hand_over "$d" "$d/name" "$1"; then
+    # Under the group mutex, unless this take holds one already (its own
+    # group's, from lease_group_lease), so a joiner can't release mid-hand-over.
+    local own_lock=$lease_group_held
+    [[ $lease_test_hook != over:* ]] || lease_test_write_pause "${lease_test_hook#over:}"
+    [[ -n $own_lock ]] || lease_release_lock "$d" "$1"
+    # Read again under it: a release (cleanup's release --pid of the dead
+    # holder) may have handed the lease to a live joiner meanwhile (RISA-2260).
+    if [[ ! -d $d ]] || lease_alive "$d" "$1"; then
+      [[ -n $own_lock ]] || lease_group_unlock
+    elif [[ -f $d/name ]] && lease_hand_over "$d" "$d/name" "$1"; then
+      [[ -n $own_lock ]] || lease_group_unlock
       echo "Handing stale $1 lease $2 to a live taker that joined it: $(lease_line "$d")." >&2
     else
       echo "Taking over stale $1 lease $2: $(lease_line "$d") isn't running." >&2
       rm -rf "$d"
+      [[ -n $own_lock ]] || lease_group_unlock
     fi
   fi
   rmdir "$mutex"
@@ -883,17 +897,21 @@ lease_join() {
   fi
   lease_kind=$1 lease_path=$d lease_n=${d##*/} lease_started=$(date +%s) lease_from=$(lease_field "$d" from)
 }
-# lease_release_lock DIR → take the group mutex of lease DIR's group (its
+# lease_release_lock DIR [KIND] → take the group mutex of lease DIR's group (its
 # group=, whatever this process's own) for a hand-over, so no taker of the
-# group looks for its lease while the name is moved aside (RISA-1784); tries
-# for 5 s, then goes on without it. No group: nothing.
+# group looks for its lease while the name is moved aside (RISA-1784), and a
+# joiner's release waits out a hand-over (RISA-2260); tries for 5 s, then goes
+# on without it. A name moved aside for a hand-over still names the group.
+# KIND defaults to lease_kind, which a take sets only once it claims or joins,
+# so a take's take-over passes it. No group: nothing.
 lease_release_lock() {
   local g i own=$lease_group
   g=$(lease_field "$1" group)
+  [[ -n $g || ! -f $1/name.released ]] || g=$(grep -m1 '^group=' "$1/name.released" 2>/dev/null) g=${g#group=}
   [[ -n $g ]] || return 0
   lease_group=$g
   for ((i = 0; i < 100; i++)); do
-    lease_group_lock "$lease_kind" && break
+    lease_group_lock "${2:-$lease_kind}" && break
     sleep 0.05
   done
   lease_group=$own
@@ -903,6 +921,8 @@ lease_release_lock() {
 # name file becomes SRC's (a released or dead holder's record) with the
 # joiner's pid, cmd, pstart and check, and the joiner's file goes; a dead
 # joiner's file is dropped. False when no live joiner is left (RISA-1784).
+# Its caller holds the group mutex, as a joiner's release does, so a joiner
+# that released is never handed the lease (RISA-2260).
 lease_hand_over() {
   local d=$1 src=$2 j tmp
   for j in "$d"/joined/*/; do
@@ -911,7 +931,8 @@ lease_hand_over() {
     if ! lease_alive "$j" "$3"; then rm -rf "$j"; continue; fi
     tmp=$d/name.tmp.hand.${BASHPID:-$$}
     if { grep -vE '^(pid|cmd|pstart|check)=' "$src" && grep -E '^(pid|cmd|pstart|check)=' "$j/name"; } > "$tmp" 2>/dev/null &&
-      mv -f "$tmp" "$d/name"; then
+      { [[ $lease_test_hook != hand:* ]] || lease_test_write_pause "${lease_test_hook#hand:}"; } &&
+      [[ -f $j/name ]] && mv -f "$tmp" "$d/name"; then
       rm -rf "$j"
       [[ $src == "$d/name" ]] || rm -f "$src"
       return 0
@@ -1301,29 +1322,38 @@ lease_release() {
   # lease_joined: its record is found by its pid (RISA-1784).
   [[ -n $j || ! -d $p/joined/${lease_pid:-$$} ]] || j=$p/joined/${lease_pid:-$$}
   lease_path="" lease_n="" lease_joined=""
-  owner=$(lease_field "$p" pid)
-  # A joiner (RISA-1784) leaves the lease to its holder, unless it was handed to it meanwhile.
+  # A joiner (RISA-1784) leaves the lease to its holder, unless it was handed to it meanwhile:
+  # its file goes and the owner is read under the group mutex, so a hand-over
+  # under way finishes first and one after it finds no joiner (RISA-2260).
   if [[ -n $j ]]; then
+    lease_release_lock "$p"
     rm -rf "$j"
-    [[ $owner == "${lease_pid:-$$}" ]] || { ${lease_say:-:} "Left $lease_kind lease $n to its holder."; return 0; }
+    owner=$(lease_field "$p" pid)
+    if [[ $owner != "${lease_pid:-$$}" ]]; then
+      lease_group_unlock
+      ${lease_say:-:} "Left $lease_kind lease $n to its holder."
+      return 0
+    fi
   fi
+  owner=$(lease_field "$p" pid)
   if [[ -d $p && (-z $owner || $owner == "${lease_pid:-$$}") ]]; then
     # A live taker that joined it gets it; the name moved aside first, so one
     # joining from now on finds no holder and takes its own way.
-    # All of it under the group's mutex (lease_release_lock), as a take's look
-    # for its group's lease is.
-    if [[ -d $p/joined && -f $p/name ]]; then
-      lease_release_lock "$p"
-      if mv -f "$p/name" "$p/name.released" 2>/dev/null &&
-        { [[ $lease_test_hook != release:* ]] || lease_test_write_pause "${lease_test_hook#release:}"; } &&
-        lease_hand_over "$p" "$p/name.released" "$lease_kind"; then
-        lease_group_unlock
-        ${lease_say:-:} "Handed $lease_kind lease $n to a taker that joined it."
-        return 0
-      fi
+    # All of it, from the look for joiners through the delete, under the
+    # group's mutex (lease_release_lock), as a take's look for its group's
+    # lease and its join are: one joining between the look and the delete
+    # would lose its live lease (RISA-2259).
+    [[ ! -f $p/name ]] || lease_release_lock "$p"
+    if [[ -d $p/joined && -f $p/name ]] && mv -f "$p/name" "$p/name.released" 2>/dev/null &&
+      { [[ $lease_test_hook != release:* ]] || lease_test_write_pause "${lease_test_hook#release:}"; } &&
+      lease_hand_over "$p" "$p/name.released" "$lease_kind"; then
       lease_group_unlock
+      ${lease_say:-:} "Handed $lease_kind lease $n to a taker that joined it."
+      return 0
     fi
+    [[ $lease_test_hook != drop:* ]] || lease_test_write_pause "${lease_test_hook#drop:}"
     rm -rf "$p" || rm -rf "$p" || true
+    lease_group_unlock
     ${lease_say:-:} "Released $lease_kind lease $n."
   fi
   return 0
