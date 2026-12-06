@@ -2,12 +2,14 @@
 // skeptic | prompt skeptic: the skeptic's command line (the store, the
 // checker and the brief are skeptics.mjs).
 //
-//   record --kind ask|land|plan|design|stall|hard|code --verdict <v> --why "<one line>"
+//   record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>"
 //          [--option <the decided option>]                  decide
 //          [--question <text> [--offer <a>]… --defaults|--waits]   ask, hard: what it judged
 //          [--trigger charters|running|sent-back]           hard (Fable's HARD call)
 //          [--tip <full sha> --action force|no-review|"decline <thread>"]   land
 //          [--slice <n> --defaults|--waits]                 stall (--waits: a never-list step, only ask)
+//          [--pass 1|2]                                     plan (1 by default; 2 only after a
+//                                                          pass-1 redesign since the draft began)
 //          [--tip <full sha> --round 1|2]                   code (go, blockers; override: --tip, its
 //                                                          why naming the urgent item's backlog id)
 //          [--topic <t>] [--session <s>]                    prints the id
@@ -15,55 +17,38 @@
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
 //   brief plan --topic <t> --evidence <file>               adds the PRD's card (the worktree's
 //                                                          PRD, else plans show's)
-//   brief design --topic <t> --evidence <file>             a design topic's plan review
 //   brief code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]
 //                                                          a topic wave's code review: the card, the plan's
 //                                                          slice headings, git diff --stat <trunk>...<tip>
-//   brief plan|design … --earlier <file>                   a later round: the last one's findings and fixes
-//   brief design … [--by-user]                             prints its round on stderr (RISA-1598); past
-//                                                          the third, refused (exit 1) unless an ask on
-//                                                          the topic was answered since the last findings,
-//                                                          or --by-user
+//   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   checklist plan                                         the plan skeptic's checklist (the brief's
 //                                                          What to look for), for the planner's prompt
-//   gate <topic>                                           exit 0 when the topic may start: not
-//                                                          flagged design, or its row's go is for its
-//                                                          plan as it is; else 1, the reason printed
-//                                                          (prd.sh start, RISA-1412)
+//   gate <topic>                                           exit 0: the design review is retired, so
+//                                                          nothing waits on it (prd.sh start's call stays)
 //
-// A design record also writes onto the topic's registry row (backlog prd set): a go
-// sets its review (the hash of the plan text `plans show` prints, the id, today),
-// findings or conflict clear it. A design record takes --hash <h>, the hash its brief
-// printed: a go whose hash isn't the current plan's is refused and records nothing. It
-// keeps its round; a third findings in a row prints, on stderr, that they're the user's.
+// The design kind is retired: `record --kind design` and `brief design` refuse, naming the
+// plan pass (DESIGN_RETIRED); old design records stay, unread.
 // A code record's and brief's --round must be the tip's (codeRound: 1 for the first review
 // since the topic's last landing, 2 for a tip descending from one since); a round-2 brief
 // after two round-2 blockers is refused, naming the override or a replan.
-// The asks are RISA_ASKS_DIR's, else the .asks beside RISA_SKEPTIC_DIR.
 // The directory is RISA_SKEPTIC_DIR (prd.sh sets the main checkout's
 // .loops/.skeptic). The topic and session default to what prd.sh passes as
 // --here-topic and --here-session.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
-import { listAsks } from "./asks.mjs";
-import { designBlock, designFindings } from "./dispatch-pick.mjs";
 import {
-  DESIGN_ROUNDS,
+  DESIGN_RETIRED,
   SkepticError,
   codeBriefRefusal,
   codeRoundRefusal,
-  designRound,
-  designRoundCheck,
   formatRecords,
   listRecords,
   planChecklist,
-  planHash,
   readRules,
   recordVerdict,
   skepticBrief,
-  userFindingsLine,
 } from "./skeptics.mjs";
 
 const fail = (msg) => {
@@ -86,9 +71,6 @@ const backlog = (args, { orNull = false } = {}) => {
 
 /** A topic's plan or PRD text as `plans show` prints it (its home: the store or the trunk), or null. */
 const planOf = (topic, kind) => backlog(["plans", "show", topic, kind], { orNull: true });
-
-const today = (d = new Date()) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const dirOf = () =>
   process.env.RISA_SKEPTIC_DIR || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
@@ -129,41 +111,24 @@ function record(argv) {
       "session",
       "here-topic",
       "here-session",
-      "hash",
       "round",
+      "pass",
     ],
     ["defaults", "waits"],
   );
   if (rest.length) fail(`skeptic record: unexpected ${rest.join(" ")} (quote the text)`);
   if (opts.defaults && opts.waits) fail("a question takes --defaults or --waits, not both");
-  // A design go is bound to the plan's text as it is now, and to the one its brief showed
-  // (--hash): read it before recording, and refuse a go when the plan changed since.
   const topic = opts.topic || opts["here-topic"];
-  if (opts.hash && opts.kind !== "design")
-    fail("--hash is a design verdict's: the plan hash its brief printed");
-  const design = opts.kind === "design" && topic;
-  const plan = design ? planOf(topic, "plan") : null;
-  const hash = plan?.trim() ? planHash(plan) : null;
-  if (design && opts.verdict === "go") {
-    if (!hash) fail(`a design go needs ${topic}'s plan, and ${toolCmd.backlog} plans show finds none`);
-    if (!opts.hash)
-      fail(`a design go takes --hash <h>: the plan hash its brief printed (${topic}'s is ${hash} now)`);
-    if (opts.hash !== hash)
-      fail(
-        `${topic}'s plan changed since the brief (its hash ${opts.hash}, now ${hash}): nothing recorded; brief a fresh review (${toolCmd.prd} prompt skeptic design --topic ${topic})`,
-      );
-  }
+  if (opts.kind === "design") fail(`${DESIGN_RETIRED}; nothing recorded`);
   if (opts.round != null && opts.kind !== "code") fail("--round is a code verdict's");
+  if (opts.pass != null && opts.kind !== "plan") fail("--pass is a plan verdict's");
+  if (opts.pass != null && opts.pass !== "1" && opts.pass !== "2")
+    fail("a plan verdict's --pass is 1 or 2: there is no third pass");
   if (opts.kind === "code" && topic && opts.round != null && /^[0-9a-f]{40}$/.test(opts.tip ?? "")) {
     const refused = codeRoundRefusal(dirOf(), topic, opts.tip, repoHere(), opts.round);
     if (refused) fail(`${refused}; nothing recorded`);
   }
-  const round =
-    opts.kind === "design" && topic
-      ? designRound(listRecords(dirOf(), { topic })).round
-      : opts.kind === "code" && opts.round != null
-        ? Number(opts.round)
-        : null;
+  const round = opts.kind === "code" && opts.round != null ? Number(opts.round) : null;
   const r = recordVerdict(dirOf(), {
     kind: opts.kind,
     verdict: opts.verdict,
@@ -179,17 +144,10 @@ function record(argv) {
     askerClass: opts.defaults ? "defaults" : opts.waits ? "waits" : null,
     slice: opts.slice ?? null,
     trigger: opts.trigger ?? null,
-    planHash: design ? (opts.hash ?? hash) : null,
     round,
+    pass: opts.pass != null ? Number(opts.pass) : null,
   });
-  if (r.kind === "design") {
-    const row = JSON.parse(backlog(["prd", "show", r.topic, "--json"]));
-    if (r.verdict === "go") backlog(["prd", "set", r.topic, `review=${hash} ${r.id} ${today()}`]);
-    else if (row.review) backlog(["prd", "set", r.topic, "review=—"]);
-  }
   console.log(r.id);
-  if (r.kind === "design" && r.verdict === "findings" && r.round >= DESIGN_ROUNDS)
-    console.error(userFindingsLine(r.topic, r.id));
 }
 
 function list(argv) {
@@ -199,38 +157,10 @@ function list(argv) {
   console.log(opts.json ? JSON.stringify(records, null, 2) : formatRecords(records));
 }
 
-/** The backlog's lines for a project with no registry: no backlog file, or no PRD table (backlog.prdsHeading). */
-const NO_REGISTRY = [/ doesn't exist \(is .* checked out there\?\)$/m, /has no ".+" table$/m];
-
-/** Exit 0 when TOPIC may start by its design review; else print why and exit 1 (RISA-1412). */
+/** The design review is retired: every topic may start by it (prd.sh start still calls this). */
 function gate(argv) {
   const { rest } = parse(argv, []);
   if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);
-  const topic = rest[0];
-  // No backlog, no registry table or no row for the topic: not a design topic, it starts as
-  // before. A registry there but unreadable fails closed (--by-user starts it).
-  const { config } = loadConfig();
-  const main = process.env.RISA_MAIN;
-  if (config.inbox?.planning !== true && main && !existsSync(join(main, config.paths.backlog))) return;
-  const shown = spawnSync(process.execPath, [BACKLOG, "prd", "show", topic, "--json"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (shown.status !== 0) {
-    const err = (shown.stderr || shown.error?.message || "failed").trim();
-    if (NO_REGISTRY.some((re) => re.test(err)) || err.includes(`no PRD row "${topic}"`)) return;
-    fail(`${toolCmd.backlog} prd show ${topic} --json: ${err}`);
-  }
-  const row = JSON.parse(shown.stdout);
-  if (!row.flags?.includes("design")) return;
-  const plan = planOf(topic, "plan");
-  const hash = plan?.trim() ? planHash(plan) : null;
-  const findings = designFindings(listRecords(dirOf(), { topic }), hash);
-  const why = designBlock(row, { hash, findings });
-  if (why) {
-    console.log(why);
-    process.exit(1);
-  }
 }
 
 /**
@@ -277,11 +207,12 @@ function codePart(opts, config) {
 }
 
 function brief(argv) {
-  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"], ["by-user"]);
+  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"]);
   if (rest.length !== 1)
     fail(
-      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | design --topic <t> --evidence <file> | code --topic <t> --tip <sha> --round 1|2 --evidence <file>`,
+      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2 --evidence <file>`,
     );
+  if (rest[0] === "design") fail(DESIGN_RETIRED);
   if ((opts.tip || opts.round) && rest[0] !== "code") fail("--tip and --round are a code brief's");
   if (!opts.evidence) fail("the skeptic's brief needs --evidence <file>");
   let evidence;
@@ -302,22 +233,15 @@ function brief(argv) {
   const { config, root } = loadConfig();
   const code = rest[0] === "code" ? codePart(opts, config) : undefined;
   const plan =
-    rest[0] === "design" && opts.topic
+    (rest[0] === "plan" || rest[0] === "code") && opts.topic
       ? {
           topic: opts.topic,
-          text: planOf(opts.topic, "plan"),
-          prd: planOf(opts.topic, "prd"),
+          text: rest[0] === "code" ? planOf(opts.topic, "plan") : null,
+          prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
         }
-      : (rest[0] === "plan" || rest[0] === "code") && opts.topic
-        ? {
-            topic: opts.topic,
-            text: rest[0] === "code" ? planOf(opts.topic, "plan") : null,
-            prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
-          }
-        : opts.topic
-          ? { topic: opts.topic, text: null }
-          : undefined;
-  if (rest[0] === "design" && opts.topic) rounds(opts.topic, opts["by-user"]);
+      : opts.topic
+        ? { topic: opts.topic, text: null }
+        : undefined;
   process.stdout.write(
     skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier, code }),
   );
@@ -328,21 +252,8 @@ function checklist(argv) {
   const { rest } = parse(argv, []);
   if (rest.length !== 1 || rest[0] !== "plan") fail(`usage: ${toolCmd.prd} skeptic checklist plan`);
   const { config, root } = loadConfig();
-  process.stdout.write(`${planChecklist(readRules(root, config))}\n`);
-}
-
-/** A design brief's round on stderr; past the third, refused (RISA-1598). */
-function rounds(topic, byUser) {
-  const dir = dirOf();
-  const records = listRecords(dir, { topic });
-  const asks = () => {
-    const asksDir = process.env.RISA_ASKS_DIR || join(dirname(dir), ".asks");
-    return existsSync(asksDir) ? listAsks(asksDir, { all: true }) : [];
-  };
-  const past = designRound(records).round > DESIGN_ROUNDS && !byUser;
-  const { lines, refuse } = designRoundCheck({ topic, records, asks: past ? asks() : [], byUser });
-  for (const line of lines) console.error(line);
-  if (refuse) fail(refuse);
+  readRules(root, config);
+  process.stdout.write(`${planChecklist()}\n`);
 }
 
 const [cmd, ...argv] = process.argv.slice(2);
