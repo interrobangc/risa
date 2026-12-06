@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.13.4
+
 ### Changes a project may need to act on
 
 - **Install from `node_modules` works again:** `bin/risa`, when run from under a `node_modules` folder, now preloads `loops/ts-hook.mjs` (via `NODE_OPTIONS --import`) for every node it starts, and its load hook strips the package's own `.ts` files with `module.stripTypeScriptTypes`. Node 24 refuses to strip types under `node_modules`, so a project pinning Risa as a git dependency could run no risa command. A project does nothing. This is a stopgap until a build step ships JavaScript. (RISA-2303)
