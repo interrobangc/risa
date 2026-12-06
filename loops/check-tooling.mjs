@@ -40,14 +40,29 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GUARD_TESTS, guardTests, prdTests, runsScript } from "./check-plan.mjs";
+import { GUARD_TESTS, guardTests, helpTests, prdTests, runsScript } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
 import { importerTests } from "./importer-tests.mjs";
 import { isMain } from "./is-main.mjs";
-import { PRD_SH, ROUTE_FILES, USAGE_TS, repoPrdChange, repoUsageChange } from "./prd-commands.mjs";
+import {
+  PRD_SH,
+  ROUTE_FILES,
+  USAGE_TS,
+  repoOptionChanges,
+  repoPrdChange,
+  repoUsageChange,
+} from "./prd-commands.mjs";
 import { testLoad } from "./test-limits.mjs";
 
-export { diffHunks, helpCommands, namesCommand, prdChange, usageChange } from "./prd-commands.mjs";
+export {
+  commandFiles,
+  diffHunks,
+  helpCommands,
+  namesCommand,
+  optionChange,
+  prdChange,
+  usageChange,
+} from "./prd-commands.mjs";
 
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
@@ -65,7 +80,9 @@ const SCRIPT_DIRS = ["loops", "ci", "bin"];
  * lookup (ROUTE_FILES) its importers' tests and every test running prd.sh; the
  * help-text module (USAGE_TS) its importers' tests and, changed only in its usage text
  * (`usage`, prd-commands.mjs's usageChange), the tests prdTests picks for those help
- * lines, else every test running prd.sh; the
+ * lines, else every test running prd.sh; a command file in `help` (its options or usage
+ * lines changed, prd-commands.mjs's repoOptionChanges) the help tests reading its text
+ * too (check-plan.mjs's helpTests, RISA-2393); the
  * guard tests listing a changed file's folder (GUARD_TESTS); Markdown none. A deleted
  * module or script goes the same way, its importers still naming it, and a deleted test
  * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
@@ -73,10 +90,14 @@ const SCRIPT_DIRS = ["loops", "ci", "bin"];
  * file): the whole tooling tests run.
  * @param {string[]} changed files changed against the base, deleted ones too
  * @param {{ file: string, text: string }[]} tests every test file and its text
- * @param {{ prd?: import("./prd-commands.mjs").PrdChange | null, usage?: import("./prd-commands.mjs").PrdChange | null, guards?: { test: string, reads: RegExp }[] }} [opts]
+ * @param {{ prd?: import("./prd-commands.mjs").PrdChange | null, usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[] }} [opts]
  * @returns {{ mode: "narrow", tests: string[] } | { mode: "full", unplaced: string[] }}
  */
-export function diffTests(changed, tests, { prd = null, usage = null, guards = GUARD_TESTS } = {}) {
+export function diffTests(
+  changed,
+  tests,
+  { prd = null, usage = null, help = [], guards = GUARD_TESTS } = {},
+) {
   /** @type {Set<string>} */
   const picked = new Set();
   /** @type {string[]} */
@@ -103,6 +124,7 @@ export function diffTests(changed, tests, { prd = null, usage = null, guards = G
       hits = tests.filter((t) => runsScript(t, f)).map((t) => t.file);
     else hits = [];
     if (!hits.length) unplaced.push(f);
+    else if (help.includes(f)) hits = [...hits, ...helpTests(tests, [f]).map((t) => t.file)];
     for (const h of hits) picked.add(h);
   }
   if (unplaced.length) return { mode: "full", unplaced };
@@ -148,7 +170,7 @@ export function repoDiffTests(root, base, list) {
     } catch {
       // deleted in the working tree
     }
-  return diffTests(changed, tests, { prd, usage });
+  return diffTests(changed, tests, { prd, usage, help: repoOptionChanges(root, base, changed) });
 }
 
 /**
