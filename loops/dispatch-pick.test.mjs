@@ -2,7 +2,6 @@
 // ordering, the fixes rule, no hold, and the reasons. Pure: facts in, one
 // action and its reasons out.
 import { describe, expect, it } from "vitest";
-import { toolCmd } from "./config.mjs";
 import { stateOf } from "../backlog/registry.mjs";
 import {
   DEFAULT_CAPS,
@@ -12,9 +11,6 @@ import {
   REOPEN_OPTIONS,
   ROTATING_GRACE_MS,
   URGENT_TOPIC,
-  designBlock,
-  designFindings,
-  designNotes,
   fixesShare,
   formatPick,
   hotCollision,
@@ -1151,93 +1147,10 @@ describe("a parked row: only blocked items (RISA-1268)", () => {
   });
 });
 
-describe("rule 10: a design topic starts only on a design review go for its current plan (RISA-1412)", () => {
-  const H = "0123456789ab";
-  const OTHER = "ba9876543210";
-  const NO_GO = `design review: no go for its current plan (${toolCmd.prd} prompt skeptic design --topic d)`;
-  const design = (extra = {}) => row("d", "planned", { flags: ["design"], ...extra });
-  const review = (hash) => ({ hash, id: "s4", date: "2026-12-01" });
-
-  it("a design row with no review is blocked with the line", () => {
-    const p = go({ rows: [design()], design: { d: { hash: H } } });
-    expect(p.action).toBe("none");
-    expect(whyOf(p, "d")).toBe(NO_GO);
-    // no plan text read: still the line
-    expect(whyOf(go({ rows: [design()] }), "d")).toBe(NO_GO);
-  });
-
-  it("one with a go for the current hash may start", () => {
-    const p = go({ rows: [design({ review: review(H) })], design: { d: { hash: H } } });
+describe("rule 10, retired: the design review no longer gates a start (RISA-2207)", () => {
+  it("a planned design row with no design record is picked like a row without the flag", () => {
+    const p = go({ rows: [row("d", "planned", { flags: ["design"] })] });
     expect(p).toMatchObject({ action: "start", topic: "d" });
-  });
-
-  it("one whose plan changed since its go is blocked", () => {
-    const p = go({ rows: [design({ review: review(OTHER) })], design: { d: { hash: H } } });
-    expect(p.action).toBe("none");
-    expect(whyOf(p, "d")).toBe(NO_GO);
-    // a go with no plan text to match is no go
-    expect(whyOf(go({ rows: [design({ review: review(H) })], design: { d: { hash: null } } }), "d")).toBe(
-      NO_GO,
-    );
-  });
-
-  it("findings recorded for the current plan say so", () => {
-    const p = go({ rows: [design()], design: { d: { hash: H, findings: true } } });
-    expect(whyOf(p, "d")).toBe("design review: findings, back to the planner");
-  });
-
-  it("a row without design is untouched, and the next row starts past a blocked design one", () => {
-    const plain = row("p", "planned", { review: review(OTHER) });
-    expect(go({ rows: [plain], design: { p: { hash: H } } })).toMatchObject({ action: "start", topic: "p" });
-    expect(designBlock(plain, { hash: H })).toBeNull();
-    const p = go({ rows: [design(), row("q", "planned")], design: { d: { hash: H } } });
-    expect(p).toMatchObject({ action: "start", topic: "q" });
-    expect(whyOf(p, "d")).toBe(NO_GO);
-  });
-
-  it("its own blocks come first; the lane's (a free slot) after the review", () => {
-    expect(whyOf(go({ rows: [design({ after: ["a"] }), row("a", "to-write")] }), "d")).toBe("waits for a");
-    const full = go({
-      rows: [design(), row("r", "running")],
-      caps: { prds: 1 },
-      design: { d: { hash: H } },
-    });
-    expect(whyOf(full, "d")).toBe(NO_GO);
-  });
-
-  it("designFindings reads the topic's latest design record, for this plan or one with no hash", () => {
-    const rec = (verdict, planHash) => ({ kind: "design", verdict, planHash });
-    expect(designFindings([], H)).toBe(false);
-    expect(designFindings([rec("findings", H)], H)).toBe(true);
-    expect(designFindings([rec("findings", OTHER)], H)).toBe(false);
-    expect(designFindings([rec("findings", undefined)], H)).toBe(true);
-    expect(designFindings([rec("findings", H), rec("go", H)], H)).toBe(false);
-    expect(designFindings([rec("findings", H), { kind: "land", verdict: "go" }], H)).toBe(true);
-  });
-
-  it("designNotes: one message per topic and plan hash, findings its own", () => {
-    const facts = { rows: [design(), row("q", "planned", { after: ["x"] }), row("x", "to-write")] };
-    const p = go({ ...facts, design: { d: { hash: H } } });
-    const notes = designNotes(p.reasons, { d: { hash: H } });
-    expect(notes).toEqual([
-      { topic: "d", key: H, text: expect.stringContaining(`${toolCmd.prd} prompt skeptic design --topic d`) },
-    ]);
-    // sent already: nothing again
-    expect(designNotes(p.reasons, { d: { hash: H } }, { d: H })).toEqual([]);
-    // the plan changed: a new message
-    expect(designNotes(p.reasons, { d: { hash: OTHER } }, { d: H })).toMatchObject([{ key: OTHER }]);
-    // findings: their own message, naming the planner
-    const f = go({ ...facts, design: { d: { hash: H, findings: true } } });
-    const found = designNotes(f.reasons, { d: { hash: H, findings: true } }, { d: H });
-    expect(found).toMatchObject([{ topic: "d", key: `${H} findings` }]);
-    expect(found[0].text).toMatch(/planner/);
-    expect(designNotes(f.reasons, { d: { hash: H, findings: true } }, { d: `${H} findings` })).toEqual([]);
-    // a design row blocked by something else first: no message
-    const waiting = go({
-      rows: [design({ after: ["x"] }), row("x", "to-write")],
-      design: { d: { hash: H } },
-    });
-    expect(designNotes(waiting.reasons, { d: { hash: H } })).toEqual([]);
   });
 });
 

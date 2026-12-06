@@ -138,9 +138,9 @@ const ok = (...args) => {
   expect(r.code).toBe(0);
   return r.out;
 };
-/** The orchestrator prompt for T with its row's FLAGS read ("" for none), in variant FLAGS. */
-const orchestratorRow = (rowFlags, ...flags) => {
-  const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "orchestrator", "T", ...flags], {
+/** The ROLE prompt for T with its row's FLAGS read ("" for none), in variant FLAGS. */
+const promptRow = (role, rowFlags, ...flags) => {
+  const r = runGroup("bash", [join(main, "loops/prompt.sh"), role, "T", ...flags], {
     cwd: main,
     encoding: "utf8",
     env: { ...process.env, FAKE_PRD_SHOW: rowFlags },
@@ -149,6 +149,8 @@ const orchestratorRow = (rowFlags, ...flags) => {
   expect(r.status).toBe(0);
   return r.stdout;
 };
+const orchestratorRow = (rowFlags, ...flags) => promptRow("orchestrator", rowFlags, ...flags);
+const planRow = (rowFlags, ...flags) => promptRow("plan", rowFlags, ...flags);
 // The backlog guide's task parts (RISA-1321), and the guide with all of them.
 const GUIDE_TASKS = ["prd", "run", "issue", "handoff", "session", "directive"];
 const guideAll = () =>
@@ -1164,22 +1166,32 @@ describe("plan and backlog", () => {
       );
   });
 
-  it("both planner prompts run the skeptic from the plan brief, with send-back and one retry", () => {
-    for (const plan of [ok("plan", "T"), ok("plan", "T", "--auto")]) {
-      expect(plan).toContain("`pnpm prd prompt skeptic plan --topic T --evidence <file>`");
-      expect(plan).toContain('`model: "opus"`');
-      expect(plan).toContain("`pnpm prd skeptic record --kind plan --verdict go|send-back");
-      expect(plan).toContain("run a fresh skeptic **once more** (one retry)");
-      expect(plan).toContain("A second **send-back**");
+  it("both planner prompts run one plan pass, a second only after redesign, your call as a card question (RISA-2207)", () => {
+    for (const row of [undefined, "", "design", "design-fable"]) {
+      for (const flags of [[], ["--auto"]]) {
+        const plan = row === undefined ? ok("plan", "T", ...flags) : planRow(row, ...flags);
+        const bullet =
+          plan.split("\n").find((l) => l.startsWith("- Then run the handbook's _The skeptic pass_")) ?? "";
+        expect(bullet).toContain("**one pass**");
+        expect(bullet).toContain("`pnpm prd prompt skeptic plan --topic T --evidence <file>`");
+        expect(bullet).toContain(`model: "${row?.startsWith("design") ? "fable" : "opus"}"`);
+        expect(bullet).toContain(
+          "`pnpm prd skeptic record --kind plan --pass 1 --verdict go|findings|redesign",
+        );
+        // Pass 2 only after a redesign, narrowed by --earlier.
+        const redesign = bullet.indexOf("On **redesign**");
+        expect(redesign).toBeGreaterThan(0);
+        expect(bullet.indexOf("--pass 2")).toBeGreaterThan(redesign);
+        expect(bullet.indexOf("--earlier")).toBeGreaterThan(redesign);
+        expect(bullet).toContain("`pnpm prd ask --card --waits --topic T");
+        expect(bullet).toContain("--skeptic <that plan record's id>");
+        expect(bullet).not.toContain("flags+=hold");
+        expect(plan).not.toContain("second **send-back**");
+        expect(plan).not.toContain("prompt skeptic design");
+        // A replan still runs the pass.
+        expect(plan).toContain("Run the skeptic pass as usual and land");
+      }
     }
-    expect(ok("plan", "T")).toContain(
-      "On `none`, put it to them with AskUserQuestion (its reasons, your recommendation first)",
-    );
-    const auto = ok("plan", "T", "--auto");
-    expect(auto).toContain("`pnpm backlog prd set T flags+=hold`");
-    expect(auto).not.toContain("flags=");
-    expect(auto).toContain("`--waits` question with `--skeptic <that record's id>`");
-    expect(auto.indexOf("flags+=hold")).toBeLessThan(auto.indexOf("`--waits` question with"));
   });
 
   it("attended plan: files past the skeptic while a go-between is live, else one AskUserQuestion round", () => {
@@ -1208,17 +1220,6 @@ describe("plan and backlog", () => {
     expect(filed).toContain("**When `--wait` exits 76**");
     expect(filed).toContain("Land nothing before `--wait` prints an answer.");
     expect(filed.split("use no AskUserQuestion:")[1]).not.toContain("AskUserQuestion");
-    // The second send-back: held first, attended or not (land takes a send-back only
-    // on a held row), then filed on live, AskUserQuestion on none.
-    const send = plan.slice(plan.indexOf("A second **send-back** is the user's."));
-    const hold = send.indexOf("`pnpm backlog prd set T flags+=hold`");
-    const sendLive = send.indexOf(
-      "run `pnpm prd asks --go-between` again: on `live`, file it as a `--waits` question",
-    );
-    expect(hold).toBeGreaterThan(0);
-    expect(sendLive).toBeGreaterThan(hold);
-    expect(send).toContain("`--waits` question with `--skeptic <that record's id>`");
-    expect(send.indexOf("On `none`, put it to them with AskUserQuestion")).toBeGreaterThan(sendLive);
   });
 
   it("plan --auto: questions and the report through pnpm prd ask with a push, never AskUserQuestion", () => {
@@ -1232,7 +1233,6 @@ describe("plan and backlog", () => {
       expect(plan).toContain(
         "PushNotification tool yourself (a tool you call, not a command) with the push line, if it printed one",
       );
-      expect(plan).toContain("send the push line it prints, if it printed one, and wait as above");
       expect(plan).toContain("`pnpm prd ask --wait <id>` in the background, with no `--timeout`");
       expect(plan).toContain("**Never put your own recommendation in place of an answer:**");
       // A planner's questions default like any other: --defaults with a recommendation, --waits for the never list.

@@ -26,18 +26,12 @@ else
 fi
 # Both variants explore through helpers, so the planner's context holds conclusions.
 explore_line="- **Research through helpers, not by reading yourself:** code, docs, the preferences file and past PRDs and plans alike; only a quick lookup (one known file and line) stays inline. Brief at most two read-only helper agents, one narrow question each (where a thing lives, what calls it, what a test covers, what a doc or past plan settled): on Sonnet (\`model: \"sonnet\"\`; the Explore type where you have it) for lookups and surveys; Opus (\`model: \"opus\"\`) is allowed for research whose answer rests on a long chain of reasoning you must trust. Each hands back a survey of at most about 40 lines citing \`path\` and function names; save each yourself with \`$prd_cmd research append plan-$topic --from <file>\` (or the text; skip it when it fails: no store), never asking a helper to. Read only the files the surveys cite. Decisions, asks, the skeptic pass and the writing stay yours; never run yourself as a subagent."
-# A second send-back always holds the row first, attended or not: the dispatcher never
-# starts a twice-rejected plan, and land (plan-finish.mjs) takes a send-back only on a
-# held row. Then the --auto planner, and an attended one while a go-between is live,
-# files it as a question; an attended one with none asks in its tab.
-hold_first="First flag the row \`hold\`, keeping its other flags (\`$backlog_cmd prd add $topic\` if it has no row, then \`$backlog_cmd prd set $topic flags+=hold\`), attended or not: the dispatcher never starts a twice-rejected plan, and \`land\` takes a send-back only on a held row."
-file_waits="file it as a \`--waits\` question with \`--skeptic <that record's id>\`, send the push line it prints, if it printed one, and wait as above."
-land_held="Land nothing before the answer; rework as it says, land with \`hold\` still on, and say in the report that the topic is held and how to lift it."
-if [[ -n $auto ]]; then
-  second_send_back="A second **send-back** holds the plan for the user. $hold_first Then $file_waits $land_held"
-else
-  second_send_back="A second **send-back** is the user's. $hold_first Then run \`$prd_cmd asks --go-between\` again: on \`live\`, $file_waits On \`none\`, put it to them with AskUserQuestion (its reasons, your recommendation first). $land_held"
-fi
+# The plan's one review pass (skeptic-placement, PRD _The planner's flow_): on Fable for a
+# `design` row (`design-fable` too), else Opus, the row read as the orchestrator prompt
+# reads it; a read that fails counts as no flag.
+plan_row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) || plan_row=""
+plan_model=opus plan_model_name=Opus
+[[ ! $plan_row =~ \"flags\":\[[^]]*\"design(-fable)?\" ]] || { plan_model=fable plan_model_name=Fable; }
 # A store topic's planner (topic.sh): a checkout detached at the trunk, its plan saved
 # to the store, and land finishing it; a repo topic's commits on its plan branch.
 on_what="on branch $plan_prefix$topic (from $trunk)"
@@ -71,8 +65,7 @@ ${checklist_line}\
 ${store_plan_line}\
 - **Don't load the \`write-a-prd\`, \`prd-to-plan\` or \`grill-me\` skills:** they interview and wait for approval; the handbook has their templates.
 - **Check the draft before its skeptic:** \`node $(printf %q "$loops_lib_dir/check-plan.mjs") --plan $plans_dir/$topic-plan.md\` prints a line, with the slice's number, for each slice with no \`Blocked by\` field, naming a file under a running topic's hot files, over its files or \`Check:\` budget, or with a fields error, and exits 1 on any. Fix what it flags and run it once more. A flag still left that you judge wrong, name in the plan for the skeptic with your reason (under the _Decisions_ table); don't keep rerunning. The skeptic leaves those rules to it. Then write the evidence file (below), print the brief (\`$prd_cmd prompt skeptic plan --topic $topic --evidence <file>\`), check the draft against its checklist item by item, fix each miss, and only then brief the skeptic with it.
-- Then run the handbook's _The skeptic pass_ before landing: write an evidence file outside the repo naming the PRD, the plan and the items; \`$prd_cmd prompt skeptic plan --topic $topic --evidence <file>\` prints the brief for one fresh agent on Opus (\`model: "opus"\`); record its answer with \`$prd_cmd skeptic record --kind plan --verdict go|send-back --why "<its one line>" --topic $topic\`, which prints the id. On **go**, act on what it found. On **send-back**, rework the plan and run a fresh skeptic **once more** (one retry). $second_send_back
-- **A \`design\` topic** (its row flagged \`design\`, \`design-fable\` too, in \`$backlog_cmd prd list\`) starts only on a fresh reviewer's go for its current plan, so ask for it yourself: once the plan has landed or been saved and before the report, write an evidence file outside the repo naming the PRD, the plan and the items; \`$prd_cmd prompt skeptic design --topic $topic --evidence <file>\` prints the brief and the plan's hash for one fresh agent on Fable (\`model: "fable"\`); record its answer with \`$prd_cmd skeptic record --kind design --topic $topic --hash <the hash it printed> --verdict go|findings|conflict --why "<its one line>"\`. On **findings**, revise the plan, land or save it again and ask a fresh reviewer again: a go for an older plan doesn't count. On **conflict**, the call is the user's.
+- Then run the handbook's _The skeptic pass_ before landing, **one pass**: write an evidence file outside the repo naming the PRD, the plan and the items; \`$prd_cmd prompt skeptic plan --topic $topic --evidence <file>\` prints the brief for one fresh agent on $plan_model_name (\`model: "$plan_model"\`); record its answer with \`$prd_cmd skeptic record --kind plan --pass 1 --verdict go|findings|redesign --why "<its one line>" --topic $topic\`, which prints the id. On **go**, land. On **findings**, apply each \`fix before build\` finding to the PRD and plan, then land: no second pass. On **redesign** (the approach is wrong), redesign the plan, then run a narrow **pass 2**: the same brief with \`--earlier <a file holding pass 1's answer>\`, one fresh agent on the same model, recorded with \`--pass 2\`; apply what it finds and land on whatever it says: there is no third pass. **A \`your call\` finding is the user's:** put it to them as a card question, \`$prd_cmd ask --card --waits --topic $topic --question "<the finding, its options and your recommendation>" --option "<a>" --option "<b>" --skeptic <that plan record's id>\` (the plan record stands in for the ask skeptic; one question holds every \`your call\` finding of that record), send the push line it prints, if it printed one, run \`$prd_cmd ask --wait <id>\` in the background, with no \`--timeout\`, and land nothing before it prints; then apply the answer and land.
 - Don't file GitHub issues.
 $(report_rule)
 $(bye_line "$(role_doc planner)")

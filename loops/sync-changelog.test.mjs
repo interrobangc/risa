@@ -2,11 +2,11 @@
 // under Unreleased and the trunk's released sections as the trunk has them (RISA-1339).
 // A throwaway git repo in the OS temp dir; the changelog is fictional.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { applyInMerge, rebuildChangelog, resolvesInMerge } from "./sync-changelog.mjs";
+import { applyBudgetsInMerge, applyInMerge, rebuildChangelog, resolvesInMerge } from "./sync-changelog.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const HEAD = "# Changelog\n\nEach release's changes.\n\n";
@@ -118,5 +118,100 @@ describe("applyInMerge", () => {
     save(dir, MAIN, "release v1.1.0");
     expect(resolvesInMerge(dir, "main", "prd/x")).toBe(true);
     expect(resolvesInMerge(dir, "main", "prd/y")).toBe(false);
+  });
+});
+
+// Two topics raising different docs' budgets on adjacent lines of BUDGETS conflict at
+// sync; apply keeps each doc's higher budget (RISA-2250). The budgets are fictional.
+describe("applyBudgetsInMerge", () => {
+  const FILE = "loops/docs-budget.mjs";
+  const CLI = join(import.meta.dirname, "sync-changelog.mjs");
+  const run = (/** @type {string} */ dir, /** @type {string[]} */ ...args) =>
+    execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "T",
+        GIT_AUTHOR_EMAIL: "t@example.com",
+        GIT_COMMITTER_NAME: "T",
+        GIT_COMMITTER_EMAIL: "t@example.com",
+      },
+    });
+  const budgets = (/** @type {Record<string, string>} */ b, tail = "") =>
+    `const KB = 1024;\n\nexport const BUDGETS = {\n${Object.entries(b)
+      .map(([k, v]) => `  "${k}": ${v},`)
+      .join("\n")}\n};\n\nexport const tail = "${tail}";\n`;
+  const BASE = { "alpha.md": "2 * KB", "beta.md": "3000", "gamma.md": "1 * KB + 100" };
+  const save = (/** @type {string} */ dir, /** @type {string} */ text, /** @type {string} */ msg) => {
+    writeFileSync(join(dir, FILE), text);
+    run(dir, "add", FILE);
+    run(dir, "commit", "-qm", msg);
+  };
+  /** A repo whose prd/x and main changed the file from a common base, mid-merge of main into prd/x. */
+  const merging = (/** @type {string} */ branch, /** @type {string} */ trunk) => {
+    const dir = testTempDir("sync-budgets-");
+    run(dir, "init", "-q", "-b", "main");
+    mkdirSync(join(dir, "loops"));
+    save(dir, budgets(BASE), "base");
+    run(dir, "checkout", "-qb", "prd/x");
+    save(dir, branch, "branch raise");
+    run(dir, "checkout", "-q", "main");
+    save(dir, trunk, "trunk raise");
+    run(dir, "checkout", "-q", "prd/x");
+    try {
+      run(dir, "merge", "--no-ff", "--no-commit", "main");
+    } catch {
+      /* the conflict leaves the merge started */
+    }
+    expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
+    return dir;
+  };
+  const resolves = (/** @type {string} */ dir) => {
+    try {
+      execFileSync("node", [CLI, "resolves", dir, "main", "prd/x", FILE], { stdio: "ignore" });
+      return 0;
+    } catch (e) {
+      return /** @type {{ status: number }} */ (e).status;
+    }
+  };
+
+  it("keeps both raises on adjacent docs, staged, so the merge commits it", () => {
+    const dir = merging(
+      budgets({ ...BASE, "alpha.md": "2 * KB + 300" }),
+      budgets({ ...BASE, "beta.md": "3400", "delta.md": "500" }),
+    );
+    expect(resolves(dir)).toBe(0);
+    expect(applyBudgetsInMerge(dir)).toBe(true);
+    expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toBe("");
+    run(dir, "commit", "-q", "--no-edit");
+    expect(run(dir, "show", `HEAD:${FILE}`)).toBe(
+      budgets({
+        "alpha.md": "2 * KB + 300",
+        "beta.md": "3400",
+        "delta.md": "500",
+        "gamma.md": "1 * KB + 100",
+      }),
+    );
+  });
+
+  it("takes the higher budget when both sides raised the same doc", () => {
+    const dir = merging(
+      budgets({ ...BASE, "beta.md": "3 * KB + 200" }),
+      budgets({ ...BASE, "beta.md": "3100" }),
+    );
+    expect(applyBudgetsInMerge(dir)).toBe(true);
+    expect(readFileSync(join(dir, FILE), "utf8")).toBe(budgets({ ...BASE, "beta.md": "3 * KB + 200" }));
+  });
+
+  it("leaves a conflict outside BUDGETS in place, and resolves refuses it", () => {
+    const dir = merging(
+      budgets({ ...BASE, "alpha.md": "2 * KB + 300" }, "branch"),
+      budgets({ ...BASE, "beta.md": "3400" }, "trunk"),
+    );
+    expect(resolves(dir)).not.toBe(0);
+    expect(applyBudgetsInMerge(dir)).toBe(false);
+    expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
+    expect(readFileSync(join(dir, FILE), "utf8")).toContain("<<<<<<<");
   });
 });

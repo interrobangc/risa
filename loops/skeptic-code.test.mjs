@@ -206,4 +206,19 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).toContain("EARLIER-BLOCKER");
     expect(r.out).toContain("round 2");
   });
+
+  it("reads the plan's slice headings at the reviewed tip, not the main checkout's (RISA-2246)", () => {
+    git("checkout", "-q", "-b", "amended", wave2);
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      "# Plan: t\n\n## Slice 1: SLICE-ONE-HEADING\n\n## Slice 3: AMENDED-ON-THE-BRANCH\n",
+    );
+    git("commit", "-q", "-am", "amend the plan");
+    const amended = git("rev-parse", "HEAD");
+    git("checkout", "-q", "prd/t");
+    const r = brief(amended, 1);
+    expect(r.err).toBe("");
+    expect(r.out).toContain("## Slice 3: AMENDED-ON-THE-BRANCH");
+    expect(r.out).not.toContain("SLICE-TWO-HEADING");
+  });
 });

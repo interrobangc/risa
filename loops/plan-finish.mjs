@@ -1,9 +1,13 @@
 // Finishing a plan (RISA-1280): `land plan/<topic>` runs finishPlan before its merge,
 // and for a store topic with no plan branch (its planner's checkout is detached at
 // the trunk) in place of one. A row flagged `draft` finishes only on a skeptic's
-// verdict: the topic's newest plan record made since its draft began (skeptics.mjs
-// planVerdict: used or not, of any age) is a `go`, or a `send-back` with the row
-// flagged `hold` (the planner's second send-back, filed as an ask). A store topic's
+// plan pass (skeptic-placement): the topic's newest plan record made since its draft
+// began (skeptics.mjs planVerdict: used or not, of any age) is a pass-1 `go` or
+// `findings` (applied, then landed), any pass-2 record (the narrow pass after a
+// redesign: there is no third), or a `send-back` with the row flagged `hold` (records
+// written before the one pass). A pass-1 `redesign` refuses: run the narrow second
+// pass (the brief's `--earlier`, recorded `--pass 2`) first. A record with no pass is
+// pass 1. A store topic's
 // (planHome "store": the store holds its PRD or plan)
 // branch may change no file under the plans folder (its plans are the store's, so
 // one there is a leak from before the move). On success the row loses `draft`
@@ -111,14 +115,24 @@ export function finishPlan({
   const flags = row?.flags ?? [];
   const draft = flags.includes("draft");
   const verdict = draft ? planVerdict(skepticDir, topic) : null;
-  const passes = verdict?.verdict === "go" || (verdict?.verdict === "send-back" && flags.includes("hold"));
+  const pass = verdict ? (verdict.pass ?? 1) : null;
+  const passes =
+    pass === 2 ||
+    verdict?.verdict === "go" ||
+    verdict?.verdict === "findings" ||
+    (verdict?.verdict === "send-back" && flags.includes("hold"));
   if (draft && !passes) {
+    if (verdict?.verdict === "redesign")
+      return {
+        ok: false,
+        reason: `${topic}'s plan is a draft: the plan skeptic's pass 1 (${verdict.id}) said redesign. Redesign, then run the narrow second pass (\`${toolCmd.prd} prompt skeptic plan --earlier <file>\`) and record its verdict with --pass 2, then land`,
+      };
     const said = !verdict
       ? "no plan skeptic verdict since its draft began"
       : `the plan skeptic's newest verdict is ${verdict.id}'s ${verdict.verdict}, and the row isn't held`;
     return {
       ok: false,
-      reason: `${topic}'s plan is a draft: ${said}. Run the skeptic (\`${toolCmd.prd} prompt skeptic plan\`) and record its verdict, then land`,
+      reason: `${topic}'s plan is a draft: ${said}. Run the plan pass (\`${toolCmd.prd} prompt skeptic plan\`) and record its verdict, then land`,
     };
   }
   const gate = row && config.planning?.card !== false && (draft || flags.includes("replan"));
