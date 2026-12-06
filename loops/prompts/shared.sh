@@ -97,8 +97,9 @@ override_rule="- **When the user tells you to do one of the backlog session's jo
 # question to them. Only the interactive roles' prompts carry it (backlog, task,
 # researcher, coordinator, an ask-first hotfix); the roles that file asks for a
 # relayer (planner, orchestrator, slice, tender, a run-through hotfix) don't. Its
-# text lives only here, so a change reaches every interactive role at once.
-ask_format_rule="- **The ask format:** before each question to the user (AskUserQuestion, an ask, a question in your text), first explain it in full in text: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off and your pick. Then ask one short question."
+# text lives only here, so a change reaches every interactive role at once. The
+# explanation ends its turn (RISA-2222): the dialog covers text from the same turn.
+ask_format_rule="- **The ask format:** before each question to the user (AskUserQuestion, an ask, a question in your text), first explain it in full in text: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off and your pick. **The explanation is its own message, sent first:** a relayed card goes in it word for word, it lists the options in words, it has no tool call in it, and your turn ends with it (Claude Code's AskUserQuestion dialog hides everything written earlier in the same turn, even in a separate message). Ask on your next turn, unless the user has picked in words by then: one short AskUserQuestion in a reply of its own, never beside long text, that stands alone (the item, its one-line gist and the options readable without the text above, \"full text above\" in the question) so the dialog still pings."
 # role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
 # task.sh): FILE's text under a heading, read as the backlog's --brief is (a
 # `## From the user` heading quotes the user); it dies on an unreadable or empty one.

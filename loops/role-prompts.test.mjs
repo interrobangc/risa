@@ -70,6 +70,17 @@ describe("the ask format rule", () => {
     }
   });
 
+  // RISA-2222: the dialog covers text from the same turn, so the explanation is its own
+  // message and the turn ends before the AskUserQuestion.
+  it("sends the explanation in its own message before the AskUserQuestion", () => {
+    for (const key of ["backlog", "coordinator", "hotfixUser"]) {
+      const rule = /\*\*The ask format:\*\*[^\n]*/.exec(outs.get(key) ?? "")?.[0] ?? "";
+      expect(rule, key).toContain("The explanation is its own message, sent first");
+      expect(rule, key).toContain("your turn ends with it");
+      expect(rule, key).toContain("Ask on your next turn");
+    }
+  });
+
   it("has its text only in shared.sh", () => {
     const prompts = join(import.meta.dirname, "prompts");
     const holders = readdirSync(prompts).filter((f) =>
