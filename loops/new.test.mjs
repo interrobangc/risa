@@ -255,7 +255,7 @@ describe("new.sh slice and the committed plan", () => {
     let r = prdSh("help");
     expect(r.status, r.out).toBe(0);
     expect(r.stdout).toContain("See what's going on");
-    expect(r.stdout).toMatch(/^ {4}land <topic>/m);
+    expect(r.stdout).toMatch(/^ {4}land /m);
     r = prdSh("plan", "w-1");
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("Start its planning session");

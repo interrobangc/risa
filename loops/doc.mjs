@@ -275,11 +275,12 @@ if (isMain(import.meta.url)) {
       process.stdout.write(part);
       process.exit(0);
     }
-    if (!role || role === "help" || role === "--help") {
-      process.stderr.write(
-        `usage: ${toolCommands(config).prd} doc <role> [section]\n  the roles: ${knownRoles(config).join(", ")}\n`,
-      );
-      process.exit(2);
+    const asksHelp = role === "help" || role === "--help" || role === "-h";
+    if (!role || asksHelp || rest[0] === "--help" || rest[0] === "-h") {
+      const usage = `usage: ${toolCommands(config).prd} doc <role> [section]\n  the roles: ${knownRoles(config).join(", ")}\n`;
+      // Asked for help: usage on stdout, exit 0. No role at all is a mistake: stderr, exit 2.
+      (role ? process.stdout : process.stderr).write(usage);
+      process.exit(role ? 0 : 2);
     }
     process.stdout.write(roleDoc(role, { config, root, section: rest.join(" ") || undefined }));
   } catch (e) {

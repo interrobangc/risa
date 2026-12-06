@@ -648,9 +648,8 @@ describe("pnpm prd asks", () => {
   });
 
   it("is in pnpm prd help under its own group", () => {
-    const help = prd(["help"]).stdout;
-    const group = help.slice(help.indexOf("\n  Asks"));
-    expect(group).toMatch(/^\n {2}Asks /);
+    expect(prd(["help"]).stdout).toMatch(/^ {2}Asks /m);
+    const group = ["ask", "asks", "answer"].map((w) => prd([w, "--help"]).stdout).join("");
     for (const c of [
       "ask --topic",
       "--blocks now|soon|no",
@@ -668,7 +667,7 @@ describe("pnpm prd asks", () => {
       "asks --watch",
       "answer <id>",
     ])
-      expect(group.split("\n\n")[0]).toContain(c);
+      expect(group).toContain(c);
   });
 });
 

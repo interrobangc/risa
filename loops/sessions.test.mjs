@@ -1120,7 +1120,7 @@ describe("the inbox session", () => {
     );
   });
 
-  it("pnpm prd help lists it", () => {
-    expect(run("prd.sh", ["help"]).stdout).toMatch(/^ {4}inbox \[--model <m>\] +the inbox agent/m);
+  it("risa inbox --help lists it", () => {
+    expect(run("prd.sh", ["inbox", "--help"]).stdout).toMatch(/^ {4}inbox \[--model <m>\] +the inbox agent/m);
   });
 });
