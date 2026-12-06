@@ -12,9 +12,12 @@
 // branch edited itself still counts. What counts as risky is the check plan's
 // (check-plan.mjs: the project's rules). When every risky file's rule says
 // `"unsynced": "lint"` and no file is shared, there is no refusal and `lint` is true:
-// the landing lints the merge instead of syncing.
+// the landing lints the merge instead of syncing. A guard test (check-plan's GUARD_TESTS)
+// reads files by listing them, so file-disjointness can't see it: the branch changing a
+// guard while dev brought a file it reads, or the reverse, is a refusal too, never a lint
+// (`guards`, RISA-1997); a sync sends the merged tip through CI.
 import { execFileSync } from "node:child_process";
-import { checkPlan } from "./check-plan.mjs";
+import { checkPlan, GUARD_TESTS } from "./check-plan.mjs";
 import { isMain } from "./is-main.mjs";
 
 /** backlog commits these onto dev; two branches sharing them means nothing. */
@@ -28,7 +31,8 @@ const andMore = (items) => (items.length > 1 ? ` and ${items.length - 1} more` :
  * @typedef {{
  *   answered: true, base: string, dev: string, tip: string,
  *   branchFiles: string[], devFiles: string[], commits: string[], drift: boolean,
- *   shared: string[], sharedMarkdown: string[], risky: { file: string, kind: string }[], refusal: string | null,
+ *   shared: string[], sharedMarkdown: string[], risky: { file: string, kind: string }[],
+ *   guards: { test: string, file: string }[], refusal: string | null,
  *   lint: boolean,
  * }} Answered
  */
@@ -37,11 +41,12 @@ const andMore = (items) => (items.length > 1 ? ` and ${items.length - 1} more` :
  * @param {string} repo a checkout that has both refs
  * @param {string} devRef dev's ref there
  * @param {string} tipRef the branch's tip
- * @param {{ plan?: import("./check-plan.mjs").CheckPlan }} [opts] the check plan whose
- *   rules say what is risky (default: this repo's)
+ * @param {{ plan?: import("./check-plan.mjs").CheckPlan, guards?: { test: string, reads: RegExp }[] }} [opts]
+ *   the check plan whose rules say what is risky (default: this repo's), and the guard tests
+ *   (default: GUARD_TESTS)
  * @returns {Answered | Unanswered}
  */
-export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
+export function devBrought(repo, devRef, tipRef, { plan = checkPlan(), guards = GUARD_TESTS } = {}) {
   const git = (/** @type {string[]} */ ...args) =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
@@ -106,7 +111,18 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
       risky.push({ file, kind: rule.kind });
       if (rule.unsynced !== "lint") blocking.push({ file, kind: rule.kind });
     }
-    const lint = !shared.length && risky.length > 0 && !blocking.length;
+    // Guard crossings: one side changed a guard test, the other a file it reads.
+    const theirs = new Set(devFiles);
+    /** @type {{ test: string, file: string }[]} */
+    const crossed = [];
+    for (const g of guards) {
+      const reads = (/** @type {string} */ f) => f !== g.test && g.reads.test(f);
+      if (own.has(g.test) && !theirs.has(g.test))
+        for (const file of devFiles.filter(reads)) crossed.push({ test: g.test, file });
+      if (theirs.has(g.test) && !own.has(g.test))
+        for (const file of branchFiles.filter(reads)) crossed.push({ test: g.test, file });
+    }
+    const lint = !shared.length && risky.length > 0 && !blocking.length && !crossed.length;
     const drift = devFiles.some((f) => !BACKLOG.has(f) && !plan.isCiList(f));
 
     let refusal = null;
@@ -114,6 +130,11 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
     else if (blocking.length) {
       const [first] = /** @type {[{ file: string, kind: string }]} */ (blocking);
       refusal = `${devRef} brought ${first.kind} (${first.file})${andMore(blocking)}`;
+    } else if (crossed.length) {
+      const [first] = /** @type {[{ test: string, file: string }]} */ (crossed);
+      refusal = own.has(first.test)
+        ? `${devRef} brought ${first.file}${andMore(crossed)}, which guard test ${first.test} reads, and the branch changed that guard`
+        : `${devRef} brought guard test ${first.test}, which reads ${first.file}${andMore(crossed)}, which the branch touches`;
     }
     return {
       answered: true,
@@ -127,6 +148,7 @@ export function devBrought(repo, devRef, tipRef, { plan = checkPlan() } = {}) {
       shared,
       sharedMarkdown,
       risky,
+      guards: crossed,
       refusal,
       lint,
     };
