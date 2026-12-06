@@ -370,7 +370,7 @@ export function headroomAccount({
   const reading =
     r.percent === null
       ? "no reading"
-      : `${Math.round(r.percent)}%${r.from ? ` (${r.from}'s record, newer)` : ""}`;
+      : `${Math.round(r.percent)}% used${r.from ? ` (${r.from}'s record, newer)` : ""}`;
   const head = usable.length > 1 ? `the most headroom, ${reading}` : `the one usable, ${reading}`;
   return { account: a, why: `${head}${passed.length ? `; passed over ${passed.join(", ")}` : ""}` };
 }
