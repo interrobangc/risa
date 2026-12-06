@@ -52,6 +52,9 @@
 # stored `dispatch --cap`, else RISA_MAX_PRDS, else 4) PRD worktrees exist at once. Tear down with rm.sh <name>.
 # A new slice cut from its prd branch (not --base) behind trunk prints one line naming
 # the count and `sync`, and is cut as it stands (RISA-1471).
+# A new slice prints one progress line on stderr as each slow step starts (a slot
+# wait, the worktree, the install, a stack, the headless start); stdout is as
+# before (RISA-2288).
 # (start, slice, plan and hotfix wrap this.)
 set -euo pipefail
 # shellcheck source=stack-lib.sh
@@ -219,6 +222,11 @@ fi
 # its headless start line names them (RISA_SLICE_WAITED), so a caller that keeps only
 # the last lines (`| tail`) still reads why the start took long (RISA-2275).
 slice_waits=()
+# A new slice's progress (RISA-2288): one line on stderr as each slow step starts
+# (a slot wait, the worktree, the install, a stack, the headless start), so a
+# caller whose stdout is held (a pipe, a Bash timeout) still reads where it is.
+# Stdout keeps its lines as they were; other kinds print none.
+progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
 
 # The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
 # machine's live slices, across every repo its machine config names, reach the
@@ -239,6 +247,7 @@ if [[ $kind == slice ]] && ! ((restart || continuing)); then
     sb_waited=$(($(date +%s) - sb_t0))
     if [[ -z $sb_said ]]; then
       echo "The machine runs $sb_count live slices (budget $sb_budget; RISA_MAX_SLICES): waiting up to ${sb_max}s for a slot before slice $topic-$n (RISA_SLICE_WAIT)…"
+      progress "waiting for a slice slot ($sb_count of $sb_budget live)"
       sb_said=1
     fi
     if ((sb_waited >= sb_max)); then
@@ -308,6 +317,7 @@ if [[ $kind == plan && $(config_get inbox.planning 2>/dev/null || true) == true 
   fi
 fi
 
+progress "making the worktree $dir"
 if [[ -n $plan_detached ]]; then
   git -C "$main" worktree add --detach "$dir" "$base"
 elif git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
@@ -412,6 +422,7 @@ if has_hook testDb; then
 fi
 
 use_node
+progress "installing (the config's install command)"
 run_project install || {
   ((stack)) && release_slot "$name"
   die "install failed for $name (it stays a worktree without a stack)"
@@ -423,6 +434,7 @@ on_what="on $branch (from $base)"
 if ((stack)); then
   # The hook writes the stack's env files, starts it, migrates and seeds; the
   # slot lease is ours to give back when it fails.
+  progress "bringing up the stack (slot $slot)"
   facts=$(stack_hook stackUp "$dir" --slot "$slot" --base "$base") || {
     release_slot "$name"
     die "stack up failed for $name (it stays a worktree without a stack; $prd stack up $name tries again)"
@@ -448,6 +460,7 @@ if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enab
   ((continuing)) && start_opts+=(--continue)
   waited=""
   for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
+  progress "starting the headless session"
   RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || true
 fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
