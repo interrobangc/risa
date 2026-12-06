@@ -604,15 +604,23 @@ function mergedInto(/** @type {string} */ dir, /** @type {string} */ head, /** @
 }
 
 /**
- * Whether DIR's HEAD is a parent of a merge commit on the topic's PRD branch: the slice's
- * branch merged (a fresh branch, only an ancestor, isn't). False on any error.
+ * Whether DIR's HEAD is a second-or-later parent of a merge commit on the topic's PRD
+ * branch's first-parent chain: the slice's branch merged (a fresh branch, only an ancestor,
+ * isn't, nor is one whose tip a sync merge inside another merged slice names). False on any error.
  */
 export function branchMergedInto(/** @type {string} */ dir, /** @type {string} */ topic) {
   try {
     const git = (/** @type {string[]} */ args) =>
       execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const head = git(["rev-parse", "HEAD"]).trim();
-    const merges = git(["rev-list", "--merges", "--parents", branchKinds().branch("prd", topic), "^HEAD"]);
+    const merges = git([
+      "rev-list",
+      "--first-parent",
+      "--merges",
+      "--parents",
+      branchKinds().branch("prd", topic),
+      "^HEAD",
+    ]);
     return merges.split("\n").some((l) => l.split(" ").slice(2).includes(head));
   } catch {
     return false;
