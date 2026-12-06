@@ -37,6 +37,13 @@ if [[ ${1:-} == --root ]]; then
   echo "$root"
   exit 0
 fi
+# Run from a node_modules install (a git dependency, RISA-2303), where Node strips no
+# types: every node this command starts, itself and its children, preloads the hook that
+# strips Risa's own .ts modules (loops/ts-hook.mjs explains). After the pin, which may
+# run a release instead; once per environment, so a nested `risa` adds no second copy.
+if [[ $root == */node_modules/* && ${NODE_OPTIONS:-} != *"$root/loops/ts-hook.mjs"* ]]; then
+  export NODE_OPTIONS="--import \"$root/loops/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
+fi
 # `risa db migrate --db <url>` (loops/db-cli.mjs) builds a project CI's test hub database
 # from that URL alone, reading no machine config, pin store or hub, so it goes ahead of
 # the lookup and prd.sh (which needs a machine config): the table routes no subcommands,
