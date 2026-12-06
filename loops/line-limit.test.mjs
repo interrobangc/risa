@@ -1,0 +1,113 @@
+// The line check on throwaway repos, through its CLI: a new code file over the limit
+// fails, an existing one pushed past it warns, one already over is left alone, Markdown
+// is not counted, a repo with no trunk skips, and follow-ups names only the pushed-past
+// file. The limit is the default 600 (Risa's own config, which sets none).
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { runGroup, testTempDir } from "./test-temp.mjs";
+
+const SCRIPT = fileURLToPath(new URL("./line-limit.mjs", import.meta.url));
+const { RISA_CONFIG: _config, RISA_CONFIG_FOUND: _found, ...BASE_ENV } = process.env;
+const ENV = {
+  ...BASE_ENV,
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+
+/** Git in REPO through a process group of its own; a failure throws. */
+const git = (repo, ...args) => {
+  const r = runGroup("git", ["-C", repo, ...args], { encoding: "utf8", env: ENV, limit: 30 });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${String(r.stderr ?? "").trim()}`);
+  return String(r.stdout ?? "").trim();
+};
+
+const lines = (n) => Array.from({ length: n }, (_, i) => `const x${i} = ${i};\n`).join("");
+
+/** Write FILES (path -> content) in REPO and commit them as MESSAGE. */
+const commit = (repo, files, message) => {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), content);
+  }
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", message);
+  return git(repo, "rev-parse", "HEAD");
+};
+
+/** A repo on `main` with FILES, then a branch `work` checked out with CHANGES. */
+const repoWith = (files, changes) => {
+  const repo = testTempDir("risa-line-limit-");
+  git(repo, "init", "-q", "-b", "main");
+  const base = commit(repo, { "README.md": "trunk\n", ...files }, "trunk");
+  git(repo, "checkout", "-q", "-b", "work");
+  const head = commit(repo, changes, "work");
+  return { repo, base, head };
+};
+
+const run = (repo, ...args) =>
+  runGroup("node", [SCRIPT, ...args], { cwd: repo, encoding: "utf8", env: ENV, limit: 60 });
+
+describe("line-limit.mjs check", () => {
+  it("fails a new code file over the limit", () => {
+    const { repo } = repoWith({}, { "loops/big.mjs": lines(700) });
+    const r = run(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("loops/big.mjs: 700 lines");
+  });
+
+  it("warns on an existing file pushed past the limit and passes", () => {
+    const { repo } = repoWith({ "loops/grow.test.mjs": lines(550) }, { "loops/grow.test.mjs": lines(650) });
+    const r = run(repo);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("loops/grow.test.mjs: 650 lines");
+  });
+
+  it("leaves a file already over the limit alone", () => {
+    const { repo } = repoWith({ "bin/old.sh": lines(900) }, { "bin/old.sh": lines(950) });
+    const r = run(repo);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("bin/old.sh");
+  });
+
+  it("counts a renamed file against its old path, not as new", () => {
+    const { repo } = repoWith({ "loops/a.ts": lines(900) }, { "notes.txt": "x\n" });
+    git(repo, "mv", "loops/a.ts", "loops/b.ts");
+    git(repo, "commit", "-q", "-m", "rename");
+    const r = run(repo);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("loops/b.ts");
+  });
+
+  it("ignores Markdown over the limit", () => {
+    const { repo } = repoWith({}, { "docs/long.md": lines(900) });
+    const r = run(repo);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("docs/long.md");
+  });
+
+  it("skips with one line in a repo with no trunk", () => {
+    const repo = testTempDir("risa-line-limit-");
+    git(repo, "init", "-q", "-b", "work");
+    commit(repo, { "loops/big.mjs": lines(700) }, "only");
+    const r = run(repo);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("skipped");
+    expect(r.stdout.trim().split("\n")).toHaveLength(1);
+  });
+});
+
+describe("line-limit.mjs follow-ups", () => {
+  it("prints only the pushed-past path", () => {
+    const { repo, base, head } = repoWith(
+      { "loops/grow.mjs": lines(550), "loops/old.mjs": lines(900) },
+      { "loops/grow.mjs": lines(650), "loops/old.mjs": lines(950), "loops/new.mjs": lines(700) },
+    );
+    const r = run(repo, "follow-ups", "--base", base, "--head", head, "--repo", repo);
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim().split("\n")).toEqual(["loops/grow.mjs"]);
+  });
+});
