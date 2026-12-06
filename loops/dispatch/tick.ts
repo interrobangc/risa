@@ -35,7 +35,7 @@ import {
   keptKinds,
   hubConfigured,
   workOffWhy,
-} from "../keep-alive.mjs";
+} from "./keep-alive.mjs";
 import { listReleases } from "../releases.mjs";
 import { answerStep, tagHere, tagStep } from "../tag-proposal.mjs";
 import { moveStep } from "../machine-move.mjs";

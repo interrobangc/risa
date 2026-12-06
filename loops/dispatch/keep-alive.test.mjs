@@ -1,6 +1,6 @@
 // The keep-alive's decision (keep-alive.mjs). Pure: facts in, one decision per kind out.
 import { describe, expect, it } from "vitest";
-import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import {
   KEEP_OPTIONS,
   KEPT_KINDS,
@@ -14,7 +14,7 @@ import {
   remoteNamesOf,
   workOffWhy,
 } from "./keep-alive.mjs";
-import { CAPTAINS } from "./captain.mjs";
+import { CAPTAINS } from "../captain.mjs";
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const decide = (facts = {}) => keepAliveDecision({ processes: [], now: NOW, ...facts });
