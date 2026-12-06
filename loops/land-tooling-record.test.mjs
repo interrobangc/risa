@@ -119,6 +119,22 @@ describe("land.sh's tooling gate reads a passing check record", () => {
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
+  it.each([
+    ["quick", (/** @type {string} */ base) => `quick ${base} --capped slice hand-off`],
+    ["full", () => "full --capped"],
+  ])(
+    "a capped %s pass recorded on the tip runs them and says so: it left tests to CI (RISA-2174)",
+    (_, rest) => {
+      const tip = prdBranch();
+      record(`${tip} ${rest(git("rev-parse", "dev"))}`);
+      const r = land();
+      expect(r.status, out(r)).toBe(0);
+      expect(ran()).toEqual([tip]);
+      expect(out(r)).toContain("was capped");
+      expect(merges()).toEqual(["prd/throwaway-x"]);
+    },
+  );
+
   it("a quick pass on a tip with a merge since the trunk runs them: its check began at the merge", () => {
     prdBranch();
     git("checkout", "-q", "-b", "slice/throwaway-x-1", "dev");

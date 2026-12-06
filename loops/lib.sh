@@ -710,7 +710,10 @@ slice_own_changes() {
 
 # The record is one line: `<sha> full`, or `<sha> quick <base> <why>` for a
 # `check --quick` (typecheck, lint, format and the tests related to
-# the diff since <base>). A bare `<sha>` (older records) reads as full.
+# the diff since <base>). A bare `<sha>` (older records) reads as full. A check whose
+# unit step narrowed past the cap (check-hook.sh, say_capped) adds `--capped` after
+# the mode's fields (`<sha> full --capped`, `<sha> quick <base> --capped <why>`;
+# RISA-2174): a why never begins with `-`.
 
 # exempt_re → the paths that need no check: docs, the tool's own folders while
 # they sit in this repo, and the project's tooling (the config's paths.tooling)
