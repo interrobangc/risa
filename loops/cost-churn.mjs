@@ -59,7 +59,7 @@ export function churnByTopic({ runLog = "", checkLog = "", since, until } = {}) 
     else if (run.flakyFiles.length) c.flaky++;
   }
 
-  for (const e of parseRunLog(runLog ?? "").events) {
+  for (const e of /** @type {Record<string, any>[]} */ (parseRunLog(runLog ?? "").events)) {
     const topic = typeof e.topic === "string" ? e.topic : "";
     if (!topic || !inRange(e.time)) continue;
     if (e.kind === "land-end") {
