@@ -121,6 +121,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_MACHINE_CONFIG=
@@ -292,6 +294,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo/.loops/x
 env RISA_MACHINE_CONFIG=
@@ -368,6 +372,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo/.loops/plan-x
 env RISA_MACHINE_CONFIG=
@@ -433,6 +439,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo/.loops/x-1
 env RISA_MACHINE_CONFIG=
@@ -487,6 +495,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo/.loops/x/sub
 env RISA_MACHINE_CONFIG=
@@ -529,6 +539,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/outside
 env RISA_MACHINE_CONFIG=<root>/machine/listed.json
@@ -573,6 +585,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_CONFIG=<root>/repo/risa.json
@@ -710,6 +724,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_MACHINE_CONFIG=
@@ -728,6 +744,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_MACHINE_CONFIG=
@@ -746,6 +764,8 @@ arg --check-log
 arg <root>/preset
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_CHECK_LOG=<root>/preset
@@ -764,6 +784,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_CHECK_LOG=
@@ -782,6 +804,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/preset
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_BROWSER_FLAKES=<root>/preset
@@ -800,6 +824,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_BROWSER_FLAKES=
@@ -842,6 +868,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg a b
 arg 
 pwd <root>/repo
@@ -1131,6 +1159,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_MACHINE_CONFIG=
@@ -1187,6 +1217,8 @@ arg --check-log
 arg <root>/repo/.loops/.check-times.log
 arg --flake-log
 arg <root>/repo/.loops/.browser-flakes.log
+arg --skeptic-dir
+arg <root>/repo/.loops/.skeptic
 arg x
 pwd <root>/repo
 env RISA_MACHINE_CONFIG=
