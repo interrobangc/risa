@@ -25,7 +25,7 @@ import {
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { prdChange } from "./prd-commands.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -1073,6 +1073,36 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
       expect(land.stderr).toBe("1 test only mentions loops/land.sh: left to CI\n");
       expect(run("loops/gone.sh\nsrc/a.mjs\n").stdout).toBe("full\n\nloops/gone.sh\n");
       expect(run("src/a.mjs\n").stdout).toBe("narrow\n\n\n");
+    } finally {
+      removeTemp(repo);
+    }
+  });
+
+  it("--script-tests with stdin an open pipe that never writes exits 2 with usage; one closed at once reads as empty (RISA-2155)", async () => {
+    const repo = tempDir("check-plan-stdin-");
+    try {
+      execFileSync("git", ["-C", repo, "init", "-q"]);
+      const env = { ...process.env, RISA_STDIN_WAIT_MS: "200" };
+      const child = spawnGroup("node", [CLI, "--script-tests", "--repo", repo], {
+        stdio: ["pipe", "pipe", "pipe"],
+        env,
+        limit: 20,
+      });
+      let stderr = "";
+      child.stderr?.on("data", (d) => (stderr += d));
+      const code = await new Promise((resolve) => child.on("close", resolve));
+      child.stdin?.destroy();
+      expect(code).toBe(2);
+      expect(stderr).toContain("pipe the changed files in");
+      expect(stderr).toContain("usage: check-plan.mjs");
+      const closed = runGroup("node", [CLI, "--script-tests", "--repo", repo], {
+        stdio: ["ignore", "pipe", "pipe"],
+        encoding: "utf8",
+        env,
+        limit: 20,
+      });
+      expect(closed.status).toBe(0);
+      expect(closed.stdout).toBe("narrow\n\n\n");
     } finally {
       removeTemp(repo);
     }
