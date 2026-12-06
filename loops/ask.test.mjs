@@ -4,6 +4,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,10 +15,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { entries as queueEntries } from "./asks-queue.mjs";
+import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
 import { ON_HUB } from "./asks-store.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "./config.mjs";
+import { MIGRATIONS_DIR, connect, migrate } from "./hub-db.mjs";
 import { CONTEXT_SESSION } from "./dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
@@ -368,6 +370,66 @@ describe("ask --card a second time (RISA-2229)", () => {
     expect(again.stderr).toContain("q1");
     expect(existsSync(join(skepticDir, `${second}.used`))).toBe(false);
     expect(queueEntries(asks).map((e) => e.id)).toEqual(["q1"]);
+  });
+
+  it("with the hub too old fails before spending the skeptic record, filing and queueing nothing (RISA-2268)", async () => {
+    // A hub at schema 10, below the asks table's 11: every asks call is HubOld.
+    const files = mkdtempSync(join(root, "migrations-"));
+    // The listing stands alone: test-loops-files.test.mjs reads a listing feeding a copy
+    // in one statement as a loops/ copy.
+    const upTo10 = readdirSync(MIGRATIONS_DIR).filter((f) => Number(f.slice(0, 3)) <= 10);
+    for (const f of upTo10) copyFileSync(join(MIGRATIONS_DIR, f), join(files, f));
+    const folder = join(mkdtempSync(join(root, "old-hub-")), "hub");
+    const db = await connect(`pglite:${folder}`);
+    try {
+      await migrate(db, { dir: files });
+    } finally {
+      await db.end();
+    }
+    const main = mkdtempSync(join(root, "main-"));
+    const asks = join(main, ".loops", ".asks");
+    mkdirSync(asks, { recursive: true });
+    writeFileSync(join(main, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
+    writeFileSync(join(asks, ON_HUB), "");
+    const home = mkdtempSync(join(root, "home-"));
+    const skeptic = recordVerdict(skepticDir, {
+      kind: "ask",
+      verdict: "ask",
+      why: "the user's call",
+      topic: "t",
+      question: TEXT,
+      offers: OFFERS,
+      askerClass: "waits",
+    }).id;
+    const r = fileCard(skeptic, {
+      RISA_ASKS_DIR: asks,
+      HOME: home,
+      RISA_MACHINE_CONFIG: join(home, "machine.json"),
+      RISA_HUB_URL: `pglite:${folder}`,
+      RISA_MACHINE_NAME: "galley",
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("nothing was filed");
+    expect(existsSync(join(skepticDir, `${skeptic}.used`))).toBe(false);
+    expect(queueEntries(asks)).toEqual([]);
+  });
+
+  it("with the hub up refuses while t's card is still in this machine's queue, its skeptic record unspent (RISA-2267)", () => {
+    queuePut(dir, { kind: "question", card: true, topic: "t", text: TEXT }, { machine: "galley" });
+    const skeptic = recordVerdict(skepticDir, {
+      kind: "ask",
+      verdict: "ask",
+      why: "the user's call",
+      topic: "t",
+      question: TEXT,
+      offers: OFFERS,
+      askerClass: "waits",
+    }).id;
+    const r = fileCard(skeptic);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("q1");
+    expect(existsSync(join(skepticDir, `${skeptic}.used`))).toBe(false);
+    expect(filed()).toBe(0);
   });
 
   it("files the redraft after a Steer answer", () => {
