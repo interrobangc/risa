@@ -1,0 +1,40 @@
+// The orchestrator's blocked-by-another-PRD wait is declared (RISA-2293): its bullet
+// (prompts/orchestrator.sh) names a `job watch --for commit:` telling this topic's
+// orchestrator, never a hand-written wait. Rendered on a throwaway sample repo.
+import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { makeRepo } from "./sample-project/repo.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
+
+const root = realpathSync(tempDir("prompt-blocked-wait-"));
+afterAll(() => removeTemp(root));
+
+const main = join(root, "main");
+const PLAN = "# Plan: sample\n\n## Slice 1: One\n\nStack: no · Reads: none · Tests: unit\n";
+makeRepo(main, {
+  files: { "work/plans/sample-plan.md": PLAN, "work/plans/sample-prd.md": "# PRD: sample\n" },
+});
+
+describe("the orchestrator's blocked-by-another-PRD bullet", () => {
+  it("declares its wait on the commit, telling this topic's orchestrator", () => {
+    const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "orchestrator", "sample"], {
+      cwd: main,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        RISA_MACHINE_CONFIG: "",
+        RISA_JOBS_DIR: join(root, "jobs"),
+      },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const bullet = r.stdout
+      .split("\n")
+      .find((l) => l.startsWith("- When a slice is blocked by another PRD's work"));
+    expect(bullet).toBeDefined();
+    expect(bullet).toContain("job watch --for commit:<text> --tell orchestrator:sample`");
+    expect(bullet).toContain("job wait <id>");
+  });
+});
