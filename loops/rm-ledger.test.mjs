@@ -201,7 +201,7 @@ describe("rm.sh keeps the cost ledger on the hub (RISA-560, RISA-1542)", () => {
   }, 120_000);
 
   it("routes risa cost to the report, with a usage line", () => {
-    const help = run("prd.sh", ["help"]);
+    const help = run("prd.sh", ["cost", "--help"]);
     expect(help.stdout).toMatch(/^ {4}cost \[<topic>\] \[--json\] /m);
   });
 });

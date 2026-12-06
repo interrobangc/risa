@@ -1,8 +1,10 @@
-// usage.ts: the help text `risa help` prints (ddd-command-router-1-2), moved word for word
-// from prd.sh's heredoc, and a command's lines of it for `<command> --help`. The text
-// prints eight configured names (Names); nothing else in it varies. Help that changes
-// (RISA-1955) changes here; loops/prd-help.test.mjs holds the output to its golden files,
-// and prd-commands.mjs reads the text's lines to narrow the tests a change to them runs:
+// usage.ts: the help text (ddd-command-router-1-2), moved word for word from prd.sh's
+// heredoc, a command's lines of it for `<command> --help`, and the short list `risa help`
+// prints (RISA-1955): the text's headings and a line per command (summaries), in the
+// text's order. The text prints eight configured names (Names); nothing else in it varies.
+// Help that changes changes here; loops/prd-help.test.mjs holds the short list to its
+// golden files and every line of the text to the list or some command's lines, and
+// prd-commands.mjs reads the text's lines to narrow the tests a change to them runs:
 // keep it one template literal, opened on its first line and closed on a line of its own.
 //
 // `risa help` is a ts command (routes.ts): the front door calls `help` here, through
@@ -17,6 +19,7 @@ import type { Command } from "./commands.ts";
 import { getValue } from "./config.mjs";
 import type { Here } from "./here.ts";
 import { isMain } from "./is-main.mjs";
+import { type Route, routes } from "./routes.ts";
 
 /** The names the text prints: lib.sh's prd_cmd, backlog_cmd, backlog_id_prefix (with its dash), the branch prefixes, and the trunk (TRUNK over the config's). */
 export interface Names {
@@ -93,7 +96,7 @@ export function usage(n: Names): string {
                               exception with its evidence, the landing, the plan's From the user lines and the
                               endings a wake runs; on another machine's wave its record alone; no wave: exit 1
     queue <topic>             put the topic first in the PRD registry and return: the dispatcher takes it next
-                              (or, with none running, says to start one or ${n.prd} start <topic>)
+                              (or, with none running, says to start one or ${n.prd} start <topic>); no options
     plan <topic> [--open] [${n.idPrefix}n …]   a docs-only worktree for writing a PRD and plan; --open starts its
                               planning session here (from a tool call, with no terminal: in a background tab)
                               (it decides, writes both, lands them; few questions)
@@ -204,6 +207,8 @@ export function usage(n: Names): string {
                               (--background: the terminal stays where it is and the selected tab stays selected)
     end [<name>]              end a recorded session, or with no name the calling shell's own (a finished
                               session; ${n.prd} rm ends a finished orchestrator or planner itself); its tab closes
+                              (a name: prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover; TERM, then KILL
+                              after RISA_END_WAIT seconds, 10; a headless session is stopped through claude stop)
     bye [--dry-run] [--json] [--handed <path-or-branch>]...   a session's hand-over check, when the user says
                               just "bye": clean (no uncommitted or unpushed work, worktree, branch, stack, server,
                               running lease, background job or open question of its own left), it prints the hand-off
@@ -246,20 +251,35 @@ export function usage(n: Names): string {
     project-check             the project's own data through the core's readers (the config's paths, tier
                               data, check plan rules, CI lists, role docs, never list, gates, boundary);
                               one line per problem, exit 1 on any; the tooling tests and the check run it first
+    init --name <slug> [--trunk <branch>] [--check <command>] [--prefix prd|slice|plan|hotfix=<prefix>]...
+                              start a project's config in this repo: .risa/config.json (defaults for the rest),
+                              its tier data, backlog, inbox and the skeptic brief's docs when missing, the
+                              .gitignore lines; prints what it can't guess and the commit; writes nothing over a file
+    config migrate [--dry-run]   in the main checkout: move risa.json and its data files into .risa/ (git mv,
+                              staged); one line per move, then the commit; --dry-run: the lines, nothing changed
+    config check              load this repo's config: config ok: <file>, else each problem and exit 2
+    service restart|stop|status [<name>] [--json] [--user]   a service the config declares and this machine
+                              opts into; in a worktree its copy on its own port; stop <name> --user in the main
+                              checkout (only the user stops one); service --help: the details
 
   Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
     job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
                               its own and print its id; --then: a follow-up the runner runs once it ends;
                               --at (HH:MM, an ISO time, +<n>m): waiting until then; --rearm: the tick starts
                               it again, once, after its runner was lost
-    job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start, then wait
+    job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…>   start, then wait
+                              (on a running twin, waits on it); --timeout as wait's: past S seconds exit 75,
+                              the job runs on
     job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]   a wait: checks
                               the condition (commit:<text>, ci:<sha>, review:<topic>, time:<when>, cmd -- <command>)
                               each minute until met, then tells the role (backlog, orchestrator:<topic>,
                               planner:<topic>) in its mailbox; restarted whenever its runner is gone; prints the id
                               and the job wait line to run in the background
+    job watch --stop-for <session> | --stop-from <worktree>   stop each live wait that tells the session
+                              (prd-<topic>, plan-<topic>, backlog), or declared in the worktree; a line per wait
     job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
-    job list [--mine] [--all] [--json]   running, waiting and lost jobs (--all: ended ones too); --mine: yours, in this checkout
+    job list [--mine] [--all] [--json] [--id <id>…]   running, waiting and lost jobs (--all: ended ones too);
+                              --mine: yours, in this checkout; --id (repeatable): only those, ended ones too
     job show <id>             its record's fields and its log's last 30 lines
     job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
                               session too
@@ -369,6 +389,9 @@ export function usage(n: Names): string {
   Workspace (the fleet folder, ~/git/risa-fleet or RISA_WORKSPACE; run from the home folder, where no pin applies)
     workspace migrate --dry-run   each project's move into the fleet folder, each rewrite, what would refuse a
                               real run now and the other files naming an old path; changes nothing
+    workspace migrate         move every project into the fleet folder (refused while anything runs)
+    workspace add <git url> [--name <name>] [--yes]   clone a project, show its Claude hooks, and on your yes
+                              put it in the fleet folder and register it in the machine config
 
   Fleet (every project's state, from the inbox store's digests)
     fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
@@ -449,6 +472,12 @@ export function usage(n: Names): string {
                               (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
                               exit 3 asks (an unknown state, or a merge that isn't its own)
+    landings list [--json] [--project <name>] [--limit <n>] [--no-fetch]   landing reports (what a landing
+                              leaves to try, in the inbox store), newest first; no store home: exit 1
+    landings show <name> [--json] [--project <name>] [--no-fetch]   one report's text
+    landings write --name <stem> --from <file> [--project <name>]   land's write: prints the name written
+                              (a free one; the same text already there: its name); no store home: exit 3
+    landings append <name> --text <line> [--project <name>]   land's append of one line
     review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]
                               Codex's verdict on the branch's open PR into dev (clean, findings, waiting,
                               stale) and its findings; --again asks Codex again, --reply answers a thread
@@ -469,6 +498,135 @@ export function usage(n: Names): string {
                      orchestrator <topic> --resume [--auto]: take over after an interruption
                      slice <topic> <n> --continue: pick up an interrupted slice
 `;
+}
+
+/** The names `help` prints when no config loads: Risa's defaults, the id prefix a placeholder. */
+export const DEFAULT_NAMES: Names = {
+  prd: "risa",
+  backlog: "risa backlog",
+  idPrefix: "<ID>-",
+  prdPrefix: "prd/",
+  slicePrefix: "slice/",
+  planPrefix: "plan/",
+  hotfixPrefix: "hotfix/",
+  trunk: "main",
+};
+
+/** One line per route word (routes.ts's names), written from its entry in the text: the short list's. */
+export function summaries(n: Names): Record<string, string> {
+  return {
+    backlog: `the backlog and the PRD registry (${n.backlog} help lists its commands)`,
+    init: "start a project's config, backlog and docs in this repo",
+    config: "move the config into .risa/ (migrate), or load and check it (check)",
+    research: "notes in the inbox store's research folder: list, show, edit, append",
+    types: "link .risa-types to the pinned release's console types (--check)",
+    landings: "landing reports in the inbox store: list, show, write, append",
+    job: "a long command that outlives its session: start, run, wait, watch, list, stop",
+    service: "a service the config declares: restart, stop, status",
+    report: "send a tooling fault or an inefficiency to this project's backlog session",
+    workspace: "the fleet folder: migrate the projects into it, add one",
+    status: "every worktree, session, the dispatcher, leases, the load and the waits",
+    "status-watch": "status, redrawn every few seconds until Ctrl-C",
+    ready: "the ready-to-land report: link, what it addresses, blockers",
+    watch: "each slice agent's state and the next action; --mark, --handoff, --wait",
+    metrics: "slice, landing and check durations, the flake rate, review findings",
+    land: `merge a ${n.prdPrefix}, ${n.hotfixPrefix} or ${n.planPrefix} branch through its PR; the landing queue`,
+    serve: "a worktree's server in the background",
+    browser: "one browser check, the changed ones, smoke mode or the suite",
+    rm: "remove a worktree, its stack, its test database and, if merged, its branch",
+    stack: "add or remove a worktree's dev stack",
+    gc: "merged slice worktrees and stacks stopped over a day: list, ask, remove",
+    reclaim: "free disk: merged worktrees, Docker volumes and images, build caches",
+    tidy: "leftovers sorted into safe (removed on --yes) and ask (one report)",
+    finish: "end a landed topic's idle sessions, then rm its worktree",
+    ship: "ship a version through the project's hooks, one phase each",
+    cost: "tokens by model per topic, per day, per landed item; import old files",
+    ci: "run a CI tier on request, or the latest verdict for a branch's tip",
+    lease: "run a stress or load script under a check lease",
+    wait: "block until this worktree's check (or a lease kind's holder) is gone",
+    "test-db": "the shared test Postgres: status, up, down, list, use",
+    prompt: "the first prompt for a session, or a skeptic's brief",
+    doc: "a role's doc as its sessions read it, or one section; no role: the roles",
+    "project-check": "the project's own data through the core's readers; a line per problem",
+    queue: "put a topic first in the PRD registry: the dispatcher takes it next",
+    "status-trim": "keep the plan's _Status_ short: move old hand-offs to the history",
+    anchors: "check the plan's anchors (paths and symbols) exist on a ref",
+    dispatch: "the dispatcher: plans, starts and reopens PRDs each minute; the brakes",
+    lander: "a lander wave's state: its slices, exceptions and landing",
+    recover: "after a restart, crash or usage limit: bring everything back, then the agent",
+    down: "before a planned restart: record what's up and stop it all (--stay)",
+    autostart: "the units that run the watchdog at login and every 5 minutes",
+    watchdog: "recover --unattended, only on a reboot or crash",
+    open: "reopen a recorded session in a terminal tab",
+    end: "end a recorded session, or the calling shell's own",
+    bye: "a session's hand-over check when the user says just bye",
+    rotate: "replace an orchestrator's (or your own) session with a fresh one",
+    context: "this session's context size and the limit; --all: every live session",
+    session: "ask the dispatcher for another backlog-kind session; the requests",
+    review: "Codex's verdict on a branch's open PR; ask again, reply, resolve",
+    pr: "push a branch and open (or update) its PR",
+    tier: `the CI tier this worktree's commits propose against a ref (default ${n.trunk})`,
+    "dev-sync": "bring the main checkout's dev up to origin/dev after a GitHub merge",
+    plan: "a docs-only worktree for a PRD and plan; no topic: a planning session here",
+    inbox: "the inbox agent: ideas in plain words become inbox lines",
+    slice: "a slice's worktree (orchestrators run this); --restart its session",
+    home: "which machine is each project's home; take one here",
+    hotfix: `a stackless worktree on ${n.hotfixPrefix}<name> for a fix outside any PRD`,
+    start: "create (or resume) a PRD's worktree and stack",
+    check: "pnpm check, timed and recorded; --quick: the slice check; --times",
+    sync: "merge dev into this PRD branch when its changes need it",
+    tend: "the tender's list: lane problems and the step for each; --mark, --watch",
+    coordinator: "the coordinator: live or none, and its notes on the hub",
+    ask: "file a question past a skeptic, a decision, or a report; --wait for it",
+    asks: "the open asks; dismiss, tidy, relay, hand on, watch",
+    answer: "answer a question by its option's number or in words",
+    skeptic: "record a skeptic's verdict; list them",
+    notice: "post a one-way line for other sessions; list or withdraw them",
+    card: "attach the topic's card to its PRD; --show it",
+    activity: "each live session's state, running commands, jobs and subagents",
+    usage: "the plan's usage limits as the sessions last read them",
+    account: "the machine's Claude accounts: status, setup, use, swap",
+    message: "send a line to another project's backlog session; read and mark this one's",
+    fleet: "every project's state, readiness, machines, claims and queue",
+    db: "the fleet hub's database: migrate, status, state, setup, dumps, roles",
+    release: "mark a shipped release safe on the hub; list them",
+    help: `this list; every command has --help (${n.prd} <command> --help)`,
+  };
+}
+
+/** Each route word and spelling, to its route. */
+const ROUTE_OF = new Map(routes.flatMap((r) => [r.name, ...r.spellings].map((w) => [w, r] as const)));
+
+/** One short-list line: the command, its spellings, its summary. */
+const listLine = (r: Route, summary: string): string => {
+  const label = r.spellings.length ? `${r.name} (${r.spellings.join(", ")})` : r.name;
+  return `    ${label.padEnd(25)} ${summary}`;
+};
+
+/**
+ * The short list `help` prints for N (ending in a newline): the text's first line, then each
+ * section heading and, in the text's order, a line per command at its first entry, an alias
+ * on its command's line; the commands with no entry (help) after a blank line, last.
+ */
+export function shortList(n: Names): string {
+  const sum = summaries(n);
+  const lines = usage(n).split("\n");
+  lines.pop();
+  const out = [lines[0] ?? "", ""];
+  const listed = new Set<string>();
+  for (const line of lines.slice(1)) {
+    const ind = /^ */.exec(line)?.[0].length ?? 0;
+    if (ind < 2 || ind > 4 || line.length === ind) continue;
+    const r = ROUTE_OF.get(line.slice(ind).split(/[ \t]+/)[0] ?? "");
+    if (!r) out.push(line);
+    else if (!listed.has(r.name)) {
+      listed.add(r.name);
+      out.push(listLine(r, sum[r.name] ?? ""));
+    }
+  }
+  const rest = routes.filter((r) => !listed.has(r.name));
+  if (rest.length) out.push("", ...rest.map((r) => listLine(r, sum[r.name] ?? "")));
+  return `${out.join("\n")}\n`;
 }
 
 /** The spellings whose lines are another command's. */
@@ -524,8 +682,8 @@ function print(text: string): boolean {
   return true;
 }
 
-/** `risa help`, `-h`, `--help` (any arguments): the whole text; 141 when the reader has gone, as cat's would. */
-export const help: Command = (_word, _args, facts) => (print(usage(namesOf(facts))) ? 0 : 141);
+/** `risa help`, `-h`, `--help` (any arguments): the short list; 141 when the reader has gone, as cat's would. */
+export const help: Command = (_word, _args, facts) => (print(shortList(namesOf(facts))) ? 0 : 141);
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
