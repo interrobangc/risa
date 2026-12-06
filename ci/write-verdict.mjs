@@ -26,6 +26,12 @@
 //   VERDICT_RERUN    the reports of each shard's one rerun of its failed test files,
 //                    read the same way (none when the check passed or named no failed
 //                    test): every failed test passing there makes the run a flake
+//   VERDICT_PROJECTS the file-to-tier map (`vitest list --filesOnly --json`'s output,
+//                    shard 1's tier-map artifact): with the checkout's durations table
+//                    (ci/test-times.json) setting tiers, a passing run whose tier total
+//                    (the reports' per-file seconds) is over its ceiling is `time`
+//                    (test-times.mjs's tierBreaches); no map or no table: the check
+//                    doesn't run, and the writer says so
 // Each failed test keeps its first failure message (failureMessage: the error's message,
 // then its stack, capped at MAX_MESSAGE), which blame and filing quote in its note.
 // And from the checkout (the run's cwd): the quarantine, the file risa.json's
@@ -39,6 +45,7 @@ import { isMain } from "../loops/is-main.mjs";
 
 import { parseQuarantine } from "./ci-lists.mjs";
 import { VERDICT_VERSION } from "./ci-runs.mjs";
+import { TABLE_FILE, tierBreaches, tierMap } from "./test-times.mjs";
 
 /** Failed tests named before the rest are left to the run's log. */
 export const MAX_TESTS = 50;
@@ -177,6 +184,45 @@ const isFlake = (found, passed) =>
   found.tests.every((t) => passed.has(`${t.file}\0${t.name}`));
 
 /**
+ * Each test file's seconds in vitest's JSON report (its startTime to endTime, to a
+ * tenth), paths relative to `root`; a file without both times is left out.
+ * @param {any} report
+ * @param {string} root
+ */
+export function fileSeconds(report, root) {
+  /** @type {Record<string, number>} */ const out = {};
+  for (const result of report?.testResults ?? []) {
+    if (!Number.isFinite(result.startTime) || !Number.isFinite(result.endTime)) continue;
+    const name = String(result.name ?? "");
+    out[isAbsolute(name) ? relative(root, name) : name] =
+      Math.round((result.endTime - result.startTime) / 100) / 10;
+  }
+  return out;
+}
+
+/**
+ * The verdict's time breaches: one per tier of the durations table whose total in
+ * REPORT is over its ceiling (tierBreaches), each failing, armed, its detail the files
+ * that grew most against the table.
+ * @param {any} report
+ * @param {{ table: import("./test-times.mjs").Table, map: Record<string, string> }} check
+ * @param {string} root
+ */
+function timeBreaches(report, check, root) {
+  return tierBreaches(check.table, check.map, fileSeconds(report, root)).map((b) => ({
+    job: "test",
+    measure: b.tier,
+    seconds: b.total,
+    verdict: "fail",
+    armed: true,
+    detail: [
+      `over the tier's ${b.ceiling} s ceiling; ${b.grew.length ? "grew most against the table:" : "no file grew against the table"}`,
+      ...b.grew.map((g) => `+${g.by} s  ${g.seconds} s  ${g.file}`),
+    ],
+  }));
+}
+
+/**
  * Several vitest JSON reports (one per shard) as one: their test files in turn.
  * One report is itself; none is null.
  * @param {any} reports a report, or a list of them
@@ -221,7 +267,9 @@ export function staticCrash(log) {
  * the branch's: `static` goes in infra.jobs, and the run is `infra` unless its tests
  * failed too (`testOutcome`; without it, a failed test or a missing report), when it
  * is the tests' failure alone (RISA-1541).
- * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, staticLog?: string | null, testOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1] }} run
+ * Given `tierCheck` (the durations table with tiers and the file-to-tier map), a green
+ * run with a tier over its ceiling is `time`, each such tier in time.breaches.
+ * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, staticLog?: string | null, testOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1], tierCheck?: { table: import("./test-times.mjs").Table, map: Record<string, string> } | null }} run
  */
 export function buildVerdict({
   commit,
@@ -240,6 +288,7 @@ export function buildVerdict({
   forcedFlake,
   quarantine,
   ids,
+  tierCheck,
 }) {
   const report = joinReports(reports);
   const rerun = joinReports(reruns);
@@ -257,7 +306,8 @@ export function buildVerdict({
   const unnamed = base === "file" && (!found.tests.length || staticOutcome === "failure" || count < shards);
   const after = base === "file" && rerun ? failuresOf(rerun, job, root) : null;
   const flake = !unnamed && !!after && !after.files.length && isFlake(found, passedOf(rerun, root));
-  const kind = flake ? "flake" : base;
+  const breaches = base === "green" && tierCheck ? timeBreaches(report, tierCheck, root) : [];
+  const kind = flake ? "flake" : breaches.length ? "time" : base;
   const quarantineList = quarantine == null ? [] : parseQuarantine(quarantine, ids);
   return {
     version: VERDICT_VERSION,
@@ -285,7 +335,7 @@ export function buildVerdict({
       notRun: [],
       ...(crash ? { crash } : {}),
     },
-    time: { jobs: [], breaches: [] },
+    time: { jobs: breaches.length ? ["test"] : [], breaches },
     browser: null,
     secondZone: null,
     quarantined: quarantinedOf(report, quarantineList, root),
@@ -339,6 +389,24 @@ function checkoutQuarantine(root) {
   return { text: readFileSync(join(base, path), "utf8"), ids: backlogIds(config) };
 }
 
+/**
+ * The tier check's input: the checkout's durations table, when it sets tiers, and the
+ * file-to-tier map at MAPFILE; else null and why the check doesn't run.
+ * @param {string} root
+ * @param {string | undefined} mapFile
+ */
+function tierCheckInput(root, mapFile) {
+  const tableFile = join(root, TABLE_FILE);
+  const table = readJson(tableFile);
+  if (!table?.tiers || !table.files) return { check: null, why: `${TABLE_FILE} sets no tiers` };
+  if (!mapFile || !existsSync(mapFile)) return { check: null, why: "no file-to-tier map" };
+  try {
+    return { check: { table, map: tierMap(readFileSync(mapFile, "utf8"), root) }, why: "" };
+  } catch (e) {
+    return { check: null, why: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 async function main() {
   const { ciTiers } = await import("./tier-data.mjs");
   const tiers = ciTiers();
@@ -346,6 +414,7 @@ async function main() {
   const tier = tiers.parseCiRef(env.VERDICT_REF ?? "")?.tier ?? tiers.TRUNK_TIER;
   const narrowed = readJson(tiers.NARROWED_FILE);
   const quarantine = checkoutQuarantine(process.cwd());
+  const tierInput = tierCheckInput(process.cwd(), env.VERDICT_PROJECTS);
   const verdict = buildVerdict({
     commit: env.VERDICT_COMMIT ?? "",
     runId: env.VERDICT_RUN_ID ?? "",
@@ -363,10 +432,13 @@ async function main() {
     forcedFlake: readJson(tiers.FORCED_FLAKE_FILE)?.check ?? null,
     quarantine: quarantine.text,
     ids: quarantine.ids,
+    tierCheck: tierInput.check,
   });
   const out = env.VERDICT_OUT || "verdict.json";
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(verdict, null, 2)}\n`);
+  if (tierInput.why) console.log(`tier check not run: ${tierInput.why}`);
+  for (const b of verdict.time.breaches) console.log(`tier ${b.measure} over its ceiling at ${b.seconds} s`);
   if (verdict.infra.crash)
     console.log(`static job crashed (${verdict.infra.crash}): infra, not the branch's`);
   console.log(`verdict: ${verdict.kind} · ${verdict.tier} · ${verdict.commit.slice(0, 8)} -> ${out}`);

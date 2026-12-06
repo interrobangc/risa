@@ -14,7 +14,7 @@ These rules apply to all code changes. Each rule has a reason. When a case is no
    Why: a state with no end after a crash blocks all later work until a human finds and clears it.
 4. **Every loop has a limit.** Every retry, wait and poll has a limit and a defined action for when the limit is hit.
    Why: an unbounded loop hides a failure as a hang and consumes time and resources without reporting anything.
-5. **Test the real path.** Tests sit beside their module, use their own data, and run in seconds. Every boundary has at least one test that runs both sides for real; other tests may stub it.
+5. **Test the real path.** Tests sit beside their module, use their own data, and run in seconds. Every boundary has at least one test that runs both sides for real; other tests may stub it. A project may set a seconds ceiling per test tier in its own durations table, lowered on each refresh and never raised; a CI run over it fails, naming the files that added the time.
    Why: most real failures happen where two parts meet. A boundary that only ever meets stubs passes while the system is broken.
 6. **Commit only tests that guard.** A committed test catches a real bug that no other test catches. A scratch test is one written to explore the code or to prove a point during a change. It is marked as scratch (in Risa, a `*.scratch.test.mjs` file), runs only on its own, and never lands. (RISA-2165 will define these rules in full. Until then, this definition applies.)
    Why: each committed test costs run time and maintenance on every change. Tests that guard nothing slow the suite and hide the ones that matter.
