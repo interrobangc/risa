@@ -69,8 +69,10 @@ export function usage(n: Names): string {
                               dispatcher, a report, inbox lines) and its step (nudge, answer, to-user,
                               to-coordinator, restart, file, ingest) with the line to run
     tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
+    tend --stop-stuck <pid>   stop a stuck dispatcher (TERM, then KILL), only while its lock names it and its tick is stale
     tend --watch              exit printing the keys of items new since it started (every $RISA_TEND_POLL s, 30)
-    coordinator [--json]      the coordinator: live or none, then each open note on the hub (its id, age, text)
+    coordinator [--notes|--json]   the coordinator: live or none, then its open notes' count on the hub
+                              (--notes: each open note, its id, age and text)
     coordinator note <text>   file a thread in flight as a note on the hub (at most 500 characters); prints its id
     coordinator done <id>...  remove those notes (a thread closed)
     ready [topic]             the ready-to-land report: link, what it addresses, blockers
@@ -311,6 +313,7 @@ export function usage(n: Names): string {
                               $RISA_ASK_RELAY_MIN (10) min: send the printed push line, then --wait again
     asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
                               a defaulting one's countdown; then the ones decided for you
+    asks --short              one line on what waits on the user: open questions oldest first, then counts
     asks --done <id>          dismiss one (a read report, a question no longer needed)
     asks --tidy [--json]      tidy the queue (the dispatcher does it each tick): reports expire after
                               $RISA_ASK_REPORT_DAYS (3) days; answered and dismissed asks archive after
@@ -343,7 +346,7 @@ export function usage(n: Names): string {
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               [--pass 1|2]   (plan; 1 by default, 2 only after a pass-1 redesign, no third)
-                              [--tip <full sha> --round 1|2]   (code; the round must be the tip's)
+                              [--topic <t> --tip <full sha> --round 1|2]   (code; the round must be the tip's)
                               record its answer (ask: decide, ask; land: go, no; plan: go, findings,
                               redesign (send-back: records from before); stall: restart, leave, ask; hard: decide, user;
                               code: go, blockers, override: only after a round-2 blockers for the tip, its why
@@ -490,6 +493,7 @@ export function usage(n: Names): string {
                               it): fast-forward, replay unshared backlog commits, or merge; never stops on the inbox
 
   prompt orchestrator|plan|slice <topic> [n|--auto]   the first prompt for a session (prompt backlog: no topic)
+                     backlog [--brief <file> | --no-brief | --guide [<task>]]: the backlog session's (--guide: its rules, or a task's)
                      recover: the recovery agent (${n.prd} recover opens it)
                      tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
                      skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)
