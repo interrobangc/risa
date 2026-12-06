@@ -156,7 +156,9 @@ describe("codex-review verdict", () => {
     expect(pr.reactions.nodes.map((r) => r.content)).toContain("THUMBS_UP");
     const v = verdict(pr);
     expect(v).toMatchObject({ state: "stale", findings: [], headSha: LAST, reviewedSha: FIXED });
-    expect(verdictLine(v)).toBe("codex: stale (last reviewed 2783795, head 70d3d0f): ask again with --again");
+    expect(verdictLine(v)).toBe(
+      "codex: stale (last reviewed 2783795, head 70d3d0f): review --wait asks again itself (or --again)",
+    );
   });
 
   it("is out of credits when Codex's usage-limit comment is its latest word, keeping old findings", () => {

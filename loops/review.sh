@@ -3,18 +3,18 @@
 # head (codex-review.mjs) and the open findings. A clean verdict carries over
 # a dev merge that leaves the PR's diff alone (the three rules there), and
 # commits after it that change only Markdown (lib.sh's docs_re, as land.sh),
-# even while Codex reviews the new head by itself, so a sync needs no new wait;
-# --again asks for a review of the head and waits for that one, and --wait on a
-# stale verdict that doesn't carry asks once by itself (Codex leaves some
-# pushes unreviewed).
+# even while Codex reviews the new head, so a sync needs no new wait; --again
+# asks for a review of the head and waits for that one, and --wait on a stale
+# verdict that doesn't carry asks once per head by itself (Codex reviews a PR's
+# first push by itself, a later push only when asked).
 #
 #   review.sh <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>]… [--resolve <threadId>]…
 #
 #   (no option)        print the verdict and the findings (priority, file:line,
 #                      title, thread link and id)
 #   --json             print the verdict as JSON instead
-#   --again            comment "@codex review" on the PR first (Codex reviews a
-#                      push by itself; this asks again on the same head); with
+#   --again            comment "@codex review" on the PR first (Codex reviews
+#                      a later push only when asked); with
 #                      --wait, it first waits (up to 5 min, REVIEW_TAKE_UP
 #                      seconds) for Codex to take it up, and exits 75 if it never does
 #   --reply <id> <text>  reply on a thread first (before any --resolve, so
@@ -26,7 +26,7 @@
 #   --wait [min]       poll every 60 s (RISA_REVIEW_POLL) until Codex has
 #                      answered on the head (clean, carried or not, or findings), for up to min
 #                      minutes (default 20); a waiting verdict keeps it waiting,
-#                      a stale one (not carried) first asks again once, as
+#                      a stale one (not carried) first asks again once per head, as
 #                      --again (exit 75 if Codex never takes it up), and out of
 #                      credits ends it at once (no review is coming). Run it in
 #                      the background.
@@ -140,15 +140,19 @@ verdict
 if [[ -n $wait ]]; then
   poll=${RISA_REVIEW_POLL:-60}
   deadline=$(($(date +%s) + wait * 60))
-  asked=$again
+  # The head asked about (--again's, or the wait's own ask).
+  asked=""
+  ((!again)) || asked=$(field headSha)
   while [[ $state == waiting || $state == stale ]]; do
-    # Codex leaves some pushes unreviewed (RISA-1766): a stale verdict that
-    # doesn't carry (no review under way, so not waiting) asks again once, as
-    # --again does, and waits for that review; a waiting one waits as it is.
-    if [[ $state == stale ]] && ((!asked)); then
+    # Codex reviews a PR's first push by itself, but a later one only when
+    # asked (RISA-1766): a stale verdict that doesn't carry (no review under
+    # way, so not waiting) asks again once per head, as --again does, and waits
+    # for that review; a push during the wait asks once more for the new head.
+    # A waiting one waits as it is.
+    if [[ $state == stale && $(field headSha) != "$asked" ]]; then
       before=$(field summaryAt)
       ask_again
-      asked=1
+      asked=$(field headSha)
       taken=$(($(date +%s) + take_up))
       say "no review of the head under way and the last verdict doesn't carry: asked Codex to review PR #$number again"
     elif [[ $state == stale && -n ${taken:-} ]] && [[ $(field summaryAt) == "$before" ]] && (($(date +%s) >= taken)); then
