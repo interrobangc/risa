@@ -73,25 +73,25 @@ describe("toolingStep's limits under load", () => {
     // Two full checks overlapping on 16 cores: the 1-minute load at 50, the 5-minute still low.
     const { code, runs } = await step("50.00 14.00 8.00", [50, 18]);
     expect(code).toBe(0);
-    expect(runs.first).toEqual([100_000, 50_000]);
+    expect(runs.first).toEqual([100_000, 300_000]);
     // The load eased by the rerun: it keeps the first run's limits, never lower.
-    expect(runs.rerun).toEqual([100_000, 50_000]);
+    expect(runs.rerun).toEqual([100_000, 300_000]);
   });
 
   it("raises the rerun's limits when the load rose after the first run", async () => {
     const { runs } = await step("12.00 10.00 8.00", [12, 45]);
-    expect(runs.first).toEqual([20_000, 10_000]);
-    expect(runs.rerun).toEqual([100_000, 50_000]);
+    expect(runs.first).toEqual([20_000, 60_000]);
+    expect(runs.rerun).toEqual([100_000, 300_000]);
   });
 
-  it("keeps the 20 s and 10 s limits at an idle load, and an unread reading changes nothing", async () => {
+  it("keeps the 20 s and 60 s limits at an idle load, and an unread reading changes nothing", async () => {
     expect((await step("2.00 3.00 3.00", [3, 2])).runs).toEqual({
-      first: [20_000, 10_000],
-      rerun: [20_000, 10_000],
+      first: [20_000, 60_000],
+      rerun: [20_000, 60_000],
     });
     expect((await step("2.00 3.00 3.00", [null, null])).runs).toEqual({
-      first: [20_000, 10_000],
-      rerun: [20_000, 10_000],
+      first: [20_000, 60_000],
+      rerun: [20_000, 60_000],
     });
   });
 });
