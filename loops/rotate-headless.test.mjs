@@ -4,15 +4,19 @@
 // (`risa research show self-recovery-4-spike`), logging each call. The old and new
 // sessions' pids are real sleeping processes of the test's, so `ps` has a
 // start to read; the stub's `stop` ends the old one. A tab record's rotation
-// is rotate-into.test.mjs's.
+// is rotate-into.test.mjs's. A rotation whose tab iTerm2 doesn't answer (RISA-2298: a
+// stand-in osascript failing -1712) starts headless when it runs through, and stops loudly
+// when it needs someone at its tab; the host is marked hung, with one notice.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { listNotices } from "./notices.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import {
   root,
   main,
+  loops,
   sessions,
   state,
   env,
@@ -21,6 +25,10 @@ import {
   record,
   shown,
   useRotateRepo,
+  liveSession,
+  run,
+  tabEnv,
+  until,
 } from "./rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -197,5 +205,60 @@ describe("rotate-into.sh, headless", () => {
     expect(rec).toMatchObject({ managed: true, auto: true, exit: 0 });
     expect(rec.pid).not.toBe(old);
     for (const k of ["headless", "sessionId", "bgId", "rotating"]) expect(rec).not.toHaveProperty(k);
+  });
+});
+
+describe("rotate.sh, a tab iTerm2 doesn't answer (RISA-2298)", () => {
+  it("rotates a run-through orchestrator headless, saying so; one that asks the user stops, ending nothing; one notice", async () => {
+    // iTerm2 answers, but its `create tab` times out: osascript's -1712 (host.mjs TAB_HUNG).
+    const hungBin = join(root, "hung-bin");
+    mkdirSync(hungBin, { recursive: true });
+    writeFileSync(
+      join(hungBin, "osascript"),
+      "#!/usr/bin/env bash\ncat > /dev/null\necho 'execution error: iTerm got an error: AppleEvent timed out. (-1712)' >&2\nexit 1\n",
+    );
+    chmodSync(join(hungBin, "osascript"), 0o755);
+    const notices = join(root, "hung-notices");
+    const hung = {
+      ...tabEnv,
+      PATH: `${hungBin}:${tabEnv.PATH}`,
+      RISA_NOTICES_DIR: notices,
+      RISA_CLAUDE_BIN: hstub,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_HEADLESS_WAIT: "2",
+    };
+
+    const { s, pid } = await liveSession({ auto: true });
+    const fresh = sleeper();
+    const r = run("prd.sh", ["rotate", "w"], { ...hung, STUB_PID: String(fresh) });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("rotating it headless instead, with no tab");
+    await until(() => {
+      try {
+        return record("prd-w").pid === fresh;
+      } catch {
+        return false;
+      }
+    }, 20_000);
+    await s.done;
+    expect(record("prd-w")).toMatchObject({ headless: "true", auto: true });
+    expect(calls().some((a) => a[0] === "--bg")).toBe(true);
+    expect(readFileSync(join(sessions, "prd-w.log"), "utf8")).toMatch(/start: headless: .*-1712/);
+    expect(existsSync(join(loops, ".tabs-hung")), r.stderr).toBe(true);
+    expect(listNotices(notices)).toHaveLength(1);
+
+    // Not run-through (the plan asks before each landing): it needs the user at its tab.
+    process.kill(fresh);
+    rmSync(state, { recursive: true, force: true });
+    const asks = await liveSession();
+    const u = run("prd.sh", ["rotate", "w"], hung);
+    expect(u.status).toBe(124);
+    expect(u.stderr).toMatch(/-1712.*nothing was ended.*dismiss the iTerm2 dialog, or restart iTerm2/is);
+    expect(spawnSync("kill", ["-0", String(asks.pid)]).status).toBe(0);
+    expect(record("prd-w")).not.toHaveProperty("rotating");
+    expect(listNotices(notices)).toHaveLength(1);
+    process.kill(asks.pid, "SIGTERM");
+    await asks.s.done;
+    expect(pid).not.toBe(asks.pid);
   });
 });

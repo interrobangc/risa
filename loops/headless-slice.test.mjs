@@ -92,7 +92,7 @@ describe("settingsFor a slice", () => {
     const s = settingsFor("prd", base, env);
     expect(s.hooks).toEqual(base.hooks);
     expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/context.mjs");
-    expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice and side/);
+    expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice, side and hotfix/);
   });
 });
 
