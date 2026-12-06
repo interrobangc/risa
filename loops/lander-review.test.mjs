@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { applyResult, newWave } from "./lander-plan.mjs";
+import { applyResult, newWave } from "./dispatch/lander-plan.ts";
 import * as reviewSeam from "./lander-review.mjs";
 import { BIN, commands, sliceCriteria } from "./lander-review.mjs";
 import { askBack, readWave, writeWave } from "./dispatch/lander-store.ts";

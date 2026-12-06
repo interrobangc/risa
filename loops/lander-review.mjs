@@ -1,7 +1,7 @@
 // The lander's diff review record (fix-lander, PRD _The diff review record_): with the Codex
 // mark set, each slice that passed its check gets one Sonnet side session that reads its diff
 // and ends with `risa lander review`; the verdict is kept in the wave record with the head it
-// read, and a new commit on the slice voids it (loops/lander-plan.mjs `reviewFor` decides).
+// read, and a new commit on the slice voids it (loops/dispatch/lander-plan.ts `reviewFor` decides).
 //
 //   steps.review                 starts the review agent (`risa job agent --model sonnet`), and
 //                                stops the slice's review agent of an older head
@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { HubDown } from "./hub-db.mjs";
-import { LINES_KEPT } from "./lander-plan.mjs";
+import { LINES_KEPT } from "./dispatch/lander-plan.ts";
 import {
   LockBusy,
   OtherMachine,

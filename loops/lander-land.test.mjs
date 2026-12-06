@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import * as landSeam from "./lander-land.mjs";
-import { applyResult, newWave } from "./lander-plan.mjs";
+import { applyResult, newWave } from "./dispatch/lander-plan.ts";
 import { readWave, writeWave } from "./dispatch/lander-store.ts";
 import { PRD_SH, doJob, stepWave } from "./lander.mjs";
 import { appendEvent } from "./run-log.mjs";
