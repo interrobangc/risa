@@ -20,6 +20,8 @@
 
 **CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`.
 
+**Line limit:** `checks.lineLimit` (600). `lines:check` fails a new code file over it, warns on one a change pushes past, leaves files already over alone; `risa land` files the split. Both run only where package.json has `lines:check` (Risa's own; a project's pickup comes later).
+
 **Card gate:** `planning.card` (`false`: off).
 
 **Services:** `risa doc services "Declaring and opting in"`.
