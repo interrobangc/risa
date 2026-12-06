@@ -221,7 +221,7 @@ describe("prompt.sh coordinator", () => {
   it("takes no flavor line and no arguments", () => {
     const t = text();
     expect(t.trimEnd().split("\n").at(-1)).toBe(
-      "Run `pnpm prd coordinator --notes`, re-attach your jobs, then start the mailbox watch.",
+      "Run `pnpm prd coordinator --notes`, re-attach your jobs, settle each undone message from `pnpm prd messages`, then start the mailbox watch.",
     );
     const r = prompt(["coordinator", "extra"]);
     expect(r.status).not.toBe(0);
