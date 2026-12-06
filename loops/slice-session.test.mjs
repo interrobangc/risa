@@ -67,6 +67,10 @@ Stack: no · Reads: none · Tests: unit
 ## Slice 4: Fourth
 
 Stack: no · Reads: none · Tests: unit
+
+## Slice 5: Fifth
+
+Stack: no · Reads: none · Tests: unit
 `;
 
 // The stub claude: `--bg` lists a background row with STUB_PID (or fails with
@@ -217,7 +221,10 @@ describe("new.sh slice and slice-session.mjs", () => {
     expect(r.status, r.out).toBe(0);
     expect(existsSync(join(loops, "t-2"))).toBe(true);
     expect(r.stdout).toContain("Worktree t-2 ready");
-    expect(r.stdout).toContain("started headless: slice-t-2 (slice-t-2); spawn no agent for this slice");
+    // No wait: the start line as it was, nothing after it.
+    expect(r.stdout.split("\n")).toContain(
+      "started headless: slice-t-2 (slice-t-2); spawn no agent for this slice",
+    );
     const [bg] = bgCalls();
     expect(bg.configDir).toBe(claudeHome);
     expect(bg.args[bg.args.indexOf("--model") + 1]).toBe("sonnet");
@@ -294,5 +301,25 @@ describe("new.sh slice and slice-session.mjs", () => {
     expect(r.stdout).toMatch(/headless launch failed: .*Workspace not trusted.*; spawn its agent as usual/);
     expect(existsSync(join(loops, ".sessions/slice-t-4.json"))).toBe(false);
     expect(launcher(["live", "t", "4"]).status).toBe(1);
+  });
+
+  it("a start held by a full slice budget says so before started headless, and its last line names the wait", () => {
+    // slice-t-2 is live: a budget of one holds slice 5 for its one-second bound.
+    expect(launcher(["live", "t", "2"]).status).toBe(0);
+    const r = newSh(["slice", "t", "5"], {
+      RISA_LOAD_GATE: "",
+      RISA_LEASES: "",
+      RISA_LOAD_BUSY: "100000",
+      RISA_MAX_SLICES: "1",
+      RISA_SLICE_WAIT: "1",
+      RISA_LOAD_POLL: "1",
+    });
+    expect(r.status, r.out).toBe(0);
+    const lines = r.stdout.split("\n").filter(Boolean);
+    const waitAt = lines.findIndex((l) => /waiting up to 1s/.test(l));
+    const startedAt = lines.findIndex((l) => l.startsWith("started headless: slice-t-5"));
+    expect(waitAt, r.out).toBeGreaterThanOrEqual(0);
+    expect(startedAt, r.out).toBeGreaterThan(waitAt);
+    expect(lines.at(-1)).toMatch(/slice slot/);
   });
 });
