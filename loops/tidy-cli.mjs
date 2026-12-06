@@ -18,7 +18,7 @@
 // testDb facts and orphans, stackLeftovers), `lsof` (processes' working
 // directories and listening ports), `ps` and the backlog's
 // `list --json` and the registry's; it writes nothing. The main checkout is
-// the repo this file is in. Env: TRUNK (dev), RISA_SESSIONS_DIR,
+// the repo this file is in. Env: TRUNK (the configured trunk), RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
 // and lost 3; this sets one for all; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
@@ -262,7 +262,7 @@ export function worktreeFacts({
       gh: (args) => hostGh(args, { cwd: main, timeout: 15_000 }),
     }),
 }) {
-  const trunk = env.TRUNK || "dev";
+  const trunk = env.TRUNK || branchKinds().trunk;
   const loops = join(main, ".loops");
   const backlog = join(HERE, "../backlog/backlog.mjs");
   const planStatus = (/** @type {string} */ topic, /** @type {string} */ dir) => {
@@ -279,7 +279,7 @@ export function worktreeFacts({
       : null;
   };
 
-  // Tips that landed: a merged (non-first) parent of a merge commit on dev.
+  // Tips that landed: a merged (non-first) parent of a merge commit on the trunk.
   const landedTips = new Set(
     lines(git(main, ["log", "--merges", "--format=%P", "-n", "5000", trunk]).out).flatMap((l) =>
       l.split(" ").slice(1),
@@ -359,7 +359,7 @@ export function collectTidyFacts({
   cwdOf = undefined,
   claude = undefined,
 } = {}) {
-  const trunk = env.TRUNK || "dev";
+  const trunk = env.TRUNK || branchKinds().trunk;
   const loops = join(main, ".loops");
   const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, outstanding });
   const byName = new Map(worktrees.map((w) => [w.name, w]));
@@ -470,7 +470,7 @@ export function collectTidyFacts({
   const prdWorktree = (/** @type {string} */ topic) =>
     worktrees.find((w) => w.branch === kinds.branch("prd", topic))?.name ?? null;
   const topics = [...new Set([...(registry ?? []).map((r) => r.topic), ...(prdWorktrees ?? [])])];
-  // The configured trunk, as finish.mjs reads it (tidy's own TRUNK default is dev).
+  // The configured trunk, as finish.mjs reads it.
   const landTrunk = env.TRUNK || kinds.trunk;
   const plain = landedTopics(main, topics, landTrunk);
   const code = landedWithCode(

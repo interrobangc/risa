@@ -325,6 +325,36 @@ describe("a failed process inspection", () => {
   });
 });
 
+describe("no TRUNK set", () => {
+  it("reads the configured trunk: a slice branch merged into main is merged, not kept (RISA-2141)", () => {
+    // A config whose trunk is main, and a main one commit past dev holding slice/u/1.
+    const dir = join(root, "main-trunk");
+    mkdirSync(dir, { recursive: true });
+    const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
+    raw.branches.trunk = "main";
+    raw.branches.protected = (raw.branches.protected ?? []).filter((b) => b !== "main");
+    const config = join(dir, "risa.json");
+    writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
+    const sha = git(main, "commit-tree", "dev^{tree}", "-p", "dev", "-m", "feat(u): slice 1");
+    git(main, "branch", "slice/u/1", sha);
+    git(main, "branch", "main", sha);
+    try {
+      const { TRUNK: _, ...noTrunk } = env;
+      const r = spawnSync(process.execPath, [join(main, "loops/tidy-cli.mjs"), "--json"], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...noTrunk, RISA_CONFIG: config },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const { ask } = JSON.parse(r.stdout);
+      const u1 = ask.find((f) => f.target === "slice/u/1");
+      expect(u1?.why).toMatch(/^no worktree, merged into main:/);
+    } finally {
+      git(main, "branch", "-D", "slice/u/1", "main");
+    }
+  });
+});
+
 describe("a failed stack hook", () => {
   it("skips the stack's leftovers, keeps them as unchecked and lists the rest", () => {
     const before = existsSync(log) ? readFileSync(log, "utf8").length : 0;
