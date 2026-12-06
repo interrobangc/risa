@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.13.1
+
 ### Changes a project may need to act on
 
 - **Job tick prunes ended job records:** A project does nothing; the job tick now removes ended jobs past their keep (done 1 day; failed, stopped, lost 3), through the same `oldJobFiles` that `risa tidy` uses, keeping any that a live job, an unsettled `--then` or a lander `<topic>.jobs` file still names, never pruning a done job whose runner still runs its unsettled `--then`, a job it acts on that tick (so a long-lost `--rearm` or waiting job is re-armed, not deleted) or the jobs a re-armed watch names (RISA-2159)
