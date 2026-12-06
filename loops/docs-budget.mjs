@@ -30,7 +30,7 @@ export const BUDGETS = {
   "orchestrator.md": 5308,
   "planner.md": 9 * KB,
   "principles.md": 5 * KB + 450,
-  "project-config.md": 3 * KB,
+  "project-config.md": 3 * KB + 274,
   "recovery.md": 5 * KB + 690,
   "services.md": 2 * KB + 512,
   "ship.md": 2 * KB + 200,

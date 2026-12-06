@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **New role doc `principles`:** `loops/docs/principles.md` holds the code and planning commandments, one reason per rule, under `## Global code` and `## Global planning` (its last section); `risa doc principles` prints it. A project may add its own rules through `roles.principles.additions`. A project does nothing. (RISA-2322)
+- **New optional key `checks.lineLimit`:** the line limit for a code file (600 when unset), which the line check reads (`loops/docs/project-config.md`, _Line limit_). A project does nothing. (RISA-2325)
 
 ## v0.13.6
 
