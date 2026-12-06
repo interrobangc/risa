@@ -235,7 +235,9 @@ progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
 # says so. A restart (--restart, --continue) takes no new slot; a count that
 # can't be had, RISA_LOAD_GATE=off or RISA_LEASES=off waits for nothing. Slice
 # worktrees whose session record outlived its session never count; the wait line
-# names them, so they can be removed (RISA-2378).
+# names them, so they can be removed (RISA-2378). Each poll re-counts: a slice handed
+# off whose session is idle, waiting for its merge, holds no slot (RISA-2380), so a
+# start goes ahead at the first poll below the budget.
 if [[ $kind == slice ]] && ! ((restart || continuing)); then
   slice_budget() {
     local out
