@@ -208,6 +208,69 @@ describe("costPerItem: standing spend", () => {
   });
 });
 
+describe("costPerItem: the velocity review", () => {
+  const M = 1_000_000;
+  const rows = [
+    row(OPUS, { input: 1 * M }, { line: "slice 1" }), // garden: a feature
+    row(OPUS, { input: 0.5 * M }, { topic: "weeding" }), // a fix topic
+    { ...row(OPUS, { input: 0.2 * M }, { line: "hotfix-roots", topic: "roots" }), kind: "hotfix" },
+    { ...row(OPUS, { input: 0.1 * M }, { line: "side-rake", topic: "rake" }), kind: "side" },
+    { ...row(OPUS, { input: 0.05 * M }, { line: "recover-garden", topic: "garden" }), kind: "recovery" },
+    { ...row(OPUS, { input: 0.4 * M }, { topic: "backlog" }), kind: "backlog" },
+  ];
+  // SAM-8 and SAM-9 have no topic: their landing commits' types decide.
+  const landed = [
+    {
+      day: D1,
+      ids: ["SAM-1", "SAM-2", "SAM-3", "SAM-8", "SAM-9"],
+      types: { "SAM-1": "feat", "SAM-2": "feat", "SAM-3": "feat", "SAM-8": "fix", "SAM-9": "feat" },
+    },
+  ];
+  const itemTopic = { "SAM-1": "garden", "SAM-2": "arbor", "SAM-3": "weeding" };
+  const kinds = { garden: "feature", weeding: "fix", arbor: "design" };
+  const hours = { byClass: { feature: 1, design: 0.5, fix: 0.25, hotfix: 0.25 } };
+  const got = costPerItem({ rows, landed, itemTopic, kinds, hours });
+
+  it("counts feature+design items per working lane-hour, fix items per fix hour, spend with and without standing", () => {
+    expect(round(got.review)).toEqual({
+      featureItems: 3,
+      featureHours: 1.5,
+      featurePerHour: 2,
+      fixItems: 2,
+      fixHours: 0.5,
+      fixPerHour: 4,
+      weighted: 2.25 * M,
+      withoutStanding: 1.85 * M,
+    });
+    const lines = formatItems(got).split("\n");
+    const at = lines.findIndex((l) => l.startsWith("total:"));
+    expect(lines.slice(at - 3, at)).toEqual([
+      "review, feature+design: 3 items in 1.50 working lane-hours, 2.00 per hour",
+      "review, fix: 2 items in 0.50 fix hours (fix topics and hotfixes), 4.00 per hour",
+      "review, spend: 2.25M weighted, 1.85M without standing sessions",
+    ]);
+  });
+
+  it("shows hotfix and side rows on their own lines, recovery under standing-session", () => {
+    expect(round(got.days.map((d) => [d.kind, d.items, d.weighted]))).toEqual([
+      ["fix", 2, 0.5 * M],
+      ["design", 1, 0],
+      ["feature", 2, 1 * M],
+      ["hotfix", 0, 0.2 * M],
+      ["side", 0, 0.1 * M],
+      ["standing-session", 0, 0.45 * M],
+    ]);
+  });
+
+  it("prints — per hour for a range with no working hours", () => {
+    const none = costPerItem({ rows, landed, itemTopic, kinds });
+    expect(none.review).toMatchObject({ featurePerHour: null, fixPerHour: null });
+    const text = formatItems(none);
+    expect(text).toContain("review, feature+design: 3 items in 0.00 working lane-hours, — per hour");
+    expect(text).toContain("review, fix: 2 items in 0.00 fix hours (fix topics and hotfixes), — per hour");
+  });
+});
+
 describe("topicKinds and itemTopics", () => {
   it("reads standing as fix, design as design and the rest as feature, the archive's rows too", () => {
     const table = (...rows) =>
@@ -288,13 +351,14 @@ describe("landedByDay", () => {
       "slice/garden/2",
     );
     commit("2026-03-04T10:00:00Z", "fix(weeding): roots (SAM-3)");
+    // SAM-2's last naming commit is a feat, SAM-3's a fix: each id carries that commit's type.
+    commit("2026-03-04T11:00:00Z", "fix(garden): a bed's edge (SAM-2)");
     expect(landedByDay(repo, "main", { ids: IDS })).toEqual([
-      { day: "2026-03-02", ids: ["SAM-2"] },
-      { day: "2026-03-03", ids: ["SAM-1"] },
-      { day: "2026-03-04", ids: ["SAM-3"] },
+      { day: "2026-03-03", ids: ["SAM-1"], types: { "SAM-1": "feat" } },
+      { day: "2026-03-04", ids: ["SAM-2", "SAM-3"], types: { "SAM-2": "fix", "SAM-3": "fix" } },
     ]);
     expect(landedByDay(repo, "main", { since: "2026-03-03", until: "2026-03-03", ids: IDS })).toEqual([
-      { day: "2026-03-03", ids: ["SAM-1"] },
+      { day: "2026-03-03", ids: ["SAM-1"], types: { "SAM-1": "feat" } },
     ]);
   });
 });
