@@ -27,9 +27,11 @@ const END =
  * The cases, by name. `raised`: what raises it; `before`: what code does before a model is
  * called; `brief`: the lines a wake is given; `again`: for `land-refused`, the causes that pass
  * with time and are run once more with no model.
- * @type {Record<string, { name: string, raised: string, before: string, brief: string, again?: string[] }>}
  */
-export const EXCEPTIONS = Object.freeze({
+export const EXCEPTIONS: Record<
+  string,
+  { name: string; raised: string; before: string; brief: string; again?: string[] }
+> = Object.freeze({
   "red-check": {
     name: "red-check",
     raised: "the check exits non-zero, not 125",
@@ -94,10 +96,16 @@ export const EXCEPTIONS = Object.freeze({
  * What a refused landing does next: "again" (run once more, no model) or "wake".
  * TRIES counts this refusal's runs so far, this one included: refusals by cause for a cause
  * (exit 1), runs ended in 75 for exit 75.
- * @param {{ cause?: string | null, exit: number, tries: number }} r
- * @returns {"again" | "wake"}
  */
-export function landRefusal({ cause, exit, tries }) {
+export function landRefusal({
+  cause,
+  exit,
+  tries,
+}: {
+  cause?: string | null;
+  exit: number;
+  tries: number;
+}): "again" | "wake" {
   if (exit === 75) return tries <= LAND_BUSY_RUNS ? "again" : "wake";
   const again = EXCEPTIONS["land-refused"].again ?? [];
   return cause && again.includes(cause) && tries <= 1 ? "again" : "wake";

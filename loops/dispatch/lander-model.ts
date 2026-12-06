@@ -9,34 +9,39 @@
 // machine's `sessions.landerModel`, else `opus`; for any other row, or none, the record's
 // model, else `opus` (today's answer). A row or a config that can't be read is passed as
 // null and gives today's answer.
-import { landerModelOf } from "./machine.mjs";
+import { landerModelOf } from "../machine.mjs";
 
 /** The model an orchestrator opens on with nothing else to go by. */
 export const ORCHESTRATOR_MODEL = "opus";
 
-/** A model name as a key holds one: a non-empty string, else undefined. @param {unknown} v */
-const nameOr = (v) => (typeof v === "string" && v !== "" ? v : undefined);
+/** A model name as a key holds one: a non-empty string, else undefined. */
+const nameOr = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
 /**
  * Whether the row carries the `lander` flag: as lander.mjs reads it (`lander: true`), or in
- * its `flags` list as the backlog prints it. @param {unknown} row
+ * its `flags` list as the backlog prints it.
  */
-function flagged(row) {
+function flagged(row: unknown): boolean {
   if (!row || typeof row !== "object") return false;
-  const r = /** @type {{ lander?: unknown, flags?: unknown }} */ (row);
+  const r = row as { lander?: unknown; flags?: unknown };
   if (r.lander === true) return true;
   return Array.isArray(r.flags) && r.flags.some((f) => /^lander\b/.test(String(f)));
 }
 
-/**
- * @param {{ row?: unknown, config?: unknown, machine?: import("./machine.mjs").Machine | null,
- *   record?: { model?: string, landerBack?: number } | null }} facts
- * @returns {string}
- */
-export function orchestratorModel({ row, config, machine, record }) {
+export function orchestratorModel({
+  row,
+  config,
+  machine,
+  record,
+}: {
+  row?: unknown;
+  config?: unknown;
+  machine?: import("../machine.mjs").Machine | null;
+  record?: { model?: string; landerBack?: number } | null;
+}): string {
   if (record?.landerBack != null) return ORCHESTRATOR_MODEL;
   if (flagged(row)) {
-    const lander = config && typeof config === "object" ? /** @type {any} */ (config).lander : undefined;
+    const lander = config && typeof config === "object" ? (config as any).lander : undefined;
     return nameOr(lander?.model) ?? nameOr(landerModelOf(machine)) ?? ORCHESTRATOR_MODEL;
   }
   return nameOr(record?.model) ?? ORCHESTRATOR_MODEL;

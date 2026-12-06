@@ -59,7 +59,7 @@
 // rotation alike; a hand start's --model wins), an alias (`sonnet`, `opus`) or a full
 // model id; inboxModelOf reads it, INBOX_MODEL (`sonnet`) without it. The same caveat as
 // hub's. Its `landerModel` (RISA-1884): the machine-wide model of a lander topic's
-// orchestrator (lander-model.mjs; a project's `lander.model` wins), checked as `inboxModel`;
+// orchestrator (dispatch/lander-model.ts; a project's `lander.model` wins), checked as `inboxModel`;
 // landerModelOf reads it, undefined without it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
 //
@@ -533,7 +533,7 @@ export const inboxModelOf = (machine) => machine?.sessions?.inboxModel ?? INBOX_
 
 /**
  * The machine-wide model of a lander topic's orchestrator (`sessions.landerModel`), undefined
- * without one (lander-model.mjs gives the default).
+ * without one (dispatch/lander-model.ts gives the default).
  * @param {Machine | null | undefined} machine
  * @returns {string | undefined}
  */

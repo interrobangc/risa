@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CONFIG_NAME, configProblems } from "./config.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
-import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./lander-exceptions.mjs";
+import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./dispatch/lander-exceptions.ts";
 import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.mjs";
 import {
   LockBusy,
@@ -24,7 +24,7 @@ import {
   withLock,
   writeMarker,
   writeWave,
-} from "./lander-store.mjs";
+} from "./dispatch/lander-store.ts";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -651,7 +651,7 @@ describe("the record on the hub", () => {
 });
 
 describe("the lock", () => {
-  const STORE = join(HERE, "lander-store.mjs");
+  const STORE = join(HERE, "dispatch", "lander-store.ts");
   const lockFile = (/** @type {string} */ dir) => join(dir, "crust.lock");
 
   it("a second withLock from another process throws LockBusy while the first runs, however old the lock file", () => {

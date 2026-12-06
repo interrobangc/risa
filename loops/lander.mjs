@@ -1,6 +1,6 @@
 // The lander's runner (fix-lander, PRD _The steps_ and the tick of _The switch_): it reads the
 // facts, asks loops/lander-plan.mjs `nextSteps` what to do, runs each step's handler and writes
-// the record after every step (loops/lander-store.mjs), so a kill leaves every finished step
+// the record after every step (dispatch/lander-store.ts), so a kill leaves every finished step
 // written. It decides nothing itself: the handlers do what a step says and report.
 //
 //   gatherFacts(wave, deps)        the facts nextSteps reads, from the machine and git
@@ -43,7 +43,7 @@ import {
   readWave,
   withLock,
   writeWave,
-} from "./lander-store.mjs";
+} from "./dispatch/lander-store.ts";
 import { thisMachine } from "./live-backend.mjs";
 import { readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { lockHolder } from "./dispatch/state.ts";

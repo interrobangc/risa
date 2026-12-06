@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digest as checkDigest } from "./check-digest.mjs";
 import { configPath, loadConfig } from "./config.mjs";
-import { readBack, readWave } from "./lander-store.mjs";
+import { readBack, readWave } from "./dispatch/lander-store.ts";
 import { dispatcherRunning, gatherFacts } from "./lander.mjs";
 
 /** The most lines the state prints. */

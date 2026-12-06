@@ -27,7 +27,7 @@ import {
   withLock,
   writeMarker,
   writeWave,
-} from "./lander-store.mjs";
+} from "./dispatch/lander-store.ts";
 import { dispatcherRunning } from "./lander.mjs";
 import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "./machine.mjs";
 import { runLogPath } from "./run-log.mjs";

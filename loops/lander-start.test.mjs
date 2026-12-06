@@ -18,7 +18,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HubDown } from "./hub-db.mjs";
 import { newWave } from "./lander-plan.mjs";
 import { commands } from "./lander-start.mjs";
-import { readMarker, readWave, writeWave } from "./lander-store.mjs";
+import { readMarker, readWave, writeWave } from "./dispatch/lander-store.ts";
 import { claimPending, processOf, readRecord, writeRecord } from "./sessions.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";

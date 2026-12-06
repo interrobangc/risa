@@ -31,7 +31,7 @@ import {
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { newWave } from "./lander-plan.mjs";
 import { commands as startCommands } from "./lander-start.mjs";
-import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.mjs";
+import { readMarker, readWave, writeMarker, writeWave } from "./dispatch/lander-store.ts";
 import { tickAll } from "./lander.mjs";
 import { chooseCommand } from "./open-session.mjs";
 import { readRecord, writeRecord } from "./sessions.mjs";
