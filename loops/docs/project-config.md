@@ -18,12 +18,12 @@
 
 **Stale stacks:** `hooks.migrationsBehind <dir>` fails a trailing stack; `serve`, browser checks, `recover` refuse, naming `commands.datastoreReset`.
 
-**CI flakes:** `backlog.flakeTopic`, else the first registered: `fixes-test`, `fixes-tooling`.
+**CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`.
 
-**Card gate:** `planning.card`: `false` disables it.
+**Card gate:** `planning.card` (`false`: off).
 
 **Services:** `risa doc services "Declaring and opting in"`.
 
-**CI's prior verdict:** `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the commit (or a same-tree parent): no suite runs. Copy `ci.yml`'s `prior` job (`actions: read`, `fetch-depth: 2`, Risa's pinned tag in `$RUNNER_TEMP/risa`), then `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"`, given `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`, uploaded as `verdict` if `found == 'true'`, else test jobs.
+**CI's prior verdict:** `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the commit (or same-tree parent): no suite runs. Copy `ci.yml`'s `prior` job (`actions: read`, `fetch-depth: 2`, Risa's pinned tag in `$RUNNER_TEMP/risa`), then `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"`, given `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`, uploaded as `verdict` if `found == 'true'`, else test jobs.
 
-**Console types:** `risa types link` links git-ignored `.risa-types` to the pin's types (relinked as the pin moves); import view rows and `createReader` from `.risa-types/hub-read.mjs` and JSON shapes (`import type`) from `.risa-types/json.mjs` (non-core digest and ask fields optional). Check: `risa types link --check`. Test hub: `risa db migrate --db <postgres: url>`; PGlite: `migrate(query, { exec })` from `.risa-types/hub-migrate.mjs`. In CI: `git clone --depth 1 --branch v<pin> https://github.com/interrobangc/risa.git <R>` (`<R>`: `~/.risa/releases/v<pin>`), in it `peersCommand`'s npm install (`postgres`, `loops/install.mjs`), then `<R>/bin/risa types link` and for a test hub `… db migrate --db <url>` (no machine config).
+**Console types:** `risa types link` links git-ignored `.risa-types` to the pin's types (relinked as the pin moves); import view rows and `createReader` from `.risa-types/hub-read.mjs` and JSON shapes (`import type`) from `.risa-types/json.mjs` (non-core digest and ask fields optional). Check: `risa types link --check`. Test hub: `risa db migrate --db <postgres: url>`; PGlite: `migrate(query, { exec })` from `.risa-types/hub-migrate.mjs`. In CI: `git clone --depth 1 --branch v<pin> https://github.com/interrobangc/risa.git <R>` (`<R>`: `~/.risa/releases/v<pin>`), in it `peersCommand`'s npm install (`postgres`, `loops/install.mjs`), then `<R>/bin/risa types link` and for a test hub `<R>/bin/risa db migrate --db <url>` (no machine config).
