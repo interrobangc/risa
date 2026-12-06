@@ -16,7 +16,7 @@ One contained fix in its own worktree, outside the PRD rules and cap: `.loops/ho
 **Two modes**, by its starter (`{{prd}} hotfix --by`, recorded; default `user` from a terminal, else `agent`; `--by user` at the user's ask):
 
 - **Ask-first** (the user's): asks before each slow or shared-state step; `--force`, `--no-review` or a test run past the named ones only on their word (`--by-user`). On their word it runs through (their word answers "PR or local?"), process, implementation and bug-fix questions to the coordinator (with `coordinator: none`, the user), design ones to the user.
-- **Run-through** (any other): with no `--item`, files an urgent item its commits cite (the coordinator ships it); runs every step itself; any question past its code, design too, to its starter, never the user; `--force` or `--no-review` takes a land skeptic's go (`--skeptic <id>`), never `--by-user`.
+- **Run-through** (any other): with no `--item`, files an urgent item its commits cite; runs every step itself; questions past its code, design too, to its starter, never the user; `--force` or `--no-review` needs a land skeptic's go (`--skeptic <id>`); done, runs `bye` on its starter's go.
 - **Either**, told to do the backlog session's or coordinator's job, talks it over first.
 
 - **Talk it through first** on a judgement call: summarise, then ask with AskUserQuestion or, while `{{prd}} asks --go-between` prints `live`, file it past the skeptic (`{{prd}} prompt skeptic ask`) and wait.
