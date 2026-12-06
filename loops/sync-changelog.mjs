@@ -16,8 +16,16 @@
 // sides have `## Unreleased`, and the branch changed nothing outside it since the merge
 // base. land.sh's drift check then syncs (`sync --force`) over a CHANGELOG conflict
 // instead of refusing (RISA-1765).
+//
+// `apply` settles loops/docs-budget.mjs too (RISA-2250): two topics raising different
+// docs' budgets on adjacent lines of its BUDGETS conflict. When that file is
+// conflicted and its only conflict is inside BUDGETS, apply writes each doc's higher
+// budget from the two sides, every key from either side kept, and stages it; any other
+// conflict in it stays. `resolves <repo> <trunk> <branch> loops/docs-budget.mjs` exits
+// 0 when that rebuild settles a merge of TRUNK into BRANCH.
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { isMain } from "./is-main.mjs";
@@ -174,14 +182,175 @@ export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
   return o.body.every((l) => !l.trim() || kept.has(l.trimEnd()));
 }
 
+export const BUDGETS_FILE = "loops/docs-budget.mjs";
+const BUDGETS_OPEN = /^export const BUDGETS = \{\s*$/;
+const BUDGET_LINE = /^\s*"?([\w.-]+)"?\s*:\s*(.+?),?\s*$/;
+const HOLE = "// risa: BUDGETS here";
+
+/**
+ * TEXT's BUDGETS block cut out: the text with one placeholder line in its place, and
+ * the entries as [key, expr, bytes]. Null when there is no block or a line in it isn't
+ * a plain budget (a number, KB, + and *).
+ * @param {string} text
+ * @returns {{ outside: string, entries: [string, string, number][] } | null}
+ */
+function cutBudgets(text) {
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => BUDGETS_OPEN.test(l));
+  if (at < 0) return null;
+  const end = lines.findIndex((l, i) => i > at && l.trimEnd() === "};");
+  if (end < 0) return null;
+  /** @type {[string, string, number][]} */
+  const entries = [];
+  for (const l of lines.slice(at + 1, end)) {
+    if (!l.trim()) continue;
+    const m = BUDGET_LINE.exec(l);
+    const bytes = m ? budgetBytes(m[2] ?? "") : null;
+    if (!m || bytes === null) return null;
+    entries.push([m[1] ?? "", m[2] ?? "", bytes]);
+  }
+  return { outside: [...lines.slice(0, at + 1), HOLE, ...lines.slice(end)].join("\n"), entries };
+}
+
+/**
+ * The bytes a budget expression names (`3 * KB + 512`), or null for anything else.
+ * @param {string} expr
+ */
+function budgetBytes(expr) {
+  let sum = 0;
+  for (const term of expr.split("+")) {
+    let product = 1;
+    for (const f of term.split("*")) {
+      const t = f.trim();
+      if (t === "KB") product *= 1024;
+      else if (/^\d+$/.test(t)) product *= Number(t);
+      else return null;
+    }
+    sum += product;
+  }
+  return sum;
+}
+
+/**
+ * Git's three-way merge of OURS and THEIRS from BASE (git merge-file), or null when
+ * it conflicts or can't run.
+ * @param {string} ours @param {string} base @param {string} theirs
+ */
+function mergeText(ours, base, theirs) {
+  const dir = mkdtempSync(join(tmpdir(), "risa-budgets-"));
+  try {
+    const paths = [
+      ["ours", ours],
+      ["base", base],
+      ["theirs", theirs],
+    ].map(([name, text]) => {
+      const path = join(dir, name ?? "");
+      writeFileSync(path, text ?? "");
+      return path;
+    });
+    return execFileSync("git", ["merge-file", "-p", ...paths], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * docs-budget.mjs as a merge of BRANCH and TRUNK (from BASE) should leave it: git's
+ * merge outside BUDGETS, which must be clean, and in BUDGETS each doc's higher budget
+ * from the two sides, every key from either side kept, sorted. Null when the file
+ * outside BUDGETS conflicts or a side's BUDGETS can't be read.
+ * @param {{ branch: string, trunk: string, base: string }} sides
+ * @returns {string | null}
+ */
+export function rebuildBudgets({ branch, trunk, base }) {
+  const b = cutBudgets(branch);
+  const t = cutBudgets(trunk);
+  const o = cutBudgets(base);
+  if (!b || !t || !o) return null;
+  const outside = mergeText(b.outside, o.outside, t.outside);
+  if (outside === null || outside.split("\n").filter((l) => l === HOLE).length !== 1) return null;
+  /** @type {Map<string, [string, number]>} */
+  const best = new Map();
+  for (const [key, expr, bytes] of [...b.entries, ...t.entries]) {
+    const had = best.get(key);
+    if (!had || bytes > had[1]) best.set(key, [expr, bytes]);
+  }
+  const block = [...best.keys()]
+    .sort()
+    .map((key) => `  "${key}": ${best.get(key)?.[0]},`)
+    .join("\n");
+  return outside.replace(HOLE, block);
+}
+
+/**
+ * Mid-merge in DIR: when docs-budget.mjs is conflicted and rebuildBudgets settles it,
+ * write it and stage it. Returns whether it did.
+ * @param {string} dir @param {string} [file]
+ */
+export function applyBudgetsInMerge(dir, file = BUDGETS_FILE) {
+  const git = (/** @type {string[]} */ ...args) =>
+    execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  try {
+    if (!git("diff", "--name-only", "--diff-filter=U", "--", file)) return false;
+    const base = show(dir, git("merge-base", "HEAD", "MERGE_HEAD"), file);
+    const text = rebuildBudgets({
+      branch: show(dir, "HEAD", file),
+      trunk: show(dir, "MERGE_HEAD", file),
+      base,
+    });
+    if (text === null) return false;
+    writeFileSync(join(dir, file), text);
+    git("add", "--", file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether applyBudgetsInMerge would settle FILE in a merge of TRUNK into BRANCH (revs
+ * in REPO).
+ * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
+ */
+export function budgetsResolveInMerge(repo, trunk, branch, file = BUDGETS_FILE) {
+  let baseRev;
+  try {
+    baseRev = execFileSync("git", ["-C", repo, "merge-base", branch, trunk], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return false;
+  }
+  const sides = {
+    branch: show(repo, branch, file),
+    trunk: show(repo, trunk, file),
+    base: show(repo, baseRev, file),
+  };
+  return rebuildBudgets(sides) !== null;
+}
+
 if (isMain(import.meta.url)) {
-  const [cmd, dir, trunk, branch] = process.argv.slice(2);
+  const [cmd, dir, trunk, branch, file] = process.argv.slice(2);
   if (cmd === "resolves" && dir && trunk && branch) {
-    process.exit(resolvesInMerge(dir, trunk, branch) ? 0 : 1);
+    const ok =
+      file === BUDGETS_FILE ? budgetsResolveInMerge(dir, trunk, branch) : resolvesInMerge(dir, trunk, branch);
+    process.exit(ok ? 0 : 1);
   }
   if (cmd !== "apply" || !dir) {
-    console.error("usage: sync-changelog.mjs apply <dir> | resolves <repo> <trunk> <branch>");
+    console.error(
+      `usage: sync-changelog.mjs apply <dir> | resolves <repo> <trunk> <branch> [CHANGELOG.md|${BUDGETS_FILE}]`,
+    );
     process.exit(2);
   }
   if (applyInMerge(dir)) console.log("CHANGELOG.md: kept the branch's Unreleased lines under Unreleased");
+  if (applyBudgetsInMerge(dir)) console.log(`${BUDGETS_FILE}: kept each doc's higher budget from both sides`);
 }
