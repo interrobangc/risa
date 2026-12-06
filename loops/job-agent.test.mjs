@@ -28,6 +28,8 @@ import {
   stopHook,
   stopLostAgent,
   tabLine,
+  outsideName,
+  OUTSIDE_NAME_MAX,
 } from "./job-agent.mjs";
 import { readRecords } from "./job.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -126,6 +128,21 @@ describe("tabLine", () => {
     );
     expect(tabLine({ ...o, machineConfig: "" })).toContain("RISA_MACHINE_CONFIG='' ");
     expect(tabLine(o)).not.toContain("RISA_MACHINE_CONFIG");
+  });
+
+  it("goes by its label to the outside, keeping side-<id> as session.sh's name (RISA-2206)", () => {
+    const line = tabLine({ ...o, label: "triage the inbox" });
+    expect(line).toContain("--remote-control 'triage the inbox' ");
+    expect(line).toContain("session.sh' 'side-j-1' --kind side");
+    expect(tabLine({ ...o, label: "" })).toContain("--remote-control 'side-j-1' ");
+    expect(tabLine(o)).toContain("--remote-control 'side-j-1' ");
+  });
+
+  it("cleans a label with a newline or past the limit into one short line", () => {
+    expect(tabLine({ ...o, label: "fix it\nnow" })).toContain("--remote-control 'fix it now' ");
+    expect(outsideName(" \n\t ", "side-j-1")).toBe("side-j-1");
+    const long = outsideName("x".repeat(200), "side-j-1");
+    expect(long).toBe("x".repeat(OUTSIDE_NAME_MAX));
   });
 });
 
@@ -389,7 +406,8 @@ describe("risa job agent", () => {
     expect(tab).toContain(`side-${id}`);
     expect(tab.at(-1)).toMatch(/^exec bash \S+\/side-[^/]+\.launch$/);
     const rec = c.session(id);
-    expect(rec).toMatchObject({ kind: "side", model: "opus", remote: `side-${id}` });
+    // The record (found by side-<id>) keeps the label as given; the outside sees the label (RISA-2206).
+    expect(rec).toMatchObject({ kind: "side", model: "opus", remote: "count" });
     expect(rec.headless).toBeFalsy();
     const call = c.calls().find((x) => x.job === id);
     // The caller's machine config reaches it through the tab's line, and the usage hooks' variable.
@@ -404,7 +422,7 @@ describe("risa job agent", () => {
     expect(call.args.at(-1)).toBe(agentPrompt("Count the fixtures.", id));
     const arg = (/** @type {string} */ flag) => call.args[call.args.indexOf(flag) + 1];
     expect(arg("--model")).toBe("opus");
-    expect(arg("--remote-control")).toContain(`side-${id}`);
+    expect(arg("--remote-control")).toBe("count (project)");
     // Its settings carry the job's result writer as a Stop hook.
     expect(arg("--settings")).toContain('job-agent.mjs\\" stop-hook');
     // And the usage readers (the status line, the StopFailure hook) and the context watch.
