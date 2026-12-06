@@ -161,7 +161,7 @@ export const OUTSIDE_NAME_MAX = 60;
  */
 export function outsideName(label, session) {
   const one = String(label ?? "")
-    .replace(/[\x00-\x1f\x7f]+/g, " ")
+    .replace(/\p{Cc}+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
   return one ? one.slice(0, OUTSIDE_NAME_MAX).trimEnd() : session;
