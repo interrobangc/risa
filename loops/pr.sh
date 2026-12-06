@@ -32,7 +32,9 @@
 # branch whose registry row is `standing`, `backlog prd show <topic> --json`): there
 # it then comments "@codex review" on the PR once, as `review --again` does without
 # waiting (a failed comment warns; the PR stays open), and `review <topic> --wait`
-# waits for the verdict. A topic's branch (no row, or a row unread, counts as one)
+# waits for the verdict; it says a push needs that review only when the PR's
+# verdict doesn't carry to the head (lib.sh, pr_verdict), else names the verdict
+# that carries (RISA-2252). A topic's branch (no row, or a row unread, counts as one)
 # asks nothing: its code review gates the wave (`risa prompt skeptic code`).
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
@@ -194,4 +196,18 @@ if host_cli gh pr comment -R "$repo" "${number:-$url}" --body "@codex review" >/
 else
   echo "warning: couldn't ask Codex to review $which: run \`${prd_cmd} review ${branch#"$prd_prefix"} --again\`" >&2
 fi
-echo "a new push needs a Codex review (a clean verdict carries over a plain dev merge); ${prd_cmd} review ${branch#"$prd_prefix"} --wait (in the background) waits for it, and asks for it when the verdict doesn't carry"
+# A verdict that is clean on the head (codex-review.mjs's carried: over plain dev
+# merges and docs-only commits) needs no new review: say which (RISA-2252). A new
+# PR, or a state gh can't read, has none.
+carries=""
+[[ -z $number ]] || carries=$(pr_verdict "$number" 2>/dev/null | CODEX_MJS="$loops_lib_dir/codex-review.mjs" node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  const { verdictLine } = await import(process.env.CODEX_MJS);
+  let v;
+  try { v = JSON.parse(readFileSync(0, "utf8")); } catch { process.exit(0); }
+  if (v.state === "clean") console.log(verdictLine(v));') || carries=""
+if [[ -n $carries ]]; then
+  echo "no new Codex review needed: the verdict carries ($carries)"
+else
+  echo "a new push needs a Codex review (a clean verdict carries over a plain dev merge); ${prd_cmd} review ${branch#"$prd_prefix"} --wait (in the background) waits for it, and asks for it when the verdict doesn't carry"
+fi

@@ -1590,6 +1590,69 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     expect(readFileSync(name, "utf8")).toMatch(new RegExp(`^pid=${pid}$`, "m"));
   });
 
+  // staleWithJoiner(wt, extra) → a lease of worktree wt whose holder was killed
+  // while a joiner (a live sleep) runs on, as its slot and the joiner's pid.
+  const staleWithJoiner = async (wt, extra) => {
+    const a = start(["hold", "browser", "--worktree", wt, "--label", "suite"], extra);
+    await until(() => holdLine(a));
+    const n = holdLine(a)[1];
+    const pid = String(spawnGroup("sleep", ["30"]).pid);
+    expect(cli(["take", "browser", "--worktree", wt, "--pid", pid], extra).status).toBe(0);
+    a.child.kill("SIGKILL");
+    await a.exit;
+    return { n, pid };
+  };
+  // overUnderOwn(wt, n, extra) → a bash that sources lease.sh, takes worktree
+  // wt's group lock as a --worktree take does, then takes over lease n.
+  const overUnderOwn = (wt, n, extra, wait = "") => {
+    const script =
+      'source "$1"; lease_group="worktree:$2"; lease_group_lock browser || exit 9; ' +
+      `${wait} lease_take_over browser "$3"; lease_group_unlock`;
+    const child = spawnGroup("bash", ["-c", script, "over-own", LEASE_SH, wt, n], {
+      env: { ...env, ...extra },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const p = { child, err: "" };
+    child.stderr.on("data", (d) => (p.err += d));
+    p.exit = new Promise((r) => child.once("exit", (code, signal) => r(code ?? signal)));
+    return p;
+  };
+  const lockDirs = (kindDir) => readdirSync(kindDir).filter((f) => /^\.(group-|takeover)/.test(f));
+
+  it("holds the stale lease's group lock through a hand-over by a take holding its own (RISA-2266)", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "1", RISA_BROWSER_LEASES: join(root, "over-other") };
+    const marker = join(root, "over-other-pause");
+    const { n, pid } = await staleWithJoiner("wt-other-b", extra);
+    const t = overUnderOwn("wt-other-a", n, { ...extra, [PAUSE_VAR]: `hand:${marker}` });
+    await until(
+      () => existsSync(marker),
+      10_000,
+      () => t.err,
+    );
+    const r = start(["release", "browser", "--pid", pid], extra);
+    await sleep(POLLS);
+    expect(r.child.exitCode).toBe(null); // the joiner's release waits out the hand-over
+    writeFileSync(`${marker}.go`, "");
+    expect(await t.exit, t.err).toBe(0);
+    expect(await r.exit).toBe(0);
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, n))).toBe(false); // no stale owner
+    expect(lockDirs(extra.RISA_BROWSER_LEASES)).toEqual([]);
+  });
+
+  it("finishes two takes that each take over the other's group's stale lease (RISA-2266)", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "over-cross") };
+    const a = await staleWithJoiner("wt-cross-a", extra);
+    const b = await staleWithJoiner("wt-cross-b", extra);
+    const meet = join(root, "over-cross-meet");
+    mkdirSync(meet);
+    const wait = `touch "${meet}/$2"; for ((i = 0; i < 1000; i++)); do [[ -e ${meet}/wt-cross-a && -e ${meet}/wt-cross-b ]] && break; sleep 0.01; done; ((i < 1000)) || exit 8;`;
+    const x = overUnderOwn("wt-cross-a", b.n, extra, wait);
+    const y = overUnderOwn("wt-cross-b", a.n, extra, wait);
+    expect(await x.exit, x.err).toBe(0);
+    expect(await y.exit, y.err).toBe(0);
+    expect(lockDirs(extra.RISA_BROWSER_LEASES)).toEqual([]);
+  });
+
   it("reads the results since a killed holder's lease was taken while a joiner runs on", async () => {
     const log = join(root, "join-run-log.jsonl");
     const extra = { RISA_BROWSER_LEASES: join(root, "join-from"), RISA_RUN_LOG: log };

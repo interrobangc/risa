@@ -784,8 +784,18 @@ ${body}
 `;
 }
 
+/** The fix topics' rules, under the config's plans folder. */
+const FIXES_RULES = "plans/fixes-rules.md";
+
+/** A fix topic: `fixes-*` (`plans/fixes-rules.md`). @param {string | null | undefined} topic */
+export const isFixTopic = (topic) => /^fixes-[\w.-]+$/.test(topic ?? "");
+
+/** The topic an ask's evidence names on a `Topic: <t>` line, else null. @param {string} evidence */
+export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(evidence)?.[1] ?? null;
+
 /**
- * The brief for a fresh skeptic. Pure.
+ * The brief for a fresh skeptic. Pure. An ask brief embeds the fix topics' rules only for
+ * a fix topic (its `plan.topic`, from --topic, else its evidence's `Topic:` line).
  * @param {"ask" | "land" | "plan" | "stall" | "hard" | "code"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
@@ -805,7 +815,8 @@ export function skepticBrief(kind, { evidence, rules, plan, earlier, code }) {
   if (!evidence?.trim()) throw new SkepticError("the evidence file is empty");
   if (kind === "code") return codeBrief({ evidence, rules, plan, earlier, code });
   if (kind === "plan" && plan && !plan.topic) throw new SkepticError("a plan brief's topic: --topic <t>");
-  if (kind !== "plan" && plan) throw new SkepticError("only a plan brief names a topic (or a code brief)");
+  if (kind !== "plan" && kind !== "ask" && plan)
+    throw new SkepticError("only a plan brief names a topic (or a code brief, or an ask)");
   const review = kind === "plan";
   if (earlier?.trim() && !review) throw new SkepticError("only a plan brief has an earlier round");
   const lastRound = earlier?.trim()
@@ -818,6 +829,13 @@ ${earlier.trim()}
 `
     : "";
   const card = kind === "plan" && plan ? cardBlock(plan.topic, plan.prd) : "";
+  // An ask carries the fix topics' rules only for a fix topic's question (RISA-1783).
+  const fixes =
+    kind !== "ask" || isFixTopic(plan?.topic ?? evidenceTopic(evidence))
+      ? `### The fix topics
+
+${rules.fixesRules}`
+      : `The fix topics' rules (\`${FIXES_RULES}\`) bind only a fix topic's question, and this one names none.`;
   return `You are a skeptic: a fresh second opinion, with no stake in the work. Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names. Change nothing: no edits, commits, landings or asks.
 
 ## Your job
@@ -833,9 +851,7 @@ ${
   review
     ? ""
     : `
-### The fix topics
-
-${rules.fixesRules}
+${fixes}
 `
 }
 ## The evidence
