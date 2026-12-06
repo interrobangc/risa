@@ -50,6 +50,7 @@
         "loops/lease-run.sh",
         "loops/lease.mjs",
         "loops/lease.sh",
+        "loops/lint-rules.mjs",
         "loops/package-diff.mjs",
         "loops/prd-commands.mjs",
         "loops/project-check.mjs",
@@ -129,6 +130,7 @@
         "loops/hub-cost.mjs",
         "loops/lane-hours.mjs",
         "loops/metrics.mjs",
+        "loops/skeptic-rates.mjs",
         "loops/token-price.mjs",
         "loops/usage-notice.mjs",
         "loops/usage.mjs"

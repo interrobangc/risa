@@ -12,7 +12,16 @@ import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { overBudget } from "./docs-budget.mjs";
 import { LAST_HEADINGS, lastHeading } from "./docs-headings.mjs";
-import { DocError, GENERIC_DIR, dropPointer, fillNames, mergeAdditions, roleDoc, sectionOf } from "./doc.mjs";
+import {
+  DocError,
+  GENERIC_DIR,
+  dropPointer,
+  fillNames,
+  knownRoles,
+  mergeAdditions,
+  roleDoc,
+  sectionOf,
+} from "./doc.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
@@ -325,6 +334,29 @@ describe("the fixture project's roles", () => {
       .filter((p) => readFileSync(p, "utf8").includes("docs/agents/"))
       .map((p) => relative(HERE, p));
     expect(naming).toEqual([]);
+  });
+});
+
+describe("the principles doc", () => {
+  const RISA = fileURLToPath(new URL("..", import.meta.url));
+  const generic = readFileSync(join(GENERIC_DIR, "principles.md"), "utf8");
+  /** Each numbered rule in a section: its bold name and its Why line. @param {string} text */
+  const rules = (text) => [...text.matchAll(/^\d+\. \*\*[^*]+\*\* .+\n {3}Why: .+$/gm)];
+
+  it("knownRoles lists it, and with no additions it prints the global doc alone", () => {
+    expect(knownRoles({})).toContain("principles");
+    const text = roleDoc("principles", { config: { roles: {} }, root: RISA });
+    expect(text).toBe(fillNames(generic, {}));
+    expect(rules(sectionOf(text, "Global code") ?? "")).toHaveLength(9);
+    expect(rules(sectionOf(text, "Global planning") ?? "")).toHaveLength(3);
+  });
+
+  it("with Risa's additions it prints the global doc, then the Risa section, its pointer left out", () => {
+    const config = { roles: { principles: { additions: "docs/principles.md" } } };
+    const text = roleDoc("principles", { config, root: RISA });
+    expect(text.startsWith(fillNames(generic, config))).toBe(true);
+    expect(rules(sectionOf(text, "Risa") ?? "")).toHaveLength(3);
+    expect(text).not.toMatch(/Read after/);
   });
 });
 

@@ -31,6 +31,7 @@ export const LAST_HEADINGS = {
   "orchestration.md": "# How work gets done",
   "orchestrator.md": "## A lander topic",
   "planner.md": "## The plan's shape",
+  "principles.md": "## Global planning",
   "project-config.md": "# The project config and the core's line",
   "recovery.md": "# Recovery",
   "services.md": "## Tailscale and secrets",

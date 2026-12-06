@@ -29,7 +29,7 @@ PRDs run side by side and land alone:
 
 `{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait. Tier none (docs, tooling) runs tooling tests (`land` does, queued), unless the tier data's `toolingTier` names one. A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift itself, even mid-wait (CI retests). `waveTier` caps a wave before the PRD's last, which takes its highest. With a landing queue (`{{prd}} land --queue`), no wave CI run or sync.
 
-**A topic wave's code is reviewed before its tests** (a fix topic keeps Codex).
+**A topic wave's code is reviewed before its tests** (fix topics: Codex; out of credits, this).
 
 ## Docs at landing
 

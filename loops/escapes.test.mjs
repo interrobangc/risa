@@ -64,7 +64,28 @@ describe("escapes", () => {
       filesOf,
     });
     expect(result.landings[0].escapes).toEqual([{ id: "SAM-9", rules: ["named", "files"] }]);
-    expect(escapeTotals(result)).toEqual({ landings: 1, withEscapes: 1, escapes: 1, rate: 1 });
+    expect(escapeTotals(result)).toEqual({
+      landings: 1,
+      withEscapes: 1,
+      escapes: 1,
+      rate: 1,
+      byKind: { reopen: 0, named: 1, files: 1 },
+    });
+  });
+
+  it("counts escapes by kind, once per rule, and prints the line", () => {
+    const result = escapes({
+      landings: [L],
+      bugs: [
+        bug("SAM-1", { reopens: ["2026-03-03"] }),
+        bug("SAM-8", { filed: "2026-03-03", named: ["SAM-1"] }),
+        bug("SAM-9", { filed: "2026-03-03", named: ["SAM-2"], commits: ["c2"] }),
+        bug("SAM-7", { filed: "2026-03-03", named: ["SAM-1"] }),
+      ],
+      filesOf,
+    });
+    expect(escapeTotals(result).byKind).toEqual({ reopen: 1, named: 3, files: 1 });
+    expect(formatEscapes(result)).toContain("by kind: reopen 1 · named 3 · files 1");
   });
 
   it("prints a line per landing with escapes, then the totals", () => {
@@ -78,6 +99,7 @@ describe("escapes", () => {
       "Bug escapes since 2026-03-01 (bugs filed within 7 days of a landing)",
       "  2026-03-02 aaaa1111 (SAM-1, SAM-2): SAM-9 named, files",
       "Landings: 2, 1 with escapes (50.0%); escapes 1",
+      "by kind: reopen 0 · named 1 · files 1",
       "Common files set aside from the files rule: 0",
     ]);
   });
@@ -263,6 +285,7 @@ describe("metrics escapes", () => {
       `  2026-03-05 ${l2.slice(0, 8)} (SAM-2): SAM-2 reopen`,
       `  2026-03-02 ${l1.slice(0, 8)} (SAM-1): SAM-10 files; SAM-11 named`,
       "Landings: 2, 2 with escapes (100.0%); escapes 3",
+      "by kind: reopen 1 · named 1 · files 1",
       "Common files set aside from the files rule: 0",
     ]);
     const json = JSON.parse(metrics("--json"));
@@ -273,6 +296,7 @@ describe("metrics escapes", () => {
       withEscapes: 2,
       escapes: 3,
       rate: 1,
+      byKind: { reopen: 1, named: 1, files: 1 },
       common: [],
     });
     expect(json.byLanding.map((l) => [l.sha, l.escapes])).toEqual([

@@ -125,8 +125,9 @@
 # action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
 # --force needs --by-user, and so does a brake state that couldn't be read
-# (GitHub, the fetch of origin/dev, the notice board). Codex out of credits lets
-# --no-review through with neither. The to-test file and land's output carry the
+# (GitHub, the fetch of origin/dev, the notice board). Codex out of credits takes
+# neither: --no-review then lands on the code skeptic's go for the tip, as a topic
+# wave does, or --by-user (credits_gate, RISA-2329). The to-test file and land's output carry the
 # verdict, and every Codex decline verdict recorded for the topic since its last
 # landing.
 # --force skips the check requirement, not the sync, and not the doc budget:
@@ -151,7 +152,8 @@
 # code-review) names the review to run. Its PR head, when it isn't the local tip,
 # is pushed (never forced) as under --no-review. A row that can't be read: the
 # branch lands on a code go for its tip or a clean Codex verdict, and says which.
-# A `standing` row's branch and a hotfix/ branch keep Codex's gate.
+# A `standing` row's branch and a hotfix/ branch keep Codex's gate, and fall back to
+# that code review when Codex is out of credits (credits_gate).
 #
 # After a merge of a prd/ or hotfix/ branch whose diff isn't Markdown only, land
 # writes to-test/<date>-<time>-<topic>.md in the main checkout (gitignored: risa
@@ -1727,10 +1729,19 @@ code_gate() {
   refuse_cause=code-review
   die "$out"
 }
-# mark_landed → the next landing's declines start after this one. Never fails it.
+# code_topic → the topic a code review of this branch is recorded under: a hotfix's
+# worktree name (hotfix-<name>, here.ts topicOf's answer there), else the topic (RISA-2329).
+code_topic() {
+  [[ $branch == "$hotfix_prefix"* ]] && echo "hotfix-${topic//\//-}" || echo "$topic"
+}
+# mark_landed → the next landing's declines (and a hotfix's code rounds) start after
+# this one. Never fails it.
 mark_landed() {
-  node "$(dirname "$0")/land-skeptic.mjs" landed --dir "$skeptic_dir" --topic "$topic" 2>/dev/null ||
-    echo "warning: couldn't mark the landing in the skeptic store (ignored)" >&2
+  local t
+  for t in "$topic" $([[ $(code_topic) == "$topic" ]] || code_topic); do
+    node "$(dirname "$0")/land-skeptic.mjs" landed --dir "$skeptic_dir" --topic "$t" 2>/dev/null ||
+      echo "warning: couldn't mark the landing in the skeptic store (ignored)" >&2
+  done
 }
 # closing_items → the ids (comma-separated) of the items this landing closes: the
 # topic's items marked done (ready), read before the merge makes them landed.
@@ -2141,7 +2152,7 @@ pr_ready() {
     # A re-read after land_sync: the user's word holds and is noted once; a
     # skeptic's go names a tip, so the new one needs its own.
     if [[ $state == out-of-credits ]]; then
-      [[ -n ${pr_read:-} ]] || verdict_lines+="- \`--no-review\`: Codex is out of credits, so no skeptic was needed"$'\n'
+      credits_gate
     elif [[ -z ${pr_read:-} || -z $byuser ]]; then
       authorize no-review "$tip"
     fi
@@ -2152,6 +2163,34 @@ pr_ready() {
   repo=$(gh_repo) || { refuse_cause=gh; die "gh couldn't name origin's repository"; }
   merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --match-head-commit "$tip" --delete-branch)
   pr_read=1
+}
+# credits_gate → Codex out of credits under --no-review (a standing row's branch or a
+# hotfix/ one; RISA-2329): the code skeptic's review of the tip stands in for Codex, as
+# a topic wave's does (land-skeptic.mjs code): a go or override passes, noted once; else
+# the user's word (--by-user); else it refuses, cause code-review, naming the review to
+# run. Read on every pr_ready, so a sync's new tip needs its own go (or a carried one).
+# A hotfix's review is its worktree's topic (code_topic), as `skeptic record` there names it.
+credits_gate() {
+  local out rc=0 noted
+  out=$(node "$land_here/land-skeptic.mjs" code --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
+    --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
+  if ((rc == 0)); then
+    noted="- \`--no-review\`: Codex is out of credits; $out"$'\n'
+    [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted
+    echo "$out"
+    return 0
+  fi
+  ((rc == 1)) || { refuse_cause=code-review; die "land-skeptic.mjs code failed (exit $rc): ${out:-no output}"; }
+  if [[ -n $byuser ]]; then
+    noted="- \`--no-review\`: Codex is out of credits and no code review is recorded for ${tip:0:7}: landed on the user's word (--by-user)"$'\n'
+    [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted
+    echo "code review: none for ${tip:0:7}: landing on the user's word (--by-user)"
+    return 0
+  fi
+  local said="a topic wave lands on a go for its tip"
+  local instead="Codex is out of credits, so $branch lands on the code skeptic's go for its tip instead"
+  refuse_cause=code-review
+  die "${out/"$said"/$instead}"
 }
 # rereview_synced → the review `review --again --wait` makes (review.sh), of the synced
 # head, waited for inside this landing (up to RISA_LAND_REVIEW_WAIT minutes, 20), so

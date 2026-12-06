@@ -38,6 +38,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
+import { DocError, roleDoc } from "./doc.mjs";
 import {
   DESIGN_RETIRED,
   SkepticError,
@@ -210,6 +211,18 @@ function codePart(opts, config) {
   return { tip: opts.tip, round: Number(opts.round), diffStat };
 }
 
+/** The merged commandments (`risa doc principles`), or a one-line note naming what was missing. */
+function commandments(config, root) {
+  try {
+    const text = roleDoc("principles", { config, root });
+    if (text.trim()) return text;
+    return "(the commandments doc, `principles`, is empty: judge without it, and say so in your why line)";
+  } catch (e) {
+    if (!(e instanceof DocError)) throw e;
+    return `(the commandments doc is missing: ${e.message}; judge without it, and say so in your why line)`;
+  }
+}
+
 function brief(argv) {
   const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"]);
   if (rest.length !== 1)
@@ -247,8 +260,9 @@ function brief(argv) {
       : opts.topic
         ? { topic: opts.topic, text: null }
         : undefined;
+  const principles = rest[0] === "plan" || rest[0] === "code" ? commandments(config, root) : undefined;
   process.stdout.write(
-    skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier, code }),
+    skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier, code, principles }),
   );
 }
 
