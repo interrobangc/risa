@@ -216,7 +216,7 @@ const anchors = topical("anchors", (topic, rest, h, env, start) => {
   return startNode(start, "anchors.mjs", [topic, "--base", trunk, "--plans", plans, ...rest], env);
 });
 
-/** metrics: metrics.mjs with the main checkout and its three logs. */
+/** metrics: metrics.mjs with the main checkout, its three logs and the skeptic record folder. */
 const metrics: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   return startNode(
@@ -231,6 +231,8 @@ const metrics: Command = (_word, args, h, start) => {
       folder(env, "RISA_CHECK_LOG", ".check-times.log", h),
       "--flake-log",
       folder(env, "RISA_BROWSER_FLAKES", ".browser-flakes.log", h),
+      "--skeptic-dir",
+      folder(env, "RISA_SKEPTIC_DIR", ".skeptic", h),
       ...args,
     ],
     env,

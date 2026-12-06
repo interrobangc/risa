@@ -128,6 +128,7 @@
         "loops/hub-cost.mjs",
         "loops/lane-hours.mjs",
         "loops/metrics.mjs",
+        "loops/skeptic-rates.mjs",
         "loops/token-price.mjs",
         "loops/usage-notice.mjs",
         "loops/usage.mjs"
