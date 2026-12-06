@@ -207,7 +207,7 @@ describe("the pure part", () => {
       });
       const LONE = "one urgent item left: it goes to a hotfix";
       expect(standingClose(urgent(["RISA-5"]), "fixes-urgent")).toBe(LONE);
-      // The item test is urgent-hotfix.mjs's: the items given, a triaged one waits.
+      // The item test is dispatch/urgent-hotfix.mjs's: the items given, a triaged one waits.
       expect(
         standingClose(
           urgent(["RISA-5"], { urgentItems: [{ id: "RISA-5", status: "triaged" }] }),

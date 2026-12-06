@@ -20,7 +20,7 @@ import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { workSwitch } from "../machine.mjs";
 import { idleOf } from "../finish.mjs";
 import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
-import { URGENT_TOPIC } from "../urgent-hotfix.mjs";
+import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "../wave-min.mjs";
 import { readLoadGate } from "../load-gate.mjs";
 import { createMessage, ownMailbox } from "../messages.mjs";
@@ -45,7 +45,7 @@ import { HERE } from "./base.ts";
 import { positive, prdCapOf, readState, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
-import type { UrgentItem } from "../urgent-hotfix.mjs";
+import type { UrgentItem } from "./urgent-hotfix.mjs";
 import type { DesignFact, Pick } from "../dispatch-pick.mjs";
 
 /**

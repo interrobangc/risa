@@ -62,9 +62,9 @@
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
 //      for the next fixes hand-over, which closes to give it that lane (rotate.mjs standingClose).
-//      A lone urgent item (urgent-hotfix.mjs loneUrgent: one waiting, no urgent orchestrator, no
+//      A lone urgent item (dispatch/urgent-hotfix.mjs loneUrgent: one waiting, no urgent orchestrator, no
 //      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
-//      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.mjs
+//      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (dispatch/urgent-hotfix.mjs
 //      hotfixLanes) counts as a running urgent session, in the lanes, in the share and against an
 //      `alone` topic (RISA-1741); an idle urgent row with a stranded claim waiting counts as planned.
 //      A parked standing topic (facts.parked, RISA-1569) doesn't start: one that closed with
@@ -110,7 +110,13 @@
 import { fromHere, holdsTopic, isLateCard } from "./asks.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { WORK_VAR } from "./machine.mjs";
-import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
+import {
+  URGENT_TOPIC,
+  hotfixLanes,
+  loneUrgent,
+  strandedClaims,
+  urgentWaiting,
+} from "./dispatch/urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 
 export { URGENT_TOPIC };
@@ -161,13 +167,13 @@ export const SHARE_WHY = "fixes topics hold";
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
  *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun>,
  *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
- *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
+ *   urgentItems?: import("./dispatch/urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
  *   reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
  *   machine: this machine's name: only its asks are the dispatcher's own (asks.mjs fromHere, RISA-1798);
  *   design: each planned `design` row's plan hash and whether its latest design review found findings;
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
  *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
- *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.mjs);
+ *   urgentItems: the urgent topic's triaged and in-progress items with their notes (dispatch/urgent-hotfix.mjs);
  *   waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
  * @typedef {{ items: string[], by: string[], parked?: boolean }} StandingRun
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
@@ -180,7 +186,7 @@ export const SHARE_WHY = "fixes topics hold";
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
  *   item?: string, name?: string, counted?: false, reasons: Reason[] }} Pick
  *   counted: false on the planned reopen of a lander topic's closer (rule 2): neither counted nor limited;
- *   hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.mjs loneUrgent)
+ *   hotfix: a lone urgent item's (item) hotfix, named name (dispatch/urgent-hotfix.mjs loneUrgent)
  */
 
 const asTime = (/** @type {number | string | null | undefined} */ t) =>
@@ -434,7 +440,7 @@ export function parkedBlock(row, run, running) {
 
 /** @param {PickFacts} facts @returns {Pick} */
 export function pick(facts) {
-  // An idle urgent row with a stranded claim waiting (urgent-hotfix.mjs) is planned: it has work.
+  // An idle urgent row with a stranded claim waiting (dispatch/urgent-hotfix.mjs) is planned: it has work.
   const urgentStranded = facts.urgentItems ? urgentWaiting(facts).length : 0;
   // A planned urgent row's waiting count has only its triaged items: its stranded claims are
   // startable work too (RISA-2175). An idle row turned planned counts them in `waiting` already.
