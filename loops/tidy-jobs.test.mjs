@@ -60,6 +60,15 @@ describe("oldJobs", () => {
     ).toEqual(["lost-w"]);
   });
 
+  it("keeps a done job whose runner still runs its unsettled --then, however old", () => {
+    const busy = { ...record("then-busy", "done", 30), then: { cmd: "risa job wait x" } };
+    const settled = { ...record("then-done", "done", 30), then: { cmd: "true", exit: 0 } };
+    const ids = (/** @type {boolean} */ live) =>
+      oldJobs([busy, settled], NOW, keep, { alive: () => live, groupAlive: () => false }).map((j) => j.id);
+    expect(ids(true)).toEqual(["then-done"]);
+    expect(ids(false)).toEqual(["then-busy", "then-done"]);
+  });
+
   it("skips what isn't a job record (a result file, a state it doesn't know)", () => {
     const records = [
       { id: "x.result", result: "hi" },

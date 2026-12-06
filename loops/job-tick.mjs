@@ -238,7 +238,8 @@ export function tickActions(records, { alive, groupAlive, drain, since = null, b
 /**
  * The ended jobs (`done`, `failed`, `stopped`, `lost`) whose end is more than KEEPMS
  * before NOW, oldest first: never a `running` or `waiting` one (its runner lives), nor
- * a `lost` one whose command's group is live (its record is `stop`'s only handle). A
+ * a `lost` one whose command's group is live (its record is `stop`'s only handle), nor
+ * one whose runner lives on running its unsettled `--then` (it writes the exit there). A
  * job's end is its `ended`; a lost one's is its record's last write (`written`, ms,
  * which the caller reads from the file), else its `ended` or `started`.
  * @param {any[]} records the records as written
@@ -254,6 +255,7 @@ export function oldJobs(records, now, keepMs, { alive, groupAlive }) {
     const state = r.state === "waiting" || r.state === "running" ? jobState(r, alive(r)) : r.state;
     if (!ENDED.includes(state)) continue;
     if (state === "lost" && groupAlive(r)) continue;
+    if (r.then && typeof r.then.exit !== "number" && alive(r)) continue;
     const endedMs =
       state === "lost" && typeof r.written === "number" ? r.written : Date.parse(r.ended ?? r.started ?? "");
     if (!Number.isFinite(endedMs) || now - endedMs <= keepMs) continue;
