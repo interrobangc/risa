@@ -131,10 +131,10 @@ export const SHARE_WHY = "fixes topics hold";
 
 /**
  * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
- *   state: string, waiting?: number, waitingIds?: string[], open?: number, blocked?: number,
- *   review?: { hash: string } }} PickRow
+ *   state: string, waiting?: number, waitingIds?: string[], featureIds?: string[], open?: number,
+ *   blocked?: number, review?: { hash: string } }} PickRow
  *   a `backlog prd list --json` row: state worked out, waiting (triaged) items
- *   counted (and their ids), open ones (triaged or in-progress; none given: waiting), and
+ *   counted (and their ids, and those of type feature), open ones (triaged or in-progress; none given: waiting), and
  *   blocked ones (waiting on another item; in neither count)
  * @typedef {{ name: string, branch: string, detached?: boolean }} PickWorktree
  *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count, and a
@@ -631,6 +631,10 @@ export function pick(facts) {
     (r.waiting ?? 0) -
     (standing(r) ? outsideWaits(r, facts.waited).length : 0) +
     (urgent(r) ? strandedExtra.length : 0);
+  // What counts toward the wave minimum: the startable items less the waiting features, no fix a
+  // slice cuts (RISA-2285; one on a declared wait is already out of startable).
+  const cuttable = (/** @type {PickRow} */ r) =>
+    startable(r) - (r.featureIds ?? []).filter((id) => !facts.waited?.[id]).length;
   const unmet = (/** @type {PickRow} */ r) => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
 
   /** Why `r` may not start, or null when it may. @param {PickRow} r */
@@ -693,7 +697,7 @@ export function pick(facts) {
   );
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
   const short = (/** @type {PickRow} */ r) =>
-    standing(r) && !urgent(r) && startable(r) < caps.fixesMin && !facts.waveGo?.[r.topic];
+    standing(r) && !urgent(r) && cuttable(r) < caps.fixesMin && !facts.waveGo?.[r.topic];
   const strong = mayStart.filter((r) => !short(r));
   // The urgent topic first, whatever its row; then row order.
   const startPick = strong.find(urgent) ?? strong[0] ?? null;
@@ -770,7 +774,7 @@ export function pick(facts) {
       why = startBlock(r);
       if (!why && holds(r.topic)) why = `no start while ${heldWhy}`;
       if (!why && short(r))
-        why = `${startable(r)} waiting${startable(r) < (r.waiting ?? 0) ? ` (${(r.waiting ?? 0) - startable(r)} more on a declared wait)` : ""}, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})`;
+        why = `${cuttable(r)} waiting${startable(r) < (r.waiting ?? 0) ? ` (${(r.waiting ?? 0) - startable(r)} more on a declared wait)` : ""}${cuttable(r) < startable(r) ? ` (${startable(r) - cuttable(r)} more a feature)` : ""}, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why) why = `waits a tick: ${firstWhy(startPick?.topic)}`;
@@ -830,7 +834,7 @@ export function pick(facts) {
                 ? `, a wave and not a hotfix on ${goText(facts.waveGo[r.topic])}`
                 : ""
             }${
-              !urgent(r) && (r.waiting ?? 0) < caps.fixesMin && facts.waveGo?.[r.topic]
+              !urgent(r) && cuttable(r) < caps.fixesMin && facts.waveGo?.[r.topic]
                 ? `, under the wave minimum of ${caps.fixesMin} on ${goText(facts.waveGo[r.topic])}`
                 : ""
             }`

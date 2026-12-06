@@ -40,8 +40,8 @@ Intro.
 
 ## Items
 ${items}`;
-  const item = (id, prd, status = "triaged", owner = "") => `
-### ${id} · bug · Something
+  const item = (id, prd, status = "triaged", owner = "", type = "bug") => `
+### ${id} · ${type} · Something
 
 - status: ${status}
 - prd: ${prd}
@@ -116,6 +116,18 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     expect(existsSync(fxDir())).toBe(true);
     process.kill(pid, "SIGTERM");
     await s.done;
+  });
+
+  it("closes one whose three items are only two fixes and a feature (RISA-2285)", async () => {
+    setUp(item("B-1", "fx") + item("B-2", "fx") + item("B-3", "fx", "triaged", "", "feature"));
+    const { s } = await fxSession();
+    const r = run("prd.sh", ["rotate", "fx"], caps);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Closing prd-fx instead of rotating: 2 waiting");
+    expect(r.stdout).toContain("under the wave minimum of 3");
+    expect(r.stdout).not.toContain("Rotating prd-fx");
+    expect((await s.done).code).toBe(143);
+    expect(existsSync(fxDir())).toBe(false);
   });
 
   it("rotates one below the wave minimum on its go, spends the go and logs who and why (RISA-1658)", async () => {
