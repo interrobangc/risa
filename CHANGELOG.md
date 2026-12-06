@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.13.3
+
 ### Changes a project may need to act on
 
 - **`--help` on every command and subcommand, and `risa --help` is a one-line-per-command list:** `--help` or `-h` anywhere on the line prints that command's (or subcommand's) lines and starts nothing, even with a config that doesn't load; the backlog, coordinator, orchestrator and tender prompts each carry a _Commands_ block and leave flag syntax to help. A project with its own prompt record regenerates it on this release; nothing else to do (RISA-1955).
