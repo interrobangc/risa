@@ -1815,8 +1815,22 @@ describe("hotfix", () => {
       expect(text).not.toContain("PR or local?");
     });
 
+    // RISA-2167: a run-through hotfix ends itself on its starter's go; the user ends theirs.
+    for (const [by, told] of [
+      ["coordinator", "the coordinator"],
+      ["agent", "the coordinator"],
+      ["orchestrator", "that orchestrator"],
+    ])
+      it(`one the ${by} started checks in with ${told} when done and runs bye on its go`, () => {
+        const line = started(by)
+          .split("\n")
+          .find((l) => l.startsWith("- **When you are done**"));
+        expect(line).toContain(`check in with ${told}, and on its go run \`pnpm prd bye\``);
+      });
+
     it("one the user started, or with no record, still asks", () => {
       for (const text of [started("user"), ok("hotfix", "trim", "Trim the day summary")]) {
+        expect(text).not.toContain("**When you are done**");
         expect(text).toContain('**"PR or local?"**');
         expect(text).toContain("**Ask the user before every step that takes time or changes shared state**");
         expect(text).not.toContain("**Run it through: the");
