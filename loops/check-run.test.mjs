@@ -298,7 +298,7 @@ describe("check-run.sh budget and silence limit", () => {
     expect(log).toContain("tooling's own line");
   });
 
-  it("ends a tooling step whose files are done but whose Vitest stays alive, with the files' result (RISA-2396)", () => {
+  it("ends a tooling step whose files are done but whose Vitest stays alive, with the files' result, failing an unhandled error (RISA-2396)", () => {
     // A Vitest that writes its report, says every file is done, then hangs quietly
     // with a child holding its output.
     const stub = join(root, "vitest-done-hangs");
@@ -308,6 +308,7 @@ describe("check-run.sh budget and silence limit", () => {
         "#!/bin/sh",
         "for a; do case $a in --outputFile.json=*) out=${a#--outputFile.json=};; esac; done",
         `echo "{\\"success\\":$STUB_SUCCESS,\\"testResults\\":[]}" > "$out"`,
+        'if [ -n "$STUB_ERROR" ]; then echo "Vitest caught 1 unhandled error during the test run."; fi',
         'echo "Vitest: 2 of 2 test files done after 0m01s."',
         "sleep 300 &",
         "exec sleep 300",
@@ -318,21 +319,24 @@ describe("check-run.sh budget and silence limit", () => {
       `node --input-type=module -e 'const { toolingStep } = await import("${join(HERE, "check-tooling.mjs")}"); ` +
       `process.exitCode = await toolingStep({ root: process.cwd(), projects: ["p"], vitest: "${stub}", ` +
       `state: process.env.RISA_CHECK_STATE, load: () => null })'`;
-    for (const [success, code] of [
-      ["true", 0],
-      ["false", 1],
+    for (const [success, error, code] of [
+      ["true", "", 0],
+      ["false", "", 1],
+      ["true", "1", 1],
     ]) {
+      const name = `done-hangs-${success}${error && "-error"}`;
       const r = run("quick", "done, hangs", step, {
         hold: true,
-        RISA_CHECK_LOG: ownLog(`done-hangs-${success}`),
+        RISA_CHECK_LOG: ownLog(name),
         RISA_CHECK_LIMIT: "30",
         RISA_CHECK_KILL_GRACE: "0",
         RISA_TOOLING_DONE_GRACE: "1",
         STUB_SUCCESS: success,
+        STUB_ERROR: error,
       });
       onTestFinished(r.stopGroup);
       expect(r.status).toBe(code);
-      expect(lastRun(ownLog(`done-hangs-${success}`))).toMatchObject({ exit: code, breach: "" });
+      expect(lastRun(ownLog(name))).toMatchObject({ exit: code, breach: "" });
     }
   });
 

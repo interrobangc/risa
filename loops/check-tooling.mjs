@@ -341,6 +341,8 @@ const streamed = (cmd, args, cwd, env = process.env, { report = "", grace = done
       } catch {
         // no report to read: the files' result is unknown, so the run fails
       }
+      // The report's success ignores unhandled errors, which fail a run that ends.
+      if (unhandledError(out)) code = 1;
       console.log(
         `${cmd.split("/").at(-1)}: every test file was done but the run hadn't ended after ${grace}s of quiet, so it was stopped; its files' result stands (exit ${code})`,
       );
