@@ -422,7 +422,7 @@ describe("risa job agent", () => {
     expect(call.args.at(-1)).toBe(agentPrompt("Count the fixtures.", id));
     const arg = (/** @type {string} */ flag) => call.args[call.args.indexOf(flag) + 1];
     expect(arg("--model")).toBe("opus");
-    expect(arg("--remote-control")).toContain(`side-${id}`);
+    expect(arg("--remote-control")).toBe("count (project)");
     // Its settings carry the job's result writer as a Stop hook.
     expect(arg("--settings")).toContain('job-agent.mjs\\" stop-hook');
     // And the usage readers (the status line, the StopFailure hook) and the context watch.
