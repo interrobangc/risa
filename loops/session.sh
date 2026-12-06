@@ -62,7 +62,10 @@
 # step is bounded (RISA_START_STEP_TIMEOUT seconds, default 30): past it, one line
 # names the step and what the start does instead: the names, session id and
 # release are skipped and the start goes on; the permission mode, claude-session
-# and the record stop it, as their failures do (RISA-1963).
+# and the record stop it, as their failures do (RISA-1963). Every stop before claude
+# (a failed step, a die of the script's own) names its reason in that log too
+# (RISA-2308, RISA-2311), and a node on PATH older than Risa's 24 stops the start
+# there, naming it: the machine's Node is its own config to fix, never switched here.
 #
 # Memory: with an inbox store, `backlog memory sync --when start` runs before every launch
 # (tab or headless) and `--when end` after a tab session ends, in the session's config
@@ -183,6 +186,14 @@ if [[ -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$here" rev-parse --git-
 fi
 # shellcheck source=lib.sh
 source "$bin/lib.sh"
+# Every stop before claude names its reason in the trace too (RISA-2311): a start in a
+# tab that then closes leaves it in the log. Lines from before the log is known are
+# written there once it is (below).
+die() {
+  echo "$*" >&2
+  start_line "$*"
+  exit 1
+}
 cd "$here" > /dev/null
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 start_step lib.sh
@@ -192,6 +203,15 @@ if [[ $start_name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && mkdir -p "$RISA_SESSIONS
   for _l in ${start_buf[@]+"${start_buf[@]}"}; do printf '%s\n' "$_l" >> "$start_log" 2> /dev/null || true; done
   unset _l
 fi
+# Risa's own Node (package.json engines: 24 or newer), checked, never switched
+# (RISA-2311): a tab runs this script straight, with the PATH the machine gives a new
+# shell, and an older node there (an nvm default left on 20) fails a later step on
+# Risa's ES modules. The start stops at once instead, naming that node; the fix is the
+# machine's (`nvm alias default 24`).
+start_node=$(node -v 2> /dev/null || echo none)
+[[ $start_node =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] >= 24)) ||
+  die "session.sh: Risa needs Node 24 or newer, found $start_node ($(command -v node 2> /dev/null || echo "none on PATH")); the machine's default Node is to fix (nvm alias default 24)"
+unset start_node
 
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>"
