@@ -817,14 +817,18 @@ lease_behind() {
   fi
 }
 # lease_group_lease KIND → a live lease of KIND this take's group (lease_group)
-# holds, as its directory; nothing (and false) when none does (RISA-1784).
+# holds, as its directory; nothing (and false) when none does (RISA-1784). One
+# whose holder died with a joiner still running is handed to that joiner first
+# (lease_take_over), so it is joined rather than a free slot claimed.
 lease_group_lease() {
   local dir n d
   [[ -n $lease_group ]] || return 1
   dir=$(lease_dir "$1")
   for n in $(seq 1 "$(lease_all_slots "$1")"); do
     d=$dir/$n
-    [[ -f $d/name && $(lease_field "$d" group) == "$lease_group" ]] && lease_alive "$d" "$1" || continue
+    [[ -f $d/name && $(lease_field "$d" group) == "$lease_group" ]] && lease_live "$d" "$1" || continue
+    lease_alive "$d" "$1" || lease_take_over "$1" "$n"
+    lease_alive "$d" "$1" || continue
     echo "$d"
     return 0
   done
@@ -1113,7 +1117,11 @@ lease_take() {
     # the end of the claims drop it); while another of the group holds it, a
     # short pause, then the round again.
     if ! lease_group_lock "$kind"; then
-      sleep 0.05
+      if ! lease_poll_sleep 0.05 $((wait_max * 1000)) "$t0"; then
+        echo "Gave up after $(fmt_secs $((waited / 1000))) waiting for a $kind lease (the limit: --wait, else $(lease_var "$kind" WAIT)); another take of its worktree held the group's lock." >&2
+        lease_waiting_clear
+        return 75
+      fi
       continue
     fi
     if g=$(lease_group_lease "$kind") && lease_join "$kind" "$g" "$label"; then
