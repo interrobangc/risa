@@ -1438,4 +1438,29 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     for (const p of [a, b]) p.child.stdin.end();
     await Promise.all([a.exit, b.exit]);
   });
+
+  it("hands a killed holder's lease to its live joiner before a third taker of the worktree claims a slot", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-killed") };
+    const a = await holdIn("wt-gone", "suite", extra);
+    const b = await holdIn("wt-gone", "retry", extra);
+    a.child.kill("SIGKILL");
+    await a.exit;
+    const c = await holdIn("wt-gone", "child", extra);
+    expect(c.n).toBe(b.n);
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(3 - b.n)))).toBe(false);
+    for (const p of [b, c]) p.child.stdin.end();
+    await Promise.all([b.exit, c.exit]);
+  });
+
+  it("gives up at --wait while another take of its worktree holds the group's lock", () => {
+    const kindDir = join(env[ROOT_VAR], "grouplock");
+    mkdirSync(join(kindDir, ".group-worktree_locked"), { recursive: true });
+    const r = spawnSync(
+      "bash",
+      [LEASE_SH, "take", "grouplock", "--worktree", "locked", "--wait", "1", "--pid", String(process.pid)],
+      { env, encoding: "utf8", timeout: 15_000 },
+    );
+    expect(r.status).toBe(75);
+    expect(readdirSync(join(kindDir, ".waiting"))).toEqual([]);
+  });
 });
