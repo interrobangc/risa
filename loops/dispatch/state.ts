@@ -186,6 +186,8 @@ export type DispatchState = {
   stopRequest?: { pid: number; by: string } | null;
   designSent?: Record<string, string>;
   standing?: Record<string, StandingRun>;
+  // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
+  strayFolders?: string[];
   hubDown?: boolean;
   offer?: Offer | null;
   /** Consecutive ticks whose tab opens timed out (tick-steps.ts tabHold, RISA-2142). */

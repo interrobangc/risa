@@ -87,6 +87,11 @@ Worktree t already exists at <root>/repo/.loops/t.
 Open its orchestrator in a new terminal:
   cd <root>/repo/.loops/t && <root>/repo/loops/session.sh prd-t -- --model opus --remote-control prd-t "$(<root>/repo/loops/prompt.sh orchestrator t)"
 
+===== start: a folder at the topic's place that isn't a worktree, holding a file (RISA-2232)
+risa start x  ·  in main  ·  exit 1
+--- stderr
+start: <root>/repo/.loops/x isn't a topic/ worktree and holds notes.txt: move it away and start again; nothing started
+
 ===== start: the gate passes
 risa start x 'a b' ''  ·  in main  ·  exit 0
 --- stdout
