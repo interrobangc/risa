@@ -1,0 +1,210 @@
+// The code-review record and its brief (skeptic-placement): the store's `code` kind, its
+// rounds against a throwaway git repo, and `skeptic record` / `brief code` run in that
+// repo with RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic.
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { markLanded } from "./land-skeptic.mjs";
+import { codeBriefRefusal, codeRound, formatRecords, listRecords, recordVerdict } from "./skeptics.mjs";
+import { tempDir } from "./test-temp.mjs";
+
+const SKEPTIC = join(import.meta.dirname, "skeptic.mjs");
+const TIP = "a".repeat(40);
+const OTHER = "b".repeat(40);
+
+let root, dir;
+beforeAll(() => {
+  root = tempDir("skeptic-code-test-");
+});
+beforeEach(() => {
+  dir = mkdtempSync(join(root, "store-"));
+});
+
+const code = (over = {}) =>
+  recordVerdict(dir, {
+    kind: "code",
+    verdict: "go",
+    why: "holds up",
+    topic: "t",
+    tip: TIP,
+    round: 1,
+    ...over,
+  });
+
+describe("the code record", () => {
+  it("records a go and blockers with their tip and round, and lists them", () => {
+    expect(code()).toMatchObject({ kind: "code", verdict: "go", tip: TIP, round: 1 });
+    expect(code({ verdict: "blockers", round: 2 })).toMatchObject({ verdict: "blockers", round: 2 });
+    expect(formatRecords(listRecords(dir))).toContain("code round 2 @aaaaaaa: blockers");
+  });
+
+  it.each([
+    ["a short tip", { tip: "abc1234" }, /full tip/],
+    ["no round", { round: null }, /--round 1 or 2/],
+    ["round 3", { round: 3 }, /--round 1 or 2/],
+  ])("refuses %s and records nothing", (_, over, error) => {
+    expect(() => code(over)).toThrow(error);
+    expect(listRecords(dir)).toEqual([]);
+  });
+
+  it("takes an override only after a round-2 blockers for the same tip, its why naming a backlog id", () => {
+    const override = (over = {}) =>
+      code({ verdict: "override", round: null, why: "RISA-77 filed urgent", ...over });
+    expect(() => override()).toThrow(/round-2 blockers/);
+    code({ verdict: "blockers", round: 2, tip: OTHER });
+    expect(() => override()).toThrow(/round-2 blockers/);
+    code({ verdict: "blockers", round: 2 });
+    expect(() => override({ why: "lands anyway" })).toThrow(/backlog id/);
+    expect(override()).toMatchObject({ verdict: "override", tip: TIP });
+  });
+});
+
+describe("rounds and the brief, in a repo", () => {
+  const git = (...a) => {
+    const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const commit = (file) => {
+    writeFileSync(join(repo, file), `${file}\n`);
+    git("add", file);
+    git("commit", "-q", "-m", file);
+    return git("rev-parse", "HEAD");
+  };
+  const run = (...args) => {
+    const env = { ...process.env, RISA_SKEPTIC_DIR: dir, BACKLOG_BY: "" };
+    delete env.RISA_SESSION;
+    const r = spawnSync(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  const evidence = (text) => {
+    const file = join(dir, `evidence-${Math.random().toString(36).slice(2)}.md`);
+    writeFileSync(file, text);
+    return file;
+  };
+  const brief = (tip, round, ...more) =>
+    run(
+      "brief",
+      "code",
+      "--topic",
+      "t",
+      "--tip",
+      tip,
+      "--round",
+      String(round),
+      "--evidence",
+      evidence("diff: /tmp/w.diff\n"),
+      ...more,
+    );
+  const record = (tip, round, verdict = "go") =>
+    run(
+      "record",
+      "--kind",
+      "code",
+      "--verdict",
+      verdict,
+      "--why",
+      "w",
+      "--topic",
+      "t",
+      "--tip",
+      tip,
+      "--round",
+      String(round),
+    );
+
+  let repo, wave1, fix, wave2;
+  beforeAll(() => {
+    // The fixture's trunk is dev: a topic branch off it with a wave, a fix on it, and a later wave.
+    repo = mkdtempSync(join(root, "repo-"));
+    spawnSync("git", ["-C", repo, "init", "-q", "-b", "dev"]);
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git("config", k, v);
+    mkdirSync(join(repo, "plans"));
+    writeFileSync(
+      join(repo, "plans/backlog.md"),
+      "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `t` | — | — | — | notes |\n\n## Items\n",
+    );
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      "# Plan: t\n\n## Slice 1: SLICE-ONE-HEADING\n\nbody\n\n## Slice 2: SLICE-TWO-HEADING\n",
+    );
+    writeFileSync(
+      join(repo, "plans/t-prd.md"),
+      '# t PRD\n\n## Card\n\nAsk a7 · answered: "Build it as carded"\n\n> CARD-PROMISE\n',
+    );
+    git("add", ".");
+    git("commit", "-q", "-m", "init");
+    git("checkout", "-q", "-b", "prd/t");
+    wave1 = commit("wave1.txt");
+    fix = commit("fix.txt");
+    wave2 = commit("wave2.txt");
+  });
+
+  it("a fix tip after a go is round 2, and --round 1 on it is refused by record and brief", () => {
+    expect(codeRound(dir, "t", wave1, repo)).toBe(1);
+    expect(record(wave1, 2).err).toMatch(/round 1, not 2/);
+    expect(record(wave1, 1).code).toBe(0);
+    expect(codeRound(dir, "t", fix, repo)).toBe(2);
+    const refused = record(fix, 1);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toMatch(/--round 2/);
+    expect(brief(fix, 1).err).toMatch(/--round 2/);
+    expect(listRecords(dir)).toHaveLength(1);
+    expect(brief(fix, 2).code).toBe(0);
+  });
+
+  it("the next wave's tip after the topic lands is round 1", () => {
+    code({ tip: wave1, round: 1 });
+    expect(codeRound(dir, "t", wave2, repo)).toBe(2);
+    markLanded(dir, "t", Date.now() + 1);
+    expect(codeRound(dir, "t", wave2, repo)).toBe(1);
+  });
+
+  it("refuses a third round-2 brief after two round-2 blockers, and briefs again once the topic lands", () => {
+    code({ tip: wave1, round: 1, verdict: "blockers" });
+    code({ tip: fix, round: 2, verdict: "blockers" });
+    expect(brief(wave2, 2).code).toBe(0);
+    code({ tip: fix, round: 2, verdict: "blockers" });
+    const third = brief(wave2, 2);
+    expect(third.code).toBe(1);
+    expect(third.err).toMatch(/override/);
+    markLanded(dir, "t", Date.now() + 1);
+    expect(codeBriefRefusal(dir, "t")).toBeNull();
+    expect(brief(wave2, 1).code).toBe(0);
+  });
+
+  it("the brief carries the card, the slice headings, the diff stat, the closed list and at most 10 hints", () => {
+    const hints = Array.from({ length: 11 }, (_, i) => `hint: loops/f${i + 1}.mjs:${i + 1} a reason`).join(
+      "\n",
+    );
+    const r = run(
+      ...["brief", "code", "--topic", "t", "--tip", wave1, "--round", "1"],
+      ...["--evidence", evidence(`diff: /tmp/w.diff\n${hints}\n`)],
+    );
+    expect(r.err).toBe("");
+    expect(r.out).toContain("CARD-PROMISE");
+    expect(r.out).toContain("## Slice 1: SLICE-ONE-HEADING");
+    expect(r.out).toContain("## Slice 2: SLICE-TWO-HEADING");
+    expect(r.out).toContain("wave1.txt");
+    expect(r.out).toContain("Over-testing minutiae");
+    expect(r.out).toContain("loops/f10.mjs:10");
+    expect(r.out).not.toContain("loops/f11.mjs");
+    expect(r.out).toMatch(/1 more path hint dropped/);
+    expect(r.out).toContain("money, data loss, a live deploy, a new dependency; and when unsure.");
+  });
+
+  it("round 2's brief carries the earlier round", () => {
+    code({ tip: wave1, round: 1, verdict: "blockers" });
+    const earlier = evidence("blocker loops/x.mjs:3 EARLIER-BLOCKER\n");
+    const r = brief(fix, 2, "--earlier", earlier);
+    expect(r.err).toBe("");
+    expect(r.out).toContain("EARLIER-BLOCKER");
+    expect(r.out).toContain("round 2");
+  });
+});

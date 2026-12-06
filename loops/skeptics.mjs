@@ -28,6 +28,11 @@
 // a third round's findings are the user's, filed by `ask --skeptic <id>` (RISA-1598).
 // A plan finish (plan-finish.mjs) reads planVerdict: the topic's newest plan record
 // since its draft's start stamp (markPlanStart), used or not, of any age.
+// A code record is a fresh reviewer's verdict on a topic wave's merged tip (skeptic-placement):
+// `go`, `blockers` or the coordinator's `override`, bound to its 40-hex tip and its round
+// (codeRound: 1 for the first review since the topic's last landing, 2 for a later tip
+// descending from one reviewed since then). It is never spent and has no age limit.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -62,7 +67,10 @@ export const VERDICTS = {
   design: ["go", "findings", "conflict"],
   stall: ["restart", "leave", "ask"],
   hard: ["decide", "user"],
+  code: ["go", "blockers", "override"],
 };
+/** A backlog id, as an override's why must hold one (the urgent item it filed). */
+export const BACKLOG_ID = /\b[A-Z][A-Z0-9]*-\d+\b/;
 /** What sends a fleet call to Fable (the session's judgment, named on its hard record). */
 export const TRIGGERS = ["charters", "running", "sent-back"];
 
@@ -96,9 +104,10 @@ function validate({
   topic,
   slice,
   trigger,
+  round,
 }) {
   if (!VERDICTS[kind])
-    throw new SkepticError(`unknown kind ${kind} (ask, land, plan, design, stall or hard)`);
+    throw new SkepticError(`unknown kind ${kind} (ask, land, plan, design, stall, hard or code)`);
   if (!VERDICTS[kind].includes(verdict))
     throw new SkepticError(
       `a ${kind} skeptic answers ${VERDICTS[kind].join(", ").replace(/, (?=[^,]*$)/, " or ")}, not ${verdict}`,
@@ -111,8 +120,16 @@ function validate({
       throw new SkepticError('a land verdict names its action: force, no-review or "decline <thread>"');
     if (!FULL_SHA.test(tip ?? ""))
       throw new SkepticError("a land verdict needs the full tip it judged (--tip $(git rev-parse HEAD))");
+  } else if (kind === "code") {
+    if (!FULL_SHA.test(tip ?? ""))
+      throw new SkepticError("a code verdict needs the full tip it reviewed (--tip <40-hex sha>)");
+    if (action != null) throw new SkepticError("only a land verdict has an action");
+    if (round == null ? verdict !== "override" : round !== 1 && round !== 2)
+      throw new SkepticError("a code verdict names its round: --round 1 or 2");
+    if (verdict === "override" && !BACKLOG_ID.test(why))
+      throw new SkepticError("an override's why names the urgent item it filed (its backlog id, RISA-<n>)");
   } else if (tip != null || action != null)
-    throw new SkepticError("only a land verdict has a tip and an action");
+    throw new SkepticError("only a land verdict has a tip and an action (a code verdict, a tip)");
   if (kind === "hard") {
     if (!TRIGGERS.includes(trigger))
       throw new SkepticError(`a hard verdict names its trigger: --trigger ${TRIGGERS.join("|")}`);
@@ -185,7 +202,30 @@ export function recordVerdict(dir, input) {
     round = null,
     now,
   } = input;
-  validate({ kind, verdict, why, option, tip, action, question, offers, askerClass, topic, slice, trigger });
+  validate({
+    kind,
+    verdict,
+    why,
+    option,
+    tip,
+    action,
+    question,
+    offers,
+    askerClass,
+    topic,
+    slice,
+    trigger,
+    round: kind === "code" ? round : null,
+  });
+  if (kind === "code" && verdict === "override") {
+    const blocked = listRecords(dir, { topic }).some(
+      (r) => r.kind === "code" && r.verdict === "blockers" && r.round === 2 && r.tip === tip,
+    );
+    if (!blocked)
+      throw new SkepticError(
+        `an override needs a round-2 blockers record for ${topic} at ${tip.slice(0, 7)}: none is recorded`,
+      );
+  }
   mkdirSync(dir, { recursive: true });
   const base = {
     kind,
@@ -203,6 +243,7 @@ export function recordVerdict(dir, input) {
     // A design verdict keeps the hash of the plan it judged (the dispatcher's findings line).
     // and its round (designRound), so a third round's findings can go to the user.
     ...(kind === "design" ? { planHash: hash, round } : {}),
+    ...(kind === "code" ? { round } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
   let n = Math.max(0, ...idNumbers(dir)) + 1;
@@ -482,6 +523,58 @@ export function designRoundCheck({ topic, records, asks = [], byUser = false }) 
   };
 }
 
+// The topic's landing mark, as land-skeptic.mjs writes it (`.landed-<topic>` beside the records).
+const landedAt = (dir, topic) => {
+  try {
+    const at = Date.parse(readFileSync(join(dir, `.landed-${encodeURIComponent(topic)}`), "utf8").trim());
+    return Number.isFinite(at) ? at : 0;
+  } catch (e) {
+    if (e.code === "ENOENT") return 0;
+    throw e;
+  }
+};
+
+/** The topic's code records since its last landing, oldest first. @param {string} dir @param {string} topic */
+export function codeRecordsSince(dir, topic) {
+  const since = landedAt(dir, topic);
+  return listRecords(dir, { topic }).filter((r) => r.kind === "code" && Date.parse(r.at) > since);
+}
+
+/** Does commit A descend into B (A an ancestor of B, or B itself) in REPO? Unknown commits: no. */
+const isAncestor = (repo, a, b) =>
+  spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", a, b], { stdio: "ignore" }).status === 0;
+
+/**
+ * The code review round TIP is on: 1 with no code record since the topic's last landing,
+ * 2 when the tip descends from one reviewed since then, else 1 (a new wave's tip).
+ * @param {string} dir @param {string} topic @param {string} tip @param {string} repo a checkout holding the tip
+ * @returns {1 | 2}
+ */
+export function codeRound(dir, topic, tip, repo) {
+  const tips = new Set(codeRecordsSince(dir, topic).map((r) => r.tip));
+  for (const t of tips) if (isAncestor(repo, t, tip)) return 2;
+  return 1;
+}
+
+/** The refusal for a --round that isn't TIP's round, or null. */
+export function codeRoundRefusal(dir, topic, tip, repo, round) {
+  const right = codeRound(dir, topic, tip, repo);
+  return Number(round) === right
+    ? null
+    : `${tip.slice(0, 7)} is ${topic}'s round ${right}, not ${round}: run it with --round ${right}`;
+}
+
+/**
+ * A round-2 code brief past two round-2 blockers since the topic's last landing is the
+ * coordinator's call, not a third review: the refusal naming its moves, or null.
+ * @param {string} dir @param {string} topic
+ */
+export function codeBriefRefusal(dir, topic) {
+  const blocked = codeRecordsSince(dir, topic).filter((r) => r.verdict === "blockers" && r.round === 2);
+  if (blocked.length < 2) return null;
+  return `${topic} has had two round-2 code reviews with blockers since its last landing (${blocked.map((r) => r.id).join(", ")}): no third. The coordinator overrides (${toolCmd.prd} skeptic record --kind code --verdict override --tip <tip> --why "<the urgent item's id>: …") or closes the topic for a replan.`;
+}
+
 /** The records as lines for `skeptic`. */
 export function formatRecords(records) {
   if (!records.length) return "No skeptic verdicts.";
@@ -494,7 +587,9 @@ export function formatRecords(records) {
             ? ` slice ${r.slice}`
             : r.kind === "hard"
               ? ` ${r.trigger}`
-              : "";
+              : r.kind === "code"
+                ? `${r.round ? ` round ${r.round}` : ""} @${r.tip.slice(0, 7)}`
+                : "";
       const chose = r.option ? ` "${r.option}"` : "";
       const used = r.usedAt ? " (used)" : "";
       return `${r.id}  ${r.at}  ${r.topic}  ${r.kind}${bound}: ${r.verdict}${chose}${used}: ${r.why}`;
@@ -661,6 +756,33 @@ Judge the design only: modules, interfaces, data, the slice breakdown, risks. Na
 Answer **go** when the plan holds up against all eight. Answer **findings** when it doesn't, each finding naming the plan section, the problem and the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. A conflict goes to the user.
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
+  code: (r, { code }) =>
+    `You review a topic wave's merged code: the diff from the trunk to tip \`${code.tip}\`, round ${code.round}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
+
+${
+  code.round === 2
+    ? "This is round 2: read the last round below and the fix's diff, and raise nothing outside them."
+    : "This is round 1."
+} Skip style, and code outside the diff unless the diff breaks it.
+
+Look only for these (the closed list):
+
+1. It breaks or misses a promise of the card.
+2. It is wrong on a real-run path the tests stub.
+3. It breaks another project or an older pinned release.
+4. A race, only with a trace through real code or a failing test.
+5. Tests built on a wrong assumption.
+6. Over-testing minutiae.
+
+Each finding takes one level:
+
+- **blocker:** \`file:line\` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security.
+- **follow-up:** real, but off today's real paths or out of scope.
+- **test-pruning:** a test to cut or shrink; never a blocker.
+
+Answer **go** with no blocker, **blockers** with one or more.
+
+Never list (a call here is the user's, never the code's): ${r.neverList}.`,
   hard: (r) =>
     `A backlog session hands you a HARD call: one the fleet rule says the session may not make alone (two charters conflict and the ledger doesn't settle it, a call would stop a running lane, or a skeptic sent the call back twice). The evidence names the trigger, the question, its options, and the charters, ledger entries and digests the session read. Make the call the evidence asks for.
 
@@ -679,21 +801,44 @@ const ANSWER = {
   design: "go | findings | conflict",
   stall: "restart | leave | ask",
   hard: "decide <option> | user",
+  code: "go | blockers",
 };
+
+/** The most path hints (evidence lines starting `hint:`) a code brief prints. */
+export const MAX_HINTS = 10;
+
+/** The evidence with its path hints capped at MAX_HINTS, and a note of how many it dropped. */
+function capHints(evidence) {
+  let hints = 0;
+  const lines = evidence
+    .trim()
+    .split("\n")
+    .filter((l) => !/^hint:/.test(l) || ++hints <= MAX_HINTS);
+  const dropped = hints - MAX_HINTS;
+  if (dropped > 0)
+    lines.push(`(${dropped} more path hint${dropped === 1 ? "" : "s"} dropped: ${MAX_HINTS} at most)`);
+  return lines.join("\n");
+}
 
 /**
  * A plan brief's card block (card-gate): the PRD's \`## Card\` section as the tool wrote it
  * (card-section.mjs) and the send-back line, or the line saying it has none and when that is right.
  * @param {string} topic @param {string | null | undefined} prd the topic's PRD text
  */
-function cardBlock(topic, prd) {
+function cardBlock(topic, prd, kind = "plan") {
   const card = prd ? readCard(prd) : null;
   const body = card
     ? `\`${topic}\`'s PRD carries this card, attached by the tool (\`${toolCmd.prd} card ${topic}\`):
 
 ${cardSection(card, { unwaited: card.state === "not waited" })}
-Judge the plan against it, not against the planner's account of it: a slice or decision that builds what the card does not name, or an added part the user did not keep, is a send-back.`
-    : `\`${topic}\`'s PRD carries no card${prd && /^## Card\s*$/m.test(prd) ? " the tool can read" : ""}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (\`planning.card: false\`); otherwise it is a send-back: the planner attaches the card with \`${toolCmd.prd} card ${topic}\`.`;
+${
+  kind === "code"
+    ? "Judge the code against it: a change that breaks or misses one of its promises is a blocker."
+    : "Judge the plan against it, not against the planner's account of it: a slice or decision that builds what the card does not name, or an added part the user did not keep, is a send-back."
+}`
+    : kind === "code"
+      ? `\`${topic}\`'s PRD carries no card: judge the code against the plan's slices.`
+      : `\`${topic}\`'s PRD carries no card${prd && /^## Card\s*$/m.test(prd) ? " the tool can read" : ""}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (\`planning.card: false\`); otherwise it is a send-back: the planner attaches the card with \`${toolCmd.prd} card ${topic}\`.`;
   return `
 ## The card
 
@@ -703,26 +848,31 @@ ${body}
 
 /**
  * The brief for a fresh skeptic. Pure.
- * @param {"ask" | "land" | "plan" | "design" | "stall" | "hard"} kind
+ * @param {"ask" | "land" | "plan" | "design" | "stall" | "hard" | "code"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
- *   plan?: { topic: string, text: string | null, prd?: string | null } }} input
+ *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
+ *   code?: { tip: string, round: 1 | 2, diffStat: string } }} input
  *   plan: a design brief's topic and the texts it judges (its hash is the one a go records);
  *     a plan brief's topic and PRD (text null), for its card block
+ *     a code brief's topic, plan text (for its slice headings) and PRD (for its card block)
  *   earlier: a plan or design review's later round: the last round's findings and their fixes
+ *     (a code review's round 2: the round-1 blockers)
+ *   code: a code brief's tip, round and the diff's --stat from the trunk
  */
-export function skepticBrief(kind, { evidence, rules, plan, earlier }) {
+export function skepticBrief(kind, { evidence, rules, plan, earlier, code }) {
   if (!JOB[kind])
     throw new SkepticError(
-      `the skeptic's brief is ask, land, plan, design or stall (or hard, Fable's), not ${kind}`,
+      `the skeptic's brief is ask, land, plan, design or stall (or code, or hard, Fable's), not ${kind}`,
     );
   if (!evidence?.trim()) throw new SkepticError("the evidence file is empty");
+  if (kind === "code") return codeBrief({ evidence, rules, plan, earlier, code });
   if (kind === "design" && !plan?.topic)
     throw new SkepticError("a design brief names its topic: --topic <t>");
   if (kind === "design" && !plan.text?.trim())
     throw new SkepticError(`a design brief needs ${plan.topic}'s plan, and it has none`);
   if (kind === "plan" && plan && !plan.topic) throw new SkepticError("a plan brief's topic: --topic <t>");
   if (kind !== "design" && kind !== "plan" && plan)
-    throw new SkepticError("only a design or plan brief names a topic");
+    throw new SkepticError("only a design or plan brief names a topic (or a code brief)");
   const review = kind === "plan" || kind === "design";
   if (earlier?.trim() && !review) throw new SkepticError("only a plan or design brief has an earlier round");
   const lastRound = earlier?.trim()
@@ -776,5 +926,49 @@ ${planned}${card}${lastRound}
 ## Your answer
 
 The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second line is one line of why.${review ? ` ${EVERY_FAULT}` : ""} The session records it with \`${toolCmd.prd} skeptic record\`.
+`;
+}
+
+/** A code review's brief (skeptic-placement): the card, What to ask and the never list only. */
+function codeBrief({ evidence, rules, plan, earlier, code }) {
+  if (!plan?.topic) throw new SkepticError("a code brief names its topic: --topic <t>");
+  if (!FULL_SHA.test(code?.tip ?? "")) throw new SkepticError("a code brief needs the full tip: --tip <sha>");
+  if (code.round !== 1 && code.round !== 2)
+    throw new SkepticError("a code brief names its round: --round 1 or 2");
+  const slices = (plan.text ?? "").split("\n").filter((l) => /^## Slice\b/.test(l));
+  const lastRound = earlier?.trim()
+    ? `
+## The last round
+
+The round-1 blockers. Raise only what the fix missed or broke:
+
+${earlier.trim()}
+`
+    : "";
+  return `You are a skeptic: a fresh second opinion, with no stake in the work. Assume the builders' reasoning is wrong until the code shows otherwise. Change nothing: no edits, commits, landings or asks.
+
+## Your job
+
+${JOB.code(rules, { code })}
+${cardBlock(plan.topic, plan.prd, "code")}
+## The plan's slices
+
+${slices.length ? slices.join("\n") : `(\`${plan.topic}\`'s plan has no slice headings)`}
+
+## The diff
+
+${code.diffStat?.trim() || "(no diff stat)"}
+
+## What is worth asking
+
+${rules.whatToAsk}
+
+## The evidence
+
+${capHints(evidence)}
+${lastRound}
+## Your answer
+
+The first line is the verdict and nothing else: \`${ANSWER.code}\`. Then one line per finding: \`blocker|follow-up|test-pruning <file:line> <what>\`. The session records it with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round}\`.
 `;
 }
