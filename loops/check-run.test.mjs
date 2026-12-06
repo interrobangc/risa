@@ -20,6 +20,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -269,6 +270,70 @@ describe("check-run.sh budget and silence limit", () => {
       failedFiles: [],
       breach: "budget",
     });
+  });
+
+  it("keeps a stopped check's whole output in .check-last.log and names only its own step's files done (RISA-2396)", () => {
+    const pidFile = join(root, "grandchild-kept");
+    const clock = fakeClock("clock-kept");
+    const kept = join(repo, ".loops/.check-last.log");
+    rmSync(kept, { force: true });
+    const cmd =
+      `echo unit > ${inState("step")}; echo "Vitest: 2 of 2 test files done after 2m00s."; sleep 1; ` +
+      `echo tooling > ${inState("step")}; echo "tooling's own line"; ` +
+      `sh -c 'trap "" TERM; echo $$ > "${pidFile}"; ${ticking(clock)}' & wait`;
+    const r = run("slice", "stopped, kept", cmd, {
+      clock,
+      hold: true,
+      RISA_CHECK_LOG: ownLog("kept"),
+      RISA_CHECK_LIMIT: "1",
+      RISA_CHECK_KILL_GRACE: "0",
+    });
+    onTestFinished(r.stopGroup);
+    expect(r.status).toBe(124);
+    expect(r.stderr).toMatch(/passed its budget of 1s in the tooling step/);
+    expect(r.stderr).not.toContain("2 of 2 test files done when it was stopped");
+    expect(r.stderr).toContain(`Its whole output: ${kept}`);
+    const log = readFileSync(kept, "utf8");
+    expect(log).toContain("Vitest: 2 of 2 test files done");
+    expect(log).toContain("tooling's own line");
+  });
+
+  it("ends a tooling step whose files are done but whose Vitest stays alive, with the files' result (RISA-2396)", () => {
+    // A Vitest that writes its report, says every file is done, then hangs quietly
+    // with a child holding its output.
+    const stub = join(root, "vitest-done-hangs");
+    writeFileSync(
+      stub,
+      [
+        "#!/bin/sh",
+        "for a; do case $a in --outputFile.json=*) out=${a#--outputFile.json=};; esac; done",
+        `echo "{\\"success\\":$STUB_SUCCESS,\\"testResults\\":[]}" > "$out"`,
+        'echo "Vitest: 2 of 2 test files done after 0m01s."',
+        "sleep 300 &",
+        "exec sleep 300",
+      ].join("\n") + "\n",
+      { mode: 0o755 },
+    );
+    const step =
+      `node --input-type=module -e 'const { toolingStep } = await import("${join(HERE, "check-tooling.mjs")}"); ` +
+      `process.exitCode = await toolingStep({ root: process.cwd(), projects: ["p"], vitest: "${stub}", ` +
+      `state: process.env.RISA_CHECK_STATE, load: () => null })'`;
+    for (const [success, code] of [
+      ["true", 0],
+      ["false", 1],
+    ]) {
+      const r = run("quick", "done, hangs", step, {
+        hold: true,
+        RISA_CHECK_LOG: ownLog(`done-hangs-${success}`),
+        RISA_CHECK_LIMIT: "30",
+        RISA_CHECK_KILL_GRACE: "0",
+        RISA_TOOLING_DONE_GRACE: "1",
+        STUB_SUCCESS: success,
+      });
+      onTestFinished(r.stopGroup);
+      expect(r.status).toBe(code);
+      expect(lastRun(ownLog(`done-hangs-${success}`))).toMatchObject({ exit: code, breach: "" });
+    }
   });
 
   it("stops at its silence limit well inside its budget", () => {
