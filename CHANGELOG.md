@@ -4,6 +4,21 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.13.4
+
+### Changes a project may need to act on
+
+- **Install from `node_modules` works again:** `bin/risa`, when run from under a `node_modules` folder, now preloads `loops/ts-hook.mjs` (via `NODE_OPTIONS --import`) for every node it starts, and its load hook strips the package's own `.ts` files with `module.stripTypeScriptTypes`. Node 24 refuses to strip types under `node_modules`, so a project pinning Risa as a git dependency could run no risa command. A project does nothing. This is a stopgap until a build step ships JavaScript. (RISA-2303)
+- **iTerm2 tab hangs fail fast:** The tab script now runs inside `with timeout of 20 seconds`, and each try passes a timed-out event (-1712) on rather than falling through to a second 120 s wait on `create window`. osascript is killed past 30 s. A hang exits TAB_HUNG (124) with a line naming the dialog, well inside the dispatcher's 120 s run limit. A project does nothing. (RISA-2298)
+- **`risa slice` progress output:** `risa slice` prints a progress line on stderr as each slow step starts. A project that parses `risa slice` stderr output may need to account for the new lines. (RISA-2288)
+- **Blocked-by-another-PRD wait declaration:** The orchestrator prompt's blocked-by-another-PRD wait is now declared with `job watch --for commit:`. A project with its own copy or override of that prompt wording uses `job watch --for commit:` for this wait. (RISA-2293)
+- **`risa help` wording:** `risa help` and the planner doc now say a side agent opens in a tab. A project does nothing. (RISA-1927)
+
+### Other changes
+
+- **Orchestrator prompt size:** The blocked-by bullet now fits the orchestrator prompt's size ceiling. (RISA-2293)
+- **Landing-queue refusal wording:** The orchestrator prompt's landing-queue refusal line now says a conflict keeps its place. (RISA-2280)
+
 ## v0.13.3
 
 ### Changes a project may need to act on
