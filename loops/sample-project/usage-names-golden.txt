@@ -1,424 +1,93 @@
 acme <command>
 
   See what's going on
-    status                    every worktree: branch, changes, dev server link; sessions (managed or by hand);
-                              the dispatcher (running, paused and why, stopped; its last line) and its code (current or
-                              stale); lease holders; the load;
-                              the workers (each lease, acme command and slice agent: age, usual time, state)
-                              the waits (each live job watch: id, condition, role, age; restarting while re-armed)
-    status --short            only the counts (PRD worktrees of the cap, slices in flight, sessions live), the
-                              holds, the dispatcher's line and anything stuck or dead (a stuck session, a check
-                              over its usual time, a RISA: flag)
-    status-watch [seconds]    status, redrawn every few seconds (default 5) until Ctrl-C
-    watch [topic] [--json] [--wait [--timeout <s>]]   each slice agent's state (ok, slow, quiet, no-progress,
-                              stopped, unknown) and the next action (none, nudge, restart, skeptic); --wait
-                              blocks until there is one and exits with it (75 at the timeout), run in the background
-    watch [topic] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>]
-                              record what was done (.loops/.watch/<topic>/; left: its recheck time)
-    watch [topic] --handoff <n>   print slice n's hand-off (its at, head and text) and raise it; exit 1 with none
-    tend [--json]             the tender's list: live or none, then each lane problem (a stall, a dead
-                              dispatcher, a report, inbox lines) and its step (nudge, answer, to-user,
-                              to-coordinator, restart, file, ingest) with the line to run
-    tend --mark <key> nudged|answered|restarted|handed   record what the tender did (.loops/.tender.json)
-    tend --watch              exit printing the keys of items new since it started (every $RISA_TEND_POLL s, 30)
-    coordinator [--json]      the coordinator: live or none, then each open note on the hub (its id, age, text)
-    coordinator note <text>   file a thread in flight as a note on the hub (at most 500 characters); prints its id
-    coordinator done <id>...  remove those notes (a thread closed)
-    ready [topic]             the ready-to-land report: link, what it addresses, blockers
-    backlog <command>         the backlog and the PRD registry: acme queue help lists its commands
-
+    status (ls)               every worktree, session, the dispatcher, leases, the load and the waits
+    status-watch              status, redrawn every few seconds until Ctrl-C
+    watch                     each slice agent's state and the next action; --mark, --handoff, --wait
+    tend                      the tender's list: lane problems and the step for each; --mark, --watch
+    coordinator               the coordinator: live or none, and its notes on the hub
+    ready                     the ready-to-land report: link, what it addresses, blockers
+    backlog                   the backlog and the PRD registry (acme queue help lists its commands)
   Start and stop work
-    start <topic> [--by-user]   create (or resume) a PRD's worktree and stack; prints how to open its orchestrator
-                              (a design topic starts on its landed plan: its plan pass is its only review)
-    anchors [topic] [--base <ref>]   the plan's anchors on <ref> (default mainline), run at PRD start: every
-                              backticked path in an unmerged slice exists there and every symbol named
-                              beside a path is in that file; warns (exit 0) on misses and line numbers,
-                              exits 1 on a slice's fields error (an unknown Model)
-    dispatch [--every <s>]    the dispatcher, left in a tab of its own: every minute it plans, starts and
-                              reopens PRDs by itself, one action a tick, in the registry's row order; new code
-                              on the main checkout re-execs it between ticks. Every exit logs why and marks
-                              .dispatch.json stopped; status reads a gone pid with no mark as dead (a crash)
-    dispatch --once|--dry-run one tick; --dry-run only shows the next action and every reason
-    dispatch --pause [<why>]|--resume|--stop   the brakes, from any shell (the hold flag is the row's:
-                              acme queue prd set <topic> flags+=hold why="<reason>" holds it with its reason)
-    dispatch --restart        stop it (as --stop) and start one on the release the tool's command points to now,
-                              in a background tab, keeping its --every and keep-alive state; none running: starts one
-    lander state <topic> [--json]   a lander wave (code steps a fix topic's wave): its state, each slice, each open
-                              exception with its evidence, the landing, the plan's From the user lines and the
-                              endings a wake runs; on another machine's wave its record alone; no wave: exit 1
-    queue <topic>             put the topic first in the PRD registry and return: the dispatcher takes it next
-                              (or, with none running, says to start one or acme start <topic>)
-    plan <topic> [--open] [ACM-n …]   a docs-only worktree for writing a PRD and plan; --open starts its
-                              planning session here (from a tool call, with no terminal: in a background tab)
-                              (it decides, writes both, lands them; few questions)
-    plan                      no topic: a backlog and inbox planning session in the main checkout, here
-                              (on opus, a `design` row's planner on Fable; --model <m> runs that one session on model m)
-                              (it reads the backlog and helps you decide what's next; its Remote Control
-                              name and tab title are a captain's, a new one each session; its record stays backlog)
-    inbox [--model <m>]       the inbox agent: you tell it ideas in plain words (here or from the phone) and it
-                              adds, rewords, moves or removes inbox lines on origin/dev; Sonnet at low effort
-                              (--model <m>: another model, this session only; a reopen or rotation is Sonnet),
-                              Remote Control "inbox", opened in its own directory outside the repository ($RISA_INBOX_DIR, default ~/.risa/inbox; created);
-                              the dispatcher keeps it open once you have opened it by hand and trusted the folder
-    home [take <project|inbox>]   which machine is each project's home (and the inbox session's), from the
-                              inbox store's homes.json; take moves one here: another machine's dispatcher
-                              then leaves it alone within about five minutes (a project with inbox only)
-    slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
-    slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
-                              with the --continue prompt (a dead one after a limit too); nothing else
-    hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] ["<the fix>"]   a stackless worktree on patch/<name> from
-                              the trunk (main), for a fix outside any PRD (reused if it exists); --open starts its session here
-                              (with no terminal, as from a tool call, in a new background tab)
-                              (on opus; --model <m> for another model)
-                              (--by user|coordinator|tender|orchestrator|agent: who started it, in its record;
-                              default user from a terminal, else agent, and a session acting on the user's ask passes --by user)
-                              (prompt hotfix <name> ["<the fix>"] is that session's first prompt)
-                              (user-started: lands on your word; any other: the session picks --pr or --local and lands)
-                              (--item <id>: the item's title and notes are the brief when none is given; a done item, or one
-                              a live hotfix claimed, refuses; once the session opens, the item is in progress with a note
-                              naming this hotfix; a name of the command's own words or not a worktree name refuses)
-    stack up|down [name]      add or remove a worktree's dev stack (slot, env files, Compose, seed)
-    rm <name> [--force]       remove a worktree, its stack, its test database and, if merged, its branch
-                              (from inside a feat/ or sketch/ worktree, by its own session: then ends it)
-    gc [--list|--yes]         merged slice worktrees and stacks stopped over a day: list, ask, remove
-    reclaim [--list|--yes]    disk: merged worktrees, dangling Docker volumes and images, check builds and
-                              Vite caches, with sizes; frees them after a yes
-    tidy [--yes] [--json]     leftovers sorted into safe (merged slice and landed plan worktrees, dead tickets,
-                              orphan test databases, stale remote refs, dangling stack volumes, old hang
-                              logs, ended records, finished items whose topic has no feat/ worktree) and ask
-                              (finished-looking live sessions, branches without a worktree, registry rows
-                              that look done); --yes removes the safe
-                              ones and files the ask list as one report (prompt tidy: the haiku brief)
-    ship <version> [--dry-run] [--from <phase>] [--at <sha>] [--by user|coordinator] [--for <id>]   ship a version through the project's hooks, one phase each:
-                              check (hooks.shipCheck), ship (hooks.ship), smoke (shipSmoke), notify (shipNotify);
-                              a failed ship resumes where it stopped (.loops/.ships/<version>.json), --from reruns
-                              from a phase; --dry-run runs only the checks; --at sets RISA_SHIP_AT for every hook
-                              (else check's tip= sets it for the later ones); one report when it ends. Only on your word;
-                              --by coordinator --for <id> ships an urgent fix's next patch alone (ship-starter.mjs)
-    release safe <version> [--project P] [--by WHO]   mark a shipped release safe on the hub (project risa,
-                              by backlog by default): only a safe release is a project's pin-bump target
-    release list [--project P]   each shipped release: its ship time and safe (when, by whom) or not safe
-    finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
-                              recorded sessions, then rm <topic> (never --force), and files one report;
-                              a code tail, dirty or busy worktree is kept and reported instead
-    cost [<topic>] [--json] [--ci] [--since <date>] [--until <date>] [--day <date>] [--by-day]   tokens by model
-                              for a topic's planning, orchestration and each slice, from the hub's cost rows (kept by
-                              rm) and live transcripts; no topic: a line each; --since/--until (UTC days, inclusive)
-                              or --day: that range only; --by-day: a line per day; --ci: the CI turns' tokens, their
-                              share, the runs and the tokens per run; no hub (hub.url) or a down hub: an error
-    cost --items [--since <date>] [--until <date>] [--json]   weighted tokens (priced as Opus 5.5 input) per
-                              landed item, a line per day and kind (fix, design, feature) split into planning,
-                              orchestration and slices, and a total
-    cost import               put each old .loops/.cost/<topic>.json on the hub (dated from transcripts still on
-                              disk), the files left as they are; safe twice
-    types link [--check]      in a project: link .risa-types to the pinned release's console types; --check: exit 1
-                              unless it does
-    test-db status|up|down|list|use   the shared test Postgres (a database per worktree), on the testDb hook's
-                              port (Risa's :5438, Caretook's :5436)
-    db migrate [--db <url>] [--dry-run]   bring the fleet hub's schema up to date (safe twice, and from two machines at
-                              once; a contract file waits for every project's pin); --db <url>: that database, no pins,
-                              no machine config; --dry-run lists what's pending
-    db status                 the hub's URL (no password), reachable or not, its schema, the lowest this release
-                              needs and the pending files; with no hub (machine.json hub.url, RISA_HUB_URL): exit 1
-    db state [--json]         the fleet's machines from the hub's facts: each tender's release and age, its sessions
-                              and accounts, logins shared across machines, and the problems; no facts table: exit 1
-    db setup [--dry-run]      ready this Mac's Homebrew Postgres as the hub (start at login, the tailnet address,
-                              the pg_hba.conf line, the fleet role and database), changing nothing already right;
-                              the URL goes to ~/.risa/hub-url, never the terminal; --dry-run says what it would do
-    db dump                   pg_dump the hub into ~/.risa/hub-dumps, the newest 7 kept (nightly on the hub's machine)
-    db drill                  on the hub's machine: rebuild this machine's state in a scratch database and restore
-                              the newest dump into another, both dropped; a line per step, exit 1 on any failure
-    db reader [--dry-run] [--rotate]   on the hub's machine: the read-only role fleet_read (its grants and
-                              pg_hba.conf line) for a reader such as risa-console, its URL in ~/.risa/hub-read-url
-                              (0600), never the terminal; a rerun keeps the password, --rotate sets a new one
-    db rotate [--wait <seconds>] [--without <machine>]...   on the hub's machine: a new password for the hub's
-                              role, staged on every machine through the hub first, set only once all hold it (waits
-                              --wait seconds, 120); --without leaves a retired machine out; never shown
-    recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
-                              time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
-                              reruns), servers, then, only when all of those recovered, the dispatcher in a background
-                              tab when it was running (its intent kept until it holds its lock); then the recovery agent here
-                              (claude --remote-control recover) tells live orchestrators and planners to carry
-                              on and reopens dead ones, leaving managed ones to a running dispatcher
-                              (--no-agent: stop before it; --unattended: no terminal, the agent in a background tab, one
-                              report on failure); --at waits until then,
-                              --wait probes claude every 10 min; recover --dry-run [--json] only shows what it would do
-    down                      before a planned restart: record what's up (the dispatcher too), stop the
-                              dispatcher, servers, stacks, the test Postgres
-    down --stay [<why>]       the same, and stay down: nothing brings it back by itself (the watchdog,
-                              recover --unattended) until acme recover by hand
-    autostart install|remove|status   the LaunchAgent or systemd units (yours to install) that run the watchdog at
-                              login and every 5 minutes from the main checkout; status: loaded, each tool on its PATH
-    watchdog [--dry-run [--json]]   recover --unattended only on a reboot or crash (a down record older than
-                              the boot, the dispatcher's dead lock, a hand-opened session gone); never while
-                              stay-down, paused, limited or recovering; failures back off to 30 min, one report
-    open <name> [--print]     reopen a recorded session in a terminal tab (iTerm2, else tmux): claude --continue
-                              when a PRD, planner or hotfix worktree has a saved conversation, else a fresh one
-                              with the resume prompt; backlog and recovery sessions (main checkout) always open fresh
-                              (--background: the terminal stays where it is and the selected tab stays selected)
-    end [<name>]              end a recorded session, or with no name the calling shell's own (a finished
-                              session; acme rm ends a finished orchestrator or planner itself); its tab closes
-    bye [--dry-run] [--json] [--handed <path-or-branch>]...   a session's hand-over check, when the user says
-                              just "bye": clean (no uncommitted or unpushed work, worktree, branch, stack, server,
-                              running lease, background job or open question of its own left), it prints the hand-off
-                              line, releases its leases and ends the session (a slice only reports); else it lists each
-                              open thing and exits 3, closing nothing; --handed records a worktree or branch the user
-                              handed off (kept in the session's record), left out of the open list from then on
-    context [--keep "<why>" | --all [--json]]   this session's context size and the limit; --keep leaves it
-                              alone for 30 minutes; --all lists every live session
-    activity [--json] [--session <name>]   each live session's state (working, idle, waiting-on-user, unknown)
-                              and since when, its running commands, its waiting or running jobs and userAt;
-                              its subagents, oldest first: { label (the description), type, model (null:
-                              inherits), startedAt, background (async: kept until its completion arrives) };
-                              --session: that one alone ([] when it isn't live)
-    usage [--json]            the plan's usage limits as the sessions' status lines last read them: the 5-hour
-                              and weekly (a gateway's spend limit too) use and reset times, unknown when no
-                              reading is newer than $RISA_USAGE_STALE_MIN (15) min, and the sessions
-                              stopped on a rate limit (.loops/.usage/<session>.json)
-    account [status] [--json]   the machine config's Claude accounts: each one's folder, plan and usage, which is
-                              current (sessions open on it unless their repo pins a folder; ~/.risa/account.json), the pins
-    account setup <name>      link backup account NAME's Claude folder to the main one's shared entries (settings,
-                              CLAUDE.md, skills, each project's memory, …); real files are skipped, never replaced
-    account use <name>        make NAME current with no swap step: running sessions stay where they are;
-                              prints how to verify one new session's login and folder
-    account swap [<name>] [--why <text>]   make another account current (no name: the other one with the
-                              lowest usage); sessions still on the old one are told how to hand off, none ended
-    rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
-    rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
-                              (resume prompt, same name) from a background tab; refuses an uncommitted plan or
-                              slice worktrees (--mid-wave: on the user's word); prints the command
-                              with no terminal tab (iTerm2, else tmux)
-    session request backlog|researcher|task <name> [--brief <file>] [--model <m>]   ask the dispatcher for
-                              another backlog-kind session, backlog-<name> (Remote Control "backlog - <name>"),
-                              plain or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice
-    session requests [--json] the pending requests, and those settled in the last day
-    session wait <rN> [--timeout s]   wait for a request's session: confirmed (exit 0) once it started,
-                              refused or failed with why (1), waiting at the timeout (2)
-
-    doc <role> [section]      a role's doc as its sessions read it (the generic doc, then the project's
-                              additions; or its replacement), or one section of it; no role: the roles
-    project-check             the project's own data through the core's readers (the config's paths, tier
-                              data, check plan rules, CI lists, role docs, never list, gates, boundary);
-                              one line per problem, exit 1 on any; the tooling tests and the check run it first
-
+    start                     create (or resume) a PRD's worktree and stack
+    anchors                   check the plan's anchors (paths and symbols) exist on a ref
+    dispatch                  the dispatcher: plans, starts and reopens PRDs each minute; the brakes
+    lander                    a lander wave's state: its slices, exceptions and landing
+    queue                     put a topic first in the PRD registry: the dispatcher takes it next
+    plan                      a docs-only worktree for a PRD and plan; no topic: a planning session here
+    inbox                     the inbox agent: ideas in plain words become inbox lines
+    home                      which machine is each project's home; take one here
+    slice                     a slice's worktree (orchestrators run this); --restart its session
+    hotfix                    a stackless worktree on patch/<name> for a fix outside any PRD
+    stack                     add or remove a worktree's dev stack
+    rm                        remove a worktree, its stack, its test database and, if merged, its branch
+    gc                        merged slice worktrees and stacks stopped over a day: list, ask, remove
+    reclaim                   free disk: merged worktrees, Docker volumes and images, build caches
+    tidy                      leftovers sorted into safe (removed on --yes) and ask (one report)
+    ship                      ship a version through the project's hooks, one phase each
+    release                   mark a shipped release safe on the hub; list them
+    finish                    end a landed topic's idle sessions, then rm its worktree
+    cost                      tokens by model per topic, per day, per landed item; import old files
+    types                     link .risa-types to the pinned release's console types (--check)
+    test-db (testdb)          the shared test Postgres: status, up, down, list, use
+    db                        the fleet hub's database: migrate, status, state, setup, dumps, roles
+    recover                   after a restart, crash or usage limit: bring everything back, then the agent
+    down                      before a planned restart: record what's up and stop it all (--stay)
+    autostart                 the units that run the watchdog at login and every 5 minutes
+    watchdog                  recover --unattended, only on a reboot or crash
+    open                      reopen a recorded session in a terminal tab
+    end                       end a recorded session, or the calling shell's own
+    bye                       a session's hand-over check when the user says just bye
+    context                   this session's context size and the limit; --all: every live session
+    activity                  each live session's state, running commands, jobs and subagents
+    usage                     the plan's usage limits as the sessions last read them
+    account                   the machine's Claude accounts: status, setup, use, swap
+    rotate                    replace an orchestrator's (or your own) session with a fresh one
+    session                   ask the dispatcher for another backlog-kind session; the requests
+    doc                       a role's doc as its sessions read it, or one section; no role: the roles
+    project-check             the project's own data through the core's readers; a line per problem
+    init                      start a project's config, backlog and docs in this repo
+    config                    move the config into .risa/ (migrate), or load and check it (check)
+    service                   a service the config declares: restart, stop, status
   Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
-    job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
-                              its own and print its id; --then: a follow-up the runner runs once it ends;
-                              --at (HH:MM, an ISO time, +<n>m): waiting until then; --rearm: the tick starts
-                              it again, once, after its runner was lost
-    job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start, then wait
-    job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]   a wait: checks
-                              the condition (commit:<text>, ci:<sha>, review:<topic>, time:<when>, cmd -- <command>)
-                              each minute until met, then tells the role (backlog, orchestrator:<topic>,
-                              planner:<topic>) in its mailbox; restarted whenever its runner is gone; prints the id
-                              and the job wait line to run in the background
-    job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
-    job list [--mine] [--all] [--json]   running, waiting and lost jobs (--all: ended ones too); --mine: yours, in this checkout
-    job show <id>             its record's fields and its log's last 30 lines
-    job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
-                              session too
-    job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"   side work as a headless side session
-                              (side-<id>, default opus) under a runner; prints the id: its final message reaches
-                              the log (job wait <id>). Only where the machine config's headless lists side
-    job tick [--drain <state>] [--dry-run]   re-arm a waiting job whose runner is gone and a lost --rearm
-                              one, report a lost one; a line an action (the dispatcher runs it each tick)
-
+    job                       a long command that outlives its session: start, run, wait, watch, list, stop
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
-    ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-        [--blocks now|soon|no] [--card [--no-wait]]
-                              file a question past a skeptic (the dispatcher's own need none); --blocks: blocked
-                              now (the default), soon, or not; prints its id and the PushNotification line to send,
-                              or, while the main backlog session is live, the relay line (it relays it: send no
-                              push; the dispatcher pushes a headless or ended asker's once overdue); a desktop
-                              notification, and $RISA_ASK_NOTIFY <id> <kind> <topic> <text> when set
-                              (failures ignored). With a recommendation, --defaults takes it after
-                              $RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live
-                              deploy, a destructive step, a new dependency, compliance) waits however long
-                              --card (with --waits): the topic's card; --no-wait: one no plan waits on
-                              (a no-card-wait row)
-    ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>   file what a
-                              skeptic decided: settled, never pushed, listed under decided for you
-    ask --topic <t> --report <text>   file a report (a landed wave, what to try); never pushed (no
-                              PushNotification line); the same desktop notification and hook
-    ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0; 75 at the timeout);
-                              applies a due default and says so; 76: no go-between relayed it in
-                              $RISA_ASK_RELAY_MIN (10) min: send the printed push line, then --wait again
-    asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
-                              a defaulting one's countdown; then the ones decided for you
-    asks --done <id>          dismiss one (a read report, a question no longer needed)
-    asks --tidy [--json]      tidy the queue (the dispatcher does it each tick): reports expire after
-                              $RISA_ASK_REPORT_DAYS (3) days; answered and dismissed asks archive after
-                              $RISA_ASK_ARCHIVE_DAYS (1), read-only and still found by id
-    asks --go-between         live or none: whether the main backlog session relays questions
-    asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, push yes or no; a count of the reports (--reports: their digest)
-    asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
-    asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
-    asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 15, min)
-    asks --watch              exit printing the ids of questions filed (or overdue) since it started
-    answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
-                              refused once defaulted)
-    card <topic> [--ask <id> | --show]   attach the topic's card (its newest ask --card, answered with a go,
-                              or unanswered and filed --no-wait on a no-card-wait row) to its PRD in this worktree
-                              as a ## Card section; --ask: a question the user answered with a go, archived or not;
-                              --show: print the section (exit 1 with none); a refusal names what to run next
-
+    ask                       file a question past a skeptic, a decision, or a report; --wait for it
+    asks                      the open asks; dismiss, tidy, relay, hand on, watch
+    answer                    answer a question by its option's number or in words
+    card                      attach the topic's card to its PRD; --show it
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
-    prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
-    prompt skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design
-                              row, else Opus); --earlier on pass 2, only after a pass-1 redesign (pass 1's
-                              redesign and its answer); prompt skeptic design refuses, naming the plan pass
-    prompt skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]   a topic
-                              wave's code review: the card, the plan's slice headings, git diff --stat
-                              <trunk>...<tip>, at most 10 path hints (evidence lines "hint: file:line why");
-                              a --round that isn't the tip's is refused, and a round 2 after two round-2 blockers
-    skeptic record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>" [--option <a>]
-                              [--question <text> [--offer <a>]… --defaults|--waits]
-                              [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
-                              [--tip <full sha> --action force|no-review|"decline <thread>"]
-                              [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
-                              [--pass 1|2]   (plan; 1 by default, 2 only after a pass-1 redesign, no third)
-                              [--tip <full sha> --round 1|2]   (code; the round must be the tip's)
-                              record its answer (ask: decide, ask; land: go, no; plan: go, findings,
-                              redesign (send-back: records from before); stall: restart, leave, ask; hard: decide, user;
-                              code: go, blockers, override: only after a round-2 blockers for the tip, its why
-                              naming the urgent item's backlog id);
-                              --kind design refuses, naming the plan pass (the design review is retired);
-                              prints the id; counts for $RISA_SKEPTIC_MAX_MIN (60) min
-    skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
-
+    prompt                    the first prompt for a session, or a skeptic's brief
+    skeptic                   record a skeptic's verdict; list them
   Notices (one-way lines for other sessions, in the main checkout's .loops/.notices; nothing waits on them)
-    notice "<text>" [--for <min>] [--topic <t>]   post one line (200 characters at most); prints its id;
-                              it lives 60 minutes, --for up to 1440 (24 hours)
-    notices [--json]          the live ones, oldest first: session, topic, age, time left
-    notices --done <id>       withdraw one
-                              check, sync, slice, browser, pr, ready and land print other sessions' live
-                              notices first (stderr, newest first, five lines at most, each once per
-                              session); status prints the count; a code
-                              landing posts "landed …: sync at your next wave boundary" for six hours
-
+    notice (notices)          post a one-way line for other sessions; list or withdraw them
   Report (a tooling fault or an inefficiency, to a backlog session; from any folder)
-    report "<what>" [--kind fault|inefficiency] [--evidence "<text>"] [--workaround "<text>"] [--risa] [--upstream]
-                              send one report to this project's backlog session (--risa: Risa's own; --upstream:
-                              also an ask report for the user); the same report within 24 hours is sent once
-
+    report                    send a tooling fault or an inefficiency to this project's backlog session
   Messages (to another project's backlog session, by name, wherever its home is)
-    message <project> "<text>"   send one: to its mailbox on this machine (its main checkout's .loops/.messages),
-                              or through the inbox store for its home machine; prints where it went; a project
-                              nothing knows (nor this one) is refused with the reason
-    message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
-                              session `to` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
-                              live here, else queued for the machine running it; it reads as the user's only when
-                              it verifies (console.key)
-    messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
-    messages --done <id>      mark one done
-    messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
-                              (the main backlog session keeps it running in the background)
-
+    message (messages)        send a line to another project's backlog session; read and mark this one's
   Research (notes in the inbox store's research folder, kept beyond the session; from any folder)
-    research list [--no-fetch]   each note: topic, last-changed date, first heading
-    research show <topic> [--no-fetch]   print a note
-    research edit <topic> [--from <file>]   replace a note (text from the file, else stdin)
-    research append <topic> [--from <file> | "<text>"]   add a dated section to the end of a note
-
+    research                  notes in the inbox store's research folder: list, show, edit, append
   Workspace (the fleet folder, ~/git/risa-fleet or RISA_WORKSPACE; run from the home folder, where no pin applies)
-    workspace migrate --dry-run   each project's move into the fleet folder, each rewrite, what would refuse a
-                              real run now and the other files naming an old path; changes nothing
-
+    workspace                 the fleet folder: migrate the projects into it, add one
   Fleet (every project's state, from the inbox store's digests)
-    fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
-                              asks and items; the family's usage: fleet help
-    fleet ready [<project>] [--json] [--no-fetch]   can each repo the machine config lists (or the one named)
-                              run a start here: checkout, config, work switch, pinned release, a clean trunk
-                              equal to origin's after a fetch; every reason when not; exit 1 when any can't
-    fleet machines [--json] [--no-fetch]   each machine's record: load, lanes, accounts' percents, tags,
-                              the projects it can't run and why; one not written for 60 minutes marked stale
-    fleet claims [--json] [--no-fetch] | claims drop <project>/<topic>   which machine runs each topic,
-                              a running one unrenewed for 20 minutes marked stale; drop one, whoever holds it
-    fleet queue [--json]   the offered starts across projects, least running for their share first, each
-                              with whether this machine could run it and why not (the store's last fetched copy)
-
+    fleet                     every project's state, readiness, machines, claims and queue
   Inside a worktree (name or topic defaults to the one you're in)
-    serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)
-    check [--quick "<why>"]   pnpm check (two at once machine-wide, RISA_CHECK_SLOTS; more while the load allows), timed in
-                              .loops/.check-times.log, and record that
-                              this commit passed; --quick: typecheck, lint, format, every unit test, and the
-                              integration and component test files the diff adds or edits, recorded with its
-                              reason. On a piece/ branch that is all (the slice check, against its feat/
-                              branch). On a feat/ or patch/ branch it adds the integration tests related to
-                              the diff since the last full pass. It stays quick: what the diff needs beyond it
-                              is the landing's CI tier (`tier`); the tooling tests join when the diff touches the tooling
-                              (docs and tooling-only changes need neither: prd doc orchestrator "The check gate")
-    status-trim [topic] [--dry-run] [--next]   keep the plan's _Status_ short (after each landing): move the
-                              hand-offs but the latest, and a fixes plan's landed waves (their paragraphs and
-                              table rows), to plans/<topic>-history.md, newest first; --next: the next slice number
-    lease run [--expect <s>] [--wait <s>] [--label <l>] -- <cmd>…   run a stress or load script under a
-                              check lease, with RISA_FREE_CORES (the cores the load leaves free) to cap
-                              its workers at; its process group is killed when it ends or is stopped
-    wait [check|browser|<kind>] [--timeout <s>]   block until this worktree's check (or that lease kind's
-                              holder or queued taker here) is gone; exit 75 at the timeout (default 160 s,
-                              under the harness's ~170 s foreground limit), naming it. Wait on a background check
-                              with this, never `pgrep -f` (it matches itself); on 75, run it again
-                              Then it prints the results since the lease was taken; exit 1 on a failure,
-                              or with no result recorded (rerun the check)
-    check --times [--since <date>]   the check log's summary (runs, median and total minutes, failures,
-                              by mode, PRD and step, the ten most-failed test files); runs no check,
-                              works from any checkout
-    metrics [--since <date>] [--json]   how runs are going: slice and landing durations (count, median,
-                              slowest), check times by mode, the flake rate by check and overall, and
-                              how many reviewed heads Codex had findings on (out of credits apart),
-                              from .loops/.run-log.jsonl, the check log and the flake log; works anywhere.
-                              metrics escapes [--since <date>] [--json]: the bugs filed within seven days of
-                              each landing (reopening, naming or touching its items' files), and the rate
-    sync [--force]            merge dev into this PRD branch when its changes need it (shared or risky
-                              files; Markdown isn't shared); --force merges anyway, when you need code
-                              another PRD landed. Dev's CI lists always come in (a commit when no merge);
-                              a test dev took out of quarantine and changed makes a merge
-    browser <check>           one browser check; at most four run at once machine-wide
-    browser --changed         the checks this worktree's changes need (--base REF, --list)
-    browser --smoke …         any of these in smoke mode: each check's core path only (after a merge)
-    browser --suite           the lean end-to-end set, with a table (--timeout S; one retry on contention)
-
+    serve                     a worktree's server in the background
+    check                     pnpm check, timed and recorded; --quick: the slice check; --times
+    status-trim               keep the plan's _Status_ short: move old hand-offs to the history
+    lease                     run a stress or load script under a check lease
+    wait                      block until this worktree's check (or a lease kind's holder) is gone
+    metrics                   slice, landing and check durations, the flake rate, review findings
+    sync                      merge dev into this PRD branch when its changes need it
+    browser                   one browser check, the changed ones, smoke mode or the suite
   CI (runs only on request; nothing starts it on a push to dev, staging or main, or on a PR)
-    ci run <tier> [--ref <branch>] [--files <file>…] [--wait [min]]   push the commit to ci/<tier>/<branch>, which runs that tier (--files: only those test files, a verdict that is never a gate)
-                              (static, unit, integration, components, full; each includes the ones before);
-                              --wait blocks for the verdict, exiting by its kind: 0 green, 1 brake, 2 file,
-                              3 flake, 4 infra, 5 unknown, 6 time; 75 at the timeout
-    ci [<branch>]             the latest whole-tier verdict for the branch's tip (exits by kind, as above)
-    tier [--base <ref>]       the CI tier this worktree's commits propose against <ref> (default mainline), and why
-
+    ci                        run a CI tier on request, or the latest verdict for a branch's tip
+    tier                      the CI tier this worktree's commits propose against a ref (default mainline)
   Land
-    land <topic> [-m subject] [--tier <t> [--why "<reason>"]] [--fixes ACM-n,…] [--no-review] [--local]
-                              [--force] [--skeptic <id>… | --by-user]
-                              merge feat/<topic> into dev (only when the dev keeper says so) through its
-                              PR: merged on GitHub once its head is the local tip and Codex's verdict is
-                              clean and the CI gate passes, then dev-sync (--tier: the tier to wait for, by
-                              default the diff's proposal; below it needs --why; --fixes: the dev brake
-                              this landing fixes; --force (skip the gate) and --no-review (skip the verdict)
-                              need a land skeptic's go for this tip or --by-user; out of credits needs neither;
-                              --local: a local merge, the fallback, on their word)
-    land patch/<name> --pr|--local [-m subject]   a hotfix: the user chooses only for one they started
-                              (ask "PR or local?"); any other's session chooses itself
-    land sketch/<topic>         a plan branch: always a local merge
-    land --queue              the project's landing queue: one line an entry, in order; or that it is empty
-                              (this project lands through it); or no queue (no hub)
-    land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
-                              exit 3 asks (an unknown state, or a merge that isn't its own)
-    review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]
-                              Codex's verdict on the branch's open PR into dev (clean, findings, waiting,
-                              stale) and its findings; --again asks Codex again, --reply answers a thread
-                              (before --resolve), --resolve closes a fixed or declined thread, --wait polls until Codex answers on the head (exit 0/1/2, 4 out of credits, 75 timed out);
-                              a clean verdict carries over a plain dev merge
-    pr <topic|patch/name> [-m subject] [--tier <t> [--why "<reason>"]]   push dev (fast-forward only) and the branch, then open its PR into
-                              dev, or update the open one (title: the landing subject; body: backlog items,
-                              the tier and its CI verdict on the tip); sketch/ branches are refused
-    dev-sync [branch]         bring the main checkout's dev up to origin/dev after a GitHub merge (land runs
-                              it): fast-forward, replay unshared backlog commits, or merge; never stops on the inbox
+    land                      merge a feat/, patch/ or sketch/ branch through its PR; the landing queue
+    landings                  landing reports in the inbox store: list, show, write, append
+    review                    Codex's verdict on a branch's open PR; ask again, reply, resolve
+    pr                        push a branch and open (or update) its PR
+    dev-sync                  bring the main checkout's dev up to origin/dev after a GitHub merge
 
-  prompt orchestrator|plan|slice <topic> [n|--auto]   the first prompt for a session (prompt backlog: no topic)
-                     recover: the recovery agent (acme recover opens it)
-                     tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
-                     skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)
-                     skeptic plan --topic <t> --evidence <file>: the one plan pass (--earlier: pass 2)
-                     skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>: a topic wave's code review
-                     orchestrator <topic> --resume [--auto]: take over after an interruption
-                     slice <topic> <n> --continue: pick up an interrupted slice
+    help (-h, --help)         this list; every command has --help (acme <command> --help)
