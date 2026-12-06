@@ -4,6 +4,27 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.15.0
+
+### Changes a project may need to act on
+
+- **Log tails in the job list:** `job list --json --tail <n>` gives each job its log's last lines, and the help for `risa job list` names the flags. To get the lines, run `risa job list --json --tail <n>`. (RISA-2369)
+- **Unreadable filing-queue entries:** `risa card` now names an unreadable filing-queue entry it skipped. A project does nothing. (RISA-2387)
+- **Later filing of queued parts:** `risa card`'s later filing now tells a queued add or move from a filed one and never queues a part twice. A project does nothing. (RISA-2347)
+- **Later filing of items in progress:** `risa card`'s later filing now leaves an item that is in progress in another topic where it is. A project does nothing. (RISA-2346)
+- **Stale service units:** `risa service status` now flags a stale unit and names the restart. When a unit is flagged, use the restart it names. (RISA-2321)
+- **Service checkout comparison:** `service status` now compares the unit's checkout by real path. A project does nothing. (RISA-2386)
+- **Database reader access line:** the `pg_hba.conf` line from `risa db reader` now names the hub URL's database. A project does nothing. (RISA-2368)
+- **Waiting on asks and messages:** `backlog set waits=` now takes an ask or message id. To wait on either, pass its id to `backlog set waits=`. (RISA-2297)
+
+### Other changes
+
+- **Console mail routing:** a console message `to:backlog` now reaches the backlog session, and one `to:coordinator` reaches the coordinator's mailbox. (RISA-2383)
+- **Finding the landed merge:** the landing's split step now finds the merge of the landed tip off trunk's first-parent chain. (RISA-2356)
+- **Matching open splits:** the split step now matches an open split by its whole path. (RISA-2358)
+- **Fixture-copy rule:** the rule now skips non-computed object keys and member properties. (RISA-2345)
+- **Lander code moved:** the lander's model picker, store, exceptions, measure, wave plan and landing step moved into the dispatch folder. (RISA-2102)
+
 ## v0.14.0
 
 ### Other changes
