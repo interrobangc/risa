@@ -4,6 +4,8 @@
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { listMessages } from "./messages.mjs";
 import { listNotices } from "./notices.mjs";
 import {
   START_CONFIRM_MS,
@@ -322,5 +324,91 @@ describe("the tick's watch step", () => {
     const { lines } = step(p, { now, dryRun: true });
     expect(lines.join("\n")).toContain("would retry");
     expect(state(p, id).state).toBe("opened");
+  });
+});
+
+describe("the coordinator's mailbox (RISA-2230)", () => {
+  let root;
+  beforeAll(() => {
+    root = realpathSync(tempDir("session-watch-tell-"));
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  /** A main checkout with the fixture's config and a backlog record (the own route is local), its folders, and an env for send. */
+  const project = (name) => {
+    const main = join(root, name);
+    const p = {
+      main,
+      sessions: join(main, ".loops", ".sessions"),
+      requests: join(main, ".loops", ".requests"),
+      notices: join(main, ".loops", ".notices"),
+    };
+    mkdirSync(join(main, ".git"), { recursive: true });
+    for (const d of [p.sessions, p.requests, p.notices]) mkdirSync(d, { recursive: true });
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(join(main, "risa.json"), JSON.stringify({ ...config, name: "sample" }));
+    writeFileSync(
+      join(p.sessions, "backlog.json"),
+      JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-22T09:00:00Z", exit: 0 }),
+    );
+    writeFileSync(join(root, `${name}.machine.json`), JSON.stringify({ repos: [{ path: main }] }));
+    const env = {
+      ...process.env,
+      HOME: join(root, `${name}-home`),
+      RISA_CONFIG: join(main, "risa.json"),
+      RISA_MACHINE_CONFIG: join(root, `${name}.machine.json`),
+      RISA_MACHINE_NAME: "mac-a",
+      RISA_INBOX_STORE: join(root, `${name}-clones`),
+      RISA_MESSAGES_DIR: join(root, `${name}-box`),
+      RISA_SESSION_NAME: "",
+    };
+    return { p, env, box: () => listMessages(env.RISA_MESSAGES_DIR).map((m) => m.text) };
+  };
+  const step = (p, env, { now, records = [] }) =>
+    watchStep(/** @type {any} */ (p), /** @type {any} */ ({ facts: { now }, records }), {
+      dryRun: false,
+      env,
+      out: () => {},
+      retry: true,
+    });
+
+  it("tells a failed request of the coordinator's once, with its why and the retry", () => {
+    const { p, env, box } = project("failed");
+    const now = Date.now();
+    const r = createRequest(p.requests, { name: "tides", from: "coordinator", now: now - 4 * MIN });
+    stampRequest(p.requests, r.id, now - 4 * MIN);
+    settleRequest(p.requests, r.id, { state: "opened", now: now - 4 * MIN });
+    const file = join(p.requests, `${r.id}.json`);
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), retried: 1 }));
+    step(p, env, { now });
+    step(p, env, { now: now + MIN });
+    const sent = box();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(r.id);
+    expect(sent[0]).toContain("never started");
+    expect(sent[0]).toContain("twice");
+    expect(sent[0]).toContain("session request backlog tides");
+  });
+
+  it("tells a refused request of the coordinator's that later shows live once that it came up; another's never", () => {
+    const { p, env, box } = project("came-up");
+    const now = Date.now();
+    const refusedAt = (name, from) => {
+      const r = createRequest(p.requests, { name, from, now: now - 2 * MIN });
+      stampRequest(p.requests, r.id, now - 2 * MIN);
+      settleRequest(p.requests, r.id, { state: "refused", why: "no start in 20s", now: now - 2 * MIN });
+      return r.id;
+    };
+    const id = refusedAt("tides", "coordinator");
+    refusedAt("ebb", "backlog");
+    // Live, but started before the opener ran: not this request's session.
+    expect(step(p, env, { now, records: [rec("tides", now - 3 * MIN, {}, true)] })).toBe(false);
+    const records = [rec("tides", now - MIN, {}, true), rec("ebb", now - MIN, {}, true)];
+    expect(step(p, env, { now, records })).toBe(true);
+    step(p, env, { now: now + MIN, records });
+    const sent = box();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(`${id} came up after all`);
+    expect(sent[0]).toContain("backlog-tides is live");
+    expect(sent[0]).toContain("don't open it again");
   });
 });

@@ -16,8 +16,12 @@
 // refused or failed: opened, but its session never started), why, noticeFailed
 // (why the requester's notice couldn't post), doneAt, openingAt (stamped before
 // the opener runs), retried (1 once the start watch reopened it), confirmedAt
-// (when its session was seen started) }; a file without the last three reads as
-// before. Ids are r1, r2, … and never reused: the high-water mark is
+// (when its session was seen started), tellFailed (why the coordinator's mailbox
+// message couldn't send), liveToldAt (when the coordinator was told a refused
+// request's session came up after all) }; a file without the last five reads as
+// before. A request from the coordinator (`from` coordinator) that is refused or
+// fails is also told to its mailbox (coordinatorText, through message.mjs's send:
+// the dispatcher's steps), since it reads no board notice (RISA-2230). Ids are r1, r2, … and never reused: the high-water mark is
 // notices.mjs's (.seq.d/ files that only move up; an old .seq still reads), so
 // two requests filed together can't lower it. A brief is
 // copied into the store when the request is filed, so the requester's file can
@@ -44,6 +48,7 @@ import {
 import { dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
+import { COORDINATOR } from "./coordinator-live.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "./dispatch/keep-alive.mjs";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "./notices.mjs";
@@ -87,7 +92,8 @@ const USAGE = `usage: ${toolCmd.prd} session request backlog|researcher|task <na
  *   role?: "researcher" | "task", model: string,
  *   brief: string | null, from: string | null, requestedAt: string,
  *   state: "pending" | "opened" | "refused" | "failed", why?: string, noticeFailed?: string, doneAt?: string,
- *   openingAt?: string, retried?: number, confirmedAt?: string }} SessionRequest
+ *   openingAt?: string, retried?: number, confirmedAt?: string, tellFailed?: string,
+ *   liveToldAt?: string }} SessionRequest
  * @typedef {{ name: string, kind?: string, live: boolean, rotating?: boolean,
  *   rotatingAt?: number | string | null }} RequestSession
  */
@@ -238,6 +244,44 @@ export function settleRequest(
   writeRequest(dir, file, next);
   prune(dir, now);
   return next;
+}
+
+/** Adds FIELDS to a request's file, atomically, leaving its state alone. */
+export function markRequest(
+  /** @type {string} */ dir,
+  /** @type {string} */ id,
+  /** @type {{ tellFailed?: string, liveToldAt?: string }} */ fields,
+) {
+  const file = join(dir, `${id}.json`);
+  const next = { ...JSON.parse(readFileSync(file, "utf8")), ...fields };
+  writeRequest(dir, file, next);
+  return next;
+}
+
+/** Whether a request's outcomes go to the coordinator's mailbox too: it filed it. */
+export const fromCoordinator = (/** @type {SessionRequest} */ r) => r.from === COORDINATOR;
+
+/** The command that files R again. */
+export const retryCommand = (/** @type {SessionRequest} */ r) =>
+  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.brief ? " --brief <file>" : ""}${r.model !== (r.role === "task" ? DEFAULT_TASK_MODEL : DEFAULT_REQUEST_MODEL) ? ` --model ${r.model}` : ""}`;
+
+/**
+ * The coordinator's mailbox message on a request it filed: refused (the opener or the
+ * decision said no), failed (opened, never started) or up (refused, then seen live).
+ * Names the id, the session, why and what clears it.
+ */
+export function coordinatorText(
+  /** @type {SessionRequest} */ r,
+  /** @type {{ outcome: "refused" | "failed" | "up", why?: string }} */ { outcome, why },
+) {
+  if (outcome === "up")
+    return `Session request ${r.id} came up after all: ${r.session} is live; don't open it again.`;
+  const what = outcome === "failed" ? "was opened but never started" : "was not opened";
+  return [
+    `Session request ${r.id}: ${r.session} ${what}.`,
+    `Why: ${oneLine(why ?? "no reason given")}`,
+    `Clears: once that is fixed, retry with \`${retryCommand(r)}\`; check \`${toolCmd.prd} session requests\` and \`${toolCmd.prd} status\` first, as a refused start can still come up (you're told if it does).`,
+  ].join("\n");
 }
 
 /**
@@ -398,7 +442,8 @@ export function pendingPart(/** @type {string} */ dir) {
 
 const listLine = (/** @type {SessionRequest} */ r) =>
   `${r.id}  ${r.state}  ${r.remote}  from ${r.from ?? "-"}, ${r.requestedAt}${r.why ? `: ${r.why}` : ""}` +
-  (r.noticeFailed ? ` (its notice failed: ${r.noticeFailed})` : "");
+  (r.noticeFailed ? ` (its notice failed: ${r.noticeFailed})` : "") +
+  (r.tellFailed ? ` (its coordinator message failed: ${r.tellFailed})` : "");
 
 /** A stamp's whole second: session records stamp theirs to the second. */
 const secondOf = (/** @type {string | undefined} */ at) => Math.floor(Date.parse(at ?? "") / 1000);
