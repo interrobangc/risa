@@ -22,6 +22,9 @@
     "planner": {
       "additions": "docs/planner.md"
     },
+    "principles": {
+      "additions": "docs/principles.md"
+    },
     "backlog": {
       "additions": "docs/backlog.md",
       "context": {
