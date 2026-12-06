@@ -146,10 +146,49 @@ describe("land.sh's --force and --no-review", () => {
       expect(byUser.status, byUser.stderr).toBe(0);
     });
 
-    it("needs neither when Codex is out of credits", () => {
-      const r = seam(["--no-review"], {}, outOfCredits);
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("Codex is out of credits");
+    // RISA-2329: a standing row's branch (the fixture's row) or a hotfix lands
+    // unreviewed no more: the code skeptic's review of the tip stands in for Codex.
+    describe("when Codex is out of credits", () => {
+      const code = (verdict, on = tip) =>
+        recordVerdict(store(), {
+          kind: "code",
+          verdict,
+          why: "read the diff",
+          topic: "throwaway-x",
+          tip: on,
+          round: 1,
+        });
+
+      it("is refused with no code review of the tip, a land go no stand-in, naming the review", () => {
+        for (const args of [["--no-review"], ["--no-review", "--skeptic", record({ action: "no-review" })]]) {
+          const r = seam(args, {}, outOfCredits);
+          expect(r.status, r.stdout + r.stderr).not.toBe(0);
+          expect(r.stderr).toContain(
+            "Codex is out of credits, so prd/throwaway-x lands on the code skeptic's go",
+          );
+          expect(r.stderr).toContain(`prompt skeptic code --topic throwaway-x --tip ${tip} --round 1`);
+        }
+      });
+
+      it("is refused on blockers for the tip", () => {
+        code("blockers");
+        expect(seam(["--no-review"], {}, outOfCredits).stderr).toContain("found blockers");
+      });
+
+      it("lands on a code go for the tip, noted in the report", () => {
+        code("go");
+        const r = seam(["--no-review"], {}, outOfCredits);
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain(
+          "- `--no-review`: Codex is out of credits; code review: go on " + tip.slice(0, 7),
+        );
+      });
+
+      it("lands on the user's word", () => {
+        const r = seam(["--no-review", "--by-user"], {}, outOfCredits);
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain("landing on the user's word");
+      });
     });
   });
 

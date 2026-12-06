@@ -79,7 +79,7 @@ export const EXCEPTIONS = Object.freeze({
     before:
       "stale-head, drift, tip-moved, gh: the landing runs once more; exit 75: again, three runs at most; any other cause, a second refusal or a fourth 75: a model",
     again: ["stale-head", "drift", "tip-moved", "gh"],
-    brief: `The wave's landing was refused (the cause and its line are in the state). Fix what it names and retry, or ask the user. ${END}`,
+    brief: `The wave's landing was refused (the cause and its line are in the state). Fix what it names and retry, or ask the user; a code-review refusal (Codex out of credits): run the review its line names on a fresh agent, record its verdict, then retry. ${END}`,
   },
   unrecognised: {
     name: "unrecognised",
