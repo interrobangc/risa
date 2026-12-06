@@ -120,7 +120,7 @@ describe("headroomAccount", () => {
       now: NOW,
     });
     expect(only?.account.name).toBe("harbor");
-    expect(only?.why).toMatch(/12% \(mill-b's record, newer\)/);
+    expect(only?.why).toMatch(/12% used \(mill-b's record, newer\)/);
     const stalledThere = headroomAccount({
       accounts: ACCOUNTS,
       readings: { harbor: reading(5), lantern: reading(50) },
