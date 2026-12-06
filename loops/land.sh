@@ -1639,7 +1639,7 @@ skeptic_report() {
 }
 # code_row_read → code_row, once: standing (the registry row's flag), topic (no flag,
 # no registry or no row, as skeptic.mjs's gate reads them) or unread (code_row_why).
-code_row="" code_row_why="" code_checked=""
+code_row="" code_row_why=""
 code_row_read() {
   [[ -z $code_row ]] || return 0
   local out errf err rc=0
@@ -1676,32 +1676,31 @@ code_gated() {
 # code_gate → a topic wave lands only on its code review for the tip (land-skeptic.mjs
 # code): a go or override passes (an override's line joins the report's verdicts);
 # else --by-user passes, noted; with the row unread a clean Codex verdict passes too;
-# else it refuses, cause code-review. Once a tip: skeptic_report's call after a sync
-# checks the new one.
+# else it refuses, cause code-review. Read afresh on every call, never cached by tip:
+# skeptic_report's call at the pre-merge point sees a sync's new tip, and a blockers
+# recorded for the same tip while the landing waited in the queue or CI (RISA-2247).
+# A report line is added once, however many calls pass.
 code_gate() {
   code_gated || return 0
   local tip out rc=0 unread=""
   tip=$(git -C "$main" rev-parse "$branch")
-  [[ $tip != "$code_checked" ]] || return 0
   [[ $code_row != unread ]] || unread="the PRD row couldn't be read ($code_row_why)"
   out=$(node "$land_here/land-skeptic.mjs" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
     --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
   if ((rc == 0)); then
-    code_checked=$tip
     [[ -z $unread ]] || out+="; $unread"
     echo "$out"
-    [[ $out != "code review: override "* ]] || verdict_lines+="- $out"$'\n'
+    [[ $out != "code review: override "* || $verdict_lines == *"- $out"$'\n'* ]] || verdict_lines+="- $out"$'\n'
     return 0
   fi
   ((rc == 1)) || { refuse_cause=code-review; die "land-skeptic.mjs code failed (exit $rc): ${out:-no output}"; }
   if [[ -n $unread && ${state:-} == clean && ${head:-} == "$tip" ]]; then
-    code_checked=$tip
     echo "code review: none for ${tip:0:7}; landing on Codex's clean verdict: $unread"
     return 0
   fi
   if [[ -n $byuser ]]; then
-    code_checked=$tip
-    verdict_lines+="- code review: none for ${tip:0:7}, landed on the user's word (--by-user)"$'\n'
+    local noted="- code review: none for ${tip:0:7}, landed on the user's word (--by-user)"$'\n'
+    [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted
     echo "code review: none for ${tip:0:7}: landing on the user's word (--by-user)"
     return 0
   fi
