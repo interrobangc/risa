@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { afterEach, beforeAll, beforeEach } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -173,11 +173,43 @@ export const land = (...args) => landWith({}, ...args);
  * @param {{ queue?: boolean }} [opts]
  */
 export function useLandRepo({ queue = false } = {}) {
+  useRepoFrom(landTemplate, { queue });
+}
+
+/**
+ * useLandRepo, with PREPARE's commits and files made once per test file: PREPARE runs
+ * on a copy of the template (root, repo and git are that copy's, its origin its own),
+ * and each test copies the prepared one, so a setup every test shares isn't repeated.
+ * @param {() => void} prepare
+ * @param {{ queue?: boolean }} [opts]
+ */
+export function usePreparedLandRepo(prepare, { queue = false } = {}) {
+  let prepared;
+  useRepoFrom(
+    () => {
+      prepared = realpathSync(tempDir("land-prepared-"));
+      cpSync(landTemplate(), prepared, { recursive: true });
+      root = prepared;
+      repo = join(prepared, "repo");
+      try {
+        git("remote", "set-url", "origin", join(prepared, "origin.git"));
+        prepare();
+      } finally {
+        root = repo = undefined;
+      }
+      return prepared;
+    },
+    { queue },
+  );
+  afterAll(() => removeTemp(prepared));
+}
+
+function useRepoFrom(source, { queue }) {
   // The repo is built once per run (landTemplate); each test copies it into its
   // own root and points the copy's origin at the copy's bare repo.
   let template, servicesConfig;
   beforeAll(() => {
-    template = landTemplate();
+    template = source();
   });
   beforeEach(() => {
     root = realpathSync(tempDir("land-"));
