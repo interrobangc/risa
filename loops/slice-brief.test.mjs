@@ -126,6 +126,18 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     expect(commitItems(plan, 2, ids)).toEqual(["RISA-900"]);
   });
 
+  it("gives every slice in a range its ids, and skips a parenthetical on the label (RISA-2401)", () => {
+    const body = `## Slice 1: A\n\nNothing here.\n\n## Slice 5: E\n\n**Build (RISA-905):** x.\n`;
+    for (const dash of ["–", "-"]) {
+      const plan = `# P\n\n## Status\n\nCommit ids per slice: 1${dash}3 RISA-900, 4 RISA-901.\n\n${body}`;
+      for (const k of [1, 2, 3]) expect(commitItems(plan, k, ids)).toEqual(["RISA-900"]);
+      expect(commitItems(plan, 4, ids)).toEqual(["RISA-901"]);
+      expect(commitItems(plan, 5, ids)).toEqual(["RISA-905"]);
+    }
+    const labelled = `# P\n\n## Status\n\nCommit ids per slice (RISA-7): 1 RISA-900\n\n${body}`;
+    expect(commitItems(labelled, 1, ids)).toEqual(["RISA-900"]);
+  });
+
   it("never reads a commit id from a Status table that isn't the id list (RISA-2394)", () => {
     const body = `## Slice 1: A\n\nNothing here.\n\n## Slice 2: B\n\nNothing here.\n`;
     const state = `| Slice | State |\n| --- | --- |\n| 1 | merged (see RISA-777) |\n| 2 | merged (see RISA-778) |\n\n`;
