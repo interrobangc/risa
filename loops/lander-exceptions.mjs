@@ -71,7 +71,7 @@ export const EXCEPTIONS = Object.freeze({
     name: "review-finding",
     raised: "Codex's verdict has findings",
     before: "nothing",
-    brief: `Codex's review of the wave has findings. Fix them on the topic branch, or pass them with a reason. ${END}`,
+    brief: `Codex's review of the wave has findings. Fix them on the topic branch and commit, then end with \`--by retry\` (the retry pushes the fix and Codex reviews it again); \`--by pass\` only for findings you pass with no commit, giving the reason. ${END}`,
   },
   "land-refused": {
     name: "land-refused",
