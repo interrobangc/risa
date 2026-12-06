@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { commit, config, git, repo, root, useLandRepo } from "./land-fixture.mjs";
+import { GH_CI, commit, config, git, repo, root, useLandRepo } from "./land-fixture.mjs";
 import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();
@@ -96,6 +96,45 @@ describe("land's splits step", () => {
     r = run({}, ...LAND);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(adds()).toHaveLength(1);
+  });
+
+  // RISA-2356: GitHub's merge reaches local dev only through dev-sync's merge commit
+  // (the stub gives dev a commit of its own after it), so it's off dev's first-parent chain.
+  it("finds a PR landing's merge that reaches dev only through dev-sync's merge", () => {
+    worktree("prd/throwaway-x", "throwaway-x", { "web/big.ts": lines(7) });
+    writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+    writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {} }));
+    const r = run(
+      {
+        PATH: `${join(root, "bin")}:${process.env.PATH}`,
+        PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+        GH_MERGE_REAL: "1",
+        GH_CI: join(root, "gh-ci.mjs"),
+        GH_CI_FIXTURE: join(root, "fixture.json"),
+        RISA_CI_POLL: "0",
+        RISA_LOAD_GATE: "off",
+        RISA_NOTICES_DIR: join(root, "notices"),
+      },
+      "throwaway-x",
+      "--pr",
+      "--force",
+      "--no-review",
+      "--by-user",
+      "-m",
+      "feat(throwaway-x): t",
+    );
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    const tip = git("rev-parse", "prd/throwaway-x");
+    const merge = git("rev-list", "--merges", "--parents", "dev")
+      .split("\n")
+      .map((l) => l.split(" "))
+      .find((p) => p[2] === tip)?.[0];
+    expect(merge).toBeTruthy();
+    expect(git("rev-list", "--first-parent", "dev").split("\n")).not.toContain(merge);
+    expect(adds().map((a) => a.slice(0, 3))).toEqual([
+      ["add", "chore", "Split web/big.ts: pushed past the line limit by throwaway-x"],
+    ]);
+    expect(r.stderr + r.stdout).not.toContain("couldn't find the merge");
   });
 
   it("files nothing in a repo with no lines:check script", () => {
