@@ -6,9 +6,16 @@
 //     HEAD against its merge-base with origin/main, else main (one skip line with
 //     neither); the limit is checks.lineLimit (600 when unset). Exit 1 on a failure.
 //   node loops/line-limit.mjs follow-ups --base <sha> --head <sha> [--repo <dir>]
-//     the pushed-past paths between BASE and HEAD, one a line (the landing's input).
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+//     the pushed-past paths between BASE and HEAD, one a line.
+//   node loops/line-limit.mjs file-splits --base <sha> --head <sha> --topic <topic>
+//       [--repo <dir>] [--backlog <backlog.mjs>]
+//     the landing's step (land.sh splits): one `Split <path>` chore per pushed-past
+//     path, through the backlog command on the inherited RISA_CONFIG; a path an open
+//     item already names for a split is skipped. Nothing in a repo with no lines:check
+//     script. Exit 1 when the backlog couldn't list or file.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 
@@ -72,6 +79,78 @@ export function lineCheck({ repo, base, head, limit }) {
   return { failed, pushed };
 }
 
+/** Whether REPO runs the line check: its package.json has a lines:check script. */
+export const runsLineCheck = (/** @type {string} */ repo) => {
+  const file = join(repo, "package.json");
+  if (!existsSync(file)) return false;
+  try {
+    return Boolean(JSON.parse(readFileSync(file, "utf8"))?.scripts?.["lines:check"]);
+  } catch {
+    return false;
+  }
+};
+
+/** A backlog status past which an item is no longer open (format.mjs's FINISHED). */
+const FINISHED = new Set(["landed", "staging", "live", "dropped"]);
+
+/**
+ * @typedef {(args: string[]) => { status: number | null, stdout: string, stderr: string }} BacklogRunner
+ */
+
+/**
+ * The landing's split items: for each code file BASE..HEAD pushed past LIMIT, one
+ * `chore` "Split <path>: pushed past the line limit by <topic>", filed through RUN (the
+ * backlog command's arguments), unless an open item's title already holds
+ * `Split <path>`. A repo with no lines:check script gets nothing. Throws when RUN
+ * fails, naming what was filed before it.
+ * @param {{ repo: string, base: string, head: string, limit: number, topic: string, run: BacklogRunner }} opts
+ * @returns {{ filed: string[], skipped: string[] }}
+ */
+export function fileSplits({ repo, base, head, limit, topic, run }) {
+  const filed = /** @type {string[]} */ ([]);
+  const skipped = /** @type {string[]} */ ([]);
+  if (!runsLineCheck(repo)) return { filed, skipped };
+  const pushed = lineCheck({ repo, base, head, limit }).pushed;
+  if (!pushed.length) return { filed, skipped };
+  const fail = (/** @type {string} */ what, /** @type {{ stderr: string, status: number | null }} */ r) => {
+    const so = filed.length ? ` (filed before it: ${filed.join(", ")})` : "";
+    return new Error(`${what}: ${r.stderr.trim() || `exit ${r.status}`}${so}`);
+  };
+  const listed = run(["list", "--json"]);
+  if (listed.status !== 0) throw fail("the backlog couldn't list its items", listed);
+  /** @type {{ title?: string, status?: string }[]} */
+  let items;
+  try {
+    items = JSON.parse(listed.stdout);
+  } catch {
+    throw fail("the backlog's list wasn't JSON", {
+      stderr: listed.stdout.slice(0, 200),
+      status: listed.status,
+    });
+  }
+  const open = items.filter((i) => !FINISHED.has(String(i.status))).map((i) => String(i.title ?? ""));
+  for (const { path, lines } of pushed) {
+    if (open.some((t) => t.includes(`Split ${path}`))) {
+      skipped.push(path);
+      continue;
+    }
+    const note =
+      `risa land filed this when ${topic} landed: ${path} went from at or under the ${limit}-line limit ` +
+      `to ${lines} lines. Split it into modules with one job each.`;
+    const r = run([
+      "add",
+      "chore",
+      `Split ${path}: pushed past the line limit by ${topic}`,
+      "--note",
+      note,
+      "--anyway",
+    ]);
+    if (r.status !== 0) throw fail(`the backlog couldn't file the split of ${path}`, r);
+    filed.push(path);
+  }
+  return { filed, skipped };
+}
+
 /** The first ref of REFS that names a commit in REPO, else null. */
 const firstRef = (/** @type {string} */ repo, /** @type {string[]} */ refs) => {
   for (const ref of refs) {
@@ -128,14 +207,49 @@ const runFollowUps = (/** @type {string[]} */ argv) => {
   return 0;
 };
 
+/** The file-splits form: the landing's split items (fileSplits). */
+const runFileSplits = (/** @type {string[]} */ argv) => {
+  const opts = options(argv);
+  const base = opts["--base"];
+  const head = opts["--head"];
+  const topic = opts["--topic"];
+  if (!base || !head || !topic) {
+    console.error(
+      "usage: line-limit.mjs file-splits --base <sha> --head <sha> --topic <topic> [--repo <dir>] [--backlog <backlog.mjs>]",
+    );
+    return 2;
+  }
+  const repo = resolve(opts["--repo"] || process.cwd());
+  if (!runsLineCheck(repo)) return 0;
+  const backlog =
+    opts["--backlog"] || join(dirname(new URL(import.meta.url).pathname), "..", "backlog", "backlog.mjs");
+  /** @type {BacklogRunner} */
+  const run = (args) => {
+    const r = spawnSync("node", [backlog, ...args], { cwd: repo, encoding: "utf8" });
+    return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? String(r.error ?? "") };
+  };
+  const limit = lineLimit(loadConfigOrExit("lines check", { path: configIn(repo) ?? undefined }).config);
+  try {
+    const { filed, skipped } = fileSplits({ repo, base, head, limit, topic, run });
+    for (const path of filed)
+      console.log(`splits: filed the split of ${path} (pushed past the ${limit}-line limit)`);
+    for (const path of skipped) console.log(`splits: ${path} already has an open split item`);
+  } catch (e) {
+    console.error(`splits: ${/** @type {Error} */ (e).message}`);
+    return 1;
+  }
+  return 0;
+};
+
 if (isMain(import.meta.url)) {
   const [cmd = "check", ...rest] = process.argv.slice(2);
   let code;
   try {
     if (cmd === "check") code = runCheck();
     else if (cmd === "follow-ups") code = runFollowUps(rest);
+    else if (cmd === "file-splits") code = runFileSplits(rest);
     else {
-      console.error(`line-limit.mjs: unknown command ${cmd} (check, follow-ups)`);
+      console.error(`line-limit.mjs: unknown command ${cmd} (check, follow-ups, file-splits)`);
       code = 2;
     }
   } catch (e) {
