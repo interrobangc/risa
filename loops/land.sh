@@ -99,7 +99,9 @@
 # joins ahead of every entry but a head that has begun its merge, and the head it
 # passes yields and stays second. It leaves the queue as soon as its merge
 # has succeeded, before the steps after it, and the exit trap leaves on every other
-# path out. A PR landing with quarantine lines to drop (below) makes that trunk commit,
+# path out. A merge that conflicts at the head keeps its place first (`keep`, queue_keep;
+# RISA-2274): the next land within RISA_LAND_QUEUE_KEEP minutes (60) joins behind the
+# head, ahead of the entries that queued after it first did. A PR landing with quarantine lines to drop (below) makes that trunk commit,
 # after dev-sync, before it leaves (RISA-1578), and the journal's `quarantined` says so.
 # A local landing pushes the trunk to origin itself, after its merge and
 # before it leaves, fast-forward only under the backlog lock: refused, dev-sync once
@@ -210,6 +212,17 @@ skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" no
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 sync_reread="" verdict_before="" hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
 queue_cli=$land_here/land-queue-cli.mjs
+# queue_keep → at the landing queue's head, a merge that conflicts refuses the landing,
+# which leaves the queue; first its place is kept (land-queue-cli.mjs keep, RISA-2274):
+# the next land of the branch within the bound joins ahead of the entries that queued
+# after it first did (behind the head then; the next entry lands meanwhile). Sets
+# queue_kept to the refusal's clause naming it and until when; outside the queue, or
+# a keep that fails, nothing.
+queue_kept=""
+queue_keep() {
+  [[ -n $queue_id && -z $queue_left && -z $queue_kept ]] || return 0
+  queue_kept=$(node "$queue_cli" keep --id "$queue_id" --file "$queue_keep_file" 2> /dev/null) || queue_kept=""
+}
 # queue_leave → leave the landing queue, once: the holder ends and the entry goes.
 # Called as soon as the merge has succeeded, and from land_log_end on every path out.
 queue_leave() {
@@ -354,6 +367,8 @@ land_log_end() {
 journal_dir=${RISA_LANDING_DIR:-$loops/.landing}
 journal=$journal_dir/${branch//\//-}.json
 journal_body=${journal%.json}.to-test.md
+# A kept place in the landing queue (queue_keep; RISA-2274), beside the journal.
+queue_keep_file=$journal_dir/${branch//\//-}.keep.json
 journal_bin="$(dirname "$0")/land-journal.mjs"
 # kill_seam NAME → the tests' cut-off: RISA_LAND_KILL_AT=NAME kills a throwaway
 # branch's landing here (each journal step, `quarantine`, and a local landing's `push`).
@@ -460,7 +475,8 @@ land_sync() {
   out=$(cd "$dir" && bash "$land_here/prd.sh" sync --force 2>&1) || {
     printf '%s\n' "$out" >&2
     refuse_cause=drift
-    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), $(land_again)"
+    queue_keep
+    die "$drift_ref has moved since $branch last synced ($why), and land's sync stopped: finish the merge in $dir (or \`${prd_cmd} sync --force\` there), $(land_again)${queue_kept:+; $queue_kept}"
   }
   land_syncs=$((land_syncs + 1))
   unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
@@ -732,7 +748,7 @@ if [[ -z $resume ]]; then
       esac
     fi
     refuse_cause=${refuse_cause:-drift} # a brake's refusal set brake first
-    die "$line"
+    die "$line${queue_kept:+; $queue_kept}"
   }
   # judge_unsynced → the refusals that need no CI: sets unsynced, sets resync_why
   # when a sync fixes it (land_sync runs once the tier is known), or refuses.
@@ -744,7 +760,10 @@ if [[ -z $resume ]]; then
     IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
     if [[ $go != go ]]; then resync_why=$why; return 0; fi
     # Refused now, not after the CI wait: a merge that conflicts lands only synced.
-    ! merge_conflicts || drift_refusal "the merge with $drift_ref conflicts"
+    if merge_conflicts; then
+      queue_keep
+      drift_refusal "the merge with $drift_ref conflicts"
+    fi
     if [[ -n $merge_taken ]]; then
       resync_why="$(taken_why)"
       return 0
@@ -915,7 +934,7 @@ run_gate() {
         echo "$drift_ref moved under the gate ($resync_why): stopping its run"
       fi
       (cd "$main" && node "$ci_bin" cancel "$tip0") || echo "warning: couldn't cancel every run of ${tip0:0:7}" >&2
-      [[ -z $watch_conflict ]] || drift_refusal "the merge with $drift_ref conflicts"
+      [[ -z $watch_conflict ]] || { queue_keep; drift_refusal "the merge with $drift_ref conflicts"; }
       return 0
     done
   fi
@@ -1091,7 +1110,7 @@ typecheck_merge() {
   trap land_log_end EXIT
   case $rc in
     0) ;;
-    3) drift_refusal "the merge with $drift_ref conflicts" ;;
+    3) queue_keep; drift_refusal "the merge with $drift_ref conflicts" ;;
     4)
       resync_why="the merged result doesn't typecheck"
       [[ -z ${2:-} ]] || resync_why="the merged result doesn't pass its typecheck and lint"
@@ -1265,7 +1284,7 @@ queue_join() {
   queue_joined=1
   idf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
   errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
-  node "$queue_cli" enter --branch "$branch" ${hot_args[@]+"${hot_args[@]}"} 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
+  node "$queue_cli" enter --branch "$branch" ${hot_args[@]+"${hot_args[@]}"} --keep-file "$queue_keep_file" 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
   queue_id=$(head -1 "$idf")
   line=$(tail -1 "$errf")
   rm -f "$idf" "$errf"

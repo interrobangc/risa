@@ -1,7 +1,8 @@
 // pr.sh's Codex ask: a hotfix's PR and a fix topic's (a `standing` row) get one
-// "@codex review" comment per run; a topic's PR gets none, its code review gating
-// it; a failed ask warns and the URL still prints. The throwaway repo is
-// land-fixture.mjs's, with a `gh` that logs each call; no GitHub.
+// "@codex review" comment per run unless the head's verdict carries (RISA-2270);
+// a topic's PR gets none, its code review gating it; a failed ask warns and the
+// URL still prints. The throwaway repo is land-fixture.mjs's, with a `gh` that
+// logs each call; no GitHub.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();
 // Each call's first two words and its fifth (a comment's PR) go to $GH_LOG; with $COMMENT_FAILS a comment fails.
+// The PR's state carries $PR_COMMENTS (none by default: no verdict).
 const GH = `#!/usr/bin/env bash
 echo "$1 $2 $5" >> "$GH_LOG"
 case "$1 $2" in
@@ -20,6 +22,7 @@ case "$1 $2" in
   "pr edit") ;;
   "pr view") echo "https://example.test/pr/$3" ;;
   "pr comment") [[ -z \${COMMENT_FAILS:-} ]] || { echo "comment refused" >&2; exit 1; } ;;
+  "api graphql") printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":%s},"reactions":{"nodes":[]}}}}}' "$(git rev-parse prd/throwaway-x)" "\${PR_COMMENTS:-[]}" ;;
   "run list") echo "[]" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
@@ -75,6 +78,34 @@ describe("pr.sh's Codex ask", () => {
     expect(comments()).toEqual(["pr comment 7"]);
     expect(r.stdout).toContain("asked Codex to review PR #7");
     expect(r.stdout).not.toContain(NO_ASK);
+  });
+
+  // Codex finished clean on the branch's tip; then the branch gets FILES.
+  const reviewedThen = (files) => {
+    rowFlags(["standing"]);
+    branch({ "web/b.ts": "2" });
+    const sha = git("rev-parse", "prd/throwaway-x");
+    git("checkout", "-q", "prd/throwaway-x");
+    commit(files, "after the review");
+    git("checkout", "-q", "dev");
+    const body = `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: sha, status: "completed" } })} -->`;
+    const at = "2026-01-01T00:00:00Z";
+    const author = { login: "chatgpt-codex-connector" };
+    return { PR_NUMBER: "7", PR_COMMENTS: JSON.stringify([{ author, body, createdAt: at, updatedAt: at }]) };
+  };
+
+  it("asks nothing when the head's clean verdict carries, and says so", () => {
+    const r = pr(reviewedThen({ "docs/x.md": "d" }), "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(comments()).toEqual([]);
+    expect(r.stdout).toMatch(/no new Codex review needed: the verdict carries \(codex: clean on \w+/);
+  });
+
+  it("asks once when the verdict doesn't carry to the head", () => {
+    const r = pr(reviewedThen({ "web/c.ts": "3" }), "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(comments()).toEqual(["pr comment 7"]);
+    expect(r.stdout).toContain("a new push needs a Codex review");
   });
 
   it("asks for a hotfix's new PR", () => {

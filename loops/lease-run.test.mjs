@@ -62,6 +62,18 @@ describe("risa lease run", SLOW, () => {
     expect(checkLeases(root)).toEqual([]);
   });
 
+  // RISA-2254: lease.sh sources only lib.sh's top, so the stop's pid_tree must sit there too.
+  it("run directly, stops cleanly and releases its lease, with leases on and off", () => {
+    const root = testTempDir("lease-run-direct-");
+    for (const leases of ["off", "on"]) {
+      const env = { ...envFor(root), ...(leases === "off" ? { RISA_LEASES: "off" } : {}) };
+      const r = runGroup("bash", [RUN_SH, "run", "--", "true"], { env, encoding: "utf8" });
+      expect(r.stderr).not.toContain("not found");
+      expect(r.status).toBe(0);
+      expect(checkLeases(root)).toEqual([]);
+    }
+  });
+
   it("kills the workers the script leaves behind when it ends", async () => {
     const root = testTempDir("lease-run-");
     const pidFile = join(root, "worker");

@@ -155,16 +155,21 @@ describe("taking and waiting", SLOW, () => {
     expect(cli(["release", "wall", "--pid", String(process.pid)]).status).toBe(0);
   });
 
-  it("stops at once, with the config's line, when the project config doesn't load", () => {
-    const started = Date.now();
-    const r = spawnSync("bash", [LEASE_SH, "take", "solo", "--wait", "30"], {
-      env: { ...env, RISA_CONFIG: join(root, "no-such-risa.json") },
+  // RISA-2254: lease.sh sources only lib.sh's top; the project config's reads (a
+  // Node start on a cache miss) cost every take a fifth of a second.
+  it("takes and releases without reading the project config", () => {
+    const bad = { ...env, RISA_CONFIG: join(root, "no-such-risa.json") };
+    const pid = String(process.pid);
+    const take = spawnSync("bash", [LEASE_SH, "take", "noconfig", "--wait", "5", "--pid", pid], {
+      env: bad,
       encoding: "utf8",
-      timeout: 15_000,
     });
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("lib.sh: the project config didn't load");
-    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(take.stderr).not.toContain("config");
+    expect(take.status).toBe(0);
+    expect(existsSync(join(take.stdout.trim(), "name"))).toBe(true);
+    const release = spawnSync("bash", [LEASE_SH, "release", "noconfig", "--pid", pid], { env: bad });
+    expect(release.status).toBe(0);
+    expect(existsSync(take.stdout.trim())).toBe(false);
   });
 
   it("takes over a lease whose holder was killed", async () => {
@@ -1287,8 +1292,14 @@ describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () =
   });
 
   /** Two shells that source lease.sh with the shim first on PATH, meet at a barrier,
-   * then run TAKE at once, printing "took" when it succeeds; how many did. */
-  const twoAtOnce = async (/** @type {string} */ name, /** @type {string} */ take) => {
+   * then run TAKE at once (EXTRA added to their env), printing "took" when it succeeds;
+   * how many did, or with LINES the "won " lines TAKE printed. */
+  const twoAtOnce = async (
+    /** @type {string} */ name,
+    /** @type {string} */ take,
+    /** @type {Record<string, string>} */ extra = {},
+    /** @type {boolean} */ lines = false,
+  ) => {
     const meet = join(root, `meet-${name}`);
     mkdirSync(meet);
     const script =
@@ -1296,7 +1307,7 @@ describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () =
       `if ${take}; then echo took; fi`;
     const runs = ["a", "b"].map((id) => {
       const child = spawn("bash", ["-c", script, "excl", LEASE_SH, meet, id], {
-        env: { ...env, PATH: `${bin}:${env.PATH}` },
+        env: { ...env, PATH: `${bin}:${env.PATH}`, ...extra },
         stdio: ["ignore", "pipe", "pipe"],
       });
       children.push(child);
@@ -1306,8 +1317,22 @@ describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () =
     });
     const results = await Promise.all(runs);
     expect(results.map((r) => r.code)).toEqual([0, 0]);
+    if (lines) return results.flatMap((r) => r.out.split("\n").filter((l) => l.startsWith("won ")));
     return results.filter((r) => r.out.includes("took")).length;
   };
+
+  // RISA-2254: _mkdir_excl makes the folder through perl's mkdir(2), not Node's; with
+  // a node that fails, a take through Node would win nothing.
+  it("two _mkdir_excl racers, with no node to start, each folder won exactly once", async () => {
+    const nodeless = join(root, "nodeless");
+    mkdirSync(nodeless);
+    writeFileSync(join(nodeless, "node"), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
+    const locks = join(root, "excl-race");
+    mkdirSync(locks);
+    const take = `for i in $(seq 20); do _mkdir_excl "${locks}/$i" && echo "won $i"; done; true`;
+    const won = await twoAtOnce("race", take, { PATH: `${nodeless}:${bin}:${env.PATH}` }, true);
+    expect(won.sort()).toEqual([...Array(20).keys()].map((i) => `won ${i + 1}`).sort());
+  });
 
   it("two lease_claims of one slot: only one takes it", async () => {
     const leases = join(env[ROOT_VAR], "exclclaim");

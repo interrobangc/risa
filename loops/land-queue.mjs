@@ -9,8 +9,9 @@
 // inserts it; the id is the order of arrival and the entry's fence: every later edit names
 // it, and one that is gone is never revived.
 //
-// - order(entries): an entry with mergingAt first; then the hot ones by id; then the rest
-//   by id (a new entry, with no id, last of its group). The first is the head.
+// - order(entries): an entry with mergingAt first; then the hot ones; then the rest. Within
+//   a group, by enqueuedAt, then id (a new entry, with no id, last of its time). The first
+//   is the head.
 // - sweep(entries, now, { cap }): drops each entry not renewed for LEASE_MS (`expired`), then
 //   sets headAt on the entry now first and clears it on the others. A renewed head is never
 //   dropped for the cap. Answers { entries, dropped, notes }: dropped [{ entry, why }];
@@ -24,7 +25,12 @@
 //     (hot: among the hot ones, ahead of a head that has not begun its merge); the same
 //     branch again from the same machine gets its entry back, renewed; from another machine
 //     it is refused, naming the holder. Result { id, place } (id null for a new entry) or
-//     { refused, holder }.
+//     { refused, holder }. A kept place (RISA-2274; land-queue-wait.mjs keepPlace): with
+//     since (the enqueuedAt of an entry that left the head on a conflict) and keptUntil,
+//     both ISO, since before NOW and NOW not past keptUntil, the new entry's enqueuedAt is
+//     since, but never before the earliest entry not hot (the head, or the head a hot
+//     entry passed, which stays next): it stands behind that one and ahead of the entries
+//     that joined after it first did; otherwise both are ignored and it joins at the back.
 //   renew({ id }) stamps renewedAt: { id, place } (0 is the head), or { gone: true }.
 //   commit({ id }) by the head stamps mergingAt, clearing notedAt when the merge starts:
 //     { id, place: 0 }; anyone else, or an id that is gone, is refused: { refused } (with gone: true for a gone id).
@@ -39,6 +45,14 @@ export const CAP_MINUTES = 30;
 export const KINDS = ["land", "ship"];
 /** Who may send an entry to the front. */
 export const HOT_BY = ["user", "coordinator"];
+/** The default time a landing that left the head on a conflict keeps its place. */
+export const KEEP_MINUTES = 60;
+
+/** How long a kept place lasts: RISA_LAND_QUEUE_KEEP minutes, else KEEP_MINUTES. */
+export function keepMs(env = process.env) {
+  const m = Number(env.RISA_LAND_QUEUE_KEEP);
+  return (env.RISA_LAND_QUEUE_KEEP && Number.isFinite(m) && m > 0 ? m : KEEP_MINUTES) * 60_000;
+}
 
 /** How long a head may hold main unremarked: RISA_LAND_QUEUE_CAP minutes, else CAP_MINUTES. */
 export function capMs(env = process.env) {
@@ -63,9 +77,14 @@ const ms = (now) => {
 const isoOf = (t) => new Date(t).toISOString();
 const idKey = (e) => (e.id == null ? Infinity : Number(e.id));
 const group = (e) => (e.mergingAt ? 0 : e.hot ? 1 : 2);
+const timeKey = (e) => {
+  const t = Date.parse(e.enqueuedAt);
+  return Number.isNaN(t) ? Infinity : t;
+};
 
 /** The entries in queue order; the first is the head. */
-export const order = (entries) => [...entries].sort((a, b) => group(a) - group(b) || idKey(a) - idKey(b));
+export const order = (entries) =>
+  [...entries].sort((a, b) => group(a) - group(b) || timeKey(a) - timeKey(b) || idKey(a) - idKey(b));
 
 /** Stamp headAt on the first of ORDERED (when unset) and clear it on the others. */
 function heads(ordered, stamp) {
@@ -146,6 +165,12 @@ export function join(entries, args, now) {
     );
     return { entries: s.entries, result: { id: have.id, place: s.place } };
   }
+  const since = Date.parse(a.since);
+  const kept = !Number.isNaN(since) && since < t && t <= Date.parse(a.keptUntil);
+  // The head, or the head a hot entry passed: the earliest not hot (a kept time is never
+  // before it, so the entries not hot keep their order by time). Equal, the id puts the
+  // new entry behind.
+  const floor = Math.min(...entries.filter((e) => !e.hot).map(timeKey));
   const entry = {
     id: null,
     project,
@@ -155,7 +180,7 @@ export function join(entries, args, now) {
     session: typeof a.session === "string" && a.session ? a.session : null,
     hot,
     hotBy: hot ? a.hotBy : null,
-    enqueuedAt: stamp,
+    enqueuedAt: kept ? isoOf(Number.isFinite(floor) ? Math.max(since, floor) : since) : stamp,
     renewedAt: stamp,
     headAt: null,
     mergingAt: null,

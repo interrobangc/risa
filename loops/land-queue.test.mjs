@@ -6,7 +6,7 @@ import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { NOTE_MAX, OPS, landingSchema } from "./hub-ops.mjs";
-import { LEASE_MS, capMs, join, noteText, order, renew, sweep } from "./land-queue.mjs";
+import { LEASE_MS, capMs, join, leave, noteText, order, renew, sweep } from "./land-queue.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -40,6 +40,40 @@ describe("the queue's rules", () => {
     expect(s.notes).toEqual([]);
     expect(s.entries).toEqual([{ ...b, headAt: at(LEASE_MS + 1) }]);
     expect(renew(s.entries, { id: 1 }, T0).result).toEqual({ gone: true });
+  });
+
+  // RISA-2274: x left the head on a conflict at 0 min, and a (queued at 1 min) became the
+  // head; x's kept place stands behind a, even while a hot entry has passed a, and a stays
+  // next and regains the head once the hot one leaves.
+  it.each(["before", "after"])("keeps a kept rejoin behind a head a hot entry passed %s it", (when) => {
+    let ids = 0;
+    /** @param {any[]} list @param {string} branch @param {object} more @param {number} t */
+    const add = (list, branch, more, t) => {
+      const r = join(list, { project: "bakery", branch: `prd/${branch}`, machine: "galley", ...more }, t);
+      const entries = r.entries.map((e) => (e.id == null ? { ...e, id: ++ids } : e));
+      return { entries, id: r.result.id ?? ids };
+    };
+    const keep = { since: at(0), keptUntil: at(60 * MIN) };
+    const hot = { hot: true, hotBy: "user" };
+    let q = add([], "a", {}, T0 + MIN).entries;
+    const steps =
+      when === "before"
+        ? [() => add(q, "h", hot, T0 + 2 * MIN), () => add(q, "x", keep, T0 + 3 * MIN)]
+        : [() => add(q, "x", keep, T0 + 2 * MIN), () => add(q, "h", hot, T0 + 3 * MIN)];
+    let hotId = 0;
+    for (const step of steps) {
+      const r = step();
+      q = r.entries;
+      if (q.find((e) => e.id === r.id)?.hot) hotId = r.id;
+    }
+    q = add(q, "c", {}, T0 + 4 * MIN).entries;
+    const names = (list) => order(list).map((e) => e.branch.slice(4));
+    expect(names(q)).toEqual(["h", "a", "x", "c"]);
+    q = leave(q, { id: hotId }, T0 + 5 * MIN).entries;
+    expect(names(q)).toEqual(["a", "x", "c"]);
+    // Past the bound, a rejoin joins at the back.
+    const late = join(q, { project: "bakery", branch: "prd/y", machine: "galley", ...keep }, T0 + 61 * MIN);
+    expect(late.result.place).toBe(3);
   });
 
   it("cuts a note to its max, naming the branch, machine and why", () => {
