@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Codex is asked only by fix topics and hotfixes:** `risa prd pr` comments `@codex review` on each push's PR for a `hotfix/` branch or a `standing` row's branch (a failed ask warns; the PR stays open); a topic's PR asks nothing and says its code review (`risa prompt skeptic code`) gates it. Turn off Codex's automatic PR review on GitHub once, on this release (RISA-2207).
+
 ## v0.13.0
 
 ### Changes a project may need to act on
