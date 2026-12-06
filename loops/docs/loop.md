@@ -27,7 +27,7 @@ Each turn costs its whole context:
 - **The card** (brief's _Card_): build nothing its _Won't do_ names; if you need it, stop and report.
 - **Long exploration:** past ~10 reads in unfamiliar code, hand to an Explore helper (haiku to search, sonnet to judge); keep its conclusion. Long logs, not the check's: haiku.
 - **Past 175k** a hook asks: continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.
-- **The check:** format, commit, then in the foreground (Bash timeout 200000) `{{prd}} job run … --timeout 170`; on 75, `{{prd}} job wait <id> --timeout 170`; no other wait. Failed: fix, rerun what its digest names, then one check (`.loops/.check-last.log` if short); no plan or handbook re-read. Other work past 2 min: background `job run`. Never end a turn before the hand-off.
+- **The check:** format, commit, then in the foreground (Bash timeout 200000) `{{prd}} job run … --timeout 170`; on 75, `{{prd}} job wait <id> --timeout 170`; no other wait. Failed: fix, rerun what its digest names, then one check (`.loops/.check-last.log` if short); no plan, PRD or handbook re-read. Other work past 2 min: background `job run`. Never end a turn before the hand-off.
 - **Load tests:** `{{prd}} lease run --expect <s> -- <cmd>`: at most `$RISA_FREE_CORES` workers, killed by an EXIT trap.
 - **Hand off** after `{{prd}} stack down`, then wait: CI may fail.
 - **Bye** (just 'bye'): hand-off ready; then `{{prd}} bye`; send your orchestrator what it lists.
