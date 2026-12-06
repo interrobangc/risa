@@ -610,10 +610,16 @@ export function pick(facts) {
     const outside = standing(r) ? outsideWaits(r, facts.waited) : [];
     if (outside.length && startable(r) <= 0)
       return `nothing startable: its waiting item${outside.length === 1 ? "" : "s"} wait${outside.length === 1 ? "s" : ""} outside it (${outside.join("; ")}); the wait's end or a new item starts it`;
+    // A held `by` topic runs only because its prd/ worktree is there (RISA-2227): rm frees it.
+    const heldNote = (/** @type {string[]} */ by) =>
+      by
+        .filter((t) => flags(byTopic.get(t)).includes("hold"))
+        .map((t) => ` (held: \`risa rm ${t}\` frees its hot files, its hold kept)`)
+        .join("");
     const by = parkedBlock(r, facts.parked?.[r.topic], running);
     if (by) {
       const n = r.waiting ?? 0;
-      return `parked: its ${n} waiting item${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} on ${by.join(", ")}'s hot files (it closed with nothing runnable; a new item or ${by.length === 1 ? `${by[0]} ending` : "one of them ending"} starts it)`;
+      return `parked: its ${n} waiting item${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} on ${by.join(", ")}'s hot files (it closed with nothing runnable; a new item or ${by.length === 1 ? `${by[0]} ending` : "one of them ending"} starts it)${heldNote(by)}`;
     }
     return null;
   };

@@ -70,6 +70,17 @@ describe("the ask format rule", () => {
     }
   });
 
+  // RISA-2222: the dialog covers the text above it, so the explanation is its own
+  // message and the reply still ends with a self-contained AskUserQuestion that pings.
+  it("sends the explanation in its own message before the AskUserQuestion", () => {
+    for (const key of ["backlog", "coordinator", "hotfixUser"]) {
+      const rule = /\*\*The ask format:\*\*[^\n]*/.exec(outs.get(key) ?? "")?.[0] ?? "";
+      expect(rule, key).toContain("The explanation is its own message, sent first");
+      expect(rule, key).toContain("always end the same reply with one short AskUserQuestion");
+      expect(rule, key).toContain("full text above");
+    }
+  });
+
   it("has its text only in shared.sh", () => {
     const prompts = join(import.meta.dirname, "prompts");
     const holders = readdirSync(prompts).filter((f) =>

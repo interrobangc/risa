@@ -21,6 +21,8 @@ import { branchKinds, sharedNames, toolCmd } from "../loops/config.mjs";
 const START_WAIT_MS = 120_000;
 /** Polls in a row GitHub may fail before the run reads as unknown. */
 const MAX_POLL_FAILURES = 3;
+/** Times a wait follows a newer run after its run is cancelled for the same commit (RISA-2017). */
+const MAX_FOLLOWS = 3;
 /** Reads of a completed run's verdict before it reads as missing, a poll apart. */
 const VERDICT_TRIES = 4;
 const COMMIT_STATE = /** @type {Record<string, string>} */ ({
@@ -226,6 +228,30 @@ function writeCommitStatus(/** @type {Io} */ io, /** @type {any} */ v, /** @type
   if (!r.ok) io.log(`warning: could not write the commit status for ${String(v.commit).slice(0, 8)}`);
 }
 
+/**
+ * The run that cancelled RUN for SHA on REF: another run of the commit on the ref, created
+ * no earlier, still going or finished with a verdict that counts. The concurrency group
+ * cancels one of two runs of a commit on a ref (a late push run and a dispatch or re-push,
+ * RISA-2017). Undefined when there is none or GitHub can't be read.
+ * @param {Io} io
+ * @param {Run} run
+ * @param {string} ref
+ * @param {string} sha
+ * @param {Set<number>} followed the runs already followed, never taken again
+ */
+function cancelledBy(io, run, ref, sha, followed) {
+  return (branchRuns(io, ref) ?? [])
+    .filter(
+      (r) =>
+        r.headSha === sha &&
+        r.databaseId !== run.databaseId &&
+        !followed.has(r.databaseId) &&
+        (!run.createdAt || !r.createdAt || r.createdAt >= run.createdAt),
+    )
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+    .find((r) => r.status !== "completed" || countsFor(r, readVerdict(io, r.databaseId), sha));
+}
+
 /** Wait for a run and read its result; an infra verdict is rerun once. */
 async function awaitRun(
   /** @type {Io} */ io,
@@ -241,6 +267,7 @@ async function awaitRun(
   let reran = false;
   // After a rerun, the old attempt's completed state and verdict don't count.
   let minAttempt = 0;
+  const followed = new Set([run.databaseId]);
   for (;;) {
     const r = io.gh(["run", "view", String(run.databaseId), "--json", "status,conclusion,url,attempt"]);
     /** @type {{ status?: string, conclusion?: string, attempt?: number } | null} */ let state = null;
@@ -259,7 +286,17 @@ async function awaitRun(
         let verdict = readVerdict(io, run.databaseId);
         if (state.conclusion === "cancelled") {
           // Cancelled after its verdict job finished (RISA-2025): a whole verdict still counts.
-          if (!countsFor(state, verdict, sha)) return unknown(io, "the run was cancelled");
+          if (!countsFor(state, verdict, sha)) {
+            const next = followed.size <= MAX_FOLLOWS ? cancelledBy(io, run, ref, sha, followed) : undefined;
+            if (!next) return unknown(io, "the run was cancelled");
+            io.log(
+              `run ${run.databaseId} was cancelled by run ${next.databaseId} for the same commit; following it`,
+            );
+            followed.add(next.databaseId);
+            run = next;
+            minAttempt = 0;
+            continue;
+          }
           io.log(`run ${run.databaseId} was cancelled after writing its verdict; it counts`);
         }
         // The artifact can show up after the run completes (RISA-1434): reread it.

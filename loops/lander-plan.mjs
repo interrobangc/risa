@@ -159,7 +159,14 @@ function jobStand(/** @type {Wave} */ wave, /** @type {Facts} */ facts, /** @typ
   const f = jobOf(facts, rec.id);
   if (f.state === "lost") return { status: "lost", rec };
   if (f.state !== "ended") return { status: "live", rec };
-  return { status: "ended", rec, exit: Number(f.exit), cause: f.cause ?? null, why: f.why ?? null };
+  return {
+    status: "ended",
+    rec,
+    exit: Number(f.exit),
+    cause: f.cause ?? null,
+    why: f.why ?? null,
+    head: f.head ?? rec.head ?? null,
+  };
 }
 
 /**
@@ -396,7 +403,16 @@ function landingSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
     if (g.steps) return g.steps;
     const exit = g.ended.exit;
     if (exit === 0) return [{ ...step, key: "codex", record: true, ended: { exit } }];
-    if (exit === 1) return [raise("review-finding", null, { why: g.ended.why }, { jobKey: "codex" })];
+    // The head Codex reviewed: a pass stands only on it (RISA-2234, loops/lander-wake.mjs resolveCmd).
+    if (exit === 1)
+      return [
+        raise(
+          "review-finding",
+          null,
+          { why: g.ended.why },
+          { jobKey: "codex", head: g.ended.head ?? facts.topicHead?.origin ?? null },
+        ),
+      ];
     if (exit === 4) return [{ ...step, key: "codex", record: true, ended: { exit } }];
     if (exit === 2 || exit === 75)
       return L.codexRuns < CODEX_WAITS
@@ -717,7 +733,13 @@ export function applyResult(wave, step, result = {}, now = Date.now()) {
       if (step.jobKey) delete w.jobs[step.jobKey];
       const ex = open(
         w,
-        { case: step.case, slice: step.slice, evidence: step.evidence, key: step.key ?? null },
+        {
+          case: step.case,
+          slice: step.slice,
+          evidence: step.evidence,
+          key: step.key ?? null,
+          head: step.head,
+        },
         at,
       );
       said = `${step.case} ${ex.id}`;

@@ -562,6 +562,47 @@ describe("a run cancelled after its verdict job finished (RISA-2025)", () => {
   });
 });
 
+describe("a followed run cancelled by a newer run of the same commit (RISA-2017)", () => {
+  /** A world where run 7 completes cancelled with no verdict and AFTER also lists on the ref. */
+  function cancelWorld(/** @type {any[]} */ after) {
+    const w = world({ afterPush: [running, ...after] });
+    const gh = w.io.gh;
+    w.io.gh = (args) => {
+      if (args[1] === "view") {
+        w.calls.push(`gh ${args.join(" ")}`);
+        const status =
+          args[2] === "7"
+            ? { status: "completed", conclusion: "cancelled" }
+            : { status: "completed", conclusion: "success" };
+        return { ok: true, out: JSON.stringify(status) };
+      }
+      if (args[1] === "download" && args[2] === "7") return { ok: false, out: "" };
+      return gh(args);
+    };
+    return w;
+  }
+  const later = { createdAt: "2026-11-22T10:01:00Z" };
+
+  it("follows the newer run on the ref and commit to its green verdict", async () => {
+    const w = cancelWorld([{ ...running, ...later, databaseId: 8 }]);
+    expect(await request(w)).toBe(EXIT.green);
+    expect(w.calls).toContain("gh run view 8 --json status,conclusion,url,attempt");
+    expect(w.lines.join("\n")).toMatch(/run 7 was cancelled by run 8/);
+    expect(w.lines.join("\n")).toMatch(/verdict: green/);
+  });
+
+  it.each([
+    ["no other run of the commit", []],
+    ["only a newer run of another commit", [{ ...running, ...later, databaseId: 8, headSha: OTHER }]],
+    ["only an older run of the commit", [{ ...running, databaseId: 6, createdAt: "2026-11-22T09:00:00Z" }]],
+  ])("still reads the cancel as unknown with %s", async (_name, after) => {
+    const w = cancelWorld(after);
+    expect(await request(w)).toBe(EXIT.unknown);
+    expect(w.lines.at(-1)).toMatch(/the run was cancelled/);
+    expect(w.calls.some((c) => /run view [68] /.test(c))).toBe(false);
+  });
+});
+
 describe("the runs on a commit (RISA-1712)", () => {
   const sha = "a".repeat(40);
   const run = (/** @type {number} */ id, headSha = sha) => ({ databaseId: id, headSha });
