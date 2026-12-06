@@ -36,7 +36,7 @@
 // project-data check (project-check.mjs): its failure fails the step with its
 // lines (step `tooling`), and no test runs.
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -247,30 +247,105 @@ export function unhandledError(text) {
 }
 
 /**
- * Runs a command in `cwd`, its output passed on as it comes and kept.
+ * Vitest's progress reporter (test-progress.mjs), named beside the step's own reporters,
+ * which replace the config's: without it a long tooling run printed no files-done line,
+ * and a stopped check named the unit step's last one as the tooling step's (RISA-2396).
+ */
+const PROGRESS = fileURLToPath(new URL("./test-progress.mjs", import.meta.url));
+/** Vitest's progress line (test-progress.mjs) once every file is done: `Vitest: 2 of 2 test files done`. */
+const ALL_DONE = /^Vitest: (\d+) of \1 test files done/m;
+/** The seconds a Vitest run that is done may stay quiet or hold its pipes (RISA_TOOLING_DONE_GRACE, 15). */
+const doneGrace = () => {
+  const s = Number(process.env.RISA_TOOLING_DONE_GRACE);
+  return Number.isFinite(s) && s >= 0 ? s : 15;
+};
+
+/** @param {number} pid → it and every process under it, by `pgrep -P`. */
+const processTree = (pid) => {
+  const kids = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" })
+    .stdout.split("\n")
+    .filter((p) => /^\d+$/.test(p))
+    .flatMap((p) => processTree(Number(p)));
+  return [pid, ...kids];
+};
+
+/**
+ * Runs a command in `cwd`, its output passed on as it comes and kept. A run that is
+ * done ends within `grace` seconds whatever it leaves behind (RISA-2396): one that
+ * exited while a process it started still holds its output pipes ends with its own
+ * exit code, and one whose files are all done (its JSON `report` written, or Vitest's
+ * progress line naming every file) but that neither exits nor prints for `grace` is
+ * stopped, with everything under it, and ends with the report's result (1 with none).
  * @param {string} cmd
  * @param {string[]} args
  * @param {string} cwd
  * @param {NodeJS.ProcessEnv} [env]
+ * @param {{ report?: string, grace?: number }} [opts]
  * @returns {Promise<{ code: number, out: string }>}
  */
-const streamed = (cmd, args, cwd, env = process.env) =>
+const streamed = (cmd, args, cwd, env = process.env, { report = "", grace = doneGrace() } = {}) =>
   new Promise((done) => {
     let out = "";
+    let heard = Date.now();
+    /** @type {number | null} */
+    let exited = null;
+    let exitedAt = 0;
+    let ended = false;
     const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const end = (/** @type {number} */ code) => {
+      if (ended) return;
+      ended = true;
+      clearInterval(watch);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      done({ code, out });
+    };
     child.stdout.on("data", (b) => {
       out += b;
+      heard = Date.now();
       process.stdout.write(b);
     });
     child.stderr.on("data", (b) => {
       out += b;
+      heard = Date.now();
       process.stderr.write(b);
     });
     child.on("error", (e) => {
       process.stderr.write(`${e.message}\n`);
-      done({ code: 127, out });
+      end(127);
     });
-    child.on("close", (code, signal) => done({ code: code ?? (signal ? 128 : 1), out }));
+    child.on("exit", (code, signal) => {
+      exited = code ?? (signal ? 128 : 1);
+      exitedAt = Date.now();
+    });
+    child.on("close", (code, signal) => end(code ?? (signal ? 128 : 1)));
+    const ms = grace * 1000;
+    const watch = setInterval(() => {
+      const t = Date.now();
+      if (exited !== null) {
+        if (t - exitedAt > ms) end(exited);
+        return;
+      }
+      if (t - heard <= ms || !((report && existsSync(report)) || ALL_DONE.test(out))) return;
+      const pids = child.pid ? processTree(child.pid) : [];
+      for (const p of pids) {
+        try {
+          process.kill(p, "SIGKILL");
+        } catch {
+          // gone already
+        }
+      }
+      let code = 1;
+      try {
+        code = JSON.parse(readFileSync(report, "utf8")).success === true ? 0 : 1;
+      } catch {
+        // no report to read: the files' result is unknown, so the run fails
+      }
+      console.log(
+        `${cmd.split("/").at(-1)}: every test file was done but the run hadn't ended after ${grace}s of quiet, so it was stopped; its files' result stands (exit ${code})`,
+      );
+      end(code);
+    }, 250);
   });
 
 /**
@@ -396,9 +471,12 @@ export async function toolingStep({
         ...(files.length ? ["--passWithNoTests", ...files] : []),
         "--reporter=default",
         "--reporter=json",
+        `--reporter=${PROGRESS}`,
         `--outputFile.json=${first}`,
       ],
       root,
+      process.env,
+      { report: first },
     );
     if (state) {
       let text = "";
@@ -443,10 +521,12 @@ export async function toolingStep({
         ...failed,
         "--reporter=default",
         "--reporter=json",
+        `--reporter=${PROGRESS}`,
         `--outputFile.json=${again}`,
       ],
       root,
       rerunEnv,
+      { report: again },
     );
     if (rerun.code === 0) {
       console.log(`tooling: passed alone, logged as flaky: ${failed.join(" ")}`);
