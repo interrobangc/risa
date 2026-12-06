@@ -363,6 +363,49 @@ describe("session.sh's start steps (RISA-1963)", () => {
     expect(log).toMatch(/start: session-names failed \(exit 1\): names: the flavor file is gone/);
     expect(log).toMatch(/start: stopped \(exit 1\) before claude$/m);
   });
+
+  it("a stop of the script's own (die) names its reason in the trace (RISA-2311)", () => {
+    // A tool copy whose session-names.mjs answers nothing: no name to go by, so the start stops.
+    const mute = join(root, "mute-tool");
+    repo(mute, "tool");
+    mkdirSync(join(mute, "loops"));
+    copyLoops(mute, SESSION_SH);
+    cpSync(join(HERE, "prompts"), join(mute, "loops/prompts"), { recursive: true });
+    writeFileSync(join(mute, "loops/session-names.mjs"), "");
+    const r = runGroup(
+      "bash",
+      [join(mute, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+      { cwd: project, encoding: "utf8", env },
+    );
+    expect(r.status).toBe(1);
+    expect(existsSync(join(state, "args"))).toBe(false);
+    expect(r.stderr).toMatch(/couldn't name prd-quay for the outside/);
+    const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
+    expect(log).toMatch(/start: session\.sh: couldn't name prd-quay for the outside$/m);
+    expect(log).toMatch(/start: stopped \(exit 1\) before claude$/m);
+  });
+
+  it("a node on PATH older than 24 stops the start at once, naming it, and never switches it (RISA-2311)", () => {
+    // A Node 20 ahead of the PATH that would run every step (as mmm's tab default did).
+    const old = join(root, "old-node");
+    mkdirSync(old, { recursive: true });
+    writeFileSync(
+      join(old, "node"),
+      `#!/usr/bin/env bash\ncase "$*" in -v) echo v20.14.0 ;; *) exec ${JSON.stringify(process.execPath)} "$@" ;; esac\n`,
+    );
+    chmodSync(join(old, "node"), 0o755);
+    const r = runGroup(
+      "bash",
+      [join(tool, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+      { cwd: project, encoding: "utf8", env: { ...env, PATH: `${old}:${env.PATH}` } },
+    );
+    expect(r.status).toBe(1);
+    expect(existsSync(join(state, "args"))).toBe(false);
+    const line = `session.sh: Risa needs Node 24 or newer, found v20.14.0 (${join(old, "node")}); the machine's default Node is to fix (nvm alias default 24)`;
+    expect(r.stderr).toContain(line);
+    const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
+    expect(log).toContain(`start: ${line}`);
+  });
 });
 
 describe("session.sh's conversation id when its step times out (RISA-1974)", () => {
