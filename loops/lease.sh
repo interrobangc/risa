@@ -582,7 +582,7 @@ lease_take_over() {
     # Under the group mutex, unless this take holds one already (its own
     # group's, from lease_group_lease), so a joiner can't release mid-hand-over.
     local own_lock=$lease_group_held
-    [[ -n $own_lock ]] || lease_release_lock "$d"
+    [[ -n $own_lock ]] || lease_release_lock "$d" "$1"
     if [[ -f $d/name ]] && lease_hand_over "$d" "$d/name" "$1"; then
       [[ -n $own_lock ]] || lease_group_unlock
       echo "Handing stale $1 lease $2 to a live taker that joined it: $(lease_line "$d")." >&2
@@ -891,12 +891,13 @@ lease_join() {
   fi
   lease_kind=$1 lease_path=$d lease_n=${d##*/} lease_started=$(date +%s) lease_from=$(lease_field "$d" from)
 }
-# lease_release_lock DIR → take the group mutex of lease DIR's group (its
+# lease_release_lock DIR [KIND] → take the group mutex of lease DIR's group (its
 # group=, whatever this process's own) for a hand-over, so no taker of the
 # group looks for its lease while the name is moved aside (RISA-1784), and a
 # joiner's release waits out a hand-over (RISA-2260); tries for 5 s, then goes
 # on without it. A name moved aside for a hand-over still names the group.
-# No group: nothing.
+# KIND defaults to lease_kind, which a take sets only once it claims or joins,
+# so a take's take-over passes it. No group: nothing.
 lease_release_lock() {
   local g i own=$lease_group
   g=$(lease_field "$1" group)
@@ -904,7 +905,7 @@ lease_release_lock() {
   [[ -n $g ]] || return 0
   lease_group=$g
   for ((i = 0; i < 100; i++)); do
-    lease_group_lock "$lease_kind" && break
+    lease_group_lock "${2:-$lease_kind}" && break
     sleep 0.05
   done
   lease_group=$own
