@@ -294,7 +294,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allowableTopic, readAllowance } from "../drain.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
-import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "../wave-min.mjs";
+import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
 import { clearKeepStops } from "../keep-alive.mjs";
 import { untilId } from "./dispatch-hold.ts";
 import { createNotice } from "../notices.mjs";
