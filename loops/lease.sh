@@ -580,23 +580,24 @@ lease_take_over() {
   # The second test: a lease released while lease_alive read it is gone, not
   # stale, and the directory there now may be a new taker's (B-867).
   if [[ -d $d ]] && ! lease_alive "$d" "$1" && [[ -d $d ]]; then
-    # Under the group mutex, unless this take holds one already (its own
-    # group's, from lease_group_lease), so a joiner can't release mid-hand-over.
+    # Under the stale lease's group mutex, so its joiner can't release
+    # mid-hand-over: a take holding its own group's already (from
+    # lease_group_lease) takes another group's as a second one (RISA-2266).
     local own_lock=$lease_group_held
     [[ $lease_test_hook != over:* ]] || lease_test_write_pause "${lease_test_hook#over:}"
-    [[ -n $own_lock ]] || lease_release_lock "$d" "$1"
+    lease_release_lock "$d" "$1"
     # Read again under it: a release (cleanup's release --pid of the dead
     # holder) may have handed the lease to a live joiner meanwhile (RISA-2260).
     if [[ ! -d $d ]] || lease_alive "$d" "$1"; then
-      [[ -n $own_lock ]] || lease_group_unlock
+      :
     elif [[ -f $d/name ]] && lease_hand_over "$d" "$d/name" "$1"; then
-      [[ -n $own_lock ]] || lease_group_unlock
       echo "Handing stale $1 lease $2 to a live taker that joined it: $(lease_line "$d")." >&2
     else
       echo "Taking over stale $1 lease $2: $(lease_line "$d") isn't running." >&2
       rm -rf "$d"
-      [[ -n $own_lock ]] || lease_group_unlock
     fi
+    lease_other_unlock
+    [[ -n $own_lock ]] || lease_group_unlock
   fi
   rmdir "$mutex"
 }
@@ -903,12 +904,27 @@ lease_join() {
 # joiner's release waits out a hand-over (RISA-2260); tries for 5 s, then goes
 # on without it. A name moved aside for a hand-over still names the group.
 # KIND defaults to lease_kind, which a take sets only once it claims or joins,
-# so a take's take-over passes it. No group: nothing.
+# so a take's take-over passes it. No group: nothing. A take holding a group
+# mutex already (its own, lease_group_lock) takes another group's as a second
+# one (lease_group_other, dropped by lease_other_unlock and lease_group_unlock),
+# its own group's not again (RISA-2266). Two takes can't each wait for the
+# other's: only one take-over of a kind runs at a time (its .takeover mutex),
+# and a group mutex is otherwise held only through one round of claims.
+lease_group_other=""
 lease_release_lock() {
-  local g i own=$lease_group
+  local g i m own=$lease_group
   g=$(lease_field "$1" group)
   [[ -n $g || ! -f $1/name.released ]] || g=$(grep -m1 '^group=' "$1/name.released" 2>/dev/null) g=${g#group=}
   [[ -n $g ]] || return 0
+  if [[ -n $lease_group_held ]]; then
+    m=$(lease_group_mutex "${2:-$lease_kind}" "$g")
+    [[ $m != "$lease_group_held" && -z $lease_group_other ]] || return 0
+    for ((i = 0; i < 100; i++)); do
+      lease_mutex_take "$m" && lease_group_other=$m && break
+      sleep 0.05
+    done
+    return 0
+  fi
   lease_group=$g
   for ((i = 0; i < 100; i++)); do
     lease_group_lock "${2:-$lease_kind}" && break
@@ -971,18 +987,31 @@ lease_group_lock() {
   local m
   [[ -n $lease_group ]] || return 0
   [[ -z $lease_group_held ]] || return 0
-  m=$(lease_dir "$1")/.group-${lease_group//[^A-Za-z0-9._-]/_}
-  if ! _mkdir_excl "$m"; then
-    lease_clock
-    ((lease_now - $(lease_mtime "$m") > 30)) && rmdir "$m" 2>/dev/null
-    _mkdir_excl "$m" || return 1
-  fi
+  m=$(lease_group_mutex "$1" "$lease_group")
+  lease_mutex_take "$m" || return 1
   lease_group_held=$m
 }
-# lease_group_unlock → drop the group mutex, if this take holds it.
+# lease_group_mutex KIND GROUP → GROUP's mutex directory under KIND's.
+lease_group_mutex() { echo "$(lease_dir "$1")/.group-${2//[^A-Za-z0-9._-]/_}"; }
+# lease_mutex_take DIR → take mutex DIR (_mkdir_excl); one left over 30 s is
+# removed and taken in the same call. False while another holds it.
+lease_mutex_take() {
+  _mkdir_excl "$1" && return 0
+  lease_clock
+  ((lease_now - $(lease_mtime "$1") > 30)) && rmdir "$1" 2>/dev/null
+  _mkdir_excl "$1"
+}
+# lease_group_unlock → drop the group mutex, if this take holds it, and any
+# second one (lease_other_unlock).
 lease_group_unlock() {
+  lease_other_unlock
   [[ -z $lease_group_held ]] || rmdir "$lease_group_held" 2>/dev/null || true
   lease_group_held=""
+}
+# lease_other_unlock → drop the second group mutex (lease_release_lock), if held.
+lease_other_unlock() {
+  [[ -z $lease_group_other ]] || rmdir "$lease_group_other" 2>/dev/null || true
+  lease_group_other=""
 }
 
 # lease_mine KIND WORKTREE → the live holders and waiters of KIND that are

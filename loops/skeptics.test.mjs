@@ -467,8 +467,22 @@ describe("the brief", () => {
     expect(brief).toContain("EVIDENCE-LINE");
     expect(brief).toContain(preferencesNever());
     expect(brief).toContain("What is worth asking");
-    expect(brief.includes("The fix topics")).toBe(kind !== "plan");
+    if (kind !== "ask") expect(brief.includes("The fix topics")).toBe(kind !== "plan");
     for (const word of words) expect(brief).toContain(word);
+  });
+
+  it("embeds the fix topics' rules in an ask brief only for a fix topic, and in the stall and land briefs always", () => {
+    const fixes = "### The fix topics\n\n" + rules().fixesRules;
+    const ask = (input) => skepticBrief("ask", { evidence: "x", rules: rules(), ...input });
+    expect(ask({ plan: { topic: "doc-tools", text: null } })).not.toContain(fixes);
+    expect(ask({ plan: { topic: "fixes-perf", text: null } })).toContain(fixes);
+    expect(ask({ evidence: "Topic: `fixes-perf`\nShould I?" })).toContain(fixes);
+    expect(ask({ evidence: "Topic: doc-tools\nShould I?" })).not.toContain(fixes);
+    const none = ask({});
+    expect(none).not.toContain(fixes);
+    expect(none).toContain("plans/fixes-rules.md");
+    for (const kind of ["stall", "land"])
+      expect(skepticBrief(kind, { evidence: "x", rules: rules() })).toContain(fixes);
   });
 
   it("the plan brief judges a slice's size but leaves the mechanical rules to check-plan; the others don't", () => {
@@ -585,10 +599,9 @@ describe("the brief", () => {
     const plain = skepticBrief("plan", { evidence: "x", rules: rules() });
     expect(plain).not.toContain("## The card");
     expect(plain).toContain(planChecklist(rules()));
-    for (const kind of ["ask", "land"])
-      expect(() =>
-        skepticBrief(kind, { evidence: "x", rules: rules(), plan: { topic: "t", text: null } }),
-      ).toThrow(/only a plan brief/);
+    expect(() =>
+      skepticBrief("land", { evidence: "x", rules: rules(), plan: { topic: "t", text: null } }),
+    ).toThrow(/only a plan brief/);
   });
 
   it("refuses an empty evidence or another kind", () => {

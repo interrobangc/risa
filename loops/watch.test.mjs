@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "./git-init.mjs";
 import {
+  branchMergedInto,
   decide,
   nextState,
   parseUntil,
@@ -18,7 +19,7 @@ import {
   watchFacts,
   writeMark,
 } from "./watch.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -208,6 +209,23 @@ describe("decide", () => {
     expect(run([quiet(4), quiet(5, { lastActivityAt: at(80) })]).finding).toBeNull();
   });
 
+  it("merged, idle slices never count toward all quiet at once, nor get a nudge (RISA-2262)", () => {
+    const handoff = { at: at(30), head: "abcdef0123456789", final: true, text: "done" };
+    const merged = [
+      quiet(6, { branchMerged: true }),
+      quiet(7, { handoff, handoffMerged: true }),
+      quiet(8, { status: "merged (opus)" }),
+      quiet(9, { handoff }),
+    ];
+    const handoffsRaised = { 9: handoff.at };
+    const d = run([...merged, worker(5, { running: ["risa check --quick"] })], { handoffsRaised });
+    expect(d.finding).toBeNull();
+    expect(d.workers.map((w) => w.action)).toEqual(["none", "none", "none", "none", "none"]);
+    // Two unmerged slices quiet past the bound are still one finding.
+    const two = run([...merged, quiet(4), quiet(5, { lastActivityAt: at(30) })], { handoffsRaised });
+    expect(two.finding).toMatchObject({ slices: ["4", "5"] });
+  });
+
   it("a quiet agent and its quiet orchestrator are one finding; a stopped orchestrator isn't quiet", () => {
     const orch = { lastActivityAt: at(26), stopped: false, running: false };
     const d = run([quiet()], { orchestrator: orch });
@@ -270,6 +288,45 @@ describe("a re-sent hand-off (RISA-1443)", () => {
       ["4", true],
       ["5", false],
     ]);
+  });
+});
+
+describe("a slice's branch merged (RISA-2262)", () => {
+  it("is merged once a merge commit on the PRD branch has its tip as a parent, not when only an ancestor", () => {
+    const dir = realpathSync(testTempDir("watch-merged-"));
+    const git = (...args) => {
+      const r = runGroup(
+        "git",
+        ["-C", dir, "-c", "user.email=loop@example.test", "-c", "user.name=Fixture", ...args],
+        { encoding: "utf8" },
+      );
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
+    gitInit(["-q", "-b", "prd/topic", dir]);
+    git("commit", "-q", "--allow-empty", "-m", "chore: start");
+    git("checkout", "-q", "-b", "slice/topic/4");
+    // Freshly cut: its tip is in the PRD branch, but nothing merged it.
+    expect(branchMergedInto(dir, "topic")).toBe(false);
+    git("commit", "-q", "--allow-empty", "-m", "feat: work");
+    expect(branchMergedInto(dir, "topic")).toBe(false);
+    git("checkout", "-q", "prd/topic");
+    git("merge", "-q", "--no-ff", "-m", "merge slice 4", "slice/topic/4");
+    git("checkout", "-q", "slice/topic/4");
+    expect(branchMergedInto(dir, "topic")).toBe(true);
+    // A fix's new commit is past the merge.
+    git("commit", "-q", "--allow-empty", "-m", "fix: more");
+    expect(branchMergedInto(dir, "topic")).toBe(false);
+    // A slice cut at the PRD tip, that tip merged into another slice and that slice into
+    // the PRD branch: the sync merge inside slice 5 isn't a merge of slice 6.
+    git("checkout", "-q", "-b", "slice/topic/6", "prd/topic");
+    git("checkout", "-q", "-b", "slice/topic/5", "prd/topic~1");
+    git("commit", "-q", "--allow-empty", "-m", "feat: five");
+    git("merge", "-q", "--no-ff", "-m", "merge prd/topic for a fix", "prd/topic");
+    git("checkout", "-q", "prd/topic");
+    git("commit", "-q", "--allow-empty", "-m", "chore: tip moves");
+    git("merge", "-q", "--no-ff", "-m", "merge slice 5", "slice/topic/5");
+    git("checkout", "-q", "slice/topic/6");
+    expect(branchMergedInto(dir, "topic")).toBe(false);
   });
 });
 

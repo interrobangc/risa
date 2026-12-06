@@ -208,7 +208,7 @@ unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" 
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
-hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
+sync_reread="" verdict_before="" hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
 queue_cli=$land_here/land-queue-cli.mjs
 # queue_leave → leave the landing queue, once: the holder ends and the entry goes.
 # Called as soon as the merge has succeeded, and from land_log_end on every path out.
@@ -472,7 +472,7 @@ land_sync() {
       die "land synced $branch but couldn't push it (never forced: if origin's copy has moved, find out why first); nothing landed"
     }
   fi
-  [[ -z ${pr_read:-} ]] || pr_ready
+  [[ -z ${pr_read:-} ]] || { sync_reread=1; pr_ready; sync_reread=""; }
 }
 
 # land_fence → the landing check (land-fence.mjs): its refusal, unless --force
@@ -2102,6 +2102,13 @@ pr_ready() {
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
   line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  # A clean verdict that only land's own sync staled (RISA-2245): ask Codex again and
+  # wait here, the queue's place held, rather than refuse and rejoin at the back.
+  if [[ $state == stale && -n ${sync_reread:-} && ${verdict_before:-} == clean && -z $noreview &&
+    $pushed_for == --no-review ]] && ! { [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; }; then
+    rereview_synced
+  fi
+  verdict_before=$state
   if [[ $state != clean && $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
     echo "$line: no Codex verdict needed, the diff against $drift_ref is Markdown only (PR #$number is open with the local tip as its head)"
   elif [[ $pushed_for != --no-review && $code_row == topic ]]; then
@@ -2126,6 +2133,29 @@ pr_ready() {
   repo=$(gh_repo) || { refuse_cause=gh; die "gh couldn't name origin's repository"; }
   merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --match-head-commit "$tip" --delete-branch)
   pr_read=1
+}
+# rereview_synced → the review `review --again --wait` makes (review.sh), of the synced
+# head, waited for inside this landing (up to RISA_LAND_REVIEW_WAIT minutes, 20), so
+# the queue's holder keeps its place; then the PR read again. A finding, a timeout or
+# out of credits refuses, naming this step.
+rereview_synced() {
+  local rc=0 wait=${RISA_LAND_REVIEW_WAIT:-20} why
+  echo "$line: land's sync staled a clean verdict, so it asks Codex to review ${tip:0:7} and waits (up to $wait min) in its place"
+  bash "$land_here/review.sh" "$branch" --again --wait "$wait" || rc=$?
+  pr_read_head 1 "gh couldn't read PR #$number after Codex's review"
+  [[ $head == "$tip" ]] || refuse_cause=stale-head
+  [[ $head == "$tip" ]] ||
+    die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's synced tip ${tip:0:7}: nothing landed; find out why, then land again"
+  line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  [[ $state != clean ]] || return 0
+  case $rc in
+    1) why="Codex found findings on it" ;;
+    4) why="Codex is out of credits" ;;
+    75) why="no review of it within $wait min" ;;
+    *) why="review.sh exited $rc" ;;
+  esac
+  refuse_cause=codex
+  die "the re-review land asked for after its sync isn't clean ($why; $line): nothing landed; \`${prd_cmd} review $what\`, then land again"
 }
 field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
 pr_ready

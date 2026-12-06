@@ -13,7 +13,8 @@ import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fix
 import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();
-// The open PR is $PR_NUMBER (none when empty); create and edit log their call to
+// The open PR is $PR_NUMBER (none when empty), its head prd/throwaway-x's tip and
+// $PR_COMMENTS its comments (Codex's summary); create and edit log their call to
 // $GH_LOG and their --title and --body to $GH_LOG.title and $GH_LOG.body. The
 // first $CREATE_FAILS creates fail with $CREATE_ERR; with $CREATE_LEAVES a failed
 // create still leaves PR #9 open. With $GH_NOISE each call first prints gh's
@@ -29,6 +30,8 @@ case "$1 $2" in
     echo https://example.test/pr/8 ;;
   "pr edit") keep "$@" ;;
   "pr view") echo "https://example.test/pr/$3" ;;
+  "pr comment") ;;
+  "api graphql") printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":%s},"reactions":{"nodes":[]}}}}}' "$(git rev-parse prd/throwaway-x)" "\${PR_COMMENTS:-[]}" ;;
   "run list") echo "[]" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
@@ -192,6 +195,42 @@ describe("pr.sh", () => {
     expect(r.stderr).toMatch(/--tier none skips the gate, and this diff proposes \w+ .*add --why/);
     expect(onOrigin("prd/throwaway-x")).toBe("");
     expect(read()).toBe("");
+  });
+
+  // RISA-2252: a fix topic's push says it needs a Codex review only when the verdict doesn't carry.
+  describe("a fix topic's push", () => {
+    const NEEDS = "a new push needs a Codex review";
+    const standing = { PR_NUMBER: "7", PRD_ROW: JSON.stringify({ flags: ["standing"] }) };
+    // Codex finished clean on the branch's tip; then the branch gets FILES.
+    const reviewedThen = (files) => {
+      branch({ "web/b.ts": "2" });
+      const sha = git("rev-parse", "prd/throwaway-x");
+      git("checkout", "-q", "prd/throwaway-x");
+      commit(files, "after the review");
+      git("checkout", "-q", "dev");
+      const body = `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: sha, status: "completed" } })} -->`;
+      const at = "2026-01-01T00:00:00Z";
+      return {
+        ...standing,
+        PR_COMMENTS: JSON.stringify([
+          { author: { login: "chatgpt-codex-connector" }, body, createdAt: at, updatedAt: at },
+        ]),
+      };
+    };
+
+    it("says a clean verdict carries over a docs-only push, and asks for no review", () => {
+      const r = pr(reviewedThen({ "docs/x.md": "d" }), "throwaway-x");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/verdict carries \(codex: clean on \w+ \(approved on \w+/);
+      expect(r.stdout).not.toContain(NEEDS);
+    });
+
+    it("says a code push needs a review", () => {
+      const r = pr(reviewedThen({ "web/c.ts": "3" }), "throwaway-x");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain(NEEDS);
+      expect(r.stdout).not.toMatch(/the verdict carries \(/);
+    });
   });
 
   it("refuses a plan/ branch: it lands locally", () => {

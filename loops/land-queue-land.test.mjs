@@ -36,11 +36,36 @@ case "$1 $2" in
   "pr view") if [[ " $* " != *" state "* ]]; then echo "https://example.test/pr/$3"
     elif grep -qx "$(branch_of "$3")" "$GH_MERGE_LOG" 2>/dev/null; then echo MERGED; else echo OPEN; fi ;;
   "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "pr comment") [[ -z "$CODEX_DIR" ]] || git ls-remote origin "refs/heads/$(branch_of "$5")" | cut -f1 > "$CODEX_DIR/asked-$5" ;;
   "api graphql") for a in "$@"; do [[ $a != number=* ]] || n=\${a#number=}; done
     b=$(branch_of "$n"); head=$(git ls-remote origin "refs/heads/$b" | cut -f1)
+    [[ -z "$CODEX_DIR" ]] || exec node "$CODEX_DIR/pr.mjs" "$n" "$b" "$head"
     printf '{"data":{"repository":{"pullRequest":{"number":%s,"url":"https://example.test/pr/%s","state":"OPEN","headRefName":"%s","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$n" "$n" "$b" "$head" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
+`;
+
+// With $CODEX_DIR set, the PR as Codex left it (pr.mjs): its clean summary on the sha in
+// clean-<n>, until a \`pr comment\` (an "@codex review") writes the head it asked about to
+// asked-<n>; Codex has then reviewed that head, clean, or with one open finding while the
+// file finding exists.
+const CODEX_PR = `import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+const [n, b, head] = process.argv.slice(2);
+const dir = process.env.CODEX_DIR;
+const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8").trim() : "");
+const asked = read("asked-" + n);
+const sha = asked || read("clean-" + n);
+const at = asked ? "2026-01-02T00:00:00Z" : "2026-01-01T00:00:00Z";
+const codex = { login: "chatgpt-codex-connector" };
+const state = { code_review: { commit_sha: sha, status: "completed" } };
+const comments = sha ? [{ author: codex, body: "<!-- codex-review-state:v1 " + JSON.stringify(state) + " -->", createdAt: at, updatedAt: at }] : [];
+const threads = asked && existsSync(join(dir, "finding"))
+  ? [{ id: "T1", isResolved: false, isOutdated: false, path: "web/s.ts", line: 1, comments: { nodes: [{ author: codex, body: "P1 a bug", url: "https://example.test/t1" }] } }]
+  : [];
+const pr = { number: Number(n), url: "https://example.test/pr/" + n, state: "OPEN", headRefName: b, headRefOid: head,
+  reviews: { nodes: [] }, reviewThreads: { nodes: threads }, comments: { nodes: comments }, reactions: { nodes: [] } };
+process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: pr } } }));
 `;
 
 // The stubbed CI, wrapped: a read of the requested run's verdict (run 902) logs that
@@ -286,6 +311,56 @@ wait`,
     expect(r.stderr).toContain("lost the landing queue's lock before its merge: nothing landed; land again");
     expect(merges()).toEqual([]);
     expect(originDev()).toBe(before);
+  });
+});
+
+describe("land.sh in the landing queue: a sync at the head stales Codex's clean verdict (RISA-2245)", () => {
+  const codexDir = () => join(root, "codex");
+  /** prd/throwaway-x, Codex clean on CLEAN (its tip by default), and origin's dev moved under its file. */
+  const staled = (clean) => {
+    const tip = prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
+    mkdirSync(codexDir());
+    writeFileSync(join(codexDir(), "pr.mjs"), CODEX_PR);
+    writeFileSync(join(codexDir(), "clean-7"), clean ?? tip);
+    toOrigin({ [SHARED]: LINES.replace("h\n", "o\n") }, "merged elsewhere");
+    return tip;
+  };
+  const landX = () =>
+    land(["throwaway-x", "-m", "feat(throwaway-x): t"], { CODEX_DIR: codexDir(), RISA_REVIEW_POLL: "0" });
+  const asked = () => join(codexDir(), "asked-7");
+
+  it("asks Codex to review the synced head, waits in its place, and lands on a clean verdict", () => {
+    staled();
+    const r = landX();
+    expect(r.status, out(r)).toBe(0);
+    const x = git("rev-parse", "prd/throwaway-x");
+    expect(out(r)).toContain("land syncs prd/throwaway-x");
+    expect(readFileSync(asked(), "utf8").trim()).toBe(x);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+    expect(originDev()).toBe(x);
+    expect(entries()).toEqual([]);
+  });
+
+  it("refuses on a finding in that review, naming the step, and merges nothing", () => {
+    staled();
+    writeFileSync(join(codexDir(), "finding"), "");
+    const r = landX();
+    expect(r.status, out(r)).not.toBe(0);
+    expect(existsSync(asked())).toBe(true);
+    expect(r.stderr).toContain(
+      "the re-review land asked for after its sync isn't clean (Codex found findings",
+    );
+    expect(merges()).toEqual([]);
+    expect(entries()).toEqual([]);
+  });
+
+  it("refuses a verdict already stale before the sync as before, asking Codex nothing", () => {
+    staled(git("rev-parse", "dev"));
+    const r = landX();
+    expect(r.status, out(r)).not.toBe(0);
+    expect(r.stderr).toMatch(/Codex's verdict on PR #7 isn't clean \(codex: stale/);
+    expect(existsSync(asked())).toBe(false);
+    expect(merges()).toEqual([]);
   });
 });
 
