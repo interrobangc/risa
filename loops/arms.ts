@@ -37,6 +37,7 @@ import { HereError, LOOPS_DIR, here, hereName, nodeDir, topicOf } from "./here.t
 import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "./config.mjs";
 import { onPath } from "./host.mjs";
+import { topicFolder } from "./topic-folder.mjs";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "./machine.mjs";
 
 /** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
@@ -270,14 +271,29 @@ const startTopic: Command = (_word, args, h, start) => {
   // --by-user: the user starts a design topic its review hasn't cleared (RISA-1412).
   const byUser = args.includes("--by-user");
   const rest = args.filter((a) => a !== "--by-user");
+  // new.sh's own rule, read before the folder check below may clear anything (PR #574).
+  const name = rest[0] ?? "";
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
+    return refuse(
+      `refused: topic "${name}": lowercase letters, digits and dashes, starting with a letter or digit`,
+    );
   const off = workOff("start", h, env);
   if (off !== null) return off;
-  const dir = `${h.loops}/${topic}`;
-  if (existsSync(dir) && statSync(dir).isDirectory()) {
+  const dir = `${h.loops}/${name}`;
+  // A folder there is the topic's worktree only when git lists it on a prd/ branch (RISA-2232).
+  const prdPrefix = getValue(h.config, "branches.prefixes.prd").value;
+  const there = topicFolder({
+    main: h.main,
+    dir,
+    prefix: typeof prdPrefix === "string" ? prdPrefix : "prd/",
+  });
+  if (there.state === "refused") return refuse(`start: ${there.line}`);
+  if (there.state === "stray") put(1, `${there.clear()}\n`);
+  if (there.state === "worktree") {
     put(
       1,
-      `Worktree ${topic} already exists at ${dir}.\n\nOpen its orchestrator in a new terminal:\n` +
-        `  cd ${dir} && ${LOOPS_DIR}/session.sh prd-${topic} -- --model ${AGENT_MODEL} --remote-control prd-${topic} "$(${LOOPS_DIR}/prompt.sh orchestrator ${topic})"\n`,
+      `Worktree ${name} already exists at ${dir}.\n\nOpen its orchestrator in a new terminal:\n` +
+        `  cd ${dir} && ${LOOPS_DIR}/session.sh prd-${name} -- --model ${AGENT_MODEL} --remote-control prd-${name} "$(${LOOPS_DIR}/prompt.sh orchestrator ${name})"\n`,
     );
     return 0;
   }

@@ -6,7 +6,18 @@ import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SHARE_WHY, pick } from "./dispatch-pick.mjs";
-import { calls, logText, loops, ok, root, scripts, setRows, useDispatchRepo } from "../dispatch-fixture.mjs";
+import {
+  calls,
+  env as fixtureEnv,
+  logText,
+  loops,
+  main,
+  ok,
+  root,
+  scripts,
+  setRows,
+  useDispatchRepo,
+} from "../dispatch-fixture.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
 
 useDispatchRepo();
@@ -198,6 +209,34 @@ bash "$(dirname "$0")/open-session.sh" --command "hotfix $*" --title "hotfix-$2"
     ]);
     expect(logText()).toMatch(/hotfix-urgent-5 for RISA-5: Opened in a new background iTerm2 tab\.\n/);
     expect(calls("new")).toEqual([]);
+  });
+
+  it("a failed open tells the coordinator's mailbox once over two ticks (RISA-2257)", async () => {
+    urgent();
+    setItems([triaged("RISA-7")]);
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const env = { ...fixtureEnv, STUB_ITEMS: items, STUB_OPEN_FAIL: "hotfix-urgent-7" };
+    /** @type {string[]} */
+    const told = [];
+    const cwd = process.cwd();
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    process.chdir(main);
+    try {
+      for (let i = 0; i < 2; i++)
+        await tick(pathsOf(main, env), {
+          env,
+          say: () => {},
+          tell: (/** @type {string} */ t) => told.push(t),
+        });
+    } finally {
+      process.chdir(cwd);
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+    }
+    expect(calls("prd").filter((c) => c.startsWith("hotfix urgent-7"))).toHaveLength(2);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("RISA-7");
   });
 
   it("a go turns the lone item into a start and is spent; the next lone item goes to a hotfix again", () => {

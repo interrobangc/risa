@@ -8,7 +8,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "./dispatch/keep-alive.mjs";
-import { MAX_TEXT, raiseSeq, readSeq } from "./notices.mjs";
+import { requestStep } from "./dispatch/steps.ts";
+import { listMessages } from "./messages.mjs";
+import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "./notices.mjs";
 import {
   KEEP_SETTLED_MS,
   backlogRemoteOf,
@@ -659,5 +661,84 @@ describe("session.sh's role (through the wrapper)", () => {
   it("refuses an unknown role, and a role on another kind", () => {
     expect(run(["--role", "scribe"]).status).not.toBe(0);
     expect(run(["--kind", "inbox", "--role", "task"]).status).not.toBe(0);
+  });
+});
+
+describe("the coordinator's mailbox (RISA-2230)", () => {
+  /** A main checkout with the fixture's config and a backlog record (the own route is local), its folders, and an env for send. */
+  const project = (/** @type {string} */ name) => {
+    const main = join(root, name);
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(join(main, ".git"), { recursive: true });
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(main, "risa.json"),
+      JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name: "sample" }),
+    );
+    writeFileSync(
+      join(sessions, "backlog.json"),
+      JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-22T09:00:00Z", exit: 0 }),
+    );
+    writeFileSync(join(root, `${name}.machine.json`), JSON.stringify({ repos: [{ path: main }] }));
+    writeFileSync(join(root, `${name}.ps`), "");
+    const p = {
+      main,
+      sessions,
+      state: join(main, ".loops", ".dispatch.json"),
+      requests: join(main, ".loops", ".requests"),
+      notices: join(main, ".loops", ".notices"),
+    };
+    const env = {
+      ...process.env,
+      HOME: join(root, `${name}-home`),
+      RISA_CONFIG: join(main, "risa.json"),
+      RISA_MACHINE_CONFIG: join(root, `${name}.machine.json`),
+      RISA_MACHINE_NAME: "mac-a",
+      RISA_INBOX_STORE: join(root, `${name}-clones`),
+      RISA_MESSAGES_DIR: join(root, `${name}-box`),
+      RISA_PROCESS_FILE: join(root, `${name}.ps`),
+      RISA_SESSION_NAME: "",
+    };
+    return { p, env, box: () => listMessages(env.RISA_MESSAGES_DIR) };
+  };
+  const refuse = (/** @type {any} */ p, /** @type {any} */ env) =>
+    requestStep(
+      p,
+      /** @type {any} */ ({
+        facts: { now: NOW, work: { on: false, why: "tidepool's work is off" } },
+        records: [],
+      }),
+      {
+        dryRun: false,
+        env,
+        out: () => {},
+        starting: [],
+      },
+    );
+
+  it("tells a refused request of the coordinator's to its mailbox, naming the id, the why and the retry; another's to none", () => {
+    const { p, env, box } = project("told");
+    const r = createRequest(p.requests, { name: "tides", from: "coordinator", now: NOW });
+    expect(refuse(p, env)).toBe(true);
+    const sent = box();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toContain(r.id);
+    expect(sent[0].text).toContain("tidepool's work is off");
+    expect(sent[0].text).toContain("session request backlog tides");
+    expect(listNotices(p.notices, { now: NOW })).toHaveLength(1);
+    createRequest(p.requests, { name: "ebb", from: "backlog", now: NOW });
+    expect(refuse(p, env)).toBe(true);
+    expect(box()).toHaveLength(1);
+  });
+
+  it("notes a failed send on the request", () => {
+    const { p, env, box } = project("unsent");
+    rmSync(join(p.main, "risa.json"));
+    const r = createRequest(p.requests, { name: "tides", from: "coordinator", now: NOW });
+    refuse(p, { ...env, RISA_CONFIG: "" });
+    expect(box()).toHaveLength(0);
+    const stored = JSON.parse(readFileSync(join(p.requests, `${r.id}.json`), "utf8"));
+    expect(stored).toMatchObject({ state: "refused" });
+    expect(stored.tellFailed).toBeTruthy();
   });
 });

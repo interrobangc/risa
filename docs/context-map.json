@@ -85,6 +85,7 @@
         "loops/status-extra.mjs",
         "loops/tidy-cli.mjs",
         "loops/tidy.mjs",
+        "loops/topic-folder.mjs",
         "loops/usage.ts",
         "loops/workers.mjs"
       ]
