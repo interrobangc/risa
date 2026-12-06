@@ -35,8 +35,8 @@
 // none, so the step runs nothing and passes (tooling-tests.mjs too). First, the
 // project-data check (project-check.mjs): its failure fails the step with its
 // lines (step `tooling`), and no test runs.
-import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,6 +53,7 @@ import {
   repoUsageChange,
 } from "./prd-commands.mjs";
 import { testLoad } from "./test-limits.mjs";
+import { PROGRESS, streamed, unhandledError } from "./tooling-run.mjs";
 
 export {
   commandFiles,
@@ -63,6 +64,7 @@ export {
   prdChange,
   usageChange,
 } from "./prd-commands.mjs";
+export { unhandledError } from "./tooling-run.mjs";
 
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
@@ -70,6 +72,26 @@ const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 const MODULE = /\.[cm]?[jt]sx?$/;
 /** Where a script's tests are found by their text (check-plan.mjs's SCRIPT_DIRS). */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
+/**
+ * A data file in a folder outside SCRIPT_DIRS (not the root's package.json or tsconfig.json):
+ * its readers name its path. One in SCRIPT_DIRS stays with runsScript, which finds the
+ * tests reading it by a name relative to their own folder (fixture-project/risa.json).
+ */
+const DATA = /^(?!(?:loops|ci|bin)\/)[^/]+\/.+\.json$/;
+/**
+ * A data file's tests (RISA-2405): those naming its path, and those importing a module
+ * naming it (docs/context-map.json: loops/context-map.mjs's tests).
+ * @param {string} f
+ * @param {{ file: string, text: string }[]} tests
+ * @param {{ file: string, text: string }[]} modules
+ */
+const dataTests = (f, tests, modules) => [
+  ...tests.filter((t) => t.text.includes(f)).map((t) => t.file),
+  ...importerTests(
+    modules.filter((m) => m.text.includes(f)).map((m) => m.file),
+    tests,
+  ),
+];
 /**
  * The tooling tests a slice's diff reaches (RISA-1515), for a slice check with no Check
  * files to narrow its tooling step to: each changed test file; a changed module's
@@ -83,20 +105,22 @@ const SCRIPT_DIRS = ["loops", "ci", "bin"];
  * lines, else every test running prd.sh; a command file in `help` (its options or usage
  * lines changed, prd-commands.mjs's repoOptionChanges) the help tests reading its text
  * too (check-plan.mjs's helpTests, RISA-2393); the
- * guard tests listing a changed file's folder (GUARD_TESTS); Markdown none. A deleted
+ * guard tests listing a changed file's folder (GUARD_TESTS); a JSON file in a folder
+ * the tests naming its path or importing a module (`modules`) naming it (dataTests,
+ * RISA-2405: a slice's docs/context-map.json entry ran the whole suite); Markdown none. A deleted
  * module or script goes the same way, its importers still naming it, and a deleted test
  * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
  * place (a module no test imports, a script no test runs, any other
  * file): the whole tooling tests run.
  * @param {string[]} changed files changed against the base, deleted ones too
  * @param {{ file: string, text: string }[]} tests every test file and its text
- * @param {{ prd?: import("./prd-commands.mjs").PrdChange | null, usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[] }} [opts]
+ * @param {{ prd?: import("./prd-commands.mjs").PrdChange | null, usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[], modules?: { file: string, text: string }[] }} [opts]
  * @returns {{ mode: "narrow", tests: string[] } | { mode: "full", unplaced: string[] }}
  */
 export function diffTests(
   changed,
   tests,
-  { prd = null, usage = null, help = [], guards = GUARD_TESTS } = {},
+  { prd = null, usage = null, help = [], guards = GUARD_TESTS, modules = [] } = {},
 ) {
   /** @type {Set<string>} */
   const picked = new Set();
@@ -119,6 +143,7 @@ export function diffTests(
         ...(usage ? prdTests(tests, usage) : tests.filter((t) => runsScript(t, PRD_SH))).map((t) => t.file),
       ];
     else if (MODULE.test(f)) hits = importerTests([f], tests);
+    else if (DATA.test(f)) hits = dataTests(f, tests, modules);
     else if (f === PRD_SH && prd) hits = prdTests(tests, prd).map((t) => t.file);
     else if (SCRIPT_DIRS.includes(f.split("/")[0] ?? "") && f.includes("/"))
       hits = tests.filter((t) => runsScript(t, f)).map((t) => t.file);
@@ -162,15 +187,21 @@ export function repoDiffTests(root, base, list) {
   const changed = (listed ?? diff?.stdout ?? "").split("\n").filter(Boolean);
   const prd = changed.includes(PRD_SH) ? repoPrdChange(root, base) : null;
   const usage = changed.includes(USAGE_TS) ? repoUsageChange(root, base) : null;
-  /** @type {{ file: string, text: string }[]} */
-  const tests = [];
-  for (const file of ls.stdout.split("\0").filter((f) => TEST_FILE.test(f)))
-    try {
-      tests.push({ file, text: readFileSync(join(root, file), "utf8") });
-    } catch {
-      // deleted in the working tree
-    }
-  return diffTests(changed, tests, { prd, usage, help: repoOptionChanges(root, base, changed) });
+  const files = ls.stdout.split("\0");
+  const read = (/** @type {string[]} */ names) =>
+    names.flatMap((file) => {
+      try {
+        return [{ file, text: readFileSync(join(root, file), "utf8") }];
+      } catch {
+        return []; // deleted in the working tree
+      }
+    });
+  const tests = read(files.filter((f) => TEST_FILE.test(f)));
+  // The modules a changed data file's readers are among, read only for one.
+  const modules = changed.some((f) => DATA.test(f))
+    ? read(files.filter((f) => MODULE.test(f) && !TEST_FILE.test(f)))
+    : [];
+  return diffTests(changed, tests, { prd, usage, help: repoOptionChanges(root, base, changed), modules });
 }
 
 /**
@@ -227,128 +258,6 @@ export function slowestFiles(text, cwd, n = 10) {
     .sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name))
     .slice(0, n);
 }
-
-/**
- * Whether a Vitest run's output reports an unhandled error: only the runner's own
- * report line (`Vitest caught N unhandled error(s) during the test run`, or a
- * collection's `There were unhandled errors during test collection`), at a line's
- * start, colours stripped, so a test's title that says "unhandled error" (a `✓`
- * line, its file and describe first) never counts. The core's copy of the
- * project's check-failed.mjs's.
- * @param {string} text
- * @returns {boolean}
- */
-export function unhandledError(text) {
-  // eslint-disable-next-line no-control-regex -- the colour codes themselves
-  const plain = text.replace(/\x1b\[[0-9;]*m/g, "");
-  return /^(Vitest caught \d+ unhandled errors? during the test run|There were unhandled errors during test collection)/m.test(
-    plain,
-  );
-}
-
-/**
- * Vitest's progress reporter (test-progress.mjs), named beside the step's own reporters,
- * which replace the config's: without it a long tooling run printed no files-done line,
- * and a stopped check named the unit step's last one as the tooling step's (RISA-2396).
- */
-const PROGRESS = fileURLToPath(new URL("./test-progress.mjs", import.meta.url));
-/** Vitest's progress line (test-progress.mjs) once every file is done: `Vitest: 2 of 2 test files done`. */
-const ALL_DONE = /^Vitest: (\d+) of \1 test files done/m;
-/** The seconds a Vitest run that is done may stay quiet or hold its pipes (RISA_TOOLING_DONE_GRACE, 15). */
-const doneGrace = () => {
-  const s = Number(process.env.RISA_TOOLING_DONE_GRACE);
-  return Number.isFinite(s) && s >= 0 ? s : 15;
-};
-
-/** @param {number} pid → it and every process under it, by `pgrep -P`. */
-const processTree = (pid) => {
-  const kids = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" })
-    .stdout.split("\n")
-    .filter((p) => /^\d+$/.test(p))
-    .flatMap((p) => processTree(Number(p)));
-  return [pid, ...kids];
-};
-
-/**
- * Runs a command in `cwd`, its output passed on as it comes and kept. A run that is
- * done ends within `grace` seconds whatever it leaves behind (RISA-2396): one that
- * exited while a process it started still holds its output pipes ends with its own
- * exit code, and one whose files are all done (its JSON `report` written, or Vitest's
- * progress line naming every file) but that neither exits nor prints for `grace` is
- * stopped, with everything under it, and ends with the report's result (1 with none).
- * @param {string} cmd
- * @param {string[]} args
- * @param {string} cwd
- * @param {NodeJS.ProcessEnv} [env]
- * @param {{ report?: string, grace?: number }} [opts]
- * @returns {Promise<{ code: number, out: string }>}
- */
-const streamed = (cmd, args, cwd, env = process.env, { report = "", grace = doneGrace() } = {}) =>
-  new Promise((done) => {
-    let out = "";
-    let heard = Date.now();
-    /** @type {number | null} */
-    let exited = null;
-    let exitedAt = 0;
-    let ended = false;
-    const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    const end = (/** @type {number} */ code) => {
-      if (ended) return;
-      ended = true;
-      clearInterval(watch);
-      child.stdout.destroy();
-      child.stderr.destroy();
-      done({ code, out });
-    };
-    child.stdout.on("data", (b) => {
-      out += b;
-      heard = Date.now();
-      process.stdout.write(b);
-    });
-    child.stderr.on("data", (b) => {
-      out += b;
-      heard = Date.now();
-      process.stderr.write(b);
-    });
-    child.on("error", (e) => {
-      process.stderr.write(`${e.message}\n`);
-      end(127);
-    });
-    child.on("exit", (code, signal) => {
-      exited = code ?? (signal ? 128 : 1);
-      exitedAt = Date.now();
-    });
-    child.on("close", (code, signal) => end(code ?? (signal ? 128 : 1)));
-    const ms = grace * 1000;
-    const watch = setInterval(() => {
-      const t = Date.now();
-      if (exited !== null) {
-        if (t - exitedAt > ms) end(exited);
-        return;
-      }
-      if (t - heard <= ms || !((report && existsSync(report)) || ALL_DONE.test(out))) return;
-      const pids = child.pid ? processTree(child.pid) : [];
-      for (const p of pids) {
-        try {
-          process.kill(p, "SIGKILL");
-        } catch {
-          // gone already
-        }
-      }
-      let code = 1;
-      try {
-        code = JSON.parse(readFileSync(report, "utf8")).success === true ? 0 : 1;
-      } catch {
-        // no report to read: the files' result is unknown, so the run fails
-      }
-      // The report's success ignores unhandled errors, which fail a run that ends.
-      if (unhandledError(out)) code = 1;
-      console.log(
-        `${cmd.split("/").at(-1)}: every test file was done but the run hadn't ended after ${grace}s of quiet, so it was stopped; its files' result stands (exit ${code})`,
-      );
-      end(code);
-    }, 250);
-  });
 
 /**
  * The projects the check's tooling step runs: the config's testProjects.tooling,

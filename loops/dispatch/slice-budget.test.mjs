@@ -2,7 +2,7 @@
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
 // RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
 import { describe, expect, it } from "vitest";
-import { budgetState, liveSlices, sayBudget, sliceBudget, staleSlices } from "./slice-budget.ts";
+import { budgetState, isDevServer, liveSlices, sayBudget, sliceBudget, staleSlices } from "./slice-budget.ts";
 
 describe("the slice budget", () => {
   it("is the check slots times 3, and RISA_MAX_SLICES wins", () => {
@@ -113,5 +113,17 @@ describe("the slice budget", () => {
     ];
     const args = { slices, records: slices.map(rec), heartbeats, handedOff: slices };
     expect(liveSlices(args)).toEqual(["d-3", "d-4"]);
+  });
+
+  // RISA-2406: only `&&` and `;` split steps, and a lazy job prefix read a later `-- risa serve`.
+  it("reads a serve beside other work on &, || or | as more than the dev server", () => {
+    const server = (command) => isDevServer({ command });
+    expect(server("risa serve")).toBe(true);
+    expect(server("risa job run dev -- risa serve")).toBe(true);
+    expect(server("cd /tmp/w && risa serve > log 2>&1")).toBe(true);
+    expect(server("risa serve & pnpm test")).toBe(false);
+    expect(server("risa serve || pnpm test")).toBe(false);
+    expect(server("risa serve | tee x")).toBe(false);
+    expect(server("risa job run x -- pnpm test -- risa serve")).toBe(false);
   });
 });

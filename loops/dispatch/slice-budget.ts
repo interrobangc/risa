@@ -73,8 +73,16 @@ type Beat = {
 
 /** A step of a command that only sets up: a cd, or an env assignment's export. */
 const SETUP = /^(cd|export)\s/;
-/** The session's own dev server (`risa serve`, or `pnpm prd serve`), bare or in a job, never its stop. */
-const SERVE = /^(?:risa\s+job\s+run\s.*?\s--\s+)?(?:risa|pnpm\s+prd)\s+serve(?:\s|$)/;
+/**
+ * The session's own dev server (`risa serve`, or `pnpm prd serve`), bare or in a job, never
+ * its stop. In a job only the command right after the job's first bare `--` counts (RISA-2406).
+ */
+const SERVE = /^(?:risa\s+job\s+run(?:\s+(?!--(?:\s|$))\S+)*\s+--\s+)?(?:risa|pnpm\s+prd)\s+serve(?:\s|$)/;
+/**
+ * Where a command splits into steps, each its own command (RISA-2406): `&&`, `||`, `;`, a
+ * newline, a pipe and a background `&`, never the `&` of a redirect (`2>&1`, `&>`).
+ */
+const STEP = /&&|\|\||\|&?|;|\n|(?<![<>])&(?!>)/;
 
 /**
  * Whether a background entry is the session's own dev server, as the heartbeat records its
@@ -84,7 +92,7 @@ export function isDevServer(entry: unknown) {
   const command = (entry as { command?: unknown } | null)?.command;
   if (typeof command !== "string") return false;
   const steps = command
-    .split(/&&|;|\n/)
+    .split(STEP)
     .map((s) => s.trim())
     .filter(Boolean);
   const serves = steps.filter((s) => SERVE.test(s) && !/\s--stop\b/.test(s));
