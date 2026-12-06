@@ -41,7 +41,7 @@ const card = (topic, extra = {}, at = T0) => question(topic, { card: true, ...ex
 const prdFile = (topic = "demo") => join(wt, "plans", `${topic}-prd.md`);
 
 /** Run the command in WT on DIR; { code, out, err }. */
-function run(args, { flags = [] } = {}) {
+function run(args, { flags = [], backlog } = {}) {
   const out = [];
   const err = [];
   const code = cardCommand(args, {
@@ -49,6 +49,7 @@ function run(args, { flags = [] } = {}) {
     cwd: wt,
     config: CONFIG,
     rows: () => [{ topic: "demo", flags }],
+    ...(backlog ? { backlog } : {}),
     out: (s) => out.push(s),
     err: (s) => err.push(s),
   });
@@ -126,6 +127,29 @@ describe("risa card", () => {
     const twice = readFileSync(prdFile(), "utf8");
     expect(readCard(twice)?.id).toBe(second.id);
     expect(twice).toBe(`${PRD}\n${cardSection(getAsk(dir, second.id))}${tail}`);
+  });
+
+  it("files an answered card's later parts into its follow-on row, and exits 1 naming one it couldn't (RISA-2333)", () => {
+    const text = `${TEXT}\n\nLater, if you want it (demo-later, held for your pick): a lamp timer; dimming.`;
+    const c = card("demo", { text });
+    answerAsk(dir, c.id, "Build it as carded", { now: T0 + MIN });
+    writeFileSync(prdFile(), PRD);
+    const calls = [];
+    const backlog = (args) => {
+      calls.push(args);
+      if (args[0] === "list") return { status: 0, stdout: "[]", stderr: "" };
+      if (args[2] === "dimming") return { status: 3, stdout: "look-alike: B-9", stderr: "" };
+      return { status: 0, stdout: "filed B-5", stderr: "" };
+    };
+    const r = run(["demo"], { backlog });
+    expect(r.code).toBe(1);
+    expect(readCard(readFileSync(prdFile(), "utf8"))?.id).toBe(c.id);
+    expect(calls[0].slice(0, 3)).toEqual(["prd", "add", "demo-later"]);
+    expect(calls.filter((a) => a[0] === "add").map((a) => a[2])).toEqual(["a lamp timer", "dimming"]);
+    expect(r.out).toContain("later: B-5 filed in demo-later: a lamp timer");
+    expect(r.err).toMatch(
+      /later parts not all filed in demo-later:\n {2}"dimming": not filed \(a look-alike exists/,
+    );
   });
 
   it("refuses with no card, naming what to run", () => {

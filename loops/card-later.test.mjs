@@ -1,0 +1,182 @@
+// card-later.mjs (RISA-2333): a card's "Later, if you want it" field read, and filed into its
+// held follow-on row through a fake backlog command that records each call.
+import { describe, expect, it } from "vitest";
+
+import { CHECKPOINT_MARKER } from "../backlog/registry.mjs";
+import { fileLater, followOnRow, laterOf } from "./card-later.mjs";
+
+// The shape of a real card (fictional topic and items).
+const CARD = `Problem: the lamps have no rules.
+
+Smallest thing that passes: about 6 slices.
+
+Parts added beyond your words:
+1. The split follow-up is filed by land.
+
+Later, if you want it (lamp-rules-3, held for your pick): the lamps' own definitions (RISA-24); the lamp model config key (the model half of RISA-25); a project's check picking up the lamp checks (RISA-28, RISA-29); the other listed-not-built checks (no runtime deps, tests beside modules).
+
+Won't do: split any file already over the limit.`;
+
+describe("laterOf", () => {
+  it("reads the row and each part, ids only from parentheses holding nothing else", () => {
+    expect(laterOf(CARD)).toEqual({
+      row: "lamp-rules-3",
+      parts: [
+        { text: "the lamps' own definitions (RISA-24)", ids: ["RISA-24"] },
+        { text: "the lamp model config key (the model half of RISA-25)", ids: [] },
+        {
+          text: "a project's check picking up the lamp checks (RISA-28, RISA-29)",
+          ids: ["RISA-28", "RISA-29"],
+        },
+        { text: "the other listed-not-built checks (no runtime deps, tests beside modules)", ids: [] },
+      ],
+    });
+  });
+
+  it("reads bullets under a bold label, ending at the next field", () => {
+    const text = "**Later, if you want it:**\n- a lamp timer\n- dimming (B-7)\n**Won't do:** colours";
+    expect(laterOf(text)).toEqual({
+      row: null,
+      parts: [
+        { text: "a lamp timer", ids: [] },
+        { text: "dimming (B-7)", ids: ["B-7"] },
+      ],
+    });
+  });
+
+  it("finds no parts for none, or no field", () => {
+    expect(laterOf("Later, if you want it: none.\n\nWon't do: x").parts).toEqual([]);
+    expect(laterOf("Problem: x\n\nWon't do: y").parts).toEqual([]);
+  });
+});
+
+describe("followOnRow", () => {
+  it("numbers a numbered topic on, else adds -later", () => {
+    expect(followOnRow("lamp-rules-2")).toBe("lamp-rules-3");
+    expect(followOnRow("lamp-rules")).toBe("lamp-rules-later");
+  });
+});
+
+/** A fake backlog: ITEMS by id ({ status, prd, title }), recording calls; ADD's exit status. */
+function fake(items, { add = 0, failAdd = false } = {}) {
+  const calls = [];
+  let next = 100;
+  const run = (args) => {
+    calls.push(args);
+    const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
+    if (args[0] === "prd" && args[1] === "add")
+      return failAdd ? { status: 1, stdout: "", stderr: "hub down" } : ok(`added ${args[2]}`);
+    if (args[0] === "list") {
+      const row = args[args.indexOf("--prd") + 1];
+      return ok(
+        JSON.stringify(
+          Object.entries(items)
+            .filter(([, i]) => i.prd === row)
+            .map(([id, i]) => ({ id, ...i })),
+        ),
+      );
+    }
+    if (args[0] === "show") {
+      const i = items[args[1]];
+      return i
+        ? ok(`${args[1]} · feature · ${i.title}\n  status: ${i.status}\n  prd: ${i.prd}\n`)
+        : { status: 1, stdout: "", stderr: `no item ${args[1]}` };
+    }
+    if (args[0] === "set") {
+      items[args[1]].prd = args[2].slice(4);
+      return ok("");
+    }
+    if (args[0] === "add") {
+      if (add) return { status: add, stdout: "look-alike: RISA-9", stderr: "" };
+      const id = `RISA-${next++}`;
+      items[id] = { status: "triaged", prd: args[args.indexOf("--prd") + 1], title: args[2] };
+      return ok(`filed ${id}`);
+    }
+    throw new Error(`unexpected ${args.join(" ")}`);
+  };
+  return { run, calls, items };
+}
+
+const ITEMS = () => ({
+  "RISA-24": { status: "triaged", prd: "fixes-bug", title: "definitions" },
+  "RISA-28": { status: "triaged", prd: "", title: "checks" },
+  "RISA-29": { status: "landed", prd: "lamp-rules-2", title: "done one" },
+});
+
+describe("fileLater", () => {
+  it("adds the missing row held with the marker, moves named items, files the rest, and again files nothing new", () => {
+    const f = fake(ITEMS());
+    const later = laterOf(CARD);
+    const first = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows: [], run: f.run });
+    expect(first.failed).toEqual([]);
+    expect(f.calls[0]).toEqual([
+      "prd",
+      "add",
+      "lamp-rules-3",
+      "after=lamp-rules-2",
+      "flags=hold",
+      `why=follows lamp-rules-2 (card a16's later parts); ${CHECKPOINT_MARKER}`,
+    ]);
+    expect(f.items["RISA-24"].prd).toBe("lamp-rules-3");
+    expect(f.items["RISA-28"].prd).toBe("lamp-rules-3");
+    expect(f.items["RISA-29"].prd).toBe("lamp-rules-2");
+    expect(first.lines).toContain("RISA-29 is landed: left where it is");
+    const filed = Object.values(f.items)
+      .filter((i) => i.prd === "lamp-rules-3")
+      .map((i) => i.title);
+    expect(filed).toContain("the lamp model config key (the model half of RISA-25)");
+    expect(filed).toHaveLength(4);
+    const rows = [{ topic: "lamp-rules-3", flags: ["hold"] }];
+    const before = f.calls.length;
+    const again = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run: f.run });
+    expect(again.failed).toEqual([]);
+    expect(f.calls.slice(before).filter((c) => c[0] === "add" || c[0] === "set" || c[0] === "prd")).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a row that is running or done, and says what it couldn't file", () => {
+    const later = laterOf(CARD);
+    const running = fileLater({
+      topic: "lamp-rules-2",
+      askId: "a16",
+      later,
+      rows: [{ topic: "lamp-rules-3", flags: [] }],
+      run: fake(ITEMS()).run,
+    });
+    expect(running.failed[0]).toMatch(/lamp-rules-3 isn't held/);
+    const done = fileLater({
+      topic: "lamp-rules-2",
+      askId: "a16",
+      later,
+      rows: [{ topic: "lamp-rules-3", flags: ["done"] }],
+      run: fake(ITEMS()).run,
+    });
+    expect(done.failed[0]).toMatch(/lamp-rules-3 is done/);
+    const down = fileLater({
+      topic: "lamp-rules-2",
+      askId: "a16",
+      later,
+      rows: [],
+      run: fake(ITEMS(), { failAdd: true }).run,
+    });
+    expect(down.failed).toEqual(["couldn't add the held row lamp-rules-3: hub down"]);
+    const alike = fileLater({
+      topic: "lamp-rules-2",
+      askId: "a16",
+      later,
+      rows: [{ topic: "lamp-rules-3", flags: ["hold"] }],
+      run: fake(ITEMS(), { add: 3 }).run,
+    });
+    expect(alike.failed).toHaveLength(2);
+    expect(alike.failed[0]).toMatch(/a look-alike exists/);
+  });
+
+  it("does nothing for a card with no later parts", () => {
+    const f = fake({});
+    expect(
+      fileLater({ topic: "x", askId: "a1", later: laterOf("Problem: x"), rows: [], run: f.run }),
+    ).toEqual({ row: null, lines: [], failed: [] });
+    expect(f.calls).toEqual([]);
+  });
+});

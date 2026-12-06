@@ -21,7 +21,11 @@
 //                             or not): a follow-on released at its checkpoint, a topic planned
 //                             before the card mark
 //   card <topic> --show       print the PRD's `## Card` section; exit 1 with none
-// It writes nothing to any ask.
+// It writes nothing to any ask. An answered card's "Later, if you want it" parts are filed
+// as items in its held follow-on row once it is attached (card-later.mjs, RISA-2333), one
+// line each; a part it couldn't file exits 1 naming it (the card stays attached; run it
+// again once fixed: what is filed already is left).
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -37,6 +41,7 @@ import {
   sectionOf,
   withCard,
 } from "./card-section.mjs";
+import { fileLater, laterOf } from "./card-later.mjs";
 import { isMain } from "./is-main.mjs";
 
 // The section's text is card-section.mjs's: plain JavaScript, so a script Node starts under
@@ -47,6 +52,8 @@ export { asksDir, isGo, stampCard, verifyCard };
 /** The topic's card or ask ID (card-gate.mjs's findCard, which `ask --card` reads too). */
 export const findCard = (dir: string, topic: string, opts: { id?: string | null } = {}): Ask | null =>
   findAsk(dir, topic, opts);
+
+const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
 const USAGE = "usage: risa card <topic> [--ask <id> | --show]";
 
@@ -153,6 +160,8 @@ interface CommandOpts {
   cwd?: string;
   config?: Record<string, any>;
   rows?: () => { topic: string; flags?: string[] }[];
+  /** The backlog command (args → its result); default: backlog.mjs run in the checkout. */
+  backlog?: (args: string[]) => { status: number | null; stdout: string; stderr: string };
   out?: (s: string) => void;
   err?: (s: string) => void;
 }
@@ -198,7 +207,21 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
     const { ask, unwaited } = chooseCard(asksDir(env, cwd), topic, id, rows);
     writeFileSync(file, withCard(prd, cardSection(ask, { unwaited })));
     out(`${topic}: card ${ask.id} attached to ${shown} (${unwaited ? "not waited" : "answered"})`);
-    return 0;
+    const later = laterOf(ask.text);
+    if (unwaited || !later.parts.length) return 0;
+    const run =
+      opts.backlog ??
+      ((a: string[]) => {
+        const r = spawnSync(process.execPath, [BACKLOG, ...a], { cwd: root, encoding: "utf8" });
+        return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? r.error?.message ?? "" };
+      });
+    const { row, lines, failed } = fileLater({ topic, askId: ask.id, later, rows: rows(), run });
+    for (const l of lines) out(`  later: ${l}`);
+    if (!failed.length) return 0;
+    err(
+      `${topic}: card ${ask.id}'s later parts not all filed in ${row}:\n${failed.map((f) => `  ${f}`).join("\n")}\nfile them by hand, or fix the cause and run \`${toolCmd.prd} card ${topic}${id ? ` --ask ${id}` : ""}\` again`,
+    );
+    return 1;
   } catch (e) {
     if (e instanceof Refusal) {
       err(e.message);

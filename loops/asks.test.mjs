@@ -1035,6 +1035,34 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     );
   });
 
+  it("--archived lists archived asks with their answers, --cards and --topic narrow it, --show reads one (RISA-2333)", () => {
+    const at = Date.now();
+    const c = question({ text: "Card: build the lamp?", card: true, now: at - 3 * 24 * HOUR });
+    answerAsk(dir, c.id, "1", { now: at - 2 * 24 * HOUR });
+    const r = createAsk(dir, {
+      kind: "report",
+      topic: "lime",
+      text: "Wave 1 landed.",
+      now: at - 3 * 24 * HOUR,
+    });
+    dismissAsk(dir, r.id, { now: at - 2 * 24 * HOUR });
+    const open = question({ now: at });
+    archiveAsks(dir, { now: at, days: 1 });
+    expect(asksCli("--archived").trimEnd().split("\n")).toEqual([
+      `${c.id}  question  demo  card  answered 2d ago: "yes"`,
+      `${r.id}  report  lime  dismissed 2d ago`,
+      `(${toolCmd.prd} asks --show <id> prints one in full)`,
+    ]);
+    expect(asksCli("--archived", "--cards")).toContain(c.id);
+    expect(asksCli("--archived", "--cards")).not.toContain(r.id);
+    expect(asksCli("--archived", "--topic", "lime")).not.toContain(c.id);
+    expect(asksCli("--archived")).not.toContain(`${open.id} `);
+    expect(JSON.parse(asksCli("--archived", "--json")).map((a) => a.id)).toEqual([c.id, r.id]);
+    const shown = asksCli("--show", c.id);
+    expect(shown).toContain("Card: build the lamp?");
+    expect(shown).toMatch(/→ answered "yes" at .*, 2d ago\n {4}\(archived\)/);
+  });
+
   it("--done --shown dismisses exactly the batch last shown", () => {
     const { q, old, tryIt, forced, routine } = batch();
     asksCli("--full");

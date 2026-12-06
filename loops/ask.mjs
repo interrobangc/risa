@@ -61,7 +61,12 @@
 //                                     to-test file or hand checks), RISKS (a risk, a skipped
 //                                     review or a forced landing) and ROUTINE (one line each).
 //                                     Records the ids it showed for --done --shown
-//   asks --show <id>                  one ask in full (or, moved past, the one line saying so)
+//   asks --show <id>                  one ask in full, archived too, with its answer (or, moved
+//                                     past, the one line saying so)
+//   asks --archived [--cards] [--topic <t>] [--json]
+//                                     the archived asks, oldest first, one line each with its
+//                                     answer (asks.mjs formatArchived; RISA-2333): --cards only
+//                                     cards, --topic only that topic's; --json in full
 //   asks --done <id>                  dismiss one (a read report, a question no longer needed)
 //   asks --done a1,a2,…               dismiss each (under its lock), one line per id: a missing or
 //                                     already-dismissed one says so and the rest go on
@@ -169,6 +174,7 @@ import {
   dismissAsks,
   factsPaths,
   formatAsk,
+  formatArchived,
   formatAsks,
   formatAsksShort,
   formatRelay,
@@ -604,7 +610,7 @@ async function openRows(main) {
 async function asks(argv) {
   const { opts, rest } = parse(
     argv,
-    ["done", "relayed", "to-user", "to-coordinator", "show"],
+    ["done", "relayed", "to-user", "to-coordinator", "show", "topic"],
     [
       "json",
       "short",
@@ -618,10 +624,20 @@ async function asks(argv) {
       "done",
       "shown",
       "move",
+      "archived",
+      "cards",
     ],
   );
   if (rest.length) fail(`asks: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
+  if ((opts.cards || opts.topic != null) && !opts.archived) fail("--cards and --topic go with --archived");
+  if (opts.archived) {
+    const shown = listAsks(dir, { all: true }).filter(
+      (a) => a.archived && (!opts.cards || a.card) && (opts.topic == null || a.topic === opts.topic),
+    );
+    console.log(opts.json ? JSON.stringify(shown, null, 2) : formatArchived(shown, nowOf()));
+    return;
+  }
   if (opts.move) {
     const others = Object.keys(opts).filter((k) => k !== "move" && k !== "option");
     if (others.length || opts.option.length) fail("--move takes no other option");
@@ -734,6 +750,12 @@ async function asks(argv) {
  * `asks --done --shown`, --show prints the one ask in full.
  * @param {string} dir @param {string | undefined} id
  */
+/** An answered ask's answer, for --show (a defaulted one's formatAsk already says); "" otherwise. */
+const answeredLine = (/** @type {any} */ a, /** @type {number} */ now) =>
+  a.answeredAt && !a.defaulted
+    ? `\n    → answered "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago`
+    : "";
+
 async function review(dir, id) {
   const now = nowOf();
   const all = listAsks(dir, { all: true });
@@ -749,7 +771,7 @@ async function review(dir, id) {
     console.log(
       why
         ? `${a.id} left out (1 left out): the state has moved past it (${why}).`
-        : `${formatAsk(a, now)}${a.doneAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}`,
+        : `${formatAsk(a, now)}${answeredLine(a, now)}${a.doneAt && !a.answeredAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}${a.archived ? "\n    (archived)" : ""}`,
     );
     return;
   }
