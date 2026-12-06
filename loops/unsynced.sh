@@ -95,7 +95,10 @@ unsynced_safe() {
 # so they are none, though merge_taken names them (space-separated; else empty) for
 # a caller whose own merge would stop on them (land.sh syncs first). A merge-tree
 # that can't run says nothing (false): a later merge still judges it. unsynced_safe
-# and land.sh's merge_conflicts share it (RISA-1628).
+# and land.sh's merge_conflicts share it (RISA-1628). With a third argument
+# `changelog` (land.sh's), a CHANGELOG.md conflict that sync's rebuild settles
+# (sync-changelog.mjs resolves) is none too, and joins merge_taken: land syncs over
+# it rather than refusing (RISA-1765).
 merge_taken=""
 merge_conflicts_outside() {
   local rc=0 out f l
@@ -103,6 +106,11 @@ merge_conflicts_outside() {
   out=$(git -C "$main" merge-tree --write-tree --no-messages --name-only "$1" "$2" 2>/dev/null) || rc=$?
   ((rc == 1)) || return 1
   while IFS= read -r f; do
+    if [[ ${3:-} == changelog && $f == CHANGELOG.md ]] &&
+      node "$(dirname "${BASH_SOURCE[0]}")/sync-changelog.mjs" resolves "$main" "$1" "$2" 2>/dev/null; then
+      merge_taken+="${merge_taken:+ }$f"
+      continue
+    fi
     for l in ${ci_lists[@]+"${ci_lists[@]}"}; do
       if [[ $f == "$l" ]] && trunk_list_taken "$2" "$f" "$1"; then
         merge_taken+="${merge_taken:+ }$f"

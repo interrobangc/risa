@@ -126,6 +126,8 @@ describe("proposeTier", () => {
     [["web/package.json"], "e2e", "a package.json (web/package.json)"],
     [["web/a.js", "lock.json"], "e2e", "the lockfile (lock.json)"],
     [["other/a.js"], "e2e", "a file no rule covers (other/a.js)"],
+    [[CONFIG_NAME], "none", "project config only"],
+    [[CONFIG_NAME, "loops/lib.sh"], "test", "the browser harness (loops/lib.sh)"],
     [[], "none", "no changes"],
   ])("%j proposes %s: %s", (files, tier, reason) => {
     expect(proposeTier(files)).toEqual({ tier, reason });

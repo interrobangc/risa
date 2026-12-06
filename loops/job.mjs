@@ -25,11 +25,14 @@
 //                                          the job ends (and its follow-up, if any); exits with
 //                                          its code (a signal: 128 + its number), 1 on a lost
 //                                          job, 75 on the timeout
-//   risa job list [--mine] [--all] [--json] id, state, age, checkout, label: running,
+//   risa job list [--mine] [--all] [--json] [--id <id>…]
+//                                          id, state, age, checkout, label: running,
 //                                          waiting and lost jobs, then a count of the ended
 //                                          ones hidden (--all: every one, ended included);
 //                                          --mine: the caller's owner's, started in the
-//                                          caller's checkout; --json the same records
+//                                          caller's checkout; --json the same records;
+//                                          --id (repeatable): only those jobs, ended ones
+//                                          too, each record read alone (RISA-2159)
 //   risa job show <id>                     the record's fields (the follow-up and its exit
 //                                          too) and the log's last 30 lines
 //   risa job stop <id>                     TERM the job's process group, KILL after
@@ -112,7 +115,7 @@ import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mj
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] [--id <id>…] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
 /** The states a record can read. */
 export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
 /** The states a job hasn't ended in (its runner lives, or is lost). */
@@ -804,18 +807,31 @@ export function wait(args, env, cwd, out, err) {
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
  */
 export function list(args, env, cwd, out) {
-  const flags = new Set(args);
-  for (const a of flags)
-    if (!["--mine", "--all", "--json"].includes(a)) throw new JobRefusal(`unknown option ${a}; ${USAGE}`);
+  const flags = new Set();
+  /** @type {string[]} */
+  const ids = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--id" && i + 1 < args.length) ids.push(args[++i]);
+    else if (["--mine", "--all", "--json"].includes(a)) flags.add(a);
+    else throw new JobRefusal(`unknown option ${a}; ${USAGE}`);
+  }
   const dir = jobsDir(env, cwd);
   const mine = flags.has("--mine");
   const owner = mine ? callerOwner(env, cwd) : null;
   const checkout = mine ? checkoutOf(cwd) : null;
   const now = Date.now();
-  const theirs = readRecords(dir)
+  // --id reads only the named records, never the whole folder (RISA-2159); a missing one is left out.
+  const records = ids.length
+    ? [...new Set(ids)]
+        .filter((id) => /^[A-Za-z0-9._-]+$/.test(id) && !id.startsWith("."))
+        .map((id) => readRecord(dir, id))
+        .filter(Boolean)
+    : readRecords(dir);
+  const theirs = records
     .map(withState)
     .filter((j) => !mine || (j.owner === owner && inCheckout(j, checkout)));
-  const jobs = theirs.filter((j) => listed(j, flags.has("--all")));
+  const jobs = theirs.filter((j) => listed(j, ids.length > 0 || flags.has("--all")));
   if (flags.has("--json")) return out(`${JSON.stringify(jobs, null, 2)}\n`);
   const main = mainCheckout(cwd);
   const mainReal = main ? realpathSync(main) : null;

@@ -24,7 +24,7 @@
 //   node lander.mjs tick [--drain <state>] [--dry-run]
 //   node lander.mjs <seam command> …
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "./config.mjs";
@@ -35,6 +35,7 @@ import {
   LockBusy,
   OtherMachine,
   clearMarker,
+  landerDir,
   listMarkers,
   readMarker,
   ownWave,
@@ -87,7 +88,7 @@ export class RowUnread extends Error {
  *   run: (args: string[], opts?: { cwd?: string }) => RunOut,
  *   git: (args: string[], cwd: string) => RunOut,
  *   job: { start: (a: { label: string, cmd: string[], cwd: string }) => string,
- *     list: () => { id: string, state: string, exit?: number | null }[], stop: (id: string) => void },
+ *     list: (ids?: string[], topic?: string) => { id: string, state: string, exit?: number | null }[], stop: (id: string) => void },
  *   agent?: any, hub: Record<string, any>, seams: any[], lockWaitMs?: number, partLockMs?: number,
  *   drain?: string | null, dryRun?: boolean, judgment?: string[] | null, config?: Record<string, any>,
  *   watch?: (topic: string) => Record<number, { action: string, since?: any }>,
@@ -150,6 +151,34 @@ const spawnOut = (
   stdout: r.stdout ?? "",
   stderr: [r.stderr ?? "", r.error ? String(r.error.message) : ""].filter(Boolean).join("\n"),
 });
+
+/** The job and agent ids WAVE names: its jobs, its slices' review agents, its exceptions' wakes. */
+export function namedJobIds(/** @type {any} */ wave) {
+  const ids = [
+    ...Object.values(wave.jobs ?? {}).map((/** @type {any} */ j) => j?.id),
+    ...(wave.slices ?? []).map((/** @type {any} */ s) => s.reviewAgent?.id),
+    ...(wave.exceptions ?? []).flatMap((/** @type {any} */ e) => e.wakes ?? []),
+  ];
+  return [...new Set(ids.filter((id) => typeof id === "string" && id))];
+}
+
+/**
+ * Records IDS as TOPIC's named jobs, `<lander dir>/<topic>.jobs`, one a line: the job tick's
+ * prune keeps them while the topic's marker is there (job-tick.mjs oldJobFiles). A failed
+ * write is no fault of the read.
+ * @param {string} topic @param {string[]} ids @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} at
+ */
+function nameJobs(topic, ids, at) {
+  try {
+    const file = join(landerDir(at), `${topic}.jobs`);
+    const text = ids.map((id) => `${id}\n`).join("");
+    if (existsSync(file) && readFileSync(file, "utf8") === text) return;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  } catch {
+    // the prune then keeps nothing for this wave beyond the keep
+  }
+}
 
 /** The state a `risa job list --json` record reads as, for the facts. */
 export function jobFact(/** @type {any} */ rec) {
@@ -221,9 +250,13 @@ export function defaultDeps(over = {}) {
         return r.stdout.trim().split(/\s+/).pop();
       },
       // A failed listing throws (the tick logs it): read as no jobs, every job would read live
-      // and a wave would wait on an ended check with no exception raised (RISA-2153).
-      list: () => {
-        const r = d.run(["job", "list", "--all", "--json"]);
+      // and a wave would wait on an ended check with no exception raised (RISA-2153). Only the
+      // ids the wave names are read (`--id`, RISA-2159), and TOPIC's `<topic>.jobs` in the
+      // lander folder records them first, so the job tick's prune keeps them.
+      list: (/** @type {string[]} */ ids = [], /** @type {string | undefined} */ topic) => {
+        if (topic) nameJobs(topic, ids, { env, cwd: mainDir });
+        if (!ids.length) return [];
+        const r = d.run(["job", "list", "--json", ...ids.flatMap((id) => ["--id", id])]);
         if (r.status !== 0)
           throw new Error(`risa job list failed (exit ${r.status}): ${r.stderr.trim() || "no output"}`);
         return JSON.parse(r.stdout || "[]");
@@ -328,7 +361,7 @@ export async function gatherFacts(wave, deps, { back } = {}) {
   const jobs = {};
   /** @type {Record<string, any>} */
   const agents = {};
-  for (const rec of deps.job.list()) {
+  for (const rec of deps.job.list(namedJobIds(wave), topic)) {
     const f = jobFact(rec);
     jobs[rec.id] = f;
     agents[rec.id] = { state: f.state === "live" ? "live" : "ended" };

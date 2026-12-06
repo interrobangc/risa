@@ -409,3 +409,66 @@ describe("risa job", () => {
     expect(r.stdout).toContain(id);
   });
 });
+
+describe("job list --id (RISA-2159)", () => {
+  /** Writes N ended records (a done job's), ids job-0000…; returns the ids. */
+  const ended = (/** @type {number} */ n) =>
+    Array.from({ length: n }, (_, i) => {
+      const id = `loaf-1-20261204-0900${String(i).padStart(4, "0")}-ab${i % 10}`;
+      writeRecord(dir, {
+        id,
+        kind: "command",
+        label: `loaf check ${i}`,
+        cmd: ["true"],
+        cwd: dir,
+        owner: "loaf-1",
+        started: "2026-12-04T09:00:00.000Z",
+        state: i === 7 ? "failed" : "done",
+        exit: i === 7 ? 127 : 0,
+        signal: null,
+        ended: "2026-12-04T09:00:01.000Z",
+      });
+      return id;
+    });
+
+  it("prints only the named jobs, ended ones too, and skips one not there", () => {
+    const ids = ended(5);
+    const r = cli(["list", "--id", ids[1], "--id", ids[3]]);
+    expect(r.status, r.err).toBe(0);
+    expect(
+      r.out
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => l.split(" ")[0]),
+    ).toEqual([ids[1], ids[3]]);
+    const json = JSON.parse(
+      cli(["list", "--json", "--id", ids[3], "--id", "loaf-1-gone", "--id", "../x"]).out,
+    );
+    expect(json.map((/** @type {{ id: string }} */ j) => j.id)).toEqual([ids[3]]);
+  });
+
+  it("the lander reads only the jobs its wave names through it, and records them for the prune", async () => {
+    const { defaultDeps, namedJobIds } = await import("./lander.mjs");
+    const ids = ended(400);
+    const lander = join(dir, "lander");
+    const at = { mainDir: dir, env: { ...env, RISA_CONFIG: "", RISA_LANDER_DIR: lander } };
+    const real = defaultDeps(at);
+    /** @type {string[][]} */
+    const calls = [];
+    const deps = defaultDeps({
+      ...at,
+      run: (/** @type {string[]} */ a, /** @type {any} */ o) => (calls.push(a), real.run(a, o)),
+    });
+    const wave = {
+      jobs: { "check:1": { id: ids[7] } },
+      slices: [{ reviewAgent: { id: ids[300] } }],
+      exceptions: [],
+    };
+    const named = namedJobIds(wave);
+    const list = deps.job.list(named, "loaf");
+    expect(calls).toEqual([["job", "list", "--json", "--id", ids[7], "--id", ids[300]]]);
+    expect(list.map((/** @type {{ id: string }} */ j) => j.id)).toEqual([ids[7], ids[300]]);
+    expect(list[0]).toMatchObject({ state: "failed", exit: 127 });
+    expect(readFileSync(join(lander, "loaf.jobs"), "utf8")).toBe(`${ids[7]}\n${ids[300]}\n`);
+  }, 30_000);
+});

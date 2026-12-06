@@ -6,6 +6,8 @@
 //   - urgentWaiting(facts): the urgent items waiting: triaged ones, and an in-progress one a
 //     hotfix claimed (its note `Hotfix hotfix-<name> opened by <who>`, prd.sh hotfix --item)
 //     whose worktree is gone: a stranded claim counts as waiting again.
+//   - strandedClaims(facts): those stranded claims alone; the pick counts them startable for a
+//     planned urgent row, whose waiting count has only triaged items (RISA-2175).
 //   - loneUrgent(facts): { item, name } when exactly one waits, no urgent orchestrator runs and
 //     the topic has no wave go (`dispatch --wave-go fixes-urgent`); else null. A running
 //     hotfix doesn't stop it: a second lone item gets its own.
@@ -41,16 +43,28 @@ const liveNames = (/** @type {UrgentFacts} */ facts) => new Set((facts.worktrees
 export function urgentWaiting(facts) {
   if (!facts.urgentItems)
     return [...((facts.rows ?? []).find((r) => r.topic === URGENT_TOPIC)?.waitingIds ?? [])];
-  const live = liveNames(facts);
-  return facts.urgentItems
-    .filter((i) => {
-      if (i.status === "triaged") return true;
-      if (i.status !== "in-progress") return false;
-      const by = claimedBy(i.notes);
-      return by.length > 0 && by.every((n) => !live.has(`hotfix-${n}`));
-    })
-    .map((i) => i.id);
+  const isStranded = strandedTest(facts);
+  return facts.urgentItems.filter((i) => i.status === "triaged" || isStranded(i)).map((i) => i.id);
 }
+
+/**
+ * The ids of the stranded claims (urgentWaiting's in-progress ones): none without urgentItems.
+ * @param {UrgentFacts} facts @returns {string[]}
+ */
+export function strandedClaims(facts) {
+  const isStranded = strandedTest(facts);
+  return (facts.urgentItems ?? []).filter(isStranded).map((i) => i.id);
+}
+
+/** Whether an item is a stranded claim: in progress, and every hotfix that claimed it gone. @param {UrgentFacts} facts */
+const strandedTest = (facts) => {
+  const live = liveNames(facts);
+  return (/** @type {UrgentItem} */ i) => {
+    if (i.status !== "in-progress") return false;
+    const by = claimedBy(i.notes);
+    return by.length > 0 && by.every((n) => !live.has(`hotfix-${n}`));
+  };
+};
 
 /** The live hotfix-urgent-* worktrees' names, opened ones only. @param {UrgentFacts} facts @returns {string[]} */
 export function hotfixLanes(facts) {

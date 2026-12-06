@@ -110,7 +110,7 @@
 import { fromHere, holdsTopic, isLateCard } from "./asks.mjs";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { WORK_VAR } from "./machine.mjs";
-import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
+import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 
 export { URGENT_TOPIC };
@@ -436,6 +436,10 @@ export function parkedBlock(row, run, running) {
 export function pick(facts) {
   // An idle urgent row with a stranded claim waiting (urgent-hotfix.mjs) is planned: it has work.
   const urgentStranded = facts.urgentItems ? urgentWaiting(facts).length : 0;
+  // A planned urgent row's waiting count has only its triaged items: its stranded claims are
+  // startable work too (RISA-2175). An idle row turned planned counts them in `waiting` already.
+  const urgentRow = (facts.rows ?? []).find((r) => r.topic === URGENT_TOPIC);
+  const strandedExtra = urgentRow && urgentRow.state !== "idle" ? strandedClaims(facts) : [];
   const rows = (facts.rows ?? []).map((r) =>
     r.topic === URGENT_TOPIC && r.state === "idle" && urgentStranded
       ? { ...r, state: "planned", waiting: urgentStranded }
@@ -610,8 +614,11 @@ export function pick(facts) {
   const share = fixesShare(caps.prds);
   const fixesHeld = runningRows.filter(standing).length + urgentHotfixes;
   // The waiting items an orchestrator could start now: less those a live declared wait names (RISA-1972).
+  // A planned urgent row's stranded claims are startable too (RISA-2175).
   const startable = (/** @type {PickRow} */ r) =>
-    (r.waiting ?? 0) - (standing(r) ? outsideWaits(r, facts.waited).length : 0);
+    (r.waiting ?? 0) -
+    (standing(r) ? outsideWaits(r, facts.waited).length : 0) +
+    (urgent(r) ? strandedExtra.length : 0);
   const unmet = (/** @type {PickRow} */ r) => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
 
   /** Why `r` may not start, or null when it may. @param {PickRow} r */
@@ -799,6 +806,10 @@ export function pick(facts) {
             : `${r.waiting} waiting, no plan yet`
         : flags(r).includes("standing")
           ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}${
+              urgent(r) && strandedExtra.length
+                ? `, and ${strandedExtra.length} stranded claim${strandedExtra.length === 1 ? "" : "s"} (${strandedExtra.join(", ")})`
+                : ""
+            }${
               urgent(r) && facts.waveGo?.[r.topic] && loneUrgent({ ...facts, waveGo: {} })
                 ? `, a wave and not a hotfix on ${goText(facts.waveGo[r.topic])}`
                 : ""

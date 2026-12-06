@@ -493,6 +493,18 @@ land_migrations() {
   refuse_cause=precondition
   die "${out:-the migration check (land-migrations.mjs) failed (exit $rc)}"
 }
+# taken_why → why land syncs over merge_taken's files: a sync settles each (CI
+# lists the branch only took; CHANGELOG.md's Unreleased lines).
+taken_why() {
+  local f lists="" why=""
+  for f in $merge_taken; do
+    [[ $f == CHANGELOG.md ]] || lists+="${lists:+ }$f"
+  done
+  [[ -z $lists ]] || why="$drift_ref changed CI lists $branch took from it ($lists)"
+  [[ " $merge_taken " != *" CHANGELOG.md "* ]] ||
+    why+="${why:+; }the merge with $drift_ref conflicts only in CHANGELOG.md's Unreleased lines, which the sync settles"
+  echo "$why"
+}
 # merge_conflicts → whether merging the trunk (drift_ref) into the branch stops on
 # a conflict (git merge-tree: no worktree touched). Dev-brought's verdict can go
 # ahead over one (Markdown both sides changed isn't shared; a file on one side and
@@ -501,9 +513,11 @@ land_migrations() {
 # says nothing: the typecheck's merge still judges it. A conflict on a CI list the
 # branch only took is none, as for sync and pr (merge_conflicts_outside, RISA-1628),
 # but the typecheck's merge and the landing's would still stop on it: it sets
-# merge_taken, and callers sync first (sync takes the trunk's copy).
+# merge_taken, and callers sync first (sync takes the trunk's copy). So with a
+# CHANGELOG.md conflict only in Unreleased lines, which sync's rebuild settles
+# (sync-changelog.mjs, RISA-1765): it joins merge_taken, and land syncs over it.
 merge_conflicts() {
-  merge_conflicts_outside "$drift_ref" "$branch"
+  merge_conflicts_outside "$drift_ref" "$branch" changelog
 }
 # budget_merge → the sha of a commit merging the trunk (drift_ref) into the branch,
 # for the doc budget to read (RISA-1838), the main checkout untouched: git merge-tree
@@ -720,7 +734,7 @@ if [[ -z $resume ]]; then
     # Refused now, not after the CI wait: a merge that conflicts lands only synced.
     ! merge_conflicts || drift_refusal "the merge with $drift_ref conflicts"
     if [[ -n $merge_taken ]]; then
-      resync_why="$drift_ref changed CI lists $branch took from it ($merge_taken)"
+      resync_why="$(taken_why)"
       return 0
     fi
     # Refused now too (RISA-1685): a known dev brake refuses an unsynced landing after
@@ -838,7 +852,7 @@ trunk_needs_sync() {
     # refuses once the run is cancelled), not after the run (RISA-1588).
     if ! merge_conflicts; then
       [[ -n $merge_taken ]] || return 1
-      resync_why="$drift_ref changed CI lists $branch took from it ($merge_taken), while CI ran"
+      resync_why="$(taken_why), while CI ran"
       return 0
     fi
     watch_conflict=1
