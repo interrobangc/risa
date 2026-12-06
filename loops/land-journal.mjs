@@ -5,9 +5,10 @@
 // says where to look, git and GitHub say what happened.
 //
 // Steps, in order (the record names the one about to run):
-//   the PR path     push, merge (gh pr merge), mark, to-test, notice, dev-sync, flakes, end
-//   the local path  merge (git merge --no-ff), mark, to-test, notice, flakes, end
-// mark is the skeptic store's "landed" mark; flakes files the gate's flakes.
+//   the PR path     push, merge (gh pr merge), mark, to-test, notice, dev-sync, flakes, splits, end
+//   the local path  merge (git merge --no-ff), mark, to-test, notice, flakes, splits, end
+// mark is the skeptic store's "landed" mark; flakes files the gate's flakes; splits
+// files the split items for files the merge pushed past the line limit.
 //
 // decide(record, facts) → finish (run the steps from `from` on), undo (nothing
 // merged: drop the record, abort the recorded local merge when `abort`, and the
@@ -25,8 +26,8 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 
-export const PR_STEPS = ["push", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "end"];
-export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "end"];
+export const PR_STEPS = ["push", "merge", "mark", "to-test", "notice", "dev-sync", "flakes", "splits", "end"];
+export const LOCAL_STEPS = ["merge", "mark", "to-test", "notice", "flakes", "splits", "end"];
 
 /** The steps of a landing's path. @param {string} path */
 export const stepsOf = (path) => (path === "pr" ? PR_STEPS : path === "local" ? LOCAL_STEPS : null);

@@ -210,7 +210,7 @@ what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file="" to_test_stem="" to_test_name=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
-skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" head_pushed="" closing=""
+skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" split_filed="" head_pushed="" closing=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 sync_reread="" verdict_before="" hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
 queue_cli=$land_here/land-queue-cli.mjs
@@ -1259,12 +1259,45 @@ file_flakes() {
   retry=$(flake_retry)
   (cd "$main" && node "$ci_bin" "${args[@]}") && return 0
   echo "landed, but the flakes weren't all filed. Retry: $retry" >&2
-  local bullet="- The flakes weren't all filed. Retry: \`$retry\`"
-  if [[ -n $to_test_name ]]; then
-    (cd "$main" && node "$land_here/landings.mjs" append "$to_test_name" --text "$bullet") ||
-      echo "couldn't add the retry to the landing report $to_test_name" >&2
-  elif [[ -n $to_test_file ]]; then echo "$bullet" >> "$to_test_file"; fi
+  report_bullet "- The flakes weren't all filed. Retry: \`$retry\`"
   return 5
+}
+# report_bullet TEXT → TEXT added to the landing report (the store's, else the to-test
+# file), as file_flakes's retry is.
+report_bullet() {
+  if [[ -n $to_test_name ]]; then
+    (cd "$main" && node "$land_here/landings.mjs" append "$to_test_name" --text "$1") ||
+      echo "couldn't add a line to the landing report $to_test_name" >&2
+  elif [[ -n $to_test_file ]]; then echo "$1" >> "$to_test_file"; fi
+}
+# file_splits → for a prd/ or hotfix/ landing, one `Split <path>` backlog item per code
+# file its merge pushed past the line limit (line-limit.mjs file-splits, on the config
+# backlog_run reads; a repo with no lines:check script files nothing). Its merge is the
+# trunk's first-parent commit whose second parent is the landed tip. A failure never
+# fails the landing: one line, added to the landing report too (RISA-2326).
+file_splits() {
+  [[ $branch == "$prd_prefix"* || $branch == "$hotfix_prefix"* ]] || return 0
+  local t merge rc=0 why
+  t=${tip:-$(git -C "$main" rev-parse "$branch" 2>/dev/null)} || t=""
+  merge=$(git -C "$main" rev-list --first-parent --parents "$t..refs/heads/$trunk" 2>/dev/null |
+    awk -v t="$t" '$3 == t { print $1 }' | tail -1) || merge=""
+  if [[ -z $t || -z $merge ]]; then
+    why="couldn't find the merge of ${t:0:7} in $trunk"
+  else
+    (
+      cd "$main" &&
+        # shellcheck source=backlog-config.sh
+        source "$loops_lib_dir/backlog-config.sh" &&
+        backlog_config "$loops_lib_dir/.." &&
+        node "$land_here/line-limit.mjs" file-splits --repo "$main" --base "$merge^1" --head "$merge" \
+          --topic "$topic" --backlog "$loops_lib_dir/../backlog/backlog.mjs"
+    ) || rc=$?
+    ((rc == 0)) && return 0
+    why="line-limit.mjs file-splits exited $rc (above)"
+  fi
+  echo "landed, but the split items for files pushed past the line limit weren't filed: $why" >&2
+  report_bullet "- The split items for files pushed past the line limit weren't filed: $why. File them by hand: \`node loops/line-limit.mjs follow-ups --base ${merge:-<merge>}^1 --head ${merge:-<merge>}\` lists the files."
+  return 0
 }
 
 # queue_enter → with the queue live, join the project's landing queue and wait to be
@@ -1915,8 +1948,8 @@ journal_start() {
 # first; then the journal goes. Exits: 0, or 5 when the flakes weren't all filed.
 finish_from() {
   local steps s go="" retry
-  steps="mark to-test notice flakes"
-  [[ $path != pr ]] || steps="mark to-test notice dev-sync flakes"
+  steps="mark to-test notice flakes splits"
+  [[ $path != pr ]] || steps="mark to-test notice dev-sync flakes splits"
   filed=0
   for s in $steps; do
     [[ -n $go || $s == "$1" ]] || continue
@@ -1943,6 +1976,10 @@ finish_from() {
           (with_backlog_lock drop_quarantine commit) || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
         ;;
       flakes) file_flakes || filed=$? ;;
+      splits)
+        # Its step ran before a cut-off: a resume doesn't file twice.
+        if [[ -n $split_filed ]]; then echo "splits: its step ran before the cut-off"; else file_splits && journal_note splitsFiled=1; fi
+        ;;
     esac
   done
   [[ -n $go ]] || { refuse_cause=resume; die "no step $1 to finish from on the $path path"; }
@@ -1982,7 +2019,7 @@ resume_landing() {
       wantToTest) want_to_test=$v ;; toTest) to_test_file=$v ;; toTestBody) journal_body=$v ;;
       toTestStem) to_test_stem=$v ;; toTestName) to_test_name=$v ;;
       changed) changed=$v ;; gateFlakes) gate_flakes=$v ;; gateBase) gate_base=$v ;; gateRun) gate_run=$v ;;
-      pid) pid=$v ;; noticed) noticed=$v ;; closing) closing=$v ;; quarantined) quarantined=$v ;;
+      pid) pid=$v ;; noticed) noticed=$v ;; splitsFiled) split_filed=$v ;; closing) closing=$v ;; quarantined) quarantined=$v ;;
     esac
   done < <(node "$journal_bin" fields "$journal" 2>/dev/null)
   if [[ -z $step ]]; then
