@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.15.0
+
 ### Changes a project may need to act on
 
 - **Log tails in the job list:** `job list --json --tail <n>` gives each job its log's last lines, and the help for `risa job list` names the flags. To get the lines, run `risa job list --json --tail <n>`. (RISA-2369)
