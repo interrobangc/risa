@@ -1,0 +1,261 @@
+// The per-file test time table (ci/test-times.mjs): CI's Vitest reports become per-file
+// seconds, merged into the table, and the walls of the test job, all from fictional
+// reports and gh output passed through an injected runner.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { testTempDir } from "../loops/test-temp.mjs";
+import { main, mergeTimes, overCeiling, readReports } from "./test-times.mjs";
+
+const CHECKOUT = "/home/runner/work/sample/sample";
+const SINCE = "a".repeat(40);
+
+/** A Vitest JSON report of FILES ({ path: seconds }) under CHECKOUT. */
+const vitestReport = (/** @type {Record<string, number>} */ files) => ({
+  numTotalTests: 1,
+  testResults: Object.entries(files).map(([path, s], i) => ({
+    name: `${CHECKOUT}/${path}`,
+    startTime: 1_000_000 + i,
+    endTime: 1_000_000 + i + s * 1000,
+    status: "passed",
+    assertionResults: [],
+  })),
+});
+
+/** Writes FILES under DIR (path: JSON value or text). */
+function put(/** @type {string} */ dir, /** @type {Record<string, any>} */ files) {
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), typeof body === "string" ? body : JSON.stringify(body));
+  }
+}
+
+/** A fictional repo holding the test files PATHS, with its table. */
+function repo(/** @type {string[]} */ paths, /** @type {any} */ table) {
+  const root = testTempDir("test-times-repo-");
+  put(root, Object.fromEntries(paths.map((p) => [p, "// test\n"])));
+  if (table) put(root, { "ci/test-times.json": `${JSON.stringify(table, null, 2)}\n` });
+  return root;
+}
+
+/**
+ * A fake gh and git: RUNS (newest first, each { id, head, jobs, artifacts }) answer
+ * run list, run view and run download; HEADS holds the commits containing SINCE.
+ */
+function machine(
+  /** @type {string} */ root,
+  /** @type {{ id: number, head: string, jobs: any[], artifacts?: Record<string, any> }[]} */ runs,
+  heads = new Set(runs.map((r) => r.head)),
+) {
+  /** @type {string[]} */
+  const lines = [];
+  /** @type {string[][]} */
+  const calls = [];
+  return {
+    lines,
+    calls,
+    deps: {
+      root,
+      log: (/** @type {string} */ line) => lines.push(line),
+      git: (/** @type {string[]} */ args) => {
+        calls.push(["git", ...args]);
+        if (args[0] === "cat-file") return { ok: true, out: "" };
+        if (args[0] === "merge-base") return { ok: args[2] === SINCE && heads.has(args[3]), out: "" };
+        return { ok: true, out: "" };
+      },
+      gh: (/** @type {string[]} */ args) => {
+        calls.push(["gh", ...args]);
+        if (args[1] === "list") {
+          const list = runs.map((r, i) => ({
+            databaseId: r.id,
+            headSha: r.head,
+            headBranch: `ci/unit/b${r.id}`,
+            status: "completed",
+            conclusion: "success",
+            createdAt: `2030-01-01T00:${String(59 - i).padStart(2, "0")}:00Z`,
+            workflowName: "CI",
+          }));
+          return { ok: true, out: JSON.stringify(list) };
+        }
+        const run = runs.find((r) => String(r.id) === args[2]);
+        if (!run) return { ok: false, out: "" };
+        if (args[1] === "view") return { ok: true, out: JSON.stringify({ jobs: run.jobs }) };
+        if (args[1] === "download") {
+          put(args[args.indexOf("--dir") + 1], run.artifacts ?? {});
+          return { ok: true, out: "" };
+        }
+        return { ok: false, out: "" };
+      },
+    },
+  };
+}
+
+/** Test jobs of N shards, each from START + its offset to END minus its offset (seconds). */
+const shards = (/** @type {number} */ n, conclusion = "success", start = 0, end = 300) =>
+  Array.from({ length: n }, (_, i) => ({
+    name: `test (${i + 1})`,
+    status: "completed",
+    conclusion,
+    startedAt: new Date(Date.UTC(2030, 0, 1, 0, 0, start + i)).toISOString(),
+    completedAt: new Date(Date.UTC(2030, 0, 1, 0, 0, end - i)).toISOString(),
+  }));
+const STATIC = { name: "static", status: "completed", conclusion: "success" };
+
+describe("readReports and mergeTimes", () => {
+  it("reads two shards' reports into per-file seconds, repo-relative, skipping a reruns/ report", () => {
+    const dir = testTempDir("test-times-reports-");
+    put(dir, {
+      "reports-1/reports/vitest-1.json": vitestReport({ "src/a.test.mjs": 12.34 }),
+      "reports-2/reports/vitest-2.json": vitestReport({ "src/b.test.mjs": 3, "lib/c.test.mjs": 0.5 }),
+      "reports-2/reruns/vitest-2.json": vitestReport({ "src/b.test.mjs": 99 }),
+      "reports-static/static/static.log": "static checks exit code: 0\n",
+    });
+    expect(readReports(dir, "/elsewhere").times).toEqual({
+      "src/a.test.mjs": 12.3,
+      "src/b.test.mjs": 3,
+      "lib/c.test.mjs": 0.5,
+    });
+  });
+
+  it("keeps the newest time per file and drops a file no longer in the repo", () => {
+    const table = {
+      ceiling: 120,
+      files: { "src/a.test.mjs": 10, "src/gone.test.mjs": 5, "src/b.test.mjs": 7 },
+    };
+    const merged = mergeTimes(table, { "src/a.test.mjs": 20 }, (p) => p !== "src/gone.test.mjs");
+    expect(merged).toEqual({ ceiling: 120, files: { "src/a.test.mjs": 20, "src/b.test.mjs": 7 } });
+    expect(overCeiling({ ceiling: 8, files: merged.files })).toEqual([["src/a.test.mjs", 20]]);
+  });
+});
+
+describe("refresh", () => {
+  it("writes the table, then exits 3 when a file is over the ceiling", () => {
+    const root = repo(["src/a.test.mjs", "src/b.test.mjs"], { ceiling: 120, files: { "src/b.test.mjs": 4 } });
+    const dir = testTempDir("test-times-from-");
+    put(dir, { "reports/vitest-1.json": vitestReport({ "src/a.test.mjs": 130 }) });
+    const m = machine(root, []);
+    expect(main(["refresh", "--from", dir], m.deps)).toBe(3);
+    expect(JSON.parse(readFileSync(join(root, "ci/test-times.json"), "utf8"))).toEqual({
+      ceiling: 120,
+      files: { "src/a.test.mjs": 130, "src/b.test.mjs": 4 },
+    });
+    expect(m.lines.join("\n")).toContain("src/a.test.mjs");
+  });
+
+  it("exits 1 on an unreadable report and leaves the table as it was", () => {
+    const root = repo(["src/a.test.mjs"], { ceiling: 120, files: { "src/a.test.mjs": 4 } });
+    const before = readFileSync(join(root, "ci/test-times.json"), "utf8");
+    const dir = testTempDir("test-times-from-");
+    put(dir, {
+      "reports/vitest-1.json": vitestReport({ "src/a.test.mjs": 9 }),
+      "reports/vitest-2.json": "{ not json",
+    });
+    expect(main(["refresh", "--from", dir], machine(root, []).deps)).toBe(1);
+    expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
+  });
+
+  it("--check reports a file over the ceiling with exit 3 and leaves the table byte for byte", () => {
+    const root = repo(["src/a.test.mjs"], { ceiling: 120, files: { "src/a.test.mjs": 4 } });
+    const before = readFileSync(join(root, "ci/test-times.json"), "utf8");
+    const dir = testTempDir("test-times-from-");
+    put(dir, { "reports/vitest-1.json": vitestReport({ "src/a.test.mjs": 200 }) });
+    const m = machine(root, []);
+    expect(main(["refresh", "--from", dir, "--check"], m.deps)).toBe(3);
+    expect(m.lines.join("\n")).toContain("200s  src/a.test.mjs");
+    expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
+  });
+
+  it("--run on a run with only reports-static exits 1 and leaves the table as it was", () => {
+    const root = repo(["src/a.test.mjs"], { ceiling: 120, files: { "src/a.test.mjs": 4 } });
+    const before = readFileSync(join(root, "ci/test-times.json"), "utf8");
+    const m = machine(root, [
+      {
+        id: 7,
+        head: "b".repeat(40),
+        jobs: [STATIC, ...shards(2)],
+        artifacts: { "reports-static/static/static.log": "ok\n" },
+      },
+    ]);
+    expect(main(["refresh", "--run", "7"], m.deps)).toBe(1);
+    expect(m.lines.join("\n")).toContain("run 7");
+    expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
+  });
+
+  it("--run on a run whose test job was skipped exits 1 without downloading", () => {
+    const root = repo(["src/a.test.mjs"], { ceiling: 120, files: {} });
+    const m = machine(root, [{ id: 8, head: "c".repeat(40), jobs: [STATIC, ...shards(1, "skipped")] }]);
+    expect(main(["refresh", "--run", "8"], m.deps)).toBe(1);
+    expect(m.calls.some((c) => c[2] === "download")).toBe(false);
+  });
+
+  it("--latest picks the newest run with test reports, and with --since skips a newer run lacking that commit", () => {
+    const root = repo(["src/a.test.mjs"], { ceiling: 120, files: {} });
+    const run = (
+      /** @type {number} */ id,
+      /** @type {string} */ head,
+      /** @type {number} */ s,
+      jobs = shards(2),
+    ) => ({
+      id,
+      head,
+      jobs: [STATIC, ...jobs],
+      artifacts: { "reports-1/reports/vitest-1.json": vitestReport({ "src/a.test.mjs": s }) },
+    });
+    const runs = [
+      run(30, "d".repeat(40), 1, shards(2, "cancelled")),
+      run(20, "e".repeat(40), 2),
+      run(10, "f".repeat(40), 3),
+    ];
+    const latest = machine(root, runs);
+    expect(main(["refresh", "--latest"], latest.deps)).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "ci/test-times.json"), "utf8")).files).toEqual({
+      "src/a.test.mjs": 2,
+    });
+
+    const since = machine(root, runs, new Set(["f".repeat(40)]));
+    expect(main(["refresh", "--latest", "--since", SINCE], since.deps)).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "ci/test-times.json"), "utf8")).files).toEqual({
+      "src/a.test.mjs": 3,
+    });
+  });
+});
+
+describe("walls", () => {
+  it("prints each run's test wall, skipping a skipped or cancelled test job, and exits 1 with fewer than n", () => {
+    const root = repo([], null);
+    const runs = [
+      { id: 4, head: "1".repeat(40), jobs: [STATIC, ...shards(4, "success", 0, 200)] },
+      { id: 3, head: "2".repeat(40), jobs: [STATIC, ...shards(4, "skipped")] },
+      { id: 2, head: "3".repeat(40), jobs: [STATIC, ...shards(4, "cancelled")] },
+      { id: 1, head: "4".repeat(40), jobs: [STATIC, ...shards(2, "failure", 10, 250)] },
+    ];
+    const two = machine(root, runs);
+    expect(main(["walls", "--runs", "2"], two.deps)).toBe(0);
+    expect(two.lines).toEqual([
+      expect.stringMatching(/^run 4 .* 200s$/),
+      expect.stringMatching(/^run 1 .* 240s$/),
+    ]);
+
+    const three = machine(root, runs);
+    expect(main(["walls", "--runs", "3"], three.deps)).toBe(1);
+    expect(three.lines).toHaveLength(3);
+  });
+
+  it("with --since counts only runs whose head contains the commit, fetching a missing head", () => {
+    const root = repo([], null);
+    const runs = [
+      { id: 2, head: "5".repeat(40), jobs: shards(1) },
+      { id: 1, head: "6".repeat(40), jobs: shards(1) },
+    ];
+    const m = machine(root, runs, new Set(["6".repeat(40)]));
+    m.deps.git = ((git) => (/** @type {string[]} */ args) => {
+      if (args[0] === "cat-file" && args[2].startsWith("5")) return { ok: false, out: "" };
+      return git(args);
+    })(m.deps.git);
+    expect(main(["walls", "--runs", "1", "--since", SINCE], m.deps)).toBe(0);
+    expect(m.lines).toEqual([expect.stringMatching(/^run 1 /)]);
+    expect(m.calls).toContainEqual(["git", "fetch", "--quiet", "origin", "5".repeat(40)]);
+  });
+});
