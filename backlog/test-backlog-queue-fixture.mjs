@@ -3,7 +3,8 @@
 // on a PGlite hub, whose six queueing commands go through `<main>/.loops/.backlog-queue`. The
 // hub is taken down by pointing RISA_HUB_URL nowhere and brought back by pointing it at the
 // folder; a slow, lossy, stale or old hub is injected into the command's process
-// (test-hub-hook.mjs); the clock is RISA_CLOCK_FILE.
+// (test-hub-hook.mjs); without such an order the hub calls run in that process, not a child
+// per call (test-hub-inproc.mjs), as this process's own do; the clock is RISA_CLOCK_FILE.
 //
 // useQueueFixture() registers the file's hooks: once per file, a hub folder migrated and
 // seeded and a project made (its store, its checkout, the checkout's clone of the store);
@@ -36,7 +37,8 @@ import { queueDir } from "./backlog-queue.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
-import { hubHookEnv } from "./test-hub-hook.mjs";
+import { hubInProcEnv } from "./test-hub-hook.mjs";
+import { inProcHub } from "./test-hub-inproc.mjs";
 
 export const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 export const QUEUE_MODULE = new URL("./backlog-queue.mjs", import.meta.url).href;
@@ -118,7 +120,7 @@ export function envOf(/** @type {Record<string, string>} */ over = {}) {
     RISA_CLOCK_FILE: side.clock,
     RISA_HUB_URL: hubUrl(),
     T_HUB_LOG: side.log,
-    ...hubHookEnv(),
+    ...hubInProcEnv(),
     ...over,
   };
 }
@@ -242,7 +244,9 @@ function makeProject(/** @type {string} */ base, /** @type {string} */ texts) {
 
 /** Register the file's hooks: the hub and project made once, copied afresh before each test. */
 export function useQueueFixture(/** @type {string} */ prefix) {
+  /** @type {() => void} */ let ownHub;
   beforeAll(async () => {
+    ownHub = inProcHub();
     const root = realpathSync(tempDir(prefix));
     side.root = root;
     const base = join(root, "t");
@@ -263,7 +267,10 @@ export function useQueueFixture(/** @type {string} */ prefix) {
     });
     writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: dir, work: true }] }));
   }, scaledWait(180_000));
-  afterAll(() => side.root && removeTemp(side.root));
+  afterAll(() => {
+    ownHub?.();
+    if (side.root) removeTemp(side.root);
+  });
   beforeEach(() => {
     for (const [from, to] of [
       ["template-hub", "hub"],
