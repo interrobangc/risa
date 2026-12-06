@@ -69,8 +69,12 @@ const backlog = (args, { orNull = false } = {}) => {
   fail(`${toolCmd.backlog} ${args.join(" ")}: ${(r.stderr || r.error?.message || "failed").trim()}`);
 };
 
-/** A topic's plan or PRD text as `plans show` prints it (its home: the store or the trunk), or null. */
-const planOf = (topic, kind) => backlog(["plans", "show", topic, kind], { orNull: true });
+/**
+ * A topic's plan or PRD text as `plans show` prints it (its home: the store, else the main
+ * checkout at REF, HEAD by default), or null.
+ */
+const planOf = (topic, kind, ref) =>
+  backlog(["plans", "show", topic, kind, ...(ref ? ["--ref", ref] : [])], { orNull: true });
 
 const dirOf = () =>
   process.env.RISA_SKEPTIC_DIR || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
@@ -236,7 +240,8 @@ function brief(argv) {
     (rest[0] === "plan" || rest[0] === "code") && opts.topic
       ? {
           topic: opts.topic,
-          text: rest[0] === "code" ? planOf(opts.topic, "plan") : null,
+          // A code review's slice headings are the reviewed tip's (a repo topic's plan amended on its branch).
+          text: rest[0] === "code" ? planOf(opts.topic, "plan", opts.tip) : null,
           prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
         }
       : opts.topic
