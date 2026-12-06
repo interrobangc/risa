@@ -15,7 +15,7 @@ import { idleOf } from "../finish.mjs";
 import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
-import { readLoadGate } from "../load-gate.mjs";
+import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../host.mjs";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";

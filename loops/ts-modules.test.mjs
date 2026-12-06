@@ -156,7 +156,7 @@ describe("the node_modules guard, on what the shell scripts start", () => {
     const starts = SCRIPTS.flatMap(([path, v]) => scriptStarts(readFileSync(join(ROOT, path), "utf8"), v));
     expect(starts).toEqual(
       expect.arrayContaining([
-        "./loops/load-gate.mjs",
+        "./loops/dispatch/load-gate.mjs",
         "./loops/check-plan.mjs",
         "./ci/ci.mjs",
         "./loops/importer-tests.mjs",

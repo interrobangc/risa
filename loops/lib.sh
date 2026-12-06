@@ -921,12 +921,12 @@ file_mtime() {
   return 1
 }
 
-# The load gate (load-gate.mjs decides; busy is the 5-minute load over
+# The load gate (dispatch/load-gate.mjs decides; busy is the 5-minute load over
 # RISA_LOAD_BUSY, default twice the cores). load_gate → "<busy|ok|off|unread>
 # <load> <threshold> <cores>"; a missing or failing script reads as unread (not busy).
 load_gate() {
   local s out
-  s="$loops_lib_dir/load-gate.mjs"
+  s="$loops_lib_dir/dispatch/load-gate.mjs"
   out=$([[ -f $s ]] && node "$s" 2>/dev/null || true)
   echo "${out:-unread - - -}"
 }
