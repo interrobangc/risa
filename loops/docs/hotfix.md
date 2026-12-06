@@ -8,8 +8,8 @@ One contained fix in its own worktree, outside the PRD rules and cap: `.loops/ho
 2. **Read the item** (`{{backlog}} show <id>`, if any) and the code it touches. `{{prd}} hotfix <name> --item <id>` at the open briefs from it and claims it (in progress, a note naming the hotfix); a done item, or one a live hotfix holds, refuses.
 3. **Fix it with a named test:** the tests it changes or covers, typecheck, lint, format; first update tests asserting a changed shape.
 4. **Commit** on `{{hotfix}}<name>` (Conventional Commits; `fix(<area>): …` by default).
-5. **The CI tier**, with no local quick check before it: `{{prd}} tier` proposes it and why; `{{prd}} ci run <tier> --wait` runs it. Tier none (docs, tooling only) needs just the tooling tests (`{{prd}} doc orchestrator "The check gate"`).
-6. **Land:** ask-first asks "PR or local?"; run-through picks `--local` for a docs or tooling-only fix, or a one-file fix with green CI, and `--pr` for anything else. A PR: `{{prd}} pr {{hotfix}}<name>`, then Codex's review (`{{prd}} review {{hotfix}}<name> --wait`, each finding fixed or filed, `review --again` until clean). Out of credits: a code skeptic's go on the tip, then `--no-review`. Then `{{prd}} land {{hotfix}}<name> --pr` or `--local`, with `-m "fix(<area>): …"`.
+5. **The CI tier**, no local quick check first: `{{prd}} tier` proposes it and why; `{{prd}} ci run <tier> --wait` runs it. Tier none (docs, tooling only) needs just the tooling tests (`{{prd}} doc orchestrator "The check gate"`).
+6. **Land:** ask-first asks the user "PR or local?"; run-through picks `--local` for a docs or tooling-only fix, or a one-file fix with green CI, and `--pr` for anything else. A PR: `{{prd}} pr {{hotfix}}<name>`, then Codex's review (`{{prd}} review {{hotfix}}<name> --wait`, each finding fixed or filed, `review --again` until clean). Out of credits: a code skeptic's go on the tip, then `--no-review`. Then `{{prd}} land {{hotfix}}<name> --pr` or `--local`, with `-m "fix(<area>): …"`.
 7. **Mark the item done:** `{{backlog}} done <id>`, if any.
 8. **Remove it:** `{{prd}} rm hotfix-<name>`.
 
