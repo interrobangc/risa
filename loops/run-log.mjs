@@ -22,6 +22,9 @@
 //                --self saw no start; closed: the standing close, replan: the
 //                replan close; refused), midWave, reason (when given), line
 //                (a refusal's or failure's)
+//   ci-verdict   ci-runs.mjs (through the CI Io's record), each verdict a
+//                waited CI run is acted on: branch (a narrowed run's source),
+//                sha, tier, verdict (its kind), reran (an infra rerun was made)
 //
 // Watching never hurts the work: a write that fails returns false (the CLI
 // exits 0 and prints nothing), so no command fails or waits on it.

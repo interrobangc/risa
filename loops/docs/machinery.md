@@ -34,7 +34,7 @@ A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending
 
 **`{{prd}} activity --json`**: state, jobs, `userAt`. Headless (`--bg`): `headless.mjs`.
 
-**`{{prd}} cost --items`**: spend per landed item by day and kind, per lane-hour and fix hour.
+**`{{prd}} cost --items`**: spend per landed item by day, kind, lane-hour, fix hour; topic + churn.
 
 ### Allowed commands
 

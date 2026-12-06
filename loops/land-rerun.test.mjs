@@ -69,10 +69,18 @@ describe("land.sh's one rerun for a flake", () => {
           RISA_CI_POLL: "0",
           RISA_LAND_WATCH: "off",
           RISA_NOTICES_DIR: join(root, "notices"),
+          RISA_RUN_LOG: join(root, "run-log.jsonl"),
         },
       },
     );
   };
+  const landEnd = () =>
+    readFileSync(join(root, "run-log.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.kind === "land-end")
+      .pop();
   const out = (r) => r.stdout + r.stderr;
 
   beforeEach(() => {
@@ -90,6 +98,7 @@ describe("land.sh's one rerun for a flake", () => {
     expect(r.status, out(r)).toBe(0);
     expect(requests()).toEqual(["902"]);
     expect(merged()).toBe(true);
+    expect(landEnd().reruns).toBe(1);
     expect(r.stdout).toContain("on a flake in its own files (run 11): requesting one fresh run");
     expect(r.stdout).toMatch(/Landed after one rerun for a flake: CI reran \w{7} once at components/);
   });
@@ -101,6 +110,12 @@ describe("land.sh's one rerun for a flake", () => {
     expect(out(r)).toContain("web/b.ts: wobbles");
     expect(r.stderr).toContain("the components gate refused prd/throwaway-x: nothing landed");
     expect(merged()).toBe(false);
+  });
+
+  it("a landing with no rerun writes land-end with reruns 0", () => {
+    const r = land(verdict("green"), verdict("green"));
+    expect(r.status, out(r)).toBe(0);
+    expect(landEnd().reruns).toBe(0);
   });
 
   it("a red verdict on the branch's own change refuses with no run requested", () => {
