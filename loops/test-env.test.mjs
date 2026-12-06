@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { relative, isAbsolute } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "./machine.mjs";
@@ -73,6 +75,23 @@ describe("hermeticEnv", () => {
     for (const input of [SESSION, { ...SESSION, RISA_TAILSCALE: "/usr/local/bin/tailscale" }])
       expect(hermeticEnv(input).RISA_TAILSCALE).toBe(NO_TAILSCALE);
     expect(existsSync(NO_TAILSCALE)).toBe(false);
+  });
+
+  it("points the inbox store at the given folder, never an inherited one (RISA-2184)", () => {
+    const input = { ...SESSION, RISA_INBOX_STORE: "/home/sam/.risa/inbox-store" };
+    expect(hermeticEnv(input, { inboxStore: "/tmp/t" }).RISA_INBOX_STORE).toBe("/tmp/t");
+    expect(hermeticEnv(input)).not.toHaveProperty("RISA_INBOX_STORE");
+  });
+
+  it("runs this test with an inbox store under the OS temp folder, never the home folder (RISA-2184)", () => {
+    const store = process.env.RISA_INBOX_STORE;
+    const under = (root) => {
+      const rel = relative(root, store);
+      return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+    };
+    expect(store).toBeTruthy();
+    expect(under(tmpdir())).toBe(true);
+    expect(under(homedir())).toBe(false);
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {
