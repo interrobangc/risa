@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import * as landSeam from "./lander-land.mjs";
 import { applyResult, newWave } from "./lander-plan.mjs";
-import { readWave, writeWave } from "./lander-store.mjs";
+import { readWave, writeWave } from "./dispatch/lander-store.ts";
 import { PRD_SH, doJob, stepWave } from "./lander.mjs";
 import { appendEvent } from "./run-log.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";

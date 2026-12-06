@@ -182,7 +182,7 @@
         "loops/lander-review.mjs",
         "loops/lander-start.mjs",
         "loops/lander-state.mjs",
-        "loops/lander-store.mjs",
+        "loops/dispatch/lander-store.ts",
         "loops/lander-wake.mjs",
         "loops/lander.mjs",
         "loops/dispatch/load-gate.mjs",

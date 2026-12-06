@@ -22,7 +22,15 @@ import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { HubDown } from "./hub-db.mjs";
 import { LINES_KEPT } from "./lander-plan.mjs";
-import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWave } from "./lander-store.mjs";
+import {
+  LockBusy,
+  OtherMachine,
+  ownWave,
+  readBack,
+  readWave,
+  withLock,
+  writeWave,
+} from "./dispatch/lander-store.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own `risa` folder: first on the agent's PATH. */

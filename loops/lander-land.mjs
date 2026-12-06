@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { lastLanding } from "./landed.mjs";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.mjs";
-import { writeWave } from "./lander-store.mjs";
+import { writeWave } from "./dispatch/lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.mjs";
 import { readRunLog } from "./report.mjs";
 import { appendEvent, runLogPath } from "./run-log.mjs";

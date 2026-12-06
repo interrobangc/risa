@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { EXCEPTIONS } from "./lander-exceptions.mjs";
 import { applyResult, newWave } from "./lander-plan.mjs";
-import { readBack, readWave, writeWave } from "./lander-store.mjs";
+import { readBack, readWave, writeWave } from "./dispatch/lander-store.ts";
 import { doJob, stepWave } from "./lander.mjs";
 import * as wakeSeam from "./lander-wake.mjs";
 import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
