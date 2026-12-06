@@ -40,6 +40,7 @@ import { listReleases } from "../releases.mjs";
 import { answerStep, tagHere, tagStep } from "../tag-proposal.mjs";
 import { moveStep } from "../machine-move.mjs";
 import { claudeName } from "../host.mjs";
+import { topicFolder } from "../topic-folder.mjs";
 import { inboxDirOf, inboxUntrusted } from "../open-session.mjs";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "../lander-model.mjs";
@@ -230,6 +231,13 @@ export function tick(
     // The heartbeat (`status`'s last tick): every tick writes it, paused,
     // limited or not; the stuck watch keeps its own `stuck.lastTickAt`.
     updateState(p.state, (s) => void (s.lastTickAt = now));
+    // A stray folder's logged refusal (RISA-2232) is forgotten once the folder is gone.
+    const strays = g.state.strayFolders ?? [];
+    if (strays.some((d) => !existsSync(d)))
+      updateState(p.state, (s) => {
+        s.strayFolders = (s.strayFolders ?? []).filter((d) => existsSync(d));
+        if (s.strayFolders.length === 0) delete s.strayFolders;
+      });
     // The standing memory brought up to this tick's facts (RISA-1569): parked, kept or forgotten.
     if (JSON.stringify(g.standing) !== JSON.stringify(g.state.standing ?? {}))
       updateState(p.state, (s) => void (s.standing = g.standing));
@@ -1064,7 +1072,22 @@ export function tick(
       const name = kind === "prd" ? topic : `plan-${topic}`;
       const session = `${kind}-${topic}`;
       const dir = join(p.loops, name);
-      const fresh = !existsSync(dir);
+      // A folder there is the topic's worktree only when git lists it on the kind's branch
+      // (RISA-2232); a stray one refuses the start, logged once while the folder stays.
+      const prefix = configOrNull(env)?.branches?.prefixes?.[kind];
+      const there = topicFolder({
+        main: p.main,
+        dir,
+        prefix: typeof prefix === "string" ? prefix : `${kind}/`,
+      });
+      if (there.state === "refused") {
+        if (!readState(p.state).strayFolders?.includes(dir)) {
+          out(`  ${session}: ${there.line}`);
+          updateState(p.state, (s) => void (s.strayFolders = [...(s.strayFolders ?? []), dir]));
+        }
+        break;
+      }
+      const fresh = there.state !== "worktree";
       // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
       if (!endSuperseded(p, env, session, out)) break;
       // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
@@ -1094,6 +1117,7 @@ export function tick(
         });
         return gone.ok ? `; ${name} removed` : `; removing ${name} ${result(gone)}`;
       };
+      if (there.state === "stray") out(`  ${session}: ${there.clear()}`);
       if (fresh) {
         const made = run("bash", [join(bin, "new.sh"), kind, topic], {
           cwd: p.main,

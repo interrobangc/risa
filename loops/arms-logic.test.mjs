@@ -252,6 +252,14 @@ const START = [
     config: selfConfig,
   },
   { name: "the topic's worktree exists", args: ["start", "t", "a"] },
+  {
+    name: "a folder at the topic's place that isn't a worktree, holding a file (RISA-2232)",
+    args: ["start", "x"],
+    setup: (f) => {
+      mkdirSync(join(f.repo, ".loops/x"), { recursive: true });
+      writeFileSync(join(f.repo, ".loops/x/notes.txt"), "mine\n");
+    },
+  },
   { name: "the gate passes", args: ["start", "x", "a b", ""] },
   { name: "the gate refuses", args: ["start", "x", "a"], env: () => ({ STUB_GATE: "refuse" }) },
   {
