@@ -4,9 +4,9 @@
 // (`ask`, `land`) check that record with checkRecord. `skeptic.mjs` is the
 // command line.
 //
-// A record: { id, kind: "ask" | "land" | "plan" | "design" | "stall" | "hard", verdict, why, option,
-// session, topic, tip, action, questionHash, askerClass, slice, trigger, at } (a design one adds
-// planHash: the plan it judged), one JSON file per verdict
+// A record: { id, kind: "ask" | "land" | "plan" | "stall" | "hard" | "code", verdict, why, option,
+// session, topic, tip, action, questionHash, askerClass, slice, trigger, at } (a plan one adds its
+// pass, a code one its round), one JSON file per verdict
 // (`.loops/.skeptic/<id>.json` in the main checkout; machine local, untracked).
 // Ids are s1, s2, …, taken exclusively by link(2) of a fully written temp file.
 // A record never changes: single use is a marker beside it (`<id>.used`, created
@@ -21,11 +21,11 @@
 // `ask` lets `ask` file a question naming that slice. A hard record is Fable's
 // answer on a HARD fleet call: an ask record (`user` in place of `ask`) plus the
 // trigger that sent it there; a filed `decide` lets a fleet write say
-// `--source fable` (checkFable). A design record is a fresh reviewer's verdict on
-// a `design` topic's plan (RISA-1412): `skeptic record` also writes a go onto the
-// topic's registry row (registry.mjs's review), which a findings or conflict clears. A design
-// record keeps its round (designRound: its findings since the topic's last go, plus one);
-// a third round's findings are the user's, filed by `ask --skeptic <id>` (RISA-1598).
+// `--source fable` (checkFable). A plan record is the plan's one review pass
+// (skeptic-placement): `go`, `findings` (applied, then the plan lands) or `redesign` (the
+// approach is wrong), on pass 1, or pass 2 only after a pass-1 redesign since the draft's
+// start; `send-back` stays valid (records written before). The design kind is retired
+// (DESIGN_RETIRED): old design records stay, unread, and a new one is refused.
 // A plan finish (plan-finish.mjs) reads planVerdict: the topic's newest plan record
 // since its draft's start stamp (markPlanStart), used or not, of any age.
 // A code record is a fresh reviewer's verdict on a topic wave's merged tip (skeptic-placement):
@@ -63,8 +63,7 @@ export const DEFAULT_MAX_MIN = 60;
 export const VERDICTS = {
   ask: ["decide", "ask"],
   land: ["go", "no"],
-  plan: ["go", "send-back"],
-  design: ["go", "findings", "conflict"],
+  plan: ["go", "findings", "redesign", "send-back"],
   stall: ["restart", "leave", "ask"],
   hard: ["decide", "user"],
   code: ["go", "blockers", "override"],
@@ -73,6 +72,8 @@ export const VERDICTS = {
 export const BACKLOG_ID = /\b[A-Z][A-Z0-9]*-\d+\b/;
 /** What sends a fleet call to Fable (the session's judgment, named on its hard record). */
 export const TRIGGERS = ["charters", "running", "sent-back"];
+/** The line a design record or brief is refused with: the plan pass replaced the design review. */
+export const DESIGN_RETIRED = `the design review is retired: a design topic's plan gets the plan pass (${toolCmd.prd} prompt skeptic plan --topic <t>, recorded with --kind plan)`;
 
 export class SkepticError extends Error {}
 
@@ -105,9 +106,10 @@ function validate({
   slice,
   trigger,
   round,
+  pass,
 }) {
-  if (!VERDICTS[kind])
-    throw new SkepticError(`unknown kind ${kind} (ask, land, plan, design, stall, hard or code)`);
+  if (kind === "design") throw new SkepticError(DESIGN_RETIRED);
+  if (!VERDICTS[kind]) throw new SkepticError(`unknown kind ${kind} (ask, land, plan, stall, hard or code)`);
   if (!VERDICTS[kind].includes(verdict))
     throw new SkepticError(
       `a ${kind} skeptic answers ${VERDICTS[kind].join(", ").replace(/, (?=[^,]*$)/, " or ")}, not ${verdict}`,
@@ -130,6 +132,10 @@ function validate({
       throw new SkepticError("an override's why names the urgent item it filed (its backlog id, RISA-<n>)");
   } else if (tip != null || action != null)
     throw new SkepticError("only a land verdict has a tip and an action (a code verdict, a tip)");
+  if (kind === "plan") {
+    if (pass !== 1 && pass !== 2)
+      throw new SkepticError("a plan verdict's pass is 1 or 2: there is no third pass");
+  } else if (pass != null) throw new SkepticError("only a plan verdict has a pass");
   if (kind === "hard") {
     if (!TRIGGERS.includes(trigger))
       throw new SkepticError(`a hard verdict names its trigger: --trigger ${TRIGGERS.join("|")}`);
@@ -181,7 +187,8 @@ const idNumbers = (dir) => {
  * @param {{ kind: string, verdict: string, why: string, topic: string, session?: string | null,
  *   option?: string | null, tip?: string | null, action?: string | null, question?: string | null,
  *   offers?: string[], askerClass?: "defaults" | "waits" | null, slice?: string | null,
- *   trigger?: string | null, now?: number }} input
+ *   trigger?: string | null, round?: number | null, pass?: number | null, now?: number }} input
+ *   pass: a plan verdict's, 1 by default
  */
 export function recordVerdict(dir, input) {
   const {
@@ -198,10 +205,10 @@ export function recordVerdict(dir, input) {
     askerClass = null,
     slice = null,
     trigger = null,
-    planHash: hash = null,
     round = null,
     now,
   } = input;
+  const pass = kind === "plan" ? (input.pass ?? 1) : (input.pass ?? null);
   validate({
     kind,
     verdict,
@@ -216,7 +223,22 @@ export function recordVerdict(dir, input) {
     slice,
     trigger,
     round: kind === "code" ? round : null,
+    pass,
   });
+  if (kind === "plan" && pass === 2) {
+    const start = planStartOf(dir, topic);
+    const redesigned = listRecords(dir, { topic }).some(
+      (r) =>
+        r.kind === "plan" &&
+        r.verdict === "redesign" &&
+        (r.pass ?? 1) === 1 &&
+        (start == null || Date.parse(r.at) > start),
+    );
+    if (!redesigned)
+      throw new SkepticError(
+        `a second plan pass follows only a pass-1 redesign, and ${topic} has none since its draft began`,
+      );
+  }
   if (kind === "code" && verdict === "override") {
     const blocked = listRecords(dir, { topic }).some(
       (r) => r.kind === "code" && r.verdict === "blockers" && r.round === 2 && r.tip === tip,
@@ -240,9 +262,7 @@ export function recordVerdict(dir, input) {
     askerClass,
     slice,
     trigger,
-    // A design verdict keeps the hash of the plan it judged (the dispatcher's findings line).
-    // and its round (designRound), so a third round's findings can go to the user.
-    ...(kind === "design" ? { planHash: hash, round } : {}),
+    ...(kind === "plan" ? { pass } : {}),
     ...(kind === "code" ? { round } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
@@ -313,16 +333,13 @@ function checkLand(record, wanted) {
 function checkAsk(record, wanted) {
   if (record.kind === "land")
     return record.verdict === "no" ? { ok: true } : no(`${record.id} is a land go: nothing to ask the user`);
-  if (record.kind === "design")
-    return record.verdict === "conflict" || (record.verdict === "findings" && record.round >= DESIGN_ROUNDS)
-      ? { ok: true }
-      : no(
-          `${record.id} is a design ${record.verdict}: nothing to ask the user (only a conflict or a third round's findings are theirs)`,
-        );
+  if (record.kind === "design") return no(`${record.id} is a design record: ${DESIGN_RETIRED}`);
   if (record.kind === "plan")
-    return record.verdict === "send-back"
-      ? { ok: true }
-      : no(`${record.id} is a plan go: nothing to ask the user`);
+    return record.verdict === "go"
+      ? no(
+          `${record.id} is a plan go: nothing to ask the user (only a findings' or a redesign's "your call" is theirs)`,
+        )
+      : { ok: true };
   if (record.kind === "stall") {
     if (record.verdict !== "ask")
       return no(
@@ -465,62 +482,6 @@ export function planVerdict(dir, topic) {
     (r) => r.kind === "plan" && (start == null || Date.parse(r.at) > start),
   );
   return records.at(-1) ?? null;
-}
-
-/** A design topic's review rounds before its findings are the user's (RISA-1598). */
-export const DESIGN_ROUNDS = 3;
-
-/**
- * The design review round a topic is on: its design findings since its last design go,
- * plus one (a go resets it; a conflict doesn't count). Pure.
- * @param {object[]} records the topic's records, oldest first (listRecords)
- * @returns {{ round: number, last: object | null }} last: the latest findings record since the go
- */
-export function designRound(records) {
-  let findings = [];
-  for (const r of records) {
-    if (r.kind !== "design") continue;
-    if (r.verdict === "go") findings = [];
-    else if (r.verdict === "findings") findings.push(r);
-  }
-  return { round: findings.length + 1, last: findings.at(-1) ?? null };
-}
-
-/** The line a third round's findings print: they're the user's. @param {string} topic @param {string} id */
-export const userFindingsLine = (topic, id) =>
-  `A third design round's findings are the user's: file them with ${toolCmd.prd} ask --topic ${topic} --question "<the findings>" --skeptic ${id}, rather than brief a fourth.`;
-
-/**
- * May a design brief go out, and what does it print beside it (RISA-1598)? Pure. A brief
- * past the third round is refused unless an ask on the topic was answered (not defaulted)
- * since the latest findings, or the user said so (byUser).
- * @param {{ topic: string, records: object[], asks?: object[], byUser?: boolean }} input
- *   records: the topic's skeptic records; asks: the asks store's (asks.mjs listAsks)
- * @returns {{ round: number, lines: string[], refuse: string | null }}
- */
-export function designRoundCheck({ topic, records, asks = [], byUser = false }) {
-  const { round, last } = designRound(records);
-  const lines = [`${topic}'s design review: round ${round} of ${DESIGN_ROUNDS}.`];
-  if (round === DESIGN_ROUNDS)
-    lines.push(
-      `This is the last round: its findings are the user's (${toolCmd.prd} ask --topic ${topic} --question "<the findings>" --skeptic <its id>), not a fourth brief's.`,
-    );
-  if (round <= DESIGN_ROUNDS || byUser) return { round, lines, refuse: null };
-  const since = Date.parse(last.at);
-  const answered = asks.some(
-    (a) =>
-      a.topic === topic &&
-      a.kind === "question" &&
-      a.answeredAt &&
-      !a.defaulted &&
-      Date.parse(a.answeredAt) > since,
-  );
-  if (answered) return { round, lines, refuse: null };
-  return {
-    round,
-    lines,
-    refuse: `${topic}'s design review is past round ${DESIGN_ROUNDS}: ${last.id}'s findings are the user's. ${userFindingsLine(topic, last.id)} A further brief needs an answered ask on ${topic} since ${last.id}, or --by-user.`,
-  };
 }
 
 // The topic's landing mark, as land-skeptic.mjs writes it (`.landed-<topic>` beside the records).
@@ -667,48 +628,41 @@ export function readRules(root, config = loadConfig({ path: configIn(root) ?? ro
     preferences: preferences.trim(),
     neverList: never,
     whatToAsk: section("planner", "What to ask", config, root).split("**Unattended**")[0].trim(),
-    skepticPass: section("planner", "The skeptic pass", config, root),
     fixesRules: fixes.split("\n").slice(1).join("\n").trim(),
   };
 }
 
 /**
- * The slice-size check the plan brief carries beside the handbook's skeptic pass:
- * judgement only. Its counts (B-596: about 4 files, one Check file, a running
+ * The slice-size check the plan brief carries beside the closed list: judgement only. Its counts (B-596: about 4 files, one Check file, a running
  * topic's hot file) and a missing Blocked by are `check-plan.mjs --plan`'s,
  * which the planner runs clean before the skeptic (RISA-1121).
  */
-export const SLICE_SIZE_RULE = `**A slice too big for one agent:** judge its scope, not its counts. Work one agent can't build and check in one sitting, or two changes that could land apart, is a send-back: split it into slices that each land on their own. The plan's fields, budget and hot files are a script's (\`check-plan --plan\`), which the planner ran clean on this draft: don't recount them.`;
+export const SLICE_SIZE_RULE = `**A slice too big for one agent:** judge its scope, not its counts. Work one agent can't build and check in one sitting, or two changes that could land apart, is a finding: split it into slices that each land on their own. The plan's fields, budget and hot files are a script's (\`check-plan --plan\`), which the planner ran clean on this draft: don't recount them.`;
 
 /**
- * The eight reasons most plans are sent back (RISA-1774): the plan brief carries them
- * as its own text, and the planner reads them there to check its draft before
- * briefing the skeptic. The planner handbook's _The skeptic pass_ points here.
+ * The plan pass's closed list (skeptic-placement): the plan brief carries it as its own
+ * text, and the planner reads it there to check its draft before briefing the skeptic.
  */
-export const SKEPTIC_CHECKLIST = `Most send-backs are one of these; check the PRD and plan against each:
+export const SKEPTIC_CHECKLIST = `Look only for these (the closed list); check the PRD and plan against each:
 
-1. **A real run, not the test's:** env vars a child inherits, projects on older releases, other machines, every project (Risa's own too), a down hub.
-2. **Premises in today's code:** each function, export and reader the plan uses does what it says.
-3. **Failure paths:** a crash mid-step, a refusal, a race, a stuck entry; each new state says how it ends.
-4. **Every promise built:** each item's need, user story and \`assumed\` row has a slice; each later step a command or gate, not memory.
-5. **Not a slice too big:** two changes that could land apart are two slices.
-6. **Neighbours:** running topics' After and plans, and the rules across PRDs (\`${toolCmd.prd} doc orchestrator "Rules across PRDs"\`).
-7. **Asked, not assumed:** a decision _What to ask_ says to ask (scope, existing data, a new default-on behaviour).
-8. **One story:** PRD, plan and role docs agree; a slice names the tests and goldens pinning a shape it changes.`;
+1. **A false premise about today's code:** a function, export, reader or file the plan relies on doesn't do what the plan says; check it by reading the file.
+2. **A card breach:** the plan builds past the card's scope, or falls short of it (a promise no slice builds).
+3. **Missed neighbours:** a dependency, an integration point, or a hot file another topic holds.
+4. **A call that is the user's:** a decision _What to ask_ says to ask, assumed instead.`;
 
 /**
- * The plan skeptic's checklist: the handbook's _The skeptic pass_, the eight reasons and
- * the slice-size rule. The plan brief carries it, and the planner's prompt carries the
- * same text before it writes (`skeptic.mjs checklist plan`, RISA-1661), so the two
- * can't drift.
+ * The plan skeptic's checklist: the closed list and the slice-size rule. The plan brief
+ * carries it, and the planner's prompt carries the same text before it writes
+ * (`skeptic.mjs checklist plan`, RISA-1661), so the two can't drift.
  */
-export const planChecklist = (r) => `What to look for:
-
-${r.skepticPass}
+export const planChecklist = () => `What to look for:
 
 ${SKEPTIC_CHECKLIST}
 
 ${SLICE_SIZE_RULE}`;
+
+/** What the plan pass skips: a slice's own check, or not worth a pass. */
+export const PLAN_SKIP = `Skip these: failure paths and races, test counts, goldens, and anything a slice's own check catches.`;
 
 const JOB = {
   ask: (r) =>
@@ -724,11 +678,15 @@ Answer **go** when it does: the failure is unrelated or already covered, or the 
 
 **A go never covers the never list**, and never stands in for the go-ahead to land at all. Never list: ${r.neverList}.`,
   plan: (r) =>
-    `A planner wrote the PRD and plan the evidence names. Read them and their backlog items cold, before anything lands.
+    `A planner wrote the PRD and plan the evidence names. Read them and their backlog items cold, before anything lands. This is the plan's one review pass: there is no hold and no third pass.
 
-Answer **go** when they hold up. Answer **send-back** when they don't. The planner reworks a send-back and runs you once more; a second send-back becomes a question for the user.
+Answer **go** when they hold up. Answer **findings** when they hold up once your findings are applied: the planner applies them and lands, with no second pass. Answer **redesign** only when the approach itself is wrong (the slices can't be built in any amended form): the planner redesigns and runs one narrow second pass, then lands.
 
-${planChecklist(r)}
+${planChecklist()}
+
+${PLAN_SKIP}
+
+The evidence's path hints (lines starting \`hint:\`, at most ${MAX_HINTS}) are a starting point, not a bound. Each finding is one line, marked **fix before build** (the planner applies it) or **your call** (the user's, asked as a card question).
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
   stall: (r) =>
@@ -737,25 +695,6 @@ Never list (an assumed decision here must be a question): ${r.neverList}.`,
 Answer **restart** only when the agent is really stuck and a fresh \`--continue\` agent in the same worktree is safe: its old agent is gone (a stop recorded, or no call for long), and its uncommitted work stays as it is (a restart never resets, cleans or removes a worktree). A slice is restarted once: one already restarted can't be again. Answer **leave** when it is plausibly working (a long debug, a slow check) and should get more time. Answer **ask** when it is the user's: two agents might end up in one worktree, work could be lost, or you can't tell.
 
 **A step on the never list is always ask** (the session records it with \`--waits\`). Never list: ${r.neverList}.`,
-  design: (r, { plan }) =>
-    `You review the plan of \`${plan.topic}\`, a topic flagged \`design\`: it starts only once a fresh reviewer gives this plan a go. You are a fresh Opus agent, never the topic's planner. Read the plan below (and its PRD when there is one), the standing preferences, the neighbouring topics (\`${toolCmd.backlog} prd list\`: their After, hot files, and their plans by \`${toolCmd.backlog} plans show <topic> plan\`) and the evidence, then the code the plan names.
-
-Check the plan against each of these:
-
-1. **The standing preferences**, above all _Where data lives_: ephemeral data in the hub, and no fallback for a down hub.
-2. **Stale premises:** a fact the plan assumes that the code, or a topic landed since, has changed.
-3. **Follow-through that hangs on someone remembering:** a step no command, gate or row enforces.
-4. **Every project, Risa's own included** (\`tool.self\`: no \`risaVersion\` pin, its own \`package.json\`).
-5. **Fallbacks, modes and options nobody asked for.**
-6. **Where each piece of data lives, and for how long.**
-7. **Clashes with neighbouring topics:** their After, hot files and plans.
-8. **The card:** a plan that builds what the PRD's \`## Card\` does not name, or what its _Won't do_ names, is a finding.
-
-Judge the design only: modules, interfaces, data, the slice breakdown, risks. Naming, build detail and test mechanics are the slice's.
-
-Answer **go** when the plan holds up against all eight. Answer **findings** when it doesn't, each finding naming the plan section, the problem and the fix it would take. Answer **conflict** when two rules or preferences disagree and the plan can't satisfy both: one line naming them. A conflict goes to the user.
-
-Never list (an assumed decision here must be a question): ${r.neverList}.`,
   code: (r, { code }) =>
     `You review a topic wave's merged code: the diff from the trunk to tip \`${code.tip}\`, round ${code.round}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
@@ -791,14 +730,13 @@ Answer **decide <option>** (the option's exact text) when the evidence supports 
 **A call on the never list is always user**, however plain the answer looks (the session records it with \`--waits\`). Never list: ${r.neverList}. **A charter edit is always user** too: you may propose the edit, never make it.`,
 };
 
-/** A plan or design review's one round (RISA-1551): every fault, not the first. */
+/** A plan pass (RISA-1551): every fault, not the first. */
 export const EVERY_FAULT = `Read all of it before you choose a verdict, and don't stop at the first fault: after the why line, list every fault you find, worst first, each with the fix it takes.`;
 
 const ANSWER = {
   ask: "decide <option> | ask",
   land: "go | no",
-  plan: "go | send-back",
-  design: "go | findings | conflict",
+  plan: "go | findings | redesign",
   stall: "restart | leave | ask",
   hard: "decide <option> | user",
   code: "go | blockers",
@@ -848,60 +786,37 @@ ${body}
 
 /**
  * The brief for a fresh skeptic. Pure.
- * @param {"ask" | "land" | "plan" | "design" | "stall" | "hard" | "code"} kind
+ * @param {"ask" | "land" | "plan" | "stall" | "hard" | "code"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
  *   code?: { tip: string, round: 1 | 2, diffStat: string } }} input
- *   plan: a design brief's topic and the texts it judges (its hash is the one a go records);
- *     a plan brief's topic and PRD (text null), for its card block
+ *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice headings) and PRD (for its card block)
- *   earlier: a plan or design review's later round: the last round's findings and their fixes
+ *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2: the round-1 blockers)
  *   code: a code brief's tip, round and the diff's --stat from the trunk
  */
 export function skepticBrief(kind, { evidence, rules, plan, earlier, code }) {
+  if (kind === "design") throw new SkepticError(DESIGN_RETIRED);
   if (!JOB[kind])
     throw new SkepticError(
-      `the skeptic's brief is ask, land, plan, design or stall (or code, or hard, Fable's), not ${kind}`,
+      `the skeptic's brief is ask, land, plan or stall (or code, or hard, Fable's), not ${kind}`,
     );
   if (!evidence?.trim()) throw new SkepticError("the evidence file is empty");
   if (kind === "code") return codeBrief({ evidence, rules, plan, earlier, code });
-  if (kind === "design" && !plan?.topic)
-    throw new SkepticError("a design brief names its topic: --topic <t>");
-  if (kind === "design" && !plan.text?.trim())
-    throw new SkepticError(`a design brief needs ${plan.topic}'s plan, and it has none`);
   if (kind === "plan" && plan && !plan.topic) throw new SkepticError("a plan brief's topic: --topic <t>");
-  if (kind !== "design" && kind !== "plan" && plan)
-    throw new SkepticError("only a design or plan brief names a topic (or a code brief)");
-  const review = kind === "plan" || kind === "design";
-  if (earlier?.trim() && !review) throw new SkepticError("only a plan or design brief has an earlier round");
+  if (kind !== "plan" && plan) throw new SkepticError("only a plan brief names a topic (or a code brief)");
+  const review = kind === "plan";
+  if (earlier?.trim() && !review) throw new SkepticError("only a plan brief has an earlier round");
   const lastRound = earlier?.trim()
     ? `
 ## The last round
 
-The last reviewer's findings and their fixes. Report only what those fixes missed or broke, no new small points:
+The first pass's redesign and how the planner answered it. Report only what the redesign missed or broke, no new small points:
 
 ${earlier.trim()}
 `
     : "";
-  const design =
-    kind === "design"
-      ? `
-### The standing preferences
-
-${rules.preferences}
-`
-      : "";
-  const planned =
-    kind === "design"
-      ? `
-## The plan
-
-\`${plan.topic}\`'s plan (hash ${planHash(plan.text)}: a go is recorded against this text, and a change to it needs a new review; the verdict is recorded with \`--hash ${planHash(plan.text)}\`, and a go is refused once the plan has changed):
-
-${plan.text.trim()}
-${plan.prd?.trim() ? `\n## The PRD\n\n${plan.prd.trim()}\n` : ""}`
-      : "";
   const card = kind === "plan" && plan ? cardBlock(plan.topic, plan.prd) : "";
   return `You are a skeptic: a fresh second opinion, with no stake in the work. Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names. Change nothing: no edits, commits, landings or asks.
 
@@ -910,19 +825,23 @@ ${plan.prd?.trim() ? `\n## The PRD\n\n${plan.prd.trim()}\n` : ""}`
 ${JOB[kind](rules, { plan })}
 
 ## The rules you judge by
-${design}
+
 ### What is worth asking
 
 ${rules.whatToAsk}
-
+${
+  review
+    ? ""
+    : `
 ### The fix topics
 
 ${rules.fixesRules}
-
+`
+}
 ## The evidence
 
-${evidence.trim()}
-${planned}${card}${lastRound}
+${review ? capHints(evidence) : evidence.trim()}
+${card}${lastRound}
 ## Your answer
 
 The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second line is one line of why.${review ? ` ${EVERY_FAULT}` : ""} The session records it with \`${toolCmd.prd} skeptic record\`.

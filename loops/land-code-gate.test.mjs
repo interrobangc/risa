@@ -135,12 +135,35 @@ describe("land's code-review gate on a topic wave", () => {
     expect(r.stdout).toMatch(new RegExp(`The skeptic's verdicts[^]*- ${line}`));
   });
 
-  it("lands on --by-user, noted in the report", () => {
+  it("lands on --by-user, noted in the report once", () => {
     const r = landOn(["--by-user"]);
     expect(passed(r), out(r)).toBe(true);
     expect(r.stdout).toMatch(
       /The skeptic's verdicts[^]*- code review: none for \w+, landed on the user's word/,
     );
+    expect(r.stdout.split("- code review: none for")).toHaveLength(2);
+  });
+
+  it("rechecks at the pre-merge point: blockers recorded for the tip during the CI wait refuse (RISA-2247)", () => {
+    const tip = tipOf();
+    record("go", tip);
+    // The CI read records the blockers once, after the first check passed.
+    writeFileSync(
+      join(root, "gh-ci-blocks.mjs"),
+      `import { existsSync, writeFileSync } from "node:fs";
+import { recordVerdict } from ${JSON.stringify(new URL("./skeptics.mjs", import.meta.url).pathname)};
+const mark = ${JSON.stringify(join(root, "blocked-once"))};
+if (!existsSync(mark)) {
+  writeFileSync(mark, "");
+  recordVerdict(${JSON.stringify(store())}, { kind: "code", verdict: "blockers", why: "late", topic: ${JSON.stringify(TOPIC)}, tip: ${JSON.stringify(tip)}, round: 2 });
+}
+await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
+`,
+    );
+    const r = landOn([], { GH_CI: join(root, "gh-ci-blocks.mjs") });
+    expect(r.stdout).toContain(`code review: go on ${tip.slice(0, 7)}`);
+    refused(r);
+    expect(r.stderr).toContain("found blockers");
   });
 
   it("keeps Codex as a standing row's gate", () => {
