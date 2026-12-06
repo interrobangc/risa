@@ -7,7 +7,7 @@
 // dev and logging it; the stubbed CI is wrapped to log each requested run's commit.
 // Landings that run together go through one runGroup'd driver script.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -127,6 +127,8 @@ const env = (extra = {}) => ({
   RISA_NOTICES_DIR: join(root, "notices"),
   RISA_LEASE_ROOT: join(root, "leases"),
   RISA_LOAD_GATE: "off",
+  // The store's clones under the test's own root, never ~/.risa/inbox-store (RISA-1946).
+  RISA_INBOX_STORE: join(root, "clones"),
   ...extra,
 });
 /** One landing, alone: land.sh ARGS. */
@@ -334,6 +336,13 @@ else console.log("[]");
     expect(r.stdout).toContain("plan/throwaway-p has nothing more to land");
     expect(out(r)).not.toContain("landing queue");
     expect(queue()).toBe(null);
+    const clones = readdirSync(join(root, "clones"));
+    expect(clones).toHaveLength(1);
+    expect(
+      execFileSync("git", ["-C", join(root, "clones", clones[0]), "remote", "get-url", "origin"], {
+        encoding: "utf8",
+      }).trim(),
+    ).toBe(store);
   });
 
   it("a push origin refuses once (a backlog commit landed meanwhile) syncs, pushes again and origin holds the merge", () => {
