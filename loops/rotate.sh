@@ -78,6 +78,9 @@
 # Once its tab is open, --self waits for the hand-off to start (handoff, below)
 # and exits 1 when it didn't: the session carries on. Before the tab it refuses a
 # line whose repo keeps its records elsewhere than this session's (RISA-1178).
+# The line (the tab's and a slice's detached one) ends with --waiter <this script's pid>
+# (RISA-2216): a --self stopped or given up before rotate-into's first step leaves no
+# hand-off running behind it, since rotate-into then refuses, ending nothing.
 # On a slice branch only a headless slice rotates itself (RISA-912): the calling
 # session's record (RISA_SESSION_NAME, slice-<topic>-<n> of this branch) live and
 # headless (slice-session.mjs live), and its own by the hooks' rule for an empty
@@ -144,16 +147,22 @@ handoff() {
   [[ $theirs == "$ours" ]] ||
     refuse "rotate --self: the fresh $name's tab would look for its record in ${theirs:-$loops/.sessions}, but this session's is in $ours; nothing was ended. This session carries on (pid $pid)"
   rm -f "$RISA_SESSIONS_DIR/$name.refused"
+  # This script's pid rides along (RISA-2216): stopped or given up before rotate-into's first step,
+  # and rotate-into refuses, ending nothing. A printed command (no tab) goes without it.
+  local waited="$line --waiter $$"
   if [[ $name == slice-* ]]; then
     # A headless slice (RISA-912): no one watches a tab of its, and its stop must not take
     # rotate-into with it, so it runs detached (its own process session), its output in a log.
     local log=$RISA_SESSIONS_DIR/$name.rotate.log
     node -e 'const fs = require("fs"); const fd = fs.openSync(process.argv[2], "w");
+      fs.writeSync(fd, `rotate-into line: ${process.argv[1]}\n`);
       require("child_process").spawn("bash", ["-c", process.argv[1]], { detached: true, stdio: ["ignore", fd, fd] }).unref()' \
-      "$line" "$log" || { rotate_log failed "rotate-into didn't start"; die "rotate --self: rotate-into didn't start; nothing was ended. This session carries on (pid $pid)"; }
+      "$waited" "$log" || { rotate_log failed "rotate-into didn't start"; die "rotate --self: rotate-into didn't start; nothing was ended. This session carries on (pid $pid)"; }
     echo "Started rotate-into for $name in the background (its output: $log)."
   else
-    out=$(node "$bin/dispatch/run.ts" --tab -- "$bin/open-session.sh" --command "$line" --title "$title" --background) || rc=$?
+    out=$(node "$bin/dispatch/run.ts" --tab -- "$bin/open-session.sh" --command "$waited" --title "$title" --background) || rc=$?
+    # A printed command is the caller's to run after this script ends: without the waiter.
+    [[ $out == Opened* ]] || out=${out//" --waiter $$"/}
     [[ -z $out ]] || echo "$out"
     ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
     if [[ $out != Opened* ]]; then

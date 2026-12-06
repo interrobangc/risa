@@ -260,7 +260,7 @@ describe("the fixture project's roles", () => {
   it("the fixture's skeptic-pass and what-to-ask additions end the generic sections; its title follows the doc", () => {
     const text = roleDoc("planner", { config, root });
     expect(roleDoc("planner", { config, root, section: "The skeptic pass" })).toMatch(
-      /\*\*A second send-back\*\*[\s\S]*A skeptic reads the plan and its items cold before anything lands\.\n$/,
+      /\*\*Redesign\*\*[\s\S]*A skeptic reads the plan and its items cold before anything lands\.\n$/,
     );
     expect(text.match(/^## The skeptic pass$/gm)).toHaveLength(1);
     expect(text.match(/^## What to ask$/gm)).toHaveLength(1);
@@ -290,7 +290,7 @@ describe("the fixture project's roles", () => {
     ["orchestrator", "Models", /^## Models\n\n\*\*Coding goes to opus/],
     ["orchestrator", "Recovery", /\*\*Resuming as orchestrator:\*\*/],
     ["planner", "What to ask", /^## What to ask\n[\s\S]*\*\*Unattended\*\*/],
-    ["planner", "The skeptic pass", /^## The skeptic pass\n[\s\S]*\*\*A second send-back\*\*/],
+    ["planner", "The skeptic pass", /^## The skeptic pass\n[\s\S]*\*\*Redesign\*\*/],
     ["backlog", "Deciding what's next", /Orchestrators check in with it/],
     ["machinery", "Worktrees and leases", /\*\*`pnpm prd tidy`\*\*/],
   ])("%s's %s section, which prompts and docs name, is in the merged text", (role, heading, want) => {

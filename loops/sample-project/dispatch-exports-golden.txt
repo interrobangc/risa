@@ -25,7 +25,6 @@ branchMerged
 codeHash
 codeTarget
 configStamp
-designStep
 doneTopicsFor
 everyOf
 firstLine

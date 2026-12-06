@@ -4,14 +4,23 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, wr
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, branch, GH_CI, usePreparedLandRepo } from "./land-fixture.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { spawnGroup } from "./test-temp.mjs";
 
-useLandRepo();
+const TEST = "web/x.test.ts";
+
+// Every case's start, made once for the file: the stub runs, a test on dev, and the
+// branch with its own change.
+usePreparedLandRepo(() => {
+  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+  commit({ [TEST]: "t" }, "a test");
+  git("push", "-q", "origin", "dev");
+  branch({ "web/b.ts": "2" });
+});
 
 describe("land.sh's CI gate", () => {
-  const TEST = "web/x.test.ts";
   const failing = { job: "unit", file: TEST, name: "fails" };
   const failed = { tests: [failing], files: [TEST], jobs: ["unit"], unnamedJobs: [] };
   const fileLog = () => join(root, "ci-file.log");
@@ -61,6 +70,9 @@ describe("land.sh's CI gate", () => {
           CI_FILE_LOG: fileLog(),
           RISA_CI_POLL: "0",
           RISA_NOTICES_DIR: join(root, "notices"),
+          // No trunk watcher while the gate waits: its 1 s ticks outlast the stub's
+          // answer, and only the watcher's own test below (RISA_LAND_WATCH=1) asks for it.
+          RISA_LAND_WATCH: "off",
           ...extra,
         },
       },
@@ -70,11 +82,6 @@ describe("land.sh's CI gate", () => {
   const out = (r) => r.stdout + r.stderr;
 
   beforeEach(() => {
-    writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
-    writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
-    commit({ [TEST]: "t" }, "a test");
-    git("push", "-q", "origin", "dev");
-    branch({ "web/b.ts": "2" });
     tip = git("rev-parse", "prd/throwaway-x");
   });
 
@@ -449,7 +456,7 @@ describe("land.sh's CI gate", () => {
     const unsyncedEnv = () => ({
       ...logged(),
       RISA_LEASE_ROOT: join(root, "leases"),
-      RISA_LEASE_POLL: "1",
+      RISA_LEASE_POLL: "0.1",
       RISA_LOAD_GATE: "off",
       RISA_LAND_WATCH: "off",
     });

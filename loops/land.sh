@@ -140,6 +140,16 @@
 # --no-review skips only the verdict. A prd/ branch
 # whose whole diff is Markdown (lib.sh, docs_only) needs no verdict: it still
 # goes through its open PR, and land says it skipped the verdict.
+# A topic wave (a prd/ branch whose registry row isn't `standing`, its diff not
+# Markdown only; no registry or no row counts as a topic) lands on its code review
+# instead of Codex (code_gate; land-skeptic.mjs code): a `go` or `override` recorded
+# for its tip, or a go on an older tip with only trunk merges and docs commits since.
+# It is checked before the queue and again in skeptic_report, the pre-merge point
+# every path reaches; --by-user passes it, noted in the report; a refusal (cause
+# code-review) names the review to run. Its PR head, when it isn't the local tip,
+# is pushed (never forced) as under --no-review. A row that can't be read: the
+# branch lands on a code go for its tip or a clean Codex verdict, and says which.
+# A `standing` row's branch and a hotfix/ branch keep Codex's gate.
 #
 # After a merge of a prd/ or hotfix/ branch whose diff isn't Markdown only, land
 # writes to-test/<date>-<time>-<topic>.md in the main checkout (gitignored: risa
@@ -266,6 +276,9 @@ case $what in
   *) branch=$prd_prefix$what ;;
 esac
 topic=${branch#*/}
+# --by-user alone passes a topic wave's code review (code_gate).
+[[ -z $byuser || -n $force$noreview$hot || $branch == "$prd_prefix"* ]] ||
+  die "--skeptic and --by-user go with --force or --no-review, and --by-user with --hot too"
 dir=$(land_dir "$branch")
 name=$(basename "$dir")
 case $branch in
@@ -290,7 +303,6 @@ esac
 [[ -z $tier$why$fixes || -z $force ]] || die "--force skips the gate: drop --tier, --why and --fixes"
 [[ -z $skeptics || -z $byuser ]] || die "--skeptic or --by-user, not both"
 [[ -z $skeptics || -n $force$noreview ]] || die "--skeptic and --by-user go with --force or --no-review"
-[[ -z $byuser || -n $force$noreview$hot ]] || die "--skeptic and --by-user go with --force or --no-review, and --by-user with --hot too"
 # The hot lane: whose word sends the landing to the front.
 [[ -z $hot || -n $byuser$bycoord ]] || die "--hot needs whose word it is: --by-user or --by-coordinator"
 [[ -z $bycoord || -n $hot ]] || die "--by-coordinator goes with --hot"
@@ -308,8 +320,8 @@ pr_seam "$branch"
 # land_log_end is re-armed after it anyway, should that ever change.
 # A landing that exits non-zero without landing is a refusal: land-end also carries its
 # cause (refuse_cause, set just before each refusal path: drift, ci, brake, time-gate,
-# fence, usage, stale-head, codex, docs-budget, precondition, resume, skeptic, card,
-# tier, tip-moved, queue, gh) and why (refuse_why, the refusal's first line, 200 characters
+# fence, usage, stale-head, codex, code-review, docs-budget, precondition, resume,
+# skeptic, card, tier, tip-moved, queue, gh) and why (refuse_why, the refusal's first line, 200 characters
 # at most). die keeps its message as the why (lib.sh's, plus that). Every die after the
 # EXIT trap below follows a refuse_cause= (land-causes.test.mjs); a die before it
 # (argument parsing: no land-end is logged), a die inside a lib.sh helper and a set -e
@@ -1613,6 +1625,7 @@ restart_services() {
 # printed for the run-through report (a Markdown-only landing has no to-test file).
 skeptic_report() {
   local declines
+  code_gate
   [[ -z $skeptic_tip || $(git -C "$main" rev-parse "$branch") == "$skeptic_tip" ]] || {
     refuse_cause=tip-moved
     die "$branch's tip moved after the skeptic's check: nothing landed"
@@ -1623,6 +1636,77 @@ skeptic_report() {
     echo "The skeptic's verdicts, for the landing and run-through reports:"
     printf '%s' "$verdict_lines"
   fi
+}
+# code_row_read → code_row, once: standing (the registry row's flag), topic (no flag,
+# no registry or no row, as skeptic.mjs's gate reads them) or unread (code_row_why).
+code_row="" code_row_why=""
+code_row_read() {
+  [[ -z $code_row ]] || return 0
+  local out errf err rc=0
+  errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-row.XXXXXX")
+  out=$(cd "$main" && backlog_run prd show "$topic" --json 2> "$errf") || rc=$?
+  err=$(cat "$errf")
+  rm -f "$errf"
+  if ((rc)); then
+    if grep -qE " doesn't exist \(is .* checked out there\?\)$|has no \".+\" table$" <<< "$err" ||
+      grep -qF "no PRD row \"$topic\"" <<< "$err"; then
+      code_row=topic
+    else
+      code_row=unread code_row_why=$(head -1 <<< "${err:-exit $rc}")
+    fi
+    return 0
+  fi
+  rc=0
+  node -e 'let r; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(2); }
+    process.exit(Array.isArray(r?.flags) && r.flags.includes("standing") ? 0 : 1)' <<< "$out" || rc=$?
+  case $rc in
+    0) code_row=standing ;;
+    1) code_row=topic ;;
+    *) code_row=unread code_row_why="its JSON didn't parse" ;;
+  esac
+}
+# code_gated → succeeds for a topic wave: a prd/ branch whose row isn't standing and
+# whose diff against the trunk isn't Markdown only.
+code_gated() {
+  [[ $branch == "$prd_prefix"* ]] || return 1
+  code_row_read
+  [[ $code_row != standing ]] || return 1
+  ! docs_only "$drift_ref" "$branch"
+}
+# code_gate → a topic wave lands only on its code review for the tip (land-skeptic.mjs
+# code): a go or override passes (an override's line joins the report's verdicts);
+# else --by-user passes, noted; with the row unread a clean Codex verdict passes too;
+# else it refuses, cause code-review. Read afresh on every call, never cached by tip:
+# skeptic_report's call at the pre-merge point sees a sync's new tip, and a blockers
+# recorded for the same tip while the landing waited in the queue or CI (RISA-2247).
+# A report line is added once, however many calls pass.
+code_gate() {
+  code_gated || return 0
+  local tip out rc=0 unread=""
+  tip=$(git -C "$main" rev-parse "$branch")
+  [[ $code_row != unread ]] || unread="the PRD row couldn't be read ($code_row_why)"
+  out=$(node "$land_here/land-skeptic.mjs" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
+    --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
+  if ((rc == 0)); then
+    [[ -z $unread ]] || out+="; $unread"
+    echo "$out"
+    [[ $out != "code review: override "* || $verdict_lines == *"- $out"$'\n'* ]] || verdict_lines+="- $out"$'\n'
+    return 0
+  fi
+  ((rc == 1)) || { refuse_cause=code-review; die "land-skeptic.mjs code failed (exit $rc): ${out:-no output}"; }
+  if [[ -n $unread && ${state:-} == clean && ${head:-} == "$tip" ]]; then
+    echo "code review: none for ${tip:0:7}; landing on Codex's clean verdict: $unread"
+    return 0
+  fi
+  if [[ -n $byuser ]]; then
+    local noted="- code review: none for ${tip:0:7}, landed on the user's word (--by-user)"$'\n'
+    [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted
+    echo "code review: none for ${tip:0:7}: landing on the user's word (--by-user)"
+    return 0
+  fi
+  [[ -z $unread ]] || out+=" (${unread}: a clean Codex verdict on the tip would pass it too)"
+  refuse_cause=code-review
+  die "$out"
 }
 # mark_landed → the next landing's declines start after this one. Never fails it.
 mark_landed() {
@@ -1927,6 +2011,7 @@ resume_landing() {
 [[ -z $resume ]] || resume_landing
 
 if [[ $path == local ]]; then
+  code_gate
   queue_enter
   gate_to_commit
   skeptic_report
@@ -1995,10 +2080,13 @@ pr_ready() {
   tip=$(git -C "$main" rev-parse "$branch")
   ((land_syncs == 0)) || poll=1
   pr_read_head "$poll" "gh couldn't read PR #$number"
-  # A stale PR head: under --no-review there's no Codex verdict to protect, so land
-  # pushes the tip (never forced) and reads the PR again; else it refuses.
+  # A stale PR head: under --no-review there's no Codex verdict to protect, nor on a
+  # topic wave, whose code review names the local tip, so land pushes the tip (never
+  # forced) and reads the PR again; else it refuses.
+  local pushed_for="--no-review"
+  code_gated && pushed_for="its code review names the local tip" || true
   if [[ $head != "$tip" ]]; then
-    [[ -n $noreview ]] || {
+    [[ -n $noreview || $pushed_for != --no-review ]] || {
       refuse_cause=stale-head
       die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
     }
@@ -2006,7 +2094,7 @@ pr_ready() {
       refuse_cause=stale-head
       die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: if origin's copy has moved, find out why first)"
     }
-    head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it (--no-review)"
+    head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it ($pushed_for)"
     echo "$head_pushed"
     pr_read_head 1 "gh couldn't read PR #$number after the push"
     [[ $head == "$tip" ]] || refuse_cause=stale-head
@@ -2016,6 +2104,10 @@ pr_ready() {
   line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   if [[ $state != clean && $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
     echo "$line: no Codex verdict needed, the diff against $drift_ref is Markdown only (PR #$number is open with the local tip as its head)"
+  elif [[ $pushed_for != --no-review && $code_row == topic ]]; then
+    echo "codex: not asked (a topic wave; its code review gates it)"
+  elif [[ $pushed_for != --no-review && $state != clean ]]; then
+    echo "$line: not gating on its own (the PRD row couldn't be read: a code go for the tip or a clean verdict lands it)"
   elif [[ $state != clean ]]; then
     [[ -n $noreview ]] || refuse_cause=codex
     [[ -n $noreview ]] ||
@@ -2037,6 +2129,7 @@ pr_ready() {
 }
 field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
 pr_ready
+code_gate
 queue_enter
 gate_to_commit
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")

@@ -186,6 +186,9 @@ describe("rotate --self from a headless slice", () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain(`Rotating ${NAME}: pid ${old} (the calling session), with a brief`);
     expect(r.stdout).toContain("The hand-off started");
+    // The detached line names rotate --self as its waiter (RISA-2216); its log opens with the line.
+    const head = readFileSync(join(sessions, `${NAME}.rotate.log`), "utf8").split("\n")[0];
+    expect(head).toMatch(/^rotate-into line: .*rotate-into\.sh slice-w-2 \d+ --brief .* --waiter \d+$/);
     await until(() => {
       const rec = readRec();
       return !!rec && rec.pid !== old && !rec.rotating && !rec.ended;

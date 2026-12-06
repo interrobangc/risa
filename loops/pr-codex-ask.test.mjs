@@ -1,0 +1,107 @@
+// pr.sh's Codex ask: a hotfix's PR and a fix topic's (a `standing` row) get one
+// "@codex review" comment per run; a topic's PR gets none, its code review gating
+// it; a failed ask warns and the URL still prints. The throwaway repo is
+// land-fixture.mjs's, with a `gh` that logs each call; no GitHub.
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { runGroup } from "./test-temp.mjs";
+
+useLandRepo();
+// Each call's first two words and its fifth (a comment's PR) go to $GH_LOG; with $COMMENT_FAILS a comment fails.
+const GH = `#!/usr/bin/env bash
+echo "$1 $2 $5" >> "$GH_LOG"
+case "$1 $2" in
+  "repo view") echo o/r ;;
+  "pr list") echo "$PR_NUMBER" ;;
+  "pr create") echo https://example.test/pr/8 ;;
+  "pr edit") ;;
+  "pr view") echo "https://example.test/pr/$3" ;;
+  "pr comment") [[ -z \${COMMENT_FAILS:-} ]] || { echo "comment refused" >&2; exit 1; } ;;
+  "run list") echo "[]" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+`;
+beforeEach(() => {
+  writeFileSync(join(root, "bin", "gh"), GH);
+  chmodSync(join(root, "bin", "gh"), 0o755);
+});
+
+const ghLog = () => join(root, "gh.log");
+const comments = () =>
+  existsSync(ghLog())
+    ? readFileSync(ghLog(), "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith("pr comment"))
+    : [];
+const pr = (env, ...args) =>
+  runGroup("bash", ["loops/pr.sh", ...args], {
+    cwd: repo,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
+      RISA_PR_THROWAWAY: "1",
+      GH_LOG: ghLog(),
+      PR_NUMBER: "",
+      RISA_PR_RETRY_SLEEP: "0",
+      ...env,
+    },
+  });
+
+/** The stub backlog answers `prd show throwaway-x --json` with FLAGS on the row. */
+const rowFlags = (flags) => {
+  const file = join(repo, "backlog", "backlog.mjs");
+  const stub = readFileSync(file, "utf8");
+  const show = `if (process.argv[2] === "prd" && process.argv[3] === "show") {
+  process.stdout.write(JSON.stringify({ topic: process.argv[4], flags: ${JSON.stringify(flags)} }));
+  process.exit(0);
+}
+`;
+  const at = stub.indexOf("if (process.argv[2]");
+  commit({ "backlog/backlog.mjs": stub.slice(0, at) + show + stub.slice(at) }, "a row");
+  git("push", "-q", "origin", "dev");
+};
+const NO_ASK = "no Codex review: a topic wave is gated by its code review (`risa prompt skeptic code`)";
+
+describe("pr.sh's Codex ask", () => {
+  it("asks once for a standing row's PR", () => {
+    rowFlags(["standing"]);
+    branch({ "web/b.ts": "2" });
+    const r = pr({ PR_NUMBER: "7" }, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(comments()).toEqual(["pr comment 7"]);
+    expect(r.stdout).toContain("asked Codex to review PR #7");
+    expect(r.stdout).not.toContain(NO_ASK);
+  });
+
+  it("asks for a hotfix's new PR", () => {
+    git("checkout", "-qb", "hotfix/throwaway-y");
+    commit({ "web/b.ts": "2" }, "fix");
+    git("checkout", "-q", "dev");
+    const r = pr({}, "hotfix/throwaway-y");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    expect(comments()).toEqual(["pr comment https://example.test/pr/8"]);
+  });
+
+  it("never asks for a topic's PR, and says its code review gates it", () => {
+    rowFlags([]);
+    branch({ "web/b.ts": "2" });
+    const r = pr({ PR_NUMBER: "7" }, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(comments()).toEqual([]);
+    expect(r.stdout).toContain(NO_ASK);
+  });
+
+  it("warns on a failed ask and still prints the URL", () => {
+    rowFlags(["standing"]);
+    branch({ "web/b.ts": "2" });
+    const r = pr({ COMMENT_FAILS: "1" }, "throwaway-x");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    expect(r.stderr).toContain("couldn't ask Codex to review https://example.test/pr/8");
+  });
+});

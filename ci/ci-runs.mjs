@@ -296,6 +296,21 @@ async function awaitRun(
   }
 }
 
+/** A run on REF for SHA not in SEEN, polled for up to START_WAIT_MS; undefined when none starts. */
+async function newRun(
+  /** @type {Io} */ io,
+  /** @type {string} */ ref,
+  /** @type {string} */ sha,
+  /** @type {Set<number>} */ seen,
+) {
+  const startBy = io.now() + START_WAIT_MS;
+  for (;;) {
+    const run = (branchRuns(io, ref) ?? []).find((r) => r.headSha === sha && !seen.has(r.databaseId));
+    if (run || io.now() >= startBy) return run;
+    await io.sleep(Math.min(io.pollMs, 5000));
+  }
+}
+
 /**
  * @param {{ tier: string, branch: string, sha: string, waitMin: number | null, onVerdict?: (v: any, run: Run) => void }} request
  * @param {Io} io
@@ -323,13 +338,19 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
     io.log(`pushed ${sha.slice(0, 8)} to ${ref}`);
 
     const seen = new Set(before.map((r) => r.databaseId));
-    const startBy = io.now() + START_WAIT_MS;
-    for (;;) {
-      run = (branchRuns(io, ref) ?? []).find((r) => r.headSha === sha && !seen.has(r.databaseId));
-      if (run || io.now() >= startBy) break;
-      await io.sleep(Math.min(io.pollMs, 5000));
+    run = await newRun(io, ref, sha, seen);
+    if (!run) {
+      // GitHub delivers a ci/ push event late at times (RISA-2013): dispatch one on the
+      // same ref and take whichever run starts for the commit, push or dispatch.
+      const dispatched = io.gh(["workflow", "run", WORKFLOW_NAME, "--ref", ref]);
+      if (!dispatched.ok) {
+        const why = dispatched.err || "it failed";
+        return unknown(io, `no run started for ${ref}; a dispatch was tried: ${why}; the ref is kept`);
+      }
+      io.log(`no run started for ${ref} in ${START_WAIT_MS / 1000} s; dispatched ${WORKFLOW_NAME} on it`);
+      run = await newRun(io, ref, sha, seen);
+      if (!run) return unknown(io, `no run started for ${ref}; a dispatch was tried; the ref is kept`);
     }
-    if (!run) return unknown(io, `no run started for ${ref}; the ref is kept`);
   }
   if (run.url) io.log(run.url);
   if (waitMin === null) return EXIT.green;

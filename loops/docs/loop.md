@@ -23,7 +23,7 @@ Each turn costs its whole context:
 
 ## Loop rules
 
-- **Tests:** keep only those answering "what real bug makes this fail that no other test catches?"; one regression test per fix; no wording, class-name or wall-clock assertions; scratch tests only where the plan's rules allow, never landed.
+- **Tests:** keep only those answering "what real bug makes this fail that no other test catches?"; one regression test per fix; no wording, class-name or wall-clock assertions; scratch tests only where the plan's rules allow, never landed. Scratch steps: name the file `*.scratch.test.*` (your project's AGENTS.md says how to run it); write them first, aimed at the bug's kind; exhaustive and ugly checks (brute-force loops, random inputs, slow sweeps) belong there, never in a landed test; keep the one test that answers the question above and break the behaviour once to see it fail; delete every scratch file before any check; the hand-off says 'wrote N, kept M, found K' and lists what scratch covered, one line per case.
 - **The card** (brief's _Card_): build nothing its _Won't do_ names; if you need it, stop and report.
 - **Long exploration:** past ~10 reads in unfamiliar code, hand to an Explore helper (haiku to search, sonnet to judge); keep its conclusion. Long logs, not the check's: haiku.
 - **Past 175k context** a hook asks: continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.

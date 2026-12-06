@@ -380,6 +380,15 @@ describe("a hand-back asked for", () => {
     expect(w.lines.at(-1).result).toMatch(/dropped/);
   });
 
+  it("stops every live wake of an exception, not only its last (RISA-2201)", () => {
+    let { w, f } = asked();
+    w = structuredClone(w);
+    w.exceptions.at(-1).wakes = ["w0", "w1"];
+    w.slices[0].reviewAgent = null;
+    const s = only(w, f);
+    expect(s).toMatchObject({ kind: "stop", ids: ["w0", "w1"] });
+  });
+
   it("refuses a resolve once asked", () => {
     const { w } = asked();
     expect(() => apply(w, { kind: "resolve", exception: "e9", by: "pass" })).toThrow();

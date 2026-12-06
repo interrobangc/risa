@@ -48,7 +48,6 @@ export {
 } from "./state.ts";
 export { RUN_OUTPUT_CAP, configStamp, loadHome, refreshHome, run } from "./run.ts";
 export {
-  designStep,
   doneTopicsFor,
   gather,
   noRowLines,

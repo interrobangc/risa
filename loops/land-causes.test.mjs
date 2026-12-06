@@ -20,6 +20,7 @@ const CAUSES = [
   "usage",
   "stale-head",
   "codex",
+  "code-review",
   "docs-budget",
   "precondition",
   "resume",

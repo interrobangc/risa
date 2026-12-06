@@ -474,6 +474,17 @@ case $branch in
   "$hotfix_prefix"*) rm -f "$loops/.sessions/hotfix-${branch#"$hotfix_prefix"}.json" ;;
 esac
 [[ -z $detached_plan ]] || rm -f "$loops/.sessions/plan-$detached_plan.json"
+# A slice's own session (RISA-2110): a headless slice idles after its hand-off, so
+# its live record is ended here (end-session.sh stops a headless one through
+# claude stop); a dead record is left as it is, and a failed end never fails rm.
+if [[ $branch == "$slice_prefix"* && -f $loops/.sessions/slice-$name.json ]] &&
+  RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions.mjs" live "slice-$name" > /dev/null 2>&1; then
+  if said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/end-session.sh" "slice-$name" 2>&1); then
+    echo "rm: ended slice-$name's session"
+  else
+    echo "rm: couldn't end slice-$name's session ($(tail -n1 <<<"$said"))" >&2
+  fi
+fi
 
 # A finished topic's docs past its last landing: landed in the trunk with a local
 # merge, as a plan/ branch lands (only in a main checkout on the trunk; a merge that

@@ -24,7 +24,7 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   except that a topic cut before the type check landed may add its own failing files once,
   naming them in its landing report. A change to Markdown only (a plan, a PRD, a doc) runs just `pnpm format:check`,
   `pnpm docs:budget` and `pnpm docs:headings`: the tests read no Markdown. GitHub Actions (`.github/workflows/ci.yml`) runs the same `pnpm check` on pushes
-  and PRs to `main` and on `risa ci run`'s `ci/` refs; scratch tests (`*.scratch.test.mjs`, never landed) run only in the `scratch` project: `RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>`.
+  and PRs to `main` and on `risa ci run`'s `ci/` refs; scratch tests (`*.scratch.test.mjs`, never landed) run only in the `scratch` project: `RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>`. `ci/test-times.json` is the durations table (per-file seconds from CI's reports, and the 120 s per-file ceiling, reported, never failing a landing; CI's seven shards split by it, longest first, through `ci/test-shards.mjs`, and a missing table fails the run), refreshed with `node ci/test-times.mjs refresh --run <id>`: a topic that adds or splits test files refreshes it on its own branch from its own latest `ci/` run before its last landing, so it reaches `main` by landing, never any other way.
 - **Commit subjects are Conventional Commits:** `<type>(<scope>)!: <description>`, backlog
   ids in parentheses at the end (`RISA-n`).
 - **Releases are tags** (`v0.1.0`), cut with `risa ship <version>`, which bumps

@@ -74,9 +74,8 @@ export function usage(n: Names): string {
     backlog <command>         the backlog and the PRD registry: ${n.backlog} help lists its commands
 
   Start and stop work
-    start <topic> [--by-user]   create (or resume) a PRD's worktree and stack; prints how to open its orchestrator;
-                              a design topic needs a design review's go for its current plan (--by-user: the
-                              user's word starts it anyway)
+    start <topic> [--by-user]   create (or resume) a PRD's worktree and stack; prints how to open its orchestrator
+                              (a design topic starts on its landed plan: its plan pass is its only review)
     anchors [topic] [--base <ref>]   the plan's anchors on <ref> (default ${n.trunk}), run at PRD start: every
                               backticked path in an unmerged slice exists there and every symbol named
                               beside a path is in that file; warns (exit 0) on misses and line numbers,
@@ -311,20 +310,25 @@ export function usage(n: Names): string {
 
   Skeptic (a fresh subagent's verdict before an ask or a risky landing, in the main checkout's .loops/.skeptic)
     prompt skeptic ask|land|plan|stall|hard --evidence <file>   print its brief: the rules and the evidence
-    prompt skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its
-                              planner; a conflict reruns on Fable, a second goes to the user); prints its
-                              round; a third's findings are the user's, a fourth brief refused without an
-                              answered ask since, or --by-user
-                              plan, design: --earlier <file> on a later round (the last one's findings, fixes)
-    skeptic record --kind ask|land|plan|design|stall|hard --verdict <v> --why "<one line>" [--option <a>]
+    prompt skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design
+                              row, else Opus); --earlier on pass 2, only after a pass-1 redesign (pass 1's
+                              redesign and its answer); prompt skeptic design refuses, naming the plan pass
+    prompt skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]   a topic
+                              wave's code review: the card, the plan's slice headings, git diff --stat
+                              <trunk>...<tip>, at most 10 path hints (evidence lines "hint: file:line why");
+                              a --round that isn't the tip's is refused, and a round 2 after two round-2 blockers
+    skeptic record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>" [--option <a>]
                               [--question <text> [--offer <a>]… --defaults|--waits]
                               [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
-                              record its answer (ask: decide, ask; land: go, no; plan: go, send-back;
-                              design: go, findings, conflict; stall: restart, leave, ask; hard: decide, user);
-                              design takes --hash <h> (its brief's) and refuses a go once the plan changed;
-                              a design go also sets the topic's registry review (its plan's hash), the others clear it;
+                              [--pass 1|2]   (plan; 1 by default, 2 only after a pass-1 redesign, no third)
+                              [--tip <full sha> --round 1|2]   (code; the round must be the tip's)
+                              record its answer (ask: decide, ask; land: go, no; plan: go, findings,
+                              redesign (send-back: records from before); stall: restart, leave, ask; hard: decide, user;
+                              code: go, blockers, override: only after a round-2 blockers for the tip, its why
+                              naming the urgent item's backlog id);
+                              --kind design refuses, naming the plan pass (the design review is retired);
                               prints the id; counts for $RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
 
@@ -460,7 +464,8 @@ export function usage(n: Names): string {
                      recover: the recovery agent (${n.prd} recover opens it)
                      tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
                      skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)
-                     skeptic design --topic <t> --evidence <file>: a design topic's plan review
+                     skeptic plan --topic <t> --evidence <file>: the one plan pass (--earlier: pass 2)
+                     skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>: a topic wave's code review
                      orchestrator <topic> --resume [--auto]: take over after an interruption
                      slice <topic> <n> --continue: pick up an interrupted slice
 `;

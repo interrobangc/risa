@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { afterEach, beforeAll, beforeEach } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -49,13 +49,15 @@ export const commit = (files, msg) => {
 // summary comment (a JSON array of comment nodes; $PR_REACTIONS, the PR's reactions). A merge is logged to
 // $GH_MERGE_LOG, and the PR's state (a resume's question) is $GH_PR_STATE, else
 // MERGED once that log has a line, else OPEN. With $GH_NO_PR set the branch has no
-// open PR until a \`pr create\` (logged to $GH_CREATE_LOG; $GH_CREATE_FAIL refuses it).
+// open PR until a \`pr create\` (logged to $GH_CREATE_LOG; $GH_CREATE_FAIL refuses it). A
+// \`pr comment\` (pr.sh's Codex ask) succeeds.
 const GH = `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") [[ -z "$GH_NO_PR" ]] || grep -qs '^pr create' "$GH_CREATE_LOG" || exit 0; echo 7 ;;
   "pr create") [[ -z "$GH_CREATE_FAIL" ]] || { echo "create refused" >&2; exit 1; }; echo "$*" >> "$GH_CREATE_LOG"; echo https://example.test/pr/7 ;;
   "pr merge") [[ -z "$GH_MERGE_FAIL" ]] || { echo "merge refused" >&2; exit 1; }; git push -q origin prd/throwaway-x:dev; [[ -z "$GH_MERGE_LOG" ]] || echo merged >> "$GH_MERGE_LOG"; [[ -z "$GH_BREAK_SYNC" ]] || touch "$(git rev-parse --absolute-git-dir)/REVERT_HEAD" ;;
+  "pr comment") ;;
   "pr edit") while (($#)); do [[ $1 != --body ]] || printf '%s' "$2" > "$GH_PR_BODY"; shift; done ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
     elif [[ -n "$GH_PR_STATE" ]]; then echo "$GH_PR_STATE"
@@ -73,10 +75,17 @@ esac
 // The stub backlog: `list` prints the items, deriving an item's status as the real
 // one does (ready, then landed once dev holds its commit; here its commitRef);
 // `ci-file` logs what it was given and whether the branch was already in dev, and
-// files everything as B-77.
+// files everything as B-77; \`prd show\` prints $PRD_ROW (a row's JSON; default a
+// standing row, so Codex gates as before), or fails as the backlog does with no row
+// (no-row), no registry (no-registry) or a hub that doesn't answer (unread).
 const BACKLOG = (items) => `import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
-if (process.argv[2] === "ci-file") {
+if (process.argv[2] === "prd" && process.argv[3] === "show") {
+  const row = process.env.PRD_ROW ?? JSON.stringify({ name: process.argv[4], flags: ["standing"] });
+  const fail = { "no-row": 'no PRD row "' + process.argv[4] + '"', "no-registry": 'backlog/prds.md has no "PRDs" table', unread: "the hub didn't answer" }[row];
+  if (fail) { console.error(fail); process.exit(1); }
+  console.log(row);
+} else if (process.argv[2] === "ci-file") {
   if (process.env.CI_FILE_FAIL) process.exit(1);
   const { findings } = JSON.parse(readFileSync(0, "utf8"));
   const merged = spawnSync("git", ["merge-base", "--is-ancestor", "prd/throwaway-x", "dev"]).status === 0;
@@ -173,11 +182,43 @@ export const land = (...args) => landWith({}, ...args);
  * @param {{ queue?: boolean }} [opts]
  */
 export function useLandRepo({ queue = false } = {}) {
+  useRepoFrom(landTemplate, { queue });
+}
+
+/**
+ * useLandRepo, with PREPARE's commits and files made once per test file: PREPARE runs
+ * on a copy of the template (root, repo and git are that copy's, its origin its own),
+ * and each test copies the prepared one, so a setup every test shares isn't repeated.
+ * @param {() => void} prepare
+ * @param {{ queue?: boolean }} [opts]
+ */
+export function usePreparedLandRepo(prepare, { queue = false } = {}) {
+  let prepared;
+  useRepoFrom(
+    () => {
+      prepared = realpathSync(tempDir("land-prepared-"));
+      cpSync(landTemplate(), prepared, { recursive: true });
+      root = prepared;
+      repo = join(prepared, "repo");
+      try {
+        git("remote", "set-url", "origin", join(prepared, "origin.git"));
+        prepare();
+      } finally {
+        root = repo = undefined;
+      }
+      return prepared;
+    },
+    { queue },
+  );
+  afterAll(() => removeTemp(prepared));
+}
+
+function useRepoFrom(source, { queue }) {
   // The repo is built once per run (landTemplate); each test copies it into its
   // own root and points the copy's origin at the copy's bare repo.
   let template, servicesConfig;
   beforeAll(() => {
-    template = landTemplate();
+    template = source();
   });
   beforeEach(() => {
     root = realpathSync(tempDir("land-"));

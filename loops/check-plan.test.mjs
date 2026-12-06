@@ -371,6 +371,71 @@ describe("proposeTier on a package.json's contents", () => {
     ]);
     expect(proposeTier(["package.json", "web/package.json"], packages).reason).toContain("web/package.json");
   });
+
+  describe("a Risa pin bump (RISA-1914)", () => {
+    const pins = (risa, a = "1.0.0") => manifest({ devDependencies: { a, risa } });
+    const lock = (risa, a = "1.0.0") =>
+      [
+        "lockfileVersion: '9.0'",
+        "",
+        "importers:",
+        "",
+        "  .:",
+        "    devDependencies:",
+        "      a:",
+        `        specifier: ${a}`,
+        `        version: ${a}`,
+        "      risa:",
+        `        specifier: github:fictional/risa#v${risa}`,
+        `        version: git+https://codeload.github.com/fictional/risa/tar.gz/${risa}`,
+        "",
+        "packages:",
+        "",
+        `  a@${a}:`,
+        `    resolution: {integrity: sha512-${a}}`,
+        "",
+        `  risa@git+https://codeload.github.com/fictional/risa/tar.gz/${risa}:`,
+        `    resolution: {tarball: https://codeload.github.com/fictional/risa/tar.gz/${risa}}`,
+        "    version: 0.0.0",
+        "    hasBin: true",
+        "",
+        "snapshots:",
+        "",
+        `  a@${a}: {}`,
+        "",
+        `  risa@git+https://codeload.github.com/fictional/risa/tar.gz/${risa}: {}`,
+        "",
+      ].join("\n");
+    const proposeBump = (packages) =>
+      proposeTier(
+        packages.map(([file]) => file),
+        new Map(packages),
+      );
+
+    it("asks for nothing for risa's version and its lock entries", () => {
+      const packages = [
+        ["package.json", { base: pins("0.7.0"), head: pins("0.7.1") }],
+        ["pnpm-lock.yaml", { base: lock("0.7.0"), head: lock("0.7.1") }],
+      ];
+      expect(proposeBump(packages).tier).toBe("none");
+    });
+
+    it("asks for the suite when another dependency moves beside it", () => {
+      const packages = [
+        ["package.json", { base: pins("0.7.0"), head: pins("0.7.1", "1.0.1") }],
+        ["pnpm-lock.yaml", { base: lock("0.7.0"), head: lock("0.7.1", "1.0.1") }],
+      ];
+      expect(proposeBump(packages).tier).toBe("e2e");
+    });
+
+    it("asks for the suite for a lock change to another package alone", () => {
+      const packages = [["pnpm-lock.yaml", { base: lock("0.7.0"), head: lock("0.7.0", "1.0.1") }]];
+      expect(proposeBump(packages)).toEqual({
+        tier: "e2e",
+        reason: "a file no rule covers (pnpm-lock.yaml)",
+      });
+    });
+  });
 });
 
 describe("planToolingLint", () => {

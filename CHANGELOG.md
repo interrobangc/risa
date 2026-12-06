@@ -4,6 +4,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Codex is asked only by fix topics and hotfixes:** `risa prd pr` comments `@codex review` on each push's PR for a `hotfix/` branch or a `standing` row's branch (a failed ask warns; the PR stays open); a topic's PR asks nothing and says its code review (`risa prompt skeptic code`) gates it. Turn off Codex's automatic PR review on GitHub once, on this release (RISA-2207).
+- **Topic waves land on a code-review go for their tip, and Codex no longer gates them:** `risa land` refuses a `prd/` branch whose row isn't `standing` (no registry or no row counts as one), its diff not Markdown only, without a code record (`risa prompt skeptic code`, then `skeptic record --kind code`) whose `go` or `override` names its tip, or a go on an older tip with only trunk merges and docs commits since; `--by-user` passes it, noted in the report, and the refusal (cause `code-review`) names the review to run. A topic PR whose head isn't the local tip is pushed (never forced). Fix topics (`standing`) and hotfixes keep Codex's gate. A project records a code review on each wave's tip before it lands (RISA-2207).
+- **The orchestrator reviews a topic wave's code before its tests:** its prompt writes out the code review on the merged tip (one fresh Explore agent, a blocker's fix rerunning only its slice's `Check:` file, round 2, the coordinator's override or replan), then the wave's CI once, and the replan bar's three grounds; `loops/docs/orchestrator.md` _The check gate_ (no heading changed) says so. A fix topic's prompt keeps Codex's PR review. A project does nothing (RISA-2207).
+- **The planner runs one plan pass:** `loops/docs/planner.md` (no heading changed) says the skeptic answers **go**, **findings** (applied, then land) or **redesign** (a narrow pass 2 with `--earlier` and `--pass 2`, then land; no third pass, no hold), a `your call` finding goes to the user as a card question, a `design` row's pass runs on Fable with no separate review, and `land plan/<topic>` finishes on a pass-1 `go` or `findings`, any pass-2 record, or an older `send-back` on a held row. A project's planner additions naming the second send-back or the design review update their wording (RISA-2207).
+
 ## v0.13.2
 
 ### Changes a project may need to act on
