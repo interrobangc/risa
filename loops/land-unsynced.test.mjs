@@ -1,6 +1,6 @@
 // land.sh on an unsynced tip, the landing itself (land.test.mjs has the rest): the
 // throwaway repo and helpers are land-unsynced-fixture.mjs's. Its syncs are in
-// land-unsynced-sync, CI verdicts and dev brakes in land-unsynced-brake, and the
+// land-unsynced-sync and land-unsynced-sync-instead, CI verdicts and dev brakes in land-unsynced-brake, and the
 // worktree's state (restored, left over, missing) in land-unsynced-worktree.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
