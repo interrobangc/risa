@@ -1904,6 +1904,10 @@ function prd(pos, opts) {
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
         waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
+        // The waiting features: no fix a slice cuts, so the wave minimum leaves them out (RISA-2285).
+        featureIds: b.items
+          .filter((i) => i.prd === r.topic && i.status === "triaged" && i.type === "feature")
+          .map((i) => i.id),
         open: open.get(r.topic) ?? 0,
         blocked: facts.blocked?.get(r.topic) ?? 0,
       }));
