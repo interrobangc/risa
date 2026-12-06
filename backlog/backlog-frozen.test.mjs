@@ -2,7 +2,7 @@
 // holds the switch file, written here with the two files' hashes as the move writes it) on
 // a PGlite hub. Another clone of the store stands in for an older release that still writes
 // the frozen backlog file. A hub folder is migrated once for the file and copied for each
-// test, never open while a child runs.
+// test, never open while a child runs; hub calls on it run in process (test-hub-inproc.mjs).
 import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -17,6 +17,8 @@ import { ON_HUB } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { TRACKING, storeFor } from "./inbox-store.mjs";
+import { hubInProcEnv } from "./test-hub-hook.mjs";
+import { inProcHub } from "./test-hub-inproc.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
@@ -73,6 +75,7 @@ function envOf(/** @type {Record<string, string>} */ over = {}) {
     RISA_MESSAGES_DIR: side.box,
     RISA_CLOCK_FILE: side.clock,
     RISA_HUB_URL: `pglite:${join(root, "hub")}`,
+    ...hubInProcEnv(),
     ...over,
   };
 }
@@ -113,7 +116,9 @@ const olderWrite = (/** @type {string} */ line) =>
     })
   );
 
+/** @type {() => void} */ let ownHub;
 beforeAll(async () => {
+  ownHub = inProcHub();
   root = realpathSync(tempDir("backlog-frozen-"));
   texts = fmt.render(fmt.parse(SEED));
   template = join(root, "template-hub");
@@ -126,7 +131,10 @@ beforeAll(async () => {
     await db.end();
   }
 }, 180_000);
-afterAll(() => removeTemp(root));
+afterAll(() => {
+  ownHub?.();
+  removeTemp(root);
+});
 
 beforeEach(() => {
   const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);

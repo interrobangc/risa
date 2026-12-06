@@ -3,7 +3,9 @@
 // PGlite hub imported from the same texts as a git-form copy of it, and prints what the
 // copy prints. Temp bare repos stand in for the two stores and the projects' origins; the
 // clones, the machine config and the hub are the test's own. A hub folder is migrated once
-// for the file and copied for each test, never open while a child runs.
+// for the file and copied for each test, never open while a child runs. Hub calls on it run
+// in process, the test's and its commands' (test-hub-inproc.mjs); a dead hub's and the hook's
+// orders still run a child.
 import {
   chmodSync,
   cpSync,
@@ -28,7 +30,8 @@ import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { HUB_DOWN_LINE } from "./inbox-commands.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { hubHookEnv } from "./test-hub-hook.mjs";
+import { hubHookEnv, hubInProcEnv } from "./test-hub-hook.mjs";
+import { inProcHub } from "./test-hub-inproc.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store.mjs", import.meta.url).pathname;
@@ -147,6 +150,7 @@ const baseEnv = (/** @type {Side} */ side, /** @type {Record<string, string>} */
   RISA_CONFIG: side.config,
   RISA_INBOX_STORE: side.clones,
   RISA_HUB_URL: `pglite:${join(root, "hub")}`,
+  ...hubInProcEnv(),
   ...over,
 });
 
@@ -203,7 +207,9 @@ const call = (/** @type {string} */ op, /** @type {any} */ args) => hubCall(op, 
 const hubIds = () =>
   call("backlog.read", { project: "sample", archived: true }).items.map((/** @type {any} */ x) => x.id);
 
+/** @type {() => void} */ let ownHub;
 beforeAll(async () => {
+  ownHub = inProcHub();
   root = realpathSync(tempDir("backlog-hub-"));
   Object.assign(process.env, IDENTITY);
   // The texts: the seed with one item and one done row archived by the git-form commands.
@@ -235,7 +241,10 @@ beforeAll(async () => {
     await db.end();
   }
 }, 180_000);
-afterAll(() => removeTemp(root));
+afterAll(() => {
+  ownHub?.();
+  removeTemp(root);
+});
 
 beforeEach(() => {
   const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);

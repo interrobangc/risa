@@ -11,15 +11,20 @@
 //   T_HUB_LOSE      a file: the first backlog.write (the file absent) is stored, then its
 //                   answer is lost as a timeout (HubDown); the file marks it done
 //   T_HUB_ON_WRITE  a shell command run before each backlog.write
+//   T_HUB_INPROC    set, with no order above but T_HUB_LOG: each call on a PGlite hub runs in
+//                   this process (test-hub-inproc.mjs), not a child (hubInProcEnv)
 //
 // With none set it changes nothing.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
+import { inProcExec, inProcUrl } from "./test-hub-inproc.mjs";
 
 /** The environment that loads this hook into a node child. */
 export const hubHookEnv = () => ({
   NODE_OPTIONS: `--import=${import.meta.url}`,
 });
+/** The environment that runs a node child's hub calls on a PGlite hub in its own process. */
+export const hubInProcEnv = () => ({ ...hubHookEnv(), T_HUB_INPROC: "1" });
 
 const require = createRequire(import.meta.url);
 const cp = require("node:child_process");
@@ -27,6 +32,9 @@ const orig = cp.execFileSync;
 const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const E = process.env;
 const timedOut = () => Object.assign(new Error("timed out"), { signal: "SIGKILL", stdout: "", stderr: "" });
+const ORDERS = ["T_HUB_DELAY_MS", "T_HUB_DOWN", "T_HUB_OLD", "T_HUB_STALE", "T_HUB_LOSE", "T_HUB_ON_WRITE"];
+const inProc = (/** @type {any} */ opts) =>
+  E.T_HUB_INPROC && !ORDERS.some((k) => E[k]) && inProcUrl((opts?.env ?? E).RISA_HUB_URL);
 
 /** @param {string} file @param {any} args @param {any} opts */
 function execFileSync(file, args, opts) {
@@ -47,7 +55,7 @@ function execFileSync(file, args, opts) {
       throw timedOut();
     }
   }
-  return orig.call(cp, file, args, opts);
+  return inProc(opts) ? inProcExec(opts) : orig.call(cp, file, args, opts);
 }
 
 if (Object.keys(E).some((k) => k.startsWith("T_HUB_"))) {
