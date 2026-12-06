@@ -14,7 +14,7 @@ import {
   toolingStep,
   usageChange,
 } from "./check-tooling.mjs";
-import { scriptTests } from "./check-plan.mjs";
+import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
@@ -523,5 +523,83 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       mode: "narrow",
       tests: ["loops/queue.test.mjs"],
     });
+  });
+});
+
+// RISA-1802: a slice whose Check field names its files ran, for one loops/land.sh
+// change, its Check file and the 34 tests running land.sh: 6 to 8 minutes of unit step
+// against the quick check's 6-minute cutoff. Past the script cap those wait for CI.
+describe("capScriptTests: a slice quick check's script tests under its cap (RISA-1802)", () => {
+  const LAND = [
+    ...Array.from({ length: 5 }, (_, i) => ({
+      file: `loops/land-part${i}.test.mjs`,
+      text: `// land's part ${i}`,
+    })),
+    { file: "loops/drain-land.test.mjs", text: `spawnSync("bash", [join(here, "land.sh"), "t"]);` },
+  ];
+  const OTHER = [
+    { file: "loops/stack.test.mjs", text: `spawnSync("bash", [join(main, "loops/prd.sh"), "stack"]);` },
+    { file: "loops/drain.test.mjs", text: `import { drain } from "./drain.mjs";` },
+  ];
+  const PLATFORM = [{ test: "loops/platform.test.mjs", reads: /^loops\/[^/]+\.sh$/ }];
+  const GUARD = { file: "loops/platform.test.mjs", text: "// every loops/*.sh" };
+  const ALL = [...LAND, ...OTHER, GUARD];
+  const RUN_LAND = [...LAND.map((t) => t.file), GUARD.file].sort();
+
+  it("selects for loops/land.sh the tests running it and the guard, none of the rest", () => {
+    const found = scriptTests(["loops/land.sh"], ALL, PLATFORM);
+    expect(found.tests).toEqual(RUN_LAND);
+    expect(capScriptTests(found, 12, PLATFORM)).toEqual({ ...found, capped: 0 });
+  });
+
+  it("past the cap keeps only the guard tests, saying how many runners it dropped", () => {
+    const found = scriptTests(["loops/land.sh", "loops/land-queue-land.test.mjs"], ALL, PLATFORM);
+    expect(capScriptTests(found, 5, PLATFORM)).toEqual({
+      ...found,
+      tests: ["loops/platform.test.mjs"],
+      capped: 6,
+    });
+    expect(capScriptTests(found, 6, PLATFORM).tests).toEqual(RUN_LAND);
+  });
+
+  it("selects none for a file no tooling test names", () => {
+    const found = scriptTests(["loops/notes.txt"], ALL, PLATFORM);
+    expect(capScriptTests(found, 12, PLATFORM).tests).toEqual([]);
+  });
+
+  it("leaves the CI selection, diffTests and the uncapped scriptTests, as it was", () => {
+    expect(diffTests(["loops/land.sh"], ALL, { guards: PLATFORM })).toEqual({
+      mode: "narrow",
+      tests: RUN_LAND,
+    });
+    expect(scriptTests(["loops/land.sh"], ALL, PLATFORM).tests).toEqual(RUN_LAND);
+    expect(GUARD_TESTS.some((g) => g.test === "loops/platform.test.mjs")).toBe(true);
+  });
+
+  it("the CLI adds the count it dropped only with --script-cap", () => {
+    const dir = realpathSync(tempDir("check-tooling-cap-"));
+    try {
+      mkdirSync(join(dir, "loops"));
+      writeFileSync(join(dir, "loops/land.sh"), "echo land\n");
+      for (const t of LAND) writeFileSync(join(dir, t.file), t.text);
+      runGroup("git", ["-C", dir, "init", "-q"], { limit: 60 });
+      runGroup("git", ["-C", dir, "add", "."], { limit: 60 });
+      const cli = new URL("./check-plan.mjs", import.meta.url).pathname;
+      const run = (...a) =>
+        runGroup("node", [cli, "--script-tests", "--repo", dir, ...a], {
+          input: "loops/land.sh\n",
+          encoding: "utf8",
+          limit: 60,
+        }).stdout;
+      expect(run()).toBe(
+        `narrow\n${LAND.map((t) => t.file)
+          .sort()
+          .join(" ")}\n\n`,
+      );
+      expect(run("--script-cap", "3")).toBe("narrow\n\n\n6\n");
+      expect(run("--script-cap", "6").split("\n")[3]).toBe("0");
+    } finally {
+      removeTemp(dir);
+    }
   });
 });
