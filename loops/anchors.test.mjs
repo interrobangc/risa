@@ -323,7 +323,11 @@ describe("checkAnchors", () => {
       expect(checkAnchors({ planText: plan(body), base: fakeBase(files) }).misses).toEqual([]);
     const noConfig = { ...files, "tsconfig.json": "{}\n" };
     const named = "Fix `loops/db-dump.mjs` (`checkJsSkip`); its entry in `tsconfig.json` goes.";
-    expect(checkAnchors({ planText: plan(named), base: fakeBase(noConfig) }).misses).toEqual([]);
+    expect(checkAnchors({ planText: plan(named), base: fakeBase(files) }).misses).toEqual([]);
+    const gone = "Edit `loops/db-dump.mjs` `dumpGone`; its entry in `tsconfig.json` goes.";
+    expect(checkAnchors({ planText: plan(gone), base: fakeBase(noConfig) }).misses).toEqual([
+      { slice: 1, kind: "symbol", path: "loops/db-dump.mjs", symbol: "dumpGone" },
+    ]);
     expect(
       checkAnchors({ planText: plan("Edit `loops/db-dump.mjs` `dumpGone`."), base: fakeBase(files) }).misses,
     ).toEqual([{ slice: 1, kind: "symbol", path: "loops/db-dump.mjs", symbol: "dumpGone" }]);

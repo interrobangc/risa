@@ -38,8 +38,9 @@
 //     can't be pinned), never a repo-root path (RISA-2161).
 //     A symbol after a moving preposition ("`x.mjs` off `checkJsSkip`": from,
 //     to, into, out of) is no symbol of that path, which moves in or out of it;
-//     one missing from its file passes when the slice backticks `tsconfig.json`
-//     or `tsconfig.json` on <ref> holds it (a config key, RISA-2161). Line-number
+//     one missing from its file passes when `tsconfig.json` on <ref> holds it
+//     (a config key, RISA-2161); a slice merely naming `tsconfig.json` exempts
+//     nothing else. Line-number
 //     anchors (`file.mjs ~158`) are warnings (slice-fields.mjs lineAnchors):
 //     name the function instead.
 //     Also each backticked identifier not beside a path, when code-shaped
@@ -289,7 +290,6 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
         slice: n,
         text: `relative path \`${r}\` has no repo path before it to resolve against`,
       });
-    const keyed = /`tsconfig\.json`/.test(body); // a symbol missing from its file may be a tsconfig key
     const added = new Set(adds); // names this slice adds: none is a miss anywhere in it (RISA-1597)
     // its own test files, and every mention of a file the slice says it creates
     const makes = paths.filter((p) => p.isNew).map((p) => p.path);
@@ -311,7 +311,7 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
       const word = symbolWord(symbol);
       const re = new RegExp(`(?<![\\w$])${word.replace(/\$/g, "\\$")}(?![\\w$])`);
       if (r.files.some((f) => re.test(base.read(f) ?? "")) || named.has(word)) continue;
-      if (keyed || re.test(base.read("tsconfig.json") ?? "")) continue; // a config key, not the module's (RISA-2161)
+      if (re.test(base.read("tsconfig.json") ?? "")) continue; // a config key, not the module's (RISA-2161)
       misses.push({ slice: n, kind: "symbol", path, symbol });
     }
     for (const id of loose) {
