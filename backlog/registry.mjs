@@ -497,6 +497,24 @@ export function filingRefusal(rows, archived, topic) {
   return null;
 }
 
+/** The words a follow-on topic's hold reason carries (`risa doc backlog "Follow-on topics"`). */
+export const CHECKPOINT_MARKER = "waits for the user's pick at its checkpoint";
+
+/** Whether ROW is a held follow-on: held, its reason carrying CHECKPOINT_MARKER. @param {Row} row */
+export const isFollowOn = (row) =>
+  row.flags.includes("hold") && (row.held?.why ?? "").includes(CHECKPOINT_MARKER);
+
+/**
+ * Why lifting BEFORE's hold (AFTER, the row once set) is refused, or null (RISA-2333): a held
+ * follow-on released with no unfinished item in it would start with nothing to build, its
+ * card's later parts lost. ITEMS: its unfinished items' count.
+ * @param {Row} before @param {Row} after @param {number} items
+ */
+export function liftRefusal(before, after, items) {
+  if (!isFollowOn(before) || after.flags.includes("hold") || items > 0) return null;
+  return `${before.topic} is a follow-on with no items: file the parts it follows up (its topic's card, "Later, if you want it") with \`${toolCmd.backlog} add <type> <title> --prd ${before.topic} --status triaged\` or move them in with \`${toolCmd.backlog} set <id> prd=${before.topic}\`, then lift its hold`;
+}
+
 // ---- doctor -------------------------------------------------------------------------
 
 /**

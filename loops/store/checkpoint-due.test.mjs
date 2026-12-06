@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CHECKPOINT_MARKER, dueCheckpoints } from "./checkpoint-due.ts";
+import { CHECKPOINT_MARKER, dueCheckpoints, dueLine } from "./checkpoint-due.ts";
 import { testTempDir } from "../test-temp.mjs";
 
 const CLI = new URL("./checkpoint-due.ts", import.meta.url).pathname;
@@ -75,13 +75,26 @@ describe("dueCheckpoints", () => {
   });
 });
 
+describe("dueLine", () => {
+  it("names an empty follow-on loudly, and a row with items or no counts plainly (RISA-2333)", () => {
+    const r = follow("alpha-more", ["alpha"]);
+    expect(dueLine(r)).toBe("checkpoint due: alpha-more (follows alpha)");
+    expect(dueLine({ ...r, open: 2, blocked: 0 })).toBe("checkpoint due: alpha-more (follows alpha)");
+    expect(dueLine({ ...r, open: 0, blocked: 1 })).toBe("checkpoint due: alpha-more (follows alpha)");
+    expect(dueLine({ ...r, open: 0, blocked: 0 })).toMatch(
+      /^checkpoint due: alpha-more \(follows alpha\) — NO ITEMS: file the parts it follows up .* into alpha-more before its checkpoint/,
+    );
+  });
+});
+
 const TABLE = (rows) =>
   [
     "| PRD | Flags | After | Hot files | Doc and notes |",
     "| --- | ----- | ----- | --------- | ------------- |",
     ...rows,
   ].join("\n");
-const BACKLOG = (rows) => `# Backlog tracker\n\n## PRDs\n\n${TABLE(rows)}\n\n## Items\n`;
+const BACKLOG = (rows) =>
+  `# Backlog tracker\n\n## PRDs\n\n${TABLE(rows)}\n\n## Items\n\n### B-1 · feature · More alpha\n\n- status: triaged\n- prd: alpha-more\n`;
 const ARCHIVE = `# Backlog archive\n\n## PRDs\n\nDone PRDs.\n\n${TABLE(["| `omega` | done | — | — | — |"])}\n\n## Items\n`;
 const held = (topic, after, why) =>
   `| \`${topic}\` | hold (2026-11-30: ${why}) | ${after.map((a) => `\`${a}\``).join(", ")} | — | — |`;
@@ -120,9 +133,11 @@ describe("node checkpoint-due.ts", () => {
     ]);
     expect(run(dir).trim().split("\n")).toEqual([
       "checkpoint due: alpha-more (follows alpha)",
-      "checkpoint due: omega-more (follows omega, alpha)",
+      expect.stringMatching(/^checkpoint due: omega-more \(follows omega, alpha\) — NO ITEMS: /),
     ]);
-    expect(run(dir, "--followed", "omega").trim()).toBe("checkpoint due: omega-more (follows omega, alpha)");
+    expect(run(dir, "--followed", "omega").trim()).toMatch(
+      /^checkpoint due: omega-more \(follows omega, alpha\) — NO ITEMS/,
+    );
   });
 
   it("prints nothing when none is due", () => {
