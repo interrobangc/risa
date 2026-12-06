@@ -1520,6 +1520,34 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     await b.exit;
   });
 
+  it("leaves no lease to a joiner that releases while its holder hands the lease to it (RISA-2260)", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "1", RISA_BROWSER_LEASES: join(root, "join-gone") };
+    const marker = join(root, "join-gone-pause");
+    const a = start(["hold", "browser", "--worktree", "wt-gone2", "--label", "suite"], {
+      ...extra,
+      [PAUSE_VAR]: `hand:${marker}`,
+    });
+    await until(() => holdLine(a));
+    const joiner = spawn("sleep", ["30"]);
+    children.push(joiner);
+    const pid = String(joiner.pid);
+    expect(cli(["take", "browser", "--worktree", "wt-gone2", "--pid", pid], extra).status).toBe(0);
+    a.child.stdin.end();
+    await until(() => existsSync(marker));
+    const r = start(["release", "browser", "--pid", pid], extra);
+    await sleep(POLLS);
+    writeFileSync(`${marker}.go`, "");
+    expect(await r.exit).toBe(0);
+    await a.exit;
+    const other = spawn("sleep", ["30"]);
+    children.push(other);
+    const c = cli(
+      ["take", "browser", "--worktree", "wt-else2", "--wait", "0", "--pid", String(other.pid)],
+      extra,
+    );
+    expect(c.status, c.err).toBe(0);
+  });
+
   it("reads the results since a killed holder's lease was taken while a joiner runs on", async () => {
     const log = join(root, "join-run-log.jsonl");
     const extra = { RISA_BROWSER_LEASES: join(root, "join-from"), RISA_RUN_LOG: log };
