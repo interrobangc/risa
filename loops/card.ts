@@ -3,11 +3,9 @@
 // PRD carries it as a `## Card` section this module writes. Everything about a card after it
 // is filed lives here, behind a small interface:
 //
-//   - asksDir(env, cwd), isGo(ask), verifyCard and stampCard: card-gate.mjs's (a plan's
-//     finish, which Node starts, reaches them without a .ts file).
-//   - findCard(dir, topic, { id }): the topic's card, the newest by `askedAt` of the asks
-//     marked `card` on that topic, archived ones included; with ID, that ask (any question,
-//     archived or not). Null when there is none.
+//   - asksDir(env, cwd), isGo(ask), findCard(dir, topic, { id }), verifyCard and stampCard:
+//     card-gate.mjs's (a plan's finish, which Node starts, and `ask --card`, plain Node, reach
+//     them without a .ts file).
 //   - cardSection(ask, { unwaited }): the section's text: a state line (`Ask a12 · answered:
 //     "<answer>"`, or `Ask a12 · not waited (no-card-wait)` with UNWAITED), then the ask's
 //     text word for word as a block quote.
@@ -24,12 +22,11 @@
 //                             before the card mark
 //   card <topic> --show       print the PRD's `## Card` section; exit 1 with none
 // It writes nothing to any ask.
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { awaitsAnswer, getAsk, listAsks } from "./asks.mjs";
-import { asksDir, isGo, stampCard, verifyCard } from "./card-gate.mjs";
+import { awaitsAnswer } from "./asks.mjs";
+import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.mjs";
 import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
 import {
   HEADING,
@@ -47,7 +44,9 @@ import { isMain } from "./is-main.mjs";
 export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };
 export { asksDir, isGo, stampCard, verifyCard };
 
-const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
+/** The topic's card or ask ID (card-gate.mjs's findCard, which `ask --card` reads too). */
+export const findCard = (dir: string, topic: string, opts: { id?: string | null } = {}): Ask | null =>
+  findAsk(dir, topic, opts);
 
 const USAGE = "usage: risa card <topic> [--ask <id> | --show]";
 
@@ -79,31 +78,16 @@ export interface Card {
   text: string;
 }
 
-/** The topic's card (newest marked ask of TOPIC, archived ones too), or ask ID; null for none. */
-export function findCard(dir: string, topic: string, { id }: { id?: string | null } = {}): Ask | null {
-  if (id) return getAsk(dir, id);
-  const cards = (listAsks(dir, { all: true }) as Ask[]).filter(
-    (a) => a.card === true && a.topic === topic && a.kind === "question",
-  );
-  const num = (a: Ask) => Number(a.id.slice(1));
-  return cards.sort((x, y) => Date.parse(y.askedAt) - Date.parse(x.askedAt) || num(y) - num(x))[0] ?? null;
-}
-
 /** A refusal: the command's exit 1 with its reason. */
 class Refusal extends Error {}
 
-/** The registry's rows (`prd list --json`, run in REPO). */
+/** The registry's rows (card-gate.mjs prdRows, run in REPO); its failure is a refusal. */
 const backlogRows = (repo: string): { topic: string; flags?: string[] }[] => {
-  const r = spawnSync(process.execPath, [BACKLOG, "prd", "list", "--json"], {
-    cwd: repo,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (r.status !== 0)
-    throw new Refusal(
-      `${toolCmd.backlog} prd list --json: ${(r.stderr || r.error?.message || "failed").trim()}`,
-    );
-  return JSON.parse(r.stdout);
+  try {
+    return prdRows(repo);
+  } catch (e) {
+    throw new Refusal(e instanceof Error ? e.message : String(e));
+  }
 };
 
 /** Why ASK is no go, or null when it is one. */

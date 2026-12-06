@@ -18,13 +18,13 @@ import { loadConfig, toolCmd } from "../config.mjs";
 import { staleCode } from "./base.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
-import type { KeepState } from "../keep-alive.mjs";
+import type { KeepState } from "./keep-alive.mjs";
 import type { HomeState } from "../home.mjs";
 import type { DigestState } from "../fleet-digest.mjs";
 import type { MachineState } from "../fleet-machine.mjs";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../land-idle.mjs";
-import type { StandingRun } from "../dispatch-pick.mjs";
+import type { StandingRun } from "./dispatch-pick.mjs";
 import type { Offer } from "../fleet-claims.mjs";
 
 /**

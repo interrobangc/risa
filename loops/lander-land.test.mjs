@@ -544,3 +544,44 @@ describe("after the landing", () => {
     await finished(f, sha);
   }, 60_000);
 });
+
+describe("a Codex job's reviewed head (RISA-2264)", () => {
+  /**
+   * The codex job's reported head and the branch's: the job starts at T0 + 10 min; EVS, given the
+   * topic branch's head, are the run log's codex events.
+   * @param {(head: string) => { at: number, head: string, pr?: number }[]} evs
+   */
+  function codexHead(evs) {
+    const f = fixture();
+    const wave = f.read();
+    const head = gitOut(f.topicDir, ["rev-parse", "prd/crust"]);
+    wave.lines.push({ part: "pr", result: `opened PR #7 ${PR_URL}` }, { job: "jc", at: iso(T0 + 600_000) });
+    wave.jobs = { codex: { id: "jc" } };
+    for (const e of evs(head))
+      appendEvent(
+        f.deps.env.RISA_RUN_LOG,
+        "codex",
+        { topic: "crust", pr: e.pr ?? 7, head: e.head, findings: 1 },
+        { now: new Date(e.at) },
+      );
+    const out = landSeam.facts(wave, { jobs: { jc: { id: "jc", state: "ended", exit: 1 } } }, f.deps);
+    return { head, got: out.jobs.jc.head };
+  }
+
+  it("with only an earlier event (deduplicated by review.sh), takes its head when it is the branch's current head", () => {
+    const r = codexHead((head) => [{ at: T0, head }]);
+    expect(r.got).toBe(r.head);
+  }, 60_000);
+
+  it("an earlier event on another head or PR leaves no head; an event after the start is preferred", () => {
+    expect(codexHead(() => [{ at: T0, head: "0".repeat(40) }]).got).toBe(null);
+    expect(codexHead((head) => [{ at: T0, head, pr: 8 }]).got).toBe(null);
+    const later = "1".repeat(40);
+    expect(
+      codexHead((head) => [
+        { at: T0, head },
+        { at: T0 + 700_000, head: later },
+      ]).got,
+    ).toBe(later);
+  }, 60_000);
+});

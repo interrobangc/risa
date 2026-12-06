@@ -418,3 +418,55 @@ describe("the card gate at a plan's finish", () => {
     expect(r.reason).toContain("prompt skeptic plan");
   });
 });
+
+describe("the plan pass at a plan's finish", () => {
+  const T0 = Date.parse("2026-11-20T09:00:00Z");
+  const CONFIG = { branches: { trunk: "main" }, paths: { plans: "plans" }, planning: { card: false } };
+  let sk, sets;
+
+  beforeEach(() => {
+    sk = join(testTempDir("plan-pass-finish-"), "skeptic");
+    sets = [];
+    markPlanStart(sk, "demo", T0 - 60 * MIN);
+  });
+
+  const record = (v, extra = {}, ago = 5) =>
+    recordVerdict(sk, {
+      kind: "plan",
+      verdict: v,
+      why: "read it",
+      topic: "demo",
+      now: T0 - ago * MIN,
+      ...extra,
+    });
+  const finish = (flags = ["draft"]) =>
+    finishPlan({
+      topic: "demo",
+      config: CONFIG,
+      skepticDir: sk,
+      rows: () => [{ topic: "demo", flags }],
+      prdSet: (t, change) => sets.push(`${t} ${change}`),
+      planText: () => null,
+    });
+
+  it("finishes on a pass-1 go or findings", () => {
+    for (const v of ["go", "findings"]) {
+      sets = [];
+      record(v);
+      expect(finish(), v).toMatchObject({ ok: true, cleared: true });
+      expect(sets).toEqual(["demo flags-=draft"]);
+    }
+  });
+
+  it("refuses a pass-1 redesign, naming the second pass, and finishes on the pass-2 redesign after it", () => {
+    record("redesign", {}, 10);
+    const r = finish();
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain("--pass 2");
+    expect(sets).toEqual([]);
+
+    record("redesign", { pass: 2 });
+    expect(finish()).toMatchObject({ ok: true, cleared: true });
+    expect(sets).toEqual(["demo flags-=draft"]);
+  });
+});

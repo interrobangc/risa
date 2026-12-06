@@ -16,7 +16,7 @@
 //             and a side agent (kind `side`: JOB_KINDS, a job agent's session, in a tab
 //             since RISA-1926 or headless) are ended as managed ones, though their records
 //             aren't managed (its orchestrator restarts a slice; a side's job fails). Hand-opened sessions, and backlog and inbox
-//             sessions (the kept kinds: keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
+//             sessions (the kept kinds: dispatch/keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
 //             reading's reset time. With a usable backup account (`backup`: account.mjs
@@ -60,7 +60,7 @@ import { span } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
 import { claudeAccount, claudeState } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
-import { KEPT_KINDS } from "./keep-alive.mjs";
+import { KEPT_KINDS } from "./dispatch/keep-alive.mjs";
 import { loadMachineConfig, usageLinesOf } from "./machine.mjs";
 import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "./usage.mjs";
 
@@ -449,7 +449,7 @@ export function sessionDrains(
 
 /**
  * The sessions whose stall mark still holds at NOW (its reset ahead): a dead one is never
- * reopened by the pick (dispatch-pick.mjs `stalled`), only resumed after its reset
+ * reopened by the pick (dispatch/dispatch-pick.mjs `stalled`), only resumed after its reset
  * (dispatch/resume-decision.ts), so a session ended on its own limited account isn't reopened at once. Pure.
  * @param {any[]} readings @param {number} now
  */

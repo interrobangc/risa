@@ -52,7 +52,7 @@
 //      open or waiting, only blocked items, RISA-1268) is never started, never spent and never
 //      offered as done; its reason says it has only blocked items.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
-//      items: the wave minimum (dispatch/wave-min.mjs, RISA-1658; 3 by default), a gate, not a
+//      items: the wave minimum (wave-min.mjs, RISA-1658; 3 by default), a gate, not a
 //      preference. Its go (facts.waveGo: `dispatch --wave-go`, the user's or the coordinator's)
 //      lets it start below the minimum. Two may run at once when rule 4 lets them (RISA-1032),
 //      but all fixes topics together hold at most fixesShare lanes: the lane cap - 1, or the one
@@ -62,9 +62,9 @@
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
 //      for the next fixes hand-over, which closes to give it that lane (rotate.mjs standingClose).
-//      A lone urgent item (dispatch/urgent-hotfix.mjs loneUrgent: one waiting, no urgent orchestrator, no
+//      A lone urgent item (urgent-hotfix.mjs loneUrgent: one waiting, no urgent orchestrator, no
 //      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
-//      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (dispatch/urgent-hotfix.mjs
+//      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.mjs
 //      hotfixLanes) counts as a running urgent session, in the lanes, in the share and against an
 //      `alone` topic (RISA-1741); an idle urgent row with a stranded claim waiting counts as planned.
 //      A parked standing topic (facts.parked, RISA-1569) doesn't start: one that closed with
@@ -97,27 +97,18 @@
 //      planned, and was started nine times). A standing topic is never one.
 //   9. The work switch off (machine.mjs; facts.work): no start and no plan,
 //      each planned, to-write and replan row's reason naming it (reopens still happen).
-//  10. A row flagged `design` (RISA-1412) starts only on a design review's go for its
-//      current plan: its row's review hash matches the plan text's (facts.design, the
-//      dispatcher's `plans show`). Checked after its own blocks (question, After, plan
-//      worktree) and before the lane's (slot, alone, hot files), so its reason names
-//      the review as soon as the review is what it waits on (designBlock).
+//  10. Retired: a `design` row once waited on a design review's go; it starts on
+//      its landed plan like any row (skeptic-placement, RISA-2207).
 //
 // Hot files collide when a prefix of one topic starts with a prefix of the
 // other, as plain text (`loops/session` and
 // `loops/session.sh`); a topic with no hot files collides with nothing.
 
-import { fromHere, holdsTopic, isLateCard } from "./asks.mjs";
-import { branchKinds, toolCmd } from "./config.mjs";
-import { WORK_VAR } from "./machine.mjs";
-import {
-  URGENT_TOPIC,
-  hotfixLanes,
-  loneUrgent,
-  strandedClaims,
-  urgentWaiting,
-} from "./dispatch/urgent-hotfix.mjs";
-import { DEFAULT_WAVE_MIN, goText } from "./dispatch/wave-min.mjs";
+import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
+import { branchKinds, toolCmd } from "../config.mjs";
+import { WORK_VAR } from "../machine.mjs";
+import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
+import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 
 export { URGENT_TOPIC };
 
@@ -131,7 +122,7 @@ export const DISPATCH_SESSION = "dispatch";
 export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
-/** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, the wave minimum (dispatch/wave-min.mjs). */
+/** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, the wave minimum (wave-min.mjs). */
 export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: DEFAULT_WAVE_MIN };
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. @param {number} prds */
 export const fixesShare = (prds) => (prds > 1 ? prds - 1 : 1);
@@ -165,28 +156,24 @@ export const SHARE_WHY = "fixes topics hold";
  *   caps?: Partial<typeof DEFAULT_CAPS>, now?: number, machine?: string,
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
- *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun>,
- *   waveGo?: Record<string, import("./dispatch/wave-min.mjs").WaveGo>,
- *   urgentItems?: import("./dispatch/urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
+ *   parked?: Record<string, StandingRun>,
+ *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
+ *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
  *   reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
  *   machine: this machine's name: only its asks are the dispatcher's own (asks.mjs fromHere, RISA-1798);
- *   design: each planned `design` row's plan hash and whether its latest design review found findings;
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
- *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (dispatch/wave-min.mjs);
- *   urgentItems: the urgent topic's triaged and in-progress items with their notes (dispatch/urgent-hotfix.mjs);
+ *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
+ *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.mjs);
  *   waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
  * @typedef {{ items: string[], by: string[], parked?: boolean }} StandingRun
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
  *   running topics that held hot files then; parked: it closed with those items untouched
- * @typedef {{ hash: string | null, findings?: boolean }} DesignFact
- *   hash: the plan text's (skeptics.mjs planHash; null: no plan text); findings: the topic's latest design
- *   record is findings for this plan (designFindings)
  * @typedef {{ topic?: string, why: string }} Reason
  * @typedef {{ action: "start" | "plan" | "hotfix" | "reopen" | "ask" | "resume" | "none", topic?: string,
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
  *   item?: string, name?: string, counted?: false, reasons: Reason[] }} Pick
  *   counted: false on the planned reopen of a lander topic's closer (rule 2): neither counted nor limited;
- *   hotfix: a lone urgent item's (item) hotfix, named name (dispatch/urgent-hotfix.mjs loneUrgent)
+ *   hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.mjs loneUrgent)
  */
 
 const asTime = (/** @type {number | string | null | undefined} */ t) =>
@@ -311,55 +298,6 @@ export function spentRow(row, worktrees = []) {
 export const openQuestions = (asks) =>
   asks.filter((a) => holdsTopic(/** @type {any} */ (a)) && a.session !== KEEP_SESSION);
 
-/** The reason a design row waits on its review starts so (designNotes reads it back). */
-export const DESIGN_WHY = "design review:";
-
-/**
- * Whether a topic's latest design record (of RECORDS, oldest first: skeptics.mjs listRecords)
- * is findings for the plan whose hash is HASH. A record with no plan hash (one recorded
- * before records kept it) counts for any plan.
- * @param {{ kind: string, verdict: string, planHash?: string | null }[]} records @param {string | null} hash
- */
-export function designFindings(records, hash) {
-  const last = records.filter((r) => r.kind === "design").at(-1);
-  return last?.verdict === "findings" && (!last.planHash || last.planHash === hash);
-}
-
-/**
- * Why ROW, flagged `design`, may not start yet (RISA-1412), or null: it may when its row's
- * review is a go for the current plan (FACT's hash). A row without the flag: null.
- * @param {{ topic: string, flags?: string[], review?: { hash: string } }} row
- * @param {DesignFact | undefined} fact
- */
-export function designBlock(row, fact) {
-  if (!(row.flags ?? []).includes("design")) return null;
-  if (row.review && fact?.hash && row.review.hash === fact.hash) return null;
-  if (fact?.findings) return `${DESIGN_WHY} findings, back to the planner`;
-  return `${DESIGN_WHY} no go for its current plan (${toolCmd.prd} prompt skeptic design --topic ${row.topic})`;
-}
-
-/**
- * The messages for the project's backlog session about design topics waiting only on their
- * review (REASONS: the pick's; a design reason is its row's whole block), one per topic and
- * plan hash (a findings verdict is its own), none already in SENT (topic → the key sent).
- * Pure: the dispatcher sends them and records each key.
- * @param {Reason[]} reasons @param {Record<string, DesignFact>} [design] @param {Record<string, string>} [sent]
- * @returns {{ topic: string, key: string, text: string }[]}
- */
-export function designNotes(reasons, design = {}, sent = {}) {
-  return reasons.flatMap(({ topic, why }) => {
-    if (!topic || !why.startsWith(DESIGN_WHY)) return [];
-    const fact = design[topic];
-    const hash = fact?.hash ?? "no-plan";
-    const key = fact?.findings ? `${hash} findings` : hash;
-    if (sent[topic] === key) return [];
-    const text = fact?.findings
-      ? `${topic}'s design review found findings in its plan (${hash}): send them back to its planner (${toolCmd.backlog} prd set ${topic} flags+=replan) or to the user; ${toolCmd.prd} skeptic list --topic ${topic} has the verdict.`
-      : `${topic} is a design topic waiting only on its design review (plan ${hash}): have a fresh Opus reviewer, never its planner, run ${toolCmd.prd} prompt skeptic design --topic ${topic} --evidence <file>, and record its verdict with the --hash the brief prints.`;
-    return [{ topic, key, text }];
-  });
-}
-
 /** The topics running in FACTS: a prd/ worktree's, or a row whose state is `running`. @param {PickFacts} facts */
 export function runningTopics(facts) {
   return new Set([
@@ -440,7 +378,7 @@ export function parkedBlock(row, run, running) {
 
 /** @param {PickFacts} facts @returns {Pick} */
 export function pick(facts) {
-  // An idle urgent row with a stranded claim waiting (dispatch/urgent-hotfix.mjs) is planned: it has work.
+  // An idle urgent row with a stranded claim waiting (urgent-hotfix.mjs) is planned: it has work.
   const urgentStranded = facts.urgentItems ? urgentWaiting(facts).length : 0;
   // A planned urgent row's waiting count has only its triaged items: its stranded claims are
   // startable work too (RISA-2175). An idle row turned planned counts them in `waiting` already.
@@ -648,8 +586,6 @@ export function pick(facts) {
         : `its plan worktree ${plan.name} is still there (rm or tidy removes it)`;
     }
     if (checkout && sessions.get(checkout.session)?.live) return `its planner ${checkout.session} is live`;
-    const design = designBlock(r, facts.design?.[r.topic]);
-    if (design) return design;
     if (!slotFree)
       return `no free slot (${lanesHeld} of ${caps.prds} running)${urgent(r) ? ": the next fixes hand-over gives it a lane" : ""}`;
     if (standing(r) && !urgent(r) && fixesHeld >= share)
@@ -668,10 +604,16 @@ export function pick(facts) {
     const outside = standing(r) ? outsideWaits(r, facts.waited) : [];
     if (outside.length && startable(r) <= 0)
       return `nothing startable: its waiting item${outside.length === 1 ? "" : "s"} wait${outside.length === 1 ? "s" : ""} outside it (${outside.join("; ")}); the wait's end or a new item starts it`;
+    // A held `by` topic runs only because its prd/ worktree is there (RISA-2227): rm frees it.
+    const heldNote = (/** @type {string[]} */ by) =>
+      by
+        .filter((t) => flags(byTopic.get(t)).includes("hold"))
+        .map((t) => ` (held: \`risa rm ${t}\` frees its hot files, its hold kept)`)
+        .join("");
     const by = parkedBlock(r, facts.parked?.[r.topic], running);
     if (by) {
       const n = r.waiting ?? 0;
-      return `parked: its ${n} waiting item${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} on ${by.join(", ")}'s hot files (it closed with nothing runnable; a new item or ${by.length === 1 ? `${by[0]} ending` : "one of them ending"} starts it)`;
+      return `parked: its ${n} waiting item${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} on ${by.join(", ")}'s hot files (it closed with nothing runnable; a new item or ${by.length === 1 ? `${by[0]} ending` : "one of them ending"} starts it)${heldNote(by)}`;
     }
     return null;
   };

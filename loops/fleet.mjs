@@ -21,7 +21,7 @@
 // shows each project's account budget line, and model-set budgets under Decided for you.
 // `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
-// `ready`: each repo's readiness on this machine (ready.mjs). `machines`: each machine's
+// `ready`: each repo's readiness on this machine (dispatch/ready.mjs). `machines`: each machine's
 // record (fleet-machine.mjs), one past its 60 minutes marked stale, and `machines drop`
 // (with `digest drop`) deletes one hub row by name, refusing a kind not on the hub, a hub
 // that can't serve, no such row and one written inside its stale limit; `claims`: the claims
@@ -124,7 +124,7 @@ import { HubDown, HubOld } from "./hub-db.mjs";
 import { dropRecord, listRecords } from "./hub-records.mjs";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "./live-backend.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
-import { readyCli } from "./ready.mjs";
+import { readyCli } from "./dispatch/ready.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { checkFable, getRecord } from "./skeptics.mjs";
 

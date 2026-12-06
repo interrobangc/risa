@@ -14,7 +14,7 @@ import {
   remoteNamesOf,
   workOffWhy,
 } from "./keep-alive.mjs";
-import { CAPTAINS } from "./captain.mjs";
+import { CAPTAINS } from "../captain.mjs";
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const decide = (facts = {}) => keepAliveDecision({ processes: [], now: NOW, ...facts });

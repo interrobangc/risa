@@ -1,29 +1,21 @@
 // The dispatcher's facts (moved from loops/dispatch.mjs): superseded sessions, the push
-// lines, the worktrees, the facts builder every tick reads (gather), and the design step.
+// lines, the worktrees and the facts builder every tick reads (gather).
 import { execFileSync } from "node:child_process";
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks.mjs";
 import { thisMachine } from "../live-backend.mjs";
-import {
-  DISPATCH_SESSION,
-  designFindings,
-  designNotes,
-  standingMemory,
-  waitedItems,
-} from "../dispatch-pick.mjs";
+import { standingMemory, waitedItems } from "./dispatch-pick.mjs";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "../job.mjs";
 import { live as liveWait } from "../job-watch-rules.mjs";
-import { listRecords, planHash } from "../skeptics.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { workSwitch } from "../machine.mjs";
 import { idleOf } from "../finish.mjs";
 import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
-import { readLoadGate } from "../load-gate.mjs";
-import { createMessage, ownMailbox } from "../messages.mjs";
+import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../host.mjs";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
@@ -40,13 +32,11 @@ import {
   wrappedAs,
   writeRecord,
 } from "../sessions.mjs";
-import { backlogIds, branchKinds, inboxStore, loadConfig, toolCmd } from "../config.mjs";
-import { HERE } from "./base.ts";
-import { positive, prdCapOf, readState, updateState } from "./state.ts";
+import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config.mjs";
+import { positive, prdCapOf, readState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.mjs";
-import type { DesignFact, Pick } from "../dispatch-pick.mjs";
 
 /**
  * The earlier sessions a launch of SESSION supersedes (RISA-1249): its record's pid while
@@ -417,7 +407,6 @@ export function gather(
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
-      design: readBacklog ? designFacts(p, rows, env) : {},
       waited: waitedOf(p.main, env),
     },
   };
@@ -462,72 +451,6 @@ function startingUnrecorded(sessions: string, recorded: Set<string>) {
     .filter((name) => !recorded.has(name) && isSessionName(name) && pendingPid(sessions, name) !== null);
 }
 
-/**
- * Each planned `design` row's plan hash (the text `plans show` prints, as the design brief
- * and `skeptic record` hash it) and whether its latest design record is findings for that
- * plan: the pick's facts for its design gate (RISA-1412).
- */
-function designFacts(
-  p: ReturnType<typeof pathsOf>,
-  rows: { topic: string; state: string; flags?: string[] }[],
-  env: NodeJS.ProcessEnv,
-) {
-  const out: Record<string, DesignFact> = {};
-  const dir = env.RISA_SKEPTIC_DIR || join(p.loops, ".skeptic");
-  for (const r of rows) {
-    if (r.state !== "planned" || !r.flags?.includes("design")) continue;
-    let text = null;
-    try {
-      text = execFileSync(
-        process.execPath,
-        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", r.topic, "plan"],
-        {
-          cwd: p.main,
-          env,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-          timeout: 30_000,
-        },
-      );
-    } catch {
-      /* no plan text: no go can match */
-    }
-    const hash = text?.trim() ? planHash(text) : null;
-    out[r.topic] = { hash, findings: designFindings(listRecords(dir, { topic: r.topic }), hash) };
-  }
-  return out;
-}
-
-/**
- * The design topics waiting only on their review (the pick's reasons): one message to this
- * project's backlog session (its own mailbox) per topic and plan hash, findings its own, the
- * key kept in the state so a tick never repeats it (RISA-1412). Returns the lines it printed.
- */
-/** This machine's name, as home.mjs machineName has it (not loaded here: see designStep). */
+/** This machine's name, as home.mjs machineName has it (home.mjs is not loaded here). */
 export const machineOf = (env: NodeJS.ProcessEnv) =>
   env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
-
-export function designStep(
-  p: ReturnType<typeof pathsOf>,
-  choice: Pick,
-  facts: { design?: Record<string, DesignFact> },
-  { dryRun, env, now }: { dryRun: boolean; env: NodeJS.ProcessEnv; now: number },
-) {
-  const sent = readState(p.state).designSent ?? {};
-  const notes = designNotes(choice.reasons, facts.design, sent);
-  if (!notes.length) return [];
-  if (dryRun) return notes.map((n) => `design: would tell the backlog session: ${n.text}`);
-  // The project's store name (peers.mjs storeNameOf) and this machine's (home.mjs machineName),
-  // without loading either module: home.mjs loads only for a project with `inbox`.
-  const config = loadConfig({ env }).config;
-  const store = inboxStore(config);
-  const project = store ? store.file.replace(/\.md$/, "") : config.name;
-  const from = { project, machine: machineOf(env), session: DISPATCH_SESSION };
-  const lines = [];
-  for (const n of notes) {
-    createMessage(ownMailbox(p.main, env), { from, to: project, text: n.text, now });
-    updateState(p.state, (s) => void ((s.designSent ??= {})[n.topic] = n.key));
-    lines.push(`design: told the backlog session: ${n.text}`);
-  }
-  return lines;
-}

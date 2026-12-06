@@ -191,7 +191,7 @@ const FINISH_LOOPS = {
     "cross.mjs",
     "check-plan.mjs",
     "codex-review.mjs",
-    "load-gate.mjs",
+    "dispatch/load-gate.mjs",
     "run-log.mjs",
     "host.mjs",
     "machine.mjs",
@@ -273,6 +273,9 @@ describe("prd finish", () => {
       BACKLOG_BY: "",
       TMPDIR: root,
       SAMPLE_STACK_STATE: join(root, "stack-state"),
+      // A claude name no process runs: finish's scan for unrecorded sessions in the worktree
+      // reads no cwds (an lsof per live claude took seconds on a busy machine, RISA-2202).
+      RISA_CLAUDE_BIN: "claude-stub",
     };
     mkdirSync(String(env.SAMPLE_STACK_STATE));
     git(main, "add", ".");
@@ -288,14 +291,17 @@ describe("prd finish", () => {
   }, 60_000);
   afterAll(() => removeTemp(root));
 
-  it("--dry-run records no rescue; acting records one", () => {
+  it("--dry-run records no rescue", () => {
     const dry = finish(["doc", "--dry-run"]);
     expect(dry.status, dry.stderr).toBe(0);
     expect(dry.stdout).toMatch(/^finish doc: act: /);
     expect(rescues()).toEqual([]);
+  }, 60_000);
+
+  it("acting records one rescue", () => {
     const r = finish(["doc"]);
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
     expect(rescues()).toHaveLength(1);
     expect(rescues()[0]).toMatchObject({ command: "finish", evidence: "finish doc" });
-  });
+  }, 60_000);
 });

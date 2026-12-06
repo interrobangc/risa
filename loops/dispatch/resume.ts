@@ -15,7 +15,7 @@ import {
 } from "../finish.mjs";
 import { doneFlags, landedTopics } from "../landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../land-idle.mjs";
-import { workOffWhy } from "../keep-alive.mjs";
+import { workOffWhy } from "./keep-alive.mjs";
 import { listHubRecords, putHubRecord } from "../hub-kinds.mjs";
 import {
   PIN_BUMP_KIND,

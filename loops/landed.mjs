@@ -62,6 +62,8 @@
 //       planLeft). A plan file of - reads stdin.
 //   node landed.mjs done-flags <topic>        stdin: `backlog prd list
 //       --json`; prints the flags to set (exit 0), or why not (exit 1)
+//   node landed.mjs held <topic>              stdin: `backlog prd list --json`;
+//                                      exit 0 when the topic's row is flagged hold
 //   node landed.mjs items-left        stdin: the items' JSON; prints the ids
 //                                      left (exit 1), or nothing (exit 0)
 //   node landed.mjs work-left         stdin: the items' JSON; prints the ids of
@@ -394,6 +396,10 @@ if (isMain(import.meta.url)) {
       process.exit(1);
     }
     console.log(d.flags.join(","));
+  } else if (cmd === "held") {
+    /** @type {{ topic: string, flags: string[] }[]} */
+    const rows = JSON.parse(readFileSync(0, "utf8"));
+    process.exit(rows.find((r) => r.topic === args[0])?.flags.includes("hold") ? 0 : 1);
   } else if (cmd === "items-left") {
     const left = itemsLeft(JSON.parse(readFileSync(0, "utf8")));
     if (left.length) {
@@ -409,7 +415,7 @@ if (isMain(import.meta.url)) {
     }
   } else {
     console.error(
-      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | items-left | work-left",
+      "usage: landed.mjs tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | held <topic> | items-left | work-left",
     );
     process.exit(2);
   }

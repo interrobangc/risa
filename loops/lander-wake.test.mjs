@@ -281,6 +281,13 @@ describe("the wake", () => {
     expect(f.read().exceptions[0].wakes).toEqual(["w1"]);
   }, 60_000);
 
+  it("tells the wake to end with its job result line after its resolve, and after a refused one (RISA-2201)", () => {
+    const p = wakeSeam.wakePrompt("crust", { id: "e1", case: "red-check", slice: 1 });
+    const end = p.slice(p.lastIndexOf("--by ask"));
+    expect(end).toMatch(/refused/);
+    expect(end).toContain("Job result: <id>");
+  });
+
   it("draining or limited: no wake starts and the exception stays open", async () => {
     for (const drain of ["draining", "limited"]) {
       const f = fixture();
@@ -326,6 +333,37 @@ describe("resolve", () => {
     await stepWave("crust", f.deps);
     expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
     expect(f.started.filter((s) => s.cmd.includes("check"))).toEqual([]);
+  }, 60_000);
+
+  it("pass on a review-finding stands only on the head Codex reviewed; retry is taken either way", async () => {
+    const f = fixture();
+    const reviewFinding = (/** @type {string | null} */ head) => {
+      const w = applyResult(
+        f.read(),
+        { kind: "raise", case: "review-finding", slice: null, evidence: { why: "2 findings" }, head },
+        {},
+        T0 + 1000,
+      );
+      writeWave(w, f.hub);
+      return w.exceptions[w.exceptions.length - 1].id;
+    };
+    const reviewed = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
+    // A fix committed after Codex's review: pass is refused, nothing changed.
+    const moved = reviewFinding(reviewed);
+    writeFileSync(join(f.topicDir, "fix.txt"), "fixed\n");
+    git(f.topicDir, ["add", "-A"]);
+    git(f.topicDir, ["commit", "-q", "-m", "fix the finding"]);
+    expect(await resolve(["crust", moved, "--by", "pass"], f.deps)).toBe(1);
+    expect(f.read().landing.codex).toBeNull();
+    expect(f.read().exceptions.find((/** @type {any} */ e) => e.id === moved).state).toBe("open");
+    // No head recorded: refused the same way.
+    expect(await resolve(["crust", reviewFinding(null), "--by", "pass"], f.deps)).toBe(1);
+    expect(await resolve(["crust", moved, "--by", "retry"], f.deps)).toBe(0);
+    // The head Codex reviewed is the worktree's: pass stands; retry is taken too.
+    const now = gitOut(f.topicDir, ["rev-parse", "HEAD"]);
+    expect(await resolve(["crust", reviewFinding(now), "--by", "pass"], f.deps)).toBe(0);
+    expect(f.read().landing.codex).toBe("pass");
+    expect(await resolve(["crust", reviewFinding(now), "--by", "retry"], f.deps)).toBe(0);
   }, 60_000);
 
   it("retry: the same step runs again (a check job)", async () => {

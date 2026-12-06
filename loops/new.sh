@@ -246,7 +246,7 @@ if [[ $kind == slice ]] && ! ((restart || continuing)); then
   fi
 fi
 
-# The load gate (load-gate.mjs): a slice waits while the machine is busy (at
+# The load gate (dispatch/load-gate.mjs): a slice waits while the machine is busy (at
 # most RISA_LOAD_WAIT, then it goes ahead); a PRD started by hand only warns.
 if [[ $kind == slice ]]; then
   RISA_LOAD_LANE=light load_gate_wait "slice $topic-$n"

@@ -71,8 +71,8 @@ import {
 } from "./asks.mjs";
 import { backlogIds, loadConfig, storeNameOf } from "./config.mjs";
 import { coordinatorLiveIn } from "./coordinator-live.mjs";
-import { DISPATCH_SESSION } from "./dispatch-pick.mjs";
-import { START_GRACE_MS } from "./keep-alive.mjs";
+import { DISPATCH_SESSION } from "./dispatch/dispatch-pick.mjs";
+import { START_GRACE_MS } from "./dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
 import { pinRequestName } from "./landing/pin-bump.ts";
 import { createMessage, ownMailbox } from "./messages.mjs";

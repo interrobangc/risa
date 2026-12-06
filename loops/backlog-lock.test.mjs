@@ -20,6 +20,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -232,8 +233,14 @@ describe("with_backlog_lock over a stale lock", () => {
     while (tries() < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
     expect(tries()).toBeGreaterThanOrEqual(2);
     expect(existsSync(owner)).toBe(true);
-    // The taker lets go; the waiter takes the still-stale lock over.
-    rmSync(guard, { recursive: true, force: true });
+    // The taker lets go the way _drop_guard does: its owner file, then the folder,
+    // tolerating a waiter's guard renamed in between (RISA-1804).
+    rmSync(owner);
+    try {
+      rmdirSync(guard);
+    } catch (e) {
+      if (e.code !== "ENOTEMPTY" && e.code !== "ENOENT" && e.code !== "EEXIST") throw e;
+    }
     expect(await done).toEqual({ status: 0, err: "" });
     expect(log()).toEqual(["in a", "out a"]);
     expect(existsSync(lock)).toBe(false);

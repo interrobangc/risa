@@ -135,7 +135,7 @@
       "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, the load gate, jobs and waits, and the watchdog.",
       "modules": [
         "loops/autostart.mjs",
-        "loops/dispatch-pick.mjs",
+        "loops/dispatch/dispatch-pick.mjs",
         "loops/dispatch.mjs",
         "loops/dispatch/autostart.ts",
         "loops/dispatch/base.ts",
@@ -166,7 +166,7 @@
         "loops/job-tick.mjs",
         "loops/job-watch-rules.mjs",
         "loops/job.mjs",
-        "loops/keep-alive.mjs",
+        "loops/dispatch/keep-alive.mjs",
         "loops/lander-exceptions.mjs",
         "loops/lander-land.mjs",
         "loops/lander-measure.mjs",
@@ -178,8 +178,8 @@
         "loops/lander-store.mjs",
         "loops/lander-wake.mjs",
         "loops/lander.mjs",
-        "loops/load-gate.mjs",
-        "loops/ready.mjs",
+        "loops/dispatch/load-gate.mjs",
+        "loops/dispatch/ready.mjs",
         "loops/dispatch/urgent-hotfix.mjs",
         "loops/dispatch/wave-min.mjs"
       ]

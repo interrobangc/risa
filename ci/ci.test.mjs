@@ -446,10 +446,56 @@ describe("ci run", () => {
     expect(w.lines[0]).not.toMatch(/already running/);
   });
 
-  it("reads a push that starts no run as unknown", async () => {
-    const w = world({ afterPush: [] });
-    expect(await request(w)).toBe(EXIT.unknown);
-    expect(w.lines.at(-1)).toMatch(/no run started/);
+  describe("a push whose run doesn't start: one dispatch on the ref (RISA-2013)", () => {
+    const DISPATCH = `gh workflow run CI --ref ${REF}`;
+    /** A world whose push starts no run; the dispatch answers DISPATCHED and then lists RUNS. */
+    function lateWorld(
+      /** @type {{ ok: boolean, out: string, err?: string }} */ dispatched,
+      /** @type {any[]} */ runs = [],
+    ) {
+      const w = world({ afterPush: [] });
+      const gh = w.io.gh;
+      let after = false;
+      w.io.gh = (args) => {
+        if (args[0] === "workflow") {
+          w.calls.push(`gh ${args.join(" ")}`);
+          after = dispatched.ok;
+          return dispatched;
+        }
+        if (after && args[1] === "list") return { ok: true, out: JSON.stringify(runs) };
+        return gh(args);
+      };
+      return w;
+    }
+
+    it("follows the run the dispatch starts to its verdict", async () => {
+      const w = lateWorld({ ok: true, out: "" }, [{ ...running, databaseId: 8 }]);
+      expect(await request(w)).toBe(EXIT.green);
+      expect(w.calls.filter((c) => c === DISPATCH)).toHaveLength(1);
+      expect(w.calls).toContain("gh run view 8 --json status,conclusion,url,attempt");
+      expect(w.lines.join("\n")).toMatch(/verdict: green/);
+    });
+
+    it.each([
+      ["no run appears after it", { ok: true, out: "" }, /a dispatch was tried; the ref/],
+      [
+        "it fails",
+        { ok: false, out: "", err: "could not find any workflows named CI" },
+        /a dispatch was tried: could not find any workflows named CI/,
+      ],
+    ])("reads it as unknown when %s", async (_name, dispatched, names) => {
+      const w = lateWorld(dispatched);
+      expect(await request(w)).toBe(EXIT.unknown);
+      expect(w.calls.filter((c) => c === DISPATCH)).toHaveLength(1);
+      expect(w.lines.at(-1)).toMatch(new RegExp(`no run started for ${REF}`));
+      expect(w.lines.at(-1)).toMatch(names);
+    });
+
+    it("never dispatches when the push's run starts in time", async () => {
+      const w = world();
+      expect(await request(w)).toBe(EXIT.green);
+      expect(w.calls.some((c) => c.startsWith("gh workflow"))).toBe(false);
+    });
   });
 
   it("finds its run when GitHub's --branch listing lags behind the unfiltered one (RISA-1700)", async () => {
@@ -513,6 +559,47 @@ describe("a run cancelled after its verdict job finished (RISA-2025)", () => {
       verdict: null,
       run: null,
     });
+  });
+});
+
+describe("a followed run cancelled by a newer run of the same commit (RISA-2017)", () => {
+  /** A world where run 7 completes cancelled with no verdict and AFTER also lists on the ref. */
+  function cancelWorld(/** @type {any[]} */ after) {
+    const w = world({ afterPush: [running, ...after] });
+    const gh = w.io.gh;
+    w.io.gh = (args) => {
+      if (args[1] === "view") {
+        w.calls.push(`gh ${args.join(" ")}`);
+        const status =
+          args[2] === "7"
+            ? { status: "completed", conclusion: "cancelled" }
+            : { status: "completed", conclusion: "success" };
+        return { ok: true, out: JSON.stringify(status) };
+      }
+      if (args[1] === "download" && args[2] === "7") return { ok: false, out: "" };
+      return gh(args);
+    };
+    return w;
+  }
+  const later = { createdAt: "2026-11-22T10:01:00Z" };
+
+  it("follows the newer run on the ref and commit to its green verdict", async () => {
+    const w = cancelWorld([{ ...running, ...later, databaseId: 8 }]);
+    expect(await request(w)).toBe(EXIT.green);
+    expect(w.calls).toContain("gh run view 8 --json status,conclusion,url,attempt");
+    expect(w.lines.join("\n")).toMatch(/run 7 was cancelled by run 8/);
+    expect(w.lines.join("\n")).toMatch(/verdict: green/);
+  });
+
+  it.each([
+    ["no other run of the commit", []],
+    ["only a newer run of another commit", [{ ...running, ...later, databaseId: 8, headSha: OTHER }]],
+    ["only an older run of the commit", [{ ...running, databaseId: 6, createdAt: "2026-11-22T09:00:00Z" }]],
+  ])("still reads the cancel as unknown with %s", async (_name, after) => {
+    const w = cancelWorld(after);
+    expect(await request(w)).toBe(EXIT.unknown);
+    expect(w.lines.at(-1)).toMatch(/the run was cancelled/);
+    expect(w.calls.some((c) => /run view [68] /.test(c))).toBe(false);
   });
 });
 

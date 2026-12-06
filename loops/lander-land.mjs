@@ -127,6 +127,26 @@ export function topicHead(topic, deps) {
   return { local, origin, relation, why: null };
 }
 
+/**
+ * An earlier codex event (newest first in MINE) on the wave's PR and the topic branch's current
+ * head: review.sh writes one `--once` per PR and head, so a second job on them writes none
+ * (RISA-2264). A moved branch matches none, and its finding keeps no head.
+ * @param {any} wave @param {any} f @param {any} deps @param {any[]} mine
+ */
+function onHead(wave, f, deps, mine) {
+  const pr = /PR #(\d+)/.exec(prOf(wave) ?? "")?.[1] ?? null;
+  let head = f.topicHead?.local ?? null;
+  if (!head) {
+    const r = deps.git(
+      ["rev-parse", "--verify", "--quiet", `refs/heads/${prdOf(deps, wave.topic)}^{commit}`],
+      deps.topicDir(wave.topic),
+    );
+    head = r.status === 0 ? r.stdout.trim() : null;
+  }
+  if (!head) return undefined;
+  return mine.find((x) => x.head === head && (pr === null || String(x.pr) === pr));
+}
+
 /** The job facts: a refused landing's cause and why, Codex's findings. */
 function jobFacts(/** @type {any} */ wave, /** @type {any} */ f, /** @type {any} */ deps) {
   const land = wave.jobs?.land?.id;
@@ -148,12 +168,14 @@ function jobFacts(/** @type {any} */ wave, /** @type {any} */ f, /** @type {any}
   }
   if (wantCodex && codex) {
     const since = startOf(wave, codex);
-    const e = [...list]
-      .reverse()
-      .find((x) => x?.kind === "codex" && x.topic === wave.topic && (!since || String(x.time) >= since));
+    const mine = [...list].reverse().filter((x) => x?.kind === "codex" && x.topic === wave.topic);
+    const e =
+      mine.find((x) => !since || String(x.time) >= since) ??
+      (since ? onHead(wave, f, deps, mine) : undefined);
     jobs[codex] = {
       ...jobs[codex],
       why: e ? `${e.findings ?? "?"} findings on ${e.head ?? "the head"} (PR ${e.pr ?? "?"})` : null,
+      head: e?.head ?? null,
     };
   }
   return { jobs };

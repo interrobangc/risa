@@ -12,7 +12,9 @@
 //                                     The dispatcher's own sessions (--session dispatch…) are exempt
 //   ask … --waits --card [--no-wait]  file a question as its topic's card (needs --topic; not with
 //                                     --report, --decided or --defaults): the record gets `card: true`;
-//                                     --no-wait (a no-card-wait row) adds `unwaited: true`
+//                                     --no-wait (a no-card-wait row) adds `unwaited: true`;
+//                                     refused while the topic's card waits or was answered
+//                                     with a go, unless its row is flagged `replan`
 //   ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>
 //                                     file what a skeptic decided: settled, never pushed, listed
 //                                     under "decided for you"
@@ -192,6 +194,7 @@ import {
   validateAsk,
 } from "./asks.mjs";
 import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
+import { prdRows, secondCard } from "./card-gate.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { waitAsk, watchAsks } from "./asks-listen.mjs";
 import { coordinatorLiveIn } from "./coordinator-live.mjs";
@@ -397,6 +400,30 @@ async function ask(argv) {
   };
   // Everything that can refuse the question comes first: using the record spends it.
   const { chose } = validateAsk(input);
+  if (input.card) {
+    // One card per topic: a reopened planner plans to its answered card (card-gate.mjs).
+    const rows = () => {
+      try {
+        return prdRows(process.cwd());
+      } catch (e) {
+        return fail(`${e instanceof Error ? e.message : e}; nothing was filed`);
+      }
+    };
+    let why = null;
+    try {
+      why = secondCard(dir, input.topic, { rows });
+    } catch (e) {
+      // A hub out of reach: createAsk queues the card here (asks-queue.mjs), unless this
+      // machine's queue already holds one for the topic (RISA-2265).
+      if (!hubOut(e)) throw e;
+      const held = queueEntries(dir).find(
+        (x) => !x.hubId && x.refused == null && x.doc?.card === true && x.doc?.topic === input.topic,
+      );
+      if (held)
+        why = `${input.topic}'s card is already queued here as ${held.id}: it is filed when the hub is back; nothing was filed`;
+    }
+    if (why) fail(why);
+  }
   const skeptic = kind === "question" ? spendVerdict(opts, input, chose) : null;
   const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
   const headless = kind === "question" && !opts.decided && askerHeadless(dir, session);

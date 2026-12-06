@@ -1,11 +1,11 @@
 // The overlay (fleet-overlay.mjs, RISA-794) and the account budget (fleet-budget.mjs
 // applyBudget, RISA-1170): applyRanks and applyBudget as unit cases, each also run through
-// the real pick to show the start it changes (prior art: dispatch-pick.test.mjs); ranksNow
+// the real pick to show the start it changes (prior art: dispatch/dispatch-pick.test.mjs); ranksNow
 // on a stand-in store; and the tick's call in this process with a stand-in home and fleet
 // module (as fleet-asks.test.mjs runs the answers step). All projects, topics and machines
 // are fictional; nothing touches a real store or a real Claude.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pick } from "./dispatch-pick.mjs";
+import { pick } from "./dispatch/dispatch-pick.mjs";
 import { BUDGET_FILE, applyBudget, budgetsNow, digestsNow } from "./fleet-budget.mjs";
 import { applyRanks, ranksNow } from "./fleet-overlay.mjs";
 import { RANKS_FILE } from "./fleet-records.mjs";

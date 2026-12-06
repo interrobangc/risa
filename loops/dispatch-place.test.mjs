@@ -46,7 +46,7 @@ import { DIGEST_V } from "./fleet-digest.mjs";
 import { machineFileFor } from "./fleet-machine.mjs";
 import { awayFacts, hereOf, placeTick, queueNow } from "./fleet-queue.mjs";
 import { HOMES_FILE, homeTick } from "./home.mjs";
-import { readinessOf } from "./ready.mjs";
+import { readinessOf } from "./dispatch/ready.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
 // ---- placeTick -----------------------------------------------------------------

@@ -13,7 +13,7 @@
 // note per effect: `rank r4 (opus) holds flavor-3: <why>`. The tick reads the ranks from the
 // store's last fetched copy (ranksNow: no network); RISA_FLEET_RANKS=off turns it off.
 
-import { DEFAULT_CAPS, worktreeKind } from "./dispatch-pick.mjs";
+import { DEFAULT_CAPS, worktreeKind } from "./dispatch/dispatch-pick.mjs";
 import { RANKS_FILE, parseRanks } from "./fleet-records.mjs";
 
 /** The states a hold rank turns into `hold`: the ones a pick could start or plan. */
@@ -22,7 +22,7 @@ const HOLDABLE = new Set(["planned", "to-write", "replan"]);
 /**
  * @typedef {import("./fleet-records.mjs").Rank} Rank
  * @typedef {import("./fleet-records.mjs").Ranks} Ranks
- * @typedef {import("./dispatch-pick.mjs").PickFacts} PickFacts
+ * @typedef {import("./dispatch/dispatch-pick.mjs").PickFacts} PickFacts
  */
 
 /** `rank r4 (opus)`. @param {Rank} r */

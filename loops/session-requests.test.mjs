@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
-import { START_GRACE_MS } from "./keep-alive.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
+import { START_GRACE_MS } from "./dispatch/keep-alive.mjs";
 import { MAX_TEXT, raiseSeq, readSeq } from "./notices.mjs";
 import {
   KEEP_SETTLED_MS,
