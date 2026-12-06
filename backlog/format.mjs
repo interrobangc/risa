@@ -12,7 +12,7 @@
 //      - prd: quick-fixes
 //      - owner: prd/quick-fixes
 //      - commit: 1a2b3c4
-//      - waits: RC-11             (only on a blocked item: the id it waits on)
+//      - waits: RC-11             (only on a blocked item: the item, ask (a<n>) or message (m<n>) it waits on)
 //
 //      Free notes (any Markdown) until the next item.
 import { createHash } from "node:crypto";
@@ -276,16 +276,23 @@ export function addNote(it, a) {
 /** Any project's id, `PREFIX-n`. */
 const ANY_ID = /^[A-Z][A-Z0-9]*-\d+$/i;
 
+/** An ask's or a message's id, `a<n>` or `m<n>`. */
+const ASK_OR_MESSAGE_ID = /^[am]\d+$/i;
+
 /**
  * A `waits` value: any project's id (`PREFIX-n`, upper-cased), this project's (a former
- * id too) normalized; anything else refused.
+ * id too) normalized, or an ask's or a message's id (`a<n>`, `m<n>`, lower-cased); anything
+ * else refused.
  * @param {string} value
  */
 export function checkWaits(value) {
   const v = value.trim();
   if (IDS.is(v)) return normId(v);
+  if (ASK_OR_MESSAGE_ID.test(v)) return v.toLowerCase();
   if (!ANY_ID.test(v))
-    throw new BacklogError(`waits must be an item's id (PREFIX-n, e.g. ${IDS.prefix}12), not "${v}"`);
+    throw new BacklogError(
+      `waits must be an item's id (PREFIX-n, e.g. ${IDS.prefix}12), an ask's (a<n>) or a message's (m<n>), not "${v}"`,
+    );
   return v.toUpperCase();
 }
 
