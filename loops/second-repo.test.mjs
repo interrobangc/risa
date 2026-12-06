@@ -200,7 +200,24 @@ describe("a second repo, from risa init to a landing", () => {
       git(prdDir(), "merge", "-q", "--no-ff", "-m", `chore(${TOPIC}): merge slice 1`, SLICE_BRANCH);
       const tip = git(repo, "rev-parse", PRD_BRANCH);
 
-      // The landing: an open PR whose head is the tip, Codex clean on it, CI green at its tier.
+      // The landing: an open PR whose head is the tip, the wave's code review a go on it
+      // (a topic wave lands on that, not on Codex), CI green at its tier.
+      risa([
+        "skeptic",
+        "record",
+        "--kind",
+        "code",
+        "--verdict",
+        "go",
+        "--why",
+        "the wave's diff holds up",
+        "--topic",
+        TOPIC,
+        "--tip",
+        tip,
+        "--round",
+        "1",
+      ]);
       writeFileSync(
         join(root, "verdict.json"),
         JSON.stringify({
@@ -215,7 +232,6 @@ describe("a second repo, from risa init to a landing", () => {
           failed: { tests: [], files: [], jobs: [] },
         }),
       );
-      const codex = `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: tip, status: "completed" } })} -->`;
       const subject = `feat(${TOPIC}): export the ledger (LEDGER-1)`;
       const out = risa(["land", TOPIC, "-m", subject], repo, {
         RISA_PR_THROWAWAY: "1",
@@ -223,14 +239,6 @@ describe("a second repo, from risa init to a landing", () => {
         GH_PRD_PREFIX: PREFIXES.prd,
         GH_HEAD_REF: PRD_BRANCH,
         PR_HEAD: tip,
-        PR_COMMENTS: JSON.stringify([
-          {
-            author: { login: "chatgpt-codex-connector" },
-            body: codex,
-            createdAt: "2026-01-01T00:00:00Z",
-            updatedAt: "2026-01-01T00:00:00Z",
-          },
-        ]),
         GH_RUN_PREFIX: TIERS.refPrefix,
         GH_CI_SHA: tip,
         GH_CI_TIER: "check",
@@ -238,7 +246,8 @@ describe("a second repo, from risa init to a landing", () => {
         GH_LOG: join(root, "gh.log"),
       });
       expect(out).toContain("tier: tier check (proposed check: a file no rule covers (src/export.c))");
-      expect(out).toContain(`codex: clean on ${tip.slice(0, 7)}`);
+      expect(out).toContain(`code review: go on ${tip.slice(0, 7)}`);
+      expect(out).toContain("codex: not asked (a topic wave; its code review gates it)");
       expect(out).toContain(`check: CI green at check on ${tip.slice(0, 7)} (run 11)`);
       expect(out).toContain(
         `RISA_PR_THROWAWAY: every refusal passed; stopping before the merge. It would push ${TRUNK}`,
