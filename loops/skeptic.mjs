@@ -2,18 +2,23 @@
 // skeptic | prompt skeptic: the skeptic's command line (the store, the
 // checker and the brief are skeptics.mjs).
 //
-//   record --kind ask|land|plan|design|stall|hard --verdict <v> --why "<one line>"
+//   record --kind ask|land|plan|design|stall|hard|code --verdict <v> --why "<one line>"
 //          [--option <the decided option>]                  decide
 //          [--question <text> [--offer <a>]… --defaults|--waits]   ask, hard: what it judged
 //          [--trigger charters|running|sent-back]           hard (Fable's HARD call)
 //          [--tip <full sha> --action force|no-review|"decline <thread>"]   land
 //          [--slice <n> --defaults|--waits]                 stall (--waits: a never-list step, only ask)
+//          [--tip <full sha> --round 1|2]                   code (go, blockers; override: --tip, its
+//                                                          why naming the urgent item's backlog id)
 //          [--topic <t>] [--session <s>]                    prints the id
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
 //   brief plan --topic <t> --evidence <file>               adds the PRD's card (the worktree's
 //                                                          PRD, else plans show's)
 //   brief design --topic <t> --evidence <file>             a design topic's plan review
+//   brief code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]
+//                                                          a topic wave's code review: the card, the plan's
+//                                                          slice headings, git diff --stat <trunk>...<tip>
 //   brief plan|design … --earlier <file>                   a later round: the last one's findings and fixes
 //   brief design … [--by-user]                             prints its round on stderr (RISA-1598); past
 //                                                          the third, refused (exit 1) unless an ask on
@@ -31,6 +36,9 @@
 // findings or conflict clear it. A design record takes --hash <h>, the hash its brief
 // printed: a go whose hash isn't the current plan's is refused and records nothing. It
 // keeps its round; a third findings in a row prints, on stderr, that they're the user's.
+// A code record's and brief's --round must be the tip's (codeRound: 1 for the first review
+// since the topic's last landing, 2 for a tip descending from one since); a round-2 brief
+// after two round-2 blockers is refused, naming the override or a replan.
 // The asks are RISA_ASKS_DIR's, else the .asks beside RISA_SKEPTIC_DIR.
 // The directory is RISA_SKEPTIC_DIR (prd.sh sets the main checkout's
 // .loops/.skeptic). The topic and session default to what prd.sh passes as
@@ -44,6 +52,8 @@ import { designBlock, designFindings } from "./dispatch-pick.mjs";
 import {
   DESIGN_ROUNDS,
   SkepticError,
+  codeBriefRefusal,
+  codeRoundRefusal,
   designRound,
   designRoundCheck,
   formatRecords,
@@ -120,6 +130,7 @@ function record(argv) {
       "here-topic",
       "here-session",
       "hash",
+      "round",
     ],
     ["defaults", "waits"],
   );
@@ -142,7 +153,17 @@ function record(argv) {
         `${topic}'s plan changed since the brief (its hash ${opts.hash}, now ${hash}): nothing recorded; brief a fresh review (${toolCmd.prd} prompt skeptic design --topic ${topic})`,
       );
   }
-  const round = opts.kind === "design" && topic ? designRound(listRecords(dirOf(), { topic })).round : null;
+  if (opts.round != null && opts.kind !== "code") fail("--round is a code verdict's");
+  if (opts.kind === "code" && topic && opts.round != null && /^[0-9a-f]{40}$/.test(opts.tip ?? "")) {
+    const refused = codeRoundRefusal(dirOf(), topic, opts.tip, repoHere(), opts.round);
+    if (refused) fail(`${refused}; nothing recorded`);
+  }
+  const round =
+    opts.kind === "design" && topic
+      ? designRound(listRecords(dirOf(), { topic })).round
+      : opts.kind === "code" && opts.round != null
+        ? Number(opts.round)
+        : null;
   const r = recordVerdict(dirOf(), {
     kind: opts.kind,
     verdict: opts.verdict,
@@ -221,12 +242,47 @@ const prdHere = (topic, config) => {
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 };
 
+/** The checkout this runs in: where a code record's tip is read. */
+const repoHere = () => checkoutRoot(process.cwd()) ?? process.cwd();
+
+/** Git in REPO: its stdout, or null on a failure. */
+const gitOut = (repo, ...args) => {
+  const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout : null;
+};
+
+/**
+ * A code brief's own part: the round checked against the tip's, a third round-2 refused,
+ * and the diff's --stat from the trunk (the local trunk branch, else its origin copy).
+ */
+function codePart(opts, config) {
+  if (!opts.topic) fail("a code brief names its topic: --topic <t>");
+  if (!/^[0-9a-f]{40}$/.test(opts.tip ?? ""))
+    fail("a code brief needs the full tip: --tip $(git rev-parse HEAD)");
+  if (opts.round !== "1" && opts.round !== "2") fail("a code brief names its round: --round 1 or 2");
+  const repo = repoHere();
+  const refused = codeRoundRefusal(dirOf(), opts.topic, opts.tip, repo, opts.round);
+  if (refused) fail(refused);
+  if (opts.round === "2") {
+    const third = codeBriefRefusal(dirOf(), opts.topic);
+    if (third) fail(third);
+  }
+  const trunk = config.branches.trunk;
+  const base = [trunk, `origin/${trunk}`].find(
+    (ref) => gitOut(repo, "rev-parse", "--verify", "-q", ref) != null,
+  );
+  const diffStat = base == null ? null : gitOut(repo, "diff", "--stat", `${base}...${opts.tip}`);
+  if (diffStat == null) fail(`can't read git diff --stat ${trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
+  return { tip: opts.tip, round: Number(opts.round), diffStat };
+}
+
 function brief(argv) {
-  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier"], ["by-user"]);
+  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"], ["by-user"]);
   if (rest.length !== 1)
     fail(
-      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | design --topic <t> --evidence <file>`,
+      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | design --topic <t> --evidence <file> | code --topic <t> --tip <sha> --round 1|2 --evidence <file>`,
     );
+  if ((opts.tip || opts.round) && rest[0] !== "code") fail("--tip and --round are a code brief's");
   if (!opts.evidence) fail("the skeptic's brief needs --evidence <file>");
   let evidence;
   try {
@@ -244,6 +300,7 @@ function brief(argv) {
   }
   // The configured project's rules (RISA_CONFIG, else the repo's risa.json).
   const { config, root } = loadConfig();
+  const code = rest[0] === "code" ? codePart(opts, config) : undefined;
   const plan =
     rest[0] === "design" && opts.topic
       ? {
@@ -251,13 +308,19 @@ function brief(argv) {
           text: planOf(opts.topic, "plan"),
           prd: planOf(opts.topic, "prd"),
         }
-      : rest[0] === "plan" && opts.topic
-        ? { topic: opts.topic, text: null, prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd") }
+      : (rest[0] === "plan" || rest[0] === "code") && opts.topic
+        ? {
+            topic: opts.topic,
+            text: rest[0] === "code" ? planOf(opts.topic, "plan") : null,
+            prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
+          }
         : opts.topic
           ? { topic: opts.topic, text: null }
           : undefined;
   if (rest[0] === "design" && opts.topic) rounds(opts.topic, opts["by-user"]);
-  process.stdout.write(skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier }));
+  process.stdout.write(
+    skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier, code }),
+  );
 }
 
 /** The plan skeptic's checklist, as its brief has it: no evidence (RISA-1661). */

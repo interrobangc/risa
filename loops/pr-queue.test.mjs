@@ -38,6 +38,8 @@ const pr = (env, ...args) =>
       RISA_PR_THROWAWAY: "1",
       GH_LOG: ghLog(),
       RISA_PR_RETRY_SLEEP: "0",
+      // A topic's row (land-fixture's stub answers a standing one by default).
+      PRD_ROW: JSON.stringify({ flags: [] }),
       ...env,
     },
   });

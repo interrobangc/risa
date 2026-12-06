@@ -8,13 +8,18 @@
 //       prints "s1 go: <why>" (exit 0), or the reason it doesn't count (exit 1)
 //   declines --dir D --topic T   one line per decline verdict since the last landing
 //   landed --dir D --topic T     marks the landing, after the merge
+//   code --dir D --topic T --tip SHA --trunk REF --repo PATH [--docs RE]
+//       a topic wave's code review (codeGo): its go or override line (exit 0), or the
+//       refusal naming the review to run (exit 1)
 //
 // The mark is `.landed-<topic>` beside the records; the store's listing ignores it.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 
-import { checkRecord, getRecord, listRecords } from "./skeptics.mjs";
+import { carryRefusal } from "./codex-review.mjs";
+import { toolCmd } from "./config.mjs";
+import { checkRecord, codeRound, getRecord, listRecords } from "./skeptics.mjs";
 
 const markFile = (dir, topic) => join(dir, `.landed-${encodeURIComponent(topic)}`);
 
@@ -73,11 +78,64 @@ export function declinesSince(dir, topic) {
   );
 }
 
+/** What counts as docs for a carried go: Markdown (lib.sh's docs_re). */
+export const MARKDOWN = "\\.md$";
+
+/**
+ * A topic wave's code review on TIP: the topic's code records, newest first, give the
+ * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
+ * TRUNK merges and docs commits since, the code diff the reviewed one), so an older go
+ * never carries past a newer blockers. A go or override passes; blockers or no record
+ * refuses, naming the
+ * review to run and its round (codeRound).
+ * @param {string} dir @param {string} topic @param {string} tip @param {string} trunk
+ * @param {string} repo a checkout holding the tip and the trunk
+ * @param {string} [docs] the docs files' RegExp source (Markdown)
+ * @returns {{ ok: boolean, line: string, record?: any }}
+ */
+export function codeGo(dir, topic, tip, trunk, repo, docs = MARKDOWN) {
+  const short = (sha) => sha.slice(0, 7);
+  const records = listRecords(dir, { topic })
+    .filter((r) => r.kind === "code")
+    .reverse();
+  let found = null;
+  let carried = null;
+  for (const r of records) {
+    if (r.tip === tip) {
+      found = r;
+      break;
+    }
+    // Any verdict carries: a newer blockers on an older tip stops the walk before an
+    // older go could carry past it.
+    if (!carryRefusal(repo, trunk, r.tip, tip, docs)) {
+      [found, carried] = [r, r.tip];
+      break;
+    }
+  }
+  const from = carried ? `, carried from ${short(carried)}: only trunk merges and docs since` : "";
+  if (found?.verdict === "go")
+    return { ok: true, record: found, line: `code review: go on ${short(tip)} (${found.id})${from}` };
+  if (found?.verdict === "override")
+    return { ok: true, record: found, line: `code review: override ${found.id}: ${found.why}${from}` };
+  const round = codeRound(dir, topic, tip, repo);
+  const why = found
+    ? `${found.id} found blockers${carried ? ` on ${short(carried)}, and only trunk merges and docs came since` : ""}`
+    : "no code review is recorded";
+  return {
+    ok: false,
+    record: found,
+    line: `code review: ${why} for ${topic} at ${short(tip)}: a topic wave lands on a go for its tip. Review it: \`${toolCmd.prd} prompt skeptic code --topic ${topic} --tip ${tip} --round ${round} --evidence <diff file>\`, then record the verdict`,
+  };
+}
+
 function parse(argv) {
   const opts = { id: [] };
   for (let i = 0; i < argv.length; i += 2) {
     const name = argv[i]?.replace(/^--/, "");
-    if (!["dir", "topic", "tip", "action", "id"].includes(name) || argv[i + 1] == null)
+    if (
+      !["dir", "topic", "tip", "action", "id", "trunk", "repo", "docs"].includes(name) ||
+      argv[i + 1] == null
+    )
       throw new Error(`land-skeptic: bad argument ${argv[i]}`);
     if (name === "id") opts.id.push(argv[i + 1]);
     else opts[name] = argv[i + 1];
@@ -86,7 +144,7 @@ function parse(argv) {
 }
 
 function main([cmd, ...argv]) {
-  const { dir, topic, tip, action, id } = parse(argv);
+  const { dir, topic, tip, action, id, trunk, repo, docs } = parse(argv);
   if (!dir || !topic) throw new Error("land-skeptic: needs --dir and --topic");
   if (cmd === "check") {
     const result = landGo(
@@ -94,6 +152,12 @@ function main([cmd, ...argv]) {
       { topic, tip, action },
     );
     console.log(result.ok ? verdictLine(result.record) : result.reason);
+    return result.ok ? 0 : 1;
+  }
+  if (cmd === "code") {
+    if (!tip || !trunk || !repo) throw new Error("land-skeptic: code needs --tip, --trunk and --repo");
+    const result = codeGo(dir, topic, tip, trunk, repo, docs);
+    console.log(result.line);
     return result.ok ? 0 : 1;
   }
   if (cmd === "declines") {

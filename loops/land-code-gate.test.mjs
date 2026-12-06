@@ -1,0 +1,204 @@
+// land.sh's code-review gate (skeptic-placement): a topic wave (a prd/ branch whose row
+// isn't standing, its diff not Markdown only) lands on a code-review go or override for
+// its tip, in place of Codex. The throwaway repo is land-fixture.mjs's; the CI gate
+// reads a green verdict on the tip from the fake gh, and Codex has said nothing.
+import { join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { root, repo, git, commit, branch, landWith, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { recordVerdict } from "./skeptics.mjs";
+
+useLandRepo();
+
+const TOPIC = "throwaway-x";
+const BRANCH = `prd/${TOPIC}`;
+const TOPIC_ROW = JSON.stringify({ name: TOPIC, flags: [] });
+const tipOf = () => git("rev-parse", BRANCH);
+const store = () => join(root, "skeptic");
+const record = (verdict, tip, round = 1, why = "read the diff") =>
+  recordVerdict(store(), { kind: "code", verdict, why, topic: TOPIC, tip, round });
+const out = (r) => r.stdout + r.stderr;
+
+// Land with a green CI verdict on the branch's tip (or ON), Codex silent, on ROW.
+const landOn = (args = [], extra = {}, on = tipOf()) => {
+  const fixture = join(root, "fixture.json");
+  const green = {
+    version: 1,
+    commit: on,
+    runId: "11",
+    tier: "components",
+    ranTier: "components",
+    kind: "green",
+  };
+  writeFileSync(
+    fixture,
+    JSON.stringify({ byCommit: { [on]: [{ id: 11, tier: "components", verdict: green }] } }),
+  );
+  return landWith(
+    {
+      GH_CI: join(root, "gh-ci.mjs"),
+      GH_CI_FIXTURE: fixture,
+      RISA_CI_POLL: "0",
+      RISA_NOTICES_DIR: join(root, "notices"),
+      RISA_SKEPTIC_DIR: store(),
+      PRD_ROW: TOPIC_ROW,
+      ...extra,
+    },
+    ...args,
+  );
+};
+const passed = (r) => r.status === 0 && r.stdout.includes("every refusal passed");
+const refused = (r) => {
+  expect(r.status, out(r)).not.toBe(0);
+  expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip ${tipOf()} --round`);
+};
+// Codex finished clean on SHA.
+const codexClean = (sha) => ({
+  PR_COMMENTS: JSON.stringify([
+    {
+      author: { login: "chatgpt-codex-connector" },
+      body: `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: sha, status: "completed" } })} -->`,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    },
+  ]),
+});
+// Dev moves (another file) and the branch merges it.
+const syncWithDev = () => {
+  commit({ "web/dev.ts": "dev moved" }, "dev work");
+  git("push", "-q", "origin", "dev");
+  git("checkout", "-q", BRANCH);
+  git("merge", "-q", "--no-ff", "-m", "chore(throwaway-x): merge dev", "dev");
+  git("checkout", "-q", "dev");
+};
+
+beforeEach(() => {
+  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+  branch({ "web/b.ts": "2" });
+});
+
+describe("land's code-review gate on a topic wave", () => {
+  it("refuses with no code record, and with blockers, naming round 1 then round 2", () => {
+    let r = landOn();
+    refused(r);
+    expect(r.stderr).toContain("--round 1");
+    record("blockers", tipOf());
+    r = landOn();
+    refused(r);
+    expect(r.stderr).toContain("found blockers");
+  });
+
+  it("lands on a go for its tip with no Codex verdict", () => {
+    const go = record("go", tipOf());
+    const r = landOn();
+    expect(passed(r), out(r)).toBe(true);
+    expect(r.stdout).toContain(`code review: go on ${tipOf().slice(0, 7)} (${go.id})`);
+    expect(r.stdout).toContain("codex: not asked (a topic wave; its code review gates it)");
+  });
+
+  it("carries a go over a trunk merge, and not over a code commit", () => {
+    const reviewed = tipOf();
+    record("go", reviewed);
+    syncWithDev();
+    let r = landOn();
+    expect(passed(r), out(r)).toBe(true);
+    expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
+    git("checkout", "-q", BRANCH);
+    commit({ "web/b.ts": "3" }, "more work");
+    git("checkout", "-q", "dev");
+    r = landOn();
+    refused(r);
+    expect(r.stderr).toContain("--round 2");
+  });
+
+  it("never carries an older go past a newer blockers verdict", () => {
+    record("go", tipOf());
+    git("checkout", "-q", BRANCH);
+    commit({ "docs/a.md": "a" }, "docs");
+    const blocked = record("blockers", tipOf(), 2);
+    commit({ "docs/b.md": "b" }, "more docs");
+    git("checkout", "-q", "dev");
+    const r = landOn();
+    refused(r);
+    expect(r.stderr).toContain(`${blocked.id} found blockers`);
+  });
+
+  it("lands on an override, with its line in the report", () => {
+    const tip = tipOf();
+    record("blockers", tip, 2);
+    const over = record("override", tip, null, "RISA-9 filed urgent: the reviewer's blocker stands");
+    const r = landOn();
+    expect(passed(r), out(r)).toBe(true);
+    const line = `code review: override ${over.id}: RISA-9 filed urgent`;
+    expect(r.stdout).toMatch(new RegExp(`The skeptic's verdicts[^]*- ${line}`));
+  });
+
+  it("lands on --by-user, noted in the report", () => {
+    const r = landOn(["--by-user"]);
+    expect(passed(r), out(r)).toBe(true);
+    expect(r.stdout).toMatch(
+      /The skeptic's verdicts[^]*- code review: none for \w+, landed on the user's word/,
+    );
+  });
+
+  it("keeps Codex as a standing row's gate", () => {
+    record("go", tipOf());
+    const r = landOn([], { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }) });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
+  });
+
+  it("lands a Markdown-only topic diff with no record", () => {
+    git("checkout", "-q", BRANCH);
+    git("reset", "-q", "--hard", "dev");
+    commit({ "plans/x.md": "a plan" }, "docs");
+    git("checkout", "-q", "dev");
+    const r = landOn();
+    expect(passed(r), out(r)).toBe(true);
+    expect(r.stdout).not.toContain("code review:");
+  });
+
+  it.each(["no-registry", "no-row"])("gates a branch with %s as a topic", (row) => {
+    refused(landOn([], { PRD_ROW: row }));
+  });
+
+  describe("a row that can't be read", () => {
+    const unread = { PRD_ROW: "unread" };
+    it("lands on a clean Codex verdict", () => {
+      const r = landOn([], { ...unread, ...codexClean(tipOf()) });
+      expect(passed(r), out(r)).toBe(true);
+      expect(r.stdout).toContain("landing on Codex's clean verdict: the PRD row couldn't be read");
+    });
+    it("lands on a code go", () => {
+      record("go", tipOf());
+      const r = landOn([], unread);
+      expect(passed(r), out(r)).toBe(true);
+      expect(r.stdout).toMatch(/code review: go on \w+ \(s\d+\); the PRD row couldn't be read/);
+    });
+    it("refuses with neither", () => {
+      refused(landOn([], unread));
+    });
+  });
+
+  it("pushes a stale PR head and lands on its go", () => {
+    const tip = tipOf();
+    git("push", "-q", "origin", `${BRANCH}~1:refs/heads/${BRANCH}`);
+    record("go", tip);
+    const r = landOn([], { PR_HEAD: git("rev-parse", `${BRANCH}~1`), PR_HEAD_REMOTE: "1" });
+    expect(passed(r), out(r)).toBe(true);
+    expect(r.stdout).toContain("(its code review names the local tip)");
+    expect(git("ls-remote", "origin", `refs/heads/${BRANCH}`).split("\t")[0]).toBe(tip);
+  });
+
+  it("refuses a --local landing with no record, and lands one on a go", () => {
+    const dev = git("rev-parse", "dev");
+    refused(landOn(["--local"]));
+    expect(git("rev-parse", "dev")).toBe(dev);
+    record("go", tipOf());
+    const r = landOn(["--local"]);
+    expect(r.status, out(r)).toBe(0);
+    expect(git("merge-base", "--is-ancestor", BRANCH, "dev")).toBe("");
+  });
+});
