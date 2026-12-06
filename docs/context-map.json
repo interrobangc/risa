@@ -366,6 +366,7 @@
         "loops/dispatch-fixture.mjs",
         "loops/git-init.mjs",
         "loops/land-fixture.mjs",
+        "loops/land-gate-fixture.mjs",
         "loops/land-unsynced-fixture.mjs",
         "loops/old-git.sh",
         "loops/recover-fixture.mjs",

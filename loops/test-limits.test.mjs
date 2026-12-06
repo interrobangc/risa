@@ -162,7 +162,7 @@ describe("scaledWait", () => {
     "rotate.test.mjs",
     "rotate-standing.test.mjs",
     "rotate-into.test.mjs",
-    "rotate-self.test.mjs",
+    "rotate-fixture.mjs",
     "rm-done.test.mjs",
     "ask.test.mjs",
     "sessions.test.mjs",
@@ -189,6 +189,19 @@ describe("scaledWait", () => {
     expect(src).not.toMatch(/setConfig|testTimeout|hookTimeout/);
     expect(src).not.toMatch(/timeout: \d[\d_]*\b|\}, \d[\d_]*\);/);
   });
+
+  // test-purge-2: rotate-self's tests, split in two, take their limits from the fixture
+  // above (useRotateSelf); a longer wait of their own is still a scaled one.
+  it.each(["rotate-self.test.mjs", "rotate-self-sessions.test.mjs"])(
+    "%s takes rotate-fixture's scaled limits",
+    (file) => {
+      const src = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(src).toMatch(/^useRotateSelf\(\);$/m);
+      expect(src).not.toMatch(/setConfig/);
+      expect(src).not.toMatch(/(?<!scaledWait\()BASE\./);
+      expect(src).not.toMatch(/timeout: \d[\d_]*\b|\}, \d[\d_]*\);/);
+    },
+  );
 });
 
 describe("vitest.config.mjs", () => {

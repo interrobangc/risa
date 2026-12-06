@@ -7,7 +7,17 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { testTempDir } from "../loops/test-temp.mjs";
-import { main, mergeTimes, overCeiling, readReports } from "./test-times.mjs";
+import {
+  TIER_MARGIN,
+  main,
+  mergeTimes,
+  overCeiling,
+  ratchet,
+  readReports,
+  tierBreaches,
+  tierMap,
+  tierTotals,
+} from "./test-times.mjs";
 
 const CHECKOUT = "/home/runner/work/sample/sample";
 const SINCE = "a".repeat(40);
@@ -257,5 +267,89 @@ describe("walls", () => {
     expect(main(["walls", "--runs", "1", "--since", SINCE], m.deps)).toBe(0);
     expect(m.lines).toEqual([expect.stringMatching(/^run 1 /)]);
     expect(m.calls).toContainEqual(["git", "fetch", "--quiet", "origin", "5".repeat(40)]);
+  });
+});
+
+describe("tiers", () => {
+  const MAP = { "src/a.test.mjs": "core:unit", "src/b.test.mjs": "core:unit", "web/c.test.mjs": "web:unit" };
+
+  it("maps a vitest list's absolute paths to repo-relative paths and their tiers", () => {
+    const list = JSON.stringify([
+      { file: "/home/sample/repo/src/a.test.mjs", projectName: "core:unit" },
+      { file: "/home/sample/repo/web/c.test.mjs", projectName: "web:unit" },
+    ]);
+    expect(tierMap(list, "/home/sample/repo")).toEqual({
+      "src/a.test.mjs": "core:unit",
+      "web/c.test.mjs": "web:unit",
+    });
+    expect(() => tierMap(JSON.stringify([{ file: "/x.test.mjs" }]), "/")).toThrow(/projectName/);
+  });
+
+  it("ratchets a ceiling down to the total plus the margin, never up, and seeds an empty tier", () => {
+    const totals = tierTotals({ "src/a.test.mjs": 60, "src/b.test.mjs": 40, "web/c.test.mjs": 10 }, MAP);
+    expect(totals).toEqual({ "core:unit": 100, "web:unit": 10 });
+    const room = Math.ceil(100 * (1 + TIER_MARGIN));
+    const table = { ceiling: 120, files: {} };
+    const lowered = ratchet({ ...table, tiers: { "core:unit": { ceiling: 500 }, "web:unit": {} } }, totals);
+    expect(lowered.tiers).toEqual({
+      "core:unit": { ceiling: room },
+      "web:unit": { ceiling: Math.ceil(10 * (1 + TIER_MARGIN)) },
+    });
+    expect(ratchet({ ...table, tiers: { "core:unit": { ceiling: 50 } } }, totals).tiers).toEqual({
+      "core:unit": { ceiling: 50 },
+    });
+    expect(ratchet(table, totals)).toEqual(table);
+  });
+
+  it("names a tier over its ceiling with the files that grew most, and nothing for a table without tiers", () => {
+    const files = { "src/a.test.mjs": 30, "src/b.test.mjs": 30, "web/c.test.mjs": 5 };
+    const table = {
+      ceiling: 120,
+      files,
+      tiers: { "core:unit": { ceiling: 80 }, "web:unit": { ceiling: 50 } },
+    };
+    const times = { "src/a.test.mjs": 31, "src/b.test.mjs": 70, "web/c.test.mjs": 40 };
+    expect(tierBreaches(table, MAP, times)).toEqual([
+      {
+        tier: "core:unit",
+        total: 101,
+        ceiling: 80,
+        grew: [
+          { file: "src/b.test.mjs", seconds: 70, by: 40 },
+          { file: "src/a.test.mjs", seconds: 31, by: 1 },
+        ],
+      },
+    ]);
+    expect(tierBreaches({ ceiling: 120, files }, MAP, times)).toEqual([]);
+  });
+
+  it("refresh ratchets the tiers through the injected vitest list, and --check on a tier over its ceiling exits 3 and writes nothing", () => {
+    const table = {
+      ceiling: 120,
+      files: { "src/a.test.mjs": 10, "src/b.test.mjs": 10 },
+      tiers: { "core:unit": { ceiling: 100 } },
+    };
+    const root = repo(["src/a.test.mjs", "src/b.test.mjs"], table);
+    const list = (/** @type {string} */ dir) => ({
+      ok: true,
+      out: JSON.stringify(
+        ["src/a.test.mjs", "src/b.test.mjs"].map((p) => ({ file: join(dir, p), projectName: "core:unit" })),
+      ),
+    });
+    const fast = testTempDir("test-times-from-");
+    put(fast, { "reports/vitest-1.json": vitestReport({ "src/a.test.mjs": 20 }) });
+    const ok = machine(root, []);
+    expect(main(["refresh", "--from", fast], { ...ok.deps, vitest: () => list(root) })).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "ci/test-times.json"), "utf8")).tiers).toEqual({
+      "core:unit": { ceiling: Math.ceil(30 * (1 + TIER_MARGIN)) },
+    });
+
+    const before = readFileSync(join(root, "ci/test-times.json"), "utf8");
+    const slow = testTempDir("test-times-from-");
+    put(slow, { "reports/vitest-1.json": vitestReport({ "src/b.test.mjs": 90 }) });
+    const over = machine(root, []);
+    expect(main(["refresh", "--from", slow, "--check"], { ...over.deps, vitest: () => list(root) })).toBe(3);
+    expect(over.lines.join("\n")).toContain("src/b.test.mjs");
+    expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
   });
 });
