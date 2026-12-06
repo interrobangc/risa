@@ -87,10 +87,13 @@ import { defaultDir, isLive, liveDirRefusal, processOf, readRecord, writeRecord 
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The kinds that may run headless: planners, orchestrators, slices and side agents (agent jobs). */
-export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side"]);
+/**
+ * The kinds that may run headless: planners, orchestrators, slices, side agents (agent jobs) and
+ * hotfixes (an agent's, when iTerm2 won't open its tab: RISA-2298).
+ */
+export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side", "hotfix"]);
 
-/** The kinds as words: `plan, prd, slice and side`. */
+/** The kinds as words: `plan, prd, slice, side and hotfix`. */
 export const kindsWords = (/** @type {readonly string[]} */ kinds = HEADLESS_KINDS) =>
   kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}`;
 

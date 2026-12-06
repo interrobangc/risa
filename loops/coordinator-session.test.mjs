@@ -138,7 +138,7 @@ describe("session.sh coordinator", () => {
   it("never runs headless", () => {
     const r = run(["coordinator", "--headless", "--", "a prompt"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only plan, prd, slice and side sessions run headless, not coordinator/);
+    expect(r.stderr).toMatch(/only plan, prd, slice, side and hotfix sessions run headless, not coordinator/);
   });
 });
 

@@ -78,7 +78,9 @@
 # ("still starting"), signalling nothing: the opener never stops a live wrapper that
 # holds a claim. A TERM, INT or exit revokes any launcher of this open that hasn't run.
 # Leftover launchers (.launch, .ran, .revoked) older than a day go on the next open.
-# A tab host's own failure exits 1; no terminal here (its exit 3) prints the command and
+# A tab host's own failure exits 1, but iTerm2 not answering the tab's AppleEvent in time
+# (host.mjs TAB_HUNG, -1712: a dialog open in it) exits 124, so a caller can start the
+# session another way (RISA-2298); no terminal here (its exit 3) prints the command and
 # exits 0. --print and the no-terminal path print as before.
 #
 # Env: RISA_ITERM_APP (default /Applications/iTerm.app: where iTerm2 is
@@ -346,7 +348,8 @@ if ((print == 0)); then
     echo "Opened $session${title:+ as $title} in $where ($how)."
     exit 0
   fi
-  # The host's own failure: 1, never one of the refusals' codes.
+  # The host's own failure: 1, never one of the refusals' codes; iTerm2's timeout: 124.
+  ((rc != 124)) || exit 124
   ((rc == 3)) || exit 1
 fi
 

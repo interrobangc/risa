@@ -7,7 +7,7 @@
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
 #   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
-#   … [--waiter <pid>]
+#   … [--waiter <pid>] [--headless]
 #
 # --waiter (RISA-2216) is the pid of the `rotate --self` that opened this run and waits on its
 # start: gone by step 1 (stopped, given up, killed), the run refuses before it marks anything,
@@ -57,6 +57,11 @@
 # args instead of exec'ing it, and exits with its code, so this transient tab
 # closes. A headless start that fails falls back to step 3 as above, in this
 # tab, with one line saying why, the old record's headless fields cleared first.
+# --headless (RISA-2298: rotate.sh, when iTerm2 didn't answer the tab's AppleEvent, runs
+# this detached, with no tab) starts a run-through orchestrator or planner headless though
+# its record isn't: steps 1 and 2 as for a tab record, step 3 the headless start, and
+# RISA_START_NOTE puts why in the start log. With no tab to fall back to, a headless start
+# that fails clears rotating and exits 1, naming it. Any other kind is refused.
 # A headless slice (RISA-912: rotate --self from its own session, run detached)
 # needs its live headless record of kind slice at that pid. Step 2 is the
 # headless stop as above; step 3 is `slice-session.mjs start <topic> <n>
@@ -79,7 +84,7 @@ bin=$(cd "$(dirname "$0")" && pwd)
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>] [--headless]"
 name=${1:-} old=${2:-}
 [[ ($name == prd-?* || $name == plan-?* || $name == backlog || $name == backlog-?* || $name == inbox || $name =~ ^slice-[a-z0-9][a-z0-9-]*-[0-9]+$) && $old =~ ^[0-9]+$ ]] || die "$usage"
 shift 2
@@ -91,7 +96,7 @@ die() {
   echo "$*" >&2
   exit 1
 }
-reason="" brief="" no_brief="" captain="" waiter=""
+reason="" brief="" no_brief="" captain="" waiter="" tabless=""
 while (($#)); do
   case $1 in
     --reason) reason=${2:?--reason <text>}; shift ;;
@@ -99,6 +104,7 @@ while (($#)); do
     --no-brief) no_brief=1 ;;
     --captain) captain=${2:?--captain <C>}; shift ;;
     --waiter) waiter=${2:?--waiter <pid>}; shift ;;
+    --headless) tabless=1 ;;
     *) die "rotate-into: unknown option $1 ($usage)" ;;
   esac
   shift
@@ -125,6 +131,8 @@ elif [[ $name == prd-* ]]; then
   [[ -z $brief && -z $no_brief ]] || die "rotate-into: an orchestrator hands over through _Status_, not a brief"
   [[ -d $dir ]] || die "rotate-into: no worktree $topic in $loops"
 fi
+
+[[ -z $tabless || $kind == prd || $kind == plan ]] || die "rotate-into: --headless is for an orchestrator or a planner, not $name; nothing was ended"
 
 sessions() { node "$bin/sessions.mjs" "$@"; }
 field() { node -e 'const r = JSON.parse(process.argv[1] || "{}"); const v = r[process.argv[2]]; process.stdout.write(v === undefined ? "" : String(v))' "$1" "$2"; }
@@ -169,10 +177,10 @@ fi
 if [[ -n $before ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
 refused=""
 case $kind in
-  prd) what="the resume prompt" ;;
+  prd) what="the resume prompt${tabless:+, headless}" ;;
   inbox) what="the inbox prompt" ;;
   slice) what="the --continue prompt${brief:+ and the brief}, headless" ;;
-  plan) what="the planning prompt${brief:+ and the brief}" ;;
+  plan) what="the planning prompt${brief:+ and the brief}${tabless:+, headless}" ;;
   *) what="the ${role:-backlog} prompt${brief:+ and the brief}" ;;
 esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${auto:+ (run-through)}."
@@ -310,15 +318,22 @@ else
   args+=(--remote-control "$name" "$("$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
   set --
 fi
-if [[ -n $headless ]]; then
+if [[ -n $headless || -n $tabless ]]; then
   # Run, not exec'd: on success this tab closes; on failure the session opens here.
-  code=0
-  out=$("$bin/session.sh" "$name" "$@" --headless ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
+  code=0 note=""
+  [[ -z $tabless ]] || note="headless: iTerm2 didn't answer the rotation's tab open (AppleEvent timed out, -1712), so it started with no tab (RISA-2298)"
+  out=$(RISA_START_NOTE=$note "$bin/session.sh" "$name" "$@" --headless ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
   if ((code == 0)); then
-    echo "$name rotated into a fresh headless session."
+    echo "$name rotated into a fresh headless session${tabless:+ (no tab: iTerm2 timed out)}."
     exit 0
   fi
   why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
+  if [[ -n $tabless ]]; then
+    # No tab here to open it in: say so, loudly, and leave it for the next open.
+    sessions set "$name" rotating= > /dev/null 2>&1 || true
+    echo "rotate-into: the headless start of $name failed (${why:-exit $code}); pid $old was ended, and no tab can open while iTerm2 doesn't answer: dismiss the iTerm2 dialog, or restart iTerm2, then ${prd_cmd} open ${dir##*/}" >&2
+    exit 1
+  fi
   echo "rotate-into: the headless start failed (${why:-exit $code}): opening $name in this tab."
   sessions set "$name" headless= sessionId= bgId= configDir= settingsFile= > /dev/null
 fi

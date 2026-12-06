@@ -56,6 +56,15 @@
 # line; the tab ends the old session and starts the fresh one under the same
 # name. With neither, it prints that command to run and ends nothing.
 #
+# A tab iTerm2 doesn't answer (the opener's exit 124: an AppleEvent timed out, -1712, a
+# dialog open in it; RISA-2298) marks the host hung (RISA-2142's mark and its one notice:
+# dispatch/run.ts --tabs-hung). A rotation that runs unattended (a run-through orchestrator
+# or planner: its record's auto, or an orchestrator's plan _Status_) then runs rotate-into.sh
+# --headless detached, with no tab, its output in <sessions>/<name>.rotate.log, and says so;
+# one that needs someone at its tab (a backlog, researcher or inbox session, any orchestrator
+# or planner that asks the user) ends nothing and exits 124, naming the cause and the fix
+# (dismiss the iTerm2 dialog, or restart iTerm2).
+#
 #   rotate.sh --self [--brief <file>] [--reason <text>]
 #   rotate.sh --self --brief-path
 #
@@ -129,6 +138,35 @@ record_remote() {
     "$(node "$bin/sessions.mjs" get "$1" 2>/dev/null || true)" 2>/dev/null || true
 }
 
+# detach LINE LOG → LINE run by bash in its own process session (a stop of this session's
+# never takes it along), its output in LOG; non-zero when it couldn't be started.
+detach() {
+  node -e 'const fs = require("fs"); const fd = fs.openSync(process.argv[2], "w");
+    fs.writeSync(fd, `rotate-into line: ${process.argv[1]}\n`);
+    require("child_process").spawn("bash", ["-c", process.argv[1]], { detached: true, stdio: ["ignore", fd, fd] }).unref()' \
+    "$1" "$2"
+}
+
+# tab_hung LINE NAME → after the opener's 124 (RISA-2298): the host marked hung (its one
+# notice), then LINE run headless and detached when the rotation runs unattended
+# ($unattended), saying so; else a refusal naming the cause and the fix, exit 124.
+unattended="" tabless=""
+tab_hung() {
+  local log=$RISA_SESSIONS_DIR/$2.rotate.log
+  node "$bin/dispatch/run.ts" --tabs-hung "$main" "a rotation's tab open ($2) timed out" || true
+  if [[ -z $unattended ]]; then
+    rotate_log failed "iTerm2 didn't answer the tab open (-1712)"
+    echo "rotate: iTerm2 didn't answer the tab open for $2 (AppleEvent timed out, -1712), and $2 needs someone at its tab, so it doesn't start headless; nothing was ended. Dismiss the iTerm2 dialog, or restart iTerm2, then rotate again" >&2
+    exit 124
+  fi
+  detach "$1 --headless" "$log" || {
+    rotate_log failed "rotate-into didn't start"
+    die "rotate: iTerm2 didn't answer the tab open for $2 (-1712), and its headless rotate-into didn't start; nothing was ended"
+  }
+  tabless=1
+  echo "iTerm2 didn't answer the tab open for $2 (AppleEvent timed out, -1712): rotating it headless instead, with no tab (its output: $log)."
+}
+
 # handoff LINE TITLE NAME PID AS → --self's opening: the tab, then the truth of it (RISA-1082). The
 # opener's "Opened … tab" only says a tab opened; rotate-into.sh in it may still refuse. So wait
 # up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on this session (its first step
@@ -154,18 +192,19 @@ handoff() {
     # A headless slice (RISA-912): no one watches a tab of its, and its stop must not take
     # rotate-into with it, so it runs detached (its own process session), its output in a log.
     local log=$RISA_SESSIONS_DIR/$name.rotate.log
-    node -e 'const fs = require("fs"); const fd = fs.openSync(process.argv[2], "w");
-      fs.writeSync(fd, `rotate-into line: ${process.argv[1]}\n`);
-      require("child_process").spawn("bash", ["-c", process.argv[1]], { detached: true, stdio: ["ignore", fd, fd] }).unref()' \
-      "$waited" "$log" || { rotate_log failed "rotate-into didn't start"; die "rotate --self: rotate-into didn't start; nothing was ended. This session carries on (pid $pid)"; }
+    detach "$waited" "$log" || { rotate_log failed "rotate-into didn't start"; die "rotate --self: rotate-into didn't start; nothing was ended. This session carries on (pid $pid)"; }
     echo "Started rotate-into for $name in the background (its output: $log)."
   else
     out=$(node "$bin/dispatch/run.ts" --tab -- "$bin/open-session.sh" --command "$waited" --title "$title" --background) || rc=$?
     # A printed command is the caller's to run after this script ends: without the waiter.
     [[ $out == Opened* ]] || out=${out//" --waiter $$"/}
     [[ -z $out ]] || echo "$out"
-    ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
-    if [[ $out != Opened* ]]; then
+    if ((rc == 124)); then
+      tab_hung "$waited" "$name"
+    elif ((rc != 0)); then
+      rotate_log failed "the opener failed (exit $rc)"
+      exit "$rc"
+    elif [[ $out != Opened* ]]; then
       [[ -z $as ]] || echo "Once that runs, the fresh session opens$as."
       rotate_log opened
       exit 0
@@ -179,6 +218,8 @@ handoff() {
       rotate_log opened
       if [[ $name == slice-* ]]; then
         echo "The hand-off started ($why): this session (pid $pid) is about to be stopped; a fresh headless $name starts with --continue."
+      elif [[ -n $tabless ]]; then
+        echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh headless $name starts, with no tab."
       elif [[ -n $as ]]; then
         echo "The hand-off started ($why): this session (pid $pid) is about to be ended; a fresh session opens in that tab$as."
       else
@@ -204,7 +245,8 @@ handoff() {
 open_tab() {
   local rc=0
   node "$bin/dispatch/run.ts" --tab -- "$bin/open-session.sh" --command "$1" --title "$2" --background || rc=$?
-  ((rc == 0)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
+  ((rc != 124)) || tab_hung "$1" "$2"
+  ((rc == 0 || rc == 124)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
   rotate_log opened
 }
 
@@ -343,6 +385,8 @@ if [[ -n $self ]]; then
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       remote=$(record_remote "$self_name")
       as=$(shown "$self_name" plan "${remote:-$self_name}")
+      # A run-through planner asks no one: with no tab it may start headless (tab_hung).
+      [[ $(node "$bin/sessions.mjs" get "$self_name" auto 2>/dev/null) != true ]] || unattended=1
       echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a new planner of $self_topic opens$as (a fresh session, not a resume)."
       handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
       ;;
@@ -512,6 +556,10 @@ fi
 
 line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
+# A run-through orchestrator (the record's auto, else the plan's _Status_, as rotate-into reads
+# them) asks no one: with no tab it may start headless (tab_hung).
+[[ $(node "$bin/sessions.mjs" get "$name" auto 2>/dev/null) != true ]] || unattended=1
+[[ -n $unattended ]] || ! node "$bin/rotate.mjs" run-through "$dir/$plan" > /dev/null 2>&1 || unattended=1
 # rotate-into.sh opens an orchestrator under its own name.
 as=$(shown "$name" prd "$name")
 echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${kept:+, leaving $kept held unmerged}${as:+: the fresh session opens$as}."

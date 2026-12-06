@@ -367,6 +367,24 @@ $item_notes}"
         # 67 (its wrapper still starting 45s after its claim) is a start: the item is claimed.
         rc=0
         "$bin/open-session.sh" --command "$line" --title "hotfix-$name" --background --session "hotfix-$name" --claim-wait 45 || rc=$?
+        if ((rc == 124)); then
+          # iTerm2 didn't answer the tab's AppleEvent (-1712, a dialog open in it; RISA-2298): the
+          # host marked hung (RISA-2142's mark, its one notice). A hotfix the user started needs
+          # them at its tab, so it stops, naming the fix; any other starts headless, saying so.
+          who=${by:-$(node "$bin/sessions.mjs" get "hotfix-$name" by 2>/dev/null)}
+          node "$bin/dispatch/run.ts" --tabs-hung "$main" "hotfix-$name's tab open timed out" || true
+          [[ $who != user ]] ||
+            die "hotfix: iTerm2 didn't answer hotfix-$name's tab open (AppleEvent timed out, -1712), and a hotfix started --by user needs you at its tab, so nothing started${item:+; $item_id is left as it was}: dismiss the iTerm2 dialog, or restart iTerm2, then rerun"
+          note="headless: iTerm2 didn't answer the tab open (AppleEvent timed out, -1712), so hotfix-$name (by ${who:-agent}) started with no tab (RISA-2298)"
+          rc=0
+          out=$(cd "$dir" && RISA_START_NOTE=$note "$wrapper" "hotfix-$name" --kind hotfix --topic "$name" --headless -- \
+            --model "$model" --permission-mode "$pmode" --remote-control "hotfix-$name" "$("$bin/prompt.sh" hotfix "$name" ${fix:+"$fix"})" 2>&1) || rc=$?
+          ((rc == 0)) ||
+            die "hotfix: iTerm2 didn't answer hotfix-$name's tab open (-1712), and its headless start failed too ($(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)); nothing started${item:+; $item_id is left as it was}: dismiss the iTerm2 dialog, or restart iTerm2, then rerun"
+          echo "hotfix-$name: iTerm2 didn't answer its tab open (AppleEvent timed out, -1712): started it headless instead, with no tab (the start log says so: ${RISA_SESSIONS_DIR:-$loops/.sessions}/hotfix-$name.log)."
+          claim_item
+          exit 0
+        fi
         ((rc == 0 || rc == 67)) ||
           die "hotfix: hotfix-$name's session didn't open${item:+; $item_id is left as it was}${filed:+ (filed for it: its next start takes it)}"
         ((rc == 0)) || echo "hotfix-$name: still starting: confirm hotfix-$name in risa status"
