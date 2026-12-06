@@ -20,21 +20,21 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, configPath, loadConfig } from "./config.mjs";
-import { lastLanding } from "./landed.mjs";
-import { LINES_KEPT, writeStatusRows } from "./dispatch/lander-plan.ts";
-import { writeWave } from "./dispatch/lander-store.ts";
-import { fileMeasure, measureDue } from "./dispatch/lander-measure.ts";
-import { readRunLog } from "./report.mjs";
-import { appendEvent, runLogPath } from "./run-log.mjs";
+import { branchKinds, configPath, loadConfig } from "../config.mjs";
+import { lastLanding } from "../landed.mjs";
+import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
+import { writeWave } from "./lander-store.ts";
+import { fileMeasure, measureDue } from "./lander-measure.ts";
+import { readRunLog } from "../report.mjs";
+import { appendEvent, runLogPath } from "../run-log.mjs";
 
 /** This release's own command (loops/lander.mjs PRD_SH; not imported, which would be a cycle). */
-const PRD_SH = join(dirname(fileURLToPath(import.meta.url)), "prd.sh");
+const PRD_SH = join(dirname(fileURLToPath(import.meta.url)), "..", "prd.sh");
 
 /** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
  * the main checkout), read once per deps; DEPS.config when given (as loops/lander.mjs configOf). */
 const configs = new WeakMap();
-function configOf(/** @type {any} */ deps) {
+function configOf(deps: any) {
   if (deps.config) return deps.config;
   let c = configs.get(deps);
   if (!c) {
@@ -45,21 +45,19 @@ function configOf(/** @type {any} */ deps) {
 }
 
 /** The trunk (DEPS.trunk, else the config's `branches.trunk`). */
-const trunkOf = (/** @type {any} */ deps) => deps.trunk ?? branchKinds(configOf(deps)).trunk;
+const trunkOf = (deps: any) => deps.trunk ?? branchKinds(configOf(deps)).trunk;
 /** The topic's PRD branch, by the config's prefix. */
-const prdOf = (/** @type {any} */ deps, /** @type {string} */ topic) =>
-  branchKinds(configOf(deps)).branch("prd", topic);
+const prdOf = (deps: any, topic: string) => branchKinds(configOf(deps)).branch("prd", topic);
 
 /** The run log's events, oldest first ([] with none). */
-function events(/** @type {any} */ deps) {
+function events(deps: any) {
   let text;
   try {
     text = readFileSync(runLogPath(deps.env, deps.mainDir), "utf8");
   } catch {
     return [];
   }
-  /** @type {any[]} */
-  const list = [];
+  const list: any[] = [];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     try {
@@ -72,14 +70,12 @@ function events(/** @type {any} */ deps) {
 }
 
 /** When the step line naming job ID was written (its start), or null. */
-const startOf = (/** @type {any} */ wave, /** @type {string} */ id) =>
-  wave.lines.find((/** @type {any} */ l) => l.job === id)?.at ?? null;
+const startOf = (wave: any, id: string) => wave.lines.find((l: any) => l.job === id)?.at ?? null;
 
 /**
  * The newest `land-end` event of BRANCH at or after SINCE (an ISO time; null: any), or null.
- * @param {any[]} list @param {string} branch @param {string | null} since
  */
-export function landEndOf(list, branch, since) {
+export function landEndOf(list: any[], branch: string, since: string | null) {
   for (let i = list.length - 1; i >= 0; i--) {
     const e = list[i];
     if (e?.kind !== "land-end" || e.branch !== branch) continue;
@@ -92,9 +88,8 @@ export function landEndOf(list, branch, since) {
 /**
  * The facts this seam adds: a landing job ended non-zero gets its `cause` and `why` from the
  * run log; a Codex job ended 1 gets its findings as `why`.
- * @param {any} wave @param {any} f the facts so far @param {any} deps
  */
-export function facts(wave, f, deps) {
+export function facts(wave: any, f: any, deps: any) {
   const head = wave.landing?.pushCheck && !wave.jobs?.pr ? { topicHead: topicHead(wave.topic, deps) } : {};
   return { ...head, ...jobFacts(wave, f, deps) };
 }
@@ -102,14 +97,15 @@ export function facts(wave, f, deps) {
 /**
  * The topic branch's head and origin's, after a fetch of origin's: `relation` is level, ahead
  * (origin's is an ancestor of the local one), behind, diverged, or null with `why`.
- * @param {string} topic @param {any} deps
- * @returns {{ local: string | null, origin: string | null, relation: string | null, why: string | null }}
  */
-export function topicHead(topic, deps) {
+export function topicHead(
+  topic: string,
+  deps: any,
+): { local: string | null; origin: string | null; relation: string | null; why: string | null } {
   const dir = deps.topicDir(topic);
   const branch = prdOf(deps, topic);
-  const git = (/** @type {string[]} */ args) => deps.git(args, dir);
-  const sha = (/** @type {string} */ ref) => {
+  const git = (args: string[]) => deps.git(args, dir);
+  const sha = (ref: string) => {
     const r = git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
     return r.status === 0 ? r.stdout.trim() : null;
   };
@@ -121,8 +117,7 @@ export function topicHead(topic, deps) {
   if (!local || !origin)
     return { local, origin, relation: null, why: `no ${local ? "origin" : "local"} ${branch}` };
   if (local === origin) return { local, origin, relation: "level", why: null };
-  const under = (/** @type {string} */ a, /** @type {string} */ b) =>
-    git(["merge-base", "--is-ancestor", a, b]).status === 0;
+  const under = (a: string, b: string) => git(["merge-base", "--is-ancestor", a, b]).status === 0;
   const relation = under(origin, local) ? "ahead" : under(local, origin) ? "behind" : "diverged";
   return { local, origin, relation, why: null };
 }
@@ -131,9 +126,8 @@ export function topicHead(topic, deps) {
  * An earlier codex event (newest first in MINE) on the wave's PR and the topic branch's current
  * head: review.sh writes one `--once` per PR and head, so a second job on them writes none
  * (RISA-2264). A moved branch matches none, and its finding keeps no head.
- * @param {any} wave @param {any} f @param {any} deps @param {any[]} mine
  */
-function onHead(wave, f, deps, mine) {
+function onHead(wave: any, f: any, deps: any, mine: any[]) {
   const pr = /PR #(\d+)/.exec(prOf(wave) ?? "")?.[1] ?? null;
   let head = f.topicHead?.local ?? null;
   if (!head) {
@@ -148,10 +142,10 @@ function onHead(wave, f, deps, mine) {
 }
 
 /** The job facts: a refused landing's cause and why, Codex's findings. */
-function jobFacts(/** @type {any} */ wave, /** @type {any} */ f, /** @type {any} */ deps) {
+function jobFacts(wave: any, f: any, deps: any) {
   const land = wave.jobs?.land?.id;
   const codex = wave.jobs?.codex?.id;
-  const ended = (/** @type {string | undefined} */ id, /** @type {(exit: number) => boolean} */ test) =>
+  const ended = (id: string | undefined, test: (exit: number) => boolean) =>
     id && f.jobs?.[id]?.state === "ended" && test(Number(f.jobs[id].exit));
   const wantLand = ended(land, (x) => x !== 0);
   const wantCodex = ended(codex, (x) => x === 1);
@@ -183,7 +177,7 @@ function jobFacts(/** @type {any} */ wave, /** @type {any} */ f, /** @type {any}
 
 /** The handlers run in the tick: each starts a job and reports `{ job }`. */
 export const steps = {
-  codex(/** @type {any} */ _step, /** @type {any} */ { topic, deps }) {
+  codex(_step: any, { topic, deps }: any) {
     const job = deps.job.start({
       label: `lander-${topic}-codex`,
       cmd: [PRD_SH, "review", topic, "--wait"],
@@ -191,7 +185,7 @@ export const steps = {
     });
     return { job };
   },
-  land(/** @type {any} */ step, /** @type {any} */ { topic, deps }) {
+  land(step: any, { topic, deps }: any) {
     const job = deps.job.start({
       label: `lander-${topic}-land`,
       cmd: [PRD_SH, "land", topic, "-m", step.subject, ...(step.noReview ? ["--no-review"] : [])],
@@ -204,11 +198,10 @@ export const steps = {
 // ---- the after-land parts ----------------------------------------------------------------
 
 /** The first line of the landing report: the rerun finds the report among the asks by it. */
-export const reportHead = (/** @type {string} */ topic, /** @type {number} */ wave) =>
-  `Lander: ${topic} wave ${wave} landed`;
+export const reportHead = (topic: string, wave: number) => `Lander: ${topic} wave ${wave} landed`;
 
 /** The PR as the `pr` part's line says it ("PR #n <url>"), or null. */
-function prOf(/** @type {any} */ wave) {
+function prOf(wave: any) {
   for (let i = wave.lines.length - 1; i >= 0; i--) {
     const l = wave.lines[i];
     if (l.part === "pr" && /PR #\d+/.test(l.result ?? "")) return String(l.result).replace(/^opened /, "");
@@ -217,7 +210,7 @@ function prOf(/** @type {any} */ wave) {
 }
 
 /** The wave's landing SHA on the trunk (its merge of the PRD branch), or null. */
-function landedSha(/** @type {any} */ deps, /** @type {string} */ topic) {
+function landedSha(deps: any, topic: string) {
   if (deps.landedSha) return deps.landedSha(topic);
   const trunk = trunkOf(deps);
   for (const ref of [trunk, `origin/${trunk}`]) {
@@ -228,9 +221,8 @@ function landedSha(/** @type {any} */ deps, /** @type {string} */ topic) {
 }
 
 /** The exceptions of the wave by case: { [case]: count }. */
-function byCase(/** @type {any} */ wave) {
-  /** @type {Record<string, number>} */
-  const n = {};
+function byCase(wave: any) {
+  const n: Record<string, number> = {};
   for (const e of wave.exceptions) n[e.case] = (n[e.case] ?? 0) + 1;
   return n;
 }
@@ -238,13 +230,11 @@ function byCase(/** @type {any} */ wave) {
 /**
  * The landing report's text: the items and their titles, the PR, the SHA, the wakes and the
  * exceptions by kind.
- * @param {any} wave @param {{ pr: string | null, sha: string | null }} at
  */
-export function reportText(wave, { pr, sha }) {
-  const merged = wave.slices.filter((/** @type {any} */ s) => s.state === "done" || s.state === "merged");
-  const dropped = wave.slices.filter((/** @type {any} */ s) => s.state === "dropped");
-  const item = (/** @type {any} */ s) =>
-    `${s.id ?? `slice ${s.n}`} ${s.title ?? ""}`.trim() + ` (slice ${s.n})`;
+export function reportText(wave: any, { pr, sha }: { pr: string | null; sha: string | null }) {
+  const merged = wave.slices.filter((s: any) => s.state === "done" || s.state === "merged");
+  const dropped = wave.slices.filter((s: any) => s.state === "dropped");
+  const item = (s: any) => `${s.id ?? `slice ${s.n}`} ${s.title ?? ""}`.trim() + ` (slice ${s.n})`;
   const cases = Object.entries(byCase(wave)).map(([k, v]) => `${k} ${v}`);
   return [
     `${reportHead(wave.topic, wave.wave)} as ${sha ?? "an unknown SHA"} (${pr ?? "PR unknown"}).`,
@@ -255,7 +245,7 @@ export function reportText(wave, { pr, sha }) {
 }
 
 /** The plan file of TOPIC in its worktree (paths.plans, else plans/). */
-function planFile(/** @type {any} */ deps, /** @type {string} */ topic) {
+function planFile(deps: any, topic: string) {
   const plans = configOf(deps).paths?.plans ?? "plans";
   return join(deps.topicDir(topic), plans, `${topic}-plan.md`);
 }
@@ -263,9 +253,8 @@ function planFile(/** @type {any} */ deps, /** @type {string} */ topic) {
 /**
  * PLANTEXT with LINE as the wave's "Wave n" paragraph of _Status_: replaced when one stands,
  * else put before the slice table (or at the section's end).
- * @param {string} planText @param {number} n @param {string} line
  */
-export function writeWaveLine(planText, n, line) {
+export function writeWaveLine(planText: string, n: number, line: string) {
   const lines = planText.split("\n");
   const start = lines.findIndex((l) => /^##\s+Status\s*$/.test(l));
   if (start < 0) return planText;
@@ -286,11 +275,7 @@ export function writeWaveLine(planText, n, line) {
 }
 
 /** WAVE with one line added (the report's "filing" line), as loops/lander.mjs withLine does. */
-function plusLine(
-  /** @type {any} */ wave,
-  /** @type {Record<string, any>} */ line,
-  /** @type {number} */ now,
-) {
+function plusLine(wave: any, line: Record<string, any>, now: number) {
   const w = structuredClone(wave);
   w.lines.push({ at: new Date(now).toISOString(), slice: null, job: null, ...line });
   if (w.lines.length > LINES_KEPT) w.lines = w.lines.slice(-LINES_KEPT);
@@ -298,7 +283,7 @@ function plusLine(
 }
 
 /** The id of the topic's report starting with HEAD among the open asks, or null. */
-function findReport(/** @type {any} */ deps, /** @type {string} */ topic, /** @type {string} */ head) {
+function findReport(deps: any, topic: string, head: string) {
   const r = deps.run(["asks", "--json"]);
   if (r.status !== 0) throw new Error(`risa asks --json exited ${r.status}`);
   let list;
@@ -308,24 +293,23 @@ function findReport(/** @type {any} */ deps, /** @type {string} */ topic, /** @t
     throw new Error("risa asks --json printed no JSON");
   }
   const hit = (Array.isArray(list) ? list : []).find(
-    (/** @type {any} */ a) =>
-      a?.kind === "report" && a.topic === topic && String(a.text ?? "").startsWith(head),
+    (a: any) => a?.kind === "report" && a.topic === topic && String(a.text ?? "").startsWith(head),
   );
   return hit?.id ?? null;
 }
 
-/** @typedef {{ wave: any, topic: string, deps: any }} PartCtx */
+export type PartCtx = { wave: any; topic: string; deps: any };
 
 /** The parts after a landing, in order (each followed by its step line in loops/lander.mjs doJob). */
 const AFTER_LAND = [
   {
     name: "report",
-    run(/** @type {PartCtx} */ { wave, topic, deps }) {
+    run({ wave, topic, deps }: PartCtx) {
       const head = reportHead(topic, wave.wave);
       // A report filed by an earlier run (its line, or its filing line and the ask): none again.
-      const filed = wave.lines.find((/** @type {any} */ l) => l.key === "after-land" && l.part === "report");
+      const filed = wave.lines.find((l: any) => l.key === "after-land" && l.part === "report");
       if (filed) return { said: `${filed.result} (already)` };
-      if (wave.lines.some((/** @type {any} */ l) => l.key === "after-land" && l.filing === "report")) {
+      if (wave.lines.some((l: any) => l.key === "after-land" && l.filing === "report")) {
         const id = findReport(deps, topic, head);
         if (id) return { said: `report ${id} (found among the asks)` };
       }
@@ -346,9 +330,8 @@ const AFTER_LAND = [
   },
   {
     name: "worktrees",
-    run(/** @type {PartCtx} */ { wave, topic, deps }) {
-      /** @type {string[]} */
-      const gone = [];
+    run({ wave, topic, deps }: PartCtx) {
+      const gone: string[] = [];
       for (const s of wave.slices) {
         if (!existsSync(deps.sliceDir(topic, s.n))) continue;
         const r = deps.run(["rm", `${topic}-${s.n}`]);
@@ -360,11 +343,11 @@ const AFTER_LAND = [
   },
   {
     name: "status",
-    run(/** @type {PartCtx} */ { wave, topic, deps }) {
+    run({ wave, topic, deps }: PartCtx) {
       const file = planFile(deps, topic);
       if (!existsSync(file)) return { said: "no plan to write" };
       const sha = landedSha(deps, topic);
-      const report = wave.lines.find((/** @type {any} */ l) => l.key === "after-land" && l.part === "report");
+      const report = wave.lines.find((l: any) => l.key === "after-land" && l.part === "report");
       const id = /report (\S+)/.exec(report?.result ?? "")?.[1] ?? null;
       const pr = prOf(wave);
       const line = `**Wave ${wave.wave}:** landed in ${trunkOf(deps)} as \`${sha ? sha.slice(0, 7) : "?"}\`${
@@ -378,13 +361,11 @@ const AFTER_LAND = [
   },
   {
     name: "save",
-    run(/** @type {PartCtx} */ { wave, topic, deps }) {
+    run({ wave, topic, deps }: PartCtx) {
       const file = planFile(deps, topic);
       if (!existsSync(file)) return { said: "no plan to save" };
       const dir = deps.topicDir(topic);
-      const ids = wave.slices
-        .filter((/** @type {any} */ s) => s.state === "done" && s.id)
-        .map((/** @type {any} */ s) => s.id);
+      const ids = wave.slices.filter((s: any) => s.state === "done" && s.id).map((s: any) => s.id);
       const subject = `docs(${topic}): wave ${wave.wave} landed${ids.length ? ` (${ids.join(", ")})` : ""}`;
       // A store topic's plan is saved to the store (as the hand-back's save, lander-wake.mjs);
       // only a repo topic's is committed.
@@ -397,7 +378,7 @@ const AFTER_LAND = [
           );
         return { said: `saved to the store: ${subject}` };
       }
-      const git = (/** @type {string[]} */ args) => deps.git(args, dir);
+      const git = (args: string[]) => deps.git(args, dir);
       const st = git(["status", "--porcelain", "--", file]);
       if (st.status !== 0) throw new Error(`git status exited ${st.status}: ${st.stderr.trim()}`);
       if (!st.stdout.trim()) return { said: "nothing to save" };
@@ -413,7 +394,7 @@ const AFTER_LAND = [
   },
   {
     name: "event",
-    run(/** @type {PartCtx} */ { wave, deps }) {
+    run({ wave, deps }: PartCtx) {
       const append = deps.appendEvent ?? appendEvent;
       const seconds = Math.max(0, Math.round((deps.now() - Date.parse(wave.startedAt)) / 1000));
       const wrote = append(
@@ -423,7 +404,7 @@ const AFTER_LAND = [
           topic: wave.topic,
           wave: wave.wave,
           startedAt: wave.startedAt,
-          slices: wave.slices.filter((/** @type {any} */ s) => s.state === "done").length,
+          slices: wave.slices.filter((s: any) => s.state === "done").length,
           wakes: wave.wakes,
           exceptions: byCase(wave),
           seconds,
@@ -435,7 +416,7 @@ const AFTER_LAND = [
   },
   {
     name: "measure",
-    run(/** @type {PartCtx} */ { topic, deps }) {
+    run({ topic, deps }: PartCtx) {
       if (!measureDue(readRunLog(runLogPath(deps.env, deps.mainDir)))) return { said: "no measure due" };
       return { said: fileMeasure({ ...deps, topic }).said };
     },
@@ -447,7 +428,7 @@ export const jobSteps = {
   pr: [
     {
       name: "pr",
-      run(/** @type {PartCtx} */ { wave, topic, deps }) {
+      run({ wave, topic, deps }: PartCtx) {
         const r = deps.run(["pr", topic, "-m", wave.subject], { cwd: deps.topicDir(topic) });
         if (r.status !== 0) throw new Error(`risa pr ${topic} exited ${r.status}: ${r.stderr.trim()}`);
         const m = /(https?:\/\/\S+\/pull\/(\d+))/.exec(r.stdout);
