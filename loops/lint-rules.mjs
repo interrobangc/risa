@@ -35,6 +35,8 @@ const holdsFixturePath = (node, bound) => {
   if (node.type === "Identifier") return bound(node).some((entry) => holdsFixturePath(entry, () => []));
   for (const [key, child] of Object.entries(node)) {
     if (key === "parent" || key === "loc" || key === "range") continue;
+    if (key === "key" && node.type === "Property" && !node.computed) continue;
+    if (key === "property" && node.type === "MemberExpression" && !node.computed) continue;
     const kids = Array.isArray(child) ? child : [child];
     if (kids.some((kid) => holdsFixturePath(kid, bound))) return true;
   }
