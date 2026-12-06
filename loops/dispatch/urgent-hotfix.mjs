@@ -17,7 +17,7 @@
 //     (RISA-1739). The pick counts each as a running urgent session, in the lanes and in the
 //     fixes share.
 
-import { branchKinds } from "./config.mjs";
+import { branchKinds } from "../config.mjs";
 
 /** The fixes topic that goes before all other work (dispatch-pick.mjs rule 5, which re-exports it). */
 export const URGENT_TOPIC = "fixes-urgent";

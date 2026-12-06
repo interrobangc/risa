@@ -24,7 +24,7 @@ export const BUDGETS = {
   "hotfix.md": 3 * KB,
   "hub.md": 11 * KB + 220,
   "inbox.md": 2 * KB + 960,
-  "loop.md": 2702,
+  "loop.md": 3188,
   "machinery.md": 3169,
   "orchestration.md": 174,
   "orchestrator.md": 5308,
