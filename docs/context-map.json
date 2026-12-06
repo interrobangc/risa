@@ -57,6 +57,7 @@
         "loops/project-check.mjs",
         "loops/time-gate.mjs",
         "loops/tooling-lint.mjs",
+        "loops/tooling-run.mjs",
         "loops/tooling-tests.mjs",
         "loops/typecheck.mjs"
       ]

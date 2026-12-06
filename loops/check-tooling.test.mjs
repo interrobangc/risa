@@ -36,7 +36,7 @@ import(${JSON.stringify(LIMITS)}).then(({ testLimits, testLoad }) => {
 
 let root, calls, loadFile;
 const saved = {};
-const VARS = ["STUB_CALLS", "RISA_LOAD_FILE", "RISA_TEST_LOAD"];
+const VARS = ["STUB_CALLS", "RISA_LOAD_FILE", "RISA_TEST_LOAD", "RISA_TOOLING_DONE_GRACE", "STUB_LATE"];
 
 beforeAll(() => {
   root = realpathSync(tempDir("check-tooling-"));
@@ -368,6 +368,28 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     });
   });
 
+  it("selects a lint-rules change's importer, and a data file's tests through the module naming it (RISA-2405)", () => {
+    const tests = [
+      ...TESTS,
+      { file: "loops/lint-rules.test.mjs", text: `import { plugin } from "./lint-rules.mjs";` },
+      { file: "loops/context-map.test.mjs", text: `import { MAP_PATH } from "./context-map.mjs";` },
+    ];
+    const modules = [
+      { file: "loops/context-map.mjs", text: `export const MAP_PATH = "docs/context-map.json";` },
+    ];
+    expect(diffTests(["loops/lint-rules.mjs"], tests, { guards: GUARDS })).toEqual({
+      mode: "narrow",
+      tests: ["loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"],
+    });
+    // test-purge-2's slice 1: a module's map entry beside the lint change ran every test.
+    expect(
+      diffTests(["loops/lint-rules.mjs", "docs/context-map.json"], tests, { guards: GUARDS, modules }),
+    ).toEqual({
+      mode: "narrow",
+      tests: ["loops/context-map.test.mjs", "loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"],
+    });
+  });
+
   it("still selects everything for a change it can't place: other files, a module no test imports, a script no test runs", () => {
     expect(diffTests(["package.json", "loops/docs/hub.md"], TESTS, { guards: GUARDS })).toEqual({
       mode: "full",
@@ -683,4 +705,34 @@ describe("the help tests of a command's changed options (RISA-2393)", () => {
       expect(other.script).not.toContain("loops/prd-help.test.mjs");
     }
   });
+});
+
+// RISA-2407: a Vitest whose progress line says every file is done, then stays quiet
+// and writes its JSON report late (under load), or never.
+describe("toolingStep's done-grace waits for a late report (RISA-2407)", () => {
+  const LATE = `#!/bin/sh
+for a; do case $a in --outputFile.json=*) out=\${a#--outputFile.json=};; esac; done
+echo "Vitest: 2 of 2 test files done after 0m01s."
+if [ -n "$STUB_LATE" ]; then
+  sleep "$STUB_LATE"
+  echo '{"success":true,"testResults":[]}' > "$out.tmp" && mv "$out.tmp" "$out"
+fi
+exec sleep 300
+`;
+  const late = async (after) => {
+    const vitest = join(root, "vitest-late");
+    writeFileSync(vitest, LATE, { mode: 0o755 });
+    process.env.RISA_TOOLING_DONE_GRACE = "1";
+    if (after) process.env.STUB_LATE = after;
+    else delete process.env.STUB_LATE;
+    return toolingStep({ root, projects: ["t:unit"], vitest, load: () => null });
+  };
+
+  it("passes a run whose report lands after the grace but within the longer bound", async () => {
+    expect(await late("2")).toBe(0);
+  }, 30_000);
+
+  it("fails a run that never writes its report", async () => {
+    expect(await late("")).toBe(1);
+  }, 30_000);
 });
