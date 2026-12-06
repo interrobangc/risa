@@ -5,13 +5,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import * as landSeam from "./lander-land.mjs";
-import { CHECKPOINT_LINE, fileMeasure, landerTopics, measureDue } from "./lander-measure.mjs";
-import { newWave, nextSteps, applyResult } from "./lander-plan.mjs";
-import { readWave, writeWave } from "./dispatch/lander-store.ts";
-import { doJob } from "./lander.mjs";
-import { appendEvent } from "./run-log.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import * as landSeam from "../lander-land.mjs";
+import { CHECKPOINT_LINE, fileMeasure, landerTopics, measureDue } from "./lander-measure.ts";
+import { newWave, nextSteps, applyResult } from "../lander-plan.mjs";
+import { readWave, writeWave } from "./lander-store.ts";
+import { doJob } from "../lander.mjs";
+import { appendEvent } from "../run-log.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const DAY = 86_400_000;
