@@ -113,6 +113,18 @@ describe("land's code-review gate on a topic wave", () => {
     expect(r.stderr).toContain("--round 2");
   });
 
+  it("never carries an older go past a newer blockers verdict", () => {
+    record("go", tipOf());
+    git("checkout", "-q", BRANCH);
+    commit({ "docs/a.md": "a" }, "docs");
+    const blocked = record("blockers", tipOf(), 2);
+    commit({ "docs/b.md": "b" }, "more docs");
+    git("checkout", "-q", "dev");
+    const r = landOn();
+    refused(r);
+    expect(r.stderr).toContain(`${blocked.id} found blockers`);
+  });
+
   it("lands on an override, with its line in the report", () => {
     const tip = tipOf();
     record("blockers", tip, 2);
