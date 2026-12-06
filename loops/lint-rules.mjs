@@ -376,6 +376,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/rm-store.test.mjs",
     "loops/rotate-headless.test.mjs",
     "loops/rotate-into.test.mjs",
+    "loops/rotate-self-sessions.test.mjs",
     "loops/rotate-self.test.mjs",
     "loops/rotate-slice-self.test.mjs",
     "loops/rotate-slices.test.mjs",

@@ -21,12 +21,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, expect } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { namesOf } from "./flavor.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "./session-names.mjs";
-import { scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
@@ -235,3 +235,54 @@ export function useRotateRepo() {
     rmSync(sessions, { recursive: true, force: true });
   });
 }
+
+// rotate --self's two files (rotate-self*.test.mjs) share what follows.
+
+/** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
+export const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
+
+export const briefs = () => join(loops, ".briefs");
+export const briefFile = (name = "backlog") => join(briefs(), `${name}.md`);
+
+/** A rotate --self test file's setup: its limits, the throwaway repo, no briefs, no stub left running. */
+export function useRotateSelf() {
+  // The limits follow the load as the file starts, not only as the run did (RISA-994).
+  vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+  useRotateRepo();
+  // A test that failed or timed out leaves its stub sessions running, and they write the shared
+  // state folder (ready, rotate.out) under the next test's feet: a cascade of false failures. End
+  // whatever of this file's repo still runs once each test is done.
+  afterEach(() => {
+    spawnSync("pkill", ["-KILL", "-f", `${root}/`]);
+  });
+  beforeEach(() => rmSync(briefs(), { recursive: true, force: true }));
+}
+
+/** A recorded session that runs `rotate --self` from inside itself, then stays up. */
+export const selfSession = async (
+  name,
+  { args = "", cwd = main, claude = ["--model", "sonnet"], remote = name, extra = {}, wait = 10_000 } = {},
+) => {
+  const s = start(
+    "bash",
+    [scripts("session.sh"), name, "--", ...claude, "--remote-control", remote, "x"],
+    { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: name, STUB_ARGS: args, ...extra },
+    cwd,
+  );
+  await until(() => existsSync(join(state, "ready")), wait);
+  return { s, pid: stubPid(), out: stateFile("rotate.out"), code: stateFile("rotate.code").trim() };
+};
+export const finish = async ({ s, pid }) => {
+  process.kill(pid, "SIGTERM");
+  await s.done;
+};
+export const runInto = (line, name = "backlog") =>
+  spawnSync("bash", ["-c", line], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...env, STUB_MODE: "exit", STUB_NAME: name },
+  });
+/** The new session's args: flags first, the prompt as the rest. */
+export const newArgs = () => stateFile("args").split("\n");
+// The prompt follows the names session.sh passes: --remote-control, then --name.
+export const promptOf = (args) => args.slice(args.indexOf("--name") + 2).join("\n");
