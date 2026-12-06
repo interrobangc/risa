@@ -60,14 +60,21 @@ const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 /**
  * The argv of each unfiled entry in the backlog's filing queue, in the main checkout (the
  * first entry of `git worktree list`, as backlog.mjs finds it); [] with no queue folder.
- * Unreadable entries have no argv and are left out (RISA-2347).
+ * An unreadable entry has no argv: it is left out, and WARN gets one line naming its file,
+ * since a rerun can't see it and may file its part twice (RISA-2347, RISA-2387).
  */
-const queuedArgv = (repo: string): string[][] => {
+const queuedArgv = (repo: string, warn: (s: string) => void): string[][] => {
   const r = spawnSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" });
   const main = r.status === 0 ? r.stdout.split("\n")[0].replace(/^worktree /, "") : "";
   const dir = main && queueDir(main);
   if (!dir || !existsSync(dir)) return [];
-  return unfiled(dir).flatMap((e: { argv?: unknown }) => (Array.isArray(e.argv) ? [e.argv as string[]] : []));
+  return unfiled(dir).flatMap((e: { n: number; argv?: unknown; unreadable?: string }) => {
+    if (Array.isArray(e.argv)) return [e.argv as string[]];
+    warn(
+      `card: skipped the filing-queue entry ${join(dir, `f${e.n}.json`)}: it can't be read (${e.unreadable ?? "no argv"}); a rerun may file its part twice`,
+    );
+    return [];
+  });
 };
 
 const USAGE = "usage: risa card <topic> [--ask <id> | --show]";
@@ -232,7 +239,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
         const r = spawnSync(process.execPath, [BACKLOG, ...a], { cwd: root, encoding: "utf8" });
         return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? r.error?.message ?? "" };
       });
-    const queued = opts.queued ?? (() => queuedArgv(root));
+    const queued = opts.queued ?? (() => queuedArgv(root, err));
     const { row, lines, failed } = fileLater({
       topic,
       askId: ask.id,

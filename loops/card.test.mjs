@@ -152,6 +152,41 @@ describe("risa card", () => {
     );
   });
 
+  it("counts a readable queued add and names an unreadable queue entry as skipped (RISA-2387)", () => {
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "plans"), { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    const queue = join(repo, ".loops", ".backlog-queue");
+    mkdirSync(queue, { recursive: true });
+    const argv = ["add", "feature", "a lamp timer", "--prd", "demo-later", "--status", "triaged"];
+    writeFileSync(join(queue, "f1.json"), JSON.stringify({ n: 1, argv }));
+    writeFileSync(join(queue, "f2.json"), "{ half an entr");
+    const c = card("demo", { text: `${TEXT}\n\nLater, if you want it (demo-later): a lamp timer.` });
+    answerAsk(dir, c.id, "Build it as carded", { now: T0 + MIN });
+    writeFileSync(join(repo, "plans", "demo-prd.md"), PRD);
+    const calls = [];
+    const out = [];
+    const err = [];
+    const code = cardCommand(["demo"], {
+      env: { RISA_ASKS_DIR: dir },
+      cwd: repo,
+      config: CONFIG,
+      rows: () => [{ topic: "demo" }, { topic: "demo-later", flags: ["hold"] }],
+      backlog: (args) => {
+        calls.push(args);
+        return { status: 0, stdout: args[0] === "list" ? "[]" : "filed B-5", stderr: "" };
+      },
+      out: (s) => out.push(s),
+      err: (s) => err.push(s),
+    });
+    expect(code).toBe(0);
+    expect(calls.filter((a) => a[0] === "add")).toEqual([]);
+    expect(out.join("\n")).toContain('"a lamp timer" already queued for demo-later');
+    expect(err).toHaveLength(1);
+    expect(err[0]).toContain(join(queue, "f2.json"));
+    expect(err[0]).toContain("skipped");
+  });
+
   it("refuses with no card, naming what to run", () => {
     writeFileSync(prdFile(), PRD);
     const r = run(["demo"]);
