@@ -160,6 +160,20 @@ jobs:
       # RISA_CHECK_SLOTS, which the tests spawning loops/lease.sh inherit). A step's `env:`
       # runs no shell, so this step writes it for the next ones.
       - run: echo "RISA_TEST_WORKERS=$(( $(nproc) - 1 ))" >> "$GITHUB_ENV"
+      # Shard 1 alone: the file-to-tier map (each test file's vitest project), its own
+      # artifact for the verdict's tier check (ci/write-verdict.mjs's VERDICT_PROJECTS),
+      # never under reports-*, whose every .json the table's refresh reads as a report.
+      - run: mkdir -p "$RUNNER_TEMP/tier-map" && pnpm exec vitest list --filesOnly --json="$RUNNER_TEMP/tier-map/tier-map.json" --project core:unit --project tooling:unit
+        if: matrix.shard == 1
+        continue-on-error: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.shard == 1
+        with:
+          name: tier-map
+          path: ${{ runner.temp }}/tier-map/tier-map.json
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
       # `pnpm test`'s projects, one shard of their files (ci/test-shards.mjs splits them).
       - run: pnpm exec vitest run --project core:unit --project tooling:unit --shard=${{ matrix.shard }}/12
         id: tests
@@ -209,6 +223,13 @@ jobs:
           pattern: reports-*
           path: ${{ runner.temp }}/ci-reports
           merge-multiple: true
+      # Shard 1's file-to-tier map, for the tier check (none: the check doesn't run).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: tier-map
+          path: ${{ runner.temp }}/tier-map
       - run: node ci/write-verdict.mjs
         if: always()
         env:
@@ -223,6 +244,7 @@ jobs:
           VERDICT_SHARDS: 12
           VERDICT_REPORT: ${{ runner.temp }}/ci-reports/reports
           VERDICT_RERUN: ${{ runner.temp }}/ci-reports/reruns
+          VERDICT_PROJECTS: ${{ runner.temp }}/tier-map/tier-map.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
