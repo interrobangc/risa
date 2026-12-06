@@ -771,6 +771,12 @@ describe("sending failures back", () => {
     expect(out).toContain("**No rotation while a wave's run is out or a fix is in flight**");
   });
 
+  it("the orchestrator's prompt says a conflict refusal at the queue's head keeps its place (RISA-2280)", () => {
+    const out = ok("orchestrator", "T");
+    expect(out).toContain("a conflict refusal keeps its place for an hour; any other joins at the back");
+    expect(out).not.toContain("land again (it joins at the back)");
+  });
+
   it("the slice's prompt names its own tests, the stack release, the wait and the fix steps", () => {
     const out = ok("slice", "T", "1");
     expect(out).toContain("only the integration and component test files you added or edited");
