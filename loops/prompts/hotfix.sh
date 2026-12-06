@@ -7,6 +7,7 @@ fix=${3:-}
 # record, renders the ask-first session; anyone else's runs through to the landing
 # and sends its questions to the coordinator (or the orchestrator that started it).
 by=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-$topic" by 2>/dev/null) || by=""
+close_line=""
 if [[ -z $by || $by == user ]]; then
   ask_line="- **Ask the user before every step that takes time or changes shared state**, unless they say not to: a long test (\`$check_cmd\`, \`$prd_cmd check\`, component tests, any browser check, \`$prd_cmd stack up\`), committing, \`$prd_cmd sync\`, landing and \`$prd_cmd rm\`. Say what you'll run and why, and wait. Reads, edits, a typecheck and one unit-test file need no ask.
 - Talk a judgement call through first (your handbook), never with numbered question lists. Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so and stop.
@@ -31,6 +32,9 @@ else
   settled="you settle on"
   start_line="Start by reading the code the fix touches, then make the fix and run it through to the landing."
   land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), through to the end: at the landing, pick \`--local\` or \`--pr\` yourself by its run-through rule."
+  # It ends itself (RISA-2167): the user ends theirs; no one else does.
+  close_line="
+- **When you are done** (the fix landed and the hotfix removed, or nothing left to do), check in with $told, and on its go run \`$prd_cmd bye\`."
 fi
 # A project whose hotfix doc is a replacement (roles.hotfix.replacement) may not carry
 # the generic path's landing rule (RISA-1728): the prompt carries it then.
@@ -52,7 +56,7 @@ $ask_line
 $land_line A backlog item, if there is one, goes through \`$backlog_cmd\`, never edits on the branch.$replaced_line
 - **The override rule:** when the user tells you to do one of the backlog session's or the coordinator's jobs (an item, a card, a PRD, triage, a hold, a ship, a restart, another hotfix), first talk it over with that session (SendMessage, or \`$prd_cmd message $project_name "<text>"\`, its mailbox), so it can push back.
 $(report_rule)
-$(bye_line "$(role_doc hotfix)")
+$(bye_line "$(role_doc hotfix)")$close_line
 ${fix:+
 The fix: $fix
 }

@@ -3,8 +3,8 @@
 // GitHub's GraphQL API returns it (review.sh fetches it; PR_QUERY below):
 //
 //   waiting   no answer from Codex yet, or a review is running
-//   stale     Codex last reviewed an older head (it reviews pushes by itself;
-//             `@codex review` asks again)
+//   stale     Codex last reviewed an older head (it reviews a PR's first push
+//             by itself, a later one only on `@codex review`)
 //   findings  Codex reviewed the head and threads of its own are unresolved
 //   clean     Codex reviewed the head and none of its threads is unresolved
 //   too-long  it would be clean, but the query read only the first page of the
@@ -16,7 +16,7 @@
 //
 // A clean verdict on an older head carries forward to the head (carried,
 // below; it needs the repository, so only with --repo and --trunk) when all
-// three hold, even while Codex is reviewing the new head by itself:
+// three hold, even while Codex is reviewing the new head:
 //   1. every commit since the reviewed head is a plain merge of dev: no
 //      conflict resolved (but CHANGELOG.md's Unreleased lines rebuilt as
 //      sync-changelog.mjs does), nothing added, no new work by the branch; with
@@ -487,7 +487,7 @@ export function verdictLine(v) {
     case "out-of-credits":
       return `codex: out of credits, no review of ${short(v.headSha)} is coming (last reviewed ${short(v.reviewedSha)}); land with --no-review, or add credits and ask again with --again`;
     case "stale":
-      return `codex: stale (last reviewed ${short(v.reviewedSha)}, head ${short(v.headSha)}${v.notCarried ? `; not carried: ${v.notCarried}` : ""}): ask again with --again`;
+      return `codex: stale (last reviewed ${short(v.reviewedSha)}, head ${short(v.headSha)}${v.notCarried ? `; not carried: ${v.notCarried}` : ""}): review --wait asks again itself (or --again)`;
     default:
       return v.reviewingSha
         ? `codex: reviewing ${short(v.reviewingSha)}${v.reviewingSha === v.headSha ? "" : ` (head ${short(v.headSha)})`}`

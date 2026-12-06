@@ -857,9 +857,14 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     `The affected tests reach ${full} test files, over the cap of ${of} (RISA_AFFECTED_CAP): the unit step runs ${n} of them`;
 
   it("runs only the changed tests and the direct importers' tests over the cap, and says so", () => {
-    const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "3" });
+    const mark = { RISA_CHECK_CAPPED: join(state, "capped") };
+    const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "3", ...mark });
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain(line(5, 3, 3));
+    // The capped mark `check` records as `--capped`, which land won't read (RISA-2174).
+    expect(existsSync(mark.RISA_CHECK_CAPPED)).toBe(true);
+    on("part/t/4", ["slice", base, "0"], mark);
+    expect(existsSync(mark.RISA_CHECK_CAPPED)).toBe(false);
     expect(r.out).toContain("leaves the rest to the wave's CI run.");
     expect(r.out).toContain("affected: src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n");
     expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("3\n");

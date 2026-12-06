@@ -1,7 +1,7 @@
 // review.sh's run log: Codex's answer on a head is recorded once per PR and
 // head, however often it's polled, and out of credits apart; --json's stdout is
 // only the verdict; --again --wait times out when Codex never takes it up;
-// --wait on a stale verdict asks again once itself; a clean verdict carries
+// --wait on a stale verdict asks again once per head itself; a clean verdict carries
 // over docs-only commits after it. A throwaway repo
 // with these scripts copied in and a stubbed `gh` serving a fixture PR state
 // (codex-review.fixtures/); the run log is a temp file.
@@ -45,7 +45,11 @@ case "$1 $2" in
       [[ $m != resolve ]] || echo "resolved $id"
       exit 0
     fi
-    if [[ -n \${PR_FIXTURE_ASKED:-} ]] && grep -qs '^pr comment' "\${GH_LOG:-/dev/null}"; then cat "$PR_FIXTURE_ASKED"; else cat "$PR_FIXTURE"; fi ;;
+    # The state after one "@codex review" (PR_FIXTURE_ASKED), after two (PR_FIXTURE_ASKED2).
+    asks=$(grep -cs '^pr comment' "\${GH_LOG:-/dev/null}" || true)
+    if [[ -n \${PR_FIXTURE_ASKED2:-} ]] && ((asks >= 2)); then cat "$PR_FIXTURE_ASKED2"
+    elif [[ -n \${PR_FIXTURE_ASKED:-} ]] && ((asks >= 1)); then cat "$PR_FIXTURE_ASKED"
+    else cat "$PR_FIXTURE"; fi ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 `;
@@ -175,6 +179,20 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
     expect(r.status).toBe(75);
     expect(comments()).toHaveLength(1);
     expect(r.stderr).toContain("didn't take up the re-review of PR #7 within 2s");
+  });
+
+  it("a push during the wait asks once more, for the new head, not a full timeout", () => {
+    const moved = join(root, "moved.json");
+    writeFileSync(
+      moved,
+      JSON.stringify({ ...JSON.parse(readFileSync(fixture("stale"), "utf8")), headRefOid: "f".repeat(40) }),
+    );
+    const r = waitOn(
+      { REVIEW_TAKE_UP: "0", PR_FIXTURE_ASKED: moved, PR_FIXTURE_ASKED2: fixture("clean") },
+      "stale",
+    );
+    expect(r.status).toBe(0);
+    expect(comments()).toHaveLength(2);
   });
 
   it("--again --wait asks once, never a second time on a stale read", () => {

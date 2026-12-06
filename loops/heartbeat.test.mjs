@@ -794,7 +794,7 @@ describe("standing sessions tag their Claude ids", () => {
       transcript: input.transcript_path,
     });
     expect(claudeTag({ kind: "backlog", claudeTagged: "c1" }, "backlog", input)).toBeNull();
-    expect(claudeTag({ kind: "recovery" }, "recover", input)).toBeNull();
+    expect(claudeTag({ kind: "slice" }, "slice-demo-1", input)).toBeNull();
     expect(claudeTag({ kind: "backlog" }, "backlog", { ...input, session_id: undefined })).toBeNull();
     expect(claudeTag({ kind: "backlog" }, "backlog", { ...input, agent_id: "ab12" })).toBeNull();
     expect(claudeTag(null, "backlog", input)).toBeNull();

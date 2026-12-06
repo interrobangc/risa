@@ -15,6 +15,8 @@
 //   those UTC days, inclusive; with either, undated rows are left out; with neither, they
 //   come back too.
 // - costTopics(project): the topics PROJECT has rows for, sorted.
+// - costProjects(): the projects with rows, each once, sorted (cost-measure-4, RISA-1895:
+//   `risa cost --all`).
 //
 // Each is one hub call (loops/hub.mjs hubCall into hub-ops.mjs OPS, whose cost.* entries
 // are COST_OPS here): HubDown when the hub can't be reached, HubOld (naming the migrate
@@ -63,6 +65,12 @@ export const costRows = (project, { topic, since, until } = {}, opts = {}) =>
  * @param {string} project @param {CostOpts} [opts] @returns {string[]}
  */
 export const costTopics = (project, opts = {}) => callOf(opts)("cost.topics", { project });
+
+/**
+ * The projects with rows on the hub, each once, sorted.
+ * @param {CostOpts} [opts] @returns {string[]}
+ */
+export const costProjects = (opts = {}) => callOf(opts)("cost.projects", {});
 
 // The operations, run in hub-ops.mjs's child on a connected db.
 
@@ -195,9 +203,17 @@ async function listTopics(/** @type {any} */ db, /** @type {any} */ a) {
   return rows.map((/** @type {any} */ r) => r.topic);
 }
 
+async function listProjects(/** @type {any} */ db) {
+  const schema = await schemaOf(db);
+  if (schema < costSchema()) throw new HubOld(schema, costSchema());
+  const rows = await db.query("select distinct project from cost_rows order by project");
+  return rows.map((/** @type {any} */ r) => r.project);
+}
+
 /** The cost operations, spread into hub-ops.mjs OPS. */
 export const COST_OPS = {
   "cost.put": putRows,
   "cost.rows": listRows,
   "cost.topics": listTopics,
+  "cost.projects": listProjects,
 };
