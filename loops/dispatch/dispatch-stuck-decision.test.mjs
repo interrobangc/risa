@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   STUCK_IDLE_OPTIONS,
   STUCK_OPTIONS,
+  STUCK_PLAN_OPTIONS,
   STUCK_SESSION,
   busyUnder,
   onlyWaits,
@@ -116,15 +117,44 @@ describe("the stuck decision", () => {
     expect(decide({ heartbeats: [agent()] })).toEqual([]);
   });
 
-  it("ignores a session opened by hand, a planner, a dead or rotating one", () => {
+  it("ignores a session opened by hand, a planner opened by hand, a dead or rotating one", () => {
     for (const extra of [
       { managed: false },
       { auto: false },
-      { kind: "plan" },
+      { kind: "plan", managed: false },
       { live: false },
       { rotating: true },
     ])
       expect(decide({ sessions: [sess(extra)] })).toEqual([]);
+  });
+
+  // RISA-2225: a planner idle on its plan skeptic, whose agent died without a hand-back.
+  it("asks about a managed planner quiet past the limit with its subagent dead, never a rotation", () => {
+    const plan = { name: "plan-t", pid: 300, kind: "plan", topic: "t", managed: true, live: true };
+    const beat = own({
+      session: "plan-t",
+      pid: 300,
+      running: { t1: { tool: "Agent", at: ago(41) } },
+    });
+    const skeptic = (min) => agent({ session: "plan-t", pid: 300, lastStart: ago(min), lastEnd: ago(min) });
+    const facts = { sessions: [plan], heartbeats: [beat, skeptic(35)] };
+    const [a] = asks(facts);
+    expect(a).toMatchObject({ session: "plan-t", topic: "t", options: STUCK_PLAN_OPTIONS, idle: false });
+    expect(a.options).not.toContain(STUCK_OPTIONS[0]);
+    expect(a.text).toContain("SendMessage plan-t");
+    // A fresh subagent heartbeat: it waits on its skeptic.
+    expect(asks({ ...facts, heartbeats: [beat, skeptic(5)] })).toEqual([]);
+    // Its card ask open (--wait): it waits on the user.
+    const card = { id: "a9", topic: "t", kind: "question", card: true, session: "plan-t" };
+    expect(asks({ ...facts, asks: [card] })).toEqual([]);
+    // Answered "1" (its only option, leave it): no rotation.
+    const entry = { "plan-t": { pid: 300, since: 0, askId: "a1" } };
+    const q = [
+      { id: "a1", topic: "t", kind: "question", session: STUCK_SESSION, answeredAt: ago(1), answer: "1" },
+    ];
+    expect(decide({ ...facts, entries: entry, asks: q })).toEqual([
+      { type: "answered", session: "plan-t", answer: "leave", askId: "a1" },
+    ]);
   });
 
   it("a tick gap resets the clocks", () => {
