@@ -414,15 +414,27 @@ export function clearsBrakeNotice(notice, { commit, verdict, onTip, trunk = conf
   return typeof tip === "string" && !!tip && onTip(commit, tip);
 }
 
+/** The flake topic with no config key and neither fallback in the registry. */
+export const DEFAULT_FLAKE_TOPIC = "fixes-tooling";
+
+/**
+ * The topic CI flakes are filed under: the config's backlog.flakeTopic, else the first
+ * of fixes-test, fixes-tooling with a registry row, else fixes-tooling (RISA-1875).
+ * @param {string | undefined | null} key the config's backlog.flakeTopic
+ * @param {string[]} topics the registry's topics
+ */
+export const flakeTopicFor = (key, topics) =>
+  key || ["fixes-test", DEFAULT_FLAKE_TOPIC].find((t) => topics.includes(t)) || DEFAULT_FLAKE_TOPIC;
+
 /**
  * Sort a verdict's flakes: a file the branch touched is the branch's and nothing
  * is written; a brake-list flake or a whole-file flake is filed with no entry;
- * the rest are filed and quarantined.
+ * the rest are filed and quarantined, each finding in `topic` (flakeTopicFor's).
  * @param {{ job?: string, file: string, name: string | null, brake?: boolean, message?: string, diff?: string }[]} flaky
  * @param {string[]} touched
- * @param {{ branch: string, url?: string }} from
+ * @param {{ branch: string, url?: string, topic?: string }} from
  */
-export function sortFlakes(flaky, touched, { branch, url }) {
+export function sortFlakes(flaky, touched, { branch, url, topic = DEFAULT_FLAKE_TOPIC }) {
   /** @type {typeof flaky} */ const branchFlakes = [];
   const findings = new Map();
   for (const t of flaky) {
@@ -436,7 +448,7 @@ export function sortFlakes(flaky, touched, { branch, url }) {
     findings.set(key, {
       key,
       title: title(`CI flake: ${label(t)}`),
-      prd: "fixes-tooling",
+      prd: topic,
       note: flakeNote(
         t,
         `flaked (passed on its rerun)${t.brake ? "; on the brake list, so not quarantined" : ""}${

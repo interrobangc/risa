@@ -8,7 +8,9 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
+import { loadConfig } from "../loops/config.mjs";
 import { gh } from "../loops/host.mjs";
+import { flakeTopicFor } from "./blame.mjs";
 import { createNotice, listNotices, withdrawNotice } from "../loops/notices.mjs";
 
 /** The workflow's name. Runs are filtered by it: `gh run list --workflow` 404s until ci.yml is on the default branch. */
@@ -43,7 +45,7 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ id: string, commit?: string }} BacklogRow an item as `backlog list --json` prints it
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string> }} Io
+ * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, flakeTopic?: () => string, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string> }} Io
  */
 
 const command = (
@@ -123,6 +125,28 @@ function fileFindings(/** @type {any[]} */ findings, /** @type {boolean} */ push
   }
 }
 
+/**
+ * The topic CI flakes are filed under (flakeTopicFor): the config's backlog.flakeTopic,
+ * else read from the registry's topics (`backlog prd list --json`); none read, none found.
+ */
+function flakeTopic() {
+  const key = loadConfig().config.backlog?.flakeTopic;
+  if (key) return key;
+  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "backlog", "backlog.mjs");
+  const r = spawnSync(process.execPath, [cli, "prd", "list", "--json"], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  /** @type {string[]} */ let topics = [];
+  try {
+    const rows = r.status === 0 ? JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "") : [];
+    if (Array.isArray(rows)) topics = rows.map((/** @type {any} */ x) => String(x?.topic ?? ""));
+  } catch {
+    // unread: the default
+  }
+  return flakeTopicFor(undefined, topics);
+}
+
 /** Every item, archived ones too, as the backlog lists them (`backlog list --all --json`); null when it can't be read. */
 function backlogItems() {
   const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "backlog", "backlog.mjs");
@@ -154,6 +178,7 @@ export const realIo = () => ({
   git: (args, input) => command("git", args, input),
   gh: (args, timeoutMs) => gh(args, { timeout: timeoutMs }),
   fileFindings,
+  flakeTopic,
   board: noticeBoard,
   backlogItems,
   cache: statusCache,

@@ -4,11 +4,11 @@
 
 **Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on the diff and `Check:` (unset: `testFile`); over 40 (`RISA_AFFECTED_CAP`), direct importers; prd `--quick`: since its last merge.
 
-**Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). A newer hub release: the dispatcher requests one `backlog pin-v<x>-<y>-<z>` session each.
+**Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). Each newer hub release: the dispatcher requests a `backlog pin-v<x>-<y>-<z>` session.
 
 **Inbox store:** `inbox.repo` (private; `inbox.file`: `<name>.md`) replaces `paths.inbox`; clone at `~/.risa/inbox-store/` (`RISA_INBOX_STORE`).
 
-**A role** (`roles.<role>`): `additions` follow its generic doc; a `## <Heading>` naming one of the doc's ends it. `context.{soft,urgent,hard}`: session limits; `RISA_CONTEXT_*` wins. `session.keep`: the `connectors`, `plugins`, `skills` its sessions keep.
+**A role** (`roles.<role>`): `additions` follow its generic doc; a `## <Heading>` naming one of the doc's ends it. `context.{soft,urgent,hard}`: session limits; `RISA_CONTEXT_*` wins. `session.keep`: `connectors`, `plugins`, `skills` kept.
 
 **Risky rules:** a branch of only `"unsynced": "lint"` files lands unsynced after `commands.lint`.
 
@@ -18,10 +18,12 @@
 
 **Stale stacks:** `hooks.migrationsBehind <dir>` fails a trailing stack; `serve`, browser checks, `recover` refuse, naming `commands.datastoreReset`.
 
-**Card gate:** `planning.card` (default on); `false` turns it off here.
+**CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`.
+
+**Card gate:** `planning.card` (`false`: off).
 
 **Services:** `risa doc services "Declaring and opting in"`.
 
-**CI's prior verdict:** `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the run's commit (or a same-tree parent): runs skip the suite. Copy `ci.yml`'s `prior` job (`actions: read`, `fetch-depth: 2`, Risa's pinned tag in `$RUNNER_TEMP/risa`), then `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"`, given `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`, uploaded as `verdict` if `found == 'true'`; test jobs if `found != 'true'`.
+**CI's prior verdict:** `ci/prior-verdict.mjs` carries a passing `ci/` verdict for the commit (or same-tree parent): no suite runs. Copy `ci.yml`'s `prior` job (`actions: read`, `fetch-depth: 2`, Risa's pinned tag in `$RUNNER_TEMP/risa`), then `node "$RUNNER_TEMP/risa/ci/prior-verdict.mjs"`, given `RISA_CONFIG`, `GH_TOKEN`, `PRIOR_SHA`, `VERDICT_COMMIT`, `VERDICT_RUN_ID` and `VERDICT_OUT`, uploaded as `verdict` if `found == 'true'`, else test jobs.
 
-**Console types:** `risa types link` links git-ignored `.risa-types` to the pin's types (relinked as a land or sync moves the pin); import view rows and `createReader` from `.risa-types/hub-read.mjs` and JSON shapes (`import type`) from `.risa-types/json.mjs` (non-core digest and ask fields optional). Check: `risa types link --check`. Test hub: `risa db migrate --db <postgres: url>`; PGlite: `migrate(query, { exec })` from `.risa-types/hub-migrate.mjs`. In CI: `git clone --depth 1 --branch v<pin> https://github.com/interrobangc/risa.git <R>` (`<R>`: `~/.risa/releases/v<pin>`), in it `peersCommand`'s npm install (`postgres`, `loops/install.mjs`), then `<R>/bin/risa types link` and, for a test hub, `<R>/bin/risa db migrate --db <url>` (no machine config).
+**Console types:** `risa types link` links git-ignored `.risa-types` to the pin's types (relinked as the pin moves); import view rows and `createReader` from `.risa-types/hub-read.mjs` and JSON shapes (`import type`) from `.risa-types/json.mjs` (non-core digest and ask fields optional). Check: `risa types link --check`. Test hub: `risa db migrate --db <postgres: url>`; PGlite: `migrate(query, { exec })` from `.risa-types/hub-migrate.mjs`. In CI: `git clone --depth 1 --branch v<pin> https://github.com/interrobangc/risa.git <R>` (`<R>`: `~/.risa/releases/v<pin>`), in it `peersCommand`'s npm install (`postgres`, `loops/install.mjs`), then `<R>/bin/risa types link` and for a test hub `<R>/bin/risa db migrate --db <url>` (no machine config).

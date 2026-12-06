@@ -173,6 +173,8 @@ export const SHAPE = [
   ["backlog.zoneOverflowItem", "item?"],
   // The topic CI files its failures under (the release tier's and dev's, ci blame and zone-file).
   ["backlog.ciFailureTopic", "slug?"],
+  // The topic CI flakes are filed under; unset, fixes-test or fixes-tooling from the registry.
+  ["backlog.flakeTopic", "slug?"],
   // The project's commands that the tool runs.
   ["commands.install", "command"],
   ["commands.check", "command"],

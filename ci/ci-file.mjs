@@ -53,7 +53,8 @@ function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush =
   const touched = diff.out ? diff.out.split("\n") : [];
   const url =
     found.run?.url ?? (runId && flaky.some((t) => !touched.includes(t.file)) ? runUrl(io, runId) : null);
-  const sorted = sortFlakes(flaky, touched, { branch, ...(url ? { url } : {}) });
+  const topic = io.flakeTopic?.();
+  const sorted = sortFlakes(flaky, touched, { branch, ...(url ? { url } : {}), ...(topic ? { topic } : {}) });
   for (const t of sorted.branch) logFailure(io, `  the branch's flake: ${failureLabel(t)}`, t);
   if (sorted.findings.length) {
     const push = !noPush && sorted.findings.some((f) => f.quarantine);

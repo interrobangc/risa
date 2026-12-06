@@ -84,7 +84,12 @@ function deleteCiRef(/** @type {Io} */ io, /** @type {Deps} */ deps, /** @type {
 function fileFlakes(io, branch, verdict, run) {
   const flaky = Array.isArray(verdict.flaky) ? verdict.flaky : [];
   if (!flaky.length) return;
-  const { findings } = sortFlakes(flaky, [], { branch, ...(run?.url ? { url: run.url } : {}) });
+  const topic = io.flakeTopic?.();
+  const { findings } = sortFlakes(flaky, [], {
+    branch,
+    ...(run?.url ? { url: run.url } : {}),
+    ...(topic ? { topic } : {}),
+  });
   const out = io.fileFindings?.(findings, false) ?? null;
   if (!out) {
     io.log(`warning: could not file the flaky tests: ${toolCmd.prd} ci file --run ${verdict.runId}`);
