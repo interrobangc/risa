@@ -52,7 +52,7 @@ echo "removed $1"
 `;
 const OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.calls"
-if [[ -n \${STUB_OPEN_FAIL:-} && " $* " == *" $STUB_OPEN_FAIL "* ]]; then echo "no tab" >&2; exit 1; fi
+if [[ -n \${STUB_OPEN_FAIL:-} && " $* " == *" $STUB_OPEN_FAIL "* ]]; then echo "no tab" >&2; exit \${STUB_OPEN_EXIT:-1}; fi
 echo "Opened in a new background iTerm2 tab."
 `;
 const TIDY = `import { appendFileSync } from "node:fs";
