@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { answerAsk, archiveAsks, createAsk, getAsk, settleDue } from "./asks.mjs";
 import { findCard } from "./card-gate.mjs";
-import { cardCommand, cardSection, readCard } from "./card.ts";
+import { cardCommand, cardSection, readCard, sectionOf, withCard } from "./card.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -86,6 +86,25 @@ describe("cardSection and readCard", () => {
       text: TEXT,
     });
     expect(readCard(PRD)).toBeNull();
+  });
+
+  it("skip a quoted card in a four-backtick fence holding a three-backtick block, reading and replacing only the real one", () => {
+    const real = cardSection({ id: "a3", text: "The real card.", answer: "Go" });
+    const quoted = cardSection({ id: "a1", text: "A quoted card.", answer: "Example" });
+    const example = `${PRD}\n\`\`\`\`markdown\n\`\`\`sh\nrisa card demo\n\`\`\`\n\n${quoted}\`\`\`\`\n\n`;
+    const prd = `${example}${real}\n## Later\n\nmore\n`;
+    expect(readCard(prd)).toMatchObject({ id: "a3", text: "The real card." });
+    expect(sectionOf(prd)).toBe(real);
+    const next = cardSection({ id: "a4", text: "The new card.", answer: "Go" });
+    expect(withCard(prd, next)).toBe(`${example}${next}\n## Later\n\nmore\n`);
+  });
+
+  it("skip a quoted card in a tilde fence that a backtick line doesn't close", () => {
+    const real = cardSection({ id: "a3", text: "The real card.", answer: "Go" });
+    const quoted = cardSection({ id: "a1", text: "A quoted card.", answer: "Example" });
+    const prd = `${PRD}\n~~~\n\`\`\`\n${quoted}~~~\n\n${real}`;
+    expect(readCard(prd)).toMatchObject({ id: "a3" });
+    expect(sectionOf(`${PRD}\n~~~\n\`\`\`\n${quoted}`)).toBeNull();
   });
 });
 
