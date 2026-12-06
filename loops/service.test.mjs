@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { serviceHost } from "./host.mjs";
 import { copyOf } from "./service-config.mjs";
-import { remove, restart, servicePath, stop, unitFor } from "./service.mjs";
+import { ROOT, remove, restart, servicePath, stop, unitDrift, unitFor } from "./service.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -142,6 +142,20 @@ describe("unitFor", () => {
     ])
       expect(lines).toContain(line);
   });
+});
+
+describe("unitDrift", () => {
+  for (const kind of /** @type {const} */ (["launchd", "systemd"]))
+    it(`on ${kind}: null for the unit it wrote, else the old directory or the missing runner`, () => {
+      const odd = svc({ needs: ['a & "b" $x %y'], main: join(root, 'my $ "main" & 100%') });
+      const text = unitFor(odd, { root: ROOT, path: "/bin", kind });
+      expect(unitDrift(odd, text)).toBeNull();
+      expect(unitDrift({ ...odd, main: join(root, "moved") }, text)).toContain(odd.main);
+      const gone = join(root, "no-release");
+      expect(unitDrift(odd, unitFor(odd, { root: gone, path: "/bin", kind }))).toContain(
+        join(gone, "loops", "service-run.sh"),
+      );
+    });
 });
 
 describe("unitFor with the service's env", () => {

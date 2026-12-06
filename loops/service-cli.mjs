@@ -19,7 +19,12 @@
 //                                        serve warnings (service-serve.mjs), or once
 //                                        `serve: unknown (...)`. Exit 1 when any listed
 //                                        service is down, waiting or unhealthy; serve
-//                                        warnings never fail it. Then each worktree
+//                                        warnings never fail it. Under a service whose
+//                                        unit file no longer fits it (service.mjs
+//                                        unitDrift: a moved checkout, a removed
+//                                        release), `unit stale: <reason>: risa service
+//                                        restart <name>`, and exit 1 (--json: `drift`,
+//                                        the reason or null; RISA-2321). Then each worktree
 //                                        copy (service-ports.mjs copies):
 //                                        `<name>@<wt>  port <n>  <worktree path>` and
 //                                        its state, or `worktree gone`, and under a live
@@ -46,7 +51,7 @@
 // the known ones), a stop refused under CLAUDECODE, or a service with no range in a
 // worktree. Exit 1: a failed restart (a need failed, the host refused, no free port)
 // or a failing status.
-import { realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, sharedNames } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
@@ -56,7 +61,7 @@ import { copyOf, loadServicesFile, servicesFor } from "./service-config.mjs";
 import { copies, portFor } from "./service-ports.mjs";
 import { SERVE_UNKNOWN, serveCheck } from "./service-serve.mjs";
 import { isFailing, serviceLine, stateOf } from "./service-state.mjs";
-import { remove, restart, stop } from "./service.mjs";
+import { remove, restart, stop, unitDrift } from "./service.mjs";
 
 export const USAGE = `usage: risa service restart <name>
        risa service stop <name> --user
@@ -151,6 +156,17 @@ function pick(services, name) {
   );
 }
 
+/**
+ * Why SVC's written unit file (its own place first, then the other) no longer fits it,
+ * or null: none written, or it fits.
+ * @param {any} svc @param {ReturnType<typeof serviceHost>} host
+ */
+function driftOf(svc, host) {
+  const atLogin = svc.atLogin === true;
+  const file = [host.fileOf(svc.label, atLogin), host.fileOf(svc.label, !atLogin)].find((f) => existsSync(f));
+  return file ? unitDrift(svc, readFileSync(file, "utf8")) : null;
+}
+
 /** The state part of a status line: serviceLine without its name and port. */
 const stateText = (/** @type {any} */ svc, /** @type {any} */ state, /** @type {number} */ now) =>
   serviceLine(svc, state, now).split("  ").slice(2).join("  ");
@@ -194,6 +210,7 @@ export async function runService(
   const states = listed.map((svc) => ({
     svc,
     state: stateOf(svc, { host: /** @type {any} */ (host), env }),
+    drift: driftOf(svc, /** @type {any} */ (host)),
   }));
   // A copy's record and state; one whose worktree is gone has no state.
   const copyStates = recorded.map((c) => {
@@ -201,7 +218,7 @@ export async function runService(
     return { c, svc, state: c.gone ? null : stateOf(svc, { host: /** @type {any} */ (host), env }) };
   });
   // Only the main services set the exit code: never a copy, never a serve warning.
-  const code = states.some(({ state }) => isFailing(state)) ? 1 : 0;
+  const code = states.some(({ state, drift }) => isFailing(state) || drift) ? 1 : 0;
   // Tailscale is read for the listed services and every live copy: a copy has no serve
   // lines, so it warns only of funnel to its own port.
   const serve = serveCheck([...listed, ...copyStates.filter(({ c }) => !c.gone).map(({ svc }) => svc)], {
@@ -210,12 +227,13 @@ export async function runService(
   const serveOf = (/** @type {string} */ name) => (serve.unknown ? null : (serve.warnings.get(name) ?? []));
   if (args.json) {
     const records = [
-      ...states.map(({ svc, state }) => ({
+      ...states.map(({ svc, state, drift }) => ({
         name: svc.name,
         port: svc.port,
         worktree: null,
         ...state,
         serve: serveOf(svc.name),
+        drift,
       })),
       ...copyStates.map(({ c, svc, state }) => ({
         name: svc.name,
@@ -229,8 +247,9 @@ export async function runService(
     return { out: [JSON.stringify(records, null, 2)], err: problems, code };
   }
   const lines = [...problems];
-  for (const { svc, state } of states) {
+  for (const { svc, state, drift } of states) {
     lines.push(serviceLine(svc, state, now));
+    if (drift) lines.push(`  unit stale: ${drift}: risa service restart ${svc.name}`);
     for (const w of serve.warnings.get(svc.name) ?? []) lines.push(`  ${w}`);
   }
   if (!listed.length) lines.push("no services on this machine for this project");

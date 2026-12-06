@@ -167,6 +167,18 @@ describe("the blocked status", () => {
     expect(item("B-2")).toMatchObject({ status: "blocked", waits: "B-3" });
     cli(main, "set", "B-2", "status=triaged");
   });
+
+  it("waits on an ask or a message by its id, lower-cased, and refuses a near miss", () => {
+    cli(main, "set", "B-2", "waits=m1188");
+    expect(item("B-2")).toMatchObject({ status: "blocked", waits: "m1188" });
+    cli(main, "set", "B-3", "waits=A216");
+    expect(item("B-3")).toMatchObject({ status: "blocked", waits: "a216" });
+    cli(main, "set", "B-2", "waits=");
+    cli(main, "set", "B-3", "waits=");
+    expect(cliFails(main, "set", "B-2", "waits=x12")).toMatch(/waits must be/);
+    expect(cliFails(main, "set", "B-2", "waits=m")).toMatch(/waits must be/);
+    expect(item("B-2").status).toBe("triaged");
+  });
 });
 
 describe("set note=", () => {
