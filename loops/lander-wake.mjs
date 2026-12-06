@@ -71,6 +71,8 @@ export function wakePrompt(topic, exception) {
     `- \`${resolve} --by send-back --reason "<text>"\`: the reason becomes the slice's brief and the slice restarts.`,
     `- \`${resolve} --by drop\`: the slice leaves the wave, its item released; the wave lands without it (a slice already merged into the topic branch: the wave is handed back instead, its merge to be undone by hand).`,
     `- \`${resolve} --by ask --ask <id>\`: a question you filed for the user; a wake starts again when it is answered.`,
+    "",
+    "Once that resolve has run, or was refused because the wave is final (landed or back) or asked back, end at once: your final message opens with your job result line (`Job result: <id>`, as the note below says), with nothing more run.",
   ].join("\n");
 }
 

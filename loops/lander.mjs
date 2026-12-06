@@ -754,9 +754,22 @@ function markOf(m, deps) {
         : wave.state === "back"
           ? `wave ${m.wave} was handed back`
           : `wave ${m.wave} landed`;
+      // What the wave started and never stopped (a wake still live when it turned final, a
+      // review agent, a check job): stopped before the marker goes, an ended one harmlessly.
+      const left = live ? namedJobIds(wave).filter((id) => !(wave.stopped ?? []).includes(id)) : [];
       if (deps.dryRun) {
+        if (left.length) deps.log(`lander ${m.topic}: ${what}; would stop ${left.join(", ")} (dry run)`);
         deps.log(`lander ${m.topic}: ${what}; would mark ${name} open and clear the marker (dry run)`);
         return false;
+      }
+      if (left.length) {
+        for (const id of left)
+          try {
+            deps.job.stop(id);
+          } catch {
+            /* already ended */
+          }
+        deps.log(`lander ${m.topic}: ${what}; stopped ${left.join(", ")}`);
       }
       writeRecord(dir, name, {
         lander: "open",

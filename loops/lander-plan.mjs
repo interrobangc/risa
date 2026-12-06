@@ -142,10 +142,10 @@ const openOf = (/** @type {Wave} */ wave) =>
   wave.exceptions.filter((/** @type {any} */ e) => e.state === "open");
 const lastWake = (/** @type {any} */ ex) => (ex.wakes.length ? ex.wakes[ex.wakes.length - 1] : null);
 
-/** The live wakes of the wave, not stopped. */
+/** The live wakes of the wave, not stopped: every wake of every exception, not only its last. */
 function liveWakes(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
   return wave.exceptions
-    .map(lastWake)
+    .flatMap((/** @type {any} */ ex) => ex.wakes)
     .filter((/** @type {any} */ id) => id && agentLive(facts, id) && !wave.stopped.includes(id));
 }
 
@@ -496,11 +496,10 @@ const AFTER_LAND_BACK = "after-land@back";
 function backSteps(/** @type {Wave} */ wave, /** @type {Facts} */ facts) {
   /** @type {{ kind: string, id: string, slice: number | null }[]} */
   const live = [];
-  for (const ex of wave.exceptions) {
-    const id = lastWake(ex);
-    if (id && agentLive(facts, id) && !wave.stopped.includes(id))
-      live.push({ kind: "wake", id, slice: ex.slice });
-  }
+  for (const ex of wave.exceptions)
+    for (const id of ex.wakes)
+      if (id && agentLive(facts, id) && !wave.stopped.includes(id))
+        live.push({ kind: "wake", id, slice: ex.slice });
   for (const s of wave.slices) {
     const id = s.reviewAgent?.id;
     if (id && agentLive(facts, id) && !wave.stopped.includes(id))
