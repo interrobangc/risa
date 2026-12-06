@@ -22,7 +22,8 @@
 # `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
 # own headless session (slice-session.mjs start: record slice-<topic>-<n>, the
 # plan's model, the orchestrator's config folder), and this prints its line
-# (`started headless: …` or `headless launch failed: …`; a failed launch doesn't
+# (`started headless: …` or `headless launch failed: …`, either naming what the
+# start waited on before its worktree, when it waited; a failed launch doesn't
 # fail this: the orchestrator spawns the agent as before). --continue (before the
 # kind or after <n>) starts it with the --continue prompt, also on an existing
 # worktree; --restart on an existing worktree is slice-session.mjs restart (stop
@@ -214,6 +215,11 @@ if [[ $kind == slice ]]; then
   if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
 fi
 
+# What a new slice waited on before its worktree (the slice budget, the load gate):
+# its headless start line names them (RISA_SLICE_WAITED), so a caller that keeps only
+# the last lines (`| tail`) still reads why the start took long (RISA-2275).
+slice_waits=()
+
 # The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
 # machine's live slices, across every repo its machine config names, reach the
 # budget (the check slots times 3, or RISA_MAX_SLICES), polling every
@@ -244,12 +250,14 @@ if [[ $kind == slice ]] && ! ((restart || continuing)); then
   if [[ -n $sb_said && $sb_state != full ]]; then
     echo "A slice slot came free ($sb_count of $sb_budget) after $(($(date +%s) - sb_t0))s: starting slice $topic-$n."
   fi
+  [[ -z $sb_said ]] || slice_waits+=("$(($(date +%s) - sb_t0))s for a slice slot")
 fi
 
 # The load gate (dispatch/load-gate.mjs): a slice waits while the machine is busy (at
 # most RISA_LOAD_WAIT, then it goes ahead); a PRD started by hand only warns.
 if [[ $kind == slice ]]; then
   RISA_LOAD_LANE=light load_gate_wait "slice $topic-$n"
+  ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load")
 elif [[ $kind == prd ]]; then
   read -r gstate gload gthr _ <<< "$(load_gate)"
   [[ $gstate != busy ]] ||
@@ -438,7 +446,9 @@ fi
 if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
   start_opts=()
   ((continuing)) && start_opts+=(--continue)
-  node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || true
+  waited=""
+  for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
+  RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || true
 fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo

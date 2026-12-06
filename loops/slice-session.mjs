@@ -17,6 +17,8 @@
 //       undefined: Claude Code's default)
 //   handoffPath(main, topic, n)  <main>/.loops/.handoffs/<topic>/<n>.json
 //   isHeadless(record)         a record session.sh --headless wrote
+//   withWaits(line, waited)    LINE, then ` (after waiting <waited>)` when WAITED
+//       says what the start waited on (RISA-2275)
 //
 // CLI (the main checkout: RISA_MAIN, else the current repo's first worktree; the
 // records: RISA_SESSIONS_DIR, else <main>/.loops/.sessions; the worktree is
@@ -38,7 +40,10 @@
 //       removes the draft before its launch), so a --restart still has it. Prints `started headless: <name> (<the name
 //       SendMessage reaches>); spawn no agent for this slice`, or `headless launch
 //       failed: <why>; spawn its agent as usual` and exits 1 (also for a record
-//       that is already live: restart it).
+//       that is already live: restart it). Either line ends `(after waiting
+//       <RISA_SLICE_WAITED>)` when new.sh says what it waited on before the worktree
+//       (the slice budget, the load gate), so a caller keeping only the last line
+//       reads it (RISA-2275).
 //   node slice-session.mjs restart <topic> <n>
 //       `headless.mjs stop <name>` (a stop that fails on a live session exits 1),
 //       then `start --continue`
@@ -112,6 +117,14 @@ export { handoffPath };
 /** Whether RECORD is a headless session's (session.sh writes the string "true"). Pure. */
 export const isHeadless = (/** @type {Record<string, any> | null | undefined} */ record) =>
   record?.headless === true || record?.headless === "true";
+
+/**
+ * LINE, naming what the start waited on before it (WAITED, as new.sh says it), when it waited. Pure.
+ * @param {string} line
+ * @param {string | undefined} waited
+ */
+export const withWaits = (line, waited) =>
+  waited?.trim() ? `${line} (after waiting ${waited.trim()})` : line;
 
 /** The main checkout: RISA_MAIN, else the repo's first worktree from CWD. */
 function mainCheckout(cwd = process.cwd()) {
@@ -273,6 +286,7 @@ function start(
   const prompt = headlessPrompt({ prompt: p.stdout, brief, n });
   const configDir = configDirFor(readRecords(w.sessions), topic, process.env);
   const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
+  delete env.RISA_SLICE_WAITED;
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   const r = spawnSync(
     "bash",
@@ -357,10 +371,13 @@ if (isMain(import.meta.url)) {
         }
         line = start(/** @type {string} */ (topic), /** @type {string} */ (n), opts);
       }
-      console.log(line);
+      console.log(withWaits(line, process.env.RISA_SLICE_WAITED));
     } catch (e) {
       console.log(
-        `headless launch failed: ${e instanceof Error ? e.message : String(e)}; spawn its agent as usual`,
+        withWaits(
+          `headless launch failed: ${e instanceof Error ? e.message : String(e)}; spawn its agent as usual`,
+          process.env.RISA_SLICE_WAITED,
+        ),
       );
       process.exitCode = 1;
     }
