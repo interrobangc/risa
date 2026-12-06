@@ -25,14 +25,19 @@
 //                                          the job ends (and its follow-up, if any); exits with
 //                                          its code (a signal: 128 + its number), 1 on a lost
 //                                          job, 75 on the timeout
-//   risa job list [--mine] [--all] [--json] [--id <id>…]
+//   risa job list [--mine] [--all] [--json [--tail <n>]] [--id <id>…]
 //                                          id, state, age, checkout, label: running,
 //                                          waiting and lost jobs, then a count of the ended
 //                                          ones hidden (--all: every one, ended included);
 //                                          --mine: the caller's owner's, started in the
 //                                          caller's checkout; --json the same records;
 //                                          --id (repeatable): only those jobs, ended ones
-//                                          too, each record read alone (RISA-2159)
+//                                          too, each record read alone (RISA-2159);
+//                                          --tail N (with --json, N a positive integer, else
+//                                          exit 2): each record gains `tail`, its log's last
+//                                          N lines, ANSI escapes stripped, read from the end
+//                                          ([] with no log); a waiting one carries `at`
+//                                          (RISA-2369)
 //   risa job show <id>                     the record's fields (the follow-up and its exit
 //                                          too) and the log's last 30 lines
 //   risa job stop <id>                     TERM the job's process group, KILL after
@@ -115,7 +120,7 @@ import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mj
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json] [--id <id>…] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json [--tail <n>]] [--id <id>…] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
 /** The states a record can read. */
 export const STATES = ["waiting", "running", "done", "failed", "stopped", "lost"];
 /** The states a job hasn't ended in (its runner lives, or is lost). */
@@ -129,6 +134,16 @@ export class JobRefusal extends Error {
   constructor(message) {
     super(message);
     this.name = "JobRefusal";
+  }
+}
+
+/** A usage error (a bad option value): one line, exit 2. */
+export class JobUsageError extends JobRefusal {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = "JobUsageError";
+    this.exitCode = 2;
   }
 }
 
@@ -810,12 +825,19 @@ export function list(args, env, cwd, out) {
   const flags = new Set();
   /** @type {string[]} */
   const ids = [];
+  /** @type {number | null} */
+  let tail = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--id" && i + 1 < args.length) ids.push(args[++i]);
-    else if (["--mine", "--all", "--json"].includes(a)) flags.add(a);
+    else if (a === "--tail") {
+      const n = args[++i] ?? "";
+      if (!/^[1-9][0-9]*$/.test(n)) throw new JobUsageError(`--tail ${n}: give a positive integer; ${USAGE}`);
+      tail = Number(n);
+    } else if (["--mine", "--all", "--json"].includes(a)) flags.add(a);
     else throw new JobRefusal(`unknown option ${a}; ${USAGE}`);
   }
+  if (tail !== null && !flags.has("--json")) throw new JobUsageError(`--tail needs --json; ${USAGE}`);
   const dir = jobsDir(env, cwd);
   const mine = flags.has("--mine");
   const owner = mine ? callerOwner(env, cwd) : null;
@@ -832,7 +854,11 @@ export function list(args, env, cwd, out) {
     .map(withState)
     .filter((j) => !mine || (j.owner === owner && inCheckout(j, checkout)));
   const jobs = theirs.filter((j) => listed(j, ids.length > 0 || flags.has("--all")));
-  if (flags.has("--json")) return out(`${JSON.stringify(jobs, null, 2)}\n`);
+  if (flags.has("--json")) {
+    const n = tail;
+    const shown = n === null ? jobs : jobs.map((j) => ({ ...j, tail: tailLines(logPath(dir, j.id), n) }));
+    return out(`${JSON.stringify(shown, null, 2)}\n`);
+  }
   const main = mainCheckout(cwd);
   const mainReal = main ? realpathSync(main) : null;
   for (const j of jobs) {
@@ -844,6 +870,47 @@ export function list(args, env, cwd, out) {
   }
   const hidden = theirs.length - jobs.length;
   if (hidden) out(`${hidden} ended: risa job list${mine ? " --mine" : ""} --all lists them\n`);
+}
+
+const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g;
+/** The bytes `tailLines` reads per step from the log's end. */
+const TAIL_CHUNK = 64 * 1024;
+
+/**
+ * The last N lines of the file at PATH, ANSI escapes stripped ([] with no file or an
+ * empty one). Reads from the end a chunk at a time until N line ends are in, never the
+ * whole of a large log (RISA-2369).
+ * @param {string} path @param {number} n @returns {string[]}
+ */
+export function tailLines(path, n) {
+  let fd;
+  try {
+    fd = openSync(path, "r");
+  } catch {
+    return [];
+  }
+  try {
+    const size = fstatSync(fd).size;
+    /** @type {Buffer[]} */
+    const chunks = [];
+    let pos = size;
+    let breaks = 0;
+    // n + 1 line ends: the last one may end the file, and the line before the first kept one ends too.
+    while (pos > 0 && breaks <= n) {
+      const len = Math.min(TAIL_CHUNK, pos);
+      pos -= len;
+      const buf = Buffer.alloc(len);
+      readSync(fd, buf, 0, len, pos);
+      chunks.unshift(buf);
+      for (const b of buf) if (b === 10) breaks++;
+    }
+    const lines = Buffer.concat(chunks).toString("utf8").split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    if (pos > 0) lines.shift(); // a part line where the read began
+    return lines.slice(-n).map((l) => l.replace(ANSI, "").replace(/\r$/, ""));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -1130,6 +1197,6 @@ if (isMain()) {
   } catch (e) {
     if (!(e instanceof JobRefusal)) throw e;
     console.error(`job: ${e.message}`);
-    process.exit(1);
+    process.exit(e instanceof JobUsageError ? e.exitCode : 1);
   }
 }
