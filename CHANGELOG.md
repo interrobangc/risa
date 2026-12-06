@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.13.2
+
 ### Changes a project may need to act on
 
 - **`review --wait` asks again once per head:** a push during the wait never sits out the timeout, and it says Codex reviews a later push only when asked; a project does nothing (RISA-1766)
