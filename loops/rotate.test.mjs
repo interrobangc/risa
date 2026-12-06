@@ -19,7 +19,7 @@ import {
   standingClose,
 } from "./rotate.mjs";
 import { readGoes, spendGo, writeGo } from "./dispatch/wave-min.mjs";
-import { pick } from "./dispatch-pick.mjs";
+import { pick } from "./dispatch/dispatch-pick.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { BRANCH } from "../backlog/inbox-store.mjs";
 import {

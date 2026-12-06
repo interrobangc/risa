@@ -546,7 +546,7 @@ function headlessFacts(
 /**
  * The branch a worktree's session reads as: BRANCH (`git branch --show-current`), or for a
  * detached `.loops/plan-<topic>` checkout (a store topic's planner, no branch) plan/<topic>,
- * as dispatch-pick.mjs worktreeOf reads it. Anything else detached stays "" (no session).
+ * as dispatch/dispatch-pick.mjs worktreeOf reads it. Anything else detached stays "" (no session).
  * @param {string} dir @param {string} branch
  */
 export function sessionBranch(dir, branch) {

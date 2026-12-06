@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { relativeImports } from "./test-backlog-files.mjs";
 import { runGroup } from "./test-temp.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
 import {
   PICKUP_EVERY_S,
   TIDY_EVERY_MS,

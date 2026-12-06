@@ -20,7 +20,7 @@
 // last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off. Once the
 // marker lists `digests`, digestsNow reads the hub's rows (hub-records.mjs listRecords)
 // and lets its HubDown through: nothing stands in for a down hub.
-import { DEFAULT_CAPS, worktreeKind } from "./dispatch-pick.mjs";
+import { DEFAULT_CAPS, worktreeKind } from "./dispatch/dispatch-pick.mjs";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.mjs";
 import { listRecords } from "./hub-records.mjs";
@@ -191,7 +191,7 @@ const lanesText = (/** @type {number} */ n) => `${n} lane${n === 1 ? "" : "s"}`;
  * and only `caps` is ever replaced (a copy). With no budget for ACCOUNT, FACTS as given.
  * DIGESTS: the store's, by project; RANKS: for the other projects' shares. NOTES: one line
  * per effect (a stale digest left out, the cap lowered).
- * @template {import("./dispatch-pick.mjs").PickFacts} F
+ * @template {import("./dispatch/dispatch-pick.mjs").PickFacts} F
  * @param {F} facts
  * @param {{ project: string, account: string, budgets: Budgets | null | undefined,
  *   digests: Record<string, Record<string, any>>,

@@ -155,7 +155,7 @@ export const ok = (args, extra) => {
 };
 export const dstate = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8"));
 export const logText = () => readFileSync(join(loops, ".dispatch.log"), "utf8");
-/** The rows `prd list --json` gives; a planned one has an item waiting unless the test says (none is spent: dispatch-pick.mjs spentRow). */
+/** The rows `prd list --json` gives; a planned one has an item waiting unless the test says (none is spent: dispatch/dispatch-pick.mjs spentRow). */
 export const setRows = (rows) =>
   writeFileSync(
     rowsFile,

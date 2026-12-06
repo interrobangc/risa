@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { pick } from "./dispatch-pick.mjs";
+import { pick } from "./dispatch/dispatch-pick.mjs";
 import {
   END_WAIT_MS,
   SWAP_ERROR,

@@ -8,7 +8,7 @@ import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../captain.mjs";
 import { sessionLabel } from "../session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch-pick.mjs";
+import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import {
   STUCK_SESSION,
   busyUnder,
