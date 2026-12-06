@@ -49,6 +49,7 @@
         "loops/lease-run.sh",
         "loops/lease.mjs",
         "loops/lease.sh",
+        "loops/line-limit.mjs",
         "loops/lint-rules.mjs",
         "loops/package-diff.mjs",
         "loops/prd-commands.mjs",
