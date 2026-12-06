@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Codex is asked only by fix topics and hotfixes:** `risa prd pr` comments `@codex review` on each push's PR for a `hotfix/` branch or a `standing` row's branch (a failed ask warns; the PR stays open); a topic's PR asks nothing and says its code review (`risa prompt skeptic code`) gates it. Turn off Codex's automatic PR review on GitHub once, on this release (RISA-2207).
+- **The orchestrator reviews a topic wave's code before its tests:** its prompt writes out the code review on the merged tip (one fresh Explore agent, a blocker's fix rerunning only its slice's `Check:` file, round 2, the coordinator's override or replan), then the wave's CI once, and the replan bar's three grounds; `loops/docs/orchestrator.md` _The check gate_ (no heading changed) says so. A fix topic's prompt keeps Codex's PR review. A project does nothing (RISA-2207).
 
 ## v0.13.0
 

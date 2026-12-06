@@ -14,7 +14,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 `{{prd}} down` before a planned restart, `{{prd}} recover` after a restart, crash or usage limit.
 
-- **Resuming as orchestrator:** its `--resume` prompt first runs `{{prd}} land --resume prd/<topic>`; **git wins** over _Status_.
+- **Resuming as orchestrator:** your `--resume` prompt says how; **git wins** over _Status_.
 
 ## Rules across PRDs
 
@@ -27,9 +27,9 @@ PRDs run side by side and land alone:
 
 ## The check gate
 
-`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait. Tier none (docs, tooling) runs tooling tests (`land` does, queued); the tier data's `toolingTier` makes tooling propose that tier. A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift itself, even mid-wait: CI retests. `waveTier` caps a wave before the PRD's last, which takes its highest.
+`{{prd}} tier` proposes a landing's CI tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait. Tier none (docs, tooling) runs tooling tests (`land` does, queued), unless the tier data's `toolingTier` names one. A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift itself, even mid-wait (CI retests). `waveTier` caps a wave before the PRD's last, which takes its highest. With a landing queue (`{{prd}} land --queue`), no wave CI run or sync.
 
-**With a landing queue** (`{{prd}} land --queue`): no wave CI run or sync; your prompt says the rest.
+**A topic wave's code is reviewed before its tests** (a fix topic keeps Codex).
 
 ## Docs at landing
 
@@ -43,7 +43,7 @@ At each landing, fold lasting decisions into the docs: the area doc they touch (
 - **One session per wave: drain, then rotate** (your prompt says when; a slice held on purpose: State `held`). **Past 175k** no new slice; drain, rotate. After the last landing (a topic that added test files refreshes the durations table its project's additions name): `{{prd}} rm <topic>` last; if refused, run the line it prints. On CI: `{{prd}} job watch … --tell backlog --note "<id>"`.
 - **Cross-repo topics** (`Repo:` slices): side slices merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` there; no full `check` (land's gate does); then ask for a release (`--waits`); each side installs it, bumps `risaVersion`, lands by its own PR.
 - **Bye** (just 'bye'): no CI run or review out, then `{{prd}} bye`.
-- **Update _Status_ at every step** (your prompt says what), committing the plan before `{{prd}} slice`; under 6 KB.
+- **Update _Status_ at every step** (your prompt says what), committing the plan before `{{prd}} slice`.
 - **Capacity:** every check is `{{prd}} check` (one of two leases); checks and slice starts wait out the load gate.
 - **A denied command ends that line of work:** report it and why to the coordinator or user; never reach it another way (another tool or command, an exact path after a denied wildcard); only a refused chain is split. Brief slice agents the same.
 

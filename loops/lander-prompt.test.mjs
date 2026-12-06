@@ -21,7 +21,7 @@ console.log(JSON.stringify({ topic, flags: mode ? mode.split(",") : [], state: "
 `;
 
 const LEAD = "The bullets below run a wave only when the lander doesn't have it";
-const WAVE = ["watch T --wait", "git merge --no-ff", "review T --wait", "When the wave is green"];
+const WAVE = ["watch T --wait", "git merge --no-ff", "`risa pr T`", "When the wave is green"];
 
 /** @type {string} */ let main;
 /** @type {string} */ let root;
@@ -108,7 +108,8 @@ describe("the orchestrator's prompt for a lander topic", () => {
     const before = prompt("fail");
     expect(before).not.toContain("risa lander");
     for (const w of WAVE) expect(before, w).toContain(w);
-    expect(prompt("standing")).toBe(before);
+    // A row read that fails is a topic (skeptic-placement), as a row with no flag is.
+    expect(prompt("")).toBe(before);
     mark("U");
     expect(prompt("fail")).toBe(before);
   });
