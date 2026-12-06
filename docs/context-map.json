@@ -123,6 +123,7 @@
         "loops/cost.mjs",
         "loops/escapes.mjs",
         "loops/hub-cost.mjs",
+        "loops/lane-hours.mjs",
         "loops/metrics.mjs",
         "loops/token-price.mjs",
         "loops/usage-notice.mjs",
