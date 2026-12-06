@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "./config.mjs";
 import { CONTEXT_SESSION } from "./dispatch/dispatch-context.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
+import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.mjs";

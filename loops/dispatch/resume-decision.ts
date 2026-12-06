@@ -25,7 +25,7 @@
 //     branch and start), so that journal is never reported again; a live journal only waits, and
 //     a new journal for the branch (another start) reports again.
 import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "../drain.mjs";
-import { ROTATING_GRACE_MS } from "../dispatch-pick.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { stallHolds, timeOf } from "../usage.mjs";
 import { branchKinds, toolCmd } from "../config.mjs";
 

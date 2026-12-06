@@ -79,7 +79,7 @@ export const AWAY_MARK = "its home's dispatcher (started and planned at home onl
 /**
  * The pick's facts reduced to the claimed LANES' rows, worktrees and sessions, nothing
  * startable or plannable. FACTS is left as it was. Pure.
- * @template {import("./dispatch-pick.mjs").PickFacts} F
+ * @template {import("./dispatch/dispatch-pick.mjs").PickFacts} F
  * @param {F} facts @param {{ lanes: string[] }} opts
  * @returns {F}
  */

@@ -1,7 +1,7 @@
 // The resume after a limit's decision (resume-decision.ts), pure: fictional sessions and a fake clock.
 import { describe, expect, it } from "vitest";
 import { END_WAIT_MS, SWAP_ERROR } from "../drain.mjs";
-import { ROTATING_GRACE_MS } from "../dispatch-pick.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 
 const MIN = 60_000;

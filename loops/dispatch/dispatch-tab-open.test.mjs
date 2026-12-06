@@ -5,7 +5,7 @@
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { pick } from "../dispatch-pick.mjs";
+import { pick } from "./dispatch-pick.mjs";
 import { listNotices } from "../notices.mjs";
 import { testTempDir, runGroup } from "../test-temp.mjs";
 import { TAB_PROBE_EVERY_MS, passOverFixes, tabHold } from "./tick-steps.ts";

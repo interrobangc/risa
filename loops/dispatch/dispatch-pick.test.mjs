@@ -2,7 +2,7 @@
 // ordering, the fixes rule, no hold, and the reasons. Pure: facts in, one
 // action and its reasons out.
 import { describe, expect, it } from "vitest";
-import { stateOf } from "../backlog/registry.mjs";
+import { stateOf } from "../../backlog/registry.mjs";
 import {
   DEFAULT_CAPS,
   DISPATCH_SESSION,
@@ -25,7 +25,7 @@ import {
   waitedItems,
   worktreeKind,
 } from "./dispatch-pick.mjs";
-import { parseWorktrees } from "./dispatch.mjs";
+import { parseWorktrees } from "../dispatch.mjs";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 

@@ -449,7 +449,7 @@ export function sessionDrains(
 
 /**
  * The sessions whose stall mark still holds at NOW (its reset ahead): a dead one is never
- * reopened by the pick (dispatch-pick.mjs `stalled`), only resumed after its reset
+ * reopened by the pick (dispatch/dispatch-pick.mjs `stalled`), only resumed after its reset
  * (dispatch/resume-decision.ts), so a session ended on its own limited account isn't reopened at once. Pure.
  * @param {any[]} readings @param {number} now
  */
