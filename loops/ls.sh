@@ -223,8 +223,8 @@ echo
 load=$(load_avg) cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo '?')
 busy=${RISA_BROWSER_BUSY:-40} l1=${load%% *}
 echo "load: $load (1, 5, 15 min) on $cores cores$( ((${l1%%.*} > busy)) && echo " · BUSY: over $busy, browser checks will wait before retrying")"
-# The load gate checks and slice starts wait on (load-gate.mjs).
-bounded gate node "$(dirname "$0")/load-gate.mjs" --say 2>/dev/null
+# The load gate checks and slice starts wait on (dispatch/load-gate.mjs).
+bounded gate node "$(dirname "$0")/dispatch/load-gate.mjs" --say 2>/dev/null
 [[ -z $gate ]] || printf '%s\n' "$gate"
 ((bounded_rc != 124)) || skipped "load gate"
 bounded disk disk_line

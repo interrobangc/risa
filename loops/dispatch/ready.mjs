@@ -21,10 +21,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
-import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "./machine.mjs";
-import { storeNameOf } from "./peers.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config.mjs";
+import { isMain } from "../is-main.mjs";
+import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../machine.mjs";
+import { storeNameOf } from "../peers.mjs";
 
 /**
  * @typedef {{ project: string, main: string, ready: boolean, why: string[] }} Readiness
@@ -100,7 +100,7 @@ const bare = (v) => String(v).trim().replace(/^v/, "");
 /**
  * The readiness of the project whose main checkout is MAIN.
  * @param {{ main: string, env?: Record<string, string | undefined>, probes?: Partial<Probes>,
- *   fetch?: boolean, machine?: import("./machine.mjs").Machine | null }} facts MACHINE: the
+ *   fetch?: boolean, machine?: import("../machine.mjs").Machine | null }} facts MACHINE: the
  *   machine config for the work switch (default: loadMachineConfig's)
  * @returns {Readiness}
  */
@@ -152,7 +152,7 @@ export function readinessOf({ main, env = process.env, probes = {}, fetch = true
  * The readiness of each repo the machine config lists, in its order; none without one.
  * Throws the machine config's MachineConfigError.
  * @param {{ env?: Record<string, string | undefined>, probes?: Partial<Probes>, fetch?: boolean,
- *   machine?: import("./machine.mjs").Machine | null }} [opts]
+ *   machine?: import("../machine.mjs").Machine | null }} [opts]
  * @returns {Readiness[]}
  */
 export function readyAll({ env = process.env, probes, fetch = true, machine } = {}) {

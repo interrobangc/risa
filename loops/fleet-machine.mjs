@@ -13,7 +13,7 @@
 // `lanes.cap` is machine.json's `lanes` (null: no machine-wide cap); `running`, the managed
 // orchestrator (`prd`) session records with a live pid across every configured repo
 // (runningLanes). Each account's numbers are its merged usage reading (usage.mjs
-// mergeReadings); `stalled`, whether a stall holds. `projects`, ready.mjs readyAll's
+// mergeReadings); `stalled`, whether a stall holds. `projects`, dispatch/ready.mjs readyAll's
 // readings from the last fetched copy.
 //
 // machineStep writes it when one is due (machineDue, pure, the digest's rules without the
@@ -84,7 +84,7 @@ const iso = (/** @type {number | null | undefined} */ t) =>
  *   lanes: { cap: number | null, running: number },
  *   accounts: { name: string, usage: Record<string, any> | null }[],
  *   tags: string[], projects: { project: string, ready: boolean, why: string[] }[] }} facts
- *   load: the load gate (load-gate.mjs readLoadGate); accounts: each account's merged reading
+ *   load: the load gate (dispatch/load-gate.mjs readLoadGate); accounts: each account's merged reading
  *   (usage.mjs mergeReadings; null: none); projects: readyAll's readings
  * @returns {MachineRecord}
  */
