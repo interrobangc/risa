@@ -196,11 +196,27 @@ describe("prd doc on the sample project", () => {
     };
     const usage = run();
     expect(usage.status).toBe(2);
+    expect(run("--help").stdout).toMatch(/^usage: samplectl doc <role> \[section\]/);
     expect(usage.stderr).toMatch(/^usage: samplectl doc <role> \[section\]/);
     const unknown = run("nosuchrole");
     expect(unknown.status).toBe(2);
     expect(unknown.stderr).toMatch(/^samplectl doc: /);
     expect(usage.stderr + unknown.stderr).not.toMatch(/\bprd doc\b/);
+  });
+});
+
+describe("doc help", () => {
+  it.each([["--help"], ["-h"], ["help"], ["planner", "--help"], ["planner", "-h"]])(
+    "%s prints the usage and the roles on stdout, exit 0",
+    (...args) => {
+      const r = doc(...args);
+      expect(r.status).toBe(0);
+      expect(r.stderr).toBe("");
+      expect(r.stdout).toMatch(/^usage: .* doc <role> \[section\]\n {2}the roles: .*planner/);
+    },
+  );
+  it("no argument stays exit 2", () => {
+    fails();
   });
 });
 
