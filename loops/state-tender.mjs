@@ -11,7 +11,11 @@
 // - tenderFacts({ machine, env, now, cache, hubNext, hubNow }): the facts: the `tender` fact
 //   (this release, this pid, when it started, SCAN_SEC, and hubNext and hubNow, the staged
 //   and current hub passwords' fingerprints, each left out when null), the sessions (state-scan.mjs scanSessions) and the
-//   accounts (state-accounts.mjs scanAccounts, its login cache CACHE kept by the caller).
+//   accounts (state-accounts.mjs scanAccounts, its login cache CACHE kept by the caller),
+//   then one `activity` fact per live recorded session in each configured repo, keyed
+//   `<project>/<name>`: { project, session, state, since, commands, subagents, jobs }
+//   (sessions/activity.ts activityRows over the repo's .loops/.sessions and .loops/.jobs).
+//   One repo's scan failing drops only that repo's rows and logs it (LOG, stderr by default).
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
 //   renamed under a guard folder (`<lock>.takeover`) so of two takers one wins; a dead
@@ -59,6 +63,8 @@ import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "./machine.mjs";
 import { scanAccounts } from "./state-accounts.mjs";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.mjs";
 import { scanSessions } from "./state-scan.mjs";
+import { activityRows } from "./sessions/activity.ts";
+import { sessionsDirOf } from "./sessions.mjs";
 
 /** Seconds between scans. */
 export const SCAN_SEC = 5;
@@ -188,12 +194,53 @@ export function withHubFacts(facts, { hubNext = null, hubNow = null } = {}) {
 }
 
 /**
- * This machine's facts: the tender's, then one per session, then one per account.
+ * One repo's activity rows (activityRows over its main checkout's sessions and jobs).
+ * @param {{ project: string, path: string, now: number }} repo
+ */
+const repoActivity = ({ path, now }) =>
+  activityRows(sessionsDirOf(path), { jobsDir: join(path, ".loops", ".jobs"), now });
+
+/**
+ * One `activity` fact per row of each repo's ACTIVITY scan, keyed `<project>/<name>`; a
+ * repo whose scan throws gives none, LOG told why.
+ * @param {Map<string, string>} repos @param {number} now
+ * @param {(repo: { project: string, path: string, now: number }) => any[]} activity
+ * @param {(line: string) => void} log
+ * @returns {Fact[]}
+ */
+function activityFacts(repos, now, activity, log) {
+  /** @type {Fact[]} */
+  const facts = [];
+  for (const [project, path] of repos) {
+    let rows;
+    try {
+      rows = activity({ project, path, now });
+    } catch (e) {
+      log(`activity scan of ${project} (${path}) failed, its sessions left out: ${message(e)}`);
+      continue;
+    }
+    for (const r of rows) {
+      const { name, state, since, commands, subagents, jobs } = r;
+      facts.push({
+        kind: "activity",
+        key: `${project}/${name}`,
+        fact: { project, session: name, state, since, commands, subagents, jobs },
+      });
+    }
+  }
+  return facts;
+}
+
+/**
+ * This machine's facts: the tender's, then one per session, then one per account, then
+ * one per live recorded session's activity.
  * @param {{ machine?: import("./machine.mjs").Machine | null, env?: Record<string, string | undefined>,
  *   now?: number, cache?: Map<string, any>, pid?: number, startedAt?: string,
  *   sessions?: (opts: any) => any[], accounts?: (opts: any) => any[],
- *   hubNext?: string | null, hubNow?: string | null }} [opts]
- *   sessions, accounts: the scans (scanSessions, scanAccounts), for tests
+ *   activity?: (repo: { project: string, path: string, now: number }) => any[],
+ *   log?: (line: string) => void, hubNext?: string | null, hubNow?: string | null }} [opts]
+ *   sessions, accounts, activity: the scans (scanSessions, scanAccounts, one repo's
+ *   activityRows), for tests; log: where a repo's failed activity scan is told
  * @returns {Fact[]}
  */
 export function tenderFacts({
@@ -205,16 +252,20 @@ export function tenderFacts({
   startedAt = STARTED_AT,
   sessions = scanSessions,
   accounts = scanAccounts,
+  activity = repoActivity,
+  log = (line) => console.error(line),
   hubNext = null,
   hubNow = null,
 } = {}) {
-  const found = sessions({ machine, repos: reposOf(machine, env), now, home: env.HOME || homedir() });
+  const repos = reposOf(machine, env);
+  const found = sessions({ machine, repos, now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
   return withHubFacts(
     [
       { kind: "tender", key: "tender", fact: { release: releaseOf(), pid, startedAt, scanSec: SCAN_SEC } },
       ...found.map((f) => ({ kind: "session", key: String(f.pid), fact: f })),
       ...held.map((f) => ({ kind: "account", key: f.name, fact: f })),
+      ...activityFacts(repos, now, activity, log),
     ],
     { hubNext, hubNow },
   );
@@ -352,7 +403,7 @@ export async function run({
   }
   const cache = new Map();
   const gather =
-    collect ?? (() => tenderFacts({ env, machine: loadMachineConfig({ env }), now: now(), cache }));
+    collect ?? (() => tenderFacts({ env, machine: loadMachineConfig({ env }), now: now(), cache, log }));
   const machine = machineName(env);
 
   /** @type {any} */
