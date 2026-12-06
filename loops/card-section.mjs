@@ -39,14 +39,32 @@ export function cardSection(ask, { unwaited = false } = {}) {
 /** @param {string} line */
 const isH2 = (line) => /^## /.test(line);
 
+/**
+ * A fence line's run (its character repeated, three or more) and what follows it, or null
+ * (CommonMark: up to three spaces of indent).
+ * @param {string} line @returns {{ run: string, rest: string } | null}
+ */
+function fenceOf(line) {
+  const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  return m ? { run: m[1], rest: m[2] } : null;
+}
+
 /** Where the `## Card` section is in LINES: [start, end) (end at the next `## ` or the end), or null. */
 /** @param {string[]} lines @returns {[number, number] | null} */
 function sectionAt(lines) {
-  let fence = false;
+  /** @type {string | null} the open fence's run; closed only by a line of the same character at least as long, with only white space after it */
+  let fence = null;
   let start = -1;
   for (let i = 0; i < lines.length; i++) {
-    if (/^(```|~~~)/.test(lines[i])) fence = !fence;
-    if (fence) continue;
+    const f = fenceOf(lines[i]);
+    if (fence) {
+      if (f && f.run[0] === fence[0] && f.run.length >= fence.length && !f.rest.trim()) fence = null;
+      continue;
+    }
+    if (f && !(f.run[0] === "`" && f.rest.includes("`"))) {
+      fence = f.run;
+      continue;
+    }
     if (start < 0 && lines[i].trimEnd() === HEADING) start = i;
     else if (start >= 0 && isH2(lines[i])) return [start, i];
   }
