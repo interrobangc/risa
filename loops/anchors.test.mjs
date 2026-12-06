@@ -331,6 +331,10 @@ describe("checkAnchors", () => {
     expect(
       checkAnchors({ planText: plan("Edit `loops/db-dump.mjs` `dumpGone`."), base: fakeBase(files) }).misses,
     ).toEqual([{ slice: 1, kind: "symbol", path: "loops/db-dump.mjs", symbol: "dumpGone" }]);
+    const valued = { ...files, "tsconfig.json": '{ "checkJsSkip": ["loops/dumpGone.mjs"] }\n' };
+    expect(
+      checkAnchors({ planText: plan("Edit `loops/db-dump.mjs` `dumpGone`."), base: fakeBase(valued) }).misses,
+    ).toEqual([{ slice: 1, kind: "symbol", path: "loops/db-dump.mjs", symbol: "dumpGone" }]);
   });
 
   it("skips a slice with no table row that a merge subject for its topic names", () => {

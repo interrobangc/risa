@@ -311,7 +311,9 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
       const word = symbolWord(symbol);
       const re = new RegExp(`(?<![\\w$])${word.replace(/\$/g, "\\$")}(?![\\w$])`);
       if (r.files.some((f) => re.test(base.read(f) ?? "")) || named.has(word)) continue;
-      if (re.test(base.read("tsconfig.json") ?? "")) continue; // a config key, not the module's (RISA-2161)
+      // a tsconfig property name, not the module's; a string value (a file name) is no key (RISA-2161)
+      const configKey = new RegExp(`"${word.replace(/\$/g, "\\$")}"\\s*:`);
+      if (configKey.test(base.read("tsconfig.json") ?? "")) continue;
       misses.push({ slice: n, kind: "symbol", path, symbol });
     }
     for (const id of loose) {
