@@ -2,6 +2,14 @@
 // so plan-finish.mjs, which land.sh starts with Node, reaches it without a .ts file; card.ts,
 // which owns the card, re-exports it.
 //
+//   - findCard(dir, topic, { id }): the topic's card, the newest by `askedAt` of the asks
+//     marked `card` on that topic, archived ones included; with ID, that ask (any question,
+//     archived or not). Null when there is none.
+//   - prdRows(repo): the registry's rows (`prd list --json`, run in REPO); throws when that fails.
+//   - secondCard(dir, topic, { rows }): why `ask --card --topic TOPIC` files no second card, or
+//     null: the topic's card still waiting or answered with a go refuses it, unless the row
+//     (ROWS, read only then) is flagged `replan`; no card yet or a non-go answer (a _Steer_'s
+//     redraft) allows it.
 //   - asksDir(env, cwd): the asks folder every asks reader uses: RISA_ASKS_DIR first (as
 //     ask.mjs reads it), else the main checkout's `.loops/.asks` (the first entry of
 //     `git worktree list`, as plan-finish.mjs finds its skeptic folder).
@@ -16,13 +24,15 @@
 //     exactly AS_CARDED is { ok: false, reason }); an answered one is left as it is. Either
 //     way every late card of TOPIC (isLateCard) is dismissed: the plan now finished accounts
 //     for them.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
 import { storeFor } from "./asks-store.mjs";
 import { NO_CARD_WAIT, oneLine, readCard, sectionOf } from "./card-section.mjs";
 import { toolCmd } from "./config.mjs";
+
+const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
 /** The answers that are no go: the card's own options for a steer or a stop. */
 const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];
@@ -46,6 +56,65 @@ export function isGo(ask) {
     typeof ask.answer === "string" &&
     !NO_GO.some((re) => re.test(ask.answer.trim()))
   );
+}
+
+/**
+ * The topic's card (newest marked ask of TOPIC, archived ones too), or ask ID; null for none.
+ * @param {string} dir @param {string} topic @param {{ id?: string | null }} [opts] @returns {any}
+ */
+export function findCard(dir, topic, { id } = {}) {
+  if (id) return getAsk(dir, id);
+  const cards = listAsks(dir, { all: true }).filter(
+    (/** @type {any} */ a) => a.card === true && a.topic === topic && a.kind === "question",
+  );
+  const num = (/** @type {any} */ a) => Number(a.id.slice(1));
+  return (
+    cards.sort(
+      (/** @type {any} */ x, /** @type {any} */ y) =>
+        Date.parse(y.askedAt) - Date.parse(x.askedAt) || num(y) - num(x),
+    )[0] ?? null
+  );
+}
+
+/**
+ * The registry's rows (`prd list --json`, run in REPO); throws naming the command when it fails.
+ * @param {string} repo @returns {{ topic: string, flags?: string[] }[]}
+ */
+export function prdRows(repo) {
+  const r = spawnSync(process.execPath, [BACKLOG, "prd", "list", "--json"], {
+    cwd: repo,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status !== 0)
+    throw new Error(
+      `${toolCmd.backlog} prd list --json: ${(r.stderr || r.error?.message || "failed").trim()}`,
+    );
+  return JSON.parse(r.stdout);
+}
+
+/**
+ * Why a second card for TOPIC is refused, or null (see the header).
+ * @param {string} dir
+ * @param {string} topic
+ * @param {{ rows: () => { topic: string, flags?: string[] }[] }} opts
+ * @returns {string | null}
+ */
+export function secondCard(dir, topic, { rows }) {
+  const p = toolCmd.prd;
+  const card = findCard(dir, topic);
+  if (!card) return null;
+  const why = awaitsAnswer(card)
+    ? `${topic}'s card ${card.id} is still waiting: wait on it (\`${p} ask --wait ${card.id}\`); nothing was filed`
+    : isGo(card)
+      ? `${topic}'s card ${card.id} was answered '${oneLine(card.answer ?? "")}': plan to it (\`${p} card ${topic}\`); nothing was filed`
+      : null;
+  if (!why) return null;
+  return rows()
+    .find((r) => r.topic === topic)
+    ?.flags?.includes("replan")
+    ? null
+    : why;
 }
 
 /** Whether an answered ASK keeps a finished plan standing: exactly AS_CARDED. @param {any} ask */

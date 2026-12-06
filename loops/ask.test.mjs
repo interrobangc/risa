@@ -2,17 +2,27 @@
 // RISA_ASKS_DIR. osascript is a stub that records its arguments (never a
 // real notification), and RISA_ASK_NOTIFY names stub hooks.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DISPATCHER_SESSIONS, awaitsAnswer } from "./asks.mjs";
+import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "./config.mjs";
 import { CONTEXT_SESSION } from "./dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 // RISA-994: a busy machine slows each spawned node and hook, so the waits below
 // scale with load (unchanged at a load of 15 or under). The bounds under test
@@ -22,6 +32,7 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const secs = (s) => String(Math.round(scaledWait(s * 1000) / 1000));
 
 const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+const BACKLOG = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
 /** The notification names the project, capitalized. */
 const PROJECT = loadConfig().config.name.replace(/^./, (c) => c.toUpperCase());
 
@@ -204,7 +215,8 @@ describe("ask --card", () => {
   it("marks a card, and an unwaited one, only when asked", () => {
     expect(card("--waits", "--card").status).toBe(0);
     expect(card("--waits").status).toBe(0);
-    expect(card("--waits", "--card", "--no-wait").status).toBe(0);
+    const other = ["ask", "--topic", "u", "--question", "The card: build it?", "--waits", "--card"];
+    expect(prd([...other, "--no-wait"]).status).toBe(0);
     expect(stored("a1")).toMatchObject({ card: true });
     expect(stored("a1")).not.toHaveProperty("unwaited");
     expect(stored("a2")).not.toHaveProperty("card");
@@ -234,6 +246,96 @@ describe("ask --card", () => {
     expect(prd(["answer", "a1", "1"]).status).toBe(0);
     expect(stored("a1")).toMatchObject({ card: true, answer: "Build it as carded" });
     expect(awaitsAnswer(stored("a1"))).toBe(false);
+  });
+});
+
+describe("ask --card a second time (RISA-2229)", () => {
+  const TEXT = "The card: build it?";
+  const OFFERS = ["Build it as carded", "Steer"];
+  let repo, repoEnv;
+  beforeEach(() => {
+    repo = mkdtempSync(join(root, "repo-"));
+    // Never this checkout's config: the sample project's (a main trunk, work/backlog.md).
+    const { RISA_CONFIG_FOUND: _f, ...rest } = env;
+    repoEnv = { ...rest, RISA_CONFIG: SAMPLE_CONFIG, BACKLOG_BY: "", BACKLOG_PICKUP: "off" };
+    const git = (args) => runGroup("git", ["-C", repo, ...args], { encoding: "utf8", limit: 30 });
+    git(["init", "-q", "-b", "main"]);
+    mkdirSync(join(repo, "work"));
+    writeFileSync(
+      join(repo, "work/backlog.md"),
+      [
+        "# Backlog tracker",
+        "",
+        "## Topics",
+        "",
+        "| PRD | Flags | After | Hot files | Doc and notes |",
+        "| --- | ----- | ----- | --------- | ------------- |",
+        "| `t` | — | — | — | a design |",
+        "",
+        "## Items",
+        "",
+      ].join("\n"),
+    );
+    git(["add", "."]);
+    git(["-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-qm", "init"]);
+  });
+  /** File t's card from REPO: as the dispatcher, or with the skeptic record SKEPTIC. */
+  const fileCard = (skeptic = null) =>
+    runGroup(
+      "bash",
+      [
+        PRD_SH,
+        "ask",
+        "--topic",
+        "t",
+        "--question",
+        TEXT,
+        ...OFFERS.flatMap((o) => ["--option", o]),
+        "--waits",
+        "--card",
+        ...(skeptic ? ["--skeptic", skeptic] : ["--session", "dispatch"]),
+      ],
+      { cwd: repo, encoding: "utf8", env: repoEnv, limit: 60 },
+    );
+  const filed = () => readdirSync(dir).filter((f) => /^a\d+\.json$/.test(f)).length;
+
+  it("refuses while t's card waits and after a go, without spending the skeptic record; files once the row is flagged replan", () => {
+    expect(fileCard().status).toBe(0);
+    const skeptic = recordVerdict(skepticDir, {
+      kind: "ask",
+      verdict: "ask",
+      why: "the user's call",
+      topic: "t",
+      question: TEXT,
+      offers: OFFERS,
+      askerClass: "waits",
+    }).id;
+    const waiting = fileCard(skeptic);
+    expect(waiting.status).toBe(1);
+    expect(waiting.stderr).toContain("ask --wait a1");
+    answerAsk(dir, "a1", "Build it as carded");
+    const answered = fileCard(skeptic);
+    expect(answered.status).toBe(1);
+    expect(answered.stderr).toContain("card t");
+    expect(filed()).toBe(1);
+    const set = runGroup(process.execPath, [BACKLOG, "prd", "set", "t", "flags+=replan"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: repoEnv,
+      limit: 60,
+    });
+    expect(set.status, set.stderr).toBe(0);
+    const replan = fileCard(skeptic);
+    expect(replan.status, replan.stderr).toBe(0);
+    expect(stored("a2")).toMatchObject({ card: true, topic: "t" });
+  });
+
+  it("files the redraft after a Steer answer", () => {
+    expect(fileCard().status).toBe(0);
+    answerAsk(dir, "a1", "Steer: smaller");
+    const r = fileCard();
+    expect(r.status, r.stderr).toBe(0);
+    expect(stored("a2")).toMatchObject({ card: true });
   });
 });
 
