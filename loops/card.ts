@@ -29,6 +29,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
+import { queueDir, unfiled } from "../backlog/backlog-queue.mjs";
+
 import { awaitsAnswer } from "./asks.mjs";
 import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.mjs";
 import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
@@ -54,6 +56,19 @@ export const findCard = (dir: string, topic: string, opts: { id?: string | null 
   findAsk(dir, topic, opts);
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
+
+/**
+ * The argv of each unfiled entry in the backlog's filing queue, in the main checkout (the
+ * first entry of `git worktree list`, as backlog.mjs finds it); [] with no queue folder.
+ * Unreadable entries have no argv and are left out (RISA-2347).
+ */
+const queuedArgv = (repo: string): string[][] => {
+  const r = spawnSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" });
+  const main = r.status === 0 ? r.stdout.split("\n")[0].replace(/^worktree /, "") : "";
+  const dir = main && queueDir(main);
+  if (!dir || !existsSync(dir)) return [];
+  return unfiled(dir).flatMap((e: { argv?: unknown }) => (Array.isArray(e.argv) ? [e.argv as string[]] : []));
+};
 
 const USAGE = "usage: risa card <topic> [--ask <id> | --show]";
 
@@ -160,6 +175,8 @@ interface CommandOpts {
   cwd?: string;
   config?: Record<string, any>;
   rows?: () => { topic: string; flags?: string[] }[];
+  /** The filing queue's unfiled argv; default: the main checkout's queue (queuedArgv). */
+  queued?: () => string[][];
   /** The backlog command (args → its result); default: backlog.mjs run in the checkout. */
   backlog?: (args: string[]) => { status: number | null; stdout: string; stderr: string };
   out?: (s: string) => void;
@@ -215,7 +232,15 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
         const r = spawnSync(process.execPath, [BACKLOG, ...a], { cwd: root, encoding: "utf8" });
         return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? r.error?.message ?? "" };
       });
-    const { row, lines, failed } = fileLater({ topic, askId: ask.id, later, rows: rows(), run });
+    const queued = opts.queued ?? (() => queuedArgv(root));
+    const { row, lines, failed } = fileLater({
+      topic,
+      askId: ask.id,
+      later,
+      rows: rows(),
+      run,
+      queued: queued(),
+    });
     for (const l of lines) out(`  later: ${l}`);
     if (!failed.length) return 0;
     err(
