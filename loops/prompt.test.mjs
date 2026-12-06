@@ -1514,7 +1514,7 @@ describe("the go-between", () => {
       );
       expect(text).toContain("start it again each time it exits");
       expect(text).toContain(
-        "Relay each question verbatim in AskUserQuestion: its text, its options in their order, the recommendation marked; a blocked-now one at once, the rest batched into your next poll.",
+        "Relay each question verbatim in AskUserQuestion: its text, its options in their order, the recommendation marked (a card, or any long text a pick rests on, goes first in a message of its own, as the ask format says); a blocked-now one at once, the rest batched into your next poll.",
       );
       // Marked relayed as soon as it's shown, in any form, before the pick (RISA-1354).
       expect(text).toContain(
