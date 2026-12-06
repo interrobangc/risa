@@ -12,7 +12,10 @@
 //     script, themselves or through a fixture module they import (with --base,
 //     loops/prd.sh's narrowed to the commands its diff touches, prdTests) and the guard tests listing a changed file's folder (GUARD_TESTS)
 //     (space-separated), and the changed scripts no test runs; on stderr a line per
-//     script some tests only mention ("N tests only mention <script>: left to CI")
+//     script some tests only mention ("N tests only mention <script>: left to CI").
+//     With --script-cap N (a slice check whose Check field names its files), past N
+//     tests running changed scripts it keeps only the guard tests (capScriptTests) and
+//     adds a fourth line: how many it dropped, 0 when it kept them (RISA-1802)
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
 //       [--branch NAME [--standing]]]
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
@@ -590,6 +593,25 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, he
   return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed, mentioned };
 }
 
+/**
+ * A slice check's script tests under its cap (RISA-1802): a slice whose Check field
+ * names its own test files has its change's test there, so past CAP tests running the
+ * changed scripts (34 for loops/land.sh, 6 to 8 minutes of unit step against a 6-minute
+ * cutoff) it keeps only the guard tests among PICKED, `capped` saying how many runners
+ * it dropped (0 when it kept them all), and leaves them to the wave's CI run and the
+ * landing's gate. The guard tests stay: cheap, and the folder rules a script change breaks.
+ * @param {ReturnType<typeof scriptTests>} picked
+ * @param {number} cap
+ * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @returns {ReturnType<typeof scriptTests> & { capped: number }}
+ */
+export function capScriptTests(picked, cap, guards = GUARD_TESTS) {
+  const guard = new Set(guards.map((g) => g.test));
+  const runners = picked.tests.filter((t) => !guard.has(t)).length;
+  if (runners <= cap) return { ...picked, capped: 0 };
+  return { ...picked, tests: picked.tests.filter((t) => guard.has(t)), capped: runners };
+}
+
 /** @param {string} s */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -808,7 +830,12 @@ const callee = (/** @type {string} */ text, /** @type {number} */ open) =>
  * `--script-tests`: scriptTests on the repo's tracked test files, read once each; with
  * BASE, loops/prd.sh's and the help-text module's diffs since its merge base read for prdTests.
  */
-function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ changed, base = "") {
+function scriptTestsCli(
+  /** @type {string} */ repo,
+  /** @type {string[]} */ changed,
+  base = "",
+  /** @type {number | null} */ cap = null,
+) {
   const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
   if (ls.status !== 0) {
     console.error(`check-plan: can't list the test files in ${repo} (${ls.stderr.trim()})`);
@@ -837,15 +864,17 @@ function scriptTestsCli(/** @type {string} */ repo, /** @type {string[]} */ chan
     }
   const prd = base && changed.includes(PRD_SH) ? repoPrdChange(repo, base) : null;
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
+  const found = scriptTests(changed, tests, GUARD_TESTS, prd, helpers, usage);
   const {
     mode,
     tests: picked,
     unnamed,
     mentioned,
-  } = scriptTests(changed, tests, GUARD_TESTS, prd, helpers, usage);
+    capped,
+  } = cap === null ? { ...found, capped: null } : capScriptTests(found, cap);
   for (const { script, count } of mentioned)
     console.error(`${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`);
-  console.log([mode, picked.join(" "), unnamed.join(" ")].join("\n"));
+  console.log([mode, picked.join(" "), unnamed.join(" "), ...(capped === null ? [] : [capped])].join("\n"));
 }
 
 /** @typedef {ReturnType<typeof checkPlanFor>} CheckPlan */
@@ -1268,12 +1297,21 @@ function planCli(/** @type {string} */ file) {
 }
 
 const USAGE = `usage: check-plan.mjs --mode slice|quick|full [--repo DIR --base REF --head REF] < changed-files
-       check-plan.mjs --script-tests [--repo DIR] [--base REF] < changed-files
+       check-plan.mjs --script-tests [--repo DIR] [--base REF] [--script-cap N] < changed-files
        check-plan.mjs --propose [--declared <tier>] [--repo DIR] [--base REF [--head REF] [--branch NAME [--standing]] | < changed-files]
        check-plan.mjs --plan <plan-file>`;
 
 /** The CLI's flags, each taking a value but --propose and --standing. */
-const VALUED = new Set(["--mode", "--declared", "--repo", "--base", "--head", "--plan", "--branch"]);
+const VALUED = new Set([
+  "--mode",
+  "--declared",
+  "--repo",
+  "--base",
+  "--head",
+  "--plan",
+  "--branch",
+  "--script-cap",
+]);
 
 /**
  * The CLI's arguments, checked before anything reads stdin, so a wrong call
@@ -1301,9 +1339,13 @@ export function parseArgs(argv) {
       ? { ok: false, error: "--plan goes alone" }
       : { ok: true, propose, opts };
   if (opts.scriptTests)
-    return propose || Object.keys(opts).some((k) => !["scriptTests", "repo", "base"].includes(k))
-      ? { ok: false, error: "--script-tests takes only --repo and --base" }
-      : { ok: true, propose, opts };
+    return propose ||
+      Object.keys(opts).some((k) => !["scriptTests", "repo", "base", "script-cap"].includes(k))
+      ? { ok: false, error: "--script-tests takes only --repo, --base and --script-cap" }
+      : opts["script-cap"] !== undefined && !/^\d+$/.test(opts["script-cap"])
+        ? { ok: false, error: "--script-cap needs a count" }
+        : { ok: true, propose, opts };
+  if (opts["script-cap"] !== undefined) return { ok: false, error: "--script-cap needs --script-tests" };
   if (!propose && !opts.mode) return { ok: false, error: "give --mode or --propose" };
   if (propose && opts.mode) return { ok: false, error: "--mode and --propose don't go together" };
   if (opts.head && !opts.base) return { ok: false, error: "--head needs --base" };
@@ -1399,7 +1441,13 @@ async function cli({ propose, opts }) {
   if (opts.scriptTests) {
     let piped = "";
     for await (const chunk of process.stdin) piped += chunk;
-    return scriptTestsCli(repo, piped.split("\n").filter(Boolean), opts.base || "");
+    const cap = opts["script-cap"];
+    return scriptTestsCli(
+      repo,
+      piped.split("\n").filter(Boolean),
+      opts.base || "",
+      cap === undefined ? null : Number(cap),
+    );
   }
   // Which tooling paths are folders is read in the repo the check runs on.
   if (opts.repo) ours = checkPlanFor(loadConfig(), { repo });

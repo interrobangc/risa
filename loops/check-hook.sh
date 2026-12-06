@@ -50,7 +50,9 @@
 # files (and the tests naming changed scripts, below) appended, each once: a
 # changed module's own test runs though the Check field names another; a failure
 # goes into `failed` as the command's text, and the tooling step narrows to the
-# Check files and the changed test files. A Check file the project's quarantine
+# Check files and the changed test files. Past RISA_SCRIPT_TESTS_CAP (12) tests
+# running its changed scripts, those wait for the wave's CI run (the guard tests
+# stay), with a line, the run marked capped (RISA-1802). A Check file the project's quarantine
 # list (paths.quarantine) names runs its quarantined tests (RISA-1409): the slice
 # is their fix. The check says so and exports RISA_QUARANTINE_RUN, the files
 # space-separated, which a project's quarantine setup honours by skipping none of
@@ -234,8 +236,10 @@ static_check() {
 # ones too (RISA-1574), and those into `gone`; the tests naming the scripts among
 # them, which no import reaches (RISA-1284), and those importing a deleted module,
 # which `vitest related` can't follow, into `named`; `script_mode` is full when one
-# is a script no test names, `unnamed` those scripts.
-own_changed=0
+# is a script no test names, `unnamed` those scripts. With `script_cap` set
+# (script_tests_cap), past it the tests running changed scripts are dropped from
+# `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
+own_changed=0 script_cap="" script_capped=0
 changed_files() {
   local diff own f scripts script_tests importers
   diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
@@ -259,11 +263,13 @@ changed_files() {
     [[ -z $f || -e $top/$f ]] || gone+=("$f")
   done <<< "$diff"
   ((${#changed[@]})) || return 0
-  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --script-tests --repo "$top" --base "$base") || {
+  scripts=$(printf '%s\n' "${changed[@]}" |
+    node "$here/check-plan.mjs" --script-tests --repo "$top" --base "$base" ${script_cap:+--script-cap "$script_cap"}) || {
     echo "The slice check can't tell which tests name the scripts the slice changed." >&2
     exit 2
   }
-  { read -r script_mode; read -r script_tests; read -r unnamed; } <<< "$scripts"
+  { read -r script_mode; read -r script_tests; read -r unnamed; read -r script_capped; } <<< "$scripts"
+  [[ ${script_capped:-} =~ ^[0-9]+$ ]] || script_capped=0
   [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
   ((${#gone[@]})) || return 0
   importers=$(printf '%s\n' "${gone[@]}" | node "$here/importer-tests.mjs" --repo "$top") || {
@@ -404,6 +410,23 @@ and_list() {
   (($# == 0)) || out+=" and $1"
   echo "$out"
 }
+# script_tests_cap: for a slice whose Check field names its files (its change's
+# test), the cap on the tests running its changed scripts (RISA-1802): 12, or
+# RISA_SCRIPT_TESTS_CAP. A change to loops/land.sh named 34, a unit step of 6 to 8
+# minutes against a quick check's 6-minute cutoff; past the cap they wait for the
+# wave's CI run and the landing's gate, as the affected tests' cap leaves its rest.
+script_tests_cap() {
+  local n=${RISA_SCRIPT_TESTS_CAP:-12}
+  [[ $n =~ ^[0-9]+$ ]] || n=12
+  echo "$n"
+}
+# say_script_capped: the one line saying the script tests passed script_tests_cap,
+# marking the run capped as say_capped does, so land's tier-none tooling gate runs them.
+say_script_capped() {
+  ((script_capped)) || return 0
+  [[ -z ${RISA_CHECK_CAPPED:-} ]] || : > "$RISA_CHECK_CAPPED"
+  echo "The $script_capped tests running the script(s) the slice changed pass the cap of $script_cap (RISA_SCRIPT_TESTS_CAP), and the Check field names the slice's own tests: the unit step leaves them to the wave's CI run."
+}
 # count_files: the count of test files the check will run (--files); false when
 # it can't tell.
 count_files() {
@@ -412,6 +435,7 @@ count_files() {
     IFS=', ' read -r -a entries <<< "$own"
     names_files "${entries[@]}" || return 1
     if config_get commands.affectedTests > /dev/null 2>&1; then
+      script_cap=$(script_tests_cap)
       changed_files
       over_cap "${entries[@]}"
       code=$?
@@ -486,6 +510,8 @@ if own=$(slice_check); then
     if config_get commands.affectedTests > /dev/null 2>&1; then
       # The Check files and the affected tests of the changed files (RISA-1404):
       # a changed module's own test runs though the Check field names another.
+      # Past script_tests_cap, the tests running its changed scripts wait for CI.
+      script_cap=$(script_tests_cap)
       changed_files
       while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$(changed_tests)"
       own_files+=(${named[@]+"${named[@]}"})
@@ -496,6 +522,7 @@ if own=$(slice_check); then
       # shellcheck disable=SC2046 # live: repo paths, one a word
       while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup "${entries[@]}" $(live) ${named[@]+"${named[@]}"})"
       echo "The slice's Check field names ${entries[*]}: the slice check runs the project's check without its tests, then those and the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
+      say_script_capped
       ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
       if over_cap "${entries[@]}"; then
         say_capped
