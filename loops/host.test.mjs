@@ -46,6 +46,8 @@ import {
   nvmNode,
   onPath,
   openTab,
+  TAB_EVENT_SECS,
+  TAB_HUNG,
   serviceHost,
   tabsHost,
 } from "./host.mjs";
@@ -112,6 +114,28 @@ describe("tabs", () => {
     expect(tab(["x", "t", "0"], { FAIL: "5" }).status).toBe(5);
     expect(tab(["x", "t", "0"], { FAIL: String(NO_TABS) }).status).toBe(1);
     expect(tab(["x", "t"]).status).toBe(2);
+  });
+
+  it("bound each AppleEvent, a timed-out one passed on rather than retried as a new window (RISA-2298)", () => {
+    expect(tab(["x", "t", "0"]).status).toBe(0);
+    const script = logged();
+    expect(script).toContain(`with timeout of ${TAB_EVENT_SECS} seconds`);
+    // Every try passes a timeout on: as many rethrows as tries.
+    expect(script.match(/if n is -1712 then error m number n/g)?.length).toBe(
+      script.match(/^\s*try$/gm)?.length,
+    );
+  });
+
+  it("exit TAB_HUNG with a line naming the dialog when iTerm2 doesn't answer (RISA-2298)", () => {
+    stub(
+      "osascript",
+      `echo "1105:1139: execution error: iTerm got an error: AppleEvent timed out. (-1712)" >&2\nexit 1`,
+    );
+    const r = tab(["x", "t", "1"]);
+    expect(r.status).toBe(TAB_HUNG);
+    expect(r.stderr).toContain("(-1712)");
+    expect(r.stderr).toContain(`iTerm2 didn't answer within ${TAB_EVENT_SECS}s`);
+    expect(r.stderr).toContain("dismiss any iTerm2 dialog");
   });
 });
 
