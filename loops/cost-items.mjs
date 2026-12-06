@@ -26,11 +26,17 @@
 //     with no hours); the weighted spend, all and without the four standing kinds.
 //   - formatItems(result): the text report, a line per day and kind, the review, then the
 //     total.
+//   - topicChurn({ rows, churn, prices }): pure. Each topic's weighted spend (every row of
+//     it, dated or not: ROWS are the collected range's) beside its churn (cost-churn.mjs's
+//     churnByTopic, this machine's logs), the topics with either, highest spend first.
+//   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
 
 import { parseRegistry } from "../backlog/registry.mjs";
 import { backlogIds } from "./config.mjs";
 import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.mjs";
+
+/** @typedef {import("./cost-churn.mjs").Churn} Churn */
 
 export { BASE_MODEL };
 /** The kinds, in report order. */
@@ -241,4 +247,38 @@ export function formatItems(r) {
     `Weighted tokens: priced as ${BASE_MODEL} input tokens; a day's spend over that day's landings.`,
   );
   return lines.join("\n");
+}
+
+/** No churn: a topic with spend the logs never name. @returns {Churn} */
+const noChurn = () => ({
+  checks: { runs: 0, test: 0, budget: 0, silence: 0, time: 0, flaky: 0 },
+  landings: { runs: 0, refused: 0, flakeReruns: 0 },
+  ci: { runs: 0, red: 0, reruns: 0 },
+});
+
+/**
+ * Each topic's weighted spend beside its churn, highest spend first (then by name).
+ * @param {{ rows: CostRow[], churn: Record<string, Churn>, prices?: typeof PRICES }} input
+ * @returns {({ topic: string, weighted: number } & Churn)[]}
+ */
+export function topicChurn({ rows, churn, prices = PRICES }) {
+  /** @type {Map<string, number>} */
+  const spend = new Map();
+  for (const r of rows) if (r.topic) spend.set(r.topic, (spend.get(r.topic) ?? 0) + weighted(r, prices));
+  const topics = new Set([...spend.keys(), ...Object.keys(churn)]);
+  return [...topics]
+    .map((topic) => ({ topic, weighted: spend.get(topic) ?? 0, ...(churn[topic] ?? noChurn()) }))
+    .sort((a, b) => b.weighted - a.weighted || (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : 0));
+}
+
+/** The topic lines under a `by topic` line; none for an empty list. @param {ReturnType<typeof topicChurn>} list */
+export function formatTopicChurn(list) {
+  if (!list.length) return [];
+  return [
+    "by topic",
+    ...list.map(
+      ({ topic, weighted: w, checks: c, landings: l, ci }) =>
+        `${topic}: ${m(w)} weighted; checks ${c.runs} (test ${c.test}, budget ${c.budget}, silence ${c.silence}, time ${c.time}), flaky ${c.flaky}; landings ${l.runs}, refused ${l.refused}, flake reruns ${l.flakeReruns}; CI runs ${ci.runs}, red ${ci.red}, reruns ${ci.reruns}`,
+    ),
+  ];
 }
