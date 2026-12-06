@@ -1263,6 +1263,24 @@ export function formatAsk(a, now = Date.now()) {
   return lines.join("\n");
 }
 
+/**
+ * The archived asks, one line each, oldest first (RISA-2333: an answered card stays readable
+ * after the tidy archives it): id, kind, topic, `card` for a card, and its answer or dismissal.
+ * @param {any[]} asks @param {number} [now]
+ */
+export function formatArchived(asks, now = Date.now()) {
+  if (!asks.length) return "No archived asks.";
+  const lines = asks.map((a) => {
+    const end = a.answeredAt
+      ? `${a.defaulted ? "took" : "answered"} ${age(a.answeredAt, now)} ago: "${shorten(a.answer ?? "", 80)}"`
+      : a.doneAt
+        ? `dismissed ${age(a.doneAt, now)} ago`
+        : "open";
+    return `${a.id}  ${a.kind}  ${a.topic}${a.card ? "  card" : ""}  ${end}`;
+  });
+  return [...lines, `(${toolCmd.prd} asks --show <id> prints one in full)`].join("\n");
+}
+
 /** A report asking for a hand check: one naming a to-test file or checks to run by hand. */
 const TRY_BY_HAND =
   /\bto-test\b|\bto test by hand\b|\bby hand\b|\bhand[- ]checks?\b|\bmanual(ly)? (check|test)/i;

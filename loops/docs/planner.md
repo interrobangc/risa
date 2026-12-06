@@ -27,7 +27,7 @@ Only what is costly to undo or the user's alone: scope, who can see or change wh
 
 ## The card
 
-Plain text, at most about 25 lines, in this order: **Problem**; **How we'll know it's solved**; **Smallest thing that passes** (a rough slice count); **Parts added beyond your words** (numbered, one line each; "none" when none); **Later, if you want it**; **Won't do**; **Risky part**. Plan the smallest thing that passes; a topic that can't be small says "cannot be small, because …" for the user to approve; an ask the user specified in detail is the scope as worded. Write it for a reader who forgot the topic, in the user's terms, no name the topic invented.
+Plain text, at most about 25 lines, in this order: **Problem**; **How we'll know it's solved**; **Smallest thing that passes** (a rough slice count); **Parts added beyond your words** (numbered, one line each; "none" when none); **Later, if you want it** (`(<row>, held for your pick):` naming its follow-on row, then parts split by `;`, a whole item cited alone in parentheses, `(RISA-n)`; "none" when none); **Won't do**; **Risky part**. Plan the smallest thing that passes; a topic that can't be small says "cannot be small, because …" for the user to approve; an ask the user specified in detail is the scope as worded. Write it for a reader who forgot the topic, in the user's terms, no name the topic invented.
 
 Send it as one `{{prd}} ask --card --waits` past the ask skeptic, waited on in the background; other questions go on it or after, never before. Options, in order:
 
@@ -37,7 +37,7 @@ Send it as one `{{prd}} ask --card --waits` past the ask skeptic, waited on in t
 
 An answer in the user's own words that names added parts by number builds with them; any other wording is _Steer_.
 
-Answered, `{{prd}} card <topic>` attaches it to the PRD before saving (`--ask <id>`: one answered before this release, or a checkpoint's answer). A `no-card-wait` row: `--card --no-wait`, attach, don't wait.
+Answered, `{{prd}} card <topic>` attaches it to the PRD before saving (`--ask <id>`: one answered before this release, or a checkpoint's answer), and files its later parts in the held row (added if missing; a cited item moved in, any other part a new item); a part it couldn't file exits 1: file it, then run it again. Answered cards stay readable: `{{prd}} asks --archived --cards`, `asks --show <id>`. A `no-card-wait` row: `--card --no-wait`, attach, don't wait.
 
 ## The Decisions table
 

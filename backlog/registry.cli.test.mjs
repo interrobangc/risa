@@ -179,6 +179,36 @@ describe("backlog prd", () => {
     expect(cli(prd, "prd", "list")).not.toContain("on hold since");
   });
 
+  it("refuses to lift a follow-on's hold while it has no unfinished item (RISA-2333)", () => {
+    const gamma = () => JSON.parse(cli(prd, "prd", "list", "--json")).find((r) => r.topic === "gamma");
+    cli(
+      prd,
+      "prd",
+      "set",
+      "gamma",
+      "flags+=hold",
+      "why=follows beta; waits for the user's pick at its checkpoint",
+    );
+    cli(prd, "set", "B-2", "status=dropped");
+    const r = cliFails(prd, "prd", "set", "gamma", "flags-=hold");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("gamma is a follow-on with no items");
+    expect(gamma().flags).toEqual(["hold"]);
+    // The hold's reason may still be rewritten (a checkpoint's stop) with no items.
+    cli(prd, "prd", "set", "gamma", "why=the user stopped it at its checkpoint");
+    cli(
+      prd,
+      "prd",
+      "set",
+      "gamma",
+      "flags+=hold",
+      "why=follows beta; waits for the user's pick at its checkpoint",
+    );
+    cli(prd, "set", "B-2", "status=triaged");
+    cli(prd, "prd", "set", "gamma", "flags-=hold");
+    expect(gamma().flags).toEqual([]);
+  });
+
   it("adds rows where it's told", () => {
     cli(prd, "prd", "add", "delta");
     cli(

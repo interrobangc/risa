@@ -3,11 +3,13 @@
 // finished, so the backlog session sends each its checkpoint (`risa doc backlog
 // "Follow-on topics"`).
 //
-//   - CHECKPOINT_MARKER: the words a follow-on row's hold reason carries.
+//   - CHECKPOINT_MARKER: the words a follow-on row's hold reason carries (registry.mjs's).
 //   - dueCheckpoints(rows, archived, { followed }): the held rows (the `backlog prd
 //     list --json` shape) whose reason carries the marker and whose every `after`
 //     topic is done or archived (`archived`, the archived topics' names); with
 //     `followed`, only those whose `after` names that topic. Pure.
+//   - dueLine(row): its line; a row with no open or blocked item says so loudly (RISA-2333:
+//     the card's later parts were never filed), so the checkpoint isn't sent empty.
 //
 //   node checkpoint-due.ts [--followed <topic>]
 //     reads the registry in the current checkout (`backlog prd list --json`; each held
@@ -19,10 +21,10 @@
 // messages its lines to the backlog session; catch-up runs it bare for any missed.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
 import { isMain } from "../is-main.mjs";
 
-/** The words a follow-on topic's hold reason carries (`risa doc backlog "Follow-on topics"`). */
-export const CHECKPOINT_MARKER = "waits for the user's pick at its checkpoint";
+export { CHECKPOINT_MARKER };
 
 export type Row = {
   topic: string;
@@ -30,6 +32,9 @@ export type Row = {
   held?: { date: string; why: string };
   after: string[];
   state?: string;
+  /** `prd list --json`'s counts: its triaged and in-progress items, and its blocked ones. */
+  open?: number;
+  blocked?: number;
 };
 
 /** Whether R is a held follow-on: its hold reason carries the marker. */
@@ -54,8 +59,15 @@ export function dueCheckpoints(
   );
 }
 
-/** The line printed for a due row. */
-export const dueLine = (r: Row) => `checkpoint due: ${r.topic} (follows ${r.after.join(", ")})`;
+/** Whether R has no item to build: no open or blocked one (counts missing read as some). */
+const empty = (r: Row) => r.open !== undefined && (r.open ?? 0) + (r.blocked ?? 0) === 0;
+
+/** The line printed for a due row; an empty one says so, naming what to file first. */
+export const dueLine = (r: Row) =>
+  `checkpoint due: ${r.topic} (follows ${r.after.join(", ")})` +
+  (empty(r)
+    ? ` — NO ITEMS: file the parts it follows up (the card's "Later, if you want it") into ${r.topic} before its checkpoint; lifting its hold is refused until then`
+    : "");
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 const backlog = (args: string[]) =>

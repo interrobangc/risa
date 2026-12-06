@@ -2015,9 +2015,17 @@ function prd(pos, opts) {
     }
     case "set":
       if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd set <topic> key=value…`);
-      writeRegistry("prd set", `prd set ${topic}: ${pairs.join(", ")}`, (rows) =>
-        reg.updateRow(rows, topic, pairs, { today: today() }),
-      );
+      write("prd set", { ids: [], text: `prd set ${topic}: ${pairs.join(", ")}` }, (b) => {
+        const rows = reg.rowsOf(b.preamble);
+        const next = reg.updateRow(rows, topic, pairs, { today: today() });
+        // A follow-on released empty starts with nothing to build (RISA-2333).
+        const left = b.items.filter((i) => i.prd === topic && !fmt.FINISHED.includes(i.status)).length;
+        const row = (/** @type {import("./registry.mjs").Row[]} */ r) =>
+          /** @type {import("./registry.mjs").Row} */ (r.find((x) => x.topic === topic));
+        const why = reg.liftRefusal(row(rows), row(next), left);
+        if (why) throw new fmt.BacklogError(why);
+        b.preamble = reg.withRows(b.preamble, next);
+      });
       return console.log(`updated ${topic}`);
     case "move": {
       if (!topic)
