@@ -15,7 +15,7 @@
 // the 1, 5 and 15 minute loads (one number alone is the 5-minute load).
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "../is-main.mjs";
 
 /** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
  *   setting: boolean }} Gate */
