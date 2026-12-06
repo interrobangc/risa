@@ -725,9 +725,14 @@ afterAll(() => {
   }
 });
 
+// Only these reach a spawned hook or CLI: no machine config, no account state, and a temp
+// HOME, so the real ~/.risa (an account swap under way) never reaches a test (RISA-2209).
 const baseEnv = () => ({
   PATH: process.env.PATH,
   RISA_CONFIG: process.env.RISA_CONFIG,
+  RISA_MACHINE_CONFIG: "",
+  RISA_ACCOUNT_STATE: "",
+  HOME: root,
   RISA_SESSIONS_DIR: sessions,
   RISA_SESSION_NAME: "prd-t",
   RISA_SESSION_PID: String(PID),
@@ -753,6 +758,50 @@ describe("the hook as a command", () => {
     const r = hook({ transcript_path: transcript });
     expect([r.status, r.stdout]).toEqual([0, ""]);
     expect(sizeFile()).toMatchObject({ pid: PID, size: 50_100 });
+  });
+
+  it("under the limit prints nothing while the parent's machine config is mid-swap", () => {
+    // The parent's own environment names a machine whose current account isn't this
+    // session's: the spawned hook must not see it.
+    const machine = join(root, "machine.json");
+    const state = join(root, "account.json");
+    const home = join(root, "real-home");
+    mkdirSync(join(home, ".risa"), { recursive: true });
+    const config = JSON.stringify({
+      repos: [],
+      accounts: [
+        { name: "main", dir: "~/.claude" },
+        { name: "work", dir: join(root, "acct-work") },
+      ],
+    });
+    const swapped = JSON.stringify({ account: "work", at: "2026-11-28T10:00:00.000Z", auto: false });
+    for (const [file, text] of [
+      [machine, config],
+      [state, swapped],
+      [join(home, ".risa", "machine.json"), config],
+      [join(home, ".risa", "account.json"), swapped],
+    ])
+      writeFileSync(file, text);
+    const keys = ["RISA_MACHINE_CONFIG", "RISA_ACCOUNT_STATE", "HOME", "CLAUDE_CONFIG_DIR"];
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    Object.assign(process.env, {
+      RISA_MACHINE_CONFIG: machine,
+      RISA_ACCOUNT_STATE: state,
+      HOME: home,
+      CLAUDE_CONFIG_DIR: join(home, ".claude"),
+    });
+    try {
+      expect(baseEnv()).toMatchObject({ RISA_MACHINE_CONFIG: "", RISA_ACCOUNT_STATE: "", HOME: root });
+      writeFileSync(transcript, assistant(100, 50_000, 0));
+      const r = hook({ transcript_path: transcript });
+      expect([r.status, r.stdout]).toEqual([0, ""]);
+      expect(sizeFile().swapToldAt).toBeUndefined();
+    } finally {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
   });
 
   it("past hard adds the reminder as context, then stays quiet inside the repeat time", () => {
