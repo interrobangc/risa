@@ -375,8 +375,10 @@ describe("ask --card a second time (RISA-2229)", () => {
   it("with the hub too old fails before spending the skeptic record, filing and queueing nothing (RISA-2268)", async () => {
     // A hub at schema 10, below the asks table's 11: every asks call is HubOld.
     const files = mkdtempSync(join(root, "migrations-"));
-    for (const f of readdirSync(MIGRATIONS_DIR).filter((f) => Number(f.slice(0, 3)) <= 10))
-      copyFileSync(join(MIGRATIONS_DIR, f), join(files, f));
+    // The listing stands alone: test-loops-files.test.mjs reads a listing feeding a copy
+    // in one statement as a loops/ copy.
+    const upTo10 = readdirSync(MIGRATIONS_DIR).filter((f) => Number(f.slice(0, 3)) <= 10);
+    for (const f of upTo10) copyFileSync(join(MIGRATIONS_DIR, f), join(files, f));
     const folder = join(mkdtempSync(join(root, "old-hub-")), "hub");
     const db = await connect(`pglite:${folder}`);
     try {
