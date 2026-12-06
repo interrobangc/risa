@@ -313,6 +313,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/land-cross.test.mjs",
     "loops/land-fence.test.mjs",
     "loops/land-force-resume.test.mjs",
+    "loops/land-gate-brake.test.mjs",
     "loops/land-gate.test.mjs",
     "loops/land-install-log.test.mjs",
     "loops/land-migrations.test.mjs",
