@@ -37,7 +37,7 @@ import { BacklogError } from "./format.mjs";
 const { config } = loadConfigOrExit(commandName("backlog"));
 
 /**
- * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its plan waits on a fresh Fable reviewer's go, its planner on opus;
+ * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its plan pass runs on Fable (no separate review), its planner on opus;
  * design-fable: design, with its planner on Fable too (setRow adds design with it);
  * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
