@@ -1382,4 +1382,60 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     for (const p of takers) p.child.stdin.end();
     await Promise.all([x.exit, ...takers.map((p) => p.exit)]);
   });
+
+  it("forgets a joiner released from another process, so the holder's release hands it nothing", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-release") };
+    const h = await holdIn("wt-rel", "suite", extra);
+    const other = spawn("sleep", ["30"]);
+    children.push(other);
+    const pid = String(other.pid);
+    const t = cli(["take", "browser", "--worktree", "wt-rel", "--pid", pid], extra);
+    expect(t.out.trim()).toBe(join(extra.RISA_BROWSER_LEASES, String(h.n)));
+    expect(cli(["release", "browser", "--pid", pid], extra).status).toBe(0);
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(h.n), "joined", pid))).toBe(false);
+    h.child.stdin.end();
+    await h.exit;
+    expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(h.n)))).toBe(false);
+  });
+
+  it("counts a live joiner of a killed holder as the worktree's in wait", async () => {
+    const h = start(["hold", "joinwait", "--worktree", "wt-kill", "--label", "suite"]);
+    await until(() => holdLine(h));
+    const j = start(["hold", "joinwait", "--worktree", "wt-kill", "--label", "retry"]);
+    await until(() => holdLine(j));
+    h.child.kill("SIGKILL");
+    await h.exit;
+    expect(cli(["wait", "joinwait", "--worktree", "wt-kill", "--timeout", "1"]).status).toBe(75);
+    j.child.stdin.end();
+    await j.exit;
+  });
+
+  it("lets no taker of a group slip past another's claim between its key and its mark", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "join-race") };
+    const markA = join(root, "join-race-a"),
+      markB = join(root, "join-race-b");
+    // A has the earlier key but writes its waiting mark only after B has claimed slot 1.
+    const a = start(["hold", "browser", "--worktree", "wt-race", "--label", "a"], {
+      ...extra,
+      [PAUSE_VAR]: `mark:${markA}`,
+    });
+    await until(() => existsSync(markA));
+    const b = start(["hold", "browser", "--worktree", "wt-race", "--label", "b"], {
+      ...extra,
+      [PAUSE_VAR]: `write:${markB}`,
+    });
+    await until(() => existsSync(markB));
+    writeFileSync(`${markA}.go`, "");
+    await sleep(POLLS);
+    writeFileSync(`${markB}.go`, "");
+    await until(
+      () => holdLine(a) && holdLine(b),
+      10_000,
+      () => `${a.err}\n${b.err}`,
+    );
+    expect(holdLine(a)[1]).toBe(holdLine(b)[1]);
+    expect(readdirSync(extra.RISA_BROWSER_LEASES).filter((f) => /^\d+$/.test(f))).toHaveLength(1);
+    for (const p of [a, b]) p.child.stdin.end();
+    await Promise.all([a.exit, b.exit]);
+  });
 });
