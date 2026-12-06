@@ -268,14 +268,17 @@ export const JOB_KEEP_DAYS = { done: 1, failed: 3, stopped: 3, lost: 3 };
 /**
  * The text that names jobs still wanted: each live job's record (a watch's poll, a
  * `job wait <id>`), each unsettled follow-up's command, and each lander file
- * `<topic>.jobs` (the ids its wave names) whose marker `<topic>.json` is there.
+ * `<topic>.jobs` (the ids its wave names) whose marker `<topic>.json` is there. A job in
+ * ACTING (one this tick re-arms or reports) counts as live: its watch still names its jobs.
  * @param {any[]} records @param {string} landerDir @param {(r: any) => boolean} alive
+ * @param {Set<string>} [acting]
  */
-export function namingText(records, landerDir, alive) {
+export function namingText(records, landerDir, alive, acting = new Set()) {
   const parts = [];
   for (const r of records) {
     const state = r.state === "waiting" || r.state === "running" ? jobState(r, alive(r)) : r.state;
-    if (!ENDED.includes(state)) parts.push(JSON.stringify({ cmd: r.cmd, then: r.then, watch: r.watch }));
+    if (!ENDED.includes(state) || acting.has(r.id))
+      parts.push(JSON.stringify({ cmd: r.cmd, then: r.then, watch: r.watch }));
     else if (r.then && typeof r.then.exit !== "number" && state !== "stopped") parts.push(String(r.then.cmd));
   }
   let files = [];
@@ -306,11 +309,18 @@ const landerDirOf = (env, cwd) => {
  * The ended jobs in DIR past their state's keep (JOB_KEEP_DAYS, or RISA_JOB_KEEP_DAYS for
  * every state), less any still named (`namingText`), oldest first, each with its files
  * (result, log, record: the record last, the job's handle). RECORDS default to DIR's.
+ * ACTING (ids this tick acts on) are kept, with the jobs they name.
  * @param {string} dir @param {Record<string, string | undefined>} env @param {string} cwd @param {number} now
- * @param {{ alive: (r: any) => boolean, groupAlive: (r: any) => boolean, records?: any[] }} o
+ * @param {{ alive: (r: any) => boolean, groupAlive: (r: any) => boolean, records?: any[], acting?: Set<string> }} o
  * @returns {{ id: string, state: string, ageMs: number, paths: string[] }[]}
  */
-export function oldJobFiles(dir, env, cwd, now, { alive, groupAlive, records = readRecords(dir) }) {
+export function oldJobFiles(
+  dir,
+  env,
+  cwd,
+  now,
+  { alive, groupAlive, records = readRecords(dir), acting = new Set() },
+) {
   const raw = env.RISA_JOB_KEEP_DAYS;
   const set = raw && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
   /** @type {Record<string, number>} */
@@ -327,9 +337,9 @@ export function oldJobFiles(dir, env, cwd, now, { alive, groupAlive, records = r
     groupAlive,
   }).filter((j) => j.ageMs > keeps[j.state] * 86400_000);
   if (!old.length) return [];
-  const named = namingText(records, landerDirOf(env, cwd), alive);
+  const named = namingText(records, landerDirOf(env, cwd), alive, acting);
   return old
-    .filter((j) => !named.includes(j.id))
+    .filter((j) => !acting.has(j.id) && !named.includes(j.id))
     .map((j) => ({
       id: j.id,
       state: j.state,
@@ -563,13 +573,14 @@ export function tick(args, env, cwd, out, probes = {}) {
     bootAt: probes.bootAt !== undefined ? probes.bootAt : now - uptime() * 1000,
   });
   // The old ended jobs go each tick (RISA-2159): a folder of thousands made each read slow.
-  // A job this tick acts on (a re-arm, a lost report) is kept: its record is the action's input.
-  const acted = new Set(actions.map((a) => a.id));
+  // A job this tick acts on (a re-arm, a lost report) is kept, with the jobs its watch names:
+  // its record is the action's input, and a re-armed `job wait <id>` reads <id>.
   const old = oldJobFiles(dir, env, cwd, now, {
     alive,
     groupAlive: probes.groupAlive ?? workAlive(env, cwd),
     records,
-  }).filter((j) => !acted.has(j.id));
+    acting: new Set(actions.map((a) => a.id)),
+  });
   if (dry && old.length) out(`job tick: would prune ${old.length} ended job${old.length === 1 ? "" : "s"}\n`);
   else if (old.length) {
     for (const j of old) for (const p of j.paths) rmSync(p, { force: true });

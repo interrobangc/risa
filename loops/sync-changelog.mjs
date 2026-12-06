@@ -150,7 +150,8 @@ export function applyInMerge(dir, file = "CHANGELOG.md") {
 /**
  * Whether applyInMerge would settle FILE in a merge of TRUNK into BRANCH (revs in REPO)
  * without losing a branch change: the trunk changed it since the merge base, both sides
- * have `## Unreleased`, and the branch's text outside Unreleased is the base's.
+ * have `## Unreleased`, the branch's text outside Unreleased is the base's, and the branch
+ * only added Unreleased lines (the rebuild keeps the trunk's lines, so it can't drop or edit one).
  * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
  */
 export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
@@ -168,7 +169,9 @@ export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
   if (!trunkText || trunkText === base || !splitChangelog(trunkText)) return false;
   const b = splitChangelog(show(repo, branch, file));
   const o = splitChangelog(base);
-  return !!b && !!o && b.head === o.head && b.rest === o.rest;
+  if (!b || !o || b.head !== o.head || b.rest !== o.rest) return false;
+  const kept = new Set(b.body.map((l) => l.trimEnd()));
+  return o.body.every((l) => !l.trim() || kept.has(l.trimEnd()));
 }
 
 if (isMain(import.meta.url)) {

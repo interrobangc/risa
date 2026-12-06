@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { applyInMerge, rebuildChangelog } from "./sync-changelog.mjs";
+import { applyInMerge, rebuildChangelog, resolvesInMerge } from "./sync-changelog.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const HEAD = "# Changelog\n\nEach release's changes.\n\n";
@@ -104,5 +104,19 @@ describe("applyInMerge", () => {
     run(dir, "merge", "--no-ff", "--no-commit", "main");
     expect(applyInMerge(dir)).toBe(false);
     expect(readFileSync(join(dir, "CHANGELOG.md"), "utf8")).toBe(BRANCH);
+  });
+
+  it("resolves a branch that only added Unreleased lines, and refuses one that edited a line", () => {
+    const dir = testTempDir("sync-changelog-");
+    run(dir, "init", "-q", "-b", "main");
+    save(dir, BASE, "base");
+    run(dir, "checkout", "-qb", "prd/x");
+    save(dir, BRANCH, "branch lines");
+    run(dir, "checkout", "-qb", "prd/y", "main");
+    save(dir, BASE.replace("- **Main's early line** (T-2).", "- **Main's corrected line** (T-2)."), "edit");
+    run(dir, "checkout", "-q", "main");
+    save(dir, MAIN, "release v1.1.0");
+    expect(resolvesInMerge(dir, "main", "prd/x")).toBe(true);
+    expect(resolvesInMerge(dir, "main", "prd/y")).toBe(false);
   });
 });
