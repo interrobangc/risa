@@ -409,7 +409,19 @@ async function ask(argv) {
         return fail(`${e instanceof Error ? e.message : e}; nothing was filed`);
       }
     };
-    const why = secondCard(dir, input.topic, { rows });
+    let why = null;
+    try {
+      why = secondCard(dir, input.topic, { rows });
+    } catch (e) {
+      // A hub out of reach: createAsk queues the card here (asks-queue.mjs), unless this
+      // machine's queue already holds one for the topic (RISA-2265).
+      if (!hubOut(e)) throw e;
+      const held = queueEntries(dir).find(
+        (x) => !x.hubId && x.refused == null && x.doc?.card === true && x.doc?.topic === input.topic,
+      );
+      if (held)
+        why = `${input.topic}'s card is already queued here as ${held.id}: it is filed when the hub is back; nothing was filed`;
+    }
     if (why) fail(why);
   }
   const skeptic = kind === "question" ? spendVerdict(opts, input, chose) : null;
