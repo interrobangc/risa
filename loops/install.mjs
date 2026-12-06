@@ -57,6 +57,12 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+/** `risa install --help`: the usage. */
+const INSTALL_USAGE = `risa install <version> [--from <url>] [--no-link]
+  clone release v<version> into ~/.risa/releases/v<version> (from --from, else this tool's origin), install
+  its optional peers, run its machine check and relink ~/.local/bin/risa to it (--no-link: print the line
+  that links it instead); exit 75 when the machine is busy (run it again to link), 2 on a refusal`;
+
 /** A release version: 1.2.3, with an optional pre-release or build part. */
 const VERSION = /^\d+\.\d+\.\d+([-+][\w.-]+)?$/;
 
@@ -484,6 +490,15 @@ export async function install(argv, tool, opts = {}) {
 
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const [verb, ...args] = process.argv.slice(2);
+  // `--help` or `-h` (before a `--`): the usage, exit 0, before any version is read.
+  const end = args.indexOf("--");
+  if (
+    verb === "install" &&
+    (end === -1 ? args : args.slice(0, end)).some((a) => a === "--help" || a === "-h")
+  ) {
+    console.log(INSTALL_USAGE);
+    process.exit(0);
+  }
   if (verb !== "install") refuse("usage: install.mjs install <version> [--from <url>] [--no-link]");
   process.exitCode = await install(args, join(dirname(fileURLToPath(import.meta.url)), ".."));
 }
