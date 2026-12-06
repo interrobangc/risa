@@ -101,7 +101,8 @@ const FINISHED = new Set(["landed", "staging", "live", "dropped"]);
  * The landing's split items: for each code file BASE..HEAD pushed past LIMIT, one
  * `chore` "Split <path>: pushed past the line limit by <topic>", filed through RUN (the
  * backlog command's arguments), unless an open item's title already holds
- * `Split <path>`. A repo with no lines:check script gets nothing. Throws when RUN
+ * `Split <path>` with the path whole: followed by `:`, whitespace or the title's end, so
+ * `Split <path>.bak: …` is another file's split. A repo with no lines:check script gets nothing. Throws when RUN
  * fails, naming what was filed before it.
  * @param {{ repo: string, base: string, head: string, limit: number, topic: string, run: BacklogRunner }} opts
  * @returns {{ filed: string[], skipped: string[] }}
@@ -130,7 +131,8 @@ export function fileSplits({ repo, base, head, limit, topic, run }) {
   }
   const open = items.filter((i) => !FINISHED.has(String(i.status))).map((i) => String(i.title ?? ""));
   for (const { path, lines } of pushed) {
-    if (open.some((t) => t.includes(`Split ${path}`))) {
+    const split = new RegExp(`Split ${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[:\\s]|$)`);
+    if (open.some((t) => split.test(t))) {
       skipped.push(path);
       continue;
     }

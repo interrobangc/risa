@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { fileSplits } from "./line-limit.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./line-limit.mjs", import.meta.url));
@@ -109,5 +110,35 @@ describe("line-limit.mjs follow-ups", () => {
     const r = run(repo, "follow-ups", "--base", base, "--head", head, "--repo", repo);
     expect(r.status).toBe(0);
     expect(r.stdout.trim().split("\n")).toEqual(["loops/grow.mjs"]);
+  });
+});
+
+describe("fileSplits", () => {
+  /** fileSplits on a repo pushing loops/a.mjs past the limit, the backlog holding ITEMS. */
+  const splitWith = (items) => {
+    const pkg = JSON.stringify({ scripts: { "lines:check": "node line-limit.mjs" } });
+    const { repo, base, head } = repoWith(
+      { "package.json": pkg, "loops/a.mjs": lines(550) },
+      { "loops/a.mjs": lines(650) },
+    );
+    const added = [];
+    const stub = (args) => {
+      if (args[0] === "list") return { status: 0, stdout: JSON.stringify(items), stderr: "" };
+      added.push(args[2]);
+      return { status: 0, stdout: "", stderr: "" };
+    };
+    const result = fileSplits({ repo, base, head, limit: 600, topic: "t", run: stub });
+    return { ...result, added };
+  };
+
+  it("matches an open split by its path whole, and only while open", () => {
+    const bak = splitWith([{ title: "Split loops/a.mjs.bak: pushed past", status: "todo" }]);
+    expect(bak.filed).toEqual(["loops/a.mjs"]);
+    expect(bak.added).toHaveLength(1);
+    const open = splitWith([{ title: "Split loops/a.mjs: pushed past", status: "todo" }]);
+    expect(open.skipped).toEqual(["loops/a.mjs"]);
+    expect(open.added).toHaveLength(0);
+    const landed = splitWith([{ title: "Split loops/a.mjs: pushed past", status: "landed" }]);
+    expect(landed.filed).toEqual(["loops/a.mjs"]);
   });
 });

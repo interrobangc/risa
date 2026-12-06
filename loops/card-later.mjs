@@ -10,14 +10,18 @@
 //     none. "none" or no field: no parts.
 //   - followOnRow(topic): the row a field naming none files into: a numbered topic's next
 //     number (`skeptic-placement-2` → `skeptic-placement-3`), else `<topic>-later`.
-//   - fileLater({ topic, askId, later, rows, run }): files them through RUN (the backlog
-//     command: args → { status, stdout, stderr }); ROWS, the registry's rows. A missing row is
+//   - fileLater({ topic, askId, later, rows, run, queued }): files them through RUN (the backlog
+//     command: args → { status, stdout, stderr }); ROWS, the registry's rows; QUEUED, the argv
+//     of each unfiled entry in the backlog's filing queue (RISA-2347). A missing row is
 //     added held after TOPIC with the follow-on marker; a row that is done or not held
 //     refuses all. A part naming items moves each into the row (`set <id> prd=<row>`), one
-//     already there or finished left; any other part is added (`add feature <text> --prd
-//     <row> --status triaged`), one whose title the row already has left. Returns { row,
-//     lines, failed }: what it did, one line each, and what it couldn't, which the caller
-//     reports loudly (exit 1).
+//     already there, finished, or in progress in another topic (RISA-2346) left; any other
+//     part is added (`add feature <text> --prd <row> --status triaged`), one whose title the
+//     row already has left. A part whose add or move the queue already holds is left (a rerun
+//     before the queue drains would queue it twice, and a replayed add skips the look-alike
+//     check); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
+//     queued, never filed. Returns { row, lines, failed }: what it did, one line each, and
+//     what it couldn't, which the caller reports loudly (exit 1).
 import { CHECKPOINT_MARKER } from "../backlog/registry.mjs";
 import { FINISHED } from "../backlog/format.mjs";
 
@@ -29,6 +33,8 @@ const NEXT =
 const ID = /\b(?:RISA|B)-\d+\b/g;
 const ONLY_IDS = /\(\s*((?:(?:RISA|B)-\d+)(?:\s*,\s*(?:RISA|B)-\d+)*)\s*\)/g;
 const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
+/** The backlog's word for a command it queued instead of running (backlog.mjs queueCommand). */
+const QUEUED = /^queued (f\d+):/;
 
 /**
  * @typedef {{ text: string, ids: string[] }} Part
@@ -81,10 +87,10 @@ function shown(out) {
 
 /**
  * File LATER's parts into its follow-on row (see the header).
- * @param {{ topic: string, askId: string, later: Later, rows: { topic: string, flags?: string[] }[], run: Run }} o
+ * @param {{ topic: string, askId: string, later: Later, rows: { topic: string, flags?: string[] }[], run: Run, queued?: string[][] }} o
  * @returns {{ row: string | null, lines: string[], failed: string[] }}
  */
-export function fileLater({ topic, askId, later, rows, run }) {
+export function fileLater({ topic, askId, later, rows, run, queued = [] }) {
   if (!later.parts.length) return { row: null, lines: [], failed: [] };
   const row = later.row ?? followOnRow(topic);
   const lines = [];
@@ -116,6 +122,13 @@ export function fileLater({ topic, askId, later, rows, run }) {
     return { row, lines, failed: [`couldn't list ${row}'s items: ${e instanceof Error ? e.message : e}`] };
   }
   const note = ["--note", `A later part of ${topic}'s card ${askId}`];
+  const flag = (/** @type {string[]} */ a, /** @type {string} */ f) =>
+    a.includes(f) ? a[a.indexOf(f) + 1] : null;
+  const addQueued = (/** @type {string} */ text) =>
+    queued.some((a) => a[0] === "add" && a.includes(text) && flag(a, "--prd") === row);
+  const setQueued = (/** @type {string} */ id) =>
+    queued.some((a) => a[0] === "set" && a[1] === id && a.includes(`prd=${row}`));
+  const queuedAs = (/** @type {{ stdout: string }} */ r) => QUEUED.exec(r.stdout.trimStart())?.[1] ?? null;
   for (const part of later.parts) {
     if (part.ids.length) {
       for (const id of part.ids) {
@@ -123,13 +136,22 @@ export function fileLater({ topic, askId, later, rows, run }) {
           lines.push(`${id} already in ${row}`);
           continue;
         }
+        if (setQueued(id)) {
+          lines.push(`${id} already queued to move to ${row}`);
+          continue;
+        }
         const s = run(["show", id]);
         const item = s.status === 0 ? shown(s.stdout) : null;
         if (!item) failed.push(`${id} (${part.text}): couldn't read it: ${err(s)}`);
         else if (FINISHED.includes(item.status)) lines.push(`${id} is ${item.status}: left where it is`);
+        else if (item.status === "in-progress" && item.prd && item.prd !== row)
+          // Moving it would pull the work out from under a running topic (RISA-2346).
+          lines.push(`${id} is in progress in ${item.prd}: left where it is`);
         else {
           const r = run(["set", id, `prd=${row}`, ...note]);
-          if (r.status === 0) lines.push(`${id} moved to ${row} (from ${item.prd || "no topic"})`);
+          const f = r.status === 0 ? queuedAs(r) : null;
+          if (f) lines.push(`${id} queued (${f}) to move to ${row}`);
+          else if (r.status === 0) lines.push(`${id} moved to ${row} (from ${item.prd || "no topic"})`);
           else failed.push(`${id} (${part.text}): couldn't move it: ${err(r)}`);
         }
       }
@@ -139,9 +161,15 @@ export function fileLater({ topic, askId, later, rows, run }) {
       lines.push(`"${part.text}" already in ${row}`);
       continue;
     }
+    if (addQueued(part.text)) {
+      lines.push(`"${part.text}" already queued for ${row}`);
+      continue;
+    }
     const r = run(["add", "feature", part.text, "--prd", row, "--status", "triaged", ...note]);
+    const f = r.status === 0 ? queuedAs(r) : null;
     const id = /\b(?:RISA|B)-\d+\b/.exec(r.stdout)?.[0];
-    if (r.status === 0) lines.push(`${id ?? "an item"} filed in ${row}: ${part.text}`);
+    if (f) lines.push(`"${part.text}" queued (${f}) for ${row}: filed when the backlog files its queue`);
+    else if (r.status === 0) lines.push(`${id ?? "an item"} filed in ${row}: ${part.text}`);
     else
       failed.push(
         `"${part.text}": not filed (${r.status === 3 ? "a look-alike exists: move it in with `set <id> prd=" + row + "` or add it with --anyway" : err(r)})`,

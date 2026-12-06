@@ -11,8 +11,8 @@
 //
 // The steps: the role (created with a generated password; an existing one keeps its
 // password unless --rotate); its settings and grants (readerStatements, rerun safely); the
-// pg_hba.conf line READER_HBA_LINE; a reload when that line was added (never a restart); the
-// URL (the hub URL with the reader's name and password) written to ~/.risa/hub-read-url,
+// pg_hba.conf line readerHbaLine, naming the hub URL's database; a reload when that line was
+// added (never a restart); the URL (the hub URL with the reader's name and password) written to ~/.risa/hub-read-url,
 // mode 0600. The password goes to psql on standard input, never in an argument or a line.
 // With the role there and the file gone, a line says so and names --rotate.
 //
@@ -22,7 +22,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isHubHost } from "./db-dump.ts";
-import { READER_HBA_LINE, appendHba, hbaHas, realRun } from "./db-setup.ts";
+import { appendHba, hbaHas, readerHbaLine, realRun } from "./db-setup.ts";
 import { READER, readerStatements } from "./hub-reader.ts";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "../pg-tools.mjs";
@@ -115,7 +115,7 @@ export function readFacts({
       role,
       grants: role && owner !== null && q(GRANTS_SQL) === "t",
       hbaFile,
-      hba: hbaHas(hbaFile, READER_HBA_LINE),
+      hba: hbaHas(hbaFile, readerHbaLine(db)),
       urlFile: existsSync(join(home, READ_URL_FILE)),
     },
   };
@@ -147,8 +147,8 @@ export function readerSteps(facts: Facts, { rotate = false }: { rotate?: boolean
     step(
       "hba",
       facts.hba,
-      `pg_hba.conf has \`${READER_HBA_LINE}\``,
-      `append \`${READER_HBA_LINE}\` to ${facts.hbaFile || "pg_hba.conf"}`,
+      `pg_hba.conf has \`${readerHbaLine(facts.database)}\``,
+      `append \`${readerHbaLine(facts.database)}\` to ${facts.hbaFile || "pg_hba.conf"}`,
     ),
   ];
   if (!facts.hba)
@@ -240,7 +240,7 @@ export async function reader({
         ),
       ),
     grants: () => runSql(readerStatements({ owner, exists: true })),
-    hba: () => appendHba(f.hbaFile, READER_HBA_LINE),
+    hba: () => appendHba(f.hbaFile, readerHbaLine(f.database)),
     reload: () => runSql(["select pg_reload_conf()"]),
     url: () => {
       try {

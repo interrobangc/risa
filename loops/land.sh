@@ -1273,13 +1273,14 @@ report_bullet() {
 # file_splits → for a prd/ or hotfix/ landing, one `Split <path>` backlog item per code
 # file its merge pushed past the line limit (line-limit.mjs file-splits, on the config
 # backlog_run reads; a repo with no lines:check script files nothing). Its merge is the
-# trunk's first-parent commit whose second parent is the landed tip. A failure never
+# trunk's merge commit, on any ancestry path from the landed tip, whose second parent is
+# the tip: off the first-parent chain when dev-sync merged origin's (RISA-2356). A failure never
 # fails the landing: one line, added to the landing report too (RISA-2326).
 file_splits() {
   [[ $branch == "$prd_prefix"* || $branch == "$hotfix_prefix"* ]] || return 0
   local t merge rc=0 why
   t=${tip:-$(git -C "$main" rev-parse "$branch" 2>/dev/null)} || t=""
-  merge=$(git -C "$main" rev-list --first-parent --parents "$t..refs/heads/$trunk" 2>/dev/null |
+  merge=$(git -C "$main" rev-list --ancestry-path --merges --parents "$t..refs/heads/$trunk" 2>/dev/null |
     awk -v t="$t" '$3 == t { print $1 }' | tail -1) || merge=""
   if [[ -z $t || -z $merge ]]; then
     why="couldn't find the merge of ${t:0:7} in $trunk"
