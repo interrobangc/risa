@@ -53,7 +53,7 @@ import { claimOf, claimsNow } from "./fleet-claims.mjs";
 import { machinesNow, runningLanes } from "./fleet-machine.mjs";
 import { ranksNow } from "./fleet-overlay.mjs";
 import { HOMES_FILE, homesOf } from "./home.mjs";
-import { readLoadGate } from "./load-gate.mjs";
+import { readLoadGate } from "./dispatch/load-gate.mjs";
 import { laneCapOf, tagsOf } from "./machine.mjs";
 import { storeNameOf } from "./peers.mjs";
 

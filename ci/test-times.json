@@ -298,7 +298,7 @@
     "loops/lease.test.mjs": 65.3,
     "loops/lib.test.mjs": 1.9,
     "loops/live-backend.test.mjs": 16,
-    "loops/load-gate.test.mjs": 20.9,
+    "loops/dispatch/load-gate.test.mjs": 20.9,
     "loops/ls.test.mjs": 6.9,
     "loops/machine-move.test.mjs": 0,
     "loops/machine.test.mjs": 10.2,
