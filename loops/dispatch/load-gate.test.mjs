@@ -14,7 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -184,6 +184,33 @@ describe("the slice budget", () => {
     expect(liveSlices(args)).toHaveLength(4);
     expect(budgetState(liveSlices(args).length, {}).state).toBe("ok");
     expect(staleSlices(args)).toEqual(["b-2", "b-5"]);
+  });
+
+  // RISA-2380: slices handed off and idle, waiting for their merge, held slots ("full 8 6").
+  it("counts a slice handed off with its session idle as finished; handed off and working, live", () => {
+    const rec = (name) => ({ name: `slice-${name}`, live: true, record: { headless: "true", pid: 1 } });
+    const slices = ["c-1", "c-2", "c-3", "c-4", "c-5", "c-6"];
+    const own = (name, beat) => ({
+      session: `slice-${name}`,
+      agent: null,
+      worktree: name,
+      running: {},
+      ...beat,
+    });
+    const stopped = { stoppedAt: "2026-12-06T10:00:00Z", busyAt: "2026-12-06T09:50:00Z" };
+    const heartbeats = [
+      own("c-1", stopped),
+      own("c-2", stopped),
+      // Handed off, then woken for a fix: at work, and woken but not yet started.
+      own("c-3", { stoppedAt: null, busyAt: "2026-12-06T10:05:00Z" }),
+      own("c-4", { ...stopped, busyAt: "2026-12-06T10:05:00Z" }),
+      // Stopped with no hand-off: live.
+      own("c-5", stopped),
+    ];
+    const args = { slices, records: slices.map(rec), heartbeats, handedOff: ["c-1", "c-2", "c-3", "c-4"] };
+    expect(liveSlices(args)).toEqual(["c-3", "c-4", "c-5", "c-6"]);
+    expect(budgetState(liveSlices(args).length, {}).state).toBe("ok");
+    expect(staleSlices(args)).toEqual([]);
   });
 });
 
@@ -446,6 +473,44 @@ describe("the scripts that wait or warn", () => {
       sleeper.kill();
       dropSlice("v-1");
       dropSlice("v-2");
+      fresh("t-1");
+    }
+  });
+
+  // RISA-2380: the wait re-counts each poll, so a slice going idle on its final hand-off
+  // frees its slot at the next poll, not at RISA_SLICE_WAIT.
+  it("a slice start goes ahead on the next poll once a live slice hands off and goes idle", async () => {
+    const sleeper = spawn("sleep", ["300"]);
+    const beatDir = join(loops, ".heartbeat", "slice-w-1");
+    try {
+      liveSlice("w-1", "w", 1, sleeper);
+      mkdirSync(beatDir, { recursive: true });
+      const beat = (stoppedAt) =>
+        writeFileSync(
+          join(beatDir, "session.json"),
+          JSON.stringify({ pid: sleeper.pid, agent: null, worktree: "w-1", stoppedAt, running: {} }),
+        );
+      beat(null);
+      const handoff = join(loops, ".handoffs", "w", "1.json");
+      mkdirSync(dirname(handoff), { recursive: true });
+      writeFileSync(
+        handoff,
+        JSON.stringify({ at: new Date().toISOString(), final: true, text: "Hand-off: slice 1" }),
+      );
+      const s = start("new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
+      await until(() => /waiting up to 1800s/.test(s.out()), "the budget line");
+      expect(existsSync(join(loops, "t-1"))).toBe(false);
+      beat(new Date().toISOString());
+      const r = await s.done;
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toMatch(/A slice slot came free \(0 of 1\)/);
+      expect(r.out).not.toMatch(/Gave up waiting/);
+      expect(existsSync(join(loops, "t-1"))).toBe(true);
+    } finally {
+      sleeper.kill();
+      rmSync(join(loops, ".heartbeat"), { recursive: true, force: true });
+      rmSync(join(loops, ".handoffs"), { recursive: true, force: true });
+      dropSlice("w-1");
       fresh("t-1");
     }
   });
