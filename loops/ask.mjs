@@ -426,8 +426,13 @@ async function ask(argv) {
       try {
         why = secondCard(dir, input.topic, { rows });
       } catch (e) {
-        // A hub out of reach: createAsk queues the card here (asks-queue.mjs).
-        if (!hubOut(e)) throw e;
+        // A hub out of reach: createAsk queues the card here (asks-store.mjs). Only HubDown
+        // queues: a too-old hub (HubOld) would fail createAsk after the skeptic record is
+        // spent, so it fails here, the record unspent (RISA-2268).
+        if (/** @type {any} */ (e)?.name !== "HubDown") {
+          if (hubOut(e)) fail(`${/** @type {Error} */ (e).message}; nothing was filed`);
+          throw e;
+        }
       }
     }
     if (why) fail(why);
