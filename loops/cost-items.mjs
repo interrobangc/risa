@@ -6,20 +6,26 @@
 //     know counts its raw tokens (costPerItem lists it as unpriced).
 //   - landedByDay(repo, trunk, { since, until }): the distinct backlog ids in feat and fix
 //     subjects on the trunk's first-parent history, each on the UTC day (the committer's)
-//     of the last such commit naming it; the range (UTC days, inclusive) keeps the days
-//     in it. [{ day, ids }] by day.
+//     of the last such commit naming it, with that commit's type (feat or fix); the range
+//     (UTC days, inclusive) keeps the days in it. [{ day, ids, types }] by day.
 //   - topicKinds(...texts): each registry row's kind, from the backlog's and the archive's
 //     registries (parseRegistry): `standing` → fix, `design` → design, else feature.
 //   - itemTopics(items): each backlog item's topic (its `prd`), by id.
-//   - costPerItem({ rows, landed, itemTopic, kinds, prices }): pure. Per UTC day and kind
-//     (a row's by its topic, a landed item's by its item's topic; a topic the registry
-//     doesn't name is a feature): the items landed, the weighted tokens of planning,
-//     orchestration and slices, their total, and the total per item (null with no items).
+//   - costPerItem({ rows, landed, itemTopic, kinds, hours, prices }): pure. Per UTC day
+//     and kind (a row's by its topic, a landed item's by its item's topic; a topic the
+//     registry doesn't name: a fix if it is `fixes-*`, else a feature, lane-hours.mjs's
+//     rule; an item with no topic: a fix if its landing commit is a fix, else a feature):
+//     the items landed, the weighted tokens of planning, orchestration and slices, their total, and the total per item (null with no items).
 //     A day's spend is set against that day's landings; an undated row is in no day and
-//     in no total. A row with a `kind` (a standing session's: backlog, inbox, …) is kind
-//     standing-session whatever its topic, so it never counts as a feature's; no item
-//     lands as one. Also the total over the days (all kinds), and the unpriced models.
-//   - formatItems(result): the text report, a line per day and kind, then the total.
+//     in no total. A row with a `kind` is never its topic's: kind `hotfix` or `side` is
+//     that line's, any other (the four standing kinds, recovery) standing-session; no item
+//     lands as one of those. Also the total over the days (all kinds), the unpriced models
+//     and the velocity review over the range (RISA-1896, RISA-1898): feature+design items,
+//     their working lane-hours (HOURS, lane-hours.mjs's laneHours) and items per hour;
+//     fix items, fix hours (fix topics' and hotfix lane-hours) and items per hour (null
+//     with no hours); the weighted spend, all and without the four standing kinds.
+//   - formatItems(result): the text report, a line per day and kind, the review, then the
+//     total.
 import { execFileSync } from "node:child_process";
 
 import { parseRegistry } from "../backlog/registry.mjs";
@@ -28,7 +34,16 @@ import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.mjs";
 
 export { BASE_MODEL };
 /** The kinds, in report order. */
-export const ITEM_KINDS = /** @type {const} */ (["fix", "design", "feature", "standing-session"]);
+export const ITEM_KINDS = /** @type {const} */ ([
+  "fix",
+  "design",
+  "feature",
+  "hotfix",
+  "side",
+  "standing-session",
+]);
+/** The four standing kinds: spend the review also shows without. */
+const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
 /** A line's part of the split. */
 const PARTS = /** @type {const} */ (["planning", "orchestration", "slices"]);
 
@@ -37,19 +52,22 @@ const PARTS = /** @type {const} */ (["planning", "orchestration", "slices"]);
  *   cacheWrite?: number, cacheWrite1h?: number, line?: string, topic?: string,
  *   at?: string | null, kind?: string | null }} CostRow
  * @typedef {"fix" | "design" | "feature"} Kind a topic's kind
- * @typedef {Kind | "standing-session"} ItemKind a report line's kind
+ * @typedef {(typeof ITEM_KINDS)[number]} ItemKind a report line's kind
+ * @typedef {"feat" | "fix"} LandType a landing commit's type
+ * @typedef {{ day: string, ids: string[], types: Record<string, LandType> }} Landed
+ * @typedef {{ byClass: { feature: number, design: number, fix: number, hotfix: number } }} Hours
  */
 
 /** ROW's weighted tokens: token-price.mjs's one weighting, under its old name. */
 export const weighted = weightedTokens;
 
 const dayOf = (/** @type {string} */ t) => new Date(Date.parse(t)).toISOString().slice(0, 10);
-const FEAT_FIX = /^(?:feat|fix)(?:\([^)]*\))?!?:/;
+const FEAT_FIX = /^(feat|fix)(?:\([^)]*\))?!?:/;
 
 /**
  * @param {string} repo @param {string} trunk
  * @param {{ since?: string, until?: string, ids?: ReturnType<typeof backlogIds> }} [opts]
- * @returns {{ day: string, ids: string[] }[]}
+ * @returns {Landed[]}
  */
 export function landedByDay(repo, trunk, { since, until, ids = backlogIds() } = {}) {
   const find = new RegExp(ids.lookupPattern, "gi");
@@ -58,26 +76,33 @@ export function landedByDay(repo, trunk, { since, until, ids = backlogIds() } = 
     stdio: ["ignore", "pipe", "ignore"],
     maxBuffer: 64 * 1024 * 1024,
   });
-  /** @type {Map<string, string>} id → its day: the newest feat or fix commit's (log is newest first) */
+  /** @type {Map<string, { day: string, type: LandType }>} id → the newest feat or fix commit's day and type (log is newest first) */
   const last = new Map();
   for (const line of out.split("\n")) {
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
     const subject = line.slice(tab + 1);
-    if (!FEAT_FIX.test(subject)) continue;
+    const type = FEAT_FIX.exec(subject)?.[1];
+    if (!type) continue;
     const day = dayOf(line.slice(0, tab));
     for (const m of subject.matchAll(find)) {
       const id = ids.normalize(m[0]);
-      if (!last.has(id)) last.set(id, day);
+      if (!last.has(id)) last.set(id, { day, type: /** @type {LandType} */ (type) });
     }
   }
   /** @type {Map<string, string[]>} */
   const byDay = new Map();
-  for (const [id, day] of last) {
+  for (const [id, { day }] of last) {
     if ((since && day < since) || (until && day > until)) continue;
     byDay.set(day, [...(byDay.get(day) ?? []), id]);
   }
-  return [...byDay.keys()].sort().map((day) => ({ day, ids: (byDay.get(day) ?? []).sort() }));
+  return [...byDay.keys()].sort().map((day) => {
+    const dayIds = (byDay.get(day) ?? []).sort();
+    /** @type {Record<string, LandType>} */
+    const types = {};
+    for (const id of dayIds) types[id] = /** @type {{ type: LandType }} */ (last.get(id)).type;
+    return { day, ids: dayIds, types };
+  });
 }
 
 /**
@@ -123,12 +148,22 @@ const finish = (t) => {
   return { ...t, weighted: w, perItem: t.items ? w / t.items : null };
 };
 
+const NO_HOURS = { byClass: { feature: 0, design: 0, fix: 0, hotfix: 0 } };
+const perHour = (/** @type {number} */ items, /** @type {number} */ hours) =>
+  hours > 0 ? items / hours : null;
+
 /**
- * @param {{ rows: CostRow[], landed: { day: string, ids: string[] }[],
- *   itemTopic: Record<string, string>, kinds: Record<string, Kind>, prices?: typeof PRICES }} input
+ * @param {{ rows: CostRow[], landed: { day: string, ids: string[], types?: Record<string, LandType> }[],
+ *   itemTopic: Record<string, string>, kinds: Record<string, Kind>, hours?: Hours,
+ *   prices?: typeof PRICES }} input
  */
-export function costPerItem({ rows, landed, itemTopic, kinds, prices = PRICES }) {
-  const kindOf = (/** @type {string | undefined} */ topic) => (topic && kinds[topic]) || "feature";
+export function costPerItem({ rows, landed, itemTopic, kinds, hours = NO_HOURS, prices = PRICES }) {
+  /** @returns {Kind} */
+  const kindOf = (/** @type {string | undefined} */ topic) =>
+    !topic ? "feature" : kinds[topic] || (/^fixes-/.test(topic) ? "fix" : "feature");
+  /** @returns {ItemKind} */
+  const rowKind = (/** @type {CostRow} */ r) =>
+    !r.kind ? kindOf(r.topic) : r.kind === "hotfix" || r.kind === "side" ? r.kind : "standing-session";
   /** @type {Map<string, ReturnType<typeof blank>>} "<day> <kind>" → its sums */
   const cells = new Map();
   const cell = (/** @type {string} */ day, /** @type {ItemKind} */ kind) => {
@@ -137,12 +172,24 @@ export function costPerItem({ rows, landed, itemTopic, kinds, prices = PRICES })
     return /** @type {ReturnType<typeof blank>} */ (cells.get(key));
   };
   const unpriced = new Set();
+  let standing = 0;
   for (const r of rows) {
     if (!r.at) continue;
     if (!priceOf(r.model, prices)) unpriced.add(r.model);
-    cell(dayOf(r.at), r.kind ? "standing-session" : kindOf(r.topic))[partOf(r.line)] += weighted(r, prices);
+    const w = weighted(r, prices);
+    cell(dayOf(r.at), rowKind(r))[partOf(r.line)] += w;
+    if (r.kind && STANDING.has(r.kind)) standing += w;
   }
-  for (const { day, ids } of landed) for (const id of ids) cell(day, kindOf(itemTopic[id])).items++;
+  let featureItems = 0;
+  let fixItems = 0;
+  for (const { day, ids, types = {} } of landed)
+    for (const id of ids) {
+      const topic = itemTopic[id];
+      const kind = topic ? kindOf(topic) : types[id] === "fix" ? "fix" : "feature";
+      cell(day, kind).items++;
+      if (kind === "fix") fixItems++;
+      else featureItems++;
+    }
   const total = blank();
   const days = [...cells.entries()]
     .map(([key, t]) => {
@@ -154,7 +201,19 @@ export function costPerItem({ rows, landed, itemTopic, kinds, prices = PRICES })
     .sort((a, b) =>
       a.day < b.day ? -1 : a.day > b.day ? 1 : ITEM_KINDS.indexOf(a.kind) - ITEM_KINDS.indexOf(b.kind),
     );
-  return { days, total: finish(total), unpriced: [...unpriced].sort() };
+  const done = finish(total);
+  const { feature, design, fix, hotfix } = hours.byClass;
+  const review = {
+    featureItems,
+    featureHours: feature + design,
+    featurePerHour: perHour(featureItems, feature + design),
+    fixItems,
+    fixHours: fix + hotfix,
+    fixPerHour: perHour(fixItems, fix + hotfix),
+    weighted: done.weighted,
+    withoutStanding: done.weighted - standing,
+  };
+  return { days, total: done, review, unpriced: [...unpriced].sort() };
 }
 
 const m = (/** @type {number} */ v) => `${(v / 1e6).toFixed(2)}M`;
@@ -162,10 +221,20 @@ const m = (/** @type {number} */ v) => `${(v / 1e6).toFixed(2)}M`;
 const figures = (t) =>
   `${t.items} item${t.items === 1 ? "" : "s"}, ${m(t.weighted)} weighted (planning ${m(t.planning)}, orchestration ${m(t.orchestration)}, slices ${m(t.slices)})${t.perItem === null ? "" : `, ${m(t.perItem)} per item`}`;
 
-/** The report: a line per day and kind, the total, and the unpriced models. @param {ReturnType<typeof costPerItem>} r */
+const h = (/** @type {number} */ v) => v.toFixed(2);
+const rate = (/** @type {number | null} */ v) => (v === null ? "—" : h(v));
+const items = (/** @type {number} */ n) => `${n} item${n === 1 ? "" : "s"}`;
+
+/** The report: a line per day and kind, the review, the total, and the unpriced models. @param {ReturnType<typeof costPerItem>} r */
 export function formatItems(r) {
   if (!r.days.length) return "cost: no dated rows or landings in that range";
+  const v = r.review;
   const lines = r.days.map((d) => `${d.day} ${d.kind}: ${figures(d)}`);
+  lines.push(
+    `review, feature+design: ${items(v.featureItems)} in ${h(v.featureHours)} working lane-hours, ${rate(v.featurePerHour)} per hour`,
+    `review, fix: ${items(v.fixItems)} in ${h(v.fixHours)} fix hours (fix topics and hotfixes), ${rate(v.fixPerHour)} per hour`,
+    `review, spend: ${m(v.weighted)} weighted, ${m(v.withoutStanding)} without standing sessions`,
+  );
   lines.push(`total: ${figures(r.total)}`);
   if (r.unpriced.length) lines.push(`unpriced (raw tokens): ${r.unpriced.join(", ")}`);
   lines.push(
