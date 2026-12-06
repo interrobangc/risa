@@ -58,6 +58,9 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * test-setup.mjs), never an inherited one, so no test clones into the machine's
  * ~/.risa/inbox-store (inbox-store.mjs storeRoot); without it, an inherited value is dropped
  * (RISA-2184). A test that wants its own store sets its own. Everything else passes through.
+ *
+ * @param {Record<string, string | undefined>} env
+ * @param {{ inboxStore?: string }} [options]
  */
 export function hermeticEnv(env, { inboxStore } = {}) {
   const out = {};
