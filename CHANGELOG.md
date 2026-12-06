@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **New role doc `principles`:** `loops/docs/principles.md` holds the code and planning commandments, one reason per rule, under `## Global code` and `## Global planning` (its last section); `risa doc principles` prints it. A project may add its own rules through `roles.principles.additions`. A project does nothing. (RISA-2322)
+
 ## v0.13.6
 
 ### Changes a project may need to act on

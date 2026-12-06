@@ -19,6 +19,10 @@
 // are counted and skipped. usualTime answers "how long does this kind of work
 // usually take", for the check budget and the watch.
 //
+// With --skeptic-dir <dir> (the skeptic record folder), a Reviews block follows
+// (skeptic-rates.mjs): the plan second-pass rate with its alarm and the code-review
+// overrides per week (--json: reviews, null with no folder).
+//
 // metrics escapes [--since <date>] [--json]: the bugs filed within seven days of each
 // of the trunk's landings, by item and by file overlap (escapes.mjs), a line per
 // landing with escapes, then landings, escapes and the rate, and the common files the
@@ -34,6 +38,7 @@ import { claudeProjects, projectFolder } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 import { projectFolders, readDenials } from "./land-denials.mjs";
 import { causeOfWhy } from "./refusal-cause.mjs";
+import { formatRates, readSkepticRates } from "./skeptic-rates.mjs";
 
 const median = (xs) => {
   if (!xs.length) return null;
@@ -453,6 +458,7 @@ if (isMain(import.meta.url)) {
   let since;
   let json = false;
   let sub = "";
+  let skepticDir = "";
   /** @type {{ runLog?: string, checkLog?: string, flakeLog?: string, main?: string }} */
   const files = {
     runLog: process.env.RISA_RUN_LOG,
@@ -466,9 +472,12 @@ if (isMain(import.meta.url)) {
     else if (args[i] === "escapes" && !sub) sub = args[i];
     else if (args[i] === "--main" && i + 1 < args.length)
       files.main = args[++i]; // empty: no main checkout
+    else if (args[i] === "--skeptic-dir" && args[i + 1]) skepticDir = args[++i];
     else if (flags[args[i]] && args[i + 1]) files[flags[args[i]]] = args[++i];
     else {
-      console.error(`metrics: unknown argument ${args[i]} (escapes, --since <date>, --json)`);
+      console.error(
+        `metrics: unknown argument ${args[i]} (escapes, --since <date>, --json, --skeptic-dir <dir>)`,
+      );
       process.exit(1);
     }
   }
@@ -498,7 +507,10 @@ if (isMain(import.meta.url)) {
       );
     } else {
       const s = summarize(readData({ ...files, since }), { since });
-      console.log(json ? JSON.stringify(s, null, 2) : formatSummary(s));
+      const reviews = skepticDir ? readSkepticRates(skepticDir, since ? { since } : {}) : null;
+      console.log(
+        json ? JSON.stringify({ ...s, reviews }, null, 2) : `${formatSummary(s)}\n${formatRates(reviews)}`,
+      );
     }
   } catch (e) {
     console.error(e.message);
