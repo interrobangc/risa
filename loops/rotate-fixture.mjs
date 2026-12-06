@@ -82,8 +82,10 @@ esac
 // A stand-in osascript (`osascript - <line> <title> <0|1>`) for --self's tab (with RISA_ITERM_APP at a folder that exists): FAKE_TAB
 // none opens a tab where nothing runs; run runs its line there (after removing FAKE_RM); rotating
 // marks the record rotating a moment later, as rotate-into's first step does; fail opens none (exit 1).
+// Each keeps the command of the line's --waiter pid as the tab opens, in waiter.args (RISA-2216).
 const FAKE_OSASCRIPT = `#!/usr/bin/env bash
 cat > /dev/null
+[[ ! $2 =~ --waiter[[:space:]]([0-9]+) ]] || ps -o args= -p "\${BASH_REMATCH[1]}" > "$STUB_STATE/waiter.args" 2>/dev/null || true
 case \${FAKE_TAB:-none} in
   run) [[ -z \${FAKE_RM:-} ]] || rm -f "$FAKE_RM"; STUB_MODE=exit bash -c "$2" > "$STUB_STATE/tab.out" 2>&1 || true ;;
   rotating) (sleep 0.3; node "$SESSIONS_MJS" set "$STUB_NAME" rotating=true) > /dev/null 2>&1 & ;;

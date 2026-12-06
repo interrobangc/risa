@@ -7,7 +7,12 @@
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
 #   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
+#   … [--waiter <pid>]
 #
+# --waiter (RISA-2216) is the pid of the `rotate --self` that opened this run and waits on its
+# start: gone by step 1 (stopped, given up, killed), the run refuses before it marks anything,
+# its reason in the refusal file, and exits 0 so the tab closes; nothing is ended. Without it
+# (plain rotate, the dispatcher's, a hand-run line) nothing is checked.
 # A backlog session needs its live record at that pid (else nothing is ended).
 # It reopens fresh in the main checkout with the backlog prompt, on the record's
 # model and Remote Control name; --brief leads the prompt and is deleted once
@@ -74,7 +79,7 @@ bin=$(cd "$(dirname "$0")" && pwd)
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
 name=${1:-} old=${2:-}
 [[ ($name == prd-?* || $name == plan-?* || $name == backlog || $name == backlog-?* || $name == inbox || $name =~ ^slice-[a-z0-9][a-z0-9-]*-[0-9]+$) && $old =~ ^[0-9]+$ ]] || die "$usage"
 shift 2
@@ -86,17 +91,19 @@ die() {
   echo "$*" >&2
   exit 1
 }
-reason="" brief="" no_brief="" captain=""
+reason="" brief="" no_brief="" captain="" waiter=""
 while (($#)); do
   case $1 in
     --reason) reason=${2:?--reason <text>}; shift ;;
     --brief) brief=${2:?--brief <file>}; shift ;;
     --no-brief) no_brief=1 ;;
     --captain) captain=${2:?--captain <C>}; shift ;;
+    --waiter) waiter=${2:?--waiter <pid>}; shift ;;
     *) die "rotate-into: unknown option $1 ($usage)" ;;
   esac
   shift
 done
+[[ -z $waiter || $waiter =~ ^[0-9]+$ ]] || die "rotate-into: --waiter takes a pid ($waiter)"
 [[ -z $brief || -z $no_brief ]] || die "rotate-into: --brief or --no-brief, not both"
 [[ -z $captain || $name == backlog ]] || die "rotate-into: --captain is for the main backlog session, not $name"
 [[ -z $captain || $captain =~ ^[A-Za-z]+$ ]] || die "rotate-into: --captain takes a captain's name ($captain)"
@@ -149,6 +156,16 @@ headless=""
 wrapped=""
 [[ -z $headless && -n $before && $(field "$before" pid) == "$old" && -z $(field "$before" ended) ]] && wrapped=1
 
+# Gone, or a zombie waiting for its parent.
+alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; [[ -n $s && $s != Z* ]]; }
+# The rotate --self that asked is gone (RISA-2216): its session carries on, so this run must not
+# end it minutes later. A refusal like the others, but exit 0: this tab has nothing left to do.
+if [[ -n $waiter ]] && ! alive "$waiter"; then
+  why="rotate-into: the rotate --self that asked (pid $waiter) has stopped; nothing was ended"
+  { mkdir -p "$RISA_SESSIONS_DIR" && printf '%s\t%s\n' "$old" "$why" >"$refused"; } 2>/dev/null || true
+  echo "$why" >&2
+  exit 0
+fi
 if [[ -n $before ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
 refused=""
 case $kind in
@@ -160,8 +177,6 @@ case $kind in
 esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${auto:+ (run-through)}."
 
-# Gone, or a zombie waiting for its parent.
-alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; [[ -n $s && $s != Z* ]]; }
 if [[ -n $headless ]]; then
   node "$bin/headless.mjs" stop "$name" ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2

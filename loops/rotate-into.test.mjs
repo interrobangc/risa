@@ -1,13 +1,15 @@
 // rotate-into.sh, the line the opener prints, against rotate-fixture.mjs's
 // throwaway repo and stub claude.
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
 import {
   shown,
   git,
+  main,
   plan,
   MERGED,
   root,
@@ -152,6 +154,45 @@ describe("rotate-into.sh", () => {
     expect((await s.done).signal).toBe("SIGKILL");
     expect(stubPid()).not.toBe(pid);
     expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", pid: stubPid(), exit: 0 });
+  });
+
+  describe("--waiter, the rotate --self that asked (RISA-2216)", () => {
+    const backlog = async () => {
+      const s = start(
+        "bash",
+        [scripts("session.sh"), "backlog", "--", "--model", "sonnet", "--remote-control", "backlog", "x"],
+        { STUB_MODE: "wait", STUB_NAME: "backlog" },
+      );
+      await until(() => existsSync(join(state, "ready")));
+      return { s, pid: stubPid() };
+    };
+    const line = (/** @type {number} */ pid, /** @type {number} */ waiter) =>
+      `cd ${main} && ${scripts("rotate-into.sh")} backlog ${pid} --waiter ${waiter}`;
+
+    it("gone: ends nothing, leaves the record unmarked, writes the refusal and exits 0", async () => {
+      const { s, pid } = await backlog();
+      const dead = /** @type {number} */ (runGroup("true").pid);
+      const r = runLine(line(pid, dead), { STUB_NAME: "backlog" });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain(`(pid ${dead}) has stopped; nothing was ended`);
+      expect(readFileSync(join(sessions, "backlog.refused"), "utf8")).toMatch(
+        new RegExp(`^${pid}\t.*\\(pid ${dead}\\) has stopped; nothing was ended`),
+      );
+      expect(record("backlog")).toMatchObject({ pid });
+      expect(record("backlog")).not.toHaveProperty("rotating");
+      expect(process.kill(pid, 0)).toBe(true);
+      process.kill(pid, "SIGTERM");
+      await s.done;
+    });
+
+    it("alive: rotates as before", async () => {
+      const { s, pid } = await backlog();
+      const r = runLine(line(pid, process.pid), { STUB_NAME: "backlog" });
+      expect(r.status, r.stderr).toBe(0);
+      await s.done;
+      expect(stubPid()).not.toBe(pid);
+      expect(existsSync(join(sessions, "backlog.refused"))).toBe(false);
+    });
   });
 
   it("refuses a name it doesn't rotate, a planner with no worktree, or no pid", () => {
