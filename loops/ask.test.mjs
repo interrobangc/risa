@@ -14,6 +14,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { entries as queueEntries } from "./asks-queue.mjs";
+import { ON_HUB } from "./asks-store.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "./config.mjs";
 import { CONTEXT_SESSION } from "./dispatch/dispatch-context.ts";
@@ -280,7 +282,7 @@ describe("ask --card a second time (RISA-2229)", () => {
     git(["-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-qm", "init"]);
   });
   /** File t's card from REPO: as the dispatcher, or with the skeptic record SKEPTIC. */
-  const fileCard = (skeptic = null) =>
+  const fileCard = (skeptic = null, extra = {}) =>
     runGroup(
       "bash",
       [
@@ -295,7 +297,7 @@ describe("ask --card a second time (RISA-2229)", () => {
         "--card",
         ...(skeptic ? ["--skeptic", skeptic] : ["--session", "dispatch"]),
       ],
-      { cwd: repo, encoding: "utf8", env: repoEnv, limit: 60 },
+      { cwd: repo, encoding: "utf8", env: { ...repoEnv, ...extra }, limit: 60 },
     );
   const filed = () => readdirSync(dir).filter((f) => /^a\d+\.json$/.test(f)).length;
 
@@ -328,6 +330,44 @@ describe("ask --card a second time (RISA-2229)", () => {
     const replan = fileCard(skeptic);
     expect(replan.status, replan.stderr).toBe(0);
     expect(stored("a2")).toMatchObject({ card: true, topic: "t" });
+  });
+
+  it("with the hub out of reach queues the card, and refuses a second while it waits, its skeptic record unspent (RISA-2265)", () => {
+    // As ask-queue.test.mjs fakes an outage: the folder marked on the hub, nothing on port 1.
+    // The hub form reads the config of the asks folder's checkout (its grandparent).
+    const main = mkdtempSync(join(root, "main-"));
+    const asks = join(main, ".loops", ".asks");
+    mkdirSync(asks, { recursive: true });
+    writeFileSync(join(main, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
+    writeFileSync(join(asks, ON_HUB), "");
+    const home = mkdtempSync(join(root, "home-"));
+    const outage = {
+      RISA_ASKS_DIR: asks,
+      HOME: home,
+      RISA_MACHINE_CONFIG: join(home, "machine.json"),
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+      RISA_MACHINE_NAME: "galley",
+    };
+    const skeptic = () =>
+      recordVerdict(skepticDir, {
+        kind: "ask",
+        verdict: "ask",
+        why: "the user's call",
+        topic: "t",
+        question: TEXT,
+        offers: OFFERS,
+        askerClass: "waits",
+      }).id;
+    const first = fileCard(skeptic(), outage);
+    expect(first.status, first.stderr).toBe(0);
+    expect(first.stdout.split("\n")[0]).toBe("q1");
+    expect(first.stdout).toMatch(/queued on this machine/i);
+    const second = skeptic();
+    const again = fileCard(second, outage);
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("q1");
+    expect(existsSync(join(skepticDir, `${second}.used`))).toBe(false);
+    expect(queueEntries(asks).map((e) => e.id)).toEqual(["q1"]);
   });
 
   it("files the redraft after a Steer answer", () => {
