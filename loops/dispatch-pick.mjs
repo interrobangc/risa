@@ -52,7 +52,7 @@
 //      open or waiting, only blocked items, RISA-1268) is never started, never spent and never
 //      offered as done; its reason says it has only blocked items.
 //   5. A fixes topic (`standing`) also needs at least caps.fixesMin waiting
-//      items: the wave minimum (wave-min.mjs, RISA-1658; 3 by default), a gate, not a
+//      items: the wave minimum (dispatch/wave-min.mjs, RISA-1658; 3 by default), a gate, not a
 //      preference. Its go (facts.waveGo: `dispatch --wave-go`, the user's or the coordinator's)
 //      lets it start below the minimum. Two may run at once when rule 4 lets them (RISA-1032),
 //      but all fixes topics together hold at most fixesShare lanes: the lane cap - 1, or the one
@@ -117,7 +117,7 @@ import {
   strandedClaims,
   urgentWaiting,
 } from "./dispatch/urgent-hotfix.mjs";
-import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
+import { DEFAULT_WAVE_MIN, goText } from "./dispatch/wave-min.mjs";
 
 export { URGENT_TOPIC };
 
@@ -131,7 +131,7 @@ export const DISPATCH_SESSION = "dispatch";
 export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS = ["reopen again", "hold the topic"];
-/** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, the wave minimum (wave-min.mjs). */
+/** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, the wave minimum (dispatch/wave-min.mjs). */
 export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: DEFAULT_WAVE_MIN };
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. @param {number} prds */
 export const fixesShare = (prds) => (prds > 1 ? prds - 1 : 1);
@@ -166,13 +166,13 @@ export const SHARE_WHY = "fixes topics hold";
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
  *   design?: Record<string, DesignFact>, parked?: Record<string, StandingRun>,
- *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
+ *   waveGo?: Record<string, import("./dispatch/wave-min.mjs").WaveGo>,
  *   urgentItems?: import("./dispatch/urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
  *   reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
  *   machine: this machine's name: only its asks are the dispatcher's own (asks.mjs fromHere, RISA-1798);
  *   design: each planned `design` row's plan hash and whether its latest design review found findings;
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
- *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
+ *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (dispatch/wave-min.mjs);
  *   urgentItems: the urgent topic's triaged and in-progress items with their notes (dispatch/urgent-hotfix.mjs);
  *   waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
  * @typedef {{ items: string[], by: string[], parked?: boolean }} StandingRun

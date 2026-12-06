@@ -27,7 +27,7 @@ import { drainSettings, stalledSessions } from "../drain.mjs";
 import { headlessKinds, laneCapOf, loadMachineConfig } from "../machine.mjs";
 import { belowWave } from "../rotate.mjs";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
-import { goText, spendGo, writeGo } from "../wave-min.mjs";
+import { goText, spendGo, writeGo } from "./wave-min.mjs";
 import {
   keepAliveDecision,
   TENDER_KIND,
