@@ -9,7 +9,11 @@
 //       total file-seconds, the ten slowest files and those over the ceiling. Exit 0, or
 //       3 when any file is over the ceiling, or 1 when the run can't be read (its test
 //       job skipped or cancelled, no test reports, a failed download, an unreadable
-//       report): then the table is left as it was.
+//       report): then the table is left as it was. A table with `tiers` (Risa's vitest
+//       projects, each { ceiling }) also reads the file-to-tier map (`vitest list
+//       --filesOnly --json`), lowers each tier's ceiling to its total plus TIER_MARGIN
+//       (never raises it; a tier with none starts there), prints each tier's total and
+//       ceiling, and exits 3 on a tier over its ceiling as on a file over the ceiling.
 //   node ci/test-times.mjs walls --runs <n> [--since <sha>]
 //       the `test` job's wall seconds (the earliest shard start to the latest shard end)
 //       of the last n completed CI runs, any ref, whose test jobs all ran to success or
@@ -18,6 +22,7 @@
 // --latest and walls read only runs whose test jobs all ran; with --since, only those
 // whose head commit contains that SHA (fetched when missing; a head still missing, such
 // as another machine's deleted ci/ ref, is not counted).
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -27,9 +32,11 @@ import { isMain } from "../loops/is-main.mjs";
 import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
 
 /**
- * @typedef {{ ceiling: number, files: Record<string, number> }} Table
+ * @typedef {{ ceiling: number, files: Record<string, number>, tiers?: Record<string, { ceiling?: number }> }} Table
  * @typedef {{ ok: boolean, out: string }} Result
- * @typedef {{ git: (args: string[]) => Result, gh: (args: string[], timeoutMs?: number) => Result, log: (line: string) => void, root: string, table?: string }} Deps
+ * @typedef {{ git: (args: string[]) => Result, gh: (args: string[], timeoutMs?: number) => Result, vitest?: (args: string[]) => Result, log: (line: string) => void, root: string, table?: string }} Deps
+ *   vitest: runs `vitest` in the checkout (the file-to-tier map); needed only by a table with tiers
+ * @typedef {{ tier: string, total: number, ceiling: number, grew: { file: string, seconds: number, by: number }[] }} Breach
  * @typedef {{ name: string, status: string, conclusion?: string | null, startedAt?: string, completedAt?: string }} Job
  */
 
@@ -40,6 +47,15 @@ export const DEFAULT_CEILING = 120;
 const LIST_LIMIT = 100;
 const SLOWEST = 10;
 const DOWNLOAD_MS = 300_000;
+/**
+ * A tier ceiling's room over its measured total. The spread of the last five completed
+ * runs' tier totals (2026-12-06, runs 47696100077 to 47698481524): tooling:unit 4999 to
+ * 6034.9 s (+20.7% over the lowest), core:unit 25.7 to 30.9 s (+20.2%); never under 0.2.
+ */
+export const TIER_MARGIN = 0.21;
+/** The files a breach names: those that grew most against the table. */
+const GREW = 5;
+const LIST_ARGS = ["list", "--filesOnly", "--json"];
 
 const round = (/** @type {number} */ s) => Math.round(s * 10) / 10;
 
@@ -101,7 +117,95 @@ export function mergeTimes(
   /** @type {Record<string, number>} */
   const files = {};
   for (const path of Object.keys(all).sort()) if (exists(path)) files[path] = all[path];
-  return { ceiling: table.ceiling, files };
+  return { ...table, files };
+}
+
+/**
+ * The file-to-tier map from `vitest list --filesOnly --json`'s output
+ * (`[{ file, projectName }]`): repo-relative path to tier. Throws on any other shape.
+ * @returns {Record<string, string>}
+ */
+export function tierMap(/** @type {string} */ listJson, root = ROOT) {
+  let list;
+  try {
+    list = JSON.parse(listJson);
+  } catch (e) {
+    throw new Error(`unreadable vitest list: ${e instanceof Error ? e.message : e}`, { cause: e });
+  }
+  if (!Array.isArray(list)) throw new Error("unreadable vitest list: not a list");
+  /** @type {Record<string, string>} */
+  const map = {};
+  for (const x of list) {
+    if (typeof x?.file !== "string" || typeof x?.projectName !== "string") {
+      throw new Error("unreadable vitest list: an entry without file or projectName");
+    }
+    map[repoPath(x.file, root)] = x.projectName;
+  }
+  return map;
+}
+
+/** Each tier's seconds: FILES' (path: seconds) summed by MAP's tier; a file not in MAP counts nowhere. */
+export function tierTotals(
+  /** @type {Record<string, number>} */ files,
+  /** @type {Record<string, string>} */ map,
+) {
+  /** @type {Record<string, number>} */
+  const totals = {};
+  for (const [path, s] of Object.entries(files)) {
+    const tier = map[path];
+    if (tier !== undefined) totals[tier] = round((totals[tier] ?? 0) + s);
+  }
+  return totals;
+}
+
+/**
+ * TABLE with each listed tier's ceiling lowered to its TOTALS entry plus TIER_MARGIN,
+ * rounded up, never raised; a tier with no ceiling takes that. A tier TOTALS lacks, or a
+ * table without tiers, is left as it was.
+ * @returns {Table}
+ */
+export function ratchet(/** @type {Table} */ table, /** @type {Record<string, number>} */ totals) {
+  if (!table.tiers) return table;
+  /** @type {Record<string, { ceiling?: number }>} */
+  const tiers = {};
+  for (const [tier, t] of Object.entries(table.tiers)) {
+    const total = totals[tier];
+    if (total === undefined) tiers[tier] = t;
+    else {
+      const room = Math.ceil(total * (1 + TIER_MARGIN));
+      tiers[tier] = { ...t, ceiling: t.ceiling === undefined ? room : Math.min(t.ceiling, room) };
+    }
+  }
+  return { ...table, tiers };
+}
+
+/**
+ * Each tier of TABLE whose total in TIMES (a run's per-file seconds, tiers from MAP) is
+ * over its ceiling, with the total and the files that grew most against the table's
+ * seconds (a file the table lacks grew by all of it). A table without tiers: none.
+ * @returns {Breach[]}
+ */
+export function tierBreaches(
+  /** @type {Table} */ table,
+  /** @type {Record<string, string>} */ map,
+  /** @type {Record<string, number>} */ times,
+) {
+  if (!table.tiers) return [];
+  const totals = tierTotals(times, map);
+  /** @type {Breach[]} */
+  const out = [];
+  for (const [tier, { ceiling }] of Object.entries(table.tiers)) {
+    const total = totals[tier] ?? 0;
+    if (ceiling === undefined || total <= ceiling) continue;
+    const grew = Object.entries(times)
+      .filter(([path]) => map[path] === tier)
+      .map(([file, seconds]) => ({ file, seconds, by: round(seconds - (table.files[file] ?? 0)) }))
+      .filter((g) => g.by > 0)
+      .sort((a, b) => b.by - a.by || a.file.localeCompare(b.file))
+      .slice(0, GREW);
+    out.push({ tier, total, ceiling, grew });
+  }
+  return out;
 }
 
 /** The table's files over its ceiling, slowest first, as [path, seconds]. */
@@ -196,24 +300,56 @@ function readTable(/** @type {string} */ path) {
   if (!Number.isFinite(t?.ceiling) || typeof t?.files !== "object" || t.files === null) {
     throw new Error(`${path}: no ceiling or files`);
   }
+  if (t.tiers !== undefined) {
+    const ok =
+      typeof t.tiers === "object" &&
+      t.tiers !== null &&
+      !Array.isArray(t.tiers) &&
+      Object.values(t.tiers).every(
+        (x) => typeof x === "object" && x !== null && (x.ceiling === undefined || Number.isFinite(x.ceiling)),
+      );
+    if (!ok) throw new Error(`${path}: tiers not each { ceiling }`);
+  }
   return /** @type {Table} */ (t);
 }
 
-/** Prints the table's total, slowest and over-ceiling files; 3 when any is over, else 0. */
-function report(/** @type {Table} */ table, /** @type {(line: string) => void} */ log) {
+/**
+ * Prints the table's total, slowest and over-ceiling files, and with TIERS each tier's
+ * total and ceiling and BREACHES' grown files; 3 when any file or tier is over, else 0.
+ */
+function report(
+  /** @type {Table} */ table,
+  /** @type {(line: string) => void} */ log,
+  /** @type {Record<string, number>} */ totals = {},
+  /** @type {Breach[]} */ breaches = [],
+) {
   const all = slowest(table);
   const total = all.reduce((sum, [, s]) => sum + s, 0);
   log(`test files: ${all.length}, ${round(total)} file-seconds in all`);
   log(`slowest ${Math.min(SLOWEST, all.length)}:`);
   for (const [path, s] of all.slice(0, SLOWEST)) log(`  ${s}s  ${path}`);
   const over = overCeiling(table);
-  if (over.length === 0) {
-    log(`none over the ${table.ceiling}s ceiling`);
-    return 0;
+  if (over.length === 0) log(`none over the ${table.ceiling}s ceiling`);
+  else {
+    log(`over the ${table.ceiling}s ceiling:`);
+    for (const [path, s] of over) log(`  ${s}s  ${path}`);
   }
-  log(`over the ${table.ceiling}s ceiling:`);
-  for (const [path, s] of over) log(`  ${s}s  ${path}`);
-  return 3;
+  for (const [tier, { ceiling }] of Object.entries(table.tiers ?? {})) {
+    log(`tier ${tier}: ${totals[tier] ?? 0}s of a ${ceiling ?? "unset"}s ceiling`);
+  }
+  for (const b of breaches) {
+    log(`tier ${b.tier} over its ${b.ceiling}s ceiling at ${b.total}s; grew most:`);
+    for (const g of b.grew) log(`  +${g.by}s  ${g.seconds}s  ${g.file}`);
+  }
+  return over.length > 0 || breaches.length > 0 ? 3 : 0;
+}
+
+/** The checkout's file-to-tier map, through DEPS' vitest; throws when it can't be read. */
+function readTierMap(/** @type {Deps} */ deps) {
+  if (!deps.vitest) throw new Error("the table has tiers, but no vitest runner to read the file-to-tier map");
+  const r = deps.vitest(LIST_ARGS);
+  if (!r.ok) throw new Error(`vitest ${LIST_ARGS.join(" ")} failed`);
+  return tierMap(r.out, deps.root);
 }
 
 /** The value after FLAG in ARGV, or undefined. */
@@ -245,8 +381,16 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
     times = runTimes(deps, id);
   }
   const merged = mergeTimes(table, times, (p) => existsSync(join(deps.root, p)));
-  if (!argv.includes("--check")) writeFileSync(tablePath, `${JSON.stringify(merged, null, 2)}\n`);
-  return report(merged, deps.log);
+  if (!merged.tiers) {
+    if (!argv.includes("--check")) writeFileSync(tablePath, `${JSON.stringify(merged, null, 2)}\n`);
+    return report(merged, deps.log);
+  }
+  const map = readTierMap(deps);
+  const totals = tierTotals(merged.files, map);
+  const breaches = tierBreaches(table, map, merged.files);
+  const next = ratchet(merged, totals);
+  if (!argv.includes("--check")) writeFileSync(tablePath, `${JSON.stringify(next, null, 2)}\n`);
+  return report(next, deps.log, totals, breaches);
 }
 
 function walls(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
@@ -290,6 +434,16 @@ if (isMain(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2), {
     git: (args) => io.git(args),
     gh: (args, ms) => io.gh(args, ms),
+    vitest: (args) => {
+      const r = spawnSync("pnpm", ["exec", "vitest", ...args], {
+        cwd: ROOT,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: 64 * 1024 * 1024,
+        timeout: 300_000,
+      });
+      return { ok: r.status === 0, out: r.stdout ?? "" };
+    },
     log: (line) => console.log(line),
     root: ROOT,
   });

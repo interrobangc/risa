@@ -30,8 +30,16 @@
 //       a failed forget is reported, not thrown.
 // opts: { env, platform, root, host } (host: serviceHost(env, platform) unless given).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOLS, jobPath, nodeBin, which } from "./dispatch/autostart.ts";
 import { serviceHost } from "./host.mjs";
@@ -153,11 +161,21 @@ function argsIn(/** @type {string} */ text) {
   );
 }
 
+/** P's real path, or its resolved path when it no longer exists. */
+const realDir = (/** @type {string} */ p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+
 /**
  * Why TEXT, SVC's written unit, no longer fits it: the directory after its
  * service-run.sh is not where SVC runs (a moved checkout), or that runner is gone (a
  * removed release); else null. A unit another release wrote whose runner still exists
- * fits. Reads only the runner's existence.
+ * fits. Both directories compare by their real paths (a symlink to the checkout fits),
+ * a missing one by its resolved path (RISA-2386).
  * @param {Service} svc @param {string} text
  * @returns {string | null}
  */
@@ -167,7 +185,8 @@ export function unitDrift(svc, text) {
   if (at < 0) return "it names no service-run.sh";
   const runner = args[at];
   const dir = args[at + 1];
-  if (dir !== dirOf(svc)) return `it runs in ${dir ?? "no directory"}, not ${dirOf(svc)}`;
+  if (dir === undefined || realDir(dir) !== realDir(dirOf(svc)))
+    return `it runs in ${dir ?? "no directory"}, not ${dirOf(svc)}`;
   if (!existsSync(runner)) return `its runner ${runner} is gone`;
   return null;
 }
