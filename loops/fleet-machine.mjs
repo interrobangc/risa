@@ -13,7 +13,7 @@
 // `lanes.cap` is machine.json's `lanes` (null: no machine-wide cap); `running`, the managed
 // orchestrator (`prd`) session records with a live pid across every configured repo
 // (runningLanes). Each account's numbers are its merged usage reading (usage.mjs
-// mergeReadings); `stalled`, whether a stall holds. `projects`, ready.mjs readyAll's
+// mergeReadings); `stalled`, whether a stall holds. `projects`, dispatch/ready.mjs readyAll's
 // readings from the last fetched copy.
 //
 // machineStep writes it when one is due (machineDue, pure, the digest's rules without the
