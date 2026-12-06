@@ -21,7 +21,7 @@ import { workSwitch } from "../machine.mjs";
 import { idleOf } from "../finish.mjs";
 import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
-import { readGoes, waveMinOf } from "../wave-min.mjs";
+import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "../load-gate.mjs";
 import { createMessage, ownMailbox } from "../messages.mjs";
 import { claudeName } from "../host.mjs";

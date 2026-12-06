@@ -181,7 +181,7 @@
         "loops/load-gate.mjs",
         "loops/ready.mjs",
         "loops/dispatch/urgent-hotfix.mjs",
-        "loops/wave-min.mjs"
+        "loops/dispatch/wave-min.mjs"
       ]
     },
     {
