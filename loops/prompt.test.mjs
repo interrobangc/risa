@@ -140,7 +140,7 @@ const ok = (...args) => {
 };
 /** The orchestrator prompt for T with its row's FLAGS read ("" for none), in variant FLAGS. */
 const orchestratorRow = (rowFlags, ...flags) => {
-  const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "orchestrator", "T", ...flags], {
+  const r = runGroup("bash", [join(main, "loops/prompt.sh"), "orchestrator", "T", ...flags], {
     cwd: main,
     encoding: "utf8",
     env: { ...process.env, FAKE_PRD_SHOW: rowFlags },
