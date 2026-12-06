@@ -632,23 +632,43 @@ export function shortList(n: Names): string {
 /** The spellings whose lines are another command's. */
 const SAME_LINES: Record<string, string> = { ls: "status", testdb: "test-db" };
 
+/** The bare word a subcommand is: letters, digits and dashes, a letter first. */
+export const BARE_WORD = /^[a-z][a-z0-9-]*$/i;
+
+/** Whether LINE opens an entry (an indent of 2 to 4, then a word); its words when it does. */
+const entryWords = (line: string): string[] | null => {
+  const ind = /^ */.exec(line)?.[0].length ?? 0;
+  return ind >= 2 && ind <= 4 && line.length > ind ? line.slice(ind).split(/[ \t]+/) : null;
+};
+
 /**
  * COMMAND's lines of the text for N (ending in a newline): each entry at an indent of 2 to 4
  * whose first word is the command, with the lines below it up to the next such entry or a
- * blank line; none: the whole text.
+ * blank line; none: the whole text. With SUB (a bare word, RISA-1955), only the entries
+ * whose second word is SUB or names it among `|`-joined words (`stack up|down`) when the
+ * text has any, else the command's lines.
  */
-export function commandUsage(n: Names, command: string): string {
+export function commandUsage(n: Names, command: string, sub?: string): string {
   const name = SAME_LINES[command] ?? command;
-  const out: string[] = [];
-  let on = false;
   const lines = usage(n).split("\n");
   lines.pop();
-  for (const line of lines) {
-    const ind = /^ */.exec(line)?.[0].length ?? 0;
-    if (ind >= 2 && ind <= 4 && line.length > ind) on = line.slice(ind).split(/[ \t]+/)[0] === name;
-    if (line === "") on = false;
-    if (on) out.push(line);
-  }
+  const pick = (opens: (words: string[]) => boolean): string[] => {
+    const out: string[] = [];
+    let on = false;
+    for (const line of lines) {
+      const words = entryWords(line);
+      if (words) on = opens(words);
+      if (line === "") on = false;
+      if (on) out.push(line);
+    }
+    return out;
+  };
+  const own = (words: string[]) => words[0] === name;
+  const subLines =
+    sub !== undefined && BARE_WORD.test(sub)
+      ? pick((w) => own(w) && (w[1] ?? "").split("|").includes(sub))
+      : [];
+  const out = subLines.length ? subLines : pick(own);
   return out.length ? `${out.join("\n")}\n` : usage(n);
 }
 

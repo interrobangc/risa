@@ -73,7 +73,7 @@ const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
 const { findRoute, helpAsked, parseRecord, unknownLine } = await import("./route.ts");
 const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
-const { DEFAULT_NAMES, commandUsage, namesOf, shortList } = await import("./usage.ts");
+const { BARE_WORD, DEFAULT_NAMES, commandUsage, namesOf, shortList } = await import("./usage.ts");
 const { onPath } = await import("./host.mjs");
 
 /** Ends the command: TEXT as one line on stderr, exit CODE. */
@@ -177,7 +177,8 @@ if (gone.dir !== pwd) process.chdir(gone.dir);
 
 // 2. Help first, before the refusal below and the config load: `risa help` (`--help`, `-h`,
 // no word) prints the short list, a line asking for a `lines` entry's help its lines of the
-// help text; nothing started. The configured names when the config loads, else the defaults.
+// help text (after a bare first word, only its `<command> <word>` entries when the text has
+// any); nothing started. The configured names when the config loads, else the defaults.
 if (route.name === "help" || helpAsked(route, rest)) {
   let names = DEFAULT_NAMES;
   try {
@@ -185,7 +186,8 @@ if (route.name === "help" || helpAsked(route, rest)) {
   } catch {
     names = DEFAULT_NAMES;
   }
-  if (!put(1, route.name === "help" ? shortList(names) : commandUsage(names, word))) process.exit(141);
+  const sub = BARE_WORD.test(rest[0] ?? "") ? rest[0] : undefined;
+  if (!put(1, route.name === "help" ? shortList(names) : commandUsage(names, word, sub))) process.exit(141);
   process.exit(0);
 }
 // 3. A front command runs through bin/risa, before this file and its setup; one handed in
