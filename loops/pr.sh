@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Open (or update) a branch's PR into dev, so Codex reviews it before it lands.
+# Open (or update) a branch's PR into dev, for CI, and for Codex's review on a
+# hotfix or a fix topic.
 #
 #   pr.sh <topic|prd/<topic>|hotfix/<name>> [-m "<subject>"]
 #
@@ -26,8 +27,13 @@
 #      despite its error is reused, never doubled. Any other error stops at once.
 # Before the push it runs the project's docBudget hook as land does (lib.sh,
 # doc_budget_note): a breach prints the hook's lines and a "trim it before land"
-# warning, and the PR still opens. It prints the PR's URL. A new push needs a Codex review:
-# `review <topic> --wait` waits for it, and asks for it when the verdict doesn't carry.
+# warning, and the PR still opens. It prints the PR's URL.
+# A new push needs a Codex review only on a hotfix/ branch or a fix topic's (a prd/
+# branch whose registry row is `standing`, `backlog prd show <topic> --json`): there
+# it then comments "@codex review" on the PR once, as `review --again` does without
+# waiting (a failed comment warns; the PR stays open), and `review <topic> --wait`
+# waits for the verdict. A topic's branch (no row, or a row unread, counts as one)
+# asks nothing: its code review gates the wave (`risa prompt skeptic code`).
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
 # only) never pushes dev and measures the sync against origin/dev instead, so a
@@ -166,5 +172,26 @@ else
   done
   url=$out
   echo "opened $url"
+fi
+# Codex is asked only by hotfixes and fix topics (a `standing` row); a row that
+# can't be read counts as a topic's, which its code review gates.
+codex_ask=""
+if [[ $branch == "$hotfix_prefix"* ]]; then
+  codex_ask=1
+elif row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) &&
+  node -e 'let r; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(1); }
+    process.exit(Array.isArray(r?.flags) && r.flags.includes("standing") ? 0 : 1)' <<<"$row"; then
+  codex_ask=1
+fi
+if [[ -z $codex_ask ]]; then
+  echo "no Codex review: a topic wave is gated by its code review (\`risa prompt skeptic code\`)"
+  exit 0
+fi
+which=$url
+[[ -z $number ]] || which="PR #$number"
+if host_cli gh pr comment -R "$repo" "${number:-$url}" --body "@codex review" >/dev/null; then
+  echo "asked Codex to review $which"
+else
+  echo "warning: couldn't ask Codex to review $which: run \`${prd_cmd} review ${branch#"$prd_prefix"} --again\`" >&2
 fi
 echo "a new push needs a Codex review (a clean verdict carries over a plain dev merge); ${prd_cmd} review ${branch#"$prd_prefix"} --wait (in the background) waits for it, and asks for it when the verdict doesn't carry"
