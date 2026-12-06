@@ -4,6 +4,21 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Tier time ceilings in the CI verdict:** the time table gains a per-tier seconds ceiling, ratcheted on refresh, and a passing run whose tier total exceeds its ceiling now gets a `time` verdict that names the files that grew. A project does nothing. (RISA-2236)
+- **Stopped and finished checks:** a stopped check now keeps its whole output in `.loops/.check-last.log` and names only the running step's files as done. A tooling run whose files are done ends within `RISA_TOOLING_DONE_GRACE` with its report's result, but a run killed after that grace exits 1 if its output names an unhandled error. A project does nothing. (RISA-2396, RISA-1933)
+- **Stale slice records are named:** `slice-budget.ts` now names the stale slice records it skips, with a fourth CLI field and `--say`, and `new.sh`'s budget wait line lists them. A project can remove the records listed there. (RISA-2378)
+- **`slice-brief --commit` reads more Status forms:** it reads the slice's id from the plan's Status commit ids, including inline ids and range entries, skips a parenthetical on the Status label, and never reads a state table's ids. A project does nothing. (RISA-2394, RISA-2401)
+
+### Other changes
+
+- **Test selection for data files:** a diff to a JSON data file in a folder now runs the tests that name its path or import a module that names it, while JSON files under `loops/`, `ci/` or `bin/` keep their `runsScript` placement. A tooling run whose files are all done also waits up to four graces for its JSON report before stopping, and still fails without one. (RISA-2405, RISA-2407)
+- **Help tests follow option changes:** the slice check now runs the relevant help-text tests when a diff changes a command's option parsing or usage lines. (RISA-2393)
+- **Handed-off slices free their budget slot:** a handed-off, idle slice now counts as finished, including a stack slice whose only background work is its dev server. `new.sh` re-counts at each poll while waiting. (RISA-2380, RISA-2400, RISA-2403)
+- **Dev server detection:** `isDevServer` now also splits a step on `&`, `|` and `||`, and reads a serve only right after a job's first `--`. (RISA-2406)
+- **Twelve CI shards:** CI now uses twelve shards, from a refreshed table with tier ceilings. (RISA-2249)
+
 ## v0.15.0
 
 ### Changes a project may need to act on
