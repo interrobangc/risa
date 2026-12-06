@@ -202,7 +202,8 @@ describe("vitest.config.mjs", () => {
          console.log(JSON.stringify({ workers: c.test.maxWorkers ?? null,
            projects: c.test.projects.map((p) => [p.test.name, p.test.testTimeout, p.test.hookTimeout]) }));`,
       ],
-      { encoding: "utf8", env: { ...process.env, RISA_TEST_LOAD: load, ...more } },
+      // CI's test job sets RISA_TEST_WORKERS; unset here unless a case sets it.
+      { encoding: "utf8", env: { ...process.env, RISA_TEST_LOAD: load, RISA_TEST_WORKERS: "", ...more } },
     );
     expect(r.status, r.stderr).toBe(0);
     return JSON.parse(r.stdout);
@@ -241,6 +242,11 @@ describe("vitest.config.mjs", () => {
     expect(workers("4", { RISA_CHECK_SLOTS: "" })).toBe(testWorkers({ load: 4, cores, slots: 2 }));
     expect(workers("4", { RISA_CHECK_SLOTS: "3" })).toBe(testWorkers({ load: 4, cores, slots: 3 }));
     expect(workers("38", { RISA_CHECK_SLOTS: "2" })).toBe(testWorkers({ load: 38, cores, slots: 2 }));
+  });
+
+  // CI's test job: the runner's cores less one, over the load and the slots.
+  it("runs RISA_TEST_WORKERS workers when it is set", () => {
+    expect(workers("38", { RISA_TEST_WORKERS: "3", RISA_CHECK_SLOTS: "2" })).toBe(3);
   });
 
   it("raises them at a 1-minute load of 50 on the machine even while the 5-minute is low", () => {

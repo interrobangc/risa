@@ -34,6 +34,8 @@ A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending
 
 **`{{prd}} activity --json`**: state, jobs, `userAt`. Headless (`--bg`): `headless.mjs`.
 
+**`{{prd}} cost --items`**: spend per landed item by day and kind; the review: feature+design items per working lane-hour, fix items per fix hour, spend with and without standing.
+
 ### Allowed commands
 
 `context-settings.json` (and inbox's) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (pushes the trunk), or auto mode stalls; headless slices too.

@@ -16,8 +16,10 @@
 //     live read maps folders by this checkout's config; --items refuses either but this
 //     project's (its ids, registry and trunk are this checkout's), naming the checkout to run it in
 //   node loops/cost.mjs report --items [--since <date>] [--until <date>] [--json]
-//     weighted tokens per landed item, a line per day and kind (fix, design, feature) and
-//     a total (cost-items.mjs): the same rows, the trunk's landings and the registry's kinds
+//     weighted tokens per landed item, a line per day and kind (fix, design, feature,
+//     hotfix, side, standing-session), the velocity review (items per working lane-hour,
+//     lane-hours.mjs) and a total (cost-items.mjs): the same rows, the trunk's landings
+//     and the registry's kinds
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
 //     exits 1 when its rows have a model id loops/token-price.mjs doesn't price (RISA-1899)
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
@@ -70,6 +72,7 @@ import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
 import { parse as parseBacklog } from "../backlog/format.mjs";
 import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "./config.mjs";
 import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds } from "./cost-items.mjs";
+import { laneHours } from "./lane-hours.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.mjs";
@@ -985,11 +988,13 @@ function reportBody(mainDir, topic, f, { rows, malformed, files }) {
     ];
     const ids = backlogIds(config);
     const items = texts.flatMap((t) => (t === null ? [] : parseBacklog(t, { lenient: true }).items));
+    const kinds = topicKinds(...texts);
     const result = costPerItem({
       rows,
       landed: landedByDay(mainDir, branchKinds().trunk, { ...range, ids }),
       itemTopic: itemTopics(items, ids),
-      kinds: topicKinds(...texts),
+      kinds,
+      hours: laneHours(rows, { kinds }),
     });
     return { lines: [formatItems(result)], json: result };
   }

@@ -14,6 +14,7 @@
 // (loops/test-limits.mjs; RISA_TEST_LOAD sets the load; RISA-1096).
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
+import { TimedSequencer } from "./ci/test-shards.mjs";
 import { testLimits, testLoad, testWorkers } from "./loops/test-limits.mjs";
 
 // Once, before any file: a git under the floor stops the run (loops/test-global-setup.mjs).
@@ -37,7 +38,14 @@ const reporting = report
   : { reporters: [...configDefaults.reporters, progress] };
 const load = testLoad();
 const { testTimeout, hookTimeout } = testLimits({ load });
-const workers = testWorkers({ load });
+// CI's test job sets RISA_TEST_WORKERS (the runner's cores less one), read only here: the lease's
+// slot count (RISA_CHECK_SLOTS) stays unset, as tests spawning loops/lease.sh inherit it.
+const ciWorkers = Number.parseInt(process.env.RISA_TEST_WORKERS ?? "", 10);
+const workers = ciWorkers > 0 ? ciWorkers : testWorkers({ load });
+// Only under --shard (CI), shards balanced by the durations table, each run longest first
+// (ci/test-shards.mjs); Vitest reads a sharding sequencer only from the root config. Local
+// runs keep Vitest's own order.
+const sharded = process.argv.some((a) => a === "--shard" || a.startsWith("--shard="));
 // A scratch test never runs in a normal project, and lands nowhere (.gitignore).
 const SCRATCH = "**/*.scratch.test.mjs";
 const unit = { testTimeout, hookTimeout, setupFiles, env };
@@ -60,6 +68,7 @@ export default defineConfig({
     globalSetup,
     ...reporting,
     ...(workers ? { maxWorkers: workers } : {}),
+    ...(sharded ? { sequence: { sequencer: TimedSequencer } } : {}),
     projects: [
       {
         test: {
