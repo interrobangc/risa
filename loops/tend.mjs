@@ -81,7 +81,16 @@ import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { coordinatorLive } from "./coordinator-live.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch/dispatch-tick.ts";
+import {
+  STALE_S,
+  isStuck,
+  minutesOf,
+  pidAlive,
+  pidDying,
+  staleLimitS,
+  stopPid,
+  tickAgeS,
+} from "./dispatch/dispatch-tick.ts";
 import { isMain } from "./is-main.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { REPORT_MIN, leftToTender, listMessages, ownMailbox, staleUndone, undoneMinOf } from "./messages.mjs";
@@ -355,14 +364,15 @@ const readJson = (/** @type {string} */ file) => {
   }
 };
 
-const pidAlive = (/** @type {number} */ pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
-  }
-};
+/**
+ * The lock's facts: its pid and whether it is alive, read as the dispatcher reads its own
+ * (dispatch-tick's pidAlive: a zombie or exiting pid is stopped, RISA-2512).
+ * @param {string} lock @param {(pid: number) => boolean} [alive]
+ */
+export function lockFacts(lock, alive = pidAlive) {
+  const pid = lockPid(lock);
+  return { pid, alive: pid !== null && alive(pid) };
+}
 
 /** The report window, in minutes: RISA_REPORT_MIN (0 or more), else REPORT_MIN. */
 function reportMinOf(env = process.env) {
@@ -382,7 +392,6 @@ async function gather(
 ) {
   const now = Date.now();
   const ds = readJson(p.dispatchState);
-  const pid = lockPid(p.lock);
   let sessions = [];
   try {
     sessions = readRecords(p.sessions).map(({ name, record }) => ({
@@ -428,7 +437,7 @@ async function gather(
   const facts = {
     stuck: ds.stuck?.sessions ?? {},
     asks,
-    lock: { pid, alive: pid !== null && pidAlive(pid) },
+    lock: lockFacts(p.lock),
     stopped: ds.stopped ?? null,
     tickAge: tickAgeS(ds, now),
     staleS: staleLimitS(env),
@@ -486,9 +495,13 @@ async function main(/** @type {string[]} */ argv) {
       console.error("usage: tend --stop-stuck <pid>");
       return 2;
     }
-    // Only the one still stuck: the lock still names it, alive, its tick still stale.
+    // Only the one still stuck: the lock still names it, alive, its tick still stale. One
+    // already a zombie or exiting (facts read it stopped) still goes to stopPid, which takes
+    // it for stopped (RISA-2295, RISA-2512).
     const { facts } = await gather(p);
-    if (facts.lock?.pid !== pid || !isStuck(facts.lock.alive, facts.tickAge, facts.staleS)) {
+    const named = facts.lock?.pid === pid;
+    const dying = named && !facts.lock.alive && pidDying(pid);
+    if (!named || !isStuck(facts.lock.alive || dying, facts.tickAge, facts.staleS)) {
       console.error(
         `tend: pid ${pid} isn't a stuck dispatcher now (its lock or its tick says otherwise): left alone`,
       );
