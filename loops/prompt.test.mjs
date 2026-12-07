@@ -255,7 +255,7 @@ describe("orchestrator", () => {
   it("carries the Codex PR flow for a standing row, in every variant", () => {
     for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
       const out = orchestratorRow("standing", ...flags);
-      expect(out).not.toContain("prompt skeptic code");
+      expect(out).not.toContain("**Review the wave's code before its tests**");
       expect(out).toContain("**Code lands through a GitHub PR into dev, reviewed by Codex.**");
       expect(out).toContain("`pnpm prd pr T`");
       expect(out).toContain("run `pnpm prd review T --wait`.");
@@ -278,7 +278,7 @@ describe("orchestrator", () => {
       expect(out).toContain('`--action "decline <thread>"`');
       expect(out).toContain("a `no` makes it a backlog item");
       expect(out).toContain(
-        'needs neither when Codex is out of credits: `review` exits 4 with "codex: out of credits"',
+        'When Codex is out of credits (`review` exits 4 with "codex: out of credits"), `--no-review` needs no land skeptic and no `--by-user`, only the code skeptic\'s `go` for the tip: run it first (`pnpm prd prompt skeptic code --topic T --tip <the full tip> --round 1 --evidence <file>`',
       );
       expect(out).toContain(
         "When the wave's diff is docs only (Markdown files, nothing else), don't run or wait for `pnpm prd review`: open the PR with `pnpm prd pr T` and land.",
