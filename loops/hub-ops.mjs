@@ -13,11 +13,13 @@
 // - claims.import(claims): replaces every row with a Claims value (the git file's, at the
 //   cutover), each claim given a new fence; returns { imported }.
 // - claims.export(): every claim as the git file holds them, without fences.
-// - messages.sync({ entries, imported? }): ENTRIES are outbox records (loops/messages.mjs
+// - messages.sync({ entries, imported?, check? }): ENTRIES are outbox records (loops/messages.mjs
 //   messages, each with its store id); in one transaction it inserts each the table lacks,
 //   keyed by its id, to_project its `to`, marked imported with IMPORTED (the cutover's copy
 //   from git), notifies the channel `messages` once with each project that gained a row
-//   (delivered on commit), and returns { taken: [ids] }: the entries whose row is taken.
+//   (delivered on commit), and returns { taken: [ids], held: [ids] }: the entries whose row is
+//   taken, and of the ids CHECK names (the outbox's stale entries, never inserted) those the
+//   table holds.
 // - messages.untaken({ project }): { records, imported: [ids] } for PROJECT's untaken rows in
 //   the hub's order (seq), IMPORTED the ids of those the cutover copied; none for project
 //   `console` (its rows are read through fleet_read.console_replies). On a hub below the
@@ -298,7 +300,14 @@ function entryOf(e) {
 async function syncMessages(db, a) {
   const entries = (Array.isArray(a?.entries) ? a.entries : []).map(entryOf);
   const imported = a?.imported === true;
-  if (!entries.length) return { taken: [] };
+  const check = (Array.isArray(a?.check) ? a.check : []).filter((id) => typeof id === "string" && id);
+  const held = async (/** @type {any} */ q) =>
+    check.length
+      ? (await q.query(`select id from messages where id in ${IDS}`, [JSON.stringify(check)])).map(
+          (r) => r.id,
+        )
+      : [];
+  if (!entries.length) return { taken: [], held: await held(db) };
   if (imported) await needProtocol(db);
   return db.tx(async (t) => {
     const gained = new Set();
@@ -318,7 +327,7 @@ async function syncMessages(db, a) {
       JSON.stringify(entries.map((e) => e.id)),
     ]);
     const ids = new Set(taken.map((r) => r.id));
-    return { taken: entries.map((e) => e.id).filter((id) => ids.has(id)) };
+    return { taken: entries.map((e) => e.id).filter((id) => ids.has(id)), held: await held(t) };
   });
 }
 

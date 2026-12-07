@@ -380,7 +380,7 @@ describe("drain", () => {
     expect(entries({ dir })).toEqual([entry]);
   });
 
-  it("removes an entry over 7 days old with one log line and never sends it", async () => {
+  it("removes an entry over 7 days old the hub doesn't hold with one log line and never sends it", async () => {
     const dir = box();
     const now = Date.now();
     const old = record(new Date(now - KEEP_MS - DAY).toISOString(), "a week too late");
@@ -388,10 +388,12 @@ describe("drain", () => {
     /** @type {string[]} */
     const lines = [];
     const log = (/** @type {string} */ l) => void lines.push(l);
-    const noHub = () => {
-      throw new Error("the hub was called");
+    // The hub is asked only which stale ids it holds: none.
+    const noneHeld = (/** @type {string} */ op, /** @type {any} */ args) => {
+      expect([op, args]).toEqual(["messages.sync", { entries: [], check: [old.id] }]);
+      return { taken: [], held: [] };
     };
-    expect(drain({ dir, hub: noHub, log, now })).toEqual({ sent: true });
+    expect(drain({ dir, hub: noneHeld, log, now })).toEqual({ sent: true });
     expect(entries({ dir })).toEqual([]);
     // Today's line, beside the one saying its notice can't be filed (message-drops.test.mjs).
     expect(

@@ -6,10 +6,13 @@
 //
 // put(record, { dir }) writes one file per message id (a temp file renamed into place).
 // entries({ dir }) reads them, oldest sent first. drain({ dir, hub, log, now, env }) first
-// removes, unsent, the entries sent over KEEP_MS ago (one log line each, and a drop notice
-// filed in the sender's mailbox when its project has a checkout here, else a line saying it
-// can't: direct-messaging slice 9); with none left it
-// calls nothing; else it sends the rest in one `messages.sync` through viaHub (the claims'
+// sends the entries sent within KEEP_MS in one `messages.sync` through viaHub, naming those
+// sent over KEEP_MS ago as `check`: the hub inserts none of them and says which it holds. A
+// stale entry the hub holds leaves the outbox quietly (it was sent; its row's state is the
+// sender's view); one it doesn't, or every stale one with the hub down, is removed unsent with
+// one log line and a drop notice filed in the sender's mailbox when its project has a checkout
+// here, else a line saying it can't (direct-messaging slice 9). With no entries it calls
+// nothing. The sync goes through viaHub (the claims'
 // degraded mode: its state file is the folder above the outbox, ~/.risa), which inserts
 // those the hub lacks (a lost hub's too), and removes the entries the hub says are taken.
 // It returns { sent: true }, or { sent: false, down: true } when the hub can't serve (a
@@ -163,9 +166,10 @@ function fileExpiryNotice(r, { log, now, env, checkoutOf }) {
 }
 
 /**
- * Send the outbox to the hub: stale entries dropped first, each with its notice (filed
- * here, fileExpiryNotice), the rest in one messages.sync, the taken ones removed. A hub
- * call that returns a promise (the pickup's) makes the result one.
+ * Send the outbox to the hub: the fresh entries in one messages.sync, the taken ones
+ * removed; the stale ones checked in it: those the hub holds removed, the rest (all of them
+ * with the hub down) dropped unsent, each with its notice (fileExpiryNotice). A hub call
+ * that returns a promise (the pickup's) makes the result one.
  * @param {{ dir?: string, stateDir?: string, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, now?: number, env?: NodeJS.ProcessEnv,
  *   checkoutOf?: (project: string, env: NodeJS.ProcessEnv) => string | null }} [opts]
@@ -184,25 +188,34 @@ export function drain({
 } = {}) {
   const box = dir ?? outboxDir(env);
   const live = [];
+  const stale = [];
   for (const r of entries({ dir: box })) {
     const sent = Date.parse(r.sentAt);
-    if (Number.isNaN(sent) || now - sent > KEEP_MS) {
-      fileExpiryNotice(r, { log, now, env, checkoutOf });
-      remove(box, r.id);
-      log(
-        `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt}: dropped from the outbox, unsent`,
-      );
-    } else live.push(r);
+    if (Number.isNaN(sent) || now - sent > KEEP_MS) stale.push(r);
+    else live.push(r);
   }
-  if (!live.length) return { sent: true };
+  if (!live.length && !stale.length) return { sent: true };
+  /** Drop the stale entries the hub doesn't hold (HELD), each with its notice; remove the rest. */
+  const expire = (/** @type {Set<string>} */ held) => {
+    for (const r of stale) {
+      if (!held.has(r.id)) {
+        fileExpiryNotice(r, { log, now, env, checkoutOf });
+        log(
+          `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt}: dropped from the outbox, unsent`,
+        );
+      }
+      remove(box, r.id);
+    }
+  };
   const call = hub ?? defaultHub(env);
-  const r = viaHub(() => call("messages.sync", { entries: live }), {
+  const r = viaHub(() => call("messages.sync", { entries: live, check: stale.map((s) => s.id) }), {
     log,
     dir: stateDir ?? dirname(box),
     now,
     kind: "messages",
   });
   const done = (/** @type {{ down: boolean, result?: any }} */ r) => {
+    expire(new Set(r.down ? [] : (r.result?.held ?? [])));
     if (r.down) return /** @type {DrainResult} */ ({ sent: false, down: true });
     for (const id of r.result?.taken ?? []) remove(box, id);
     return /** @type {DrainResult} */ ({ sent: true });
