@@ -795,11 +795,17 @@ export function messagesNote(list, more, now = Date.now(), key = null, isWait = 
         ]
       : []),
     ...rest,
+    // RISA-2420: a peer's message gets the reply line the session note gives.
+    ...(peers.length ? [replyLine()] : []),
     done
-      ? `To answer one: \`${toolCmd.prd} message <from project> "<text>"\`. Each is marked done already.`
-      : `To answer one: \`${toolCmd.prd} message <from project> "<text>"\`. Once one is handled, mark it done: \`${toolCmd.prd} messages --done <id>\`.`,
+      ? `Each is marked done already.`
+      : `Once one is handled, mark it done: \`${toolCmd.prd} messages --done <id>\`.`,
   ].join("\n");
 }
+
+/** How a session answers a peer's message (message.mjs reply): linked to it, the original done once sent. */
+const replyLine = () =>
+  `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\` (linked to it, and marked done once the reply is sent).`;
 
 /**
  * The note that adds a non-backlog session's waiting messages to its context. Pure. A
@@ -839,8 +845,7 @@ export function sessionNote(list, more, now = Date.now(), key = null, isWait = n
             (m) =>
               `- ${m.id} from ${m.from.project}/${m.from.session ?? "?"} on ${m.from.machine ?? "?"} (${m.verified === true ? "signature checked" : "signature not checked"}), ${age(m.sentAt, now)} ago: ${m.text}`,
           ),
-          // Today's route (slice 8's `--reply` replaces it): one command per sending project.
-          `To answer one: ${[...new Set(peers.map((m) => m.from.project))].map((p) => `\`${toolCmd.prd} message ${p} "<text>"\``).join(" or ")}.`,
+          replyLine(),
         ]
       : []),
     ...(more > 0 ? [`${more} more waiting: they come at your next tool calls.`] : []),

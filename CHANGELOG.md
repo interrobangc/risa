@@ -8,6 +8,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Message keys on the hub:** `risa db keys --replace <machine> --key <public key>` replaces a machine's published message key; the hub gains the message protocol's columns, the `machine_keys` table and the read views `fleet_read.console_replies` and `fleet_read.console_activity` (`risa db migrate`). (RISA-1302)
 - **Signed sends on the hub:** with messages on the hub, every `risa message` send (this machine's and its own project's too) and every console message queued for another machine is signed with the machine's ed25519 key (`~/.risa/machine.key`, made on first send, 0600; `RISA_MACHINE_KEY` names another path) and sent through the outbox, the key published to the hub once first; a send whose key differs from the one the hub holds is refused, naming `risa db keys --replace`. Nothing changes until the messages cutover. A project does nothing. (RISA-1302, RISA-2309)
 
+- **Replies and the sender's view:** `risa message --reply <id> "<text>"` answers a message of the session's mailbox (a done one too) at its sender's address, linked by `inReplyTo`, and marks it done only once the reply is sent (a refused reply exits non-zero and leaves it undone; a notice from Risa takes none); with messages on the hub a console message's reply is a row for the console. `risa message --sent [--json]` lists the session's sent messages as queued, delivered, read or dropped (the hub down: the outbox's). Before the messages cutover `--sent` and a reply to a console message refuse, naming it. The mail notes now give the `--reply` line. A project does nothing. (RISA-1302, RISA-2309, RISA-2420)
+
 ## v0.15.1
 
 ### Changes a project may need to act on
