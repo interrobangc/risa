@@ -239,6 +239,7 @@ static_check() {
 # is a script no test names, `unnamed` those scripts. With `script_cap` set
 # (script_tests_cap), past it the tests running changed scripts are dropped from
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
+# A move's old path and its followers are left out first (moves.ts, RISA-2572).
 own_changed=0 script_cap="" script_capped=0
 changed_files() {
   local diff own f scripts script_tests importers
@@ -255,6 +256,14 @@ changed_files() {
       exit 2
     }
     [[ $own == "$diff" ]] || own_changed=1
+    diff=$own
+  fi
+  # A move (moves.ts, RISA-2572): its old path and the files that only follow it (not
+  # a test) leave the list, so it reaches the moved file's own tests and its importers';
+  # the wave's CI run runs the rest. Unreadable: the list as it is.
+  if [[ -n $diff ]] && own=$(node "$here/moves.ts" --repo "$top" --base "$base" 2> /dev/null <<< "$diff") && [[ $own != "$diff" ]]; then
+    own_changed=1
+    ((plan_files)) || echo "The slice moves files: the check leaves out $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | paste -sd' ' -), whose changes only move a file or follow a move, and runs the moved files' own tests and their importers'."
     diff=$own
   fi
   changed=() gone=() named=() script_mode="" unnamed=""
