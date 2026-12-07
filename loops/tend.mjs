@@ -413,12 +413,16 @@ async function gather(
   const now = Date.now();
   const ds = readJson(p.dispatchState);
   let sessions = [];
+  /** @type {{ name: string, record: any }[]} */
+  let liveRecords = [];
   try {
-    sessions = readRecords(p.sessions).map(({ name, record }) => ({
-      name,
-      kind: record.kind,
-      live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+    const records = readRecords(p.sessions).map((r) => ({
+      ...r,
+      live: isLive(r.record, r.record.ended || !r.record.pid ? null : processOf(r.record.pid, now), now),
     }));
+    sessions = records.map(({ name, record, live }) => ({ name, kind: record.kind, live }));
+    // The waiting pass reuses this probe (RISA-2528): one ps per pid a poll.
+    liveRecords = records.filter((r) => r.live).map(({ name, record }) => ({ name, record }));
   } catch {
     // an unreadable sessions folder: none live
   }
@@ -466,7 +470,7 @@ async function gather(
     reports,
     undone,
     inboxNew: await inboxPending(p.main, { fetch }),
-    waiting: waitingSessions(p.sessions, { now }),
+    waiting: waitingSessions(p.sessions, { now, live: liveRecords }),
   };
   return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true };
 }

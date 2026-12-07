@@ -4,9 +4,11 @@
 // waitingAt (heartbeat.mjs: a permission_prompt or *_dialog Notification, not idle_prompt
 // and not an AskUserQuestion), and nothing else would tell anyone (one sat 8 hours).
 //
-//   - waitingSessions(sessionsDir, { now, proc }): each live recorded session (sessions.mjs
+//   - waitingSessions(sessionsDir, { now, proc, live }): each live recorded session (sessions.mjs
 //     isLive) whose own heartbeat record, under its pid, holds a waitingAt: { session, since },
-//     oldest first; none from an unreadable sessions folder. It reads and never writes.
+//     oldest first; none from an unreadable sessions folder. It reads and never writes. `live`,
+//     the live records a caller has just probed (tend's gather, RISA-2528), skips its own read
+//     and probe, so a poll probes each pid once.
 //   - waitingItems(waiting, marks, now, { waitMin, coordinator, cmd, project }): pure. One
 //     item per session waiting WAIT_MIN (RISA_TEND_WAIT_MIN) minutes or more, key
 //     `waiting:<session>:<since>`, none once that key is marked handed: `to-coordinator`
@@ -39,17 +41,25 @@ export function waitingSessions(
   {
     now = Date.now(),
     proc = processOf,
-  }: { now?: number; proc?: (pid: number, now?: number) => { startedMs: number } | null } = {},
+    live: given,
+  }: {
+    now?: number;
+    proc?: (pid: number, now?: number) => { startedMs: number } | null;
+    live?: { name: string; record: any }[];
+  } = {},
 ): Waiting[] {
-  let records: { name: string; record: any }[];
-  try {
-    records = readRecords(sessionsDir);
-  } catch {
-    return []; // an unreadable sessions folder: none live, as tend's other facts read it
+  let live = given;
+  if (!live) {
+    let records: { name: string; record: any }[];
+    try {
+      records = readRecords(sessionsDir);
+    } catch {
+      return []; // an unreadable sessions folder: none live, as tend's other facts read it
+    }
+    live = records.filter(({ record }) =>
+      isLive(record, record.ended || !record.pid ? null : proc(record.pid, now), now),
+    );
   }
-  const live = records.filter(({ record }) =>
-    isLive(record, record.ended || !record.pid ? null : proc(record.pid, now), now),
-  );
   if (!live.length) return [];
   const pids = new Map(live.map(({ name, record }) => [name, Number(record.pid)]));
   const out: Waiting[] = [];
