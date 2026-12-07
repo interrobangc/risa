@@ -374,7 +374,6 @@ export const KNOWN_EXCEPTIONS = {
     "loops/dispatch-wake.test.mjs",
     "loops/dispatch-watcher.test.mjs",
     "loops/dispatch.test.mjs",
-    "loops/dispatch/autostart-door.test.mjs",
     "loops/dispatch/autostart.test.mjs",
     "loops/dispatch/dispatch-context.test.mjs",
     "loops/dispatch/dispatch-stuck-tick.test.mjs",
