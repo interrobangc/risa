@@ -510,7 +510,7 @@ land_fence() {
   fence_skipped=$skip
   echo "$fence_skipped"
 }
-# land_migrations → the migration clash check (land-migrations.mjs) against the trunk
+# land_migrations → the migration clash check (landing/land-migrations.ts) against the trunk
 # as the landing sees it (drift_ref), in the project's paths.migrations (else its
 # default): a migration the branch adds must number above every one there. A clash
 # refuses with its lines and the next free number; --force never skips it. Run beside
@@ -518,10 +518,10 @@ land_fence() {
 land_migrations() {
   local rc=0 out dir
   dir=$(config_get paths.migrations 2>/dev/null || true)
-  out=$(node "$land_here/land-migrations.mjs" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
+  out=$(node "$land_here/landing/land-migrations.ts" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
   ((rc)) || return 0
   refuse_cause=precondition
-  die "${out:-the migration check (land-migrations.mjs) failed (exit $rc)}"
+  die "${out:-the migration check (landing/land-migrations.ts) failed (exit $rc)}"
 }
 # taken_why → why land syncs over merge_taken's files: a sync settles each (CI
 # lists the branch only took; CHANGELOG.md's Unreleased lines).

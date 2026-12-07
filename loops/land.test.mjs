@@ -160,7 +160,7 @@ describe("land.sh on the PR path", () => {
   });
 });
 
-// The migration clash check (land-migrations.mjs) in land's last gate: a branch's new
+// The migration clash check (landing/land-migrations.ts) in land's last gate: a branch's new
 // migration must number above the trunk's, even under --force --by-user. The project's
 // folder is set (paths.migrations), apart from the template's copied db/migrations.
 describe("land.sh's migration check", () => {
