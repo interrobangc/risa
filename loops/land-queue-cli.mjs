@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The landing queue's command (landing-queue), for land.sh: the wait
 // (loops/land-queue-wait.mjs) a verb at a time. The project is the config's (RISA_CONFIG)
-// store name, as land-fence.mjs and coordinator.mjs read it; the machine
+// store name, as landing/land-fence.ts and coordinator.mjs read it; the machine
 // live-backend.mjs thisMachine; the session RISA_SESSION_NAME.
 //
 //   enter --branch B [--kind land|ship] [--hot --by user|coordinator] [--keep-file F]
