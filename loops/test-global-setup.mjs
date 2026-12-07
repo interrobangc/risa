@@ -35,6 +35,8 @@ export function noindexTemp(env = process.env, base = tmpdir()) {
   const dir = basename(base) === NOINDEX_TEMP ? base : join(base, NOINDEX_TEMP);
   mkdirSync(dir, { recursive: true });
   env.TMPDIR = dir;
+  // session.sh's session temp folders (RISA-2522) too, never the machine's ~/.risa/tmp.
+  env.RISA_TMP_ROOT = join(dir, "risa-session-tmp");
   return dir;
 }
 

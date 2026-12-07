@@ -324,6 +324,7 @@
         "loops/sessions/activity.ts",
         "loops/sessions/planner-model.ts",
         "loops/sessions/tend-inbox.ts",
+        "loops/sessions/tend-waiting.ts",
         "loops/slice-context.mjs",
         "loops/slice-handoff.mjs",
         "loops/slice-session.mjs",

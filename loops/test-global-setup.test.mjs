@@ -25,6 +25,7 @@ describe("noindexTemp", () => {
     expect(dir).toBe(join(root, NOINDEX_TEMP));
     expect(existsSync(dir)).toBe(true);
     expect(env.TMPDIR).toBe(dir);
+    expect(env.RISA_TMP_ROOT).toBe(join(dir, "risa-session-tmp"));
   });
 
   it("keeps a temp folder already named risa-tests.noindex, not nesting it", () => {

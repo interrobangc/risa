@@ -28,14 +28,15 @@ const ORCHESTRATOR_KEPT = [
 /**
  * The orchestrator variants the record renders: each one's arguments and its ceiling, the length
  * before the trim; direct-messaging's addresses and mail watch put it at the render's length.
+ * Every ceiling here rose by 250 for the temp-files rule (shared.sh tmp_rule, RISA-2522).
  */
 const ORCHESTRATORS = [
-  [["T"], 21107],
-  [["T", "--auto"], 21770],
-  [["T", "--resume"], 23357],
-  [["T", "--resume", "--auto"], 24228],
-  [["fixes-x"], 22103],
-  [["fixes-x", "--auto"], 22778],
+  [["T"], 21357],
+  [["T", "--auto"], 22020],
+  [["T", "--resume"], 23607],
+  [["T", "--resume", "--auto"], 24478],
+  [["fixes-x"], 22353],
+  [["fixes-x", "--auto"], 23028],
 ];
 
 // The slice prompt's rules, in every variant the prompt record renders (ddd-command-router-1-5-2, slice 2).
@@ -53,13 +54,13 @@ const SLICE_KEPT = [
 
 /** The slice variants the record renders: each one's arguments and its length before the trim. */
 const SLICES = [
-  [["T", "1"], 6715],
-  [["T", "1", "--continue"], 7822],
-  [["T", "2"], 6525],
-  [["T", "3"], 6885],
-  [["W", "2"], 6723],
-  [["fixes-x", "1"], 6833],
-  [["fixes-x", "1", "--continue"], 7952],
+  [["T", "1"], 6965],
+  [["T", "1", "--continue"], 8072],
+  [["T", "2"], 6775],
+  [["T", "3"], 7135],
+  [["W", "2"], 6973],
+  [["fixes-x", "1"], 7083],
+  [["fixes-x", "1", "--continue"], 8202],
 ];
 
 /** Each trimmed prompt: its kept phrases (as rendered for the sample config) and its ceiling. */
@@ -67,7 +68,7 @@ const PROMPTS = {
   backlog: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
     // direct-messaging, the `message … --to` addresses: the render's length.
-    ceiling: 11183,
+    ceiling: 11433,
     kept: [
       "coordinating is its job, never yours",
       '--to coordinator "<text>"`, citing the ledger entry',
@@ -84,7 +85,7 @@ const PROMPTS = {
   coordinator: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
     // direct-messaging, the `message … --to` and `--reply` lines: the render's length.
-    ceiling: 15496,
+    ceiling: 15746,
     kept: [
       "Never use AskUserQuestion",
       "make no code changes and no commits but the ones the backlog commands make themselves",
@@ -102,7 +103,7 @@ const PROMPTS = {
   tender: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
     // direct-messaging, the `message … --to` lines: the render's length.
-    ceiling: 9842,
+    ceiling: 10092,
     kept: [
       "never use AskUserQuestion",
       "talk to no one but the sessions you nudge and the coordinator",
