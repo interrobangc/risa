@@ -1,7 +1,8 @@
 // The line check on throwaway repos, through its CLI: a new code file over the limit
-// fails, an existing one pushed past it warns, one already over is left alone, Markdown
-// is not counted, a repo with no trunk skips, and follow-ups names only the pushed-past
-// file. The limit is the default 600 (Risa's own config, which sets none).
+// fails, committed or not, an existing one pushed past it warns, one already over is
+// left alone, Markdown is not counted, a repo with no trunk skips, and follow-ups names
+// only the pushed-past file. The limit is the default 600 (Risa's own config, which
+// sets none).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +59,14 @@ describe("line-limit.mjs check", () => {
     const r = run(repo);
     expect(r.status).toBe(1);
     expect(r.stdout).toContain("loops/big.mjs: 700 lines");
+  });
+
+  it("fails an untracked new file over the limit, not yet committed", () => {
+    const { repo } = repoWith({}, { "notes.txt": "x\n" });
+    writeFileSync(join(repo, "fresh.mjs"), lines(700));
+    const r = run(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("fresh.mjs: 700 lines");
   });
 
   it("warns on an existing file pushed past the limit and passes", () => {
