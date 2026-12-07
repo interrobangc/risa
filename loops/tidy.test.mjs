@@ -433,6 +433,8 @@ describe("the backlog and the registry", () => {
         { ...row, topic: "busy", state: "running", notes: "**done**" },
         { ...row, topic: "to-do", waiting: 3 },
       ],
+      // flagged's prd/ worktree keeps it out of the registry-archive finding.
+      prdWorktrees: ["flagged"],
     });
     expect(safe).toEqual([]);
     expect(ask.map((a) => a.target)).toEqual(["said-done", "all-in"]);
