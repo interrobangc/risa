@@ -41,6 +41,11 @@ describe("hermeticEnv", () => {
       expect(env).not.toHaveProperty(name);
   });
 
+  it("drops an inherited RISA_CHECK_CAPPED, so an over-cap check-hook test never marks the caller's run capped (RISA-2374)", () => {
+    const env = hermeticEnv({ ...SESSION, RISA_CHECK_CAPPED: "/tmp/risa-tooling-capped-x/capped" });
+    expect(env).not.toHaveProperty("RISA_CHECK_CAPPED");
+  });
+
   it("drops an inherited CLAUDE_CONFIG_DIR (RISA-1076)", () => {
     const env = hermeticEnv({ ...SESSION, CLAUDE_CONFIG_DIR: "/home/sam/.claude-second" });
     expect(env).not.toHaveProperty("CLAUDE_CONFIG_DIR");
