@@ -11,7 +11,9 @@
 // created exclusively as the notice board creates its files (link(2) of a fully
 // written temp file; the high-water folder, so an id is never reused after its
 // file is pruned). Each mailbox file keeps `storeId` (null for a local send),
-// `deliveredAt` and `doneAt`; done files are pruned a day after `doneAt`. A watch
+// `deliveredAt` and `doneAt`; done files are pruned a day after `doneAt`. A hub-borne one
+// (direct-messaging) also keeps `hubId` and `verified`, and `readSent` once its done mark is
+// on the hub as read (unsentReads, markReadSent: the pickup pushes them). A watch
 // (message.mjs waitForMessages) also stamps `shownTo`, the sessions (record name and
 // start) it has printed the message to: a later session is shown an undone one again.
 //
@@ -297,14 +299,14 @@ function rewrite(dir, record) {
 /**
  * Put a message in the mailbox; returns the stored record, or null (writing
  * nothing) when a message with its storeId, or its console id, is already there.
- * `via`, `console`, `session`, `inReplyTo` and `hubId` are kept when given (a console
- * message, one for a session, a reply, a hub row's).
+ * `via`, `console`, `session`, `inReplyTo`, `hubId` and `verified` are kept when given (a
+ * console message, one for a session, a reply, a hub row's and whether its signature checked).
  * @param {string} dir
- * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, session?: string | null, inReplyTo?: string | null, hubId?: string | number | null, now?: number }} message
+ * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, session?: string | null, inReplyTo?: string | null, hubId?: string | number | null, verified?: boolean, now?: number }} message
  */
 export function createMessage(
   dir,
-  { from, to, text, sentAt, storeId = null, via, console: signed, session, inReplyTo, hubId, now },
+  { from, to, text, sentAt, storeId = null, via, console: signed, session, inReplyTo, hubId, verified, now },
 ) {
   checkText(text);
   const at = now ?? Date.now();
@@ -325,6 +327,7 @@ export function createMessage(
     ...(session ? { session } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
     ...(hubId != null ? { hubId } : {}),
+    ...(typeof verified === "boolean" ? { verified } : {}),
   };
   let n = Math.max(readSeq(dir), ...idNumbers(dir)) + 1;
   for (;;) {
@@ -370,6 +373,30 @@ export function markDelivered(dir, ids, now = Date.now()) {
     stamped.push(record);
   }
   return stamped;
+}
+
+/**
+ * The hub ids of the done hub-borne messages in DIR whose read mark isn't sent yet (`hubId`
+ * and `doneAt` set, `readSent` unset). @param {string} dir @param {number} [now]
+ */
+export const unsentReads = (dir, now = Date.now()) =>
+  readAll(dir, now)
+    .filter((m) => m.hubId != null && m.doneAt && !m.readSent)
+    .map((m) => String(m.hubId));
+
+/**
+ * Stamp `readSent` on DIR's done messages whose hub id is in HUBIDS (their read mark is on the
+ * hub); returns how many it stamped. @param {string} dir @param {string[]} hubIds @param {number} [now]
+ */
+export function markReadSent(dir, hubIds, now = Date.now()) {
+  const want = new Set(hubIds);
+  let n = 0;
+  for (const m of readAll(dir, now)) {
+    if (m.hubId == null || !want.has(String(m.hubId)) || !m.doneAt || m.readSent) continue;
+    rewrite(dir, { ...m, readSent: new Date(now).toISOString() });
+    n++;
+  }
+  return n;
 }
 
 /**

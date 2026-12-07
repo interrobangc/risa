@@ -143,7 +143,7 @@ describe("cutover messages", () => {
     ]);
     expect(await onHub((db) => OPS["messages.untaken"](db, { project: "bakery" }))).toEqual({
       records: BAKERY,
-      imported: [],
+      imported: BAKERY.map((m) => m.id),
     });
     expect(parseMarker(store.read(MARKER_FILE)).kinds).toEqual(["claims", "messages"]);
     expect([store.read(storeFileFor("bakery")), store.read(storeFileFor("pantry"))]).toEqual(before);
