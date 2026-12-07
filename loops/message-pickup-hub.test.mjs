@@ -219,11 +219,21 @@ describe("pickup on the hub", () => {
 describe("pickup on the hub: verified, by address, marked read", () => {
   it("files a signed row from beta for the backlog in its folder, verified, and stamps it taken", async () => {
     const p = project();
-    const a = signed(unsigned("for the backlog", PROJECT, { machine: "beta", session: "backlog" }));
+    const a = signed({
+      ...unsigned("for the backlog", PROJECT, { machine: "beta", session: "backlog" }),
+      inReplyTo: "alpha-1-000001",
+    });
     await sync([a]);
     await p.run();
     const [m] = listMessages(backlogMailbox(p.main));
-    expect(m).toMatchObject({ storeId: a.id, hubId: a.id, from: a.from, verified: true, session: "backlog" });
+    expect(m).toMatchObject({
+      storeId: a.id,
+      hubId: a.id,
+      from: a.from,
+      inReplyTo: "alpha-1-000001",
+      verified: true,
+      session: "backlog",
+    });
     expect(p.files()).toEqual([]);
     expect((await rowOf(a.id)).taken_at).not.toBeNull();
   });
