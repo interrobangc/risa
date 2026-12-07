@@ -1824,8 +1824,9 @@ describe("tidy", () => {
     expect(text).toContain(`You're in the main checkout (${main}), on dev.`);
     expect(text).toContain("Run `pnpm prd tidy --yes`.");
     expect(text).toContain("SendMessage");
-    expect(text).toContain("`/loop 3h`");
-    expect(text).toContain("The dispatcher runs `pnpm prd tidy --yes` every six hours by itself");
+    expect(text).toContain("`/loop 1h`");
+    expect(text).toContain("The dispatcher runs `pnpm prd tidy --yes` every hour by itself");
+    expect(text).not.toContain("every six hours");
     expect(text).toContain("dead lease and slot tickets");
     expect(text).toContain("finished backlog items: dropped ones, and landed ones whose topic has no `prd/`");
     expect(text).not.toContain("archive backlog items");
