@@ -71,6 +71,13 @@
 // unreadable or names a dead pid, or on TERM; RISA_MESSAGES_WATCH=off makes it exit
 // at once. The pickup's one-writer rule (createMessage's storeId check is a scan
 // before the create) holds because only the lock's holder picks up.
+//
+// A reader's pass (pickupPass, RISA-2567): with the dispatcher stopped (a drain) no watcher
+// runs, so `risa messages` and its `--wait` (message.mjs) run one pickup themselves while no
+// watcher is live: the pass takes the watcher's lock for its pickup and lets it go after, so
+// it and a watcher never pick up at once. It picks up as the watcher's mode would (home when
+// the homes file names this machine, else away) and never drains the outbox. A store it can't
+// reach, or a hub that can't serve (the pickup's `hubDown`), is a line on stderr.
 import {
   appendFileSync,
   mkdirSync,
@@ -85,7 +92,7 @@ import { join } from "node:path";
 import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
-import { machineName } from "./home.mjs";
+import { homeOf, machineName } from "./home.mjs";
 import { connect as connectHub } from "./hub-db.mjs";
 import { isMain } from "./is-main.mjs";
 import {
@@ -203,9 +210,10 @@ export function pickup({
 
 /**
  * `removed`: the ids taken out of the queue (or stamped taken), copied or dropped;
- * `dropped`: those of them dropped uncopied.
+ * `dropped`: those of them dropped uncopied; `hubDown`: on the hub, it couldn't serve, so
+ * nothing was picked up.
  * @typedef {{ delivered: object[], already: string[], removed: string[], dropped: string[],
- *   commit: string | null }} PickupResult
+ *   commit: string | null, hubDown?: boolean }} PickupResult
  */
 
 /** Whether M is addressed to a recorded session other than the backlog. @param {any} m */
@@ -377,7 +385,7 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
   /** @type {PickupResult} */
   const none = { delivered: [], already: [], removed: [], dropped: [], commit: null };
   return after(via("messages.untaken", { project }), (r) => {
-    if (r.down) return none;
+    if (r.down) return { ...none, hubDown: true };
     const rows = Array.isArray(r.result?.records) ? r.result.records : [];
     const imported = new Set(Array.isArray(r.result?.imported) ? r.result.imported : []);
     const records = rows.filter((/** @type {any} */ m) => {
@@ -390,7 +398,7 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
     ];
     const keyed = machines.length ? via("keys.get", { machines }) : { down: false, result: { keys: {} } };
     return after(keyed, (k) => {
-      if (k.down) return none;
+      if (k.down) return { ...none, hubDown: true };
       const checks = checkRows(records, { imported, keys: k.result?.keys ?? {}, now: at });
       /** @type {Map<string, boolean>} */
       const verified = new Map();
@@ -760,6 +768,65 @@ const releaseWatchLock = (/** @type {string} */ lock) => {
   }
 };
 
+/** MAIN's pickup watcher's lock file: its pid while it runs. @param {string} main */
+export const watchLockOf = (main) => join(main, ".loops", ".messages-watch.lock");
+
+/** Whether MAIN's pickup watcher is live (its lock names a live pid). @param {string} main */
+export const watcherLive = (main) => liveHolder(watchLockOf(main)) !== null;
+
+/**
+ * One pickup pass for MAIN's project, run by a reader while no watcher is live (RISA-2567):
+ * null, running none, when a watcher (or another pass) holds the watcher's lock, the project
+ * has no inbox store, or RISA_MESSAGES_WATCH is off. It holds the lock for the pickup, reads
+ * the home (this machine's: the home's pickup; else away's), and picks up into the main
+ * checkout's mailboxes as the watcher does (never RISA_MESSAGES_DIR's). Its lines go to ERR:
+ * a hub that can't serve (`hubDown`) and a failure (a store it can't reach) each say so there,
+ * returning the result, or null for a failure. HUB and STATEDIR as pickup's.
+ * @param {{ main: string, env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
+ *   stateDir?: string, err?: (line: string) => void }} opts
+ * @returns {Promise<PickupResult | null>}
+ */
+export async function pickupPass({
+  main,
+  env = process.env,
+  hub,
+  stateDir,
+  err = (l) => void process.stderr.write(`${l}\n`),
+}) {
+  if (env.RISA_MESSAGES_WATCH === "off" || watcherLive(main)) return null;
+  const { RISA_MESSAGES_DIR: _own, ...penv } = env;
+  let config;
+  try {
+    ({ config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env: penv }));
+  } catch (e) {
+    err(`messages: no pickup pass: the config can't be read (${e instanceof Error ? e.message : String(e)})`);
+    return null;
+  }
+  const where = inboxStore(config);
+  if (!where) return null;
+  const lock = watchLockOf(main);
+  mkdirSync(join(main, ".loops"), { recursive: true });
+  if (!takeWatchLock(lock)) return null;
+  const project = storeName(config);
+  try {
+    const store = storeFor(where.repo, { env: penv });
+    const home = homeOf(store, project) === machineName(/** @type {NodeJS.ProcessEnv} */ (penv));
+    const r = await pickup({ main, store, project, out: err, env: penv, hub, stateDir, home });
+    if (r.hubDown)
+      err(
+        `messages: the pickup pass couldn't reach the hub: ${project}'s queued messages wait there until it answers`,
+      );
+    return r;
+  } catch (e) {
+    err(
+      `messages: the pickup pass for ${project} failed (${e instanceof Error ? e.message : String(e)}): its queued messages wait in the store`,
+    );
+    return null;
+  } finally {
+    releaseWatchLock(lock);
+  }
+}
+
 /**
  * The watcher for MAIN's project: returns when the dispatcher's lock goes or names a
  * dead pid (TERM exits the process). CONNECT (default: hub-db.mjs connect) opens the hub
@@ -782,7 +849,7 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
       /* the log is best effort */
     }
   };
-  const lock = join(loops, ".messages-watch.lock");
+  const lock = watchLockOf(main);
   if (!takeWatchLock(lock)) return;
   process.on("exit", () => releaseWatchLock(lock));
   process.on("SIGTERM", () => {
