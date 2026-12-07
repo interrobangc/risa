@@ -23,6 +23,8 @@ const ROW_TYPES = {
   answers: "AnswerRow",
   sessions: "SessionRow",
   accounts: "AccountRow",
+  console_replies: "ConsoleReplyRow",
+  console_activity: "ConsoleActivityRow",
 };
 
 const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
@@ -49,6 +51,16 @@ const account = {
   readAt: T0,
   sessions: 1,
 };
+const reply = {
+  id: "m-console-1",
+  from: { project: "bakery", machine: "galley", session: "bakery-backlog" },
+  to: "console",
+  session: null,
+  text: "the bread is out",
+  sentAt: T1,
+  inReplyTo: "c-ask-1",
+};
+const activity = { project: "bakery", session: "bakery-backlog", state: "busy", since: T1, commands: 2 };
 
 /** Each view's seeded row, its timestamps as instants (`at`) compared after parsing. */
 const EXPECTED = {
@@ -73,6 +85,17 @@ const EXPECTED = {
       to_address: "bakery",
       text: "the flour is in",
       sent_at: T0,
+      taken_at: null,
+    },
+    {
+      id: "m-console-1",
+      to_project: "console",
+      from_project: "bakery",
+      from_machine: "galley",
+      from_session: "bakery-backlog",
+      to_address: "console",
+      text: "the bread is out",
+      sent_at: T1,
       taken_at: null,
     },
   ],
@@ -127,6 +150,31 @@ const EXPECTED = {
       fact: account,
     },
   ],
+  console_replies: [
+    {
+      id: "m-console-1",
+      seq: 2,
+      from_project: "bakery",
+      from_machine: "galley",
+      from_session: "bakery-backlog",
+      in_reply_to: "c-ask-1",
+      text: "the bread is out",
+      sent_at: T1,
+      record: reply,
+    },
+  ],
+  console_activity: [
+    {
+      machine: "galley",
+      key: "bakery/bakery-backlog",
+      project: "bakery",
+      session: "bakery-backlog",
+      state: "busy",
+      since: T1,
+      seen_at: "seen",
+      fact: activity,
+    },
+  ],
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
@@ -166,6 +214,7 @@ describe("the hub read types and reader", () => {
           text: "the flour is in",
           sentAt: T0,
         },
+        reply,
       ],
     });
     await OPS["records.put"](db, { kind: "digest", key: "bakery", record: digest, at: T0 });
@@ -190,6 +239,7 @@ describe("the hub read types and reader", () => {
       facts: [
         { kind: "session", key: "4242", fact: session },
         { kind: "account", key: "crew", fact: account },
+        { kind: "activity", key: "bakery/bakery-backlog", fact: activity },
       ],
       ttlSec: 3600,
     });

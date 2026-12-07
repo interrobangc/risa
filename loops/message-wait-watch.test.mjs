@@ -3,11 +3,11 @@
 // the watch made to throw (a preload replacing fs.watch) the interval still finds one;
 // a message already undelivered when the wait starts is printed at once. Each child
 // runs through runGroup on a temp mailbox; nothing reads ~/.risa or a real checkout.
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createMessage, listMessages } from "./messages.mjs";
+import { createMessage, listMessages, markDelivered, sessionMailbox } from "./messages.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -100,5 +100,60 @@ syncBuiltinESMExports();
     expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}already here$/m);
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
+  });
+});
+
+// The caller's mailbox (message.mjs readerOf) and a watch's once-per-session rule
+// (messages.mjs isShownTo, markShown): a session record in a temp records folder names
+// the session and its start.
+describe("the caller's mailbox", () => {
+  /** setup's, as session NAME started at STARTED (its record written). */
+  function asSession(name, started) {
+    const s = setup(60_000);
+    const sessions = join(s.root, "sessions");
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ kind: "prd", started, pid: 1 }));
+    const env = { ...s.env, RISA_SESSION_NAME: name, RISA_SESSIONS_DIR: sessions };
+    return { ...s, sessions, env, mine: sessionMailbox(s.root, name, env) };
+  }
+  const run = (env, root, args, limit = 15) =>
+    runGroup("node", [CLI, "messages", ...args, "--main", root], { encoding: "utf8", limit, env });
+
+  it("a named session reads its own mailbox, never the project's, and --done marks there", () => {
+    const { root, box, env, mine } = asSession("prd-alpha", "2026-12-01T10:00:00.000Z");
+    createMessage(box, { from, to: "sample", text: "for the project" });
+    createMessage(mine, { from, to: "sample", text: "for prd-alpha", session: "prd-alpha" });
+    const r = run(env, root, ["--wait"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/for prd-alpha$/m);
+    expect(r.stdout).not.toMatch(/for the project/);
+    expect(listMessages(box)[0].deliveredAt).toBeNull();
+    expect(run(env, root, ["--done", "m1"]).status).toBe(0);
+    expect(listMessages(mine)).toEqual([]);
+    expect(listMessages(box)).toHaveLength(1);
+  });
+
+  it("a fresh session's watch prints older mail once; a re-armed one waits; a later session sees it again", () => {
+    const { root, env, sessions, mine } = asSession("prd-alpha", "2026-12-01T10:00:00.000Z");
+    createMessage(mine, { from, to: "sample", text: "seen by an earlier session" });
+    createMessage(mine, { from, to: "sample", text: "never seen" });
+    markDelivered(mine, ["m1"]);
+    const first = run(env, root, ["--wait"]);
+    expect(first.status).toBe(0);
+    expect(first.stdout).toMatch(/seen by an earlier session$/m);
+    expect(first.stdout).toMatch(/never seen$/m);
+
+    const again = run(env, root, ["--wait"], 2);
+    expect(again.error?.code).toBe("ETIMEDOUT");
+    expect(again.stdout).toBe("");
+
+    writeFileSync(
+      join(sessions, "prd-alpha.json"),
+      JSON.stringify({ kind: "prd", started: "2026-12-02T10:00:00.000Z", pid: 1 }),
+    );
+    const later = run(env, root, ["--wait"]);
+    expect(later.status).toBe(0);
+    expect(later.stdout).toMatch(/seen by an earlier session$/m);
+    expect(later.stdout).toMatch(/never seen$/m);
   });
 });
