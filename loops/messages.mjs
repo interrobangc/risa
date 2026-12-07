@@ -28,8 +28,8 @@
 // the same file format; it and its queued copy also keep `session`, the record's name.
 //
 // The backlog session's own folder (RISA-1761), `<main>/.loops/.messages-to/backlog/`
-// (backlogMailbox), is apart from the project mailbox (`sessionMailbox(main, "backlog")`
-// still names that one): while a backlog session is live, a send to the own project from
+// (backlogMailbox, and `sessionMailbox(main, "backlog")`), is apart from the project
+// mailbox: a `message --to backlog` files there, and while a backlog session is live, a send to the own project from
 // the live coordinator (message.mjs send) and a wait's wake the backlog session declared
 // (dispatch/job-watch.ts tell) file there. Only the backlog session reads it, first,
 // never yielding it to the coordinator, and stamps each message done as it is delivered.
@@ -213,24 +213,28 @@ export const ownMailbox = (main, env = process.env) => env.RISA_MESSAGES_DIR || 
 const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
- * A recorded session's own mailbox (console-direct): `backlog`'s and `coordinator`'s are
- * the project's own (ownMailbox; the coordinator reads no other, RISA-2383), any other name's `<main>/.loops/.messages-to/<name>/`. The one place a
+ * A recorded session's own mailbox (console-direct): `backlog`'s its own folder
+ * (backlogMailbox), `coordinator`'s the project's own (ownMailbox; the coordinator reads no
+ * other, RISA-2383), any other name's `<main>/.loops/.messages-to/<name>/`. The one place a
  * session's mailbox path is built. Throws a MessageError on a name that isn't a
  * session name (the records' rule).
  * @param {string} main @param {string} name @param {NodeJS.ProcessEnv} [env]
  */
 export function sessionMailbox(main, name, env = process.env) {
-  if (name === "backlog" || name === "coordinator") return ownMailbox(main, env);
+  if (name === "backlog") return backlogMailbox(main);
+  if (name === "coordinator") return ownMailbox(main, env);
   if (!SESSION_NAME.test(String(name ?? ""))) throw new MessageError(`not a session name: ${name}`);
   return join(main, ".loops", ".messages-to", name);
 }
 
 /**
  * The backlog session's own folder: `<main>/.loops/.messages-to/backlog/`, apart from the
- * project mailbox (ownMailbox), which `sessionMailbox(main, "backlog")` keeps naming.
+ * project mailbox (ownMailbox); `sessionMailbox(main, "backlog")` names it too.
  * @param {string} main
  */
-export const backlogMailbox = (main) => join(main, ".loops", ".messages-to", "backlog");
+export function backlogMailbox(main) {
+  return join(main, ".loops", ".messages-to", "backlog");
+}
 
 const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
 const gone = (file) => {
@@ -293,13 +297,14 @@ function rewrite(dir, record) {
 /**
  * Put a message in the mailbox; returns the stored record, or null (writing
  * nothing) when a message with its storeId, or its console id, is already there.
- * `via`, `console` and `session` are kept when given (a console message, one for a session).
+ * `via`, `console`, `session`, `inReplyTo` and `hubId` are kept when given (a console
+ * message, one for a session, a reply, a hub row's).
  * @param {string} dir
- * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, session?: string | null, now?: number }} message
+ * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, session?: string | null, inReplyTo?: string | null, hubId?: string | number | null, now?: number }} message
  */
 export function createMessage(
   dir,
-  { from, to, text, sentAt, storeId = null, via, console: signed, session, now },
+  { from, to, text, sentAt, storeId = null, via, console: signed, session, inReplyTo, hubId, now },
 ) {
   checkText(text);
   const at = now ?? Date.now();
@@ -318,6 +323,8 @@ export function createMessage(
     ...(via ? { via } : {}),
     ...(signed ? { console: { id: signed.id, to: signed.to, sentAt: signed.sentAt, sig: signed.sig } } : {}),
     ...(session ? { session } : {}),
+    ...(inReplyTo ? { inReplyTo } : {}),
+    ...(hubId != null ? { hubId } : {}),
   };
   let n = Math.max(readSeq(dir), ...idNumbers(dir)) + 1;
   for (;;) {
