@@ -29,6 +29,7 @@ import { findingKey } from "./filing.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 import { fixtureTierData, sampleFoldersConfig } from "../loops/config-fixture.mjs";
 import { backlogIds } from "../loops/config.mjs";
+import { docBudgetHook } from "../loops/hooks.mjs";
 
 // The made-up files sit in the sample project's folders: the check plan reads its rules there.
 const CONFIG_DIR = tempDir("ci-config-");
@@ -514,6 +515,69 @@ describe("ci run", () => {
       args[1] === "list" && args.includes("--branch") ? { ok: true, out: "[]" } : gh(args);
     expect(await request(w)).toBe(EXIT.unknown);
     expect(w.lines.at(-1)).toMatch(/no run started/);
+  });
+});
+
+describe("ci run and the doc budget (RISA-2550)", () => {
+  // A fixture project: the sample config with a docBudget hook stub, which records its
+  // arguments and answers as the project's budget would (its lines, its exit).
+  const hookDir = join(CONFIG_DIR, "budget");
+  mkdirSync(hookDir, { recursive: true });
+  writeFileSync(
+    join(hookDir, "budget.sh"),
+    'd=$(dirname "$0"); echo "$*" > "$d/args"; cat "$d/lines"; exit "$(cat "$d/code")"\n',
+  );
+  const withHook = join(CONFIG_DIR, "budget-risa.json");
+  const raw = JSON.parse(readFileSync(/** @type {string} */ (process.env.RISA_CONFIG), "utf8"));
+  writeFileSync(
+    withHook,
+    JSON.stringify({ ...raw, hooks: { ...raw.hooks, docBudget: `sh ${join(hookDir, "budget.sh")}` } }),
+  );
+  const OVER = "docs/domain/timeline.md: 10276 B, over its 10240 B";
+
+  /** The fake world, its docBudget the real hook runner on CONFIG (the hook answering LINES, CODE). */
+  function budgeted(/** @type {string} */ config, lines = "", code = 0) {
+    writeFileSync(join(hookDir, "lines"), lines);
+    writeFileSync(join(hookDir, "code"), String(code));
+    writeFileSync(join(hookDir, "args"), "");
+    const w = world();
+    const io = /** @type {any} */ (w.io);
+    /** @type {any[]} */ const answers = [];
+    io.docBudget = (/** @type {string} */ head, /** @type {string} */ trunk) => {
+      const r = docBudgetHook(head, {
+        trunk,
+        repo: "/the/main",
+        env: { ...process.env, RISA_CONFIG: config },
+      });
+      answers.push(r);
+      return r;
+    };
+    return { ...w, answers };
+  }
+
+  it("refuses a tip over its budget before requesting a run, naming the doc, its size and its budget", async () => {
+    const w = budgeted(withHook, `${OVER}\n`, 1);
+    expect(await main(["run", "unit", "--wait", "5"], w.io)).toBe(EXIT.usage);
+    expect(w.pushes()).toEqual([]);
+    expect(w.calls.filter((c) => c.startsWith("gh "))).toEqual([]);
+    expect(w.lines).toContain(OVER);
+    expect(readFileSync(join(hookDir, "args"), "utf8").trim()).toBe(
+      `land ${trunkBranch()} --head ${SHA} --repo /the/main`,
+    );
+  });
+
+  it("requests the run as before when the tip is within its budget", async () => {
+    const w = budgeted(withHook, "", 0);
+    expect(await main(["run", "unit", "--wait", "5"], w.io)).toBe(EXIT.green);
+    expect(w.answers[0]?.status).toBe(0);
+    expect(w.pushes()).toHaveLength(2);
+  });
+
+  it("requests the run as before when the project configures no budget", async () => {
+    const w = budgeted(/** @type {string} */ (process.env.RISA_CONFIG), `${OVER}\n`, 1);
+    expect(await main(["run", "unit", "--wait", "5"], w.io)).toBe(EXIT.green);
+    expect(w.answers).toEqual([null]);
+    expect(w.pushes()).toHaveLength(2);
   });
 });
 
