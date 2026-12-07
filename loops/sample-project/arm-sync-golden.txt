@@ -1,0 +1,251 @@
+===== sync: an unknown option
+risa sync --bogus  ·  on topic/t  ·  in wt  ·  exit 1
+--- stderr
+sync: unknown option --bogus (--force merges even when dev's changes don't need it)
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: a branch without a topic prefix
+risa sync  ·  on other  ·  in wt  ·  exit 1
+--- stderr
+other isn't a topic/, draft/ or quick/ branch
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: a slice's branch
+risa sync  ·  on part/t/1  ·  in wt  ·  exit 1
+--- stderr
+part/t/1 isn't a topic/, draft/ or quick/ branch
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: outside a worktree, in the main checkout
+risa sync  ·  on topic/t  ·  in main  ·  exit 1
+--- stderr
+run risa sync inside a PRD's worktree
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: outside a git checkout
+risa sync  ·  on topic/t  ·  in outside  ·  exit 1
+--- stderr
+run risa sync inside a PRD's worktree
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: up to date
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+topic/t is up to date with main (only backlog commits are newer, if any)
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: up to date, from a subfolder
+risa sync  ·  on topic/t  ·  in sub  ·  exit 0
+--- stdout
+topic/t is up to date with main (only backlog commits are newer, if any)
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: up to date, only a backlog commit newer
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+topic/t is up to date with main (only backlog commits are newer, if any)
+--- log
+<before> c1  feat(t): the branch's own file
+c1 c2  init
+
+===== sync: CI lists only
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+Merged main's CI lists into topic/t (nothing else but backlog commits). No recheck needed
+--- log
+c1 <before> <trunk>  chore(t): merge main into topic/t (CI lists)
+<trunk> c2  ci: brake x
+<before> c2  feat(t): the branch's own file
+c2 c3  init
+
+===== sync: CI lists only, a plan branch
+risa sync  ·  on draft/t  ·  in wt  ·  exit 0
+--- stdout
+Merged main's CI lists into draft/t (nothing else but backlog commits). No recheck needed
+--- log
+c1 <before> <trunk>  chore(t): merge main into draft/t (CI lists)
+<trunk> c2  ci: brake x
+<before> c2  feat(t): the branch's own file
+c2 c3  init
+
+===== sync: CI lists only, a hotfix branch
+risa sync  ·  on quick/t  ·  in wt  ·  exit 0
+--- stdout
+Merged main's CI lists into quick/t (nothing else but backlog commits). No recheck needed
+--- log
+c1 <before> <trunk>  chore(t): merge main into quick/t (CI lists)
+<trunk> c2  ci: brake x
+<before> c2  feat(t): the branch's own file
+c2 c3  init
+
+===== sync: safe to skip by fast-forward: the branch's own commits all landed
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+topic/t had nothing unlanded: fast-forwarded it to main. No recheck needed
+--- log
+<trunk> c1  feat: the trunk's own file
+c1 c2 <before>  land topic/t
+<before> c2  feat(t): the branch's own file
+c2 c3  init
+
+===== sync: safe to skip by fast-forward, the plan files the trunk moved pulled back
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+t's plan left git for the store's pulled copy; nothing to save: t's plan is saved
+topic/t had nothing unlanded: fast-forwarded it to main. No recheck needed
+--- log
+<trunk> c1  chore(backlog): plans to the store
+c1 c2 <before>  land topic/t
+<before> c2  feat(t): the branch's own file
+c2 c3  docs: t's plan
+c3 c4  init
+
+===== sync: safe to skip by fast-forward, the pin moved (the types relink)
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+topic/t had nothing unlanded: fast-forwarded it to main. No recheck needed
+--- stderr
+risa types: this project pins v9.9.8 (risaVersion) but it isn't installed: risa install 9.9.8; .risa-types wasn't relinked: run risa types link in <root>/repo/.loops/t
+--- log
+<trunk> c1  chore: pin 9.9.8
+c1 c2 <before>  land topic/t
+<before> c2  feat(t): the branch's own file
+c2 c3  chore: ignore the types link
+c3 c4  init
+
+===== sync: safe to skip, nothing to take
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+topic/t needs no merge: main's changes share no file with it and bring nothing risky. No recheck needed (risa sync --force merges anyway, when you need that code)
+--- log
+<before> c1  feat(t): the branch's own file
+c1 c2  init
+
+===== sync: safe to skip by the CI lists' commit
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+Took main's CI lists (ci/brake.txt) into topic/t
+topic/t needs no merge: main's changes share no file with it and bring nothing risky. No recheck needed (risa sync --force merges anyway, when you need that code)
+--- log
+c1 <before>  chore(t): take main's CI lists
+<before> c2  feat(t): the branch's own file
+c2 c3  init
+
+===== sync: --force
+risa sync --force  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+Merged main into topic/t. If seeds or migrations changed: make db-reset. Then: risa check
+--- log
+c1 <before> <trunk>  chore(t): merge main into topic/t
+<trunk> c2  feat: the trunk's own file
+<before> c2  feat(t): the branch's own file
+c2 c3  init
+
+===== sync: --force, a list the branch took in an earlier sync
+risa sync --force  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+Merged main into topic/t. If seeds or migrations changed: make db-reset. Then: risa check
+--- log
+c1 <before> <trunk>  chore(t): merge main into topic/t
+<trunk> c2  ci: brake y
+c2 c3  feat: the trunk's own file
+c3 c4  ci: brake x
+<before> c5  chore(t): take main's CI lists
+c5 c4  feat(t): the branch's own file
+c4 c6  init
+
+===== sync: a test taken out of quarantine and changed
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+main took web/q.test.ts out of quarantine and changed it since topic/t last merged: merging
+Merged main into topic/t. If seeds or migrations changed: make db-reset. Then: risa check
+--- log
+c1 <before> <trunk>  chore(t): merge main into topic/t
+<trunk> c2  fix: q
+<before> c2  feat(t): the branch's own file
+c2 c3  init
+
+===== sync: a full merge: the plan files set aside and restored, the changelog rebuilt
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+t's plan left git for the store's pulled copy; saved t-plan.md to <root>/store.git as <sha>
+CHANGELOG.md: kept the branch's Unreleased lines under Unreleased
+Merged main into topic/t. If seeds or migrations changed: make db-reset. Then: risa check
+--- log
+c1 <before> <trunk>  chore(t): merge main into topic/t
+<trunk> c2  chore(backlog): plans to the store
+c2 c3  feat: the trunk's work, v1.0.0 released
+<before> c3  feat(t): the branch's work
+c3 c4  docs: t's plan
+c4 c5  init
+
+===== sync: a merge stopping on a conflict
+risa sync  ·  on topic/t  ·  in wt  ·  exit 1
+--- stdout
+Auto-merging web/shared.ts
+CONFLICT (content): Merge conflict in web/shared.ts
+Automatic merge failed; fix conflicts and then commit the result.
+--- stderr
+the merge of main into topic/t stopped on conflicts: resolve them and commit
+--- log
+<before> c1  feat(t): shared
+c1 c2  init
+--- status
+UU web/shared.ts
+
+===== sync: the unsynced-merge marker of a live landing (the refusal)
+risa sync  ·  on topic/t  ·  in wt  ·  exit 1
+--- stderr
+a landing is typechecking a temporary merge in <root>/repo/.loops/t (pid <pid>): wait for it to finish
+--- log
+<before> c1  feat(t): the branch's own file
+c1 c2  init
+
+===== sync: the unsynced-merge marker of a stopped landing, its merge aborted
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+aborted a temporary merge a stopped landing left in <root>/repo/.loops/t
+topic/t needs no merge: main's changes share no file with it and bring nothing risky. No recheck needed (risa sync --force merges anyway, when you need that code)
+--- log
+<before> c1  feat(t): the branch's own file
+c1 c2  init
+
+===== sync: a pulled plan's recorded base (the retry)
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+topic/t is up to date with main (only backlog commits are newer, if any)
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: an installed copy
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+topic/t is up to date with main (only backlog commits are newer, if any)
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
+
+===== sync: an .nvmrc naming a Node not installed
+risa sync  ·  on topic/t  ·  in wt  ·  exit 0
+--- stdout
+topic/t is up to date with main (only backlog commits are newer, if any)
+--- stderr
+need Node 19 (from .nvmrc); got <node>
+--- log
+<before> <trunk>  feat(t): the branch's own file
+<trunk> c1  init
