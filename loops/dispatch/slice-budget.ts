@@ -28,7 +28,7 @@
 //   node slice-budget.ts [--main M] --json    the whole reading
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isMain } from "../is-main.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { loadMachineConfig } from "../machine.mjs";
@@ -320,5 +320,12 @@ if (isMain(import.meta.url)) {
   const s = readSliceBudget(main);
   if (mode === "--json") console.log(JSON.stringify(s));
   else if (mode === "--say") console.log([sayBudget(s), sayStale(s.stale)].filter(Boolean).join("\n"));
-  else console.log(`${s.state} ${s.count ?? "-"} ${s.budget} ${s.stale.join(",") || "-"}`);
+  // The plain line new.sh reads: state, count, budget, the stale records, then the live
+  // slices by worktree name (its repeated wait line names the slices holding the slots).
+  else
+    console.log(
+      `${s.state} ${s.count ?? "-"} ${s.budget} ${s.stale.join(",") || "-"} ${
+        s.slices.map((p) => basename(p)).join(",") || "-"
+      }`,
+    );
 }
