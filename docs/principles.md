@@ -10,3 +10,5 @@ Read after the generic principles doc (`risa doc principles`).
    Why: Risa runs in several projects on more than one machine, each pinned to its own release. Code that leans on one checkout, one machine or the hub breaks the others.
 3. **Agents stay lean and scripts do the bookkeeping.** An agent is given only the context and responsibilities its task needs; record-keeping (status updates, counters, logs) is done by scripts, not agents, in the plan and in the code.
    Why: scripts do bookkeeping the same way every time at no context cost. Agents doing it spend context and make occasional errors.
+4. **New modules are TypeScript.** A new module under `loops/` is a `.ts` file; tests stay `.mjs` for now, and existing `.mjs` modules are left alone. `pnpm modules:check` refuses a new non-test `.mjs` module there.
+   Why: the code is moving to TypeScript; each new `.mjs` module is one more to convert later.
