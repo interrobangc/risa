@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
-import { writeMarker } from "./lander-store.mjs";
+import { writeMarker } from "./dispatch/lander-store.ts";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 

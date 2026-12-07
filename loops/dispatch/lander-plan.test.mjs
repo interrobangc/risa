@@ -6,10 +6,10 @@ import { readFileSync, existsSync, utimesSync, writeFileSync, realpathSync } fro
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CONFIG_NAME, configProblems } from "./config.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
-import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./lander-exceptions.mjs";
-import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.mjs";
+import { CONFIG_NAME, configProblems } from "../config.mjs";
+import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./lander-exceptions.ts";
+import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.ts";
 import {
   LockBusy,
   OtherMachine,
@@ -24,8 +24,8 @@ import {
   withLock,
   writeMarker,
   writeWave,
-} from "./lander-store.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+} from "./lander-store.ts";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIN = 60_000;
@@ -595,7 +595,7 @@ describe("judgmentHits and writeStatusRows", () => {
 });
 
 describe("paths.judgment in the config", () => {
-  const fixture = () => JSON.parse(readFileSync(join(HERE, "fixture-project", CONFIG_NAME), "utf8"));
+  const fixture = () => JSON.parse(readFileSync(join(HERE, "..", "fixture-project", CONFIG_NAME), "utf8"));
   it("a list passes, a string is refused", () => {
     const list = fixture();
     list.paths.judgment = ["db/migrations", "loops/land.sh"];
@@ -651,7 +651,7 @@ describe("the record on the hub", () => {
 });
 
 describe("the lock", () => {
-  const STORE = join(HERE, "lander-store.mjs");
+  const STORE = join(HERE, "lander-store.ts");
   const lockFile = (/** @type {string} */ dir) => join(dir, "crust.lock");
 
   it("a second withLock from another process throws LockBusy while the first runs, however old the lock file", () => {
@@ -746,8 +746,8 @@ describe("the markers", () => {
 
 describe("the context map", () => {
   it("passes its check with the three modules in the tree", () => {
-    const r = runGroup(process.execPath, [join(HERE, "context-map.mjs"), "--check"], {
-      cwd: join(HERE, ".."),
+    const r = runGroup(process.execPath, [join(HERE, "..", "context-map.mjs"), "--check"], {
+      cwd: join(HERE, "..", ".."),
       encoding: "utf8",
       limit: 60,
     });

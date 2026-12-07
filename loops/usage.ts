@@ -186,6 +186,8 @@ export function usage(n: Names): string {
     db rotate [--wait <seconds>] [--without <machine>]...   on the hub's machine: a new password for the hub's
                               role, staged on every machine through the hub first, set only once all hold it (waits
                               --wait seconds, 120); --without leaves a retired machine out; never shown
+    db keys --replace <machine> --key <public key>   replace a machine's published message key on the hub
+                              (only on the user's word); exit 1 when the hub refuses or can't serve
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
                               reruns), servers, then, only when all of those recovered, the dispatcher in a background
@@ -282,7 +284,8 @@ export function usage(n: Names): string {
                               (prd-<topic>, plan-<topic>, backlog), or declared in the worktree; a line per wait
     job wait <id> [--timeout S]   follow its log until it ends; exits with its code (1 lost, 75 at the timeout)
     job list [--mine] [--all] [--json] [--id <id>…]   running, waiting and lost jobs (--all: ended ones too);
-                              --mine: yours, in this checkout; --id (repeatable): only those, ended ones too
+                              --mine: yours, in this checkout; --id (repeatable): only those, ended ones too;
+                              --json --tail <n>: each job's last n log lines too
     job show <id>             its record's fields and its log's last 30 lines
     job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
                               session too
@@ -373,9 +376,11 @@ export function usage(n: Names): string {
                               also an ask report for the user); the same report within 24 hours is sent once
 
   Messages (to another project's backlog session, by name, wherever its home is)
-    message <project> "<text>"   send one: to its mailbox on this machine (its main checkout's .loops/.messages),
-                              or through the inbox store for its home machine; prints where it went; a project
-                              nothing knows (nor this one) is refused with the reason
+    message <project> "<text>" [--to <name>]   send one (text at most 2000 characters): to its mailbox on
+                              this machine (its main checkout's .loops/.messages), or through the inbox store for
+                              its home machine; prints where it went; a project nothing knows (nor this one) is
+                              refused with the reason; <project> is its store name (this one's config name too);
+                              --to addresses backlog, coordinator or a session by name (console and risa refused)
     message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
                               session \`to\` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
                               live here, else queued for the machine running it; it reads as the user's only when

@@ -13,14 +13,33 @@
 // - claims.import(claims): replaces every row with a Claims value (the git file's, at the
 //   cutover), each claim given a new fence; returns { imported }.
 // - claims.export(): every claim as the git file holds them, without fences.
-// - messages.sync({ entries }): ENTRIES are outbox records (loops/messages.mjs messages, each
-//   with its store id); in one transaction it inserts each the table lacks, keyed by its id,
-//   to_project its `to`, notifies the channel `messages` once with each project that gained
-//   a row (delivered on commit), and returns { taken: [ids] }: the entries whose row is taken.
-// - messages.untaken({ project }): { records } for PROJECT's untaken rows, oldest sent first.
+// - messages.sync({ entries, imported? }): ENTRIES are outbox records (loops/messages.mjs
+//   messages, each with its store id); in one transaction it inserts each the table lacks,
+//   keyed by its id, to_project its `to`, marked imported with IMPORTED (the cutover's copy
+//   from git), notifies the channel `messages` once with each project that gained a row
+//   (delivered on commit), and returns { taken: [ids] }: the entries whose row is taken.
+// - messages.untaken({ project }): { records, imported: [ids] } for PROJECT's untaken rows in
+//   the hub's order (seq), IMPORTED the ids of those the cutover copied; none for project
+//   `console` (its rows are read through fleet_read.console_replies). On a hub below the
+//   messages-protocol migration, oldest sent first and none imported.
 // - messages.taken({ ids, now? }): stamps taken_at (NOW, an ISO time, else the clock) on the
-//   rows of IDS not yet stamped, deletes the rows taken over 7 days before NOW; returns
-//   { stamped, deleted }.
+//   rows of IDS not yet stamped, deletes the rows taken (not dropped) over 7 days before NOW,
+//   those dropped over 7 days before, and the rows to `console` sent over 7 days before
+//   (a dropped row's state stays readable for 7 days after its drop); { stamped, deleted }.
+// - messages.read({ ids, now? }): stamps read_at (and taken_at, if unset) on the rows of IDS
+//   neither read nor dropped; { stamped }.
+// - messages.drop({ id, reason, now? }): stamps dropped_at, REASON and taken_at (if unset) on
+//   row ID when neither read nor dropped; { dropped: true | false }.
+// - messages.sent({ project, session? }): { rows } of the messages PROJECT sent (from SESSION
+//   only, when given), by seq: { record, seq, state, takenAt, readAt, droppedAt, dropReason },
+//   STATE queued (untaken), delivered (taken), read or dropped.
+// - keys.publish({ machine, publicKey }): files MACHINE's public key: { published: true };
+//   the same key again { published: false }; a different one refused naming the machine and
+//   `risa db keys --replace` (replacing a key takes the user's word).
+// - keys.get({ machines }): { keys: { [machine]: publicKey } } for those of MACHINES with one.
+// - keys.replace({ machine, publicKey }): sets MACHINE's key; { replaced: the old key | null }.
+//   read, drop, sent and keys.* answer HubOld on a hub below the messages-protocol migration,
+//   as does sync with IMPORTED.
 // - facts.publish, facts.list: the machines' facts (loops/state-facts.mjs publishFacts,
 //   listFacts).
 // - notes.add({ project, text }): files one coordinator note (agent-roles: loops/coordinator.mjs)
@@ -237,8 +256,25 @@ async function exportClaims(db) {
   return { v: CLAIMS_V, claims: claims.map(({ fence: _, ...c }) => c) };
 }
 
-/** How long a taken message's row is kept. */
+/** How long a taken message's row is kept, and a console or dropped row after its sending. */
 const TAKEN_KEEP = "7 days";
+
+/** The messages-protocol migration's number, from the release's files (renumbered at landing). */
+export const protocolSchema = () =>
+  migrationFiles().find((f) => f.name === "messages-protocol")?.n ?? Infinity;
+
+/** Whether the hub holds the protocol's columns (seq, imported, read and drop marks, keys). */
+const protocolReady = async (db) => (await schemaOf(db)) >= protocolSchema();
+
+/** The hub checked to hold the protocol's columns first: HubOld naming the migrate command. */
+async function needProtocol(db) {
+  const schema = await schemaOf(db);
+  const needed = protocolSchema();
+  if (schema < needed) throw new HubOld(schema, needed);
+}
+
+/** The project the console's own rows go to: never picked up, read through its view. */
+export const CONSOLE_PROJECT = "console";
 
 // Ids and records travel as JSON text, read with jsonb functions: one form both clients
 // pass without array types.
@@ -261,13 +297,18 @@ function entryOf(e) {
 
 async function syncMessages(db, a) {
   const entries = (Array.isArray(a?.entries) ? a.entries : []).map(entryOf);
+  const imported = a?.imported === true;
   if (!entries.length) return { taken: [] };
+  if (imported) await needProtocol(db);
   return db.tx(async (t) => {
     const gained = new Set();
     for (const e of entries) {
       const rows = await t.query(
-        `insert into messages (id, to_project, record, sent_at) values ($1, $2, $3::text::jsonb, $4)
-         on conflict (id) do nothing returning to_project`,
+        imported
+          ? `insert into messages (id, to_project, record, sent_at, imported) values ($1, $2, $3::text::jsonb, $4, true)
+             on conflict (id) do nothing returning to_project`
+          : `insert into messages (id, to_project, record, sent_at) values ($1, $2, $3::text::jsonb, $4)
+             on conflict (id) do nothing returning to_project`,
         [e.id, e.to, JSON.stringify(e), e.sentAt],
       );
       for (const r of rows) gained.add(r.to_project);
@@ -281,19 +322,33 @@ async function syncMessages(db, a) {
   });
 }
 
+const recordOf = (r) => (typeof r.record === "string" ? JSON.parse(r.record) : r.record);
+
 async function untakenMessages(db, a) {
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error("messages.untaken: no project");
+  if (project === CONSOLE_PROJECT) return { records: [], imported: [] };
+  if (!(await protocolReady(db))) {
+    const rows = await db.query(
+      `select record from messages where to_project = $1 and taken_at is null order by sent_at, id`,
+      [project],
+    );
+    return { records: rows.map(recordOf), imported: [] };
+  }
   const rows = await db.query(
-    `select record from messages where to_project = $1 and taken_at is null order by sent_at, id`,
+    `select record, imported from messages where to_project = $1 and taken_at is null order by seq`,
     [project],
   );
-  return { records: rows.map((r) => (typeof r.record === "string" ? JSON.parse(r.record) : r.record)) };
+  return {
+    records: rows.map(recordOf),
+    imported: rows.filter((r) => r.imported).map((r) => recordOf(r).id),
+  };
 }
 
 async function takenMessages(db, a) {
   const ids = Array.isArray(a?.ids) ? a.ids.filter((id) => typeof id === "string") : [];
   const now = a?.now ? iso(a.now) : new Date().toISOString();
+  const protocol = await protocolReady(db);
   return db.tx(async (t) => {
     const stamped = ids.length
       ? await t.query(
@@ -301,11 +356,126 @@ async function takenMessages(db, a) {
           [JSON.stringify(ids), now],
         )
       : [];
+    const keep = `$1::timestamptz - interval '${TAKEN_KEEP}'`;
     const deleted = await t.query(
-      `delete from messages where taken_at < $1::timestamptz - interval '${TAKEN_KEEP}' returning id`,
+      protocol
+        ? `delete from messages where (taken_at < ${keep} and dropped_at is null)
+             or dropped_at < ${keep}
+             or (to_project = '${CONSOLE_PROJECT}' and sent_at < ${keep})
+           returning id`
+        : `delete from messages where taken_at < ${keep} returning id`,
       [now],
     );
     return { stamped: stamped.length, deleted: deleted.length };
+  });
+}
+
+async function readMessages(db, a) {
+  await needProtocol(db);
+  const ids = Array.isArray(a?.ids) ? a.ids.filter((id) => typeof id === "string") : [];
+  if (!ids.length) return { stamped: 0 };
+  const now = a?.now ? iso(a.now) : new Date().toISOString();
+  const rows = await db.query(
+    `update messages set read_at = $2, taken_at = coalesce(taken_at, $2)
+     where id in ${IDS} and read_at is null and dropped_at is null returning id`,
+    [JSON.stringify(ids), now],
+  );
+  return { stamped: rows.length };
+}
+
+async function dropMessage(db, a) {
+  await needProtocol(db);
+  const id = a?.id;
+  const reason = typeof a?.reason === "string" ? a.reason.trim() : "";
+  if (typeof id !== "string" || !id) throw new Error("messages.drop: no id");
+  if (!reason) throw new Error(`messages.drop: no reason to drop ${id}`);
+  const now = a?.now ? iso(a.now) : new Date().toISOString();
+  const rows = await db.query(
+    `update messages set dropped_at = $2, drop_reason = $3, taken_at = coalesce(taken_at, $2)
+     where id = $1 and dropped_at is null and read_at is null returning id`,
+    [id, now, reason],
+  );
+  return { dropped: rows.length === 1 };
+}
+
+/** A row's state for its sender: dropped, read, delivered (taken) or queued. */
+const stateOf = (r) => (r.dropped_at ? "dropped" : r.read_at ? "read" : r.taken_at ? "delivered" : "queued");
+
+async function sentMessages(db, a) {
+  await needProtocol(db);
+  const project = a?.project;
+  if (typeof project !== "string" || !project) throw new Error("messages.sent: no project");
+  const session = typeof a?.session === "string" && a.session ? a.session : null;
+  const rows = await db.query(
+    `select record, seq, taken_at, read_at, dropped_at, drop_reason from messages
+     where record->'from'->>'project' = $1 and ($2::text is null or record->'from'->>'session' = $2)
+     order by seq`,
+    [project, session],
+  );
+  return {
+    rows: rows.map((r) => ({
+      record: recordOf(r),
+      seq: Number(r.seq),
+      state: stateOf(r),
+      takenAt: isoOrNull(r.taken_at),
+      readAt: isoOrNull(r.read_at),
+      droppedAt: isoOrNull(r.dropped_at),
+      dropReason: r.drop_reason ?? null,
+    })),
+  };
+}
+
+/** MACHINE and PUBLICKEY of NAME's args, both non-empty strings. */
+function keyArgs(name, a) {
+  const machine = a?.machine;
+  const publicKey = a?.publicKey;
+  if (typeof machine !== "string" || !machine) throw new Error(`${name}: no machine`);
+  if (typeof publicKey !== "string" || !publicKey.trim())
+    throw new Error(`${name}: no public key for ${machine}`);
+  return { machine, publicKey: publicKey.trim() };
+}
+
+async function publishKey(db, a) {
+  await needProtocol(db);
+  const { machine, publicKey } = keyArgs("keys.publish", a);
+  return db.tx(async (t) => {
+    const added = await t.query(
+      `insert into machine_keys (machine, public_key, published_at) values ($1, $2, now())
+       on conflict (machine) do nothing returning machine`,
+      [machine, publicKey],
+    );
+    if (added.length) return { published: true };
+    const [held] = await t.query("select public_key from machine_keys where machine = $1", [machine]);
+    if (held.public_key === publicKey) return { published: false };
+    throw new Error(
+      `keys.publish: machine ${machine} already has a different public key on the hub; replacing it takes the user's word: risa db keys --replace ${machine} --key <public key>`,
+    );
+  });
+}
+
+async function getKeys(db, a) {
+  await needProtocol(db);
+  const machines = Array.isArray(a?.machines) ? a.machines.filter((m) => typeof m === "string") : [];
+  if (!machines.length) return { keys: {} };
+  const rows = await db.query(`select machine, public_key from machine_keys where machine in ${IDS}`, [
+    JSON.stringify(machines),
+  ]);
+  return { keys: Object.fromEntries(rows.map((r) => [r.machine, r.public_key])) };
+}
+
+async function replaceKey(db, a) {
+  await needProtocol(db);
+  const { machine, publicKey } = keyArgs("keys.replace", a);
+  return db.tx(async (t) => {
+    const [held] = await t.query("select public_key from machine_keys where machine = $1 for update", [
+      machine,
+    ]);
+    await t.query(
+      `insert into machine_keys (machine, public_key, published_at) values ($1, $2, now())
+       on conflict (machine) do update set public_key = excluded.public_key, published_at = excluded.published_at`,
+      [machine, publicKey],
+    );
+    return { replaced: held?.public_key ?? null };
   });
 }
 
@@ -1142,6 +1312,12 @@ export const OPS = {
   "messages.sync": syncMessages,
   "messages.untaken": untakenMessages,
   "messages.taken": takenMessages,
+  "messages.read": readMessages,
+  "messages.drop": dropMessage,
+  "messages.sent": sentMessages,
+  "keys.publish": publishKey,
+  "keys.get": getKeys,
+  "keys.replace": replaceKey,
   "facts.publish": publishFacts,
   "facts.list": listFacts,
   "notes.add": addNote,

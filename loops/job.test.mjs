@@ -1,7 +1,8 @@
 // `risa job`: the pure parts, then the CLI against a temp RISA_JOBS_DIR with short
 // shell commands as jobs (no Claude session, no real records).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ import {
   readRecord,
   readRecords,
   runnerAlive,
+  tailLines,
   writeRecord,
 } from "./job.mjs";
 
@@ -410,6 +412,21 @@ describe("risa job", () => {
   });
 });
 
+describe("the tooling record's module (RISA-2432)", () => {
+  it("a broken one fails the job, naming it; a missing one runs the job unrecorded", () => {
+    const repo = join(dir, "copy");
+    copyLoops(repo, { roots: ["loops/job.mjs"] });
+    const job = join(repo, "loops", "job.mjs");
+    writeFileSync(join(repo, "loops", "tooling-record.mjs"), "export const broken = ;\n");
+    const broken = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env });
+    expect(broken.status, broken.stderr).not.toBe(0);
+    expect(broken.stdout).toContain("tooling-record.mjs didn't load");
+    rmSync(join(repo, "loops", "tooling-record.mjs"));
+    const missing = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env });
+    expect(missing.status, missing.stdout + missing.stderr).toBe(0);
+  });
+});
+
 describe("job list --id (RISA-2159)", () => {
   /** Writes N ended records (a done job's), ids job-0000…; returns the ids. */
   const ended = (/** @type {number} */ n) =>
@@ -471,4 +488,59 @@ describe("job list --id (RISA-2159)", () => {
     expect(list[0]).toMatchObject({ state: "failed", exit: 127 });
     expect(readFileSync(join(lander, "loaf.jobs"), "utf8")).toBe(`${ids[7]}\n${ids[300]}\n`);
   }, 30_000);
+});
+
+describe("job list --json --tail (RISA-2369)", () => {
+  const job = (/** @type {string[]} */ args) => {
+    const r = runGroup("node", [CLI, ...args], { encoding: "utf8", env });
+    return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
+  };
+  const record = (/** @type {string} */ id) =>
+    writeRecord(dir, {
+      id,
+      kind: "command",
+      label: id,
+      cmd: ["true"],
+      cwd: dir,
+      owner: "loaf-1",
+      started: "2026-12-04T09:00:00.000Z",
+      state: "done",
+      exit: 0,
+      signal: null,
+      ended: "2026-12-04T09:00:01.000Z",
+    });
+
+  it("gives each job its log's last lines, ANSI stripped, [] with no log, and a waiting job its at", () => {
+    record("loaf-1-20261204-090000-aaaa");
+    record("loaf-1-20261204-090001-bbbb");
+    writeFileSync(
+      join(dir, "loaf-1-20261204-090000-aaaa.log"),
+      "one\n\x1b[31mtwo\x1b[0m\n\x1b[1;32m✓ three\x1b[0m done\n",
+    );
+    const waiting = job(["start", "--at", "+60m", "--", "true"]);
+    expect(waiting.status, waiting.err).toBe(0);
+    const id = waiting.out.trim();
+    const r = job(["list", "--json", "--all", "--tail", "2"]);
+    expect(r.status, r.err).toBe(0);
+    const byId = Object.fromEntries(JSON.parse(r.out).map((/** @type {any} */ j) => [j.id, j]));
+    expect(byId["loaf-1-20261204-090000-aaaa"].tail).toEqual(["two", "✓ three done"]);
+    expect(byId["loaf-1-20261204-090001-bbbb"].tail).toEqual([]);
+    expect(byId[id]).toMatchObject({ state: "waiting", tail: [] });
+    expect(Date.parse(byId[id].at)).toBeGreaterThan(Date.now());
+    for (const j of JSON.parse(job(["list", "--json", "--all"]).out)) expect(j).not.toHaveProperty("tail");
+    for (const bad of ["0", "x", "-1"]) expect(job(["list", "--json", "--tail", bad]).status).toBe(2);
+    expect(job(["list", "--json", "--tail"]).status).toBe(2);
+  });
+
+  it("reads a log larger than its chunk from the end, whole lines only", () => {
+    const log = join(dir, "big.log");
+    const lines = Array.from({ length: 30_000 }, (_, i) => `line ${i} ${"é".repeat(i % 7)}`);
+    writeFileSync(log, `${lines.join("\n")}\n`);
+    expect(tailLines(log, 3)).toEqual(lines.slice(-3));
+    expect(tailLines(log, 10_000)).toEqual(lines.slice(-10_000));
+    writeFileSync(log, "a\nb");
+    expect(tailLines(log, 5)).toEqual(["a", "b"]);
+    writeFileSync(log, "");
+    expect(tailLines(log, 5)).toEqual([]);
+  });
 });

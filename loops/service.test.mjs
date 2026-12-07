@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { serviceHost } from "./host.mjs";
 import { copyOf } from "./service-config.mjs";
-import { remove, restart, servicePath, stop, unitFor } from "./service.mjs";
+import { ROOT, remove, restart, servicePath, stop, unitDrift, unitFor } from "./service.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -141,6 +141,35 @@ describe("unitFor", () => {
       `ExecStart="/bin/bash" "/opt/risa/loops/service-run.sh" "${main}" "web" "--need" "test -f $$HOME/x" "--" "pnpm dev"`,
     ])
       expect(lines).toContain(line);
+  });
+});
+
+describe("unitDrift", () => {
+  for (const kind of /** @type {const} */ (["launchd", "systemd"]))
+    it(`on ${kind}: null for the unit it wrote, else the old directory or the missing runner`, () => {
+      const odd = svc({ needs: ['a & "b" $x %y'], main: join(root, 'my $ "main" & 100%') });
+      const text = unitFor(odd, { root: ROOT, path: "/bin", kind });
+      expect(unitDrift(odd, text)).toBeNull();
+      expect(unitDrift({ ...odd, main: join(root, "moved") }, text)).toContain(odd.main);
+      const gone = join(root, "no-release");
+      expect(unitDrift(odd, unitFor(odd, { root: gone, path: "/bin", kind }))).toContain(
+        join(gone, "loops", "service-run.sh"),
+      );
+    });
+
+  it("compares the unit's directory by real path: a symlink to the checkout fits (RISA-2386)", () => {
+    const link = join(root, "link");
+    symlinkSync(main, link);
+    const other = join(root, "other");
+    mkdirSync(other);
+    for (const kind of /** @type {const} */ (["launchd", "systemd"])) {
+      const at = (/** @type {string} */ dir) =>
+        unitFor(svc({ main: dir }), { root: ROOT, path: "/bin", kind });
+      expect(unitDrift(svc({ main }), at(link))).toBeNull();
+      expect(unitDrift(svc({ main: link }), at(main))).toBeNull();
+      expect(unitDrift(svc({ main }), at(other))).toContain(other);
+      expect(unitDrift(svc({ main }), at(join(root, "gone")))).toContain(join(root, "gone"));
+    }
   });
 });
 

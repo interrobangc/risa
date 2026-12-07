@@ -10,14 +10,14 @@
 //   measureDue(events)   true at ten or more `lander` events and no `lander-measure`
 //   fileMeasure(deps)    the report and the event (nothing when not due)
 //
-// loops/lander-land.mjs runs both as an after-land part, after the `lander` event. Effects
+// loops/dispatch/lander-land.ts runs both as an after-land part, after the `lander` event. Effects
 // come from DEPS: `run` is this release's own bin/risa (tests pass a fake); `appendEvent` may
 // be replaced. A cost command that fails puts the command in the report where its number
 // would be.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { readRunLog } from "./report.mjs";
-import { appendEvent, runLogPath } from "./run-log.mjs";
+import { readRunLog } from "../report.mjs";
+import { appendEvent, runLogPath } from "../run-log.mjs";
 
 /** The lander events that make the measure due. */
 export const MEASURE_AT = 10;
@@ -26,8 +26,8 @@ export const TARGET_WAVE = 15;
 export const TARGET_WAKE = 8;
 export const CHECKPOINT_LINE = "fix-lander-2's checkpoint reads these numbers";
 
-/** Whether EVENTS (the run log, oldest first) call for the measure. @param {any[]} events */
-export function measureDue(events) {
+/** Whether EVENTS (the run log, oldest first) call for the measure. */
+export function measureDue(events: any[]) {
   let landers = 0;
   for (const e of events) {
     if (e?.kind === "lander-measure") return false;
@@ -38,9 +38,8 @@ export function measureDue(events) {
 
 /**
  * The UTC day (YYYY-MM-DD) event E's wave started: its `startedAt`, else its own `time`.
- * @param {any} e
  */
-function startDay(e) {
+function startDay(e: any) {
   const at = Date.parse(String(e.startedAt ?? ""));
   if (Number.isFinite(at)) return new Date(at).toISOString().slice(0, 10);
   return String(e.time ?? "").slice(0, 10);
@@ -50,11 +49,11 @@ function startDay(e) {
  * The topics of EVENTS' `lander` events, in order of their first: each with the day its
  * earliest wave started (YYYY-MM-DD; an event without `startedAt` counts its own time, so a
  * wave crossing midnight keeps its earlier messages), its waves and its wakes.
- * @param {any[]} events @returns {{ topic: string, since: string, waves: number, wakes: number }[]}
  */
-export function landerTopics(events) {
-  /** @type {Map<string, { topic: string, since: string, waves: number, wakes: number }>} */
-  const by = new Map();
+export function landerTopics(
+  events: any[],
+): { topic: string; since: string; waves: number; wakes: number }[] {
+  const by = new Map<string, { topic: string; since: string; waves: number; wakes: number }>();
   for (const e of events) {
     if (e?.kind !== "lander" || !e.topic) continue;
     const day = startDay(e);
@@ -67,14 +66,13 @@ export function landerTopics(events) {
   return [...by.values()];
 }
 
-const round = (/** @type {number} */ n) => Math.round(n * 10) / 10;
+const round = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * The orchestration line's messages in `risa cost --json` output OUT, or null when it isn't
  * that shape (no orchestration line is 0).
- * @param {string} out
  */
-export function orchestrationMessages(out) {
+export function orchestrationMessages(out: string) {
   let data;
   try {
     data = JSON.parse(out);
@@ -82,16 +80,24 @@ export function orchestrationMessages(out) {
     return null;
   }
   if (!data || !Array.isArray(data.lines)) return null;
-  const line = data.lines.find((/** @type {any} */ l) => l?.line === "orchestration");
+  const line = data.lines.find((l: any) => l?.line === "orchestration");
   return line ? Number(line.messages) || 0 : 0;
 }
 
 /**
  * The report's text for TOPICS, each with its orchestration messages (or the command that
  * failed in their place).
- * @param {{ topic: string, since: string, waves: number, wakes: number, messages: number | null, cmd: string }[]} topics
  */
-export function measureText(topics) {
+export function measureText(
+  topics: {
+    topic: string;
+    since: string;
+    waves: number;
+    wakes: number;
+    messages: number | null;
+    cmd: string;
+  }[],
+) {
   const waves = topics.reduce((n, t) => n + t.waves, 0);
   const lines = topics.map((t) => {
     const per =
@@ -112,16 +118,15 @@ export function measureText(topics) {
  * Claim the project's one measure for TOPIC: one atomic create of a file beside the run log
  * LOG, holding the claiming topic. Returns the topic holding the claim, TOPIC when it won (or
  * held it already: its own job run again after a kill files the report it claimed).
- * @param {string} log @param {string} topic
  */
-export function claimMeasure(log, topic) {
+export function claimMeasure(log: string, topic: string) {
   const file = `${log}.measure-claim`;
   mkdirSync(dirname(file), { recursive: true });
   try {
     writeFileSync(file, topic, { flag: "wx" });
     return topic;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
   }
   return readFileSync(file, "utf8").trim() || "?";
 }
@@ -129,11 +134,14 @@ export function claimMeasure(log, topic) {
 /**
  * File the measure when due: one report and one `lander-measure` event. TOPIC is the topic
  * the report is filed under (the wave that made it due). Returns what it did, in a few words.
- * @param {{ run: (args: string[]) => { status: number | null, stdout: string, stderr: string },
- *   env: NodeJS.ProcessEnv, mainDir?: string, topic: string,
- *   appendEvent?: typeof appendEvent }} deps
  */
-export function fileMeasure(deps) {
+export function fileMeasure(deps: {
+  run: (args: string[]) => { status: number | null; stdout: string; stderr: string };
+  env: NodeJS.ProcessEnv;
+  mainDir?: string;
+  topic: string;
+  appendEvent?: typeof appendEvent;
+}) {
   const log = runLogPath(deps.env, deps.mainDir);
   const events = readRunLog(log);
   if (!measureDue(events)) return { filed: false, said: "no measure due" };
@@ -142,7 +150,7 @@ export function fileMeasure(deps) {
   const topics = landerTopics(events).map((t) => {
     const args = ["cost", t.topic, "--json", "--since", t.since];
     const cmd = `risa ${args.join(" ")}`;
-    let messages = null;
+    let messages: number | null = null;
     try {
       const r = deps.run(args);
       if (r.status === 0) messages = orchestrationMessages(r.stdout);

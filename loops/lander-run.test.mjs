@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, migrate } from "./hub-db.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { applyResult, newWave, openMerge } from "./lander-plan.mjs";
-import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.mjs";
+import { applyResult, newWave, openMerge } from "./dispatch/lander-plan.ts";
+import { askBack, readMarker, readWave, writeMarker, writeWave } from "./dispatch/lander-store.ts";
 import {
   HANDLERS,
   PRD_SH,

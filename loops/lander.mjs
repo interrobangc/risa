@@ -1,6 +1,6 @@
 // The lander's runner (fix-lander, PRD _The steps_ and the tick of _The switch_): it reads the
-// facts, asks loops/lander-plan.mjs `nextSteps` what to do, runs each step's handler and writes
-// the record after every step (loops/lander-store.mjs), so a kill leaves every finished step
+// facts, asks loops/dispatch/lander-plan.ts `nextSteps` what to do, runs each step's handler and writes
+// the record after every step (dispatch/lander-store.ts), so a kill leaves every finished step
 // written. It decides nothing itself: the handlers do what a step says and report.
 //
 //   gatherFacts(wave, deps)        the facts nextSteps reads, from the machine and git
@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "./config.mjs";
 import { HubDown } from "./hub-db.mjs";
 import { isMain } from "./is-main.mjs";
-import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.mjs";
+import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./dispatch/lander-plan.ts";
 import {
   LockBusy,
   OtherMachine,
@@ -43,14 +43,14 @@ import {
   readWave,
   withLock,
   writeWave,
-} from "./lander-store.mjs";
+} from "./dispatch/lander-store.ts";
 import { thisMachine } from "./live-backend.mjs";
 import { readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { lockHolder } from "./dispatch/state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { readHandoff } from "./slice-handoff.mjs";
 import { readReadings, stallHolds, usageDirOf } from "./usage.mjs";
-import * as landSeam from "./lander-land.mjs";
+import * as landSeam from "./dispatch/lander-land.ts";
 import * as reviewSeam from "./lander-review.mjs";
 import * as startSeam from "./lander-start.mjs";
 import * as stateSeam from "./lander-state.mjs";
@@ -346,7 +346,7 @@ function judgmentOf(/** @type {Deps} */ deps) {
 }
 
 /**
- * The facts loops/lander-plan.mjs `nextSteps` reads, for WAVE.
+ * The facts loops/dispatch/lander-plan.ts `nextSteps` reads, for WAVE.
  * @param {Record<string, any>} wave @param {Deps} deps
  * @param {{ back?: any }} [opts] BACK: the hand-back request already read (undefined: read it)
  */

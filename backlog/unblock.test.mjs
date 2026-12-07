@@ -12,7 +12,7 @@ import { DIGEST_V } from "../loops/fleet-digest.mjs";
 import { listMessages } from "../loops/messages.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 import * as fmt from "./format.mjs";
-import { unblockPlan, waitState } from "./unblock.mjs";
+import { crossProject, unblockPlan, waitState } from "./unblock.mjs";
 
 /** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */
 const digest = ({ list = [], counts = null, max = 20, cut = [], prefix = "RC" } = {}) => {
@@ -111,6 +111,21 @@ describe("waitState", () => {
       ["B-6", "unblocked: B-1 landed"],
       ["B-7", "unblocked: B-3 was dropped"],
     ]);
+  });
+
+  it("a wait on an ask or a message is no other project's and stays blocked, unknown", () => {
+    expect(crossProject("m1188", "B")).toBe(false);
+    expect(crossProject("a216", "B-")).toBe(false);
+    const items = [
+      { id: "B-6", status: "blocked", waits: "m1188" },
+      { id: "B-7", status: "blocked", waits: "a216" },
+    ];
+    const plan = unblockPlan(items, ctx);
+    expect(plan.items.map((r) => [r.id, r.state])).toEqual([
+      ["B-6", "unknown"],
+      ["B-7", "unknown"],
+    ]);
+    expect(plan.flips).toEqual([]);
   });
 });
 

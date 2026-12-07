@@ -1,5 +1,5 @@
 // The lander's wake (fix-lander, PRD _The wake_ and the hand-back of _The steps_): the seam
-// loops/lander.mjs runs. It decides nothing (loops/lander-plan.mjs `nextSteps` does); it
+// loops/lander.mjs runs. It decides nothing (loops/dispatch/lander-plan.ts `nextSteps` does); it
 // starts what a step says, and its commands build the `resolve` and `hand-back` steps.
 //
 //   steps.wake                 one `risa job agent --model opus` in the topic's worktree, under
@@ -20,8 +20,8 @@ import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { currentAccountOf } from "./account.mjs";
 import { configPath, loadConfig } from "./config.mjs";
-import { EXCEPTIONS } from "./lander-exceptions.mjs";
-import { applyResult, writeStatusRows } from "./lander-plan.mjs";
+import { EXCEPTIONS } from "./dispatch/lander-exceptions.ts";
+import { applyResult, writeStatusRows } from "./dispatch/lander-plan.ts";
 import {
   LockBusy,
   OtherMachine,
@@ -31,7 +31,7 @@ import {
   readWave,
   withLock,
   writeWave,
-} from "./lander-store.mjs";
+} from "./dispatch/lander-store.ts";
 import { loadMachineConfig } from "./machine.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

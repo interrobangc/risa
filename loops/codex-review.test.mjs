@@ -460,6 +460,18 @@ describe("a clean verdict carried over dev merges", () => {
       expect(checkDocs(pr(code, [head, "completed"]))).toMatchObject({ state: "stale" });
     });
 
+    // RISA-2427: a durations refresh after Codex's reviewed head asked for a new round.
+    it("carries over a commit changing only ci/test-times.json, not one changing a .mjs file with it", () => {
+      mkdirSync(join(repo, "ci"), { recursive: true });
+      const head = commit({ "ci/test-times.json": '{"a.test.mjs":1}\n' }, "refresh times");
+      expect(checkDocs(pr(head, [reviewed, "completed"]))).toMatchObject({
+        state: "clean",
+        carriedFrom: reviewed,
+      });
+      const mixed = commit({ "ci/test-times.json": '{"a.test.mjs":2}\n', "a.mjs": "x\n" }, "times and code");
+      expect(checkDocs(pr(mixed, [reviewed, "completed"]))).toMatchObject({ state: "stale" });
+    });
+
     it("isn't clean when a code file changed since too", () => {
       planCommit();
       const head = commit({ "mine.txt": lines(1, 5) }, "more work");

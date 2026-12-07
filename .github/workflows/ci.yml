@@ -1,6 +1,6 @@
 # Risa's CI: `pnpm check` (prettier, eslint, the docs budget and headings, the tests) on GitHub's
 # own runners, in parallel jobs: `static` runs the check's scripts but its tests, `test`
-# runs the tests in seven vitest shards, balanced by ci/test-times.json (each with its own report and one rerun of its
+# runs the tests in twelve vitest shards, balanced by ci/test-times.json (each with its own report and one rerun of its
 # failed files), and `verdict` joins the shards' reports. Its name is the one `risa ci`
 # filters runs by (ci/ci-io.mjs's WORKFLOW_NAME). `risa ci run <tier>` starts it by pushing
 # the commit to ci/<tier>/<branch> (risa-tiers.json's refPrefix), with no dispatch inputs;
@@ -121,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     # A real Postgres for loops/hub-claims-pg.test.mjs (the hub's races, RISA-1325), which
     # is skipped wherever RISA_TEST_PG_URL is unset. The image is pinned by digest
     # (postgres:17-alpine's index); the health check holds the steps until it answers.
@@ -160,8 +160,22 @@ jobs:
       # RISA_CHECK_SLOTS, which the tests spawning loops/lease.sh inherit). A step's `env:`
       # runs no shell, so this step writes it for the next ones.
       - run: echo "RISA_TEST_WORKERS=$(( $(nproc) - 1 ))" >> "$GITHUB_ENV"
+      # Shard 1 alone: the file-to-tier map (each test file's vitest project), its own
+      # artifact for the verdict's tier check (ci/write-verdict.mjs's VERDICT_PROJECTS),
+      # never under reports-*, whose every .json the table's refresh reads as a report.
+      - run: mkdir -p "$RUNNER_TEMP/tier-map" && pnpm exec vitest list --filesOnly --json="$RUNNER_TEMP/tier-map/tier-map.json" --project core:unit --project tooling:unit
+        if: matrix.shard == 1
+        continue-on-error: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.shard == 1
+        with:
+          name: tier-map
+          path: ${{ runner.temp }}/tier-map/tier-map.json
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
       # `pnpm test`'s projects, one shard of their files (ci/test-shards.mjs splits them).
-      - run: pnpm exec vitest run --project core:unit --project tooling:unit --shard=${{ matrix.shard }}/7
+      - run: pnpm exec vitest run --project core:unit --project tooling:unit --shard=${{ matrix.shard }}/12
         id: tests
         env:
           RISA_CI_REPORT: ${{ runner.temp }}/ci-reports/reports/vitest-${{ matrix.shard }}.json
@@ -209,6 +223,13 @@ jobs:
           pattern: reports-*
           path: ${{ runner.temp }}/ci-reports
           merge-multiple: true
+      # Shard 1's file-to-tier map, for the tier check (none: the check doesn't run).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: tier-map
+          path: ${{ runner.temp }}/tier-map
       - run: node ci/write-verdict.mjs
         if: always()
         env:
@@ -220,9 +241,10 @@ jobs:
           STATIC_OUTCOME: ${{ needs.static.result }}
           STATIC_LOG: ${{ runner.temp }}/ci-reports/static/static.log
           TEST_OUTCOME: ${{ needs.test.result }}
-          VERDICT_SHARDS: 7
+          VERDICT_SHARDS: 12
           VERDICT_REPORT: ${{ runner.temp }}/ci-reports/reports
           VERDICT_RERUN: ${{ runner.temp }}/ci-reports/reruns
+          VERDICT_PROJECTS: ${{ runner.temp }}/tier-map/tier-map.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

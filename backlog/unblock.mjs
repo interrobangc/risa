@@ -105,5 +105,10 @@ export function unblockPlan(items, ctx) {
   return { items: resolved, flips: resolved.filter((r) => r.flip) };
 }
 
-/** Whether WAITS names another project's item (not PREFIX's). @param {string} waits @param {string | null} prefix */
-export const crossProject = (waits, prefix) => split(waits)?.prefix !== prefixOf(prefix);
+/**
+ * Whether WAITS names another project's item (not PREFIX's); an ask's or a message's id
+ * (`a<n>`, `m<n>`) names none.
+ * @param {string} waits @param {string | null} prefix
+ */
+export const crossProject = (waits, prefix) =>
+  !/^[am]\d+$/i.test(waits.trim()) && split(waits)?.prefix !== prefixOf(prefix);

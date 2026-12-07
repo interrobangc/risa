@@ -54,7 +54,8 @@
 //   tooling         paths that are tooling beyond the config's paths.tooling and the
 //                   core's own folders: a change only to tooling asks for no tier,
 //                   or the tier data's toolingTier when it sets one
-// A file's tier is the first that answers: Markdown (none), a package.json's scripts
+// A file's tier is the first that answers: docs (Markdown and the context map, isDocsFile:
+// none, RISA-2444), a package.json's scripts
 // (none), the suite's rules, byPath, the browser harness, tooling (toolingTier, else
 // none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
 // product (Risa itself) names those folders there to ask for a tier, and Markdown in
@@ -87,9 +88,11 @@ import {
   ROUTE_FILES,
   USAGE_TS,
   namesCommand,
+  repoOptionChanges,
   repoPrdChange,
   repoUsageChange,
 } from "./prd-commands.mjs";
+import { importerTests } from "./importer-tests.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -298,14 +301,14 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
   const isProjectConfig = (file) => file === CONFIG_NAME || file === `${CONFIG_DIR}/${CONFIG_FILE}`;
 
   /**
-   * One file's tier. Markdown comes first, so a note can't match the seeds' pattern;
+   * One file's tier. Docs (Markdown and the context map, isDocsFile) come first, so a note can't match the seeds' pattern;
    * a file no rule covers asks for the suite's.
    * @param {string} file
    * @param {Set<string>} scriptsOnly
    * @returns {{ tier: string, why: string }}
    */
   const fileProposal = (file, scriptsOnly) => {
-    if (file.endsWith(".md")) return { tier: "none", why: "docs" };
+    if (isDocsFile(file)) return { tier: "none", why: "docs" };
     if (scriptsOnly.has(file)) return { tier: "none", why: "a package.json's scripts" };
     for (const r of suite) if (r.re.test(file)) return { tier: suiteTier, why: r.why };
     for (const r of byPath) if (r.re.test(file)) return { tier: r.tier, why: r.why };
@@ -464,6 +467,18 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
 }
 
 /**
+ * Risa's context map (context-map.mjs's MAP_PATH): documentation to the test gates
+ * (RISA-2444). A merge resolving a conflict in it asks no tier and pulls in no tests;
+ * the context check (`pnpm contexts`, in the static step and the land gate) still reads it.
+ */
+export const CONTEXT_MAP = "docs/context-map.json";
+/**
+ * Whether a changed file is documentation to the test gates: Markdown, or the context map.
+ * @param {string} file
+ */
+export const isDocsFile = (file) => file.endsWith(".md") || file === CONTEXT_MAP;
+
+/**
  * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,
  * not by import or by name, so neither `vitest related` nor a test's text finds them
  * for a changed file. Each with the paths it reads; a changed file matching one selects
@@ -535,7 +550,9 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * keeps only its tests naming them (prdTests, RISA-1570). A changed route table or lookup
  * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh; a changed help-text
  * module (USAGE_TS) with USAGE (its usage text's commands, usageChange) the tests prdTests
- * picks for them, without it every test running prd.sh. A test importing
+ * picks for them, without it every test running prd.sh. A changed command file whose
+ * options or usage lines changed (HELP, prd-commands.mjs's repoOptionChanges) adds the
+ * help tests reading its text (helpTests, RISA-2393). A test importing
  * a fixture module (FIXTURE, `recover-fixture.mjs`) that runs the script
  * (helperRuns) runs it too (RISA-1404).
  * @param {string[]} changed files changed against the base
@@ -545,9 +562,18 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * @param {{ file: string, text: string }[]} [helpers] the fixture modules the tests import
  *   (helperImports), each with its text
  * @param {import("./prd-commands.mjs").PrdChange | null} [usage]
+ * @param {string[]} [help] the changed command files whose options or usage lines changed
  * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[] }}
  */
-export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, helpers = [], usage = null) {
+export function scriptTests(
+  changed,
+  tests,
+  guards = GUARD_TESTS,
+  prd = null,
+  helpers = [],
+  usage = null,
+  help = [],
+) {
   const own = new Set(changed);
   const imports = new Map(tests.map((t) => [t, helperImports(t)]));
   /** The tests running SCRIPT themselves or through a helper they import (helperRuns). */
@@ -584,6 +610,7 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, prd = null, he
   if (changed.includes(USAGE_TS))
     for (const t of usage ? prdTests(tests, usage) : running(PRD_SH))
       if (!own.has(t.file)) picked.add(t.file);
+  for (const t of helpTests(tests, help)) if (!own.has(t.file)) picked.add(t.file);
   for (const f of guardTests(
     changed,
     tests.map((t) => t.file),
@@ -671,6 +698,22 @@ export function prdTests(tests, { help, cases }) {
       (runs.includes(t) && cases.some((c) => namesCommand(t, c))),
   );
   return picked.length ? picked : runs;
+}
+
+/**
+ * The help tests of FILES, command files whose options or usage lines changed (RISA-2393):
+ * the tests reading the help text (importing USAGE_TS) that name one of FILES' paths as a
+ * string (`usageIn("loops/job.mjs")`), so a flag added without its help line fails at the
+ * slice check, not at the landing's gate. Neither an import nor a run reaches them.
+ * @param {{ file: string, text: string }[]} tests
+ * @param {string[]} files
+ * @returns {{ file: string, text: string }[]}
+ */
+export function helpTests(tests, files) {
+  if (!files.length) return [];
+  const readers = new Set(importerTests([USAGE_TS], tests));
+  const named = files.map((f) => new RegExp(`["'\`]${escapeRe(f)}["'\`]`));
+  return tests.filter((t) => readers.has(t.file) && named.some((re) => re.test(t.text)));
 }
 
 /** The calls whose string argument naming a script runs it, builds its path or copies it into a fixture. */
@@ -828,7 +871,8 @@ const callee = (/** @type {string} */ text, /** @type {number} */ open) =>
 
 /**
  * `--script-tests`: scriptTests on the repo's tracked test files, read once each; with
- * BASE, loops/prd.sh's and the help-text module's diffs since its merge base read for prdTests.
+ * BASE, loops/prd.sh's and the help-text module's diffs since its merge base read for prdTests,
+ * and the command files' for helpTests.
  */
 function scriptTestsCli(
   /** @type {string} */ repo,
@@ -864,7 +908,8 @@ function scriptTestsCli(
     }
   const prd = base && changed.includes(PRD_SH) ? repoPrdChange(repo, base) : null;
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
-  const found = scriptTests(changed, tests, GUARD_TESTS, prd, helpers, usage);
+  const help = base ? repoOptionChanges(repo, base, changed) : [];
+  const found = scriptTests(changed, tests, GUARD_TESTS, prd, helpers, usage, help);
   const {
     mode,
     tests: picked,

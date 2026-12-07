@@ -13,7 +13,8 @@
 # quick check and 2400 for a full one); the silence limit, RISA_CHECK_SILENCE
 # (480 s) scaled the same way, on the command's output. Past either, COMMAND and
 # everything under it get TERM, then KILL after RISA_CHECK_KILL_GRACE (10 s);
-# the check prints the step and its last 30 lines and exits 124. A gap of over
+# the check prints the step and its last 30 lines, keeps its whole output in the
+# worktree's .loops/.check-last.log (any mode), and exits 124. A gap of over
 # RISA_CHECK_SLEEP_GAP (30 s) between two readings of the clock is the
 # machine asleep: it counts against neither limit, nor in the seconds logged.
 # Time a step spends queued for a lease (lease.sh's take, e.g. browser.sh's
@@ -165,7 +166,7 @@ tees_done() {
 cleanup() { rm -rf "$state" "$counts"; }
 trap 'stop_tree "$child"; tees_done; cleanup; exit 143' TERM
 trap 'stop_tree "$child"; tees_done; cleanup; exit 130' INT
-breach="" slept=0 last=$t0 heard=$t0 size=0 beat="" lw=""
+breach="" slept=0 last=$t0 heard=$t0 size=0 beat="" lw="" st="" now_step="" step_at=0
 while kill -0 "$child" 2>/dev/null; do
   t=$(now)
   # A long gap between two readings: the machine slept (or the clock jumped).
@@ -173,6 +174,9 @@ while kill -0 "$child" 2>/dev/null; do
   last=$t
   sz=$(wc -c < "$out" 2>/dev/null || echo 0); sz=${sz//[^0-9]/}
   if ((${sz:-0} != size)); then size=${sz:-0}; heard=$t; fi
+  # Where the running step's output starts: the first step owns all before it.
+  st=""; [[ ! -f $state/step ]] || read -r st < "$state/step" 2>/dev/null
+  if [[ -n $st && $st != "$now_step" ]]; then [[ -z $now_step ]] || step_at=$size; now_step=$st; fi
   lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/null
   if [[ -n $lw && $lw != "$beat" ]]; then beat=$lw; heard=$t; fi
   if ((t - t0 - slept >= budget)); then breach=budget; break; fi
@@ -185,19 +189,25 @@ code=$?
 tees_done
 trap - TERM INT
 step=$(cat "$state/step" 2>/dev/null || true)
+top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+last_log=$top/.loops/.check-last.log
 if [[ -n $breach ]]; then
   code=124
   {
     if [[ $breach == budget ]]; then
       echo "The check passed its budget of ${budget}s in the ${step:-first} step and was stopped (${basis:+$basis; }the hard limit, RISA_CHECK_LIMIT, is ${hard}s)."
-      # The files done: the last progress line of Vitest's (loops/test-progress.mjs).
-      done_line=$(grep -Eo 'Vitest: [0-9]+ of [0-9]+ test files done' "$out" 2>/dev/null | tail -n 1)
+      # The files done: the last progress line of Vitest's (loops/test-progress.mjs) in
+      # the step's own output, never an earlier step's (RISA-2396).
+      done_line=$(tail -c +$((step_at + 1)) "$out" 2>/dev/null | grep -Eo 'Vitest: [0-9]+ of [0-9]+ test files done' | tail -n 1)
       [[ -z $done_line ]] || echo "${done_line#Vitest: } when it was stopped."
     else
       echo "The check printed nothing for ${silence}s in the ${step:-first} step and was stopped (RISA_CHECK_SILENCE)."
     fi
     echo "A stopped check is a hang, not a test failure. Its last 30 lines:"
     tail -n 30 "$out" | sed 's/^/  | /'
+    # Its whole output kept, as a failed slice check's is (RISA-2396).
+    mkdir -p "$top/.loops" 2> /dev/null
+    if cp "$out" "$last_log" 2> /dev/null; then echo "Its whole output: $last_log"; else echo "Its whole output couldn't be kept at $last_log."; fi
   } >&2
 fi
 # The step times, summed by step in the order the steps first ran: `<seconds> <step>`.
@@ -230,10 +240,8 @@ if [[ -z $breach ]] && ((code == 0)); then
     echo "The time gate couldn't judge the check: $(tr '\n' ' ' < "$state/gate-err")" >&2
   fi
 fi
-top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 # A slice check that failed: its full output kept, and the digest of it.
 if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124 && code != 125)); then
-  last_log=$top/.loops/.check-last.log
   mkdir -p "$top/.loops" 2> /dev/null
   cp "$out" "$last_log" 2> /dev/null || echo "The full log couldn't be kept at $last_log." >&2
   node "$here/check-digest.mjs" --out "$out" --step "$step" --exit "$code" \

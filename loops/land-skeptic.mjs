@@ -13,11 +13,12 @@
 //       refusal naming the review to run (exit 1)
 //
 // The mark is `.landed-<topic>` beside the records; the store's listing ignores it.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 
-import { carryRefusal } from "./codex-review.mjs";
+import { carryRefusal, TEST_TIMES, withTestTimes } from "./codex-review.mjs";
 import { toolCmd } from "./config.mjs";
 import { checkRecord, codeRound, getRecord, listRecords } from "./skeptics.mjs";
 
@@ -81,10 +82,27 @@ export function declinesSince(dir, topic) {
 /** What counts as docs for a carried go: Markdown (lib.sh's docs_re). */
 export const MARKDOWN = "\\.md$";
 
+/** The CI durations table: a refresh of it alone carries a code go like docs (RISA-2392). */
+export { TEST_TIMES };
+
+/** Whether a commit of the branch's own in FROM..TO (not TRUNK's) changes the table. */
+function refreshedTimes(repo, trunk, from, to) {
+  try {
+    return !!execFileSync(
+      "git",
+      ["-C", repo, "rev-list", "-1", `${from}..${to}`, "--not", trunk, "--", TEST_TIMES],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A topic wave's code review on TIP: the topic's code records, newest first, give the
  * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
- * TRUNK merges and docs commits since, the code diff the reviewed one), so an older go
+ * TRUNK merges and commits changing only docs or ci/test-times.json since, the code diff
+ * the reviewed one), so an older go
  * never carries past a newer blockers. A go or override passes; blockers or no record
  * refuses, naming the
  * review to run and its round (codeRound).
@@ -98,6 +116,9 @@ export function codeGo(dir, topic, tip, trunk, repo, docs = MARKDOWN) {
   const records = listRecords(dir, { topic })
     .filter((r) => r.kind === "code")
     .reverse();
+  // A commit changing only the durations table (its refresh before the last landing)
+  // carries the review like a docs commit; one changing any other file with it doesn't.
+  const carries = withTestTimes(docs);
   let found = null;
   let carried = null;
   for (const r of records) {
@@ -107,19 +128,23 @@ export function codeGo(dir, topic, tip, trunk, repo, docs = MARKDOWN) {
     }
     // Any verdict carries: a newer blockers on an older tip stops the walk before an
     // older go could carry past it.
-    if (!carryRefusal(repo, trunk, r.tip, tip, docs)) {
+    if (!carryRefusal(repo, trunk, r.tip, tip, carries)) {
       [found, carried] = [r, r.tip];
       break;
     }
   }
-  const from = carried ? `, carried from ${short(carried)}: only trunk merges and docs since` : "";
+  const since =
+    carried && refreshedTimes(repo, trunk, carried, tip)
+      ? `only trunk merges, docs and a ${TEST_TIMES} refresh`
+      : "only trunk merges and docs";
+  const from = carried ? `, carried from ${short(carried)}: ${since} since` : "";
   if (found?.verdict === "go")
     return { ok: true, record: found, line: `code review: go on ${short(tip)} (${found.id})${from}` };
   if (found?.verdict === "override")
     return { ok: true, record: found, line: `code review: override ${found.id}: ${found.why}${from}` };
   const round = codeRound(dir, topic, tip, repo);
   const why = found
-    ? `${found.id} found blockers${carried ? ` on ${short(carried)}, and only trunk merges and docs came since` : ""}`
+    ? `${found.id} found blockers${carried ? ` on ${short(carried)}, and ${since} came since` : ""}`
     : "no code review is recorded";
   return {
     ok: false,

@@ -256,7 +256,7 @@ export const SHAPE = [
   // and archive in the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`.
   ["inbox.planning", "flag?"],
   // The model the dispatcher gives a lander topic's orchestrator (fix-lander, RISA-1884;
-  // lander-model.mjs): over the machine's `sessions.landerModel`; none and neither: opus.
+  // dispatch/lander-model.ts): over the machine's `sessions.landerModel`; none and neither: opus.
   ["lander.model", "text?"],
   // A service the project runs on a machine that opts in (service-config.mjs, ~/.risa/services.json):
   // its command (required in a declared service, which service-config.mjs checks), its health

@@ -11,7 +11,9 @@
 // created exclusively as the notice board creates its files (link(2) of a fully
 // written temp file; the high-water folder, so an id is never reused after its
 // file is pruned). Each mailbox file keeps `storeId` (null for a local send),
-// `deliveredAt` and `doneAt`; done files are pruned a day after `doneAt`.
+// `deliveredAt` and `doneAt`; done files are pruned a day after `doneAt`. A watch
+// (message.mjs waitForMessages) also stamps `shownTo`, the sessions (record name and
+// start) it has printed the message to: a later session is shown an undone one again.
 //
 // A console message (RISA-1215: `message --console`) also keeps `via: "console"` and
 // `console: { id, to, sentAt, sig }`, the signed fields as the console sent them. It is
@@ -19,13 +21,15 @@
 // RISA_CONSOLE_DIR (else ~/.risa/console/); otherwise it reads as a peer's message
 // marked an unverified console claim. Nothing is dropped.
 //
-// A console message to a recorded session other than `backlog` (console-direct) waits in
-// that session's own mailbox, `<main>/.loops/.messages-to/<session>/` (sessionMailbox),
+// A console message to a recorded session other than `backlog` and `coordinator`
+// (console-direct) waits in that session's own mailbox,
+// `<main>/.loops/.messages-to/<session>/` (sessionMailbox); `coordinator`'s is the project
+// mailbox, the one it reads (RISA-2383),
 // the same file format; it and its queued copy also keep `session`, the record's name.
 //
 // The backlog session's own folder (RISA-1761), `<main>/.loops/.messages-to/backlog/`
-// (backlogMailbox), is apart from the project mailbox (`sessionMailbox(main, "backlog")`
-// still names that one): while a backlog session is live, a send to the own project from
+// (backlogMailbox, and `sessionMailbox(main, "backlog")`), is apart from the project
+// mailbox: a `message --to backlog` files there, and while a backlog session is live, a send to the own project from
 // the live coordinator (message.mjs send) and a wait's wake the backlog session declared
 // (dispatch/job-watch.ts tell) file there. Only the backlog session reads it, first,
 // never yielding it to the coordinator, and stamps each message done as it is delivered.
@@ -209,24 +213,28 @@ export const ownMailbox = (main, env = process.env) => env.RISA_MESSAGES_DIR || 
 const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
- * A recorded session's own mailbox (console-direct): `backlog`'s is the project's own
- * (ownMailbox), any other name's `<main>/.loops/.messages-to/<name>/`. The one place a
+ * A recorded session's own mailbox (console-direct): `backlog`'s its own folder
+ * (backlogMailbox), `coordinator`'s the project's own (ownMailbox; the coordinator reads no
+ * other, RISA-2383), any other name's `<main>/.loops/.messages-to/<name>/`. The one place a
  * session's mailbox path is built. Throws a MessageError on a name that isn't a
  * session name (the records' rule).
  * @param {string} main @param {string} name @param {NodeJS.ProcessEnv} [env]
  */
 export function sessionMailbox(main, name, env = process.env) {
-  if (name === "backlog") return ownMailbox(main, env);
+  if (name === "backlog") return backlogMailbox(main);
+  if (name === "coordinator") return ownMailbox(main, env);
   if (!SESSION_NAME.test(String(name ?? ""))) throw new MessageError(`not a session name: ${name}`);
   return join(main, ".loops", ".messages-to", name);
 }
 
 /**
  * The backlog session's own folder: `<main>/.loops/.messages-to/backlog/`, apart from the
- * project mailbox (ownMailbox), which `sessionMailbox(main, "backlog")` keeps naming.
+ * project mailbox (ownMailbox); `sessionMailbox(main, "backlog")` names it too.
  * @param {string} main
  */
-export const backlogMailbox = (main) => join(main, ".loops", ".messages-to", "backlog");
+export function backlogMailbox(main) {
+  return join(main, ".loops", ".messages-to", "backlog");
+}
 
 const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
 const gone = (file) => {
@@ -289,13 +297,14 @@ function rewrite(dir, record) {
 /**
  * Put a message in the mailbox; returns the stored record, or null (writing
  * nothing) when a message with its storeId, or its console id, is already there.
- * `via`, `console` and `session` are kept when given (a console message, one for a session).
+ * `via`, `console`, `session`, `inReplyTo` and `hubId` are kept when given (a console
+ * message, one for a session, a reply, a hub row's).
  * @param {string} dir
- * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, session?: string | null, now?: number }} message
+ * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, session?: string | null, inReplyTo?: string | null, hubId?: string | number | null, now?: number }} message
  */
 export function createMessage(
   dir,
-  { from, to, text, sentAt, storeId = null, via, console: signed, session, now },
+  { from, to, text, sentAt, storeId = null, via, console: signed, session, inReplyTo, hubId, now },
 ) {
   checkText(text);
   const at = now ?? Date.now();
@@ -314,6 +323,8 @@ export function createMessage(
     ...(via ? { via } : {}),
     ...(signed ? { console: { id: signed.id, to: signed.to, sentAt: signed.sentAt, sig: signed.sig } } : {}),
     ...(session ? { session } : {}),
+    ...(inReplyTo ? { inReplyTo } : {}),
+    ...(hubId != null ? { hubId } : {}),
   };
   let n = Math.max(readSeq(dir), ...idNumbers(dir)) + 1;
   for (;;) {
@@ -355,6 +366,42 @@ export function markDelivered(dir, ids, now = Date.now()) {
   for (const m of readAll(dir, now)) {
     if (!want.has(m.id) || m.deliveredAt) continue;
     const record = { ...m, deliveredAt: new Date(now).toISOString() };
+    rewrite(dir, record);
+    stamped.push(record);
+  }
+  return stamped;
+}
+
+/**
+ * Whether message M has been shown to WHO, a session by its record's name and start
+ * (`shownTo`, stamped by markShown: RISA-1942, a fresh session's watch sees older undone
+ * mail); with WHO null (a caller with no session record), whether it was delivered at all.
+ * Pure. @param {{ deliveredAt?: string | null, shownTo?: { session: string, started: string }[] }} m
+ * @param {{ session: string, started: string } | null} who
+ */
+export const isShownTo = (m, who) =>
+  who
+    ? (m.shownTo ?? []).some((s) => s.session === who.session && s.started === who.started)
+    : !!m.deliveredAt;
+
+/**
+ * Stamp the named messages shown to WHO (isShownTo): `shownTo` gains WHO, and `deliveredAt`
+ * is set when not yet; returns those it stamped (one shown already is left, so two readers
+ * never both print it). WHO null: markDelivered's rule.
+ * @param {string} dir @param {string[]} ids @param {{ session: string, started: string } | null} who
+ * @param {number} [now]
+ */
+export function markShown(dir, ids, who, now = Date.now()) {
+  if (!who) return markDelivered(dir, ids, now);
+  const want = new Set(ids);
+  const stamped = [];
+  for (const m of readAll(dir, now)) {
+    if (!want.has(m.id) || isShownTo(m, who)) continue;
+    const record = {
+      ...m,
+      deliveredAt: m.deliveredAt ?? new Date(now).toISOString(),
+      shownTo: [...(m.shownTo ?? []), { session: who.session, started: who.started }],
+    };
     rewrite(dir, record);
     stamped.push(record);
   }

@@ -35,6 +35,8 @@ const holdsFixturePath = (node, bound) => {
   if (node.type === "Identifier") return bound(node).some((entry) => holdsFixturePath(entry, () => []));
   for (const [key, child] of Object.entries(node)) {
     if (key === "parent" || key === "loc" || key === "range") continue;
+    if (key === "key" && node.type === "Property" && !node.computed) continue;
+    if (key === "property" && node.type === "MemberExpression" && !node.computed) continue;
     const kids = Array.isArray(child) ? child : [child];
     if (kids.some((kid) => holdsFixturePath(kid, bound))) return true;
   }
@@ -309,17 +311,22 @@ export const KNOWN_EXCEPTIONS = {
     "loops/job-tick.test.mjs",
     "loops/job.test.mjs",
     "loops/land-cross.test.mjs",
+    "loops/land-effects.test.mjs",
     "loops/land-fence.test.mjs",
-    "loops/land-force-resume.test.mjs",
+    "loops/land-force.test.mjs",
+    "loops/land-gate-brake.test.mjs",
     "loops/land-gate.test.mjs",
     "loops/land-install-log.test.mjs",
     "loops/land-migrations.test.mjs",
     "loops/land-queue-hot.test.mjs",
     "loops/land-queue-land.test.mjs",
     "loops/land-rerun.test.mjs",
+    "loops/land-resume.test.mjs",
     "loops/land-retry.test.mjs",
     "loops/land-services.test.mjs",
     "loops/land-store.test.mjs",
+    "loops/land-to-test.test.mjs",
+    "loops/land-unsynced-sync-instead.test.mjs",
     "loops/land-unsynced-sync.test.mjs",
     "loops/land-unsynced-worktree.test.mjs",
     "loops/land-unsynced.test.mjs",
@@ -374,6 +381,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/rm-store.test.mjs",
     "loops/rotate-headless.test.mjs",
     "loops/rotate-into.test.mjs",
+    "loops/rotate-self-sessions.test.mjs",
     "loops/rotate-self.test.mjs",
     "loops/rotate-slice-self.test.mjs",
     "loops/rotate-slices.test.mjs",

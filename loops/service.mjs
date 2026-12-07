@@ -16,6 +16,8 @@
 // health, needs, port, serve, atLogin, env, main, dir, base? }.
 //
 //   unitFor(svc, { root, path })  the unit's text (plist or systemd unit). Pure.
+//   unitDrift(svc, text)          why a written unit no longer fits SVC (it runs in
+//       another directory, or its runner is gone), or null (RISA-2321).
 //   servicePath(env)              the PATH the unit gets.
 //   restart(svc, opts)            run each `needs` (10 s each; the first failure
 //       throws, naming it, and writes nothing), write the unit (.tmp, then rename),
@@ -28,8 +30,16 @@
 //       a failed forget is reported, not thrown.
 // opts: { env, platform, root, host } (host: serviceHost(env, platform) unless given).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOLS, jobPath, nodeBin, which } from "./dispatch/autostart.ts";
 import { serviceHost } from "./host.mjs";
@@ -133,6 +143,52 @@ ${Object.entries(vars)
 </dict>
 </plist>
 `;
+}
+
+/** The arguments of a unit's text: a plist's ProgramArguments, or systemd's ExecStart words. Pure. */
+function argsIn(/** @type {string} */ text) {
+  const array = /<key>ProgramArguments<\/key>\s*<array>([^]*?)<\/array>/.exec(text);
+  if (array)
+    return [...array[1].matchAll(/<string>([^<]*)<\/string>/g)].map((m) =>
+      m[1].replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"),
+    );
+  const exec = /^ExecStart=(.*)$/m.exec(text);
+  if (!exec) return [];
+  return [...exec[1].matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].map((m) =>
+    m[1] === undefined
+      ? m[2].replaceAll("$$", "$").replaceAll("%%", "%")
+      : m[1].replace(/\\(.)/g, "$1").replaceAll("$$", "$").replaceAll("%%", "%"),
+  );
+}
+
+/** P's real path, or its resolved path when it no longer exists. */
+const realDir = (/** @type {string} */ p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+
+/**
+ * Why TEXT, SVC's written unit, no longer fits it: the directory after its
+ * service-run.sh is not where SVC runs (a moved checkout), or that runner is gone (a
+ * removed release); else null. A unit another release wrote whose runner still exists
+ * fits. Both directories compare by their real paths (a symlink to the checkout fits),
+ * a missing one by its resolved path (RISA-2386).
+ * @param {Service} svc @param {string} text
+ * @returns {string | null}
+ */
+export function unitDrift(svc, text) {
+  const args = argsIn(text);
+  const at = args.findIndex((a) => a.endsWith("/service-run.sh"));
+  if (at < 0) return "it names no service-run.sh";
+  const runner = args[at];
+  const dir = args[at + 1];
+  if (dir === undefined || realDir(dir) !== realDir(dirOf(svc)))
+    return `it runs in ${dir ?? "no directory"}, not ${dirOf(svc)}`;
+  if (!existsSync(runner)) return `its runner ${runner} is gone`;
+  return null;
 }
 
 /**

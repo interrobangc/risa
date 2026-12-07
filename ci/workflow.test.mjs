@@ -3,7 +3,7 @@
 // with no inputs), the trunk's push and PR triggers (none from a prd/ or hotfix/ PR),
 // every action pinned to a SHA, and its concurrency (a main push never cancelled), its
 // jobs (prior, which carries a ci/ verdict for the same tree and skips the rest; static,
-// seven test shards, verdict), the verdict it uploads pass or fail
+// the test shards, one count in the matrix, --shard and VERDICT_SHARDS, verdict), the verdict it uploads pass or fail
 // (write-verdict.mjs, joining the shards' reports), read back as `ci run --wait`
 // reads it (ci-runs.mjs's readVerdict).
 // A line-based read of the file: the workflow keeps to flow-style lists for this.
@@ -167,6 +167,13 @@ const jobField = (/** @type {string} */ name, /** @type {string} */ key) =>
 /** A `run:` step's command. */
 const runOf = (/** @type {string} */ step) => field(step, "run") ?? "";
 
+/** The test job's shard count, read once from its matrix (`shard: [1, …, n]`, n the count). */
+const SHARDS = (() => {
+  const list = /^ {8}shard: \[([^\]]*)\]$/m.exec(job("test"))?.[1] ?? "";
+  const shards = list.split(",").map((n) => Number(n.trim()));
+  return shards.every((n, i) => n === i + 1) ? shards.length : NaN;
+})();
+
 describe("the CI workflow's jobs", () => {
   it("are prior, static, test and verdict", () => {
     const names = [...(block(workflow, "jobs") ?? "").matchAll(/^ {2}([\w-]+):/gm)].map((m) => m[1]);
@@ -181,11 +188,12 @@ describe("the CI workflow's jobs", () => {
     expect(steps("static").some((s) => /vitest|pnpm test/.test(s))).toBe(false);
   });
 
-  it("runs pnpm test's projects in a matrix of seven shards, never stopping the others", () => {
-    expect(job("test")).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6, 7\]$/m);
+  it("runs pnpm test's projects in a matrix of 1 to the shard count, never stopping the others", () => {
+    expect(SHARDS).toBeGreaterThan(1);
     expect(job("test")).toMatch(/^ {6}fail-fast: false$/m);
     const step = stepOf("test", /--shard=/);
-    expect(runOf(step)).toMatch(/^pnpm exec vitest run .*--shard=\$\{\{ matrix\.shard \}\}\/7$/);
+    expect(runOf(step)).toMatch(/^pnpm exec vitest run .*--shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/);
+    expect(Number(/\/(\d+)$/.exec(runOf(step))?.[1])).toBe(SHARDS);
     for (const project of String(scripts.test).match(/--project \S+/g) ?? [])
       expect(runOf(step)).toContain(project);
     expect(field(step, "RISA_CI_REPORT")).toContain("${{ matrix.shard }}");
@@ -217,7 +225,9 @@ describe("the CI workflow's jobs", () => {
 
   it("uploads both of a shard's reports as its own artifact, pass or fail", () => {
     const all = steps("test");
-    const upload = all.findIndex((s) => /uses: actions\/upload-artifact@/.test(s));
+    const upload = all.findIndex(
+      (s) => /uses: actions\/upload-artifact@/.test(s) && /name: reports-/.test(s),
+    );
     expect(upload).toBe(all.length - 1);
     const step = all[upload] ?? "";
     expect(field(step, "if")).toBe("always()");
@@ -367,7 +377,8 @@ describe("the CI workflow's verdict", () => {
     const shards = steps("test");
     const first = shards.find((s) => /--shard=/.test(s)) ?? "";
     const rerun = shards.find((s) => /pnpm exec vitest run \$files/.test(s)) ?? "";
-    const shardUpload = shards.find((s) => /uses: actions\/upload-artifact@/.test(s)) ?? "";
+    const shardUpload =
+      shards.find((s) => /uses: actions\/upload-artifact@/.test(s) && /name: reports-/.test(s)) ?? "";
     expect(field(download, "pattern")).toBe(
       (field(shardUpload, "name") ?? "").replace("${{ matrix.shard }}", "*"),
     );
@@ -378,7 +389,7 @@ describe("the CI workflow's verdict", () => {
     expect(field(writer, "VERDICT_REPORT")).toBe(landed(field(first, "RISA_CI_REPORT") ?? ""));
     expect(field(writer, "VERDICT_RERUN")).toBe(landed(field(rerun, "RISA_CI_REPORT") ?? ""));
     expect(field(writer, "VERDICT_REPORT")).not.toBe(field(writer, "VERDICT_RERUN"));
-    expect(field(writer, "VERDICT_SHARDS")).toBe("7");
+    expect(field(writer, "VERDICT_SHARDS")).toBe(String(SHARDS));
   });
 
   it("hands the writer the static job's log, which keeps its checks' exit code (RISA-1541)", () => {
@@ -392,6 +403,24 @@ describe("the CI workflow's verdict", () => {
     expect(field(logUpload, "path")).toBe("${{ runner.temp }}/ci-reports/");
     expect(field(writer, "STATIC_LOG")).toBe("${{ runner.temp }}/ci-reports/static/static.log");
     expect(field(writer, "TEST_OUTCOME")).toBe("${{ needs.test.result }}");
+  });
+
+  it("hands the writer shard 1's file-to-tier map, its own artifact, never a reports-* one", () => {
+    const list = stepOf("test", /vitest list --filesOnly/);
+    const upload = stepOf("test", /name: tier-map/);
+    const step = stepOf("test", /--shard=/);
+    for (const s of [list, upload]) expect(field(s, "if")).toBe("matrix.shard == 1");
+    for (const project of runOf(step).match(/--project \S+/g) ?? []) expect(runOf(list)).toContain(project);
+    const file = field(upload, "path") ?? "";
+    expect(runOf(list)).toContain(`--json="${file.replace("${{ runner.temp }}", "$RUNNER_TEMP")}"`);
+    for (const job of ["static", "test"])
+      for (const s of steps(job).filter((x) => /name: reports-/.test(x)))
+        expect(file.startsWith(field(s, "path") ?? "")).toBe(false);
+    const fetch = stepOf("verdict", /name: tier-map/);
+    expect(field(fetch, "uses")).toMatch(/^actions\/download-artifact@/);
+    expect(field(fetch, "pattern")).toBeUndefined();
+    expect(steps("verdict").indexOf(fetch)).toBeLessThan(steps("verdict").indexOf(writer));
+    expect(field(writer, "VERDICT_PROJECTS")).toBe(`${field(fetch, "path")}/${basename(file)}`);
   });
 
   it("hands the writer a failure when the static job or any shard failed, and the static job's outcome", () => {
@@ -803,12 +832,19 @@ describe("a verdict from the shards' reports", () => {
     for (const d of dirs.splice(0)) removeTemp(d);
   });
 
-  /** The writer run as the verdict job runs it: each shard's reports in reports/ and reruns/. */
+  /**
+   * The writer run as the verdict job runs it: each shard's reports in reports/ and
+   * reruns/, FILES (path: text) written in its checkout first.
+   */
   const write = (
-    /** @type {{ reports: any[], reruns?: any[], env: Record<string, string>, list?: boolean }} */ o,
+    /** @type {{ reports: any[], reruns?: any[], env: Record<string, string>, list?: boolean, files?: Record<string, string> }} */ o,
   ) => {
     const dir = tempDir("risa-verdict-");
     dirs.push(dir);
+    for (const [path, text] of Object.entries(o.files ?? {})) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
     /** @type {Record<string, string[]>} */ const paths = { reports: [], reruns: [] };
     for (const [kind, list] of /** @type {const} */ ([
       ["reports", o.reports],
@@ -895,6 +931,59 @@ describe("a verdict from the shards' reports", () => {
     expect(broken.kind).toBe("file");
     expect(broken.failed.unnamedJobs).toEqual(["static"]);
     expect(buildVerdict({ ...base, ...flaky, shards: 3 }).kind).toBe("file");
+  });
+
+  it("is time when a passing run's tier total is over its ceiling, naming the files that grew; else green", () => {
+    const C = "loops/c.test.mjs";
+    const table = {
+      ceiling: 120,
+      tiers: { "core:unit": { ceiling: 50 } },
+      files: { [A]: 10, [B]: 20, [C]: 5 },
+    };
+    const map = JSON.stringify([
+      { file: A, projectName: "core:unit" },
+      { file: B, projectName: "core:unit" },
+      { file: C, projectName: "tooling:unit" },
+    ]);
+    /** A passing shard's report, each file run for its seconds. */
+    const timed = (/** @type {Record<string, number>} */ secs) => ({
+      testResults: Object.entries(secs).map(([name, s]) => ({
+        name,
+        status: "passed",
+        startTime: 1000,
+        endTime: 1000 + s * 1000,
+        assertionResults: [{ fullName: `${name} runs`, status: "passed" }],
+      })),
+    });
+    /** The writer over a passing run of SECS, the table in its checkout, and the map unless WITHMAP is false. */
+    const run = (/** @type {Record<string, number>} */ secs, withMap = true) =>
+      write({
+        reports: [timed(secs)],
+        env: {
+          CHECK_OUTCOME: "success",
+          STATIC_OUTCOME: "success",
+          ...(withMap ? { VERDICT_PROJECTS: "map.json" } : {}),
+        },
+        files: { "ci/test-times.json": JSON.stringify(table), "map.json": map },
+      });
+    const verdicts = [
+      run({ [A]: 12, [B]: 45, [C]: 100 }),
+      run({ [A]: 12, [B]: 30, [C]: 100 }),
+      run({ [A]: 12, [B]: 45 }, false),
+    ];
+    expect(verdicts.map((v) => v.kind)).toEqual(["time", "green", "green"]);
+    expect(verdicts[0].time.jobs).toEqual(["test"]);
+    expect(verdicts[0].time.breaches).toEqual([
+      expect.objectContaining({
+        job: "test",
+        measure: "core:unit",
+        seconds: 57,
+        verdict: "fail",
+        armed: true,
+      }),
+    ]);
+    expect(verdicts[0].time.breaches[0].detail.slice(1)).toEqual([`+25 s  45 s  ${B}`, `+2 s  12 s  ${A}`]);
+    expect(releasePasses(verdicts[0], "unit", SHA).pass).toBe(false);
   });
 
   it("names the failed job test or static from the static job's outcome, else the tier's first job", () => {

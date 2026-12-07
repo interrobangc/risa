@@ -25,15 +25,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { listHubRecords, putHubRecord } from "./hub-kinds.mjs";
-import { thisMachine } from "./live-backend.mjs";
-import { lockHolder, releaseLock, takeLock } from "./state-tender.mjs";
+import { listHubRecords, putHubRecord } from "../hub-kinds.mjs";
+import { thisMachine } from "../live-backend.mjs";
+import { lockHolder, releaseLock, takeLock } from "../state-tender.mjs";
 
 export const KIND = "lander";
 
 /** WAVE is another machine's: its name is `machine`. */
 export class OtherMachine extends Error {
-  constructor(/** @type {string} */ machine, /** @type {string} */ topic) {
+  machine: string;
+  constructor(machine: string, topic: string) {
     super(`the ${topic} wave runs on ${machine}; change it there`);
     this.name = "OtherMachine";
     this.machine = machine;
@@ -42,26 +43,28 @@ export class OtherMachine extends Error {
 
 /** The topic's lock is held by a live process `pid`. */
 export class LockBusy extends Error {
-  constructor(/** @type {string} */ topic, /** @type {number} */ pid) {
+  pid: number;
+  constructor(topic: string, pid: number) {
     super(`the ${topic} lander lock is held by pid ${pid}; run again`);
     this.name = "LockBusy";
     this.pid = pid;
   }
 }
 
-/** @typedef {import("./hub-kinds.mjs").HubKindOpts} HubOpts */
+export type HubOpts = import("../hub-kinds.mjs").HubKindOpts;
 
-const waveKey = (/** @type {string} */ project, /** @type {string} */ topic) => `${project}/${topic}`;
-const backKey = (/** @type {string} */ project, /** @type {string} */ topic) => `${project}/${topic}/back`;
+const waveKey = (project: string, topic: string) => `${project}/${topic}`;
+const backKey = (project: string, topic: string) => `${project}/${topic}/back`;
 
-const byKey = (/** @type {string} */ key, /** @type {HubOpts} */ opts) =>
+const byKey = (key: string, opts: HubOpts) =>
   listHubRecords({ kind: KIND, ...opts }).find((r) => r.key === key)?.record ?? null;
 
-/** The topic's wave record, or null. @param {string} project @param {string} topic @param {HubOpts} [opts] */
-export const readWave = (project, topic, opts = {}) => byKey(waveKey(project, topic), opts);
+/** The topic's wave record, or null. */
+export const readWave = (project: string, topic: string, opts: HubOpts = {}) =>
+  byKey(waveKey(project, topic), opts);
 
-/** Replace the topic's wave record. @param {Record<string, any>} wave @param {HubOpts} [opts] */
-export function writeWave(wave, opts = {}) {
+/** Replace the topic's wave record. */
+export function writeWave(wave: Record<string, any>, opts: HubOpts = {}) {
   return putHubRecord({
     kind: KIND,
     key: waveKey(wave.project, wave.topic),
@@ -71,18 +74,15 @@ export function writeWave(wave, opts = {}) {
   });
 }
 
-/** The project's wave records (no requests). @param {string} project @param {HubOpts} [opts] */
-export function listWaves(project, opts = {}) {
+/** The project's wave records (no requests). */
+export function listWaves(project: string, opts: HubOpts = {}) {
   return listHubRecords({ kind: KIND, ...opts })
     .filter((r) => r.key.startsWith(`${project}/`) && !r.key.endsWith("/back"))
     .map((r) => r.record);
 }
 
 /** Throws OtherMachine unless WAVE is MACHINE's. */
-export function ownWave(
-  /** @type {Record<string, any>} */ wave,
-  /** @type {string} */ machine = thisMachine(),
-) {
+export function ownWave(wave: Record<string, any>, machine: string = thisMachine()) {
   if (wave.machine !== machine) throw new OtherMachine(wave.machine, wave.topic);
   return wave;
 }
@@ -90,9 +90,25 @@ export function ownWave(
 /**
  * Write the request to hand the topic's wave back: the wave's number and start time, the why,
  * who and when. The wave's machine applies it when it names the current wave.
- * @param {{ project: string, topic: string, wave: number, startedAt: string, why: string, by: string, now?: number } & HubOpts} a
  */
-export function askBack({ project, topic, wave, startedAt, why, by, now = Date.now(), ...opts }) {
+export function askBack({
+  project,
+  topic,
+  wave,
+  startedAt,
+  why,
+  by,
+  now = Date.now(),
+  ...opts
+}: {
+  project: string;
+  topic: string;
+  wave: number;
+  startedAt: string;
+  why: string;
+  by: string;
+  now?: number;
+} & HubOpts) {
   const at = new Date(now).toISOString();
   return putHubRecord({
     kind: KIND,
@@ -103,17 +119,20 @@ export function askBack({ project, topic, wave, startedAt, why, by, now = Date.n
   });
 }
 
-/** The topic's hand-back request, or null. @param {string} project @param {string} topic @param {HubOpts} [opts] */
-export const readBack = (project, topic, opts = {}) => byKey(backKey(project, topic), opts);
+/** The topic's hand-back request, or null. */
+export const readBack = (project: string, topic: string, opts: HubOpts = {}) =>
+  byKey(backKey(project, topic), opts);
 
 // ---- the machine's folder ------------------------------------------------------------
 
 /**
  * The lander folder: RISA_LANDER_DIR, else <main checkout>/.loops/.lander, the main checkout
  * read from CWD's git common dir.
- * @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} [opts]
  */
-export function landerDir({ env = process.env, cwd = process.cwd() } = {}) {
+export function landerDir({
+  env = process.env,
+  cwd = process.cwd(),
+}: { env?: NodeJS.ProcessEnv; cwd?: string } = {}) {
   if (env.RISA_LANDER_DIR) return resolve(env.RISA_LANDER_DIR);
   const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
     cwd,
@@ -125,13 +144,12 @@ export function landerDir({ env = process.env, cwd = process.cwd() } = {}) {
   return join(main, ".loops", ".lander");
 }
 
-/** @typedef {{ env?: NodeJS.ProcessEnv, cwd?: string }} DirOpts */
+export type DirOpts = { env?: NodeJS.ProcessEnv; cwd?: string };
 
-const markerFile = (/** @type {string} */ topic, /** @type {DirOpts} */ opts) =>
-  join(landerDir(opts), `${topic}.json`);
+const markerFile = (topic: string, opts: DirOpts) => join(landerDir(opts), `${topic}.json`);
 
-/** Write the topic's marker: `{ wave, startedAt }`. @param {string} topic @param {{ wave: number, startedAt: string }} marker @param {DirOpts} [opts] */
-export function writeMarker(topic, marker, opts = {}) {
+/** Write the topic's marker: `{ wave, startedAt }`. */
+export function writeMarker(topic: string, marker: { wave: number; startedAt: string }, opts: DirOpts = {}) {
   const file = markerFile(topic, opts);
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -139,8 +157,8 @@ export function writeMarker(topic, marker, opts = {}) {
   renameSync(tmp, file);
 }
 
-/** The topic's marker, or null. @param {string} topic @param {DirOpts} [opts] */
-export function readMarker(topic, opts = {}) {
+/** The topic's marker, or null. */
+export function readMarker(topic: string, opts: DirOpts = {}) {
   try {
     return JSON.parse(readFileSync(markerFile(topic, opts), "utf8"));
   } catch {
@@ -148,8 +166,8 @@ export function readMarker(topic, opts = {}) {
   }
 }
 
-/** Every marker on the machine; none with no folder (and none made). @param {DirOpts} [opts] */
-export function listMarkers(opts = {}) {
+/** Every marker on the machine; none with no folder (and none made). */
+export function listMarkers(opts: DirOpts = {}) {
   const dir = landerDir(opts);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
@@ -159,8 +177,8 @@ export function listMarkers(opts = {}) {
     .filter(Boolean);
 }
 
-/** Remove the topic's marker. @param {string} topic @param {DirOpts} [opts] */
-export function clearMarker(topic, opts = {}) {
+/** Remove the topic's marker. */
+export function clearMarker(topic: string, opts: DirOpts = {}) {
   try {
     unlinkSync(markerFile(topic, opts));
   } catch {
@@ -171,7 +189,7 @@ export function clearMarker(topic, opts = {}) {
 // ---- the lock ---------------------------------------------------------------------------
 
 /** When PID started (ms), from ps; null when it can't be read. */
-export function processStart(/** @type {number} */ pid) {
+export function processStart(pid: number): number | null {
   try {
     const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
@@ -184,18 +202,23 @@ export function processStart(/** @type {number} */ pid) {
   }
 }
 
-const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
  * FN under the topic's lock: taken, run, released in a finally (after FN's promise settles,
  * when it gives one). Held by a live process, it waits up to WAITMS, then throws LockBusy with
  * the pid. A holder that started after the lock was taken is a reused pid: the lock is taken.
- * @template T
- * @param {string} topic @param {() => T} fn
- * @param {{ waitMs?: number, startOf?: (pid: number) => number | null, pollMs?: number } & DirOpts} [opts]
- * @returns {T}
  */
-export function withLock(topic, fn, { waitMs = 0, startOf = processStart, pollMs = 200, ...dir } = {}) {
+export function withLock<T>(
+  topic: string,
+  fn: () => T,
+  {
+    waitMs = 0,
+    startOf = processStart,
+    pollMs = 200,
+    ...dir
+  }: { waitMs?: number; startOf?: (pid: number) => number | null; pollMs?: number } & DirOpts = {},
+): T {
   const file = join(landerDir(dir), `${topic}.lock`);
   mkdirSync(dirname(file), { recursive: true });
   const until = Date.now() + waitMs;
@@ -221,9 +244,9 @@ export function withLock(topic, fn, { waitMs = 0, startOf = processStart, pollMs
   let async = false;
   try {
     const out = fn();
-    if (out && typeof (/** @type {any} */ (out).then) === "function") {
+    if (out && typeof (out as any).then === "function") {
       async = true;
-      return /** @type {any} */ (Promise.resolve(out).finally(() => releaseLock(file)));
+      return Promise.resolve(out).finally(() => releaseLock(file)) as any;
     }
     return out;
   } finally {

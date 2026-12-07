@@ -4,6 +4,48 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **Messages addressed to a session:** `risa message <project> "<text>" --to <name>` addresses the project's backlog session, its coordinator or a session by name (`console` and `risa` refused): on this machine `--to backlog` files in the backlog session's own folder, never the coordinator's mailbox; through the store the name rides in the message's `session`. A project's config name now reaches its store name's mailbox, and the help names the 2000-character limit. A project does nothing. (RISA-1564, RISA-1810, RISA-1977, RISA-1839, RISA-1815, RISA-1833)
+- **Message keys on the hub:** `risa db keys --replace <machine> --key <public key>` replaces a machine's published message key; the hub gains the message protocol's columns, the `machine_keys` table and the read views `fleet_read.console_replies` and `fleet_read.console_activity` (`risa db migrate`). (RISA-1302)
+- **Signed sends on the hub:** with messages on the hub, every `risa message` send (this machine's and its own project's too) and every console message queued for another machine is signed with the machine's ed25519 key (`~/.risa/machine.key`, made on first send, 0600; `RISA_MACHINE_KEY` names another path) and sent through the outbox, the key published to the hub once first; a send whose key differs from the one the hub holds is refused, naming `risa db keys --replace`. Nothing changes until the messages cutover. A project does nothing. (RISA-1302, RISA-2309)
+
+## v0.15.1
+
+### Changes a project may need to act on
+
+- **Tier time ceilings in the CI verdict:** the time table gains a per-tier seconds ceiling, ratcheted on refresh, and a passing run whose tier total exceeds its ceiling now gets a `time` verdict that names the files that grew. A project does nothing. (RISA-2236)
+- **Stopped and finished checks:** a stopped check now keeps its whole output in `.loops/.check-last.log` and names only the running step's files as done. A tooling run whose files are done ends within `RISA_TOOLING_DONE_GRACE` with its report's result, but a run killed after that grace exits 1 if its output names an unhandled error. A project does nothing. (RISA-2396, RISA-1933)
+- **Stale slice records are named:** `slice-budget.ts` now names the stale slice records it skips, with a fourth CLI field and `--say`, and `new.sh`'s budget wait line lists them. A project can remove the records listed there. (RISA-2378)
+- **`slice-brief --commit` reads more Status forms:** it reads the slice's id from the plan's Status commit ids, including inline ids and range entries, skips a parenthetical on the Status label, and never reads a state table's ids. A project does nothing. (RISA-2394, RISA-2401)
+
+### Other changes
+
+- **Test selection for data files:** a diff to a JSON data file in a folder now runs the tests that name its path or import a module that names it, while JSON files under `loops/`, `ci/` or `bin/` keep their `runsScript` placement. A tooling run whose files are all done also waits up to four graces for its JSON report before stopping, and still fails without one. (RISA-2405, RISA-2407)
+- **Help tests follow option changes:** the slice check now runs the relevant help-text tests when a diff changes a command's option parsing or usage lines. (RISA-2393)
+- **Handed-off slices free their budget slot:** a handed-off, idle slice now counts as finished, including a stack slice whose only background work is its dev server. `new.sh` re-counts at each poll while waiting. (RISA-2380, RISA-2400, RISA-2403)
+- **Dev server detection:** `isDevServer` now also splits a step on `&`, `|` and `||`, and reads a serve only right after a job's first `--`. (RISA-2406)
+- **Twelve CI shards:** CI now uses twelve shards, from a refreshed table with tier ceilings. (RISA-2249)
+
+## v0.15.0
+
+### Changes a project may need to act on
+
+- **Log tails in the job list:** `job list --json --tail <n>` gives each job its log's last lines, and the help for `risa job list` names the flags. To get the lines, run `risa job list --json --tail <n>`. (RISA-2369)
+- **Unreadable filing-queue entries:** `risa card` now names an unreadable filing-queue entry it skipped. A project does nothing. (RISA-2387)
+- **Later filing of queued parts:** `risa card`'s later filing now tells a queued add or move from a filed one and never queues a part twice. A project does nothing. (RISA-2347)
+- **Later filing of items in progress:** `risa card`'s later filing now leaves an item that is in progress in another topic where it is. A project does nothing. (RISA-2346)
+- **Stale service units:** `risa service status` now flags a stale unit and names the restart. When a unit is flagged, use the restart it names. (RISA-2321)
+- **Service checkout comparison:** `service status` now compares the unit's checkout by real path. A project does nothing. (RISA-2386)
+- **Database reader access line:** the `pg_hba.conf` line from `risa db reader` now names the hub URL's database. A project does nothing. (RISA-2368)
+- **Waiting on asks and messages:** `backlog set waits=` now takes an ask or message id. To wait on either, pass its id to `backlog set waits=`. (RISA-2297)
+
+### Other changes
+
+- **Console mail routing:** a console message `to:backlog` now reaches the backlog session, and one `to:coordinator` reaches the coordinator's mailbox. (RISA-2383)
+- **Finding the landed merge:** the landing's split step now finds the merge of the landed tip off trunk's first-parent chain. (RISA-2356)
+- **Matching open splits:** the split step now matches an open split by its whole path. (RISA-2358)
+- **Fixture-copy rule:** the rule now skips non-computed object keys and member properties. (RISA-2345)
+- **Lander code moved:** the lander's model picker, store, exceptions, measure, wave plan and landing step moved into the dispatch folder. (RISA-2102)
+
 ## v0.14.0
 
 ### Other changes

@@ -3,7 +3,10 @@
 // project's own: RISA-1139, so its inbox session reaches its backlog session), and
 // this project's mailbox (the shape and both stores' codecs are messages.mjs's).
 //
-//   message <project> "<text>" [--session <s>]   send one; prints where it went
+//   message <project> "<text>" [--session <s>] [--to <name>]
+//                                                 send one; prints where it went; --to
+//                                                 addresses backlog, coordinator or a
+//                                                 session (send's)
 //   message --console                             file one signed console message, the
 //                                                 JSON object { id, to, text, sentAt, sig }
 //                                                 on stdin, for the session TO names
@@ -23,9 +26,13 @@
 // names this project's own only, and so is where a local send to itself goes: the
 // mailbox its backlog session's hook and `messages --wait` read, never an inbox
 // session's);
-// a store send appends to `<project>.messages.json` through the store module, or with
-// `messages` on the hub (live-backend.mjs) goes into the outbox and is drained to the hub
-// (outbox.mjs; queued, exit 0, while the hub can't serve). --wait
+// a store send appends to `<project>.messages.json` through the store module. With
+// `messages` on the hub (live-backend.mjs) every send to a project that reads the hub (one
+// routed through the store; one whose backlog runs here when its own config's `inbox` is
+// that live store, this project included), and every console
+// message queued for another machine is a signed envelope (envelope.mjs, the machine key
+// published to the hub once first) put in the outbox and drained to the hub (outbox.mjs;
+// queued, exit 0, while the hub can't serve). --wait
 // watches the mailbox folder and reads it on each change and every 15 s; where the
 // watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either).
 // While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the mailbox's
@@ -59,23 +66,35 @@
 // tender or the coordinator is gone at a read. --done takes any undone message.
 //
 // --console's `to` is a session's record name (sessions.mjs isSessionName; console-direct),
-// resolved by consoleTarget over the main checkout's records: `backlog` files in this
-// project's own mailbox, as before; a live record here, in that session's own
+// resolved by consoleTarget over the main checkout's records: `backlog` files in the
+// backlog session's own folder (messages.mjs backlogMailbox), which only it reads, and
+// `coordinator` in this project's mailbox, the one the coordinator reads (and the backlog
+// session while no coordinator is live) (RISA-2383: they were swapped and lost); a live record here, in that session's own
 // (messages.mjs sessionMailbox); an ended one is refused, naming it, unless the fleet
 // claims show another machine running its topic; `slice-<topic>-<n>` with no record while
 // `prd-<topic>` is live here is refused, naming `prd-<topic>` (a subagent slice has no
 // mailbox); any other name with no record here is queued to this project, by the store or
 // the hub's outbox as a store send is, carrying `session`, `via` and `console`, for
 // whichever machine runs the session to pick up (no store: refused).
-import { mkdirSync, readFileSync, watch } from "node:fs";
-import { join, resolve } from "node:path";
+//
+// The caller's mailbox (readerOf; direct-messaging): `messages`, `--wait` and `--done` read
+// the mailbox RISA_SESSION_NAME names: `backlog` the rules above (its own folder, then the
+// project mailbox), `coordinator`, `tender` (the reports it files) or no name the project mailbox, any other name its own
+// (messages.mjs sessionMailbox), never the project's. A watch prints each undone message
+// once per session: those not yet shown to it (messages.mjs isShownTo, by the session's
+// record name and `started`), stamping them shown (markShown); one shown and still undone
+// is not printed again, so a re-armed watch waits, and a later session is shown it again.
+// With no session record a watch takes the undelivered ones, as before.
+import { mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { age, tenderLive } from "./asks.mjs";
-import { ConfigError, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
-import { liveBackend } from "./live-backend.mjs";
+import { machineKey, signEnvelope } from "./envelope.mjs";
+import { defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
 import { MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
@@ -86,8 +105,10 @@ import {
   createMessage,
   listMessages,
   mailboxDir,
+  isShownTo,
   markDelivered,
   markDone,
+  markShown,
   newStoreId,
   isReport,
   leftToTender,
@@ -222,7 +243,45 @@ export function gather(main, env) {
   );
   const storeNames = names && [...new Set([...names, ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
   const own = { main, backlog: hasBacklog(main) };
-  return { self, machine, homes, peers, own, storeProjects: storeNames, store };
+  return {
+    self,
+    config,
+    configName: config.name,
+    machine,
+    homes,
+    peers,
+    own,
+    storeProjects: storeNames,
+    store,
+  };
+}
+
+/** The names `--to` refuses: projects, never a session (the console is reached by its own route). */
+const NOT_SESSIONS = new Set(["console", "risa"]);
+
+/**
+ * Checks `--to`'s TO: backlog, coordinator or a session's record name; `console` and
+ * `risa` refused. Throws a MessageError naming why. @param {string} to
+ */
+export function checkTo(to) {
+  if (NOT_SESSIONS.has(to))
+    throw new MessageError(
+      `not sent: --to names a session (backlog, coordinator or a session's name), and ${to} is a project's name`,
+    );
+  if (!isSessionName(to))
+    throw new MessageError(`not sent: --to must be a session's name (${SESSION_NAME_RULE})`);
+}
+
+/**
+ * The local mailbox a send to TO in the project whose main checkout is MAIN files in:
+ * `backlog` the backlog session's own folder, `coordinator` the project mailbox (OWN: this
+ * project's, so RISA_MESSAGES_DIR counts), any other name its own (sessionMailbox).
+ * @param {string} main @param {string} to @param {boolean} own @param {Record<string, string | undefined>} env
+ */
+function addressedBox(main, to, own, env) {
+  if (to === "backlog") return backlogMailbox(main);
+  if (to === "coordinator") return own ? ownMailbox(main, env) : mailboxDir(main);
+  return sessionMailbox(main, to, env);
 }
 
 /**
@@ -264,20 +323,80 @@ function backlogOwned(sessions, env) {
 }
 
 /**
+ * Whether PROJECT, routed ROUTE, reads its mail from the hub. A store route: the store the
+ * send goes through (FACTS.store) has `messages` on the hub. A local route (its backlog runs
+ * here): its own config (this project's, or the peer checkout's) names an `inbox` whose
+ * store has `messages` on the hub; with none (the machine's fallback store is not its) it
+ * never reads the hub.
+ * @param {string} project @param {Route} route
+ * @param {ReturnType<typeof gather>} facts @param {Record<string, string | undefined>} env
+ */
+function readsHub(project, route, facts, env) {
+  if (route.kind === "store") return !!facts.store && liveBackend(facts.store, "messages") === "hub";
+  if (route.kind !== "local") return false;
+  const config =
+    project === facts.self
+      ? facts.config
+      : loadConfig({ path: configIn(route.main) ?? join(route.main, CONFIG_NAME), env }).config;
+  const inbox = inboxStore(config);
+  return !!inbox && liveBackend(storeFor(inbox.repo, { env }), "messages") === "hub";
+}
+
+/**
  * Sends TEXT to PROJECT; returns the one line saying where it went. Throws a
- * MessageError when refused. A store send with `messages` on the hub goes through the
- * outbox (loops/outbox.mjs) instead of the store's queue file: put, then drained; the
- * hub down, it stays queued there. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
+ * MessageError when refused. PROJECT may be this project's config name: it is sent as its
+ * store name (RISA-1815). TO (`--to`; checkTo) addresses a session in it, kept as the
+ * record's `session`: locally filed by addressedBox, by the store or the outbox carried
+ * for the pickup. With no TO, the project's mailbox as before. With `messages` on the hub
+ * every send whose recipient reads the hub (readsHub: per recipient, a local one by its own
+ * config's `inbox`) is a signed envelope through the outbox (loops/outbox.mjs) instead of a
+ * mailbox file or the store's queue file: put, then drained; the hub down, it stays queued
+ * there. Any other is filed as before. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
  */
-export function send({ main, project, text, session = null, env = process.env, ...hubOpts }) {
+export function send({
+  main,
+  project: named,
+  text,
+  session = null,
+  to = null,
+  env = process.env,
+  ...hubOpts
+}) {
+  if (to != null) checkTo(to);
   const facts = gather(main, env);
+  const project = named === facts.configName ? facts.self : named;
   const route = routeFor(project, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: facts.self, machine: facts.machine, session };
+  // On the hub every send whose recipient reads the hub is a signed envelope through the
+  // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
+  // store's queue file. The pickup files it by its `session` (a coordinator's or a
+  // backlog-owned sender's note to its own project: `backlog`, as toBacklog files it).
+  const hubBound = readsHub(project, route, facts, env);
+  if (hubBound) {
+    const now = hubOpts.now ?? Date.now();
+    const addressed =
+      to ?? (project === facts.self && !isReport(text) && toBacklog(main, env) ? "backlog" : null);
+    const message = {
+      id: newStoreId(facts.machine, now),
+      from,
+      to: project,
+      text,
+      sentAt: new Date(now).toISOString(),
+      ...(addressed != null ? { session: addressed } : {}),
+    };
+    const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
+    return sendViaHub(message, home, { ...hubOpts, now, env });
+  }
+  if (route.kind === "local" && to != null) {
+    const dir = addressedBox(route.main, to, project === facts.self, env);
+    const m = createMessage(dir, { from, to: project, text, session: to });
+    return `sent ${m.id} to ${project} --to ${to} (this machine)`;
+  }
   if (route.kind === "local") {
     // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
     // from the live coordinator, a backlog-owned job or a backlog task session the backlog
@@ -300,9 +419,8 @@ export function send({ main, project, text, session = null, env = process.env, .
     to: project,
     text,
     sentAt: new Date(now).toISOString(),
+    ...(to != null ? { session: to } : {}),
   };
-  if (liveBackend(facts.store ?? {}, "messages") === "hub")
-    return sendViaHub(message, route.home, { ...hubOpts, now, env });
   /** @type {NonNullable<typeof facts.store>} */ (facts.store).write(
     file,
     (t) => appendQueue(t, message, file),
@@ -311,10 +429,50 @@ export function send({ main, project, text, session = null, env = process.env, .
   return `sent to ${project} through the inbox store (home: ${route.home ?? "no home yet"})`;
 }
 
+/** The marker beside the machine key: the public key the hub was last seen to hold. @param {string} path */
+const publishedMarker = (path) => `${path}.published`;
+
 /**
- * A store send with `messages` on the hub: MESSAGE into the outbox (refused past
- * MAX_QUEUED entries there for its project, or a bad text), then the outbox drained.
- * @param {{ id: string, to: string, text: string, sentAt: string } & Record<string, any>} message
+ * Publishes KEY's public key for MACHINE to the hub once (keys.publish; the marker file
+ * beside the key records it). The hub down: not marked, so a later send publishes it. A
+ * different key already on the hub: a MessageError naming it (replacing takes the user's word).
+ * @param {{ publicKey: string, path: string }} key @param {string} machine
+ * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
+ *   dir: string, now: number, env: Record<string, string | undefined> }} opts
+ */
+function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
+  const marker = publishedMarker(key.path);
+  let held = null;
+  try {
+    held = readFileSync(marker, "utf8").trim();
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+  }
+  if (held === key.publicKey) return;
+  const call = hub ?? defaultHub(env);
+  let r;
+  try {
+    r = viaHub(() => call("keys.publish", { machine, publicKey: key.publicKey }), {
+      log,
+      dir,
+      now,
+      kind: "messages",
+    });
+  } catch (e) {
+    throw new MessageError(
+      `not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`,
+      { cause: e },
+    );
+  }
+  if (!r.down) writeFileSync(marker, `${key.publicKey}\n`, { mode: 0o600 });
+}
+
+/**
+ * A send with `messages` on the hub: MESSAGE signed by this machine's key (envelope.mjs;
+ * the key published first, once), into the outbox (refused past MAX_QUEUED entries there
+ * for its project, or a bad text), then the outbox drained.
+ * @param {{ id: string, from: { project: string, machine: string, session?: string | null }, to: string,
+ *   text: string, sentAt: string } & Record<string, any>} message
  * @param {string | null} home
  * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
  *   outbox?: string, stateDir?: string, now: number, env: Record<string, string | undefined> }} opts
@@ -324,7 +482,9 @@ function sendViaHub(message, home, { outbox, ...opts }) {
   const queued = entries({ dir }).filter((e) => e.to === message.to);
   // appendQueue's checks (the text, the shape, MAX_QUEUED) over the outbox's queue.
   appendQueue(renderQueue(queued), message, `the outbox for ${message.to}`);
-  put(message, { dir });
+  const key = machineKey(opts.env);
+  publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
+  put(signEnvelope(message, key.privateKey), { dir });
   const r = drain({ dir, ...opts });
   const where = `(home: ${home ?? "no home yet"})`;
   return r.sent
@@ -391,7 +551,7 @@ export function fileConsole(dir, raw, { project, machine, now, session = null })
 }
 
 /**
- * @typedef {{ kind: "backlog" } | { kind: "session" } | { kind: "queue" }
+ * @typedef {{ kind: "backlog" } | { kind: "coordinator" } | { kind: "session" } | { kind: "queue" }
  *   | { kind: "refused", why: string }} ConsoleTarget
  */
 
@@ -410,6 +570,7 @@ const topicOf = (/** @type {string} */ name, /** @type {{ topic?: string } | nul
  */
 export function consoleTarget(to, { records, claimed }) {
   if (to === "backlog") return { kind: "backlog" };
+  if (to === "coordinator") return { kind: "coordinator" };
   const here = records.get(to);
   if (here?.live) return { kind: "session" };
   if (here) {
@@ -471,7 +632,9 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   if (target.kind !== "queue") {
     const { config } = loadConfig({ env });
     const self = { project: storeNameOf(config), machine: machineName(env), now: hubOpts.now };
-    if (target.kind === "backlog") return fileConsole(ownMailbox(main, env), raw, self);
+    if (target.kind === "backlog") return `${fileConsole(backlogMailbox(main), raw, self)} for backlog`;
+    if (target.kind === "coordinator")
+      return `${fileConsole(ownMailbox(main, env), raw, self)} for coordinator`;
     return `${fileConsole(sessionMailbox(main, signed.to, env), raw, { ...self, session: signed.to })} for ${signed.to}`;
   }
   const f = factsNow();
@@ -594,6 +757,27 @@ export const heldLine = (n) => `${n} reports with the tender`;
 export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live)";
 
 /**
+ * The sessions whose mail is the project mailbox's: the backlog session and the coordinator
+ * read it, and the tender marks done there the reports it files (tend.mjs).
+ */
+const PROJECT_READERS = new Set(["backlog", "coordinator", "tender"]);
+
+/**
+ * The caller's mailbox, from RISA_SESSION_NAME: `dir` the one it reads and marks done in
+ * (`backlog`, `coordinator`, `tender` or no name: the project mailbox; any other: its own,
+ * sessionMailbox), `who` the session a watch stamps shown (its name and its record's
+ * `started`; null with no name or no record).
+ * @param {string} main @param {NodeJS.ProcessEnv} env
+ * @returns {{ dir: string, who: { session: string, started: string } | null }}
+ */
+export function readerOf(main, env) {
+  const name = env.RISA_SESSION_NAME || "";
+  const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
+  const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
+  return { dir, who: name && started ? { session: name, started } : null };
+}
+
+/**
  * The caller's yield test: for the main backlog session, a check of whether a coordinator
  * is live now; for any other caller null (it never yields).
  * @param {string} main @param {NodeJS.ProcessEnv} env
@@ -617,8 +801,8 @@ export function readerTest(main, env) {
 }
 
 /**
- * Blocks until DIR holds an undelivered message, then prints them and marks them
- * delivered; with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing;
+ * Blocks until DIR holds an undone message not yet shown to WHO (isShownTo; WHO null: an
+ * undelivered one), then prints them and stamps them shown (markShown); with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing;
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
  * RISA_MESSAGES_POLL_MS sets the interval either way. A report left to the tender
@@ -629,8 +813,17 @@ export function readerTest(main, env) {
  * delivered and done.
  * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
+ * @param {{ session: string, started: string } | null} [who]
  */
-export async function waitForMessages(dir, env, yields = null, main = "", reads = null, own = null) {
+export async function waitForMessages(
+  dir,
+  env,
+  yields = null,
+  main = "",
+  reads = null,
+  own = null,
+  who = null,
+) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
   /** @type {(() => void) | null} */
@@ -669,7 +862,7 @@ export async function waitForMessages(dir, env, yields = null, main = "", reads 
       if (own && takeOwn(own)) return;
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
-        listMessages(dir, { now }).filter((m) => !m.deliveredAt),
+        listMessages(dir, { now }).filter((m) => !isShownTo(m, who)),
         main,
         env,
         now,
@@ -679,12 +872,17 @@ export async function waitForMessages(dir, env, yields = null, main = "", reads 
           console.log(YIELD_LINE);
           return;
         }
-        console.log(formatMessages(waiting, Date.now(), readConsoleKey()));
-        markDelivered(
+        // Stamped first: a message another reader took meanwhile is not printed twice.
+        const stamped = markShown(
           dir,
           waiting.map((m) => m.id),
+          who,
         );
-        return;
+        if (stamped.length) {
+          console.log(formatMessages(stamped, Date.now(), readConsoleKey()));
+          return;
+        }
+        continue;
       }
       let poll = set || (watcher ? WATCH_POLL_MS : POLL_MS);
       // A held report: wake at the earliest window's end (a few ms past, so it is over).
@@ -735,7 +933,7 @@ export function takeOwn(own, now = Date.now()) {
 async function messages(argv, main) {
   const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
-  const dir = ownMailbox(main);
+  const { dir, who } = readerOf(main, process.env);
   if (opts.done != null) {
     const m = markDone(dir, String(opts.done));
     console.log(`${m.id} done`);
@@ -750,7 +948,7 @@ async function messages(argv, main) {
       console.log(YIELD_LINE);
       return;
     }
-    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own);
+    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own, who);
     return;
   }
   const now = Date.now();
@@ -764,7 +962,7 @@ async function messages(argv, main) {
 }
 
 function message(argv, main) {
-  const { opts, rest } = parse(argv, ["session", "main"], ["console"]);
+  const { opts, rest } = parse(argv, ["session", "to", "main"], ["console"]);
   if (opts.console) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --console (the signed JSON object on stdin)`);
     // The shape first, so a bad one exits 1 before the config is read.
@@ -773,10 +971,12 @@ function message(argv, main) {
     console.log(consoleTo(main, raw));
     return;
   }
-  if (rest.length !== 2) fail(`usage: ${toolCmd.prd} message <project> "<text>" (quote the text)`);
+  if (rest.length !== 2)
+    fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
   const session = String(opts.session || process.env.RISA_SESSION || "") || null;
-  console.log(send({ main, project, text, session }));
+  const to = opts.to == null ? null : String(opts.to);
+  console.log(send({ main, project, text, session, to }));
 }
 
 if (isMain(import.meta.url)) {
