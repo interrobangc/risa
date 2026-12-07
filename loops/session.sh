@@ -14,8 +14,9 @@
 # which prompt a rotation renders; written blank on every start without it, so a
 # later session under the name never keeps an old role), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
-# release (a tender's or coordinator's: this tool folder's package.json version,
-# which a new release's cycle compares, release-cycle.mjs, RISA-1559),
+# release (every kind's: this tool folder's package.json version, which a new
+# release's cycle compares, release-cycle.mjs, RISA-1559, and tidy keeps while the
+# session lives; empty when it can't be read),
 # clearing rotating, ended and exit, and handedOff (bye.mjs: the worktrees and
 # branches a session handed off) on a fresh start, not a continued one (claude's
 # --continue or --resume, or --headless --resume), whose hand-off still stands
@@ -353,14 +354,12 @@ if [[ $kind == hotfix ]] && ! $headless; then
 fi
 session_field=${claude_session:+"session=$claude_session"}
 if $clear_session; then session_field=session=; fi
-# The release a tender or coordinator starts on (release-cycle.mjs, RISA-1559).
-release_field=""
-if [[ $kind == tender || $kind == coordinator ]]; then
-  bounded release "the record's release is left empty" \
-    node -e 'try { console.log(require(process.argv[1]).version ?? "") } catch {}' "$bin/../package.json" || true
-  release_field="release=$bounded_out"
-  start_step release
-fi
+# The release every session starts on (release-cycle.mjs, RISA-1559; tidy keeps a live
+# session's, RISA-2112).
+bounded release "the record's release is left empty" \
+  node -e 'try { console.log(require(process.argv[1]).version ?? "") } catch {}' "$bin/../package.json" || true
+release_field="release=$bounded_out"
+start_step release
 
 # A fresh start clears the record's handedOff (bye.mjs), so a new session under an
 # old name doesn't inherit what the last one handed off; a continued conversation
@@ -572,7 +571,7 @@ if $headless; then
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
   node "$bin/sessions.mjs" set "$name" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
-    dir="$(pwd -P)" rotating= ended= exit= bye= removing= lander= ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
+    dir="$(pwd -P)" rotating= ended= exit= bye= removing= lander= "$release_field" ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
     die "session.sh: $name started headless but its record wasn't written"
   release_claim "$wrapper_pid"
   exit 0

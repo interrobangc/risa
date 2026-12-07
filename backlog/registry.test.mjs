@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BacklogError } from "./format.mjs";
 import * as reg from "./registry.mjs";
+import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
 
 // The table before the registry (fictional rows), which the tooling refuses.
 const OLD = [
@@ -371,16 +372,35 @@ describe("the archive's rows", () => {
     row("e", { flags: ["done"] }),
   ];
 
-  it("moves only done rows, keeps one with a worktree, and drops the moved ones from After", () => {
+  it("moves only done rows, keeps one with a worktree, and keeps the moved ones in the stored After", () => {
     const x = reg.archiveDone(rows, new Set(["e"]));
     expect(topics(x.moved)).toEqual(["a", "c"]);
     expect(x.kept).toEqual(["e"]);
     expect(topics(x.rows)).toEqual(["b", "d", "e"]);
-    expect(x.rows[0].after).toEqual([]);
+    expect(x.rows[0].after).toEqual(["a", "c"]);
     expect(x.rows[1]).toBe(rows[3]);
     const again = reg.archiveDone(x.rows, new Set(["e"]));
     expect(again.moved).toEqual([]);
     expect(again.rows).toEqual(x.rows);
+    // prd list reads the archived topics out of After, as before the stored After kept them.
+    const archived = new Set(topics(x.moved));
+    expect(reg.withoutAfter(x.rows, archived).map((r) => r.after)).toEqual([[], [], []]);
+  });
+
+  it("still finds a held follow-on of an archived topic due its checkpoint (RISA-2112)", () => {
+    const followOn = row("f", { flags: ["hold"], after: ["a"] });
+    followOn.held = { date: "2026-01-02", why: `follows a: ${reg.CHECKPOINT_MARKER}` };
+    const x = reg.archiveDone([rows[0], followOn, row("g", { after: ["f"] })]);
+    expect(topics(x.moved)).toEqual(["a"]);
+    expect(dueCheckpoints(x.rows, topics(x.moved)).map((r) => r.topic)).toEqual(["f"]);
+  });
+
+  it("drops archived topics from the open rows' After that ask ranks, and leaves done rows out", () => {
+    const live = [row("b", { after: ["a", "d"] }), row("d"), row("e", { flags: ["done"] })];
+    expect(reg.openRowsOf(live, ["a"])).toEqual([
+      { topic: "b", after: ["d"] },
+      { topic: "d", after: [] },
+    ]);
   });
 
   it("adds the table to an archive without one, then appends to it, and reads it back", () => {

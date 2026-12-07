@@ -742,14 +742,14 @@ describe("the tidy: expiry and the archive (asks-relay-2)", () => {
   const rep = (now) => createAsk(dir, { kind: "report", topic: "demo", text: "Wave 1 landed.", now });
   const inArchive = () => readdirSync(join(dir, "archive")).sort();
 
-  it("expires a report filed 4 days ago, not one filed 2 days ago, and never a question", () => {
-    const old = rep(T - 4 * day);
-    const fresh = rep(T - 2 * day);
+  it("expires a report 2 days and a minute old, not one a day old, and never a question", () => {
+    const old = rep(T - 2 * day - 60_000);
+    const fresh = rep(T - day);
     const q = question({ now: T - 10 * day });
     expect(isExpired(old, T)).toBe(true);
     expect(isExpired(fresh, T)).toBe(false);
     expect(isExpired(q, T)).toBe(false);
-    expect(expireReports(dir, { now: T, days: 3 }).map((a) => a.id)).toEqual([old.id]);
+    expect(expireReports(dir, { now: T, days: 2 }).map((a) => a.id)).toEqual([old.id]);
     expect(getAsk(dir, old.id)).toMatchObject({ doneAt: new Date(T).toISOString(), expired: true });
     expect(getAsk(dir, fresh.id).doneAt).toBeNull();
     expect(getAsk(dir, q.id).doneAt).toBeNull();
@@ -807,10 +807,10 @@ describe("the tidy: expiry and the archive (asks-relay-2)", () => {
     const old = rep(T - 5 * day);
     const answered = question({ now: T - 3 * day });
     answerAsk(dir, answered.id, "1", { now: T - 2 * day });
-    const first = tidyAsks(dir, { now: T, reportDays: 3, archiveDays: 1 });
+    const first = tidyAsks(dir, { now: T, reportDays: 2, archiveDays: 1 });
     expect(first.expired.map((a) => a.id)).toEqual([old.id]);
     expect(first.archived.map((a) => a.id)).toEqual([answered.id]);
-    expect(tidyAsks(dir, { now: T, reportDays: 3, archiveDays: 1 })).toEqual({ expired: [], archived: [] });
+    expect(tidyAsks(dir, { now: T, reportDays: 2, archiveDays: 1 })).toEqual({ expired: [], archived: [] });
     // The expired report moves a day after it expired.
     expect(tidyAsks(dir, { now: T + day + hour }).archived.map((a) => a.id)).toEqual([old.id]);
   });
@@ -933,7 +933,8 @@ describe("asks as the report-review tool (RISA-1703)", () => {
   const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;
   const HOUR = 3_600_000;
   /** `asks <args>` run directly against the temp asks dir, with an empty sessions folder. */
-  const asksCli = (/** @type {string[]} */ ...args) => {
+  const asksCli = (/** @type {string[]} */ ...args) => asksCliWith({}, ...args);
+  const asksCliWith = (/** @type {Record<string, string>} */ env, /** @type {string[]} */ ...args) => {
     const r = runGroup(process.execPath, [ASK_MJS, "asks", ...args], {
       encoding: "utf8",
       limit: 60,
@@ -943,6 +944,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
         RISA_SESSIONS_DIR: join(dir, "..", "sessions"),
         RISA_CLOCK_FILE: "",
         RISA_ASK_REPORT_DAYS: "",
+        ...env,
       },
     });
     expect(r.stderr).toBe("");
@@ -985,6 +987,19 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     });
     return { q, old, tryIt, forced, routine };
   };
+
+  it("RISA_ASK_REPORT_DAYS sets the report expiry over the default", () => {
+    const old = createAsk(dir, {
+      kind: "report",
+      topic: "demo",
+      text: "Wave 1 is ready.",
+      now: Date.now() - 72 * HOUR,
+    });
+    const tidy = (/** @type {Record<string, string>} */ env) =>
+      JSON.parse(asksCliWith(env, "--tidy", "--json")).expired;
+    expect(tidy({ RISA_ASK_REPORT_DAYS: "5" })).toEqual([]);
+    expect(tidy({})).toEqual([old.id]);
+  });
 
   it("groups each ask and knows the superseded landing report, by the tidy's own rules", () => {
     const { q, tryIt, forced, routine } = batch();

@@ -41,7 +41,7 @@
 //                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
 //   asks --tidy [--json]              the tidy (asks.mjs tidyAsks), as the dispatcher's tick runs
-//                                     it: reports filed over RISA_ASK_REPORT_DAYS (3) days ago,
+//                                     it: reports filed over RISA_ASK_REPORT_DAYS (2) days ago,
 //                                     or on a done topic (a registry row flagged done, or an
 //                                     archived one; never `upstream`), expire (dismissed,
 //                                     `expired: true`), and so does an orchestrator's landing
@@ -591,7 +591,8 @@ async function gatherFacts(dir) {
 }
 
 /**
- * MAIN's open registry rows (not done), each its topic and `after`, read through the
+ * MAIN's open registry rows (not done), each its topic and `after` less the archived
+ * topics (`openRowsOf`; the archive read as the backlog is), read through the
  * backlog's home (the inbox store's copy with `inbox.planning`, else the main checkout's
  * file); none for a missing backlog or an old-format one. Both modules load lazily (see
  * gatherFacts).
@@ -599,12 +600,21 @@ async function gatherFacts(dir) {
  * @returns {Promise<{ topic: string, after?: string[] }[]>}
  */
 async function openRows(main) {
-  const { parseRegistry } = await import("../backlog/registry.mjs");
-  const { backlogText } = await import("../backlog/backlog-home.mjs");
-  const text = backlogText(loadConfig().config, main);
+  const { archivedRowsOf, openRowsOf, parseRegistry } = await import("../backlog/registry.mjs");
+  const { archiveText, backlogText } = await import("../backlog/backlog-home.mjs");
+  const { config } = loadConfig();
+  const text = backlogText(config, main);
   const reg = text === null ? null : parseRegistry(text);
   if (reg?.format !== "new") return [];
-  return reg.rows.filter((r) => !r.flags.includes("done")).map((r) => ({ topic: r.topic, after: r.after }));
+  /** @type {string[]} */
+  let archived = [];
+  try {
+    const a = archiveText(config, main);
+    archived = a === null ? [] : archivedRowsOf(a).map((r) => r.topic);
+  } catch {
+    // An unreadable archive: no topic read as archived (a row may then rank as blocked).
+  }
+  return openRowsOf(reg.rows, archived);
 }
 
 async function asks(argv) {

@@ -20,27 +20,33 @@
 //     HUB defaults to defaultHub(env), CONFIG to the config this process loads
 //     (RISA_CONFIG, as land.sh's lib.sh sets it), STORE to targetOf's.
 //
-//   node land-fence.mjs check --branch <b> [--main <main checkout>]
+//   node landing/land-fence.ts check --branch <b> [--main <main checkout>]
 //       prints the line and exits 1 when not ok, 0 otherwise; 2 on a usage error or a
 //       config that doesn't load. --main is taken as cross-gate.mjs takes it, and unused.
-import { isMain } from "./is-main.mjs";
-import { ConfigError, branchKinds, loadConfig } from "./config.mjs";
-import { targetOf } from "./fleet-digest.mjs";
-import { HubDown, HubOld } from "./hub-db.mjs";
-import { defaultHub, liveBackend, thisMachine } from "./live-backend.mjs";
+import { isMain } from "../is-main.mjs";
+import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
+import { targetOf } from "../fleet-digest.mjs";
+import { HubDown, HubOld } from "../hub-db.mjs";
+import { defaultHub, liveBackend, thisMachine } from "../live-backend.mjs";
 
-/** Whether E says the hub can't serve: HubDown or HubOld. @param {unknown} e */
-const unserved = (e) =>
-  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
+/** Whether E says the hub can't serve: HubDown or HubOld. */
+const unserved = (e: unknown) =>
+  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name);
 
-/**
- * The landing check: { ok, line }, LINE empty when ok.
- * @param {{ branch: string, env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any,
- *   store?: { read?: (file: string, opts?: { fetch?: boolean }) => string | null },
- *   config?: Record<string, any> }} opts
- * @returns {{ ok: boolean, line: string }}
- */
-export function check({ branch, env = process.env, hub, store, config }) {
+/** The landing check: { ok, line }, LINE empty when ok. */
+export function check({
+  branch,
+  env = process.env,
+  hub,
+  store,
+  config,
+}: {
+  branch: string;
+  env?: NodeJS.ProcessEnv;
+  hub?: (op: string, args?: any) => any;
+  store?: { read?: (file: string, opts?: { fetch?: boolean }) => string | null };
+  config?: Record<string, any>;
+}): { ok: boolean; line: string } {
   const pass = { ok: true, line: "" };
   const cfg = config ?? loadConfig({ env }).config;
   const topic = branchKinds(cfg).nameOf(branch, "prd");
@@ -73,20 +79,17 @@ export function check({ branch, env = process.env, hub, store, config }) {
   };
 }
 
-/**
- * The CLI: what it prints and its exit code.
- * @param {string[]} argv
- * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [io]
- * @returns {{ out: string, code: number }}
- */
-export function run(argv, { env = process.env, hub } = {}) {
+/** The CLI: what it prints and its exit code. */
+export function run(
+  argv: string[],
+  { env = process.env, hub }: { env?: NodeJS.ProcessEnv; hub?: (op: string, args?: any) => any } = {},
+): { out: string; code: number } {
   const [verb, ...rest] = argv;
-  /** @type {Record<string, string>} */
-  const opts = {};
+  const opts: Record<string, string> = {};
   for (let i = 0; i < rest.length; i++)
     if (rest[i].startsWith("--")) opts[rest[i].slice(2)] = rest[++i] ?? "";
   if (verb !== "check" || !opts.branch)
-    return { out: "usage: land-fence.mjs check --branch <b> [--main <main checkout>]\n", code: 2 };
+    return { out: "usage: land-fence.ts check --branch <b> [--main <main checkout>]\n", code: 2 };
   let config;
   try {
     config = loadConfig({ env }).config;
