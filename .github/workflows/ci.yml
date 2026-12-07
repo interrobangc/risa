@@ -82,7 +82,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Full history and its tags: docs:headings finds the newest v* tag reachable
         # from HEAD (`git tag --merged HEAD`) and reads the docs at it (`git show`);
-        # lines:check finds HEAD's merge-base with origin/main.
+        # lines:check and modules:check find HEAD's merge-base with origin/main.
         with:
           fetch-depth: 0
       # pnpm's version is package.json's packageManager (exact).
@@ -99,7 +99,7 @@ jobs:
           log="$RUNNER_TEMP/ci-reports/static/static.log"
           mkdir -p "$(dirname "$log")"
           set +e
-          (pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm lines:check && pnpm typecheck && pnpm contexts) 2>&1 | tee "$log"
+          (pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm typecheck && pnpm contexts) 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
           echo "static checks exit code: $code" >> "$log"
           exit "$code"

@@ -14,6 +14,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -306,6 +307,35 @@ describe("session.sh's permission mode (RISA-1391)", () => {
     expect(plan(["--permission-mode", "plan", "a prompt"], { RISA_MACHINE_CONFIG: machine }).status).toBe(0);
     expect(args().filter((a) => a === "--permission-mode")).toHaveLength(1);
     expect(mode()).toBe("plan");
+  });
+});
+
+describe("session.sh's temp folder (RISA-2522)", () => {
+  const stubEnv = () =>
+    Object.fromEntries(
+      readFileSync(join(state, "env"), "utf8")
+        .split("\n")
+        .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+    );
+
+  it("gives claude TMPDIR and CLAUDE_CODE_TMPDIR at <RISA_TMP_ROOT>/<name>, made 0700", () => {
+    const tmpRoot = join(root, "tmp-root");
+    const r = session(project, { RISA_TMP_ROOT: tmpRoot });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const dir = join(tmpRoot, "inbox");
+    expect(stubEnv()).toMatchObject({ TMPDIR: dir, CLAUDE_CODE_TMPDIR: dir });
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  });
+
+  it("one it can't make leaves the inherited TMPDIR and says so", () => {
+    const blocked = join(root, "tmp-blocked");
+    writeFileSync(blocked, "a file, not a folder");
+    const r = session(project, { RISA_TMP_ROOT: blocked });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain(`couldn't make ${join(blocked, "inbox")}`);
+    expect(stubEnv().TMPDIR).toBe(env.TMPDIR);
+    expect(stubEnv().CLAUDE_CODE_TMPDIR).toBe(env.CLAUDE_CODE_TMPDIR);
   });
 });
 

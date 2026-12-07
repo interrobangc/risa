@@ -1163,6 +1163,24 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
     expect(scriptTests(["loops/prd.sh"], RUNS, [], arm, HELPERS).tests).toEqual(["loops/serve-run.test.mjs"]);
   });
 
+  it("a test reading a changed script's source through a path constant runs it, an arm's change too; a string naming it stays left to CI (RISA-2486)", () => {
+    const reads = {
+      file: "loops/lease.test.mjs",
+      text: 'const PRD_SH = ROOT + "/loops/prd.sh";\nexpect(readFileSync(PRD_SH, "utf8")).toMatch(/lease\\)/);\n',
+    };
+    const names = {
+      file: "loops/lease-note.test.mjs",
+      text: 'expect(r.stderr).toContain("loops/prd.sh");\n',
+    };
+    const tests = [...RUNS, reads, names];
+    expect(scriptTests(["loops/prd.sh"], tests, [], edit(4), HELPERS)).toEqual({
+      mode: "narrow",
+      tests: ["loops/lease.test.mjs", "loops/serve-run.test.mjs"],
+      unnamed: [],
+      mentioned: [{ script: "loops/prd.sh", count: 1 }],
+    });
+  });
+
   it("a bin/risa change lists the tests copying it by its parts or faking a risa that calls prd.sh", () => {
     const tests = [
       {

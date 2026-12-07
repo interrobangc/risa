@@ -1,0 +1,474 @@
+// arms-checkout.ts: the glue of the checkout commands that were prd.sh's arms
+// (ddd-command-router-1-3-2): serve, dev-sync, check and sync, each a function of the command map's
+// shape (commands.ts). None copies the bash library: serve and dev-sync start the library's own
+// function (serve_stack, dev_sync) in a fresh bash, since landing, the browser checks and
+// recovery call the same functions and their locks (the backlog lock, the typegen lock) stay one
+// copy; check's and sync's own steps are TypeScript, and the library's helpers they share with
+// landing (unsynced_clear, checked_file, check_base, slice_own_changes; trunk_lists,
+// trunk_unquarantined, trunk_drift, trunk_list_taken, unsynced_safe, relink_types) run as children.
+//
+// The records (loops/arms-checkout.test.mjs, loops/arms-check.test.mjs and
+// loops/arms-sync.test.mjs, their golden files under sample-project/) hold what each starts and
+// prints to what the bash arm did.
+import { spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
+import { constants } from "node:os";
+import { basename, join } from "node:path";
+import type { Command, Start } from "./commands.ts";
+import { LOOPS_DIR, hereName } from "./here.ts";
+import type { Env, Here } from "./here.ts";
+import { getValue } from "./config.mjs";
+import { onPath } from "./host.mjs";
+import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
+
+/**
+ * The library runner's options: whether the function sits in unsynced.sh too, and whether the
+ * arm read its answer (`x=$(fn …)`, or `fn … || die`), where bash runs the function with errexit
+ * off: a failing command inside it doesn't end it (slice_own_changes's grep finding nothing).
+ */
+interface Lib {
+  unsynced?: boolean;
+  read?: boolean;
+}
+
+/**
+ * A fresh bash's arguments running the bash library's function FN with ARGS, as prd.sh ran
+ * its arms: under the strict options, lib.sh (and unsynced.sh when asked) sourced from this
+ * release's loops/ folder, the Node on PATH as its setup set it, then the function. The
+ * environment handed on already has that Node first and wrote its line: `use_node`'s own
+ * line would be a second, so its stderr goes.
+ */
+function libArgv(fn: string, args: string[], lib: Lib = {}): string[] {
+  const q = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
+  const sources = [`source ${q(`${LOOPS_DIR}/lib.sh`)}`];
+  if (lib.unsynced) sources.push(`source ${q(`${LOOPS_DIR}/unsynced.sh`)}`);
+  const call = lib.read ? `${fn} "$@" || exit $?` : `${fn} "$@"`;
+  const script = ["set -euo pipefail", ...sources, "use_node 2> /dev/null || true", call].join("\n");
+  return ["bash", "-c", script, `${LOOPS_DIR}/prd.sh`, ...args];
+}
+
+/** Starts the library's function FN with ARGS in this process's place, with ENV; its code. */
+export function startLib(start: Start, fn: string, args: string[], env: Env, lib: Lib = {}): number {
+  const bash = onPath("bash", env);
+  if (!bash) return refuse("risa: bash: command not found", 127);
+  return start(bash, libArgv(fn, args, lib), env);
+}
+
+/** A child's exit code as bash gives it: its own, 128 + a signal's number, or 127 when it didn't run. */
+function codeOf(r: { error?: Error; status: number | null; signal: NodeJS.Signals | null }): number {
+  if (r.error) return 127;
+  if (r.status !== null) return r.status;
+  return 128 + (r.signal ? (constants.signals[r.signal] ?? 0) : 0);
+}
+
+/** How a child runs: its stdin's text (else inherited) and whether its stdout is read or passed on. */
+interface Io {
+  input?: string;
+  stdout?: "pipe" | "inherit";
+}
+
+/** Runs FILE ARGS as a child in DIR with ENV, stderr passed on: its code and its stdout (trailing newlines dropped). */
+function run(file: string, args: string[], dir: string, env: Env, io: Io = {}) {
+  const r = spawnSync(file, args, {
+    cwd: dir,
+    env,
+    input: io.input,
+    stdio: [io.input === undefined ? "inherit" : "pipe", io.stdout ?? "pipe", "inherit"],
+    encoding: "utf8",
+  });
+  return { status: codeOf(r), out: (r.stdout ?? "").replace(/\n+$/, "") };
+}
+
+/**
+ * Runs the library's function FN with ARGS as a child in DIR with ENV: its stdout read (or
+ * passed on), its stderr passed on. With no bash on PATH: startLib's line, and 127.
+ */
+export function libChild(fn: string, args: string[], dir: string, env: Env, lib: Lib = {}, io: Io = {}) {
+  const bash = onPath("bash", env);
+  if (!bash) return { status: refuse("risa: bash: command not found", 127), out: "" };
+  const [, ...rest] = libArgv(fn, args, lib);
+  return run(bash, rest, dir, env, io);
+}
+
+/** serve: the library's serve_stack with the arguments as typed. */
+const serve: Command = (_word, args, h, start) => startLib(start, "serve_stack", args, handedOn(h));
+
+/** dev-sync: at most one branch name; the library's dev_sync with it, or an empty one. */
+const devSync: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  if (args.length > 1) return refuse("dev-sync: at most one branch name");
+  return startLib(start, "dev_sync", [args[0] ?? ""], env);
+};
+
+/** check --times [--since D]: the start of the times module on the check log, from any checkout. */
+function checkTimes(args: string[], h: Here, env: Env, start: Start): number {
+  let since = "";
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--times") continue;
+    if (args[i] !== "--since") return refuse("check --times takes only --since <date>");
+    since = args[i + 1] ?? "";
+    if (!since) return refuse("check --since needs a date");
+    i++;
+  }
+  const log = folder(env, "RISA_CHECK_LOG", ".check-times.log", h);
+  return startNode(start, "check-times.mjs", ["--log", log, ...(since ? ["--since", since] : [])], env);
+}
+
+/** A temp file's name as mktemp makes it, the file itself gone (the capped mark); "" when none could be made. */
+function cappedMark(env: Env): string {
+  try {
+    const mark = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-check-capped.`);
+    rmdirSync(mark);
+    return mark;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The check's run in the worktree DIR, as the bash arm's subshell: `use_node` there, then the
+ * check hook's steps and test files and the budget's expected time as quiet children, then the
+ * lease script's `run check` with stdio inherited; its exit code.
+ */
+function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
+  const sub: Env = { ...env };
+  if (!useNode(dir, h.main, sub)) return 1;
+  sub.RISA_CHECK_CAPPED = p.capped;
+  const hook = join(LOOPS_DIR, "check-hook.sh");
+  const hookArgs = [p.mode, p.base, p.tooling, ...p.own.split(/[ \t\n]+/).filter(Boolean)];
+  const quiet = (file: string, args: string[]): string =>
+    (
+      spawnSync(file, args, { cwd: dir, env: sub, stdio: ["inherit", "pipe", "ignore"], encoding: "utf8" })
+        .stdout ?? ""
+    ).replace(/\n+$/, "");
+  const steps = quiet(hook, ["--steps", ...hookArgs]);
+  const files = quiet(hook, ["--files", ...hookArgs]);
+  const branch = run("git", ["branch", "--show-current"], dir, sub).out;
+  const expect = quiet("node", [
+    join(LOOPS_DIR, "check-budget.mjs"),
+    "--expect",
+    "1",
+    "--mode",
+    p.mode,
+    "--branch",
+    branch,
+    "--worktree",
+    basename(dir),
+    "--log",
+    folder(sub, "RISA_CHECK_LOG", ".check-times.log", h),
+    "--steps",
+    steps,
+    "--files",
+    files,
+  ]);
+  const lease = join(LOOPS_DIR, "lease.sh");
+  const label = `pnpm check${p.mode ? ` (${p.mode})` : ""}`;
+  const runner = [join(LOOPS_DIR, "check-run.sh"), p.mode, p.why, "--", hook, ...hookArgs];
+  const r = spawnSync(lease, ["run", "check", "--label", label, "--", ...runner], {
+    cwd: dir,
+    env: {
+      ...sub,
+      RISA_CHECK_STEPS: steps,
+      RISA_CHECK_FILES: files,
+      RISA_LEASE_EXPECT: expect,
+      RISA_LEASE_PRIORITY: p.priority,
+    },
+    stdio: "inherit",
+  });
+  return codeOf(r);
+}
+
+/** What the check runs on: the plan's mode, tooling flag and own-tests words, the base, the why, the lease priority, the capped mark. */
+interface Plan {
+  mode: string;
+  tooling: string;
+  own: string;
+  base: string;
+  why: string;
+  priority: string;
+  capped: string;
+}
+
+/**
+ * check: the bash arm's steps in its order. `--times` prints the check log's summary; else,
+ * in a `.loops` worktree with a clean tree, the mode (full; quick; slice on a slice branch),
+ * the plan's three lines, the header, the lease run, then the failure line and code, or the
+ * passing record and its line.
+ */
+const check: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  if (` ${args.join(" ")} `.includes(" --times ")) return checkTimes(args, h, env, start);
+  const name = hereName(h.dir, h.loops);
+  if (!name) return refuse(`run ${configText(h, "tool.prd")} check inside a .loops worktree`);
+  const dir = `${h.loops}/${name}`;
+  let quick = false;
+  let why = "";
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== "--quick")
+      return refuse(`check: unknown argument ${args[i]} (--quick "<why>"; --times [--since <date>])`);
+    quick = true;
+    why = args[i + 1] ?? "";
+    if (!why || why.startsWith("-")) return refuse(`check --quick needs a reason: --quick "<why>"`);
+    i++;
+  }
+  const clear = libChild("unsynced_clear", [dir], h.dir, env, { unsynced: true }, { stdout: "inherit" });
+  if (clear.status !== 0) return clear.status;
+  const git = (gitArgs: string[], io: Io = {}) => run("git", ["-C", dir, ...gitArgs], h.dir, env, io);
+  if (git(["status", "--porcelain"]).out !== "")
+    return refuse("commit your changes first: the check is recorded against a commit");
+  const record = libChild("checked_file", [dir], h.dir, env, { read: true });
+  if (record.status !== 0) return record.status;
+  const branch = () => git(["branch", "--show-current"]).out;
+  let asked = "full";
+  if (quick) asked = branch().startsWith(h.prefixes.slice) ? "slice" : "quick";
+  const based = libChild("check_base", [dir, asked], h.dir, env, { read: true });
+  if (based.status !== 0) return based.status;
+  const base = based.out;
+  const diff = git(["diff", "--name-only", base, "HEAD"]);
+  if (diff.status !== 0) return refuse(`check: git couldn't list the changes since ${base}, so no check ran`);
+  let changed = diff.out;
+  if (asked === "slice") {
+    const own = libChild(
+      "slice_own_changes",
+      [dir, base],
+      h.dir,
+      env,
+      { read: true },
+      { input: `${changed}\n` },
+    );
+    if (own.status !== 0)
+      return refuse(`check: git couldn't list the slice's own changes since ${base}, so no check ran`);
+    changed = own.out;
+  }
+  const planArgs = ["--mode", asked, "--repo", dir, "--base", base, "--head", "HEAD"];
+  const plan = run("node", [join(LOOPS_DIR, "check-plan.mjs"), ...planArgs], h.dir, env, {
+    input: `${changed}\n`,
+  });
+  if (plan.status !== 0) return refuse("check: the check plan (check-plan.mjs) failed, so no check ran");
+  const [mode = "", tooling = "", own = ""] = plan.out.split("\n").map((l) => l.trim());
+  if (!mode) return refuse("check: the check plan (check-plan.mjs) gave no mode, so no check ran");
+  rmSync(record.out, { force: true });
+  put(1, `The ${mode} check of the diff since ${base.slice(0, 7)}${why ? ` (${why})` : ""}.\n`);
+  if (tooling !== "0")
+    put(1, "The diff touches the tooling: the tooling tests join after the project's check.\n");
+  const hotfix = String(getValue(h.config, "branches.prefixes.hotfix").value ?? "");
+  const on = branch();
+  const priority = on.startsWith(h.prefixes.prd) || on.startsWith(hotfix) ? "1" : "";
+  const capped = cappedMark(env);
+  const rc = leaseRun(dir, h, env, { mode, tooling, own, base, why, priority, capped });
+  const cappedText = capped && existsSync(capped) ? " --capped" : "";
+  if (capped) rmSync(capped, { force: true });
+  if (rc) {
+    put(
+      2,
+      `${mode} check failed (exit ${rc}) on ${git(["rev-parse", "--short", "HEAD"]).out}: no passing record written\n`,
+    );
+    return rc;
+  }
+  const head = git(["rev-parse", "HEAD"]).out;
+  if (mode === "quick" || mode === "slice") {
+    writeFileSync(record.out, `${head} quick ${base}${cappedText} ${why}\n`);
+    put(1, `quick check passed on ${git(["rev-parse", "--short", "HEAD"]).out} (${branch()}): ${why}\n`);
+  } else {
+    writeFileSync(record.out, `${head} full${cappedText}\n`);
+    put(1, `pnpm check passed on ${git(["rev-parse", "--short", "HEAD"]).out} (${branch()})\n`);
+  }
+  return 0;
+};
+
+/** A bash exit under errexit (`set -e`, or `die`): the code the command ends with. */
+class Exit {
+  code: number;
+  constructor(code: number) {
+    this.code = code;
+  }
+}
+
+/** A step's code, as errexit takes it: a failure ends the command with it. */
+function must(code: number): void {
+  if (code !== 0) throw new Exit(code);
+}
+
+/** `die`: TEXT on stderr, and the command ends with 1. */
+function die(text: string): never {
+  throw new Exit(refuse(text));
+}
+
+/** Words as bash's unquoted expansion splits them. */
+const words = (text: string): string[] => text.split(/[ \t\n]+/).filter(Boolean);
+
+/** A config value as `config_get` prints it; its "no value" line and exit 1 when it has none (errexit). */
+function need(h: Here, key: string): string {
+  if (getValue(h.config, key).value === undefined) throw new Exit(refuse(`risa.json: no value for ${key}`));
+  return configText(h, key);
+}
+
+/** `out=$(git ARGS 2>&1)`: git run in DIR with ENV, its stdout and stderr read as one, in their order. */
+function merged(args: string[], dir: string, env: Env): string {
+  const tmp = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-sync.`);
+  const path = join(tmp, "out");
+  const fd = openSync(path, "w");
+  try {
+    spawnSync("git", args, { cwd: dir, env, stdio: ["inherit", fd, fd] });
+  } finally {
+    closeSync(fd);
+  }
+  const out = readFileSync(path, "utf8").replace(/\n+$/, "");
+  rmSync(tmp, { recursive: true, force: true });
+  return out;
+}
+
+const PLAN_SYNC = join(LOOPS_DIR, "../backlog/plan-sync.mjs");
+const shown: Io = { stdout: "inherit" };
+
+/**
+ * sync: the bash arm's steps in its order. In a prd, plan or hotfix branch's worktree, after
+ * the unsynced-merge clear and the plan files' retry, one of four outcomes from the library's
+ * helpers: up to date; the trunk's CI lists merged; no merge needed (a fast-forward, or the
+ * lists' own commit); a full merge, the moved plan files set aside and restored. Then the
+ * types relink.
+ */
+const sync: Command = (_word, args, h) => {
+  const env = handedOn(h);
+  try {
+    return syncIn(args, h, env);
+  } catch (e) {
+    if (e instanceof Exit) return e.code;
+    throw e;
+  }
+};
+
+function syncIn(args: string[], h: Here, env: Env): number {
+  const name = hereName(h.dir, h.loops);
+  if (!name) return refuse(`run ${configText(h, "tool.prd")} sync inside a PRD's worktree`);
+  const dir = `${h.loops}/${name}`;
+  const git = (gitArgs: string[], io: Io = {}) => run("git", ["-C", dir, ...gitArgs], h.dir, env, io);
+  const read = (r: { status: number; out: string }): string => {
+    must(r.status);
+    return r.out;
+  };
+  const node = (file: string, nodeArgs: string[], io: Io = shown) =>
+    run("node", [file, ...nodeArgs], h.dir, env, io);
+  const lib = (fn: string, libArgs: string[], unsynced = false, io: Io = {}) =>
+    libChild(fn, libArgs, h.dir, env, { unsynced, read: true }, io);
+  const branch = read(git(["branch", "--show-current"]));
+  const prefix = (kind: string) => String(getValue(h.config, `branches.prefixes.${kind}`).value ?? "");
+  const [prd, plan, hotfix] = [prefix("prd"), prefix("plan"), prefix("hotfix")];
+  if (![prd, plan, hotfix].some((p) => branch.startsWith(p)))
+    return refuse(`${branch} isn't a ${prd}, ${plan} or ${hotfix} branch`);
+  must(libChild("unsynced_clear", [dir], h.dir, env, { unsynced: true }, shown).status);
+  const before = read(git(["rev-parse", "HEAD"]));
+  let force = false;
+  if (args[0] === "--force") force = true;
+  else if (args[0])
+    return refuse(`sync: unknown option ${args[0]} (--force merges even when dev's changes don't need it)`);
+  const topic = branch.slice(branch.indexOf("/") + 1);
+  const trunk = env.TRUNK || configText(h, "branches.trunk");
+  const stored = git(["rev-parse", "--path-format=absolute", "--git-path", `risa-plans/${topic}.base`]);
+  if (isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
+  const lists = read(lib("trunk_lists", [branch]));
+  const unquarantined = read(lib("trunk_unquarantined", [branch]));
+  const ciLists = ["paths.brakeList", "paths.quarantine"].flatMap((key) => {
+    const v = getValue(h.config, key).value;
+    return v === undefined ? [] : [Array.isArray(v) ? v.join("\n") : String(v)];
+  });
+  const say = (text: string) => put(1, `${text}\n`);
+  const planSync = (verb: string) => must(node(PLAN_SYNC, [verb, topic, dir]).status);
+
+  /** sync_merge: the trunk merged into the branch; a CI list taken earlier takes the trunk's side. */
+  const merge = (message: string, moved = ""): void => {
+    const out = merged(["-C", dir, "merge", "--no-ff", "--no-commit", "-m", message, trunk], h.dir, env);
+    if (git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status !== 0) {
+      say(out);
+      if (moved) planSync("drop");
+      die(`the merge of ${trunk} into ${branch} didn't start`);
+    }
+    if (moved) {
+      must(git(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...words(moved)], shown).status);
+      planSync("restore");
+    }
+    for (const f of ciLists)
+      if (lib("trunk_list_taken", [branch, f], false, shown).status === 0)
+        must(git(["checkout", trunk, "--", f], shown).status);
+    if (isFile(join(dir, "CHANGELOG.md")))
+      must(node(join(LOOPS_DIR, "sync-changelog.mjs"), ["apply", dir]).status);
+    if (git(["diff", "--name-only", "--diff-filter=U"]).out) {
+      say(out);
+      die(`the merge of ${trunk} into ${branch} stopped on conflicts: resolve them and commit`);
+    }
+    must(git(["commit", "-q", "--no-edit"], shown).status);
+  };
+
+  /** sync_aside: the plan files the trunk moved to the store and the branch still tracks, set aside. */
+  const aside = (): string => {
+    const plans = need(h, "paths.plans");
+    const files = ["prd", "plan", "history"].map((kind) => `${plans}/${topic}-${kind}.md`);
+    if (!git(["diff", "--name-only", "--diff-filter=D", `HEAD...${trunk}`, "--", ...files]).out) return "";
+    return read(node(PLAN_SYNC, ["aside", topic, dir, trunk], {}));
+  };
+
+  const relink = (): number => libChild("relink_types", [dir, before], h.dir, env, {}, shown).status;
+  const drift = lib("trunk_drift", [branch]).out;
+  if (!drift && !lists) {
+    say(`${branch} is up to date with ${trunk} (only backlog commits are newer, if any)`);
+  } else if (!drift) {
+    merge(`chore(${topic}): merge ${trunk} into ${branch} (CI lists)`);
+    say(`Merged ${trunk}'s CI lists into ${branch} (nothing else but backlog commits). No recheck needed`);
+  } else if (!force && !unquarantined && lib("unsynced_safe", [branch, trunk], true, shown).status === 0) {
+    // A branch whose own commits have all landed is fast-forwarded level (RISA-1592).
+    if (git(["merge-base", "--is-ancestor", branch, trunk]).status === 0) {
+      const moved = aside();
+      if (git(["merge", "-q", "--ff-only", trunk], shown).status !== 0) {
+        if (moved) planSync("drop");
+        die(`the fast-forward of ${branch} to ${trunk} failed`);
+      }
+      if (moved) planSync("restore");
+      say(`${branch} had nothing unlanded: fast-forwarded it to ${trunk}. No recheck needed`);
+      return relink();
+    }
+    if (lists) {
+      must(git(["checkout", trunk, "--", ...words(lists)], shown).status);
+      const commit = [
+        "commit",
+        "-q",
+        "-m",
+        `chore(${topic}): take ${trunk}'s CI lists`,
+        "--",
+        ...words(lists),
+      ];
+      must(git(commit, shown).status);
+      say(`Took ${trunk}'s CI lists (${words(lists).join(",")}) into ${branch}`);
+    }
+    say(
+      `${branch} needs no merge: ${trunk}'s changes share no file with it and bring nothing risky. No recheck needed (${configText(h, "tool.prd")} sync --force merges anyway, when you need that code)`,
+    );
+  } else {
+    if (!force && unquarantined)
+      say(
+        `${trunk} took ${words(unquarantined).join(",")} out of quarantine and changed it since ${branch} last merged: merging`,
+      );
+    const moved = aside();
+    merge(`chore(${topic}): merge ${trunk} into ${branch}`, moved);
+    say(
+      `Merged ${trunk} into ${branch}. If seeds or migrations changed: ${configText(h, "commands.datastoreReset")}. Then: ${configText(h, "tool.prd")} check`,
+    );
+  }
+  return relink();
+}
+
+/** Each command's name (its route entry's) to its function. */
+export const checkoutArms: [string, Command][] = [
+  ["serve", serve],
+  ["dev-sync", devSync],
+  ["check", check],
+  ["sync", sync],
+];

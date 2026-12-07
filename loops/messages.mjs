@@ -435,6 +435,50 @@ export function markShown(dir, ids, who, now = Date.now()) {
   return stamped;
 }
 
+// ---- drop notices (direct-messaging slice 9) ----
+
+/** The session a notice from Risa itself is sent from: never answered, and never noticed when dropped. */
+export const RISA_SENDER = "risa";
+
+/** The address MESSAGE was sent to: its project, and `--to <session>` when it names one. @param {any} message */
+const addressOf = (message) => `${message.to}${message.session ? ` --to ${message.session}` : ""}`;
+
+/**
+ * The notice for MESSAGE dropped unread for REASON (US 6): a message from PROJECT on MACHINE,
+ * `from.session` RISA_SENDER, to MESSAGE's sender (its `from` project, its session as the
+ * address when it has one), `inReplyTo` MESSAGE's id, the text naming the address and the
+ * reason. A console message's notice is a row to project `console` (as a reply is), linked to
+ * the console's id. Its id is MESSAGE's with `-dropped`, so a notice made twice is one notice.
+ * A dropped notice (`from.session` RISA_SENDER) makes none: one LOG line, and null.
+ * @param {any} message @param {string} reason
+ * @param {{ project: string, machine: string, now?: number, log?: (line: string) => void }} by
+ */
+export function dropNotice(
+  message,
+  reason,
+  { project, machine, now = Date.now(), log = (line) => void process.stderr.write(`${line}\n`) },
+) {
+  const address = addressOf(message);
+  if (message?.from?.session === RISA_SENDER) {
+    log(
+      `messages: notice ${message.id} to ${address} was dropped unread (${reason}); a dropped notice makes no notice`,
+    );
+    return null;
+  }
+  const console = message.via === "console";
+  const session = console ? message.from?.session || "console" : (message.from?.session ?? null);
+  const text = `Your message ${message.id} to ${address}, sent ${message.sentAt}, was dropped unread: ${reason}`;
+  return {
+    id: `${message.id}-dropped`,
+    from: { project, machine, session: RISA_SENDER },
+    to: console ? "console" : message.from.project,
+    ...(session ? { session } : {}),
+    inReplyTo: console ? (message.console?.id ?? message.id) : message.id,
+    text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text,
+    sentAt: new Date(now).toISOString(),
+  };
+}
+
 // ---- reports left to the tender ----
 
 /** How long a report message is left to a live tender, in minutes (RISA_REPORT_MIN). */

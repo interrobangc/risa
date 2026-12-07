@@ -8,8 +8,8 @@
 //   at         when the turn ended (ISO)
 //   head       the worktree's HEAD (`git -C <cwd> rev-parse HEAD`), or null
 //   text       the turn's last assistant message
-//   final      whether it is the slice's hand-off: its first non-blank line is
-//              `Hand-off: slice <n>` (isFinal)
+//   final      whether it is the slice's hand-off: one of its first five non-blank
+//              lines is `Hand-off: slice <n>` (isFinal)
 //
 // It acts only for the record of RISA_SESSION_NAME in RISA_SESSIONS_DIR when that is a
 // headless slice (`slice-<topic>-<n>`) whose `sessionId` is the input's `session_id`. A
@@ -30,7 +30,7 @@
 // What marks it `final` (RISA-1411): a SubagentHandback report always; a text report
 // only with no background work still out (backgroundOut: a background command, a
 // Monitor or an async agent with no task notification yet), and, unless it opens
-// `Hand-off: slice <n>`, with a commit past prd/<topic> or a check result (the
+// `Hand-off: slice <n>` (isFinal), with a commit past prd/<topic> or a check result (the
 // worktree's `*-checked` marker). A non-final report never overwrites a final hand-off
 // newer than the slice's last commit, as for a headless slice.
 // `head` is the slice worktree's (<main>/.loops/<topic>-<n>), `sessionId` the agent's id.
@@ -42,18 +42,34 @@ import { dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { readRecord } from "./sessions.mjs";
 
-/** Whether TEXT is slice N's final hand-off: its first non-blank line `Hand-off: slice <n>`. Pure. */
+/** How many non-blank lines isFinal reads for the hand-off line (RISA-2464). */
+const HEADER_LINES = 5;
+
+/**
+ * Whether TEXT is slice N's final hand-off: a line `Hand-off: slice <n>` (heading marks,
+ * bold, case and trailing punctuation aside) among its first five non-blank lines, so a
+ * short preamble before it still counts (RISA-2464). Pure.
+ */
 export function isFinal(/** @type {unknown} */ text, /** @type {number | string} */ n) {
   if (typeof text !== "string") return false;
-  const first = text.split("\n").find((l) => l.trim() !== "");
-  if (first === undefined) return false;
-  const line = first
+  const want = `hand-off: slice ${String(n).trim()}`;
+  return text
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .slice(0, HEADER_LINES)
+    .some((l) => headerLine(l) === want);
+}
+
+/** LINE without its heading marks, bold and trailing punctuation, lower-cased. Pure. */
+const headerLine = (/** @type {string} */ line) =>
+  line
+    .trim()
+    .replace(/^#+\s*/, "")
+    .replace(/^(\*\*|__)(.*)\1$/, "$2")
     .trim()
     .replace(/[.!:;,]+$/, "")
     .trim()
     .toLowerCase();
-  return line === `hand-off: slice ${String(n).trim()}`;
-}
 
 /** Slice N's hand-off file in the main checkout MAINDIR. Pure. */
 export const handoffPath = (
@@ -321,7 +337,7 @@ export function runSubagentHandoff(
 
 /**
  * Whether a subagent's text report REPORT (no SubagentHandback) is its hand-off (RISA-1411):
- * no background work out in its transcript TEXT, and it opens `Hand-off: slice <n>` or its
+ * no background work out in its transcript TEXT, and it carries `Hand-off: slice <n>` near its top or its
  * worktree TREE has a commit past prd/<topic> or a check result (a `*-checked` marker in
  * its git dir). A git that can't answer counts as a commit: the stop then reads as before.
  */

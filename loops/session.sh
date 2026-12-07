@@ -541,6 +541,22 @@ memory_sync() {
 memory_sync start
 start_step memory
 
+# The session's temp folder (RISA-2522), RISA_SESSION_TMP: <root>/<name>, the root
+# RISA_TMP_ROOT else ~/.risa/tmp, the one path the Claude settings allow (README,
+# _Session temp files_), so no session waits on a prompt to write /tmp. Claude gets it
+# as TMPDIR and as CLAUDE_CODE_TMPDIR (its own scratchpad) at the exec below, or
+# through its settings headless (headless.mjs); this script's own steps keep the
+# inherited TMPDIR. Made 0700, as Claude Code asks of its folder; one that can't be
+# made leaves claude the inherited ones and says so.
+session_tmp=${RISA_TMP_ROOT:-$HOME/.risa/tmp}/$name
+if mkdir -p "$session_tmp" 2> /dev/null && chmod 700 "$session_tmp" 2> /dev/null; then
+  export RISA_SESSION_TMP=$session_tmp
+else
+  unset RISA_SESSION_TMP
+  echo "session.sh: couldn't make $session_tmp; $name keeps the inherited temp folder" >&2
+fi
+start_step tmp
+
 # Headless: the background launch, then the record from what it printed, and done.
 if $headless; then
   if $resume; then
@@ -590,7 +606,8 @@ RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at
   { node "$1" release "$2" "$RISA_CLAIM_PID" 2> /dev/null || true; } &&
   echo $$ > "${12}" && start_step record && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
-  shift 17 && export RISA_SESSION_PID=$$ && exec "$@"' _ \
+  shift 17 && export RISA_SESSION_PID=$$ &&
+  { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
   "$bin/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$claude_bin" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)

@@ -1,10 +1,10 @@
 // The done flag `pnpm prd rm` writes for a finished PRD, against
 // rotate-fixture.mjs's throwaway repo.
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup } from "./test-temp.mjs";
 import {
   git,
   plan,
@@ -485,76 +485,5 @@ Intro.
     git(main, "worktree", "unlock", join(loops, "lck"));
     expect(run("rm.sh", ["lck", "--force"]).status).toBe(0);
     expect(existsSync(record)).toBe(false);
-  });
-});
-
-// RISA-2110: a headless slice idles after its hand-off; removing its worktree ends its live session.
-describe("removing a slice worktree ends its headless slice session", () => {
-  const STOP_STUB = `#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$STOP_CALLS"
-[[ $1 != stop ]] || exit "\${STOP_CODE:-0}"
-`;
-  /** A slice/w/<n> worktree with nothing past dev; its session record, when given, live or not. */
-  const slice = (n, rec) => {
-    git(main, "worktree", "add", "-q", "-b", `slice/w/${n}`, join(loops, `w-${n}`), "dev");
-    if (!rec) return;
-    mkdirSync(sessions, { recursive: true });
-    writeFileSync(
-      join(sessions, `slice-w-${n}.json`),
-      JSON.stringify({ kind: "slice", headless: "true", ...rec }),
-    );
-  };
-  const liveRec = () => {
-    const child = spawnGroup("sleep", ["600"], { stdio: "ignore" });
-    return { pid: child.pid, started: new Date().toISOString(), bgId: "ab12cd34", configDir: "" };
-  };
-  const rm = (n, extra = {}) => {
-    const dir = testTempDir("rm-slice-stub-");
-    const bin = join(dir, "claude-stub");
-    writeFileSync(bin, STOP_STUB);
-    chmodSync(bin, 0o755);
-    const calls = join(dir, "calls");
-    const r = runGroup("bash", [join(main, "loops/rm.sh"), `w-${n}`], {
-      cwd: main,
-      encoding: "utf8",
-      env: { ...env, RISA_CLAUDE_BIN: bin, STOP_CALLS: calls, ...extra },
-    });
-    const stops = existsSync(calls)
-      ? readFileSync(calls, "utf8")
-          .split("\n")
-          .filter((l) => l.startsWith("stop"))
-      : [];
-    return { ...r, stops };
-  };
-
-  it("stops a live record once through claude stop, records its end, and removes the worktree", () => {
-    slice(5, liveRec());
-    const r = rm(5);
-    expect(r.status).toBe(0);
-    expect(r.stops).toEqual(["stop ab12cd34"]);
-    expect(r.stdout).toContain("rm: ended slice-w-5's session");
-    expect(JSON.parse(readFileSync(join(sessions, "slice-w-5.json"), "utf8")).ended).toBeTruthy();
-    expect(existsSync(join(loops, "w-5"))).toBe(false);
-  });
-
-  it("removes the worktree with no record or a dead one, stopping nothing", () => {
-    slice(6);
-    slice(7, { pid: 999_999, started: "2026-01-01T00:00:00Z", bgId: "dead0000" });
-    for (const n of [6, 7]) {
-      const r = rm(n);
-      expect(r.status).toBe(0);
-      expect(r.stops).toEqual([]);
-      expect(existsSync(join(loops, `w-${n}`))).toBe(false);
-    }
-    expect(JSON.parse(readFileSync(join(sessions, "slice-w-7.json"), "utf8")).ended).toBeUndefined();
-  });
-
-  it("removes the worktree when the stop fails, saying so in one line", () => {
-    slice(8, liveRec());
-    const r = rm(8, { STOP_CODE: "1" });
-    expect(r.status).toBe(0);
-    expect(r.stops).toEqual(["stop ab12cd34"]);
-    expect(r.stderr.split("\n").filter((l) => l.includes("slice-w-8"))).toHaveLength(1);
-    expect(existsSync(join(loops, "w-8"))).toBe(false);
   });
 });

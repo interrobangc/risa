@@ -53,6 +53,7 @@
         "loops/lease.sh",
         "loops/line-limit.mjs",
         "loops/lint-rules.mjs",
+        "loops/new-modules.ts",
         "loops/package-diff.mjs",
         "loops/prd-commands.mjs",
         "loops/project-check.mjs",
@@ -68,6 +69,8 @@
       "name": "commands",
       "purpose": "The risa front door and its worktree commands: prd.sh, new, rm, ls, stacks, status, recovery and cleanup.",
       "modules": [
+        "loops/arms-base.ts",
+        "loops/arms-checkout.ts",
         "loops/arms.ts",
         "loops/browser.sh",
         "loops/cli.ts",
@@ -321,6 +324,7 @@
         "loops/sessions/activity.ts",
         "loops/sessions/planner-model.ts",
         "loops/sessions/tend-inbox.ts",
+        "loops/sessions/tend-waiting.ts",
         "loops/slice-context.mjs",
         "loops/slice-handoff.mjs",
         "loops/slice-session.mjs",
@@ -365,6 +369,7 @@
       "name": "test-support",
       "purpose": "Modules only tests use: test setup and limits, temp folders, fixture repos and the file finders that copy modules into them.",
       "modules": [
+        "loops/arms-record.ts",
         "loops/config-fixture.mjs",
         "loops/dispatch-fixture.mjs",
         "loops/git-init.mjs",

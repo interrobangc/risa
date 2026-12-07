@@ -21,7 +21,7 @@ import { BRANCH, StoreError, storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
 import { runHook } from "./context.mjs";
-import { readerTest, waitForMessages } from "./message.mjs";
+import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {
   BACKOFF_MAX_SEC,
   SESSION_KEEP_MS,
@@ -231,12 +231,15 @@ describe("two parts of one message, picked up and read at the home", () => {
   };
   /** The texts a note carries, in the order it gives them. */
   const textsIn = (/** @type {string} */ note) => [...note.matchAll(/: (part \d of 2)$/gm)].map((m) => m[1]);
-  /** One `messages --wait` run in this process: what it printed. */
-  const waitOnce = async (/** @type {(() => boolean) | null} */ reads = null) => {
+  /** One `messages --wait` run in this process (as WHO, a session by its record): what it printed. */
+  const waitOnce = async (
+    /** @type {(() => boolean) | null} */ reads = null,
+    /** @type {{ session: string, started: string } | null} */ who = null,
+  ) => {
     const lines = [];
     const log = vi.spyOn(console, "log").mockImplementation((l) => void lines.push(String(l)));
     try {
-      await waitForMessages(mailboxDir(main), { RISA_MESSAGES_POLL_MS: "5" }, null, main, reads);
+      await waitForMessages(mailboxDir(main), { RISA_MESSAGES_POLL_MS: "5" }, null, main, reads, null, who);
     } finally {
       log.mockRestore();
     }
@@ -283,11 +286,14 @@ describe("two parts of one message, picked up and read at the home", () => {
   it("messages --wait reads each pass's part in order, and a part it read isn't printed again", async () => {
     send("part 1 of 2");
     take();
-    const first = await waitOnce();
+    // The backlog session's own wait (readerOf): the hook then skips what it was shown (RISA-1670).
+    const { who } = readerOf(main, /** @type {any} */ (hookEnv()));
+    expect(who).not.toBeNull();
+    const first = await waitOnce(null, who);
     expect(first).toContain("part 1 of 2");
     send("part 2 of 2");
     take();
-    const second = await waitOnce();
+    const second = await waitOnce(null, who);
     expect(second).toContain("part 2 of 2");
     expect(second).not.toContain("part 1 of 2");
     expect(deliveredTexts()).toEqual(["part 1 of 2", "part 2 of 2"]);
@@ -405,7 +411,7 @@ describe("the pickup of session-addressed messages", () => {
     expect(existsSync(sessionMailbox(main, "prd-beta"))).toBe(false);
   });
 
-  it("on the hub: copies the live session's row, stamps the old one taken uncopied, leaves the rest untaken", () => {
+  it("on the hub: copies the live session's row, drops the old one uncopied, leaves the rest untaken", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");
     const at = (ago) => new Date(now - ago).toISOString();
     const { privateKey } = generateKeyPairSync("ed25519");
@@ -428,6 +434,8 @@ describe("the pickup of session-addressed messages", () => {
     const hub = (op, args) => {
       calls.push([op, args]);
       if (op === "keys.get") return { keys: { "mac-b": publicKeyOf(privateKey) } };
+      // Dropped before: no notice (message-drops.test.mjs sends one).
+      if (op === "messages.drop") return { dropped: false };
       return op === "messages.untaken" ? { records: rows } : { taken: args.ids.length };
     };
     const lines = [];
@@ -442,9 +450,10 @@ describe("the pickup of session-addressed messages", () => {
       live: new Set(["prd-alpha"]),
       now,
     });
-    expect(r.removed).toEqual(["r-alpha", "r-backlog", "r-old"]);
+    expect(r.removed).toEqual(["r-alpha", "r-backlog"]);
     expect(r.dropped).toEqual(["r-old"]);
-    expect(calls.at(-1)).toEqual(["messages.taken", { ids: ["r-alpha", "r-backlog", "r-old"] }]);
+    expect(calls.find(([op]) => op === "messages.drop")?.[1]).toMatchObject({ id: "r-old" });
+    expect(calls.at(-1)).toEqual(["messages.taken", { ids: ["r-alpha", "r-backlog"] }]);
     expect(
       listMessages(sessionMailbox(main, "prd-alpha"), { now }).map((m) => [
         m.storeId,

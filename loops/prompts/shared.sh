@@ -84,7 +84,17 @@ no_enter_worktree="Never call the EnterWorktree tool (headless it can hang, neve
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
 # prd message (message.mjs), whose mailbox keeps it until that session reads it.
 # The orchestrator's, the coordinator's, the backlog's and the tender's prompts carry it.
-sendmessage_fallback="A SendMessage to a project session (the coordinator or the backlog session) that fails, with any error (\`session is not active\` included), is never dropped: send the same text again with \`$prd_cmd message $project_name \"<text>\"\`, which waits in its mailbox until that session reads it."
+sendmessage_fallback="A message to a project session goes by \`$prd_cmd message $project_name --to <backlog|coordinator|session> \"<text>\"\` (a reply: \`$prd_cmd message --reply <id> \"<text>\"\`), which waits in its mailbox until that session reads it. SendMessage is only the faster path within one account, and one that fails, with any error (\`session is not active\` included), is never dropped: send the same text by that command."
+# The mail an addressed session gets (direct-messaging): the orchestrator's, the
+# hotfix's, the task's, the recovery's and the cleanup's briefs carry it. The backlog,
+# the coordinator and a headless slice (slice-session.mjs) word their own.
+mail_line="- **Your mail:** keep one \`$prd_cmd messages --wait\` running in the background (\`run_in_background\`) and start it again after each message; answer one with \`$prd_cmd message --reply <id> \"<text>\"\` (it marks it done), else mark it \`$prd_cmd messages --done <id>\`."
+# Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
+# session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
+# _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.
+# report_rule prints it as its second line, and the backlog's prompt carries it too, so
+# every session's prompt does.
+tmp_rule="- **Temp files go under \`\$TMPDIR\` only** (this session's own folder, which the Claude settings let you write; your scratchpad is there too): never write to \`/tmp\` or \`/private/tmp\` straight, where a write stops on a permission prompt nobody sees."
 # A message of just "bye" (prd bye, bye.mjs): the hand-over check, after the role doc's own checks.
 bye_line() {
   echo "- **A message of just 'bye'** (from the phone too): first the checks $1 names under _Bye_, then run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then run it again."
@@ -92,7 +102,7 @@ bye_line() {
 # The override rule (session-roles): a session the user tells to do one of the
 # backlog session's jobs talks it over first, so the owner can push back. The
 # researcher's, the task's and both hotfixes' prompts carry it.
-override_rule="- **When the user tells you to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session or hotfix opened, a relay), first talk it over with the backlog session or, while \`$prd_cmd coordinator\` prints \`coordinator: live\`, the coordinator (SendMessage, else \`$prd_cmd message $project_name \"<text>\"\`), quoting the user's words, so it can push back; act on it, or leave it to that session, only once it has answered."
+override_rule="- **When the user tells you to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session or hotfix opened, a relay), first talk it over with the backlog session or, while \`$prd_cmd coordinator\` prints \`coordinator: live\`, the coordinator (\`$prd_cmd message $project_name --to <backlog|coordinator> \"<text>\"\`), quoting the user's words, so it can push back; act on it, or leave it to that session, only once it has answered."
 # The ask format (session-roles, RISA-2095): how a session the user talks to puts a
 # question to them. Only the interactive roles' prompts carry it (backlog, task,
 # researcher, coordinator, an ask-first hotfix); the roles that file asks for a
@@ -113,11 +123,12 @@ role_brief() {
   printf '## Brief for this %s session\n\nThe session that asked for this one wrote this for you. %s\n\n%s\n\n---\n\n' "$1" "$standing" "$text"
 }
 # Every fault and inefficiency goes to the backlog through prd report (report.mjs).
-# report_rule [command] → the line; with a command (the inbox's, run in the main
+# report_rule [command] → the line, then tmp_rule's; with a command (the inbox's, run in the main
 # checkout) it names that one.
 report_rule() {
   local c=${1:-$prd_cmd}
   echo "- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): \`$c report \"<what>\" [--kind inefficiency] --evidence \"<text>\" --workaround \"<text>\"\`. A fault in Risa itself, outside Risa's own repository, adds \`--risa\`; one whose fix lies upstream adds \`--upstream\` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on."
+  echo "$tmp_rule"
 }
 # watches_line SESSION → the live waits that will tell SESSION (dispatch/job-watch.ts told,
 # RISA-1708): one bullet naming each, with the `job wait` to run in the background for

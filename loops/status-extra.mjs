@@ -40,7 +40,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { isStuck, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
+import { isStuck, pidAlive, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
 import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.mjs";
 import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
@@ -135,16 +135,6 @@ export function lockPid(/** @type {string} */ lock) {
     return null;
   }
 }
-
-/** Whether PID is a live process (EPERM: alive, someone else's). */
-const pidAlive = (/** @type {number} */ pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
-  }
-};
 
 /**
  * The dispatcher's part: its state from its lock (a live pid: running; a gone

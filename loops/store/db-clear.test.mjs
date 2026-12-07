@@ -149,6 +149,12 @@ function storeWith(kinds, more = {}) {
 const snapshot = (store) =>
   Object.fromEntries(store.names().map((/** @type {string} */ f) => [f, store.read(f, { fetch: false })]));
 
+/**
+ * A stand-in for the release that first reads messages on the hub: FIRST_MESSAGES_RELEASE stays
+ * `unreleased` until a ship stamps it (RISA-2537), so a clear of messages passes this as `first`.
+ */
+const MESSAGES_FIRST = "0.6.1";
+
 /** clear with the shared hub, its output caught. @param {Record<string, any>} opts */
 async function run(opts) {
   /** @type {string[]} */
@@ -160,6 +166,7 @@ async function run(opts) {
     hub: () => connect(HUB),
     now: NOW,
     records: { env: { HOME: testTempDir("db-clear-home-") }, log: () => {} },
+    first: opts.kind === "messages" ? MESSAGES_FIRST : undefined,
     out: (l) => void out.push(l),
     err: (l) => void err.push(l),
     ...opts,
@@ -168,6 +175,17 @@ async function run(opts) {
 }
 
 describe("clear refuses, removing nothing", () => {
+  it("messages while its first release is still unreleased: no release reads it yet (RISA-2537)", async () => {
+    const { store, head } = storeWith(["claims", "messages"]);
+    const before = head();
+    const r = await run({ store, kind: "messages", first: undefined });
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(
+      /messages on the hub is not in a release yet \(its first release is "unreleased"\)/,
+    );
+    expect(head()).toBe(before);
+  });
+
   it("a kind the marker doesn't list, and a store with no marker", async () => {
     for (const kinds of [["messages"], null]) {
       const { store, head } = storeWith(kinds);

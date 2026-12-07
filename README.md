@@ -134,6 +134,21 @@ repo. It syncs both ways before each session starts and after a tab session ends
 the other copy lands beside it as `<name>.<machine>.md` with an index line, and
 `risa backlog memory status` lists those copies for a session to fold in.
 
+**Session temp files:** each session Risa starts gets its own temp folder,
+`~/.risa/tmp/<session>` (`RISA_TMP_ROOT` moves the root), as its `TMPDIR` and as
+Claude Code's scratchpad (`CLAUDE_CODE_TMPDIR`), and its prompt tells it to write temp
+files only there. Allow that one path in your Claude settings (`~/.claude/settings.json`,
+in each config folder you use), so no session waits hours on a prompt to write `/tmp`:
+
+```json
+{
+  "permissions": {
+    "additionalDirectories": ["~/.risa/tmp"],
+    "allow": ["Read(~/.risa/tmp/**)", "Edit(~/.risa/tmp/**)", "Write(~/.risa/tmp/**)"]
+  }
+}
+```
+
 ## A first project
 
 In a repo with no config, `risa init --name <slug> [--trunk <branch>] [--check <command>]
@@ -231,7 +246,8 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
   file directly; any other `risa …` goes to `loops/prd.sh`, whose first lines hand it
   to the front door, `loops/cli.ts` (the setup, `--help`, the flag check, the notice
   board, then the start: a pass-through file, back to `prd.sh` for a bash command, or
-  a `ts` command's function in `loops/commands.ts`, its glue `loops/arms.ts`; where it
+  a `ts` command's function in `loops/commands.ts`, its glue `loops/arms.ts` and
+  `loops/arms-checkout.ts` over `loops/arms-base.ts`; where it
   runs is `loops/here.ts`, the help text `loops/usage.ts`)
 
 ## Develop

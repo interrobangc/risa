@@ -72,9 +72,9 @@
 # --script-tests, one pass over the tests' text; RISA-1440: named for it, or spawning,
 # sourcing or copying it, or importing a fixture module that does, or for bin/risa
 # copying it by its parts or faking a risa that calls prd.sh, RISA-1404; a mere
-# mention left to CI; loops/prd.sh changed only in its
-# help lines and case arms, only those of its tests naming the commands they touch,
-# RISA-1570); one that no test runs makes the tooling step run the whole tooling tests,
+# mention left to CI, but a read of its source runs it, RISA-2486; loops/prd.sh changed
+# only in its help lines and case arms, only those of its tests naming the commands they
+# touch, RISA-1570, and those reading its source); one that no test runs makes the tooling step run the whole tooling tests,
 # not just the changed test files.
 #
 # A prd branch's quick check (RISA-1577; a review or CI fix) runs as a slice with no

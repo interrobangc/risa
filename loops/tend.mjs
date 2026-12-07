@@ -69,6 +69,10 @@
 //     it goes when the message is done, or when its window ends (then it is the coordinator's).
 //   - ingest: the inbox store holds lines not filed yet (key `ingest:<count>`): `line` is the
 //     project's own `backlog ingest`. No mark: it goes when none is left. None with no store.
+//   - to-coordinator / to-user (RISA-2524): a live session waiting on the user (a permission
+//     prompt or a dialog) RISA_TEND_WAIT_MIN (5) minutes or more (key `waiting:<session>:<since>`,
+//     sessions/tend-waiting.ts): with a coordinator live, `line` is the `message` telling it;
+//     with none, the question to ask. Marked `handed`.
 // The file and ingest items come after the lane items.
 // Never `rotate it now`: a stall that outlasts its nudge goes to the user (or the coordinator). A stall whose
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
@@ -81,7 +85,16 @@ import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { coordinatorLive } from "./coordinator-live.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch/dispatch-tick.ts";
+import {
+  STALE_S,
+  isStuck,
+  minutesOf,
+  pidAlive,
+  pidDying,
+  staleLimitS,
+  stopPid,
+  tickAgeS,
+} from "./dispatch/dispatch-tick.ts";
 import { isMain } from "./is-main.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { REPORT_MIN, leftToTender, listMessages, ownMailbox, staleUndone, undoneMinOf } from "./messages.mjs";
@@ -90,6 +103,7 @@ import { thisMachine } from "./live-backend.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { lockPid } from "./status-extra.mjs";
 import { inboxPending } from "./sessions/tend-inbox.ts";
+import { WAIT_MIN, waitingItems, waitingSessions } from "./sessions/tend-waiting.ts";
 
 /** Whether a tender is live: asks.mjs tenderLive, exported here for tend's readers. */
 export { tenderLive };
@@ -112,12 +126,13 @@ export const INBOX_FETCH_POLLS = 20;
  *   stopped?: { pid?: number, why?: string, stoppedAt?: string } | null,
  *   tickAge?: number | null, staleS?: number, coordinator?: boolean, project?: string,
  *   reports?: { id: string, text: string }[], undone?: { id: string, sentAt: string }[],
- *   inboxNew?: number }} TendFacts
+ *   inboxNew?: number, waiting?: import("./sessions/tend-waiting.ts").Waiting[] }} TendFacts
  *   `asks`: the open asks of STUCK_SESSION; `tickAge`: the dispatcher's last tick's age in
  *   seconds (null: unknown); `staleS`: the stale limit; `coordinator`: whether one is live;
  *   `project`: the project's name as `message` takes it; `reports`: the report messages the
  *   tender owns; `undone`: the mailbox's messages left undone past the limit, oldest first;
- *   `inboxNew`: the inbox store's lines not filed yet
+ *   `inboxNew`: the inbox store's lines not filed yet; `waiting`: the live sessions waiting
+ *   on the user (sessions/tend-waiting.ts, RISA-2524)
  * @typedef {{ marks?: Record<string, { mark: string, at: string }>, restarts?: string[] }} TendState
  * @typedef {{ key: string, step: "nudge" | "answer" | "to-user" | "to-coordinator" | "restart" | "file" | "ingest",
  *   session?: string, askId?: string, line: string, why: string, text?: string }} TendItem
@@ -130,7 +145,7 @@ const hhmm = (/** @type {number} */ ms) => new Date(ms).toISOString().slice(11, 
 /**
  * The lane problems and the step for each. Pure.
  * @param {TendFacts} facts @param {TendState} state @param {number} now
- * @param {{ nudgeMin?: number, cmd?: string, backlogCmd?: string, reportMin?: number }} [opts]
+ * @param {{ nudgeMin?: number, cmd?: string, backlogCmd?: string, reportMin?: number, waitMin?: number }} [opts]
  *   cmd: the command's name in the lines; backlogCmd: the backlog command's (default
  *   `<cmd> backlog`); reportMin: the tender's report window, for the file items' why
  * @returns {TendItem[]}
@@ -139,7 +154,13 @@ export function tendPlan(
   facts,
   state,
   now,
-  { nudgeMin = NUDGE_MIN, cmd = "risa", backlogCmd = `${cmd} backlog`, reportMin = REPORT_MIN } = {},
+  {
+    nudgeMin = NUDGE_MIN,
+    cmd = "risa",
+    backlogCmd = `${cmd} backlog`,
+    reportMin = REPORT_MIN,
+    waitMin = WAIT_MIN,
+  } = {},
 ) {
   const marks = state?.marks ?? {};
   const open = new Map((facts.asks ?? []).filter(awaitsAnswer).map((a) => [a.id, a]));
@@ -256,6 +277,14 @@ export function tendPlan(
       );
     }
   }
+  items.push(
+    ...waitingItems(facts.waiting ?? [], marks, now, {
+      waitMin,
+      coordinator: facts.coordinator === true,
+      cmd,
+      project: facts.project,
+    }),
+  );
   const oldest = facts.coordinator ? facts.undone?.[0] : undefined;
   if (oldest && !marks[`undone:${oldest.id}`]) {
     const at = Date.parse(oldest.sentAt);
@@ -355,14 +384,15 @@ const readJson = (/** @type {string} */ file) => {
   }
 };
 
-const pidAlive = (/** @type {number} */ pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
-  }
-};
+/**
+ * The lock's facts: its pid and whether it is alive, read as the dispatcher reads its own
+ * (dispatch-tick's pidAlive: a zombie or exiting pid is stopped, RISA-2512).
+ * @param {string} lock @param {(pid: number) => boolean} [alive]
+ */
+export function lockFacts(lock, alive = pidAlive) {
+  const pid = lockPid(lock);
+  return { pid, alive: pid !== null && alive(pid) };
+}
 
 /** The report window, in minutes: RISA_REPORT_MIN (0 or more), else REPORT_MIN. */
 function reportMinOf(env = process.env) {
@@ -382,14 +412,17 @@ async function gather(
 ) {
   const now = Date.now();
   const ds = readJson(p.dispatchState);
-  const pid = lockPid(p.lock);
   let sessions = [];
+  /** @type {{ name: string, record: any }[]} */
+  let liveRecords = [];
   try {
-    sessions = readRecords(p.sessions).map(({ name, record }) => ({
-      name,
-      kind: record.kind,
-      live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+    const records = readRecords(p.sessions).map((r) => ({
+      ...r,
+      live: isLive(r.record, r.record.ended || !r.record.pid ? null : processOf(r.record.pid, now), now),
     }));
+    sessions = records.map(({ name, record, live }) => ({ name, kind: record.kind, live }));
+    // The waiting pass reuses this probe (RISA-2528): one ps per pid a poll.
+    liveRecords = records.filter((r) => r.live).map(({ name, record }) => ({ name, record }));
   } catch {
     // an unreadable sessions folder: none live
   }
@@ -428,7 +461,7 @@ async function gather(
   const facts = {
     stuck: ds.stuck?.sessions ?? {},
     asks,
-    lock: { pid, alive: pid !== null && pidAlive(pid) },
+    lock: lockFacts(p.lock),
     stopped: ds.stopped ?? null,
     tickAge: tickAgeS(ds, now),
     staleS: staleLimitS(env),
@@ -437,6 +470,7 @@ async function gather(
     reports,
     undone,
     inboxNew: await inboxPending(p.main, { fetch }),
+    waiting: waitingSessions(p.sessions, { now, live: liveRecords }),
   };
   return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true };
 }
@@ -451,6 +485,7 @@ async function plan(/** @type {ReturnType<typeof tendPaths>} */ p, { fetch = tru
     cmd: toolCmd.prd,
     backlogCmd: toolCmd.backlog,
     reportMin: reportMinOf(),
+    waitMin: minutes(process.env.RISA_TEND_WAIT_MIN, WAIT_MIN),
   });
   return { live, coordinator, items };
 }
@@ -486,9 +521,13 @@ async function main(/** @type {string[]} */ argv) {
       console.error("usage: tend --stop-stuck <pid>");
       return 2;
     }
-    // Only the one still stuck: the lock still names it, alive, its tick still stale.
+    // Only the one still stuck: the lock still names it, alive, its tick still stale. One
+    // already a zombie or exiting (facts read it stopped) still goes to stopPid, which takes
+    // it for stopped (RISA-2295, RISA-2512).
     const { facts } = await gather(p);
-    if (facts.lock?.pid !== pid || !isStuck(facts.lock.alive, facts.tickAge, facts.staleS)) {
+    const named = facts.lock?.pid === pid;
+    const dying = named && !facts.lock.alive && pidDying(pid);
+    if (!named || !isStuck(facts.lock.alive || dying, facts.tickAge, facts.staleS)) {
       console.error(
         `tend: pid ${pid} isn't a stuck dispatcher now (its lock or its tick says otherwise): left alone`,
       );

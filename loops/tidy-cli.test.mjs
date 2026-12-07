@@ -101,10 +101,17 @@ beforeAll(() => {
     RISA_SESSION: "",
     RISA_LEASE_ROOT: leases,
     RISA_JOBS_DIR: join(root, "jobs"),
+    RISA_TMP_ROOT: join(root, "tmp"),
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
     SAMPLE_STACK_STATE: join(root, "stack-state"),
     SAMPLE_STACK_LOG: log,
   };
   mkdirSync(env.SAMPLE_STACK_STATE);
+  // A dead session's temp folder, two days untouched (RISA-2538).
+  writeFileSync(env.RISA_MACHINE_CONFIG, JSON.stringify({ repos: [{ path: main }] }));
+  mkdirSync(join(env.RISA_TMP_ROOT, "prd-gone"), { recursive: true });
+  const twoDays = new Date(Date.now() - 2 * 86400_000);
+  utimesSync(join(env.RISA_TMP_ROOT, "prd-gone"), twoDays, twoDays);
   writeFileSync(join(env.SAMPLE_STACK_STATE, "testdb-orphans"), ORPHANS);
   writeFileSync(join(env.SAMPLE_STACK_STATE, "leftovers"), LEFTOVERS);
 
@@ -235,6 +242,7 @@ describe("tidy (no --yes)", () => {
       "test-db",
       "volume",
       "hang-log",
+      "session-tmp",
     ]);
     expect(ask.map((f) => f.target)).toEqual(["slice/t/9"]);
     expect(kept.map((f) => f.target)).toEqual(["t-2"]);
@@ -392,6 +400,7 @@ describe("tidy --yes", () => {
     expect(existsSync(waiter())).toBe(true);
     expect(existsSync(join(sessions, "prd-gone.json"))).toBe(false);
     expect(existsSync(join(sessions, "backlog.json"))).toBe(false);
+    expect(existsSync(join(env.RISA_TMP_ROOT, "prd-gone"))).toBe(false);
 
     // The dirty worktree, the active one and the unmerged branch stay.
     expect(readFileSync(join(loops, "t-2", "work-2.txt"), "utf8")).toMatch(/not committed/);

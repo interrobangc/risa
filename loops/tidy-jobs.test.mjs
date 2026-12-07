@@ -302,6 +302,7 @@ describe("tidy-cli.mjs and old jobs", () => {
       RISA_ASKS_DIR: join(root, "asks"),
       RISA_ASK_NOTIFY: "",
       RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_TMP_ROOT: join(root, "tmp"),
       SAMPLE_STACK_STATE: state,
       SAMPLE_STACK_LOG: join(root, "stack.log"),
     };

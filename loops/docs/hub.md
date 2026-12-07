@@ -46,7 +46,7 @@ One queue per project: `asks` rows by project and filing machine. No hub or not 
 - **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's running claim holds it or the hub's down; `--force --by-user` skips it.
 - **The re-claim:** each tick re-claims the dispatcher's topics: stop a lane before `risa fleet claims drop`.
 - **`digests`, `machines`, `answers`**: one-way; need `claims` listed, every project on `FIRST_RECORDS_RELEASE`. Each imports the store's files (kept until `risa db clear`).
-- **`risa db clear <kind> [--dry-run]`**: one store commit removes a listed kind's imported files (`they remain in the store's history`). Refused, nothing cleared: the kind not listed, the hub can't read it, a project below its first release (or the store's remote silent). `db status`: `leftover files: <kind> <n> (risa db clear <kind>)`.
+- **`risa db clear <kind> [--dry-run]`**: one store commit removes a listed kind's imported files (kept in its history). Refused, nothing cleared: the kind not listed, the hub can't read it, its first release still `unreleased`, a project below it (or the store silent). `db status`: `leftover files: <kind> <n> (risa db clear <kind>)`.
 
 ## The landing queue
 

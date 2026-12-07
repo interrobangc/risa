@@ -53,7 +53,8 @@
     "prdsHeading": "## PRDs",
     "idPrefix": "RISA",
     "formerIdPrefix": "B",
-    "flakeTopic": "fixes-test"
+    "flakeTopic": "fixes-test",
+    "ciFailureTopic": "fixes-bug"
   },
   "commands": {
     "install": "pnpm install",

@@ -40,7 +40,8 @@
 #   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind), report_rule
 #                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
 #                            sendmessage_fallback (orchestrator, coordinator, backlog, tender: RISA-1457),
-#                            watches_line (the exit path's waits, RISA-1708),
+#                            watches_line (the exit path's waits, RISA-1708), tmp_rule
+#                            (report_rule's second line, and the backlog's: RISA-2522),
 #                            override_rule and role_brief (researcher, task),
 #                            ask_format_rule (backlog, task, researcher, coordinator, an ask-first hotfix)
 #   prompts/backlog.sh       backlog and its --guide (and each task's part)

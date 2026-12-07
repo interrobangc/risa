@@ -176,9 +176,11 @@ describe("settingsFor", () => {
     RISA_SESSION_ID: SESSION_ID,
     RISA_SESSION_PID: "4242",
     RISA_FLEET_NOTE: "kept",
+    RISA_SESSION_TMP: "/home/fictional/.risa/tmp/plan-T",
+    TMPDIR: "/var/inherited",
   };
 
-  it("keeps the kind's hooks and status line and carries the env block, its pid emptied", () => {
+  it("keeps the kind's hooks and status line and carries the env block and its temp folder (RISA-2522), its pid emptied", () => {
     const s = settingsFor("plan", base, env);
     expect(s.hooks).toEqual(base.hooks);
     expect(s.statusLine).toEqual(base.statusLine);
@@ -190,6 +192,9 @@ describe("settingsFor", () => {
       RISA_SESSION_ID: SESSION_ID,
       RISA_SESSION_PID: "",
       RISA_FLEET_NOTE: "kept",
+      RISA_SESSION_TMP: "/home/fictional/.risa/tmp/plan-T",
+      TMPDIR: "/home/fictional/.risa/tmp/plan-T",
+      CLAUDE_CODE_TMPDIR: "/home/fictional/.risa/tmp/plan-T",
     });
     expect(settingsFor("prd", base, env).env.RISA_SESSION_PID).toBe("");
   });

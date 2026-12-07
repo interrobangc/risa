@@ -15,6 +15,12 @@
 //           says merged or no commits. A stopped, asking or in-flight row
 //           stays in the table, and the report counts only the moved rows
 //           (RISA-1373).
+//         - for a fixes-<cat> plan, each "## Slice <n>" section of a landed
+//           slice: its row moved, this trim or an earlier one (a row of the
+//           history's tables); a slice with no row anywhere is unstarted and
+//           stays, whatever its number; the history gets them
+//           in slice order, a level deeper, under the trim's section
+//           (RISA-2546). A non-fixes plan keeps its slices.
 //       A list right after a moved paragraph that ends in ":" moves with it.
 //       A fixes plan's slice table keeps its header and separator even when
 //       every row moves out, and a _Status_ that lost its table (a hand-written
@@ -59,6 +65,52 @@ const WAVE_HEADING = /^##\s+Wave\s+(\d+)\b/i;
 export const SLICE_COLUMNS = ["Slice", "Item", "State", "Merge"];
 /** A State of a done slice with no merge SHA: only such a row leaves with its landed wave (RISA-1373). */
 const DONE = /^merged\b|\bno commits\b/i;
+const SLICE_SECTION = /^##[ \t]+Slice[ \t]+(\d+)\b/i;
+
+/**
+ * Cut a plan's "## Slice <n>" sections whose number `goes` names out of the text.
+ * A section runs to the next "## " heading outside a fence, or the end.
+ * @param {string} text @param {(n: number) => boolean} goes
+ * @returns {{ text: string, sections: { n: number, text: string }[] }}
+ */
+export function cutSliceSections(text, goes) {
+  const lines = text.split("\n");
+  /** @type {{ n: number, text: string }[]} */ const sections = [];
+  const kept = [];
+  let cur = /** @type {{ n: number, lines: string[] } | null} */ (null);
+  let fence = false;
+  const close = () => {
+    if (cur) sections.push({ n: cur.n, text: cur.lines.join("\n").trimEnd() });
+    cur = null;
+  };
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    else if (!fence && /^## /.test(line)) {
+      close();
+      const m = SLICE_SECTION.exec(line);
+      if (m && goes(Number(m[1]))) cur = { n: Number(m[1]), lines: [] };
+    }
+    if (cur) cur.lines.push(line);
+    else kept.push(line);
+  }
+  close();
+  if (!sections.length) return { text, sections };
+  // A cut section at the end leaves the blank lines before it: end on one newline.
+  const out = kept.join("\n").replace(/\n{3,}/g, (m, i, all) => (i + m.length === all.length ? "\n" : m));
+  return { text: out.endsWith("\n") ? out : `${out}\n`, sections: sections.sort((a, b) => a.n - b.n) };
+}
+
+/** A moved section a level deeper, so it sits under the history's "## Trimmed" heading. */
+const deeper = (/** @type {string} */ section) => {
+  let fence = false;
+  return section
+    .split("\n")
+    .map((l) => {
+      if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+      return !fence && /^#{2,5} /.test(l) ? `#${l}` : l;
+    })
+    .join("\n");
+};
 
 /** Where the _Status_ body sits in the text, or null. */
 function statusAt(/** @type {string} */ text) {
@@ -107,13 +159,13 @@ const isHandOff = (/** @type {string} */ lead) => /\bhand-?(off|over)\b/i.test(l
 const isLandingMode = (/** @type {string} */ lead) => /landing mode/i.test(lead);
 const firstSha = (/** @type {string} */ cell) => /\b[0-9a-f]{4,40}\b/.exec(cell)?.[0] ?? null;
 
-/** Every slice number the text names: slice headings and rows of slice tables. */
-function sliceNumbers(/** @type {string} */ text) {
+/** Every slice number the text names: slice headings (unless rowsOnly) and rows of slice tables. */
+function sliceNumbers(/** @type {string} */ text, rowsOnly = false) {
   const out = [];
   let inTable = false;
   for (const line of text.split("\n")) {
     const h = SLICE_HEADING.exec(line);
-    if (h) out.push(Number(h[1]));
+    if (h && !rowsOnly) out.push(Number(h[1]));
     if (!line.trim().startsWith("|")) {
       inTable = false;
       continue;
@@ -165,7 +217,7 @@ const newer = (/** @type {any[]} */ a, /** @type {any[]} */ b) => {
  * Trim a plan's _Status_.
  * @param {string} planText
  * @param {{ topic: string, historyText?: string, isLanded?: (sha: string) => boolean, date?: string }} opts
- * @returns {{ plan: string, history: string, paragraphs: number, rows: number, landedWaves: number[], restored: boolean }}
+ * @returns {{ plan: string, history: string, paragraphs: number, rows: number, slices: number, landedWaves: number[], restored: boolean }}
  */
 export function trimStatus(planText, { topic, historyText = "", isLanded = () => false, date = "" }) {
   const unchanged = {
@@ -173,6 +225,7 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     history: historyText,
     paragraphs: 0,
     rows: 0,
+    slices: 0,
     landedWaves: /** @type {number[]} */ ([]),
     restored: false,
   };
@@ -201,6 +254,9 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     tableIdx = blocks.push(cols.join("\n")) - 1;
   }
   /** @type {string[]} */ let movedRows = [];
+  /** Slice numbers of the rows that stay in the table, and of those this trim moves. */
+  /** @type {number[]} */ let stayRows = [];
+  /** @type {number[]} */ let goneRows = [];
   let header = /** @type {string[]} */ ([]);
   /** @type {number[]} */ let landedWaves = [];
   if (tableIdx >= 0) {
@@ -232,6 +288,8 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     const goes = (/** @type {(typeof rows)[number]} */ r) =>
       r.slice !== null && landed.has(r.wave) && (r.sha ? r.landed : DONE.test(r.state));
     movedRows = rows.filter(goes).map((r) => r.line);
+    goneRows = rows.filter(goes).map((r) => /** @type {number} */ (r.slice));
+    stayRows = rows.filter((r) => r.slice !== null && !goes(r)).map((r) => /** @type {number} */ (r.slice));
     if (movedRows.length)
       blocks[tableIdx] = [...header, ...rows.filter((r) => !goes(r)).map((r) => r.line)].join("\n");
   }
@@ -257,9 +315,18 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     if (moved.has(owner) && !isList(blocks[owner]) && /:\s*$/.test(blocks[owner])) moved.add(i);
   }
 
-  if (!moved.size && !movedRows.length) {
+  // A fixes plan's landed slices' sections (RISA-2546): those whose row moved, now or in an
+  // earlier trim (a row of the history's tables). A slice with no row anywhere is planned and
+  // unstarted, whatever its number: waves take slices out of order.
+  const tail = planText.slice(at.end).replace(/^\n+/, "");
+  const landedRows = new Set([...goneRows, ...(fixes ? sliceNumbers(historyText, true) : [])]);
+  const cut = fixes
+    ? cutSliceSections(tail, (n) => landedRows.has(n) && !stayRows.includes(n))
+    : { text: tail, sections: [] };
+
+  if (!moved.size && !movedRows.length && !cut.sections.length) {
     if (!restored) return { ...unchanged, landedWaves };
-    const plan = `${planText.slice(0, at.start)}\n${blocks.join("\n\n")}\n\n${planText.slice(at.end).replace(/^\n+/, "")}`;
+    const plan = `${planText.slice(0, at.start)}\n${blocks.join("\n\n")}\n\n${tail}`;
     return { ...unchanged, plan, landedWaves, restored };
   }
 
@@ -276,19 +343,20 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
   }
   groups.sort((a, b) => (newer(a.r, b.r) ? -1 : newer(b.r, a.r) ? 1 : 0));
 
-  const pointer = `**History:** earlier hand-offs and landed waves' rows are in [\`plans/${topic}-history.md\`](${topic}-history.md) (\`${toolCmd.prd} status-trim\`).`;
+  const pointer = `**History:** earlier hand-offs and landed waves' rows and slices are in [\`plans/${topic}-history.md\`](${topic}-history.md) (\`${toolCmd.prd} status-trim\`).`;
   const kept = blocks.filter((_, i) => !moved.has(i));
   if (!kept.some((b) => b.includes(`${topic}-history.md`))) {
     const mode = kept.findIndex((b) => isLandingMode(leadOf(b)) || /^\*\*Landing mode/i.test(b));
     kept.splice(mode + 1, 0, pointer);
   }
-  const plan = `${planText.slice(0, at.start)}\n${kept.join("\n\n")}\n\n${planText.slice(at.end).replace(/^\n+/, "")}`;
+  const plan = `${planText.slice(0, at.start)}\n${kept.join("\n\n")}\n\n${cut.text}`;
 
   const section = [`## Trimmed${date ? ` ${date}` : ""}`, ...groups.flatMap((g) => g.texts)];
   if (movedRows.length) {
     const bySlice = (/** @type {string} */ l) => Number(cells(l)[0]);
     section.push([...header, ...[...movedRows].sort((a, b) => bySlice(b) - bySlice(a))].join("\n"));
   }
+  for (const s of cut.sections) section.push(deeper(s.text));
   const intro =
     `# History: ${topic}\n\n` +
     `Finished-wave history moved out of [the plan](${topic}-plan.md)'s _Status_ by \`${toolCmd.prd} status-trim ${topic}\`, the newest trim first.`;
@@ -297,7 +365,15 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
   const history = first
     ? `${base.slice(0, first.index)}${section.join("\n\n")}\n\n${base.slice(first.index)}`
     : `${base.trimEnd()}\n\n${section.join("\n\n")}\n`;
-  return { plan, history, paragraphs: moved.size, rows: movedRows.length, landedWaves, restored };
+  return {
+    plan,
+    history,
+    paragraphs: moved.size,
+    rows: movedRows.length,
+    slices: cut.sections.length,
+    landedWaves,
+    restored,
+  };
 }
 
 // ---- CLI -------------------------------------------------------------------------
@@ -423,7 +499,7 @@ export async function main(
   const refs = base ? [base] : [trunk, `origin/${trunk}`];
   const r = trimStatus(planText, { topic, historyText, isLanded: landedIn(repo, refs), date });
   const before = statusBytes(planText);
-  if (!r.paragraphs && !r.rows && !r.restored) {
+  if (!r.paragraphs && !r.rows && !r.slices && !r.restored) {
     out(`status-trim: nothing to move; _Status_ is ${kb(before)}`);
     if (before > STATUS_WARN_BYTES) out(`  still over ${kb(STATUS_WARN_BYTES)}: shorten what stays by hand`);
     return 0;
@@ -433,10 +509,12 @@ export async function main(
   const plan = await format(prettier, r.plan, planFile);
   const history = await format(prettier, r.history, historyFile);
   const after = statusBytes(plan);
-  const what = `${r.paragraphs} paragraph(s) and ${r.rows} row(s)`;
+  const what = r.slices
+    ? `${r.paragraphs} paragraph(s), ${r.rows} row(s) and ${r.slices} slice section(s)`
+    : `${r.paragraphs} paragraph(s) and ${r.rows} row(s)`;
   const waves = r.landedWaves.length ? `; landed waves ${r.landedWaves.join(", ")}` : "";
   const table = `_Status_ has no slice table: ${dry ? "would put" : "put"} back an empty one`;
-  if (!r.paragraphs && !r.rows) {
+  if (!r.paragraphs && !r.rows && !r.slices) {
     if (dry) out(`status-trim (dry run): ${table}`);
     else {
       writeFileSync(planFile, plan);

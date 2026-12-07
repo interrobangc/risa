@@ -1,0 +1,109 @@
+// Sessions stuck on the user (RISA-2524): the tender's `waiting` items. A session that
+// meets a permission prompt or a dialog waits, headless or in a tab nobody watches, until
+// someone answers it there; the context hook records when it began as its heartbeat's
+// waitingAt (heartbeat.mjs: a permission_prompt or *_dialog Notification, not idle_prompt
+// and not an AskUserQuestion), and nothing else would tell anyone (one sat 8 hours).
+//
+//   - waitingSessions(sessionsDir, { now, proc, live }): each live recorded session (sessions.mjs
+//     isLive) whose own heartbeat record, under its pid, holds a waitingAt: { session, since },
+//     oldest first; none from an unreadable sessions folder. It reads and never writes. `live`,
+//     the live records a caller has just probed (tend's gather, RISA-2528), skips its own read
+//     and probe, so a poll probes each pid once.
+//   - waitingItems(waiting, marks, now, { waitMin, coordinator, cmd, project }): pure. One
+//     item per session waiting WAIT_MIN (RISA_TEND_WAIT_MIN) minutes or more, key
+//     `waiting:<session>:<since>`, none once that key is marked handed: `to-coordinator`
+//     with a coordinator live (`line`: the `message` to the project telling it), else, and
+//     for the coordinator's own wait, `to-user` (`line`: the question the tender asks). A
+//     new waitingAt is a new key.
+import { COORDINATOR } from "../coordinator-live.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { isLive, processOf, readRecords } from "../sessions.mjs";
+
+/** Minutes a session waits on the user before the tender raises it (RISA_TEND_WAIT_MIN). */
+export const WAIT_MIN = 5;
+
+export type Waiting = { session: string; since: string };
+
+type Item = {
+  key: string;
+  step: "to-user" | "to-coordinator";
+  session: string;
+  line: string;
+  why: string;
+};
+
+/** An ISO time as hh:mm UTC. */
+const hhmm = (iso: string) => new Date(Date.parse(iso)).toISOString().slice(11, 16) + " UTC";
+
+/** The live sessions in SESSIONSDIR waiting on the user, oldest first. */
+export function waitingSessions(
+  sessionsDir: string,
+  {
+    now = Date.now(),
+    proc = processOf,
+    live: given,
+  }: {
+    now?: number;
+    proc?: (pid: number, now?: number) => { startedMs: number } | null;
+    live?: { name: string; record: any }[];
+  } = {},
+): Waiting[] {
+  let live = given;
+  if (!live) {
+    let records: { name: string; record: any }[];
+    try {
+      records = readRecords(sessionsDir);
+    } catch {
+      return []; // an unreadable sessions folder: none live, as tend's other facts read it
+    }
+    live = records.filter(({ record }) =>
+      isLive(record, record.ended || !record.pid ? null : proc(record.pid, now), now),
+    );
+  }
+  if (!live.length) return [];
+  const pids = new Map(live.map(({ name, record }) => [name, Number(record.pid)]));
+  const out: Waiting[] = [];
+  for (const r of readHeartbeats(heartbeatDirOf(sessionsDir), (s, pid) => pids.get(s) === Number(pid)))
+    if (!r.agent && typeof r.waitingAt === "string" && !Number.isNaN(Date.parse(r.waitingAt)))
+      out.push({ session: r.session, since: r.waitingAt });
+  return out.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+}
+
+/** The tender's items for WAITING. Pure. */
+export function waitingItems(
+  waiting: Waiting[],
+  marks: Record<string, { mark: string }>,
+  now: number,
+  {
+    waitMin = WAIT_MIN,
+    coordinator = false,
+    cmd = "risa",
+    project = "<project>",
+  }: { waitMin?: number; coordinator?: boolean; cmd?: string; project?: string } = {},
+): Item[] {
+  const items: Item[] = [];
+  for (const { session, since } of waiting) {
+    const key = `waiting:${session}:${since}`;
+    if (now - Date.parse(since) < waitMin * 60_000 || marks[key]?.mark === "handed") continue;
+    const what = `${session} has waited on a permission prompt or dialog since ${hhmm(since)}: it does nothing until the user answers it in that session`;
+    const why = `${session} has waited on the user ${waitMin}+ minutes (its heartbeat's waitingAt)`;
+    items.push(
+      coordinator && session !== COORDINATOR
+        ? {
+            key,
+            step: "to-coordinator",
+            session,
+            line: `${cmd} message ${project} "The tender: ${what}. Raise it with the user."`,
+            why,
+          }
+        : {
+            key,
+            step: "to-user",
+            session,
+            line: `${what}. Answer it there now, or leave it waiting?`,
+            why,
+          },
+    );
+  }
+  return items;
+}

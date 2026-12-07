@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import {
   agentPrompt,
+  CLEAN_END_WAIT,
   isResult,
   parseAgentArgs,
   resultPath,
@@ -71,7 +72,11 @@ if (gone()) process.exit(3);
 fs.appendFileSync(path.join(e.STUB_STATE, "calls"), JSON.stringify({ args: process.argv.slice(2),
   dir: e.CLAUDE_CONFIG_DIR ?? null, pid: process.pid, job: e.RISA_JOB_ID, name: e.RISA_SESSION_NAME,
   jobs: e.RISA_JOBS_DIR, machine: e.RISA_MACHINE_CONFIG ?? null, hook: e.RISA_CONTEXT_HOOK ?? null }) + "\\n");
-process.on("SIGTERM", () => process.exit(143));
+// STUB_TERM_MS: how long it takes to exit on TERM (Claude Code's archive), logged once out.
+process.on("SIGTERM", () => setTimeout(() => {
+  fs.appendFileSync(path.join(e.STUB_STATE, "exits"), JSON.stringify({ pid: process.pid, term: true }) + "\\n");
+  process.exit(143);
+}, Number(e.STUB_TERM_MS) || 0));
 setInterval(() => { if (gone()) process.exit(3); }, 200);
 setTimeout(() => process.exit(3), Number(e.STUB_MAX_MS) || 120000);
 `;
@@ -458,6 +463,23 @@ describe("risa job agent", () => {
     await until(() => c.session(id).ended);
     expect(alive(rec.pid)).toBe(false);
     expect(c.cli(["show", id]).out).toContain(`session: side-${id}`);
+  });
+
+  it("gives a session whose result is in past the stop's wait to exit on its TERM, so Claude Code can archive it (RISA-2531)", async () => {
+    // The stub takes 3 s to exit on TERM, past STOP_END_WAIT (2 s), well inside CLEAN_END_WAIT.
+    expect(Number(CLEAN_END_WAIT)).toBeGreaterThanOrEqual(15);
+    const c = setup({}, { STUB_TERM_MS: "3000" });
+    const id = await c.startAgent();
+    const pid = c.session(id).pid;
+    writeFileSync(
+      resultPath(c.jobs, id),
+      JSON.stringify({ at: "2026-01-02T03:04:05Z", text: `Job result: ${id}\nok` }),
+    );
+    await until(() => c.job(id).state === "done");
+    expect(alive(pid)).toBe(false);
+    // It exited on its own after the TERM, never KILLed.
+    expect(linesOf(String(c.env.STUB_STATE), "exits")).toContainEqual({ pid, term: true });
+    expect(c.log(id)).not.toMatch(/killed/);
   });
 
   it("fails the job (exit 1) when the session ends with no result", async () => {

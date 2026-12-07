@@ -164,6 +164,7 @@ describe("scaledWait", () => {
     "rotate-into.test.mjs",
     "rotate-fixture.mjs",
     "rm-done.test.mjs",
+    "rm-session.test.mjs",
     "ask.test.mjs",
     "sessions.test.mjs",
     "bye.test.mjs",

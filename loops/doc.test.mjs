@@ -355,7 +355,7 @@ describe("the principles doc", () => {
     const config = { roles: { principles: { additions: "docs/principles.md" } } };
     const text = roleDoc("principles", { config, root: RISA });
     expect(text.startsWith(fillNames(generic, config))).toBe(true);
-    expect(rules(sectionOf(text, "Risa") ?? "")).toHaveLength(3);
+    expect(rules(sectionOf(text, "Risa") ?? "")).toHaveLength(4);
     expect(text).not.toMatch(/Read after/);
   });
 });
