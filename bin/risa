@@ -19,17 +19,60 @@ root=$(cd "$(dirname "$self")/.." && pwd)
 if [[ ${1:-} == install ]]; then
   exec node "$root/loops/install.mjs" "$@"
 fi
-# The pin (loops/pin.mjs target): run from a release in a project whose risaVersion
-# names another, the pinned release runs instead, or the refusal naming its install
-# line exits 2. Before --root, so the dispatcher's `risa --root` follows the pin.
-# It fails open: a folder without pin.mjs, or any failure but that exit 2, runs this code.
-pin_rc=0 pinned=""
-if [[ -f $root/loops/pin.mjs ]]; then
-  pinned=$(node "$root/loops/pin.mjs" target "${1:-}") || pin_rc=$?
+# Node's compile cache (RISA-2585): every node this command starts, itself and its
+# children, reads its modules compiled (and stripped of types) from the cache after the
+# first run, about half a TypeScript module's start. A folder the caller set is kept, and
+# NODE_DISABLE_COMPILE_CACHE=1 turns it off; Node keys it by version and file content.
+# The default is the user's own: under TMPDIR when set, else the user's cache folder,
+# never a /tmp folder other users share.
+if [[ -z ${NODE_COMPILE_CACHE:-} ]]; then
+  if [[ -n ${TMPDIR:-} ]]; then
+    export NODE_COMPILE_CACHE=$TMPDIR/node-compile-cache
+  else
+    export NODE_COMPILE_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/risa/node-compile-cache
+  fi
 fi
-if ((pin_rc == 2)); then exit 2; fi
-if ((pin_rc == 0)) && [[ -n $pinned && -x $pinned/bin/risa ]]; then
-  exec "$pinned/bin/risa" "$@"
+# Run from a node_modules install (a git dependency, RISA-2303), where Node strips no
+# types: every node this command starts, itself and its children, preloads the hook that
+# strips Risa's own .ts modules (loops/ts-hook.mjs explains); once per environment, so a
+# nested `risa` adds no second copy. Before the start lookup below, a .ts module; a
+# node_modules install is never a release, so its pin never runs another.
+if [[ $root == */node_modules/* && ${NODE_OPTIONS:-} != *"$root/loops/ts-hook.mjs"* ]]; then
+  export NODE_OPTIONS="--import \"$root/loops/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
+fi
+# The start lookup (RISA-1902, RISA-2585): one Node process (loops/route.ts --start) for the
+# pin and the route. The pin first: run from a release in a project whose risaVersion
+# names another, the pinned release runs instead (exit 4, its folder printed), or the
+# refusal naming its install line exits 2; it fails open (pin.mjs gone or broken: no pin,
+# one stderr line saying so).
+# Then the route: the word and the arguments after it go to the lookup, which decides (a
+# directly-run command asked for help comes back for prd.sh); one line, its fields split
+# on the unit separator, read and never evaluated, then a line with Node's major version.
+# An unknown word exits 3. Any other failure is most likely a Node too old to strip
+# types: nvm's Node 24 goes first on the PATH and the lookup runs once more.
+route_word=${1:-help}
+route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
+route_rc=0
+route=$(node "$root/loops/route.ts" --start "$route_word" "${@:2}" 2>"$route_errf") || route_rc=$?
+if ((route_rc != 0 && route_rc != 2 && route_rc != 3 && route_rc != 4)); then
+  route_dir=$(node "$root/loops/host.mjs" node-dir 24 2>/dev/null || true)
+  if [[ -n $route_dir ]]; then
+    export PATH=$route_dir:$PATH
+    route_rc=0
+    route=$(node "$root/loops/route.ts" --start "$route_word" "${@:2}" 2>"$route_errf") || route_rc=$?
+  fi
+fi
+route_err=$(cat "$route_errf")
+rm -f "$route_errf"
+if ((route_rc == 2)); then
+  [[ -z $route_err ]] || printf '%s\n' "$route_err" >&2
+  exit 2
+fi
+if ((route_rc == 4)); then
+  [[ ! -x $route/bin/risa ]] || exec "$route/bin/risa" "$@"
+  # The pinned folder's command isn't one to run: fail open, the lookup without the pin.
+  route_rc=0
+  route=$(RISA_NO_PIN=1 node "$root/loops/route.ts" --start "$route_word" "${@:2}" 2>/dev/null) || route_rc=$?
 fi
 # `risa --root`: the folder this command runs from, by the resolution above. A
 # dispatcher run from a release asks it between ticks where `risa` now points.
@@ -37,45 +80,23 @@ if [[ ${1:-} == --root ]]; then
   echo "$root"
   exit 0
 fi
-# Run from a node_modules install (a git dependency, RISA-2303), where Node strips no
-# types: every node this command starts, itself and its children, preloads the hook that
-# strips Risa's own .ts modules (loops/ts-hook.mjs explains). After the pin, which may
-# run a release instead; once per environment, so a nested `risa` adds no second copy.
-if [[ $root == */node_modules/* && ${NODE_OPTIONS:-} != *"$root/loops/ts-hook.mjs"* ]]; then
-  export NODE_OPTIONS="--import \"$root/loops/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
-fi
 # `risa db migrate --db <url>` (loops/db-cli.mjs) builds a project CI's test hub database
 # from that URL alone, reading no machine config, pin store or hub, so it goes ahead of
-# the lookup and prd.sh (which needs a machine config): the table routes no subcommands,
+# the route and prd.sh (which needs a machine config): the table routes no subcommands,
 # and every other db command takes its route.
 if [[ ${1:-} == db && ${2:-} == migrate && " ${*:3} " == *" --db "* ]]; then
   shift
   exec node "$root/loops/db-cli.mjs" "$@"
 fi
-# The route (RISA-1902): the word and the arguments after it go to the lookup, which
-# decides (a directly-run command asked for help comes back for prd.sh); one line, its
-# fields split on the unit separator, read and never evaluated. A front record starts its
-# file here (the command word passed on or dropped, the backlog's config loaded first, as
-# its fields say); any other goes to prd.sh with the record as `--route`, so prd.sh
-# doesn't look it up again (an argument, never a variable: a variable would reach every
-# `risa` the command starts). An unknown word (exit 3) goes to prd.sh with no record: it
-# answers the word, once. Any other failure is most likely a Node too old to strip types:
-# nvm's Node 24 goes first on the PATH and the lookup runs once more; a second failure
-# prints its error and exits 1.
-route_word=${1:-help}
-route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
-route_rc=0
-route=$(node "$root/loops/route.ts" "$route_word" "${@:2}" 2>"$route_errf") || route_rc=$?
-if ((route_rc != 0 && route_rc != 3)); then
-  route_dir=$(node "$root/loops/host.mjs" node-dir 24 2>/dev/null || true)
-  if [[ -n $route_dir ]]; then
-    export PATH=$route_dir:$PATH
-    route_rc=0
-    route=$(node "$root/loops/route.ts" "$route_word" "${@:2}" 2>"$route_errf") || route_rc=$?
-  fi
-fi
-route_err=$(cat "$route_errf")
-rm -f "$route_errf"
+# A front record starts its file here (the command word passed on or dropped, the
+# backlog's config loaded first, as its fields say); any other goes to the front door
+# (loops/cli.ts) with the record as `--route`, so it doesn't look it up again (an
+# argument, never a variable: a variable would reach every `risa` the command starts):
+# started here when this Node is 24 or newer, else through prd.sh, which finds one. An
+# unknown word (exit 3) goes to prd.sh with no record: it answers the word, once. Any
+# other failure prints its error and exits 1. A lookup that ran prints its stderr (a pin
+# check that failed open says so there).
+if ((route_rc == 0)) && [[ -n $route_err ]]; then printf '%s\n' "$route_err" >&2; fi
 if ((route_rc == 3)); then
   exec bash "$root/loops/prd.sh" "$@"
 elif ((route_rc != 0)); then
@@ -88,6 +109,8 @@ elif ((route_rc != 0)); then
   fi
   exit 1
 fi
+route_major=${route##*$'\n'}
+route=${route%%$'\n'*}
 IFS=$'\x1f' read -r _ _ route_kind _ route_file _ _ route_pass_word _ _ _ _ _ route_config <<<"$route" || true
 if [[ $route_kind == front ]]; then
   [[ -n $route_pass_word ]] || shift
@@ -100,5 +123,8 @@ if [[ $route_kind == front ]]; then
     backlog_config "$root" || exit 2
   fi
   exec node "$root/$route_file" "$@"
+fi
+if [[ $route_major =~ ^[0-9]+$ ]] && ((route_major >= 24)); then
+  exec node "$root/loops/cli.ts" --route "$route" "$@"
 fi
 exec bash "$root/loops/prd.sh" --route "$route" "$@"

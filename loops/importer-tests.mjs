@@ -11,9 +11,23 @@
 // rest keep theirs. Dropping them all once their sum passed it left a 35-importer
 // loops/hub-ops.mjs change, beside two smaller ones, with none of its tests.
 //
+// A move (RISA-2572): a slice check of a move runs the moved file's own tests and its
+// importers', not every test reaching the files that only point at its new path. A move
+// is pure when git finds it at 100% similarity, or when its content changed only in the
+// paths it names: a relative path resolving to the same file from the old and the new
+// folder, or a path naming a moved file (by its name, its extension aside: land-fence.mjs
+// and land-fence.ts are one). A follower is a file whose every changed line is such a
+// path change; a path is a token with a slash or a file's extension, never a dotted call.
+// The check (check-hook.sh's unit step, check-tooling.mjs's diff) drops a pure move's old
+// path and every follower that isn't a test (movedChanges); the wave's CI run runs the rest.
+// Plain JavaScript: check-hook.sh starts it from a project's node_modules.
+//
 // CLI: node importer-tests.mjs [--repo DIR] [--cap N] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
 //     with --cap, a second: the count cappedImporters dropped
+//      node importer-tests.mjs [--repo DIR] --moves BASE < changed-files
+//   → the changed files less those BASE...HEAD's moves drop, one a line, as given;
+//     exit 2 when git can't read the diff
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -85,6 +99,150 @@ export function cappedImporters(changed, tests, cap) {
   return { tests: [...kept].sort(), dropped: [...gone].filter((t) => !kept.has(t)).length };
 }
 
+/** A file's extension, as a path names it: what makes a dotted token a path. */
+const EXTENSION = /\.(?:[cm]?[jt]sx?|d\.ts|sh|json|md|ya?ml|sql|html|css)$/;
+/** A path-like run in a line: a word, a dotted name or a relative or folder path. */
+const PATHISH = /[\w.@-]+(?:\/[\w.@-]+)*/g;
+
+/** @typedef {{ from: string, to: string }} Move a file git found moved */
+/** @typedef {{ moved: Move[], followers: string[] }} Moves a diff's pure moves and the files only following them */
+/**
+ * @typedef {{ from: string, to: string, similarity: number | null, removed: string[], added: string[],
+ *   binary: boolean, created: boolean, deleted: boolean }} FileDiff one file's part of a diff (from === to unless moved)
+ */
+
+/** A path's name without its extension: loops/land-fence.mjs → land-fence. @param {string} path */
+const stem = (path) => posix.basename(path).replace(EXTENSION, "");
+
+/** Whether a token is a path: it has a slash or a file's extension. @param {string} token */
+const isPath = (token) => token.includes("/") || EXTENSION.test(token);
+
+/**
+ * LINE with each path in it made comparable across a move: a relative path resolved
+ * against DIR (the file's own folder, given for a moved file), and a path whose name is a
+ * moved file's (old or new) the move's mark.
+ * @param {string} line @param {Move[]} moves @param {string | null} dir
+ */
+function canonical(line, moves, dir) {
+  return line.replace(PATHISH, (token) => {
+    if (!isPath(token)) return token;
+    const path =
+      dir !== null && (token.startsWith("./") || token.startsWith("../"))
+        ? posix.normalize(posix.join(dir, token))
+        : token;
+    const s = stem(path);
+    const i = s === "" ? -1 : moves.findIndex((m) => stem(m.from) === s || stem(m.to) === s);
+    return i < 0 ? path : `\u0000move${i}\u0000`;
+  });
+}
+
+/**
+ * Whether a file's diff changes only paths: its removed and added lines, made comparable
+ * (canonical), are the same lines; a moved file's relative paths resolve against its old
+ * folder on the removed side and its new one on the added side. No changed line: only a
+ * move at 100% is.
+ * @param {FileDiff} d @param {Move[]} moves
+ */
+export function onlyPaths(d, moves) {
+  if (d.binary || d.created || d.deleted) return false;
+  if (!d.removed.length && !d.added.length) return d.from !== d.to && d.similarity === 100;
+  if (d.removed.length !== d.added.length) return false;
+  const moved = d.from !== d.to;
+  const was = d.removed.map((l) => canonical(l, moves, moved ? posix.dirname(d.from) : null)).sort();
+  const is = d.added.map((l) => canonical(l, moves, moved ? posix.dirname(d.to) : null)).sort();
+  return was.every((l, i) => l === is[i]);
+}
+
+/** A diff's pure moves and followers, from its files' diffs. @param {FileDiff[]} diffs @returns {Moves} */
+export function movesOf(diffs) {
+  const all = diffs.filter((d) => d.from !== d.to).map((d) => ({ from: d.from, to: d.to }));
+  const moved = all.filter((m) => {
+    const d = diffs.find((x) => x.from === m.from && x.to === m.to);
+    return d !== undefined && onlyPaths(d, all);
+  });
+  if (!moved.length) return { moved, followers: [] };
+  const followers = diffs.filter((d) => d.from === d.to && onlyPaths(d, moved)).map((d) => d.to);
+  return { moved, followers };
+}
+
+/**
+ * CHANGED (a diff's files, read with no rename detection) less what MOVES drops: each pure
+ * move's old path and each follower that isn't a test file.
+ * @param {string[]} changed @param {Moves} moves @returns {string[]}
+ */
+export function movedChanges(changed, { moved, followers }) {
+  const drop = new Set([...moved.map((m) => m.from), ...followers.filter((f) => !TEST_FILE.test(f))]);
+  return changed.filter((f) => !drop.has(f));
+}
+
+/** The files of `git diff -U0 -M --no-prefix` output. @param {string} text @returns {FileDiff[]} */
+export function parseDiff(text) {
+  /** @type {FileDiff[]} */
+  const out = [];
+  /** @type {FileDiff | null} */
+  let cur = null;
+  let inHunk = false;
+  for (const line of text.split("\n")) {
+    const head = /^diff --git (\S+) (\S+)$/.exec(line);
+    if (head) {
+      cur = {
+        from: head[1] ?? "",
+        to: head[2] ?? "",
+        similarity: null,
+        removed: [],
+        added: [],
+        binary: false,
+        created: false,
+        deleted: false,
+      };
+      out.push(cur);
+      inHunk = false;
+      continue;
+    }
+    if (!cur) continue;
+    if (inHunk && line.startsWith("-")) cur.removed.push(line.slice(1));
+    else if (inHunk && line.startsWith("+")) cur.added.push(line.slice(1));
+    else if (line.startsWith("@@")) inHunk = true;
+    else if (inHunk) continue;
+    else if (line.startsWith("rename from ")) cur.from = line.slice(12);
+    else if (line.startsWith("rename to ")) cur.to = line.slice(10);
+    else if (line.startsWith("similarity index ")) cur.similarity = Number.parseInt(line.slice(17), 10);
+    else if (line.startsWith("new file mode")) cur.created = true;
+    else if (line.startsWith("deleted file mode")) cur.deleted = true;
+    else if (line.startsWith("Binary files")) cur.binary = true;
+  }
+  return out;
+}
+
+/**
+ * The Moves of ROOT's diff against BASE (`BASE...HEAD`), among CHANGED only (a slice's
+ * own changes when it merged the trunk); null when git can't tell.
+ * @param {string} root @param {string} base @param {string[]} changed @returns {Moves | null}
+ */
+export function repoMoves(root, base, changed) {
+  if (!changed.length) return { moved: [], followers: [] };
+  const r = spawnSync(
+    "git",
+    [
+      "-C",
+      root,
+      "diff",
+      "-U0",
+      "-M",
+      "--no-prefix",
+      "--no-color",
+      "--no-ext-diff",
+      `${base}...HEAD`,
+      "--",
+      ...changed,
+    ],
+    { encoding: "utf8", maxBuffer: 64 << 20 },
+  );
+  if (r.status !== 0) return null;
+  const own = new Set(changed);
+  return movesOf(parseDiff(r.stdout).filter((d) => own.has(d.from) && own.has(d.to)));
+}
+
 /** The CLI: importerTests (cappedImporters with CAP) on the repo's tracked test files, read once each. */
 function cli(/** @type {string} */ repo, /** @type {string[]} */ changed, /** @type {number | null} */ cap) {
   const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
@@ -110,16 +268,28 @@ if (isMain(import.meta.url)) {
   let repo = ".";
   /** @type {number | null} */
   let cap = null;
+  /** @type {string | null} */
+  let moves = null;
   for (let i = 0; i < args.length; i += 2) {
     const v = args[i + 1];
     if (args[i] === "--repo" && v) repo = v;
     else if (args[i] === "--cap" && v && /^\d+$/.test(v)) cap = Number(v);
+    else if (args[i] === "--moves" && v) moves = v;
     else {
-      console.error("usage: importer-tests.mjs [--repo DIR] [--cap N] < changed-files");
+      console.error("usage: importer-tests.mjs [--repo DIR] [--cap N | --moves BASE] < changed-files");
       process.exit(2);
     }
   }
   let piped = "";
   for await (const chunk of process.stdin) piped += chunk;
-  cli(repo, piped.split("\n").filter(Boolean), cap);
+  const changed = piped.split("\n").filter(Boolean);
+  if (moves !== null) {
+    const found = repoMoves(repo, moves, changed);
+    if (!found) {
+      console.error(`importer-tests: can't read the moves of ${repo}'s diff against ${moves}`);
+      process.exit(2);
+    }
+    const kept = movedChanges(changed, found);
+    if (kept.length) console.log(kept.join("\n"));
+  } else cli(repo, changed, cap);
 }
