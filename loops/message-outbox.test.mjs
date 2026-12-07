@@ -91,7 +91,7 @@ const record = (at = new Date().toISOString(), text = "the proofer is fixed") =>
  * A sender (bakery, with `inbox`) on mac-a, a bare store whose homes put faraway on mac-b,
  * and MARKER in the store (its text, or none). Returns the CLI runner and the store probes.
  */
-function sender(/** @type {string | null} */ marker, homes = {}) {
+function sender(/** @type {string | null} */ marker, homes = {}, /** @type {string[]} */ repos = []) {
   const dir = testTempDir("message-outbox-sender-");
   const remote = join(dir, "store.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -103,7 +103,7 @@ function sender(/** @type {string | null} */ marker, homes = {}) {
     JSON.stringify({ ...fixture, name: "bakery", inbox: { repo: remote } }),
   );
   const machineFile = join(dir, "machine.json");
-  writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }] }));
+  writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }, ...repos.map((path) => ({ path }))] }));
   const home = join(dir, "home");
   const env = {
     ...process.env,
@@ -274,6 +274,25 @@ describe("the signed send, messages on the hub", () => {
     ]);
     expect(existsSync(join(s.main, ".loops"))).toBe(false);
     expect(existsSync(s.env.RISA_MESSAGES_DIR)).toBe(false);
+  });
+
+  it("files a send to a same-machine peer with no inbox store in its mailbox, not the outbox", () => {
+    const peer = join(testTempDir("message-outbox-peer-"), "pantry");
+    mkdirSync(join(peer, ".loops", ".sessions"), { recursive: true });
+    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(join(peer, "risa.json"), JSON.stringify({ ...fixture, name: "pantry" }));
+    writeFileSync(join(peer, ".loops", ".sessions", "backlog.json"), JSON.stringify({ kind: "backlog" }));
+    const s = sender(markerText(["messages"]), {}, [peer]);
+    const line = send({
+      main: s.main,
+      project: "pantry",
+      text: "the yeast is low",
+      env: s.env,
+      log: () => {},
+    });
+    expect(line).toMatch(/^sent \S+ to pantry \(this machine\)$/);
+    expect(readdirSync(join(peer, ".loops", ".messages")).length).toBeGreaterThan(0);
+    expect(entries({ dir: s.outbox })).toEqual([]);
   });
 
   it("signs a console message queued for another machine and keeps its console HMAC", async () => {
