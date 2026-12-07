@@ -343,9 +343,10 @@ related_tests() {
 # reaches much of the suite, so past the cap the unit step narrows, into
 # `narrowed`, to FILE…, `named`, the changed test files and the tests importing a
 # changed module directly (one hop, importer-tests.mjs), leaving the rest to the
-# wave's CI run. When the direct importers alone pass the cap too (RISA-1576: a
-# module every test imports, as test-temp.mjs, has hundreds), it drops them,
-# `importer_count` saying how many (0 when it kept them); when `named` alone
+# wave's CI run. A changed module whose own direct importers alone pass the cap too
+# (RISA-1576: a module every test imports, as test-temp.mjs, has hundreds) loses them,
+# the other modules keeping theirs (RISA-2416: their sum passing it dropped them all),
+# `importer_count` saying how many it dropped (0 when it kept them); when `named` alone
 # passes it (RISA-1689: loops/prd.sh, which most tooling tests run), it drops
 # those as well, `named_count` saying how many (0 when it kept them). FILE… and
 # the changed tests always stay. Sets `cap`, `affected_count` and, under the
@@ -359,9 +360,9 @@ over_cap() {
   affected_list=$(related_tests "$@" ${named[@]+"${named[@]}"}) || return 2
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
   ((affected_count > cap)) || return 1
-  importers=$(printf '%s\n' ${changed[@]+"${changed[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || return 2
-  importer_count=$(wc -w <<< "$importers" | tr -d ' ')
-  if ((importer_count > cap)); then importers=; else importer_count=0; fi
+  { read -r importers; read -r importer_count; } <<< "$(printf '%s\n' ${changed[@]+"${changed[@]}"} |
+    node "$here/importer-tests.mjs" --repo "$top" --cap "$cap")" || return 2
+  [[ ${importer_count:-} =~ ^[0-9]+$ ]] || return 2
   if ((${#named[@]} > cap)); then named_count=${#named[@]}; else kept=(${named[@]+"${named[@]}"}); fi
   narrowed=()
   # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
