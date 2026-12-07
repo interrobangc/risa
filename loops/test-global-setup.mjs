@@ -26,7 +26,7 @@ export function checkGit(env = process.env) {
 }
 
 /**
- * Makes `<base>/risa-tests.noindex` and points ENV's TMPDIR at it; a BASE already
+ * Makes `<base>/risa-tests.noindex` and points ENV's TMPDIR and RISA_TEST_TEMP at it; a BASE already
  * named so is kept, not nested. Returns the folder.
  * @param {Record<string, string | undefined>} [env]
  * @param {string} [base] the temp folder at start
@@ -35,8 +35,11 @@ export function noindexTemp(env = process.env, base = tmpdir()) {
   const dir = basename(base) === NOINDEX_TEMP ? base : join(base, NOINDEX_TEMP);
   mkdirSync(dir, { recursive: true });
   env.TMPDIR = dir;
-  // session.sh's session temp folders (RISA-2522) too, never the machine's ~/.risa/tmp.
+  // session.sh's session temp folders (RISA-2522) too, never the machine's ~/.risa/tmp; the
+  // run's own temp dir stays named (RISA_TEST_TEMP) for sessions.mjs liveDirRefusal, since a
+  // stub claude under a test session gets a TMPDIR of its own.
   env.RISA_TMP_ROOT = join(dir, "risa-session-tmp");
+  env.RISA_TEST_TEMP = dir;
   return dir;
 }
 
