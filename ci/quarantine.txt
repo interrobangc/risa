@@ -13,3 +13,4 @@ loops/dispatch/load-gate.test.mjs	the scripts that wait or warn a slice start go
 loops/rotate-into.test.mjs	rotate-into.sh carries run-through over from the record, or from _Status_	RISA-2485
 loops/rotate-self.test.mjs	pnpm prd rotate --self a planner (RISA-1395) leads the fresh planner's prompt with the brief, and refuses --mid-wave before anything ends	RISA-2510
 backlog/backlog-queue.test.mjs	the six on a moved project a queued done --commit <branch> stores the sha the branch had when queued, replayed from another worktree	RISA-2523
+loops/recover-down.test.mjs	down and recover with the dispatcher down records that the dispatcher ran, and stops it	RISA-2539
