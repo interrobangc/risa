@@ -1,15 +1,26 @@
 // arms-checkout.ts: the glue of the checkout commands that were prd.sh's arms
-// (ddd-command-router-1-3-2): serve, dev-sync and check, each a function of the command map's
+// (ddd-command-router-1-3-2): serve, dev-sync, check and sync, each a function of the command map's
 // shape (commands.ts). None copies the bash library: serve and dev-sync start the library's own
 // function (serve_stack, dev_sync) in a fresh bash, since landing, the browser checks and
 // recovery call the same functions and their locks (the backlog lock, the typegen lock) stay one
-// copy; check's own steps are TypeScript, and the library's helpers it shares with landing
-// (unsynced_clear, checked_file, check_base, slice_own_changes) run as children.
+// copy; check's and sync's own steps are TypeScript, and the library's helpers they share with
+// landing (unsynced_clear, checked_file, check_base, slice_own_changes; trunk_lists,
+// trunk_unquarantined, trunk_drift, trunk_list_taken, unsynced_safe, relink_types) run as children.
 //
-// The records (loops/arms-checkout.test.mjs and loops/arms-check.test.mjs, their golden files
-// under sample-project/) hold what each starts and prints to what the bash arm did.
+// The records (loops/arms-checkout.test.mjs, loops/arms-check.test.mjs and
+// loops/arms-sync.test.mjs, their golden files under sample-project/) hold what each starts and
+// prints to what the bash arm did.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
 import { constants } from "node:os";
 import { basename, join } from "node:path";
 import type { Command, Start } from "./commands.ts";
@@ -17,7 +28,7 @@ import { LOOPS_DIR, hereName } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { getValue } from "./config.mjs";
 import { onPath } from "./host.mjs";
-import { configText, folder, handedOn, put, refuse, startNode, useNode } from "./arms-base.ts";
+import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 
 /**
  * The library runner's options: whether the function sits in unsynced.sh too, and whether the
@@ -274,9 +285,190 @@ const check: Command = (_word, args, h, start) => {
   return 0;
 };
 
+/** A bash exit under errexit (`set -e`, or `die`): the code the command ends with. */
+class Exit {
+  code: number;
+  constructor(code: number) {
+    this.code = code;
+  }
+}
+
+/** A step's code, as errexit takes it: a failure ends the command with it. */
+function must(code: number): void {
+  if (code !== 0) throw new Exit(code);
+}
+
+/** `die`: TEXT on stderr, and the command ends with 1. */
+function die(text: string): never {
+  throw new Exit(refuse(text));
+}
+
+/** Words as bash's unquoted expansion splits them. */
+const words = (text: string): string[] => text.split(/[ \t\n]+/).filter(Boolean);
+
+/** A config value as `config_get` prints it; its "no value" line and exit 1 when it has none (errexit). */
+function need(h: Here, key: string): string {
+  if (getValue(h.config, key).value === undefined) throw new Exit(refuse(`risa.json: no value for ${key}`));
+  return configText(h, key);
+}
+
+/** `out=$(git ARGS 2>&1)`: git run in DIR with ENV, its stdout and stderr read as one, in their order. */
+function merged(args: string[], dir: string, env: Env): string {
+  const tmp = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-sync.`);
+  const path = join(tmp, "out");
+  const fd = openSync(path, "w");
+  try {
+    spawnSync("git", args, { cwd: dir, env, stdio: ["inherit", fd, fd] });
+  } finally {
+    closeSync(fd);
+  }
+  const out = readFileSync(path, "utf8").replace(/\n+$/, "");
+  rmSync(tmp, { recursive: true, force: true });
+  return out;
+}
+
+const PLAN_SYNC = join(LOOPS_DIR, "../backlog/plan-sync.mjs");
+const shown: Io = { stdout: "inherit" };
+
+/**
+ * sync: the bash arm's steps in its order. In a prd, plan or hotfix branch's worktree, after
+ * the unsynced-merge clear and the plan files' retry, one of four outcomes from the library's
+ * helpers: up to date; the trunk's CI lists merged; no merge needed (a fast-forward, or the
+ * lists' own commit); a full merge, the moved plan files set aside and restored. Then the
+ * types relink.
+ */
+const sync: Command = (_word, args, h) => {
+  const env = handedOn(h);
+  try {
+    return syncIn(args, h, env);
+  } catch (e) {
+    if (e instanceof Exit) return e.code;
+    throw e;
+  }
+};
+
+function syncIn(args: string[], h: Here, env: Env): number {
+  const name = hereName(h.dir, h.loops);
+  if (!name) return refuse(`run ${configText(h, "tool.prd")} sync inside a PRD's worktree`);
+  const dir = `${h.loops}/${name}`;
+  const git = (gitArgs: string[], io: Io = {}) => run("git", ["-C", dir, ...gitArgs], h.dir, env, io);
+  const read = (r: { status: number; out: string }): string => {
+    must(r.status);
+    return r.out;
+  };
+  const node = (file: string, nodeArgs: string[], io: Io = shown) =>
+    run("node", [file, ...nodeArgs], h.dir, env, io);
+  const lib = (fn: string, libArgs: string[], unsynced = false, io: Io = {}) =>
+    libChild(fn, libArgs, h.dir, env, { unsynced, read: true }, io);
+  const branch = read(git(["branch", "--show-current"]));
+  const prefix = (kind: string) => String(getValue(h.config, `branches.prefixes.${kind}`).value ?? "");
+  const [prd, plan, hotfix] = [prefix("prd"), prefix("plan"), prefix("hotfix")];
+  if (![prd, plan, hotfix].some((p) => branch.startsWith(p)))
+    return refuse(`${branch} isn't a ${prd}, ${plan} or ${hotfix} branch`);
+  must(libChild("unsynced_clear", [dir], h.dir, env, { unsynced: true }, shown).status);
+  const before = read(git(["rev-parse", "HEAD"]));
+  let force = false;
+  if (args[0] === "--force") force = true;
+  else if (args[0])
+    return refuse(`sync: unknown option ${args[0]} (--force merges even when dev's changes don't need it)`);
+  const topic = branch.slice(branch.indexOf("/") + 1);
+  const trunk = env.TRUNK || configText(h, "branches.trunk");
+  const stored = git(["rev-parse", "--path-format=absolute", "--git-path", `risa-plans/${topic}.base`]);
+  if (isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
+  const lists = read(lib("trunk_lists", [branch]));
+  const unquarantined = read(lib("trunk_unquarantined", [branch]));
+  const ciLists = ["paths.brakeList", "paths.quarantine"].flatMap((key) => {
+    const v = getValue(h.config, key).value;
+    return v === undefined ? [] : [Array.isArray(v) ? v.join("\n") : String(v)];
+  });
+  const say = (text: string) => put(1, `${text}\n`);
+  const planSync = (verb: string) => must(node(PLAN_SYNC, [verb, topic, dir]).status);
+
+  /** sync_merge: the trunk merged into the branch; a CI list taken earlier takes the trunk's side. */
+  const merge = (message: string, moved = ""): void => {
+    const out = merged(["-C", dir, "merge", "--no-ff", "--no-commit", "-m", message, trunk], h.dir, env);
+    if (git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status !== 0) {
+      say(out);
+      if (moved) planSync("drop");
+      die(`the merge of ${trunk} into ${branch} didn't start`);
+    }
+    if (moved) {
+      must(git(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...words(moved)], shown).status);
+      planSync("restore");
+    }
+    for (const f of ciLists)
+      if (lib("trunk_list_taken", [branch, f], false, shown).status === 0)
+        must(git(["checkout", trunk, "--", f], shown).status);
+    if (isFile(join(dir, "CHANGELOG.md")))
+      must(node(join(LOOPS_DIR, "sync-changelog.mjs"), ["apply", dir]).status);
+    if (git(["diff", "--name-only", "--diff-filter=U"]).out) {
+      say(out);
+      die(`the merge of ${trunk} into ${branch} stopped on conflicts: resolve them and commit`);
+    }
+    must(git(["commit", "-q", "--no-edit"], shown).status);
+  };
+
+  /** sync_aside: the plan files the trunk moved to the store and the branch still tracks, set aside. */
+  const aside = (): string => {
+    const plans = need(h, "paths.plans");
+    const files = ["prd", "plan", "history"].map((kind) => `${plans}/${topic}-${kind}.md`);
+    if (!git(["diff", "--name-only", "--diff-filter=D", `HEAD...${trunk}`, "--", ...files]).out) return "";
+    return read(node(PLAN_SYNC, ["aside", topic, dir, trunk], {}));
+  };
+
+  const relink = (): number => libChild("relink_types", [dir, before], h.dir, env, {}, shown).status;
+  const drift = lib("trunk_drift", [branch]).out;
+  if (!drift && !lists) {
+    say(`${branch} is up to date with ${trunk} (only backlog commits are newer, if any)`);
+  } else if (!drift) {
+    merge(`chore(${topic}): merge ${trunk} into ${branch} (CI lists)`);
+    say(`Merged ${trunk}'s CI lists into ${branch} (nothing else but backlog commits). No recheck needed`);
+  } else if (!force && !unquarantined && lib("unsynced_safe", [branch, trunk], true, shown).status === 0) {
+    // A branch whose own commits have all landed is fast-forwarded level (RISA-1592).
+    if (git(["merge-base", "--is-ancestor", branch, trunk]).status === 0) {
+      const moved = aside();
+      if (git(["merge", "-q", "--ff-only", trunk], shown).status !== 0) {
+        if (moved) planSync("drop");
+        die(`the fast-forward of ${branch} to ${trunk} failed`);
+      }
+      if (moved) planSync("restore");
+      say(`${branch} had nothing unlanded: fast-forwarded it to ${trunk}. No recheck needed`);
+      return relink();
+    }
+    if (lists) {
+      must(git(["checkout", trunk, "--", ...words(lists)], shown).status);
+      const commit = [
+        "commit",
+        "-q",
+        "-m",
+        `chore(${topic}): take ${trunk}'s CI lists`,
+        "--",
+        ...words(lists),
+      ];
+      must(git(commit, shown).status);
+      say(`Took ${trunk}'s CI lists (${words(lists).join(",")}) into ${branch}`);
+    }
+    say(
+      `${branch} needs no merge: ${trunk}'s changes share no file with it and bring nothing risky. No recheck needed (${configText(h, "tool.prd")} sync --force merges anyway, when you need that code)`,
+    );
+  } else {
+    if (!force && unquarantined)
+      say(
+        `${trunk} took ${words(unquarantined).join(",")} out of quarantine and changed it since ${branch} last merged: merging`,
+      );
+    const moved = aside();
+    merge(`chore(${topic}): merge ${trunk} into ${branch}`, moved);
+    say(
+      `Merged ${trunk} into ${branch}. If seeds or migrations changed: ${configText(h, "commands.datastoreReset")}. Then: ${configText(h, "tool.prd")} check`,
+    );
+  }
+  return relink();
+}
+
 /** Each command's name (its route entry's) to its function. */
 export const checkoutArms: [string, Command][] = [
   ["serve", serve],
   ["dev-sync", devSync],
   ["check", check],
+  ["sync", sync],
 ];
