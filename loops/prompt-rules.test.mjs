@@ -62,6 +62,34 @@ const SLICES = [
   [["fixes-x", "1", "--continue"], 7952],
 ];
 
+// The hotfix prompt's rules (ddd-command-router-1-5-2, slice 3): in every render, then the ask-first
+// (user-started) renders' and the run-through render's own.
+const HOTFIX_KEPT = [
+  "Keep it to one contained change",
+  "**Wait, never poll.**",
+  "Background agents are allowed, in this worktree only",
+];
+const HOTFIX_ASK_FIRST_KEPT = [
+  ...HOTFIX_KEPT,
+  "**Ask the user before every step that takes time or changes shared state**",
+  "Reads, edits, a typecheck and one unit-test file need no ask.",
+  "**Run it through on the user's word**",
+  "`--force` and `--no-review` stay on their word",
+  "design questions go to the user",
+  "commit only when they ask",
+];
+const HOTFIX_RUN_THROUGH_KEPT = [...HOTFIX_KEPT, "never to the user (no AskUserQuestion)"];
+
+/**
+ * The hotfix variants the record renders: each one's arguments, its ceiling (the length before the
+ * trim, direct-messaging's mail line included) and its kept phrases.
+ */
+const HOTFIXES = [
+  [["h"], 6652, HOTFIX_ASK_FIRST_KEPT],
+  [["h", "the menu closes twice"], 6706, HOTFIX_ASK_FIRST_KEPT],
+  [["r", "the menu closes twice"], 5390, HOTFIX_RUN_THROUGH_KEPT],
+];
+
 /** Each trimmed prompt: its kept phrases (as rendered for the sample config) and its ceiling. */
 const PROMPTS = {
   backlog: {
@@ -134,6 +162,13 @@ const PROMPTS = {
           ? [...SLICE_KEPT, "Don't start over, and don't redo committed work."]
           : SLICE_KEPT,
       },
+    ]),
+  ),
+  // A ceiling is the render's length before the trim. A later topic that adds a rule raises it, saying why here.
+  ...Object.fromEntries(
+    HOTFIXES.map(([args, ceiling, kept]) => [
+      `hotfix ${args.join(" ")}`,
+      { args: ["hotfix", ...args], ceiling, kept },
     ]),
   ),
 };
