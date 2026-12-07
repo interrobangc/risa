@@ -558,16 +558,14 @@ echo "dev-sync: dev already has origin/dev"
     expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");
     expect(readWave("bakery", "crust", hub)).toMatchObject({ state: "running", exceptions: [] });
 
-    // Slice 1's session ended with no final hand-off: the lander's first step is its exception.
+    // Slice 1's session ended with no final hand-off: the lander's first step restarts it (RISA-2556).
     deadRecord("slice-crust-1", { kind: "slice", topic: "crust" });
     const r = await tick({}, { RISA_HUB_URL: hubUrl, RISA_CONFIG: config });
     const lines = r.lines.filter((/** @type {string} */ l) => l.startsWith("lander: "));
     expect(lines.length, r.lines.join("\n")).toBeGreaterThan(0);
     const after = readWave("bakery", "crust", hub);
-    expect(
-      after.exceptions.map((/** @type {any} */ e) => `${e.case}:${e.slice}`),
-      lines.join("\n"),
-    ).toContain("stalled:1");
+    expect(after.exceptions, lines.join("\n")).toEqual([]);
+    expect(after.slices[0].deadRestartAt, lines.join("\n")).not.toBeNull();
     // Not reopened while its wave is the lander's.
     expect(openCalls()).toEqual([]);
     expect(readRecord(sessions, "prd-crust")?.lander).toBe("running");

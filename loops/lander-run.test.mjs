@@ -633,10 +633,10 @@ describe("the tick", () => {
 });
 
 describe("the review's fixes", () => {
-  it("a slice session ended while marked rotating: stalled once the grace from its marking is over (RISA-2059)", async () => {
-    for (const [ago, want] of /** @type {const} */ ([
-      [3 * 3_600_000, ["stalled:1"]],
-      [0, []],
+  it("a slice session ended while marked rotating: restarted once the grace from its marking is over (RISA-2059, RISA-2556)", async () => {
+    for (const [ago, restarts] of /** @type {const} */ ([
+      [3 * 3_600_000, 1],
+      [0, 0],
     ])) {
       const f = fixture({ slices: [1] });
       const deps = { ...f.deps, session: undefined };
@@ -648,7 +648,8 @@ describe("the review's fixes", () => {
       const facts = await gatherFacts(f.read(), deps);
       expect(facts.slices[1].session).toMatchObject({ live: false, rotating: T0 - ago });
       await stepWave("crust", deps);
-      expect(openCases(f.read())).toEqual(want);
+      expect(openCases(f.read())).toEqual([]);
+      expect(f.runs.filter((r) => r.args.includes("--restart"))).toHaveLength(restarts);
       expect(f.commits()).toEqual(["init"]);
     }
   }, 60_000);
