@@ -11,9 +11,8 @@
 // board is silenced. A block holds what sync printed, its exit code, the worktree branch's log
 // after it (subjects and parents, each commit a marker: <trunk> the trunk's tip and <before>
 // the branch's tip before the sync, others c1, c2, … in the log's order) and the worktree's
-// status. Temp paths read <root>, the running Node's version <node>, any other commit <sha>,
-// the test's own process id <pid>, the store's commit
-// after "as" <sha>.
+// status. Temp paths read <root>, the running Node's version <node>, any other commit <sha>
+// (the store's after "as" too), the test's own process id <pid>.
 //
 // A deliberate change to what sync starts or prints updates this record in the same change
 // (`pnpm exec vitest run loops/arms-sync.test.mjs -u`).
@@ -26,6 +25,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -224,20 +224,14 @@ const listed = (/** @type {Project} */ f) => {
   writeFileSync(file, `${JSON.stringify({ repos: [{ path: f.repo }] }, null, 2)}\n`);
   return { RISA_MACHINE_CONFIG: file };
 };
-/** The landing's marker in the worktree's git dir: TIP, DEV, PID and that process's start time. */
-const marker = (
-  /** @type {Project} */ f,
-  /** @type {string} */ tip,
-  /** @type {string} */ dev,
-  /** @type {number} */ pid,
-) => {
-  const gd = f.git(f.wt, "rev-parse", "--absolute-git-dir").trim();
-  const started = run("ps", ["-p", String(pid), "-o", "lstart="])
-    .trim()
-    .replace(/\s+/g, " ");
-  writeFileSync(join(gd, `${SAMPLE.name}-unsynced-merge`), `${tip} ${dev} ${pid}\n${started}\n`);
-};
 const sha = (/** @type {Project} */ f, /** @type {string} */ ref) => f.git(f.repo, "rev-parse", ref).trim();
+/** The landing's marker in the worktree's git dir: the branch's tip, the trunk's, PID and STARTED (default: its start time). */
+const marker = (/** @type {Project} */ f, /** @type {string} */ pid, /** @type {string} */ started = "") => {
+  const gd = f.git(f.wt, "rev-parse", "--absolute-git-dir").trim();
+  const at = started || run("ps", ["-p", pid, "-o", "lstart="]).trim().replace(/\s+/g, " ");
+  const tips = `${sha(f, `${PREFIX.prd}t`)} ${sha(f, TRUNK)}`;
+  writeFileSync(join(gd, `${SAMPLE.name}-unsynced-merge`), `${tips} ${pid}\n${at}\n`);
+};
 
 /** The plan files of topic t: on the trunk, then moved to the store by the trunk, the branch's copy changed. */
 const PLAN = `${PLANS}/t-plan.md`;
@@ -245,13 +239,21 @@ const PRD = `${PLANS}/t-prd.md`;
 const PLAN_OLD = "# Plan: t\n\n## Status\n\nwave 1 planned\n";
 const PLAN_NEW = `${PLAN_OLD}\nwave 1 landed; hand-over: slice 3 next\n`;
 const PRD_TEXT = "# PRD: t\n";
-const toStore = (/** @type {Project} */ f) => {
+/** git's blob id of TEXT, as a pulled copy's recorded base holds it. */
+const blob = (/** @type {string} */ text) =>
+  createHash("sha1")
+    .update(`blob ${Buffer.byteLength(text)}\0${text}`)
+    .digest("hex");
+const [STORE_PLAN, STORE_PRD] = [`${SAMPLE.name}/t-plan.md`, `${SAMPLE.name}/t-prd.md`];
+const seedStore = (/** @type {Project} */ f) =>
   storeFor(f.store, { env: { RISA_INBOX_STORE: join(f.root, "clones-seed") } }).writeFiles(
-    [`${SAMPLE.name}/t-plan.md`, `${SAMPLE.name}/t-prd.md`],
-    () => ({ [`${SAMPLE.name}/t-plan.md`]: PLAN_OLD, [`${SAMPLE.name}/t-prd.md`]: PRD_TEXT }),
+    [STORE_PLAN, STORE_PRD],
+    () => ({ [STORE_PLAN]: PLAN_OLD, [STORE_PRD]: PRD_TEXT }),
     "seed",
     { log: () => {} },
   );
+const toStore = (/** @type {Project} */ f) => {
+  seedStore(f);
   f.trunk({ [PLAN]: null, [PRD]: null }, "chore(backlog): plans to the store");
 };
 
@@ -403,7 +405,7 @@ const SYNC = [
     setup: (f) => {
       own(f);
       f.trunk(DEV, "feat: the trunk's own file");
-      marker(f, sha(f, `${PREFIX.prd}t`), sha(f, TRUNK), process.pid);
+      marker(f, String(process.pid));
     },
   },
   {
@@ -414,25 +416,21 @@ const SYNC = [
       f.trunk(DEV, "feat: the trunk's own file");
       f.git(f.wt, "merge", "-q", "--no-ff", "--no-commit", TRUNK);
       // A process that has ended: its start time reads as nothing.
-      const gone = run(NODE, ["-e", "console.log(process.pid)"]).trim();
-      const gd = f.git(f.wt, "rev-parse", "--absolute-git-dir").trim();
-      writeFileSync(
-        join(gd, `${SAMPLE.name}-unsynced-merge`),
-        `${sha(f, `${PREFIX.prd}t`)} ${sha(f, TRUNK)} ${gone}\nMon Jan  1 00:00:00 2001\n`,
-      );
+      marker(f, run(NODE, ["-e", "console.log(process.pid)"]).trim(), "Mon Jan  1 00:00:00 2001");
     },
   },
   {
-    name: "a pulled plan's recorded base (the retry)",
+    name: "a pulled plan's edit no sync saved, the store's copy its recorded base (the retry saves it)",
     args: ["sync"],
     config: planning,
     setup: (f) => {
       own(f);
-      const base = f
-        .git(f.wt, "rev-parse", "--path-format=absolute", "--git-path", "risa-plans/t.base")
-        .trim();
-      mkdirSync(dirname(base), { recursive: true });
-      writeFileSync(base, "");
+      seedStore(f);
+      mkdirSync(join(f.wt, PLANS), { recursive: true });
+      writeFileSync(join(f.wt, PLAN), PLAN_NEW);
+      const base = f.git(f.wt, "rev-parse", "--path-format=absolute", "--git-path", "risa-plans/t.base");
+      mkdirSync(dirname(base.trim()), { recursive: true });
+      writeFileSync(base.trim(), `prd ${blob(PRD_TEXT)}\nplan ${blob(PLAN_OLD)}\nhistory -\n`);
     },
   },
   {
