@@ -22,6 +22,9 @@
     "planner": {
       "additions": "docs/planner.md"
     },
+    "principles": {
+      "additions": "docs/principles.md"
+    },
     "backlog": {
       "additions": "docs/backlog.md",
       "context": {
@@ -49,7 +52,8 @@
   "backlog": {
     "prdsHeading": "## PRDs",
     "idPrefix": "RISA",
-    "formerIdPrefix": "B"
+    "formerIdPrefix": "B",
+    "flakeTopic": "fixes-test"
   },
   "commands": {
     "install": "pnpm install",

@@ -1325,7 +1325,7 @@ describe("the hook's messages for the main backlog session", () => {
     expect(note).toContain("the release tag moved to v2");
     expect(note).toContain("m2 from harbor");
     expect(note).toContain("never the user's word");
-    expect(note).toContain(`\`${toolCmd.prd} message <from project> "<text>"\``);
+    expect(note).toContain(`\`${toolCmd.prd} message --reply <id> "<text>"\``);
     expect(note).toContain(`\`${toolCmd.prd} messages --done <id>\``);
     expect(note).not.toContain("more waiting");
     expect(delivered()).toEqual(["m1", "m2"]);
@@ -1640,7 +1640,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
     const note = noteOf(as("prd-alpha"));
     expect(note).toContain("- m1 from other/coordinator on beta (signature not checked), ");
     expect(note).toContain("Hold the fictional wave");
-    expect(note).toContain('message other "<text>"');
+    expect(note).toContain(`\`${toolCmd.prd} message --reply <id> "<text>"\``);
     expect(note).not.toContain("unverified console claim");
     expect(note).not.toContain("from the user");
     expect(fileOf("prd-alpha", "m1").doneAt).toEqual(expect.any(String));

@@ -369,7 +369,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     });
   });
 
-  it("selects a lint-rules change's importer, and a data file's tests through the module naming it (RISA-2405)", () => {
+  it("selects a lint-rules change's importer, a data file's tests through the module naming it (RISA-2405), and none for the context map (RISA-2444)", () => {
     const tests = [
       ...TESTS,
       { file: "loops/lint-rules.test.mjs", text: `import { plugin } from "./lint-rules.mjs";` },
@@ -383,12 +383,22 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       tests: ["loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"],
     });
     // test-purge-2's slice 1: a module's map entry beside the lint change ran every test.
+    // RISA-2444: the context map is docs, pulling in no tests (the static step's context check reads it).
     expect(
       diffTests(["loops/lint-rules.mjs", "docs/context-map.json"], tests, { guards: GUARDS, modules }),
     ).toEqual({
       mode: "narrow",
-      tests: ["loops/context-map.test.mjs", "loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"],
+      tests: ["loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"],
     });
+    expect(diffTests(["docs/context-map.json"], tests, { guards: GUARDS, modules })).toEqual({
+      mode: "narrow",
+      tests: [],
+    });
+    const data = [{ file: "loops/data.mjs", text: `read("docs/other-data.json")` }];
+    const dataTest = { file: "loops/data.test.mjs", text: `import { x } from "./data.mjs";` };
+    expect(
+      diffTests(["docs/other-data.json"], [...tests, dataTest], { guards: GUARDS, modules: data }),
+    ).toEqual({ mode: "narrow", tests: ["loops/data.test.mjs"] });
   });
 
   it("places a JSON file under loops/ by the tests reading it by a relative name, not by one naming its path", () => {

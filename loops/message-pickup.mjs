@@ -39,6 +39,17 @@
 // (a machine that isn't the project's home) only a live session's entries are copied and
 // none is dropped.
 //
+// On the hub (direct-messaging) each row is checked first: an imported one (the cutover's copy
+// from git) is taken unsigned; any other must verify (loops/envelope.mjs verifyEnvelope) under
+// its sender machine's published key, the keys fetched once per pickup (`keys.get`). An
+// unsigned or bad-signature row, or one whose machine has published no key KEY_WAIT_MS after
+// sending (RISA-2435: a send queued before its key was published waits that long), is dropped
+// with its reason (`messages.drop`) and a line, filed nowhere. A row's `session` addresses it:
+// `backlog` and `coordinator` are always the home's, filed by sessionMailbox; any other name as
+// above. The filed message keeps `hubId`, `from`, `inReplyTo` and `verified`. After each pickup
+// the done marks of hub-borne mail in this checkout's mailboxes not yet sent (unsentReads) go up
+// as `messages.read`, each then stamped `readSent`.
+//
 // Every machine with the project's inbox runs the watcher (the dispatcher starts it): the
 // home's as above, any other's with `--away` (awayTake): it picks up only entries for this
 // machine's live sessions, never a backlog-addressed one, drops none (stale ones are the
@@ -55,6 +66,7 @@
 import {
   appendFileSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmdirSync,
   statSync,
@@ -64,6 +76,7 @@ import {
 import { join } from "node:path";
 import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
+import { verifyEnvelope } from "./envelope.mjs";
 import { connect as connectHub } from "./hub-db.mjs";
 import { isMain } from "./is-main.mjs";
 import {
@@ -79,11 +92,13 @@ import { HUB_VAR } from "./machine.mjs";
 import {
   MessageError,
   createMessage,
+  markReadSent,
   ownMailbox,
   parseQueue,
   removeFromQueue,
   sessionMailbox,
   storeFileFor,
+  unsentReads,
 } from "./messages.mjs";
 import { drain } from "./outbox.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
@@ -100,6 +115,10 @@ export const HEAD_SEC = 30;
 export const QUIET_KINDS = ["claims", "digests", "machines", "answers"];
 /** How long the home keeps a session-addressed entry no machine has taken. */
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
+/** On the hub: how long a row whose machine has published no key waits for it (RISA-2435). */
+export const KEY_WAIT_MS = 24 * 60 * 60_000;
+/** The sessions every project has: their mail is always the home's to file. */
+const ALWAYS = new Set(["backlog", "coordinator"]);
 
 /**
  * The poll interval in seconds: RISA_MESSAGES_WATCH_SEC (a number above 0, fractions
@@ -197,12 +216,15 @@ export function liveSessions(main, now = Date.now()) {
  * Acts on entryStep's decisions for ENTRIES (the queue's, or the hub's rows): creates the
  * mailbox file of each one copied (in its session's mailbox, or the project's), keeping
  * `via`, `console` and `session`; names each dropped one in a line. LEFT says where a
- * refused one stays.
+ * refused one stays. VERIFIED (hub rows only) maps each row's id to whether its signature
+ * checked: given, every session-addressed row is filed by sessionMailbox (`backlog` in its
+ * own folder) and keeps `hubId`, `inReplyTo` and `verified`.
  * @param {any[]} entries
  * @param {{ main: string, env: Record<string, string | undefined>, live?: Set<string>, now?: number,
- *   home: boolean, dryRun: boolean, out: (line: string) => void, left: string }} opts
+ *   home: boolean, dryRun: boolean, out: (line: string) => void, left: string,
+ *   verified?: Map<string, boolean> }} opts
  */
-function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun, out, left }) {
+function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun, out, left, verified }) {
   const here = live ?? (entries.some(forSession) ? liveSessions(main, now) : new Set());
   const steps = entryStep(entries, { live: here, now, home });
   /** @type {object[]} */
@@ -230,7 +252,8 @@ function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun,
     }
     let record;
     try {
-      const dir = forSession(m) ? sessionMailbox(main, m.session, env) : ownMailbox(main, env);
+      const addressed = verified ? !!m.session : forSession(m);
+      const dir = addressed ? sessionMailbox(main, m.session, env) : ownMailbox(main, env);
       record = createMessage(dir, {
         from: m.from,
         to: m.to,
@@ -240,6 +263,9 @@ function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun,
         via: m.via,
         console: m.console,
         session: m.session,
+        ...(verified
+          ? { hubId: m.id, inReplyTo: m.inReplyTo ?? null, verified: verified.get(m.id) === true }
+          : {}),
       });
     } catch (e) {
       if (!(e instanceof MessageError)) throw e;
@@ -269,14 +295,58 @@ const isRecord = (r) =>
   typeof r.from?.project === "string" &&
   typeof r.from?.machine === "string";
 
+/** V through each of FS in turn (after: a promise makes the rest wait for it). @param {any} v @param {((x: any) => any)[]} fs */
+const chain = (v, ...fs) => fs.reduce((acc, f) => after(acc, f), v);
+
 /**
- * The pickup on the hub: PROJECT's untaken rows (messages.untaken) into the mailboxes, as the
- * queue's entries are (an id the mailbox holds is not created again; a refused one, or one
+ * The check of hub ROWS before any is filed: "ok" (an imported one, IMPORTED holding its id,
+ * or one whose `sig` verifies under its machine's key in KEYS), "wait" (its machine has
+ * published no key and it was sent under KEY_WAIT_MS before NOW: RISA-2435), else the reason
+ * it is dropped. Pure. @param {any[]} rows
+ * @param {{ imported: Set<string>, keys: Record<string, string>, now: number }} facts
+ * @returns {string[]}
+ */
+export function checkRows(rows, { imported, keys, now }) {
+  return rows.map((m) => {
+    if (imported.has(m.id)) return "ok";
+    if (typeof m.sig !== "string" || !m.sig) return "unsigned: the row carries no signature";
+    const key = keys[m.from.machine];
+    if (!key) {
+      const sent = Date.parse(m.sentAt ?? "");
+      if (!Number.isNaN(sent) && now - sent < KEY_WAIT_MS) return "wait";
+      return `unknown key: machine ${m.from.machine} has published no key`;
+    }
+    return verifyEnvelope(m, key)
+      ? "ok"
+      : `bad signature: it doesn't verify under machine ${m.from.machine}'s published key`;
+  });
+}
+
+/** The mailboxes of MAIN that hold hub-borne mail: the project's, and each session folder. @param {string} main @param {Record<string, string | undefined>} env */
+function mailboxesOf(main, env) {
+  const to = join(main, ".loops", ".messages-to");
+  let names = [];
+  try {
+    names = readdirSync(to, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+  }
+  return [ownMailbox(main, /** @type {NodeJS.ProcessEnv} */ (env)), ...names.map((n) => join(to, n))];
+}
+
+/**
+ * The pickup on the hub: PROJECT's untaken rows (messages.untaken) checked (checkRows, the
+ * senders' keys fetched once by keys.get), each one dropped with its reason by messages.drop
+ * (filed nowhere) and each one waiting for its key left untaken; the rest into the mailboxes as
+ * the queue's entries are (an id the mailbox holds is not created again; a refused one, or one
  * entryStep leaves, stays untaken), then one messages.taken with the ids copied and those
- * dropped. Both calls go through viaHub: a hub that can't serve picks up nothing (the empty
- * result), and a taken call that can't leaves the rows untaken, so the next pickup finds them
- * in the mailbox and stamps them then. `removed` is the ids stamped taken; `commit` is always
- * null.
+ * entryStep dropped; then the read marks (pushReads). Every call goes through viaHub: a hub
+ * that can't serve picks up nothing (the empty result), and a taken call that can't leaves the
+ * rows untaken, so the next pickup finds them in the mailbox and stamps them then. `removed` is
+ * the ids stamped taken, `dropped` those entryStep dropped and those the check did (`refused`);
+ * `commit` is always null.
  * @param {{ main: string, project: string, dryRun: boolean, out: (line: string) => void,
  *   env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any, stateDir?: string,
  *   live?: Set<string>, now?: number, home?: boolean }} opts
@@ -287,34 +357,100 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
   const dir = stateDir ?? cacheDir(/** @type {NodeJS.ProcessEnv} */ (env));
   const via = (/** @type {string} */ op, /** @type {any} */ args) =>
     viaHub(() => call(op, args), { log: out, dir, kind: "messages" });
+  const at = now ?? Date.now();
+  /** @type {PickupResult} */
+  const none = { delivered: [], already: [], removed: [], dropped: [], commit: null };
   return after(via("messages.untaken", { project }), (r) => {
-    /** @type {PickupResult} */
-    const none = { delivered: [], already: [], removed: [], dropped: [], commit: null };
     if (r.down) return none;
     const rows = Array.isArray(r.result?.records) ? r.result.records : [];
+    const imported = new Set(Array.isArray(r.result?.imported) ? r.result.imported : []);
     const records = rows.filter((/** @type {any} */ m) => {
       if (isRecord(m)) return true;
       out(`pickup: a row on the hub for ${project} is not a message, left untaken: ${JSON.stringify(m)}`);
       return false;
     });
-    const s = sortEntries(records, {
-      main,
-      env,
-      live,
-      now,
-      home,
-      dryRun,
-      out,
-      left: "left untaken on the hub",
+    const machines = [
+      ...new Set(records.filter((m) => !imported.has(m.id)).map((m) => String(m.from.machine))),
+    ];
+    const keyed = machines.length ? via("keys.get", { machines }) : { down: false, result: { keys: {} } };
+    return after(keyed, (k) => {
+      if (k.down) return none;
+      const checks = checkRows(records, { imported, keys: k.result?.keys ?? {}, now: at });
+      /** @type {Map<string, boolean>} */
+      const verified = new Map();
+      /** @type {any[]} */
+      const good = [];
+      /** @type {{ id: string, reason: string }[]} */
+      const refused = [];
+      records.forEach((m, i) => {
+        const who = `${m.from.project} on ${m.from.machine}`;
+        if (checks[i] === "wait") {
+          out(`pickup: ${m.id} from ${who} left untaken: its machine's key isn't published yet`);
+        } else if (checks[i] === "ok") {
+          verified.set(m.id, !imported.has(m.id));
+          good.push(m);
+        } else {
+          out(`pickup: ${m.id} from ${who} ${dryRun ? "would be" : "is"} dropped: ${checks[i]}`);
+          refused.push({ id: m.id, reason: checks[i] });
+        }
+      });
+      const s = sortEntries(good, {
+        main,
+        env,
+        live,
+        now,
+        home,
+        dryRun,
+        out,
+        left: "left untaken on the hub",
+        verified,
+      });
+      const result = { ...none, delivered: s.delivered, already: s.already };
+      if (dryRun) return result;
+      /** @type {string[]} */
+      const refusedIds = [];
+      const drops = refused.map(
+        ({ id, reason }) =>
+          () =>
+            after(via("messages.drop", { id, reason }), (d) => {
+              if (!d.down) refusedIds.push(id);
+            }),
+      );
+      const gone = [...s.copied, ...s.dropped];
+      return chain(
+        undefined,
+        ...drops,
+        () => (gone.length ? via("messages.taken", { ids: gone }) : { down: true }),
+        (t) => {
+          const taken = gone.length && !t.down;
+          return after(pushReads({ main, env, via, now: at }), () => ({
+            ...result,
+            removed: taken ? gone : [],
+            dropped: [...(taken ? s.dropped : []), ...refusedIds],
+          }));
+        },
+      );
     });
-    const result = { ...none, delivered: s.delivered, already: s.already };
-    const gone = [...s.copied, ...s.dropped];
-    if (dryRun || !gone.length) return result;
-    return after(via("messages.taken", { ids: gone }), (t) => ({
-      ...result,
-      removed: t.down ? [] : gone,
-      dropped: t.down ? [] : s.dropped,
-    }));
+  });
+}
+
+/**
+ * The read marks of MAIN's hub-borne mail done here and not yet sent (unsentReads, in every
+ * mailbox of this checkout), sent as one messages.read through VIA, then stamped `readSent`
+ * (markReadSent); a hub that can't serve leaves them for the next pickup. Returns the hub ids
+ * sent.
+ * @param {{ main: string, env: Record<string, string | undefined>,
+ *   via: (op: string, args: any) => any, now?: number }} opts
+ * @returns {string[] | Promise<string[]>}
+ */
+export function pushReads({ main, env, via, now = Date.now() }) {
+  const boxes = mailboxesOf(main, env).map((box) => ({ box, ids: unsentReads(box, now) }));
+  const ids = boxes.flatMap((b) => b.ids);
+  if (!ids.length) return [];
+  return after(via("messages.read", { ids }), (r) => {
+    if (r.down) return [];
+    for (const b of boxes) if (b.ids.length) markReadSent(b.box, b.ids, now);
+    return ids;
   });
 }
 
@@ -386,14 +522,15 @@ export function pickedStep(state, { head, ok, now, every }) {
  * (into its mailbox), "leave" (in the queue, untaken) or "drop" (out of the queue, stamped
  * taken, uncopied). An entry for a session (forSession) is copied when LIVE (this machine's
  * live session names) holds its session; else the home drops it once sent more than
- * SESSION_KEEP_MS before NOW, and leaves it before that. Any other entry is the home's: it
- * copies it, any other machine (HOME false) leaves it.
+ * SESSION_KEEP_MS before NOW, and leaves it before that. Any other entry (no session, or
+ * `backlog` or `coordinator`: always present) is the home's: it copies it, any other machine
+ * (HOME false) leaves it.
  * @param {any[]} entries @param {{ live: Set<string>, now: number, home?: boolean }} facts
  * @returns {("copy" | "leave" | "drop")[]}
  */
 export function entryStep(entries, { live, now, home = true }) {
   return entries.map((m) => {
-    if (!forSession(m)) return home ? "copy" : "leave";
+    if (!forSession(m) || ALWAYS.has(m.session)) return home ? "copy" : "leave";
     if (live.has(m.session)) return "copy";
     const sent = Date.parse(m.sentAt ?? "");
     return home && !Number.isNaN(sent) && now - sent > SESSION_KEEP_MS ? "drop" : "leave";

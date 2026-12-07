@@ -166,6 +166,54 @@ describe("land.sh's tooling gate at tier none", () => {
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
+  // RISA-2444: the context map is docs to the tiers and the tooling tests; its context
+  // check (here a stub on dev, exiting $CONTEXT_RC) runs in their place.
+  const contextStub = () => {
+    git("checkout", "-q", "dev");
+    mkdirSync(join(repo, "loops"), { recursive: true });
+    writeFileSync(
+      join(repo, "loops", "context-map.mjs"),
+      'console.log("contexts: stub"); process.exit(Number(process.env.CONTEXT_RC ?? 0));\n',
+    );
+    git("add", "-A");
+    git("commit", "-qm", "the context check's stub");
+    git("push", "-q", "origin", "dev");
+  };
+  const MAP = { "docs/context-map.json": '{ "contexts": [] }\n' };
+
+  it("a context-map-only landing runs the context check, not the tooling tests (RISA-2444)", () => {
+    contextStub();
+    const tip = prdBranch(MAP);
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(out(r)).toContain("tier: tier none");
+    expect(out(r)).toContain(`check: context check passed on ${tip.slice(0, 7)} (contexts: stub)`);
+    expect(ran()).toEqual([]);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  it("a context map failing its check refuses as a red gate: nothing merged (RISA-2444)", () => {
+    contextStub();
+    const tip = prdBranch(MAP);
+    const dev = originDev();
+    const r = land({ CONTEXT_RC: "1" });
+    expect(r.status, out(r)).toBe(5);
+    expect(r.stderr).toContain(`docs/context-map.json fails the context check on ${tip.slice(0, 7)}`);
+    expect(ran()).toEqual([]);
+    expect(merges()).toEqual([]);
+    expect(originDev()).toBe(dev);
+  });
+
+  it("not live, a context-map change still runs the context check: it is run_gate's, at every tier (RISA-2444)", () => {
+    delete process.env.RISA_LAND_QUEUE_FILE;
+    contextStub();
+    const tip = prdBranch(MAP);
+    const r = land({ CONTEXT_RC: "1" });
+    expect(r.status, out(r)).toBe(5);
+    expect(r.stderr).toContain(`docs/context-map.json fails the context check on ${tip.slice(0, 7)}`);
+    expect(merges()).toEqual([]);
+  });
+
   it("not live, a tooling change runs none (today's path)", () => {
     delete process.env.RISA_LAND_QUEUE_FILE;
     prdBranch(TOOL);
