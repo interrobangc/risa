@@ -23,7 +23,7 @@ import {
   loadConfig,
   ownConfigElsewhere,
 } from "./config.mjs";
-import { nvmNode } from "./host.mjs";
+import { nvmNode, onPath } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "./machine.mjs";
 
@@ -147,6 +147,7 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
   let listedConfig = "";
   let cwd = here;
   let pinned = "";
+  let listedMain = "";
   if (out.RISA_MAIN && isDir(out.RISA_MAIN) && git(here, ["rev-parse", "--git-dir"]) === null) {
     cwd = out.RISA_MAIN;
     pinned = out.RISA_MAIN;
@@ -155,6 +156,7 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
   if (machineFile && isFile(resolve(here, machineFile))) {
     const listed = machineRepo(cwd, here, machineFile);
     if (listed) ({ main: from, config: listedConfig } = listed);
+    listedMain = from;
   }
   if (!from && installed(loops, out)) {
     const at = checkoutRoot(cwd);
@@ -165,7 +167,8 @@ export function findRepo(here: string, env: Env, loops: string = LOOPS_DIR): Rep
     for (const c of [join(from, ".risa", "config.json"), join(from, "risa.json")])
       if (!listedConfig && isFile(c)) listedConfig = c;
   }
-  const main = mainOf(from || loops) ?? "";
+  // A main checkout is its own main: no second `git worktree list` (RISA-2585).
+  const main = (from && from === listedMain ? from : mainOf(from || loops)) ?? "";
   if (main) out.RISA_MAIN = main;
   if (
     listedConfig &&
@@ -260,15 +263,20 @@ export function nodeDir(dir: string, main: string, env: Env): string | null {
   let want = catText(join(dir, ".nvmrc")) ?? catText(`${main}/.nvmrc`) ?? "24";
   if (want.startsWith("v")) want = want.slice(1);
   let have: string;
-  try {
-    have = execFileSync("node", ["-v"], {
-      encoding: "utf8",
-      env,
-      stdio: ["ignore", "pipe", "ignore"],
-    }).replace(/\n+$/, "");
-  } catch {
-    return null;
-  }
+  // The `node` on ENV's PATH is this process's own (bin/risa's front door, RISA-2585): its
+  // version is known, so no `node -v` starts.
+  const onPathNode = onPath("node", env);
+  if (onPathNode !== null && realOr(onPathNode) === realOr(process.execPath)) have = process.version;
+  else
+    try {
+      have = execFileSync("node", ["-v"], {
+        encoding: "utf8",
+        env,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).replace(/\n+$/, "");
+    } catch {
+      return null;
+    }
   if (have === `v${want}` || have.startsWith(`v${want}.`)) return null;
   return nvmNode(want, env);
 }
