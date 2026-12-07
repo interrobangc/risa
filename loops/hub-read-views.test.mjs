@@ -1,4 +1,4 @@
-// The read views (hub-readonly): the schema fleet_read and its seven views, on one PGlite
+// The read views (hub-readonly): the schema fleet_read and its views, on one PGlite
 // folder for the file migrated from the release's own migrations, written through the hub's
 // operations and read back through the views.
 import { copyFileSync } from "node:fs";
@@ -54,6 +54,27 @@ const GOLDEN = {
     ["state", TEXT],
     ["at", TIME],
     ["renewed_at", TIME],
+  ],
+  console_activity: [
+    ["machine", TEXT],
+    ["key", TEXT],
+    ["project", TEXT],
+    ["session", TEXT],
+    ["state", TEXT],
+    ["since", TEXT],
+    ["seen_at", TIME],
+    ["fact", JSONB],
+  ],
+  console_replies: [
+    ["id", TEXT],
+    ["seq", "bigint"],
+    ["from_project", TEXT],
+    ["from_machine", TEXT],
+    ["from_session", TEXT],
+    ["in_reply_to", TEXT],
+    ["text", TEXT],
+    ["sent_at", TIME],
+    ["record", JSONB],
   ],
   digests: [
     ["project", TEXT],
@@ -132,7 +153,7 @@ describe("the read views", () => {
     removeTemp(folder);
   });
 
-  it("the schema holds exactly the seven views, each with the golden columns and types in order", async () => {
+  it("the schema holds exactly the golden views, each with the golden columns and types in order", async () => {
     expect(await relations(db, "fleet_read")).toEqual(Object.keys(GOLDEN).map((v) => `${v}:v`));
     const [{ n }] = await db.query(
       `select count(*)::int as n from pg_proc p join pg_namespace s on s.oid = p.pronamespace

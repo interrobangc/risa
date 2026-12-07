@@ -186,6 +186,8 @@ export function usage(n: Names): string {
     db rotate [--wait <seconds>] [--without <machine>]...   on the hub's machine: a new password for the hub's
                               role, staged on every machine through the hub first, set only once all hold it (waits
                               --wait seconds, 120); --without leaves a retired machine out; never shown
+    db keys --replace <machine> --key <public key>   replace a machine's published message key on the hub
+                              (only on the user's word); exit 1 when the hub refuses or can't serve
     recover [--at HH:MM] [--wait] [--no-agent] [--unattended]   after a restart, crash or usage limit (one at a
                               time): Docker, stale locks, the test Postgres, stacks one at a time (a cut-off migrate
                               reruns), servers, then, only when all of those recovered, the dispatcher in a background

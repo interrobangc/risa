@@ -20,6 +20,9 @@ const message = (to, at = T0, text = "the oven timer is back") => ({
   sentAt: at,
 });
 
+/** A hub-borne record's sender: a session of project sample on machine alpha. */
+const FROM = { project: "sample", machine: "alpha", session: "sample-backlog" };
+
 const sync = (db, entries) => OPS["messages.sync"](db, { entries });
 const untaken = (db, project) => OPS["messages.untaken"](db, { project });
 const taken = (db, ids, now) => OPS["messages.taken"](db, { ids, now });
@@ -82,15 +85,15 @@ describe("messages on PGlite", () => {
     expect(await taken(db, [a.id])).toEqual({ stamped: 0, deleted: 0 });
   });
 
-  it("returns only the named project's records, oldest first, each as sent", async () => {
+  it("returns only the named project's records, in the hub's order, each as sent", async () => {
     await db.query("delete from messages");
     const late = message("pantry", "2026-11-30T09:05:00.000Z", "second");
     const early = message("pantry", "2026-11-30T09:00:00.000Z", "first");
     const other = message("cellar", "2026-11-30T08:00:00.000Z");
-    await sync(db, [late, other, early]);
-    expect(await untaken(db, "pantry")).toEqual({ records: [early, late] });
-    expect(await untaken(db, "cellar")).toEqual({ records: [other] });
-    expect(await untaken(db, "attic")).toEqual({ records: [] });
+    await sync(db, [early, other, late]);
+    expect(await untaken(db, "pantry")).toEqual({ records: [early, late], imported: [] });
+    expect(await untaken(db, "cellar")).toEqual({ records: [other], imported: [] });
+    expect(await untaken(db, "attic")).toEqual({ records: [], imported: [] });
   });
 
   it("deletes a row taken over 7 days ago, and keeps an untaken row of any age", async () => {
@@ -107,8 +110,124 @@ describe("messages on PGlite", () => {
       stamped: 0,
       deleted: 1,
     });
-    expect(await untaken(db, "pantry")).toEqual({ records: [old] });
+    expect(await untaken(db, "pantry")).toEqual({ records: [old], imported: [] });
     expect(await count(db)).toBe(1);
+  });
+
+  it("lists untaken rows by seq even when sent_at runs backwards, marks imported ones, and never lists console's", async () => {
+    await db.query("delete from messages");
+    const first = message("sample", "2026-11-30T10:00:00.000Z", "sent last by the clock");
+    const second = message("sample", "2026-11-30T09:00:00.000Z", "sent first by the clock");
+    const copied = message("sample", "2026-11-30T08:00:00.000Z", "copied from git");
+    const reply = { ...message("console"), from: FROM, inReplyTo: "c-1" };
+    await sync(db, [first]);
+    await sync(db, [second, reply]);
+    await OPS["messages.sync"](db, { entries: [copied], imported: true });
+    expect(await untaken(db, "sample")).toEqual({ records: [first, second, copied], imported: [copied.id] });
+    expect(await untaken(db, "console")).toEqual({ records: [], imported: [] });
+  });
+
+  it("publishes a key once, refuses a different one naming the machine, and replaces it", async () => {
+    await db.query("delete from machine_keys");
+    const publish = (publicKey) => OPS["keys.publish"](db, { machine: "alpha", publicKey });
+    expect(await publish("key-one")).toEqual({ published: true });
+    expect(await publish("key-one")).toEqual({ published: false });
+    await expect(publish("key-two")).rejects.toThrow(/alpha.*risa db keys --replace alpha/);
+    const keys = () => OPS["keys.get"](db, { machines: ["alpha", "beta"] });
+    expect(await keys()).toEqual({ keys: { alpha: "key-one" } });
+    expect(await OPS["keys.replace"](db, { machine: "alpha", publicKey: "key-two" })).toEqual({
+      replaced: "key-one",
+    });
+    expect(await keys()).toEqual({ keys: { alpha: "key-two" } });
+    expect(await publish("key-two")).toEqual({ published: false });
+  });
+
+  it("stamps read and dropped marks, a dropped row leaves untaken, and sent reports each state", async () => {
+    await db.query("delete from messages");
+    const [queued, delivered, read, dropped] = ["q", "d", "r", "x"].map((t) => ({
+      ...message("other", T0, t),
+      from: FROM,
+    }));
+    const elsewhere = {
+      ...message("other", T0, "from another session"),
+      from: { ...FROM, session: "sample-coordinator" },
+    };
+    await sync(db, [queued, delivered, read, dropped, elsewhere]);
+    await taken(db, [delivered.id, read.id], T0);
+    const T1 = "2026-11-30T09:10:00.000Z";
+    expect(await OPS["messages.read"](db, { ids: [read.id], now: T1 })).toEqual({ stamped: 1 });
+    expect(await OPS["messages.read"](db, { ids: [read.id], now: T1 })).toEqual({ stamped: 0 });
+    expect(await OPS["messages.drop"](db, { id: dropped.id, reason: "unknown name", now: T1 })).toEqual({
+      dropped: true,
+    });
+    expect(await OPS["messages.drop"](db, { id: read.id, reason: "late", now: T1 })).toEqual({
+      dropped: false,
+    });
+    expect((await untaken(db, "other")).records.map((r) => r.id)).toEqual([queued.id, elsewhere.id]);
+    const { rows } = await OPS["messages.sent"](db, { project: "sample", session: "sample-backlog" });
+    expect(rows.map((r) => [r.record.id, r.state, r.dropReason])).toEqual([
+      [queued.id, "queued", null],
+      [delivered.id, "delivered", null],
+      [read.id, "read", null],
+      [dropped.id, "dropped", "unknown name"],
+    ]);
+    expect(rows[2].readAt).toBe(T1);
+    expect(rows[3].droppedAt).toBe(T1);
+    expect((await OPS["messages.sent"](db, { project: "sample" })).rows).toHaveLength(5);
+  });
+
+  it("deletes console and dropped rows sent over 7 days ago, and keeps an untaken row as old", async () => {
+    await db.query("delete from messages");
+    const OLD = "2026-11-01T09:00:00.000Z";
+    const reply = { ...message("console", OLD), from: FROM };
+    const dropped = message("other", OLD);
+    const waiting = message("other", OLD);
+    const fresh = { ...message("console", T0), from: FROM };
+    await sync(db, [reply, dropped, waiting, fresh]);
+    await OPS["messages.drop"](db, { id: dropped.id, reason: "bad signature", now: T0 });
+    expect(await taken(db, [], T0)).toEqual({ stamped: 0, deleted: 2 });
+    const left = await db.query("select id from messages order by id");
+    expect(left.map((r) => r.id).sort()).toEqual([waiting.id, fresh.id].sort());
+  });
+
+  it("reads a console reply and an activity fact back through their views", async () => {
+    await db.query("delete from messages");
+    const reply = { ...message("console", T0, "the build is green"), from: FROM, inReplyTo: "c-7" };
+    await sync(db, [message("other"), reply]);
+    const [r] = await db.query("select * from fleet_read.console_replies");
+    expect({ ...r, seq: undefined, sent_at: new Date(r.sent_at).toISOString(), record: undefined }).toEqual({
+      id: reply.id,
+      seq: undefined,
+      from_project: "sample",
+      from_machine: "alpha",
+      from_session: "sample-backlog",
+      in_reply_to: "c-7",
+      text: "the build is green",
+      sent_at: T0,
+      record: undefined,
+    });
+    const fact = { project: "sample", session: "sample-backlog", state: "busy", since: T0, jobs: 1 };
+    await OPS["facts.publish"](db, {
+      machine: "beta",
+      facts: [
+        { kind: "activity", key: "sample/sample-backlog", fact },
+        { kind: "session", key: "42", fact: { pid: 42 } },
+      ],
+      ttlSec: 3600,
+    });
+    const activity = await db.query(
+      "select machine, key, project, session, state, since from fleet_read.console_activity",
+    );
+    expect(activity).toEqual([
+      {
+        machine: "beta",
+        key: "sample/sample-backlog",
+        project: "sample",
+        session: "sample-backlog",
+        state: "busy",
+        since: T0,
+      },
+    ]);
   });
 
   it("calls a listener with the project after an inserting sync, not after one inserting nothing, nor after its stop", async () => {
@@ -147,7 +266,7 @@ describe.skipIf(!SERVER)("messages on Postgres", () => {
     const db = await freshDatabase();
     const [a, b] = [message("pantry", T0), message("pantry", "2026-11-30T09:01:00.000Z")];
     expect(await sync(db, [a, b])).toEqual({ taken: [] });
-    expect(await untaken(db, "pantry")).toEqual({ records: [a, b] });
+    expect(await untaken(db, "pantry")).toEqual({ records: [a, b], imported: [] });
     await taken(db, [a.id], T0);
     expect(await sync(db, [a, b])).toEqual({ taken: [a.id] });
     expect(await taken(db, [], new Date(Date.parse(T0) + 8 * DAY).toISOString())).toEqual({
