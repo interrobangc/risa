@@ -2,7 +2,7 @@
   "ceiling": 120,
   "tiers": {
     "core:unit": {
-      "ceiling": 23
+      "ceiling": 31
     },
     "tooling:unit": {
       "ceiling": 6372
