@@ -15,7 +15,7 @@ import {
   usageChange,
 } from "./check-tooling.mjs";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
-import { cappedImporters } from "./importer-tests.mjs";
+import { cappedImporters, movesOf } from "./importer-tests.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
@@ -757,6 +757,106 @@ describe("the help tests of a command's changed options (RISA-2393)", () => {
       expect(other.tooling).not.toContain("loops/prd-help.test.mjs");
       expect(other.script).not.toContain("loops/prd-help.test.mjs");
     }
+  });
+});
+
+// RISA-2572: a move of a module ran every test reaching the files that only point at its
+// new path (ddd-landing-context-3-2-1: 38 files, 780 s); a move reaches the moved
+// file's own tests and its importers'.
+describe("a move's tooling tests (RISA-2572)", () => {
+  const BASE = {
+    "loops/x.mjs": "export const x = 1;\n",
+    // Lines enough for git to pair the move (at least half the file unchanged).
+    "loops/a.mjs":
+      'import { x } from "./x.mjs";\nexport const a = x;\nexport const a1 = 1;\nexport const a2 = 2;\n',
+    "loops/b.mjs": 'import { a } from "./a.mjs";\nexport const b = a;\n',
+    "loops/x.test.mjs": 'import { x } from "./x.mjs";\n',
+    "loops/a.test.mjs": 'import { a } from "./a.mjs";\n',
+    "loops/b.test.mjs": 'import { b } from "./b.mjs";\n',
+  };
+  /** loops/a.mjs moved to loops/sub/a.mjs, its importers following; EXTRA over that. */
+  const MOVE = {
+    "loops/a.mjs": null,
+    "loops/sub/a.mjs": BASE["loops/a.mjs"].replace("./x.mjs", "../x.mjs"),
+    "loops/b.mjs": BASE["loops/b.mjs"].replace("./a.mjs", "./sub/a.mjs"),
+    "loops/a.test.mjs": BASE["loops/a.test.mjs"].replace("./a.mjs", "./sub/a.mjs"),
+  };
+  /** BASE committed, then AFTER over it (null: deleted): repoDiffTests against BASE. */
+  const picked = (after) => {
+    const dir = realpathSync(tempDir("check-tooling-move-"));
+    try {
+      const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+      const commit = (files, m) => {
+        for (const [f, text] of Object.entries(files)) {
+          if (text === null) git("rm", "-q", f);
+          else {
+            mkdirSync(join(dir, f, ".."), { recursive: true });
+            writeFileSync(join(dir, f), text);
+          }
+        }
+        git("add", "-A");
+        git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", m);
+      };
+      git("init", "-q", "-b", "main");
+      commit(BASE, "base");
+      commit(after, "change");
+      return repoDiffTests(dir, "HEAD~1");
+    } finally {
+      removeTemp(dir);
+    }
+  };
+
+  it("selects for a pure move only the moved module's own tests and its importers'", () => {
+    expect(picked(MOVE)).toEqual({ mode: "narrow", tests: ["loops/a.test.mjs"] });
+  });
+
+  it("selects for a content change to a tooling module, moved or not, the tests it did before", () => {
+    expect(picked({ "loops/b.mjs": BASE["loops/b.mjs"] + "export const c = 2;\n" })).toEqual({
+      mode: "narrow",
+      tests: ["loops/b.test.mjs"],
+    });
+    // The importer following the move changes more than the path: its importers' tests run.
+    expect(picked({ ...MOVE, "loops/b.mjs": MOVE["loops/b.mjs"] + "export const c = 2;\n" })).toEqual({
+      mode: "narrow",
+      tests: ["loops/a.test.mjs", "loops/b.test.mjs"],
+    });
+    // The moved module changes beyond its paths: its old path, imported by none, runs them all.
+    expect(picked({ ...MOVE, "loops/sub/a.mjs": MOVE["loops/sub/a.mjs"] + "export const d = 3;\n" })).toEqual(
+      {
+        mode: "full",
+        unplaced: ["loops/a.mjs"],
+      },
+    );
+  });
+
+  it("counts a dotted call named like a moved module as code, not a path that follows the move", () => {
+    const file = (from, to, removed, added) => ({
+      from,
+      to,
+      similarity: from === to ? null : 100,
+      removed,
+      added,
+      binary: false,
+      created: false,
+      deleted: false,
+    });
+    const moved = file("loops/config.mjs", "loops/cfg/config.mjs", [], []);
+    expect(
+      movesOf([moved, file("loops/a.mjs", "loops/a.mjs", ['config.get("x");'], ['config.delete("x");'])]),
+    ).toEqual({ moved: [{ from: "loops/config.mjs", to: "loops/cfg/config.mjs" }], followers: [] });
+    expect(
+      movesOf([
+        moved,
+        file("loops/a.mjs", "loops/a.mjs", ['import "./config.mjs";'], ['import "./cfg/config.mjs";']),
+      ]).followers,
+    ).toEqual(["loops/a.mjs"]);
+  });
+
+  it("leaves a non-tooling change beside a move as it was: it runs them all", () => {
+    expect(picked({ ...MOVE, "site/page.html": "<p>hi</p>\n" })).toEqual({
+      mode: "full",
+      unplaced: ["site/page.html"],
+    });
   });
 });
 

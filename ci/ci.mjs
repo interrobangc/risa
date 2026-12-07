@@ -3,7 +3,10 @@
 //
 //   ci run <tier> [--ref <branch>] [--files <file>…] [--wait [min]]
 //       pushes the commit to ci/<tier>/<branch>, the only thing that starts the
-//       workflow. A ref already at the commit reuses its live run, or is deleted
+//       workflow. First it runs the project's doc budget on the commit (the config's
+//       docBudget hook, as land does): a doc the commit grows past its budget refuses
+//       (exit 64, the hook's lines naming the doc, its size and its budget) before any CI
+//       time is spent; a hook that didn't run is a warning; no hook, no check. A ref already at the commit reuses its live run, or is deleted
 //       and pushed again (a push of the same commit starts nothing). With --wait
 //       (default 30 min) it blocks until the verdict: exit 0 green, 1 brake, 2 file,
 //       3 flake, 4 infra, 5 unknown, 6 time, 75 at the timeout. The ref is deleted only
@@ -134,11 +137,36 @@ export {
   verdictLines,
 };
 
+/**
+ * Whether SHA breaks the project's doc budget, which land would refuse only after the run
+ * (RISA-2550): the hook's lines and a refusal line when it does; a warning when the hook
+ * didn't run (land will refuse on that too, but it is no breach); no hook, false.
+ * @param {Io} io @param {string} sha @param {string} trunk
+ */
+function overBudget(io, sha, trunk) {
+  const r = io.docBudget?.(sha, trunk);
+  if (!r || r.status === 0) return false;
+  if (r.status !== 1) {
+    io.log(
+      `warning: the doc budget (the config's docBudget hook) failed to run (exit ${r.status}): land will refuse until it runs${r.err ? `: ${r.err.split("\n")[0]}` : ""}`,
+    );
+    return false;
+  }
+  for (const line of r.out.split("\n").filter(Boolean)) io.log(line);
+  io.log(
+    `ci: ${sha.slice(0, 8)} grows a doc past its budget (the config's docBudget hook), which land refuses: trim it, commit, then run; no CI run was requested`,
+  );
+  return true;
+}
+
 export async function main(/** @type {string[]} */ argv, io = realIo()) {
   try {
     if (argv[0] === "run") {
       const { tier, ref, waitMin, files, forceFlake } = parseRunArgs(argv.slice(1));
       const { branch, sha } = resolve(io, ref);
+      // The trunk: land's budget base, and a requested run on it (whole or narrowed) clears the brake notices its verdict cleared.
+      const trunk = trunkBranch();
+      if (overBudget(io, sha, trunk)) return EXIT.usage;
       if (forceFlake) {
         const forced = forcedFlakeCommit({ sha, check: forceFlake }, io);
         return await requestRun(
@@ -146,8 +174,6 @@ export async function main(/** @type {string[]} */ argv, io = realIo()) {
           io,
         );
       }
-      // A requested run on the trunk (whole or narrowed): the brake notices its verdict cleared go.
-      const trunk = trunkBranch();
       const onVerdict =
         branch === trunk ? (/** @type {any} */ v) => void clearFixedNotices(io, v, trunk) : undefined;
       if (!files.length) return await requestRun({ tier, branch, sha, waitMin, onVerdict }, io);
