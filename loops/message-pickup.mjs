@@ -777,7 +777,7 @@ export const watcherLive = (main) => liveHolder(watchLockOf(main)) !== null;
 /**
  * One pickup pass for MAIN's project, run by a reader while no watcher is live (RISA-2567):
  * null, running none, when a watcher (or another pass) holds the watcher's lock, the project
- * has no inbox store, or RISA_MESSAGES_WATCH is off. It holds the lock for the pickup, reads
+ * has no config or no inbox store, or RISA_MESSAGES_WATCH is off. It holds the lock for the pickup, reads
  * the home (this machine's: the home's pickup; else away's), and picks up into the main
  * checkout's mailboxes as the watcher does (never RISA_MESSAGES_DIR's). Its lines go to ERR:
  * a hub that can't serve (`hubDown`) and a failure (a store it can't reach) each say so there,
@@ -797,7 +797,10 @@ export async function pickupPass({
   const { RISA_MESSAGES_DIR: _own, ...penv } = env;
   let config;
   try {
-    ({ config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env: penv }));
+    const path = configIn(main);
+    // No project config: no inbox store, so nothing to pick up.
+    if (!path) return null;
+    ({ config } = loadConfig({ path, env: penv }));
   } catch (e) {
     err(`messages: no pickup pass: the config can't be read (${e instanceof Error ? e.message : String(e)})`);
     return null;
