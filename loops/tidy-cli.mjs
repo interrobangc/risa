@@ -712,18 +712,7 @@ export function collectTidyFacts({
   const prdWorktrees = listedWorktrees.ok
     ? [...checkedOut].flatMap((b) => branchKinds().nameOf(b, "prd") ?? [])
     : null;
-  const branches = lines(git(main, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out).map(
-    (name) => {
-      let parent = parentOf(name, trunk);
-      if (!tipOf(main, parent)) parent = trunk;
-      return {
-        name,
-        worktree: checkedOut.has(name),
-        parent,
-        merged: git(main, ["merge-base", "--is-ancestor", name, parent]).ok,
-      };
-    },
-  );
+  const branches = collectBranches({ main, env, checkedOut });
 
   const remotes = lines(git(main, ["remote"]).out);
   const staleRemotes = remotes.includes("origin")
@@ -905,6 +894,29 @@ export function collectTidyFacts({
 }
 
 /**
+ * The local branches: each one's parent, whether it is checked out (CHECKEDOUT)
+ * and merged into its parent, and for a slice/ branch whether its tip is in the
+ * configured trunk (TRUNK, else KINDS' trunk; a failed reading is "not in").
+ * @param {{ main: string, env?: NodeJS.ProcessEnv, checkedOut: Set<string>, kinds?: ReturnType<typeof branchKinds> }} opts
+ * @returns {import("./tidy.mjs").TidyBranch[]}
+ */
+export function collectBranches({ main, env = process.env, checkedOut, kinds = branchKinds() }) {
+  const trunk = env.TRUNK || kinds.trunk;
+  return lines(git(main, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out).map((name) => {
+    let parent = parentOf(name, trunk);
+    if (!tipOf(main, parent)) parent = trunk;
+    return {
+      name,
+      worktree: checkedOut.has(name),
+      parent,
+      merged: git(main, ["merge-base", "--is-ancestor", name, parent]).ok,
+      // Only slice/ branches can go; a failed reading is "not in", so it stays.
+      ...(kinds.sliceOf(name) ? { inTrunk: git(main, ["merge-base", "--is-ancestor", name, trunk]).ok } : {}),
+    };
+  });
+}
+
+/**
  * Removes the machine-wide lease at PATH (<root>/<kind>/<N>) only through
  * lease.sh's takeover (lease_take_over): under the kind's `.takeover` mutex and
  * after a fresh liveness check, so a lease taken again since tidy's snapshot
@@ -941,8 +953,31 @@ export function removeLease(/** @type {string} */ path, { env = process.env } = 
   return existsSync(path) ? "kept" : "removed";
 }
 
-/** Removes the safe findings; returns how many failed. */
-function act(/** @type {ReturnType<typeof tidy>["safe"]} */ safe, /** @type {string} */ main) {
+/**
+ * Deletes the local branch NAME in the main checkout with `git branch -d`:
+ * "removed", "gone" when it was already deleted (another tidy raced it), or
+ * "refused" when -d kept it (not merged where git looks), stderr with why.
+ */
+export function deleteBranch(/** @type {string} */ main, /** @type {string} */ name) {
+  const exists = () => git(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]).ok;
+  if (!exists()) return { result: "gone", err: "" };
+  const r = spawnSync("git", ["-C", main, "branch", "-d", name], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (r.status === 0) return { result: "removed", err: "" };
+  return exists() ? { result: "refused", err: (r.stderr ?? "").trim() } : { result: "gone", err: "" };
+}
+
+/**
+ * Removes the safe findings; returns how many failed. A branch `git branch -d`
+ * refuses is kept and added to ASK, without failing.
+ */
+export function act(
+  /** @type {ReturnType<typeof tidy>["safe"]} */ safe,
+  /** @type {string} */ main,
+  /** @type {ReturnType<typeof tidy>["ask"]} */ ask = [],
+) {
   let failed = 0;
   let pruned = false;
   let unquarantined = false;
@@ -1074,6 +1109,20 @@ function act(/** @type {ReturnType<typeof tidy>["safe"]} */ safe, /** @type {str
         else step(label, () => r === "removed");
         break;
       }
+      case "branch": {
+        const r = deleteBranch(main, f.target);
+        if (r.result === "removed") console.log(`removed ${label}`);
+        else if (r.result === "gone") console.log(`removed ${label} (already gone)`);
+        else {
+          console.log(`kept ${label}: git branch -d refused it, so it is asked about`);
+          ask.push({
+            kind: "branch",
+            target: f.target,
+            why: `no worktree, its tip is in the trunk, but git branch -d refused it${r.err ? ` (${r.err.split("\n")[0]})` : ""}`,
+          });
+        }
+        break;
+      }
       case "session-tmp":
         // Written to since it was read: a session took the name again; it stays.
         if ((newestMtime(f.path ?? "") ?? 0) > Date.now() - SESSION_TMP_SECS * 1000)
@@ -1137,7 +1186,7 @@ function main() {
     return;
   }
   console.log("");
-  const failed = act(lists.safe, mainDir);
+  const failed = act(lists.safe, mainDir, lists.ask);
   if (lists.ask.length) {
     const r = spawnSync(
       process.execPath,
