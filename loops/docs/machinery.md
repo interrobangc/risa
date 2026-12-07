@@ -8,7 +8,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck follow-ups, pickup, 6-hourly `tidy`; asks tidy (watchdog's too) retires done topics', landed reports; `--pause --until RISA-n` lifts on release.
+- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck follow-ups, pickup, hourly `tidy`; asks tidy (watchdog's too) retires done topics', landed reports; `--pause --until RISA-n` lifts on release.
 - **Draft rows:** never start or get a finish ask; `plan` again.
 - **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a newer release changed.
 - **Asks waits:** hub notices (60 s); files poll.
