@@ -1630,7 +1630,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
     expect(note).not.toContain("more waiting");
   });
 
-  it("gives a peer session's message under its own heading with its sender and the reply line", () => {
+  it("gives a peer session's message under its own heading with its sender and the reply command", () => {
     createMessage(sessionMailbox(main, "prd-alpha", {}), {
       from: { project: "other", machine: "beta", session: "coordinator" },
       to: "sample",
@@ -1640,7 +1640,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
     const note = noteOf(as("prd-alpha"));
     expect(note).toContain("- m1 from other/coordinator on beta (signature not checked), ");
     expect(note).toContain("Hold the fictional wave");
-    expect(note).toContain('message --reply <id> "<text>"');
+    expect(note).toContain('message other "<text>"');
     expect(note).not.toContain("unverified console claim");
     expect(note).not.toContain("from the user");
     expect(fileOf("prd-alpha", "m1").doneAt).toEqual(expect.any(String));

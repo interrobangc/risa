@@ -839,7 +839,8 @@ export function sessionNote(list, more, now = Date.now(), key = null, isWait = n
             (m) =>
               `- ${m.id} from ${m.from.project}/${m.from.session ?? "?"} on ${m.from.machine ?? "?"} (${m.verified === true ? "signature checked" : "signature not checked"}), ${age(m.sentAt, now)} ago: ${m.text}`,
           ),
-          `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\`.`,
+          // Today's route (slice 8's `--reply` replaces it): one command per sending project.
+          `To answer one: ${[...new Set(peers.map((m) => m.from.project))].map((p) => `\`${toolCmd.prd} message ${p} "<text>"\``).join(" or ")}.`,
         ]
       : []),
     ...(more > 0 ? [`${more} more waiting: they come at your next tool calls.`] : []),
