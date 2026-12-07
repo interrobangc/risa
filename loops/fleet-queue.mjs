@@ -53,6 +53,7 @@ import { claimOf, claimsNow } from "./fleet-claims.mjs";
 import { machinesNow, runningLanes } from "./fleet-machine.mjs";
 import { ranksNow } from "./fleet-overlay.mjs";
 import { HOMES_FILE, homesOf } from "./home.mjs";
+import { pidAlive } from "./dispatch/dispatch-tick.ts";
 import { readLoadGate } from "./dispatch/load-gate.mjs";
 import { laneCapOf, tagsOf } from "./machine.mjs";
 import { storeNameOf } from "./peers.mjs";
@@ -257,16 +258,6 @@ export function placeTick({ project, queue, here, claim, onTrunk, fastForward, r
   }
   return { placed: entry.topic, entry, lines: [`fleet: placed ${name} here (claimed from the queue)`] };
 }
-
-/** Whether PID is a live process (EPERM: alive, someone else's). */
-const pidAlive = (/** @type {number} */ pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
-  }
-};
 
 /**
  * Whether the dispatcher of the repo whose main checkout is MAIN can act: a live pid in
