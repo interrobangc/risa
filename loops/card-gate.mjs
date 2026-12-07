@@ -1,5 +1,5 @@
 // The card gate (card-gate): what a plan's finish asks of a topic's card. Plain JavaScript,
-// so plan-finish.mjs, which land.sh starts with Node, reaches it without a .ts file; card.ts,
+// so landing/plan-finish.ts, which land.sh starts with Node, reaches it without a .ts file; card.ts,
 // which owns the card, re-exports it.
 //
 //   - findCard(dir, topic, { id }): the topic's card, the newest by `askedAt` of the asks
@@ -12,7 +12,7 @@
 //     redraft) allows it.
 //   - asksDir(env, cwd): the asks folder every asks reader uses: RISA_ASKS_DIR first (as
 //     ask.mjs reads it), else the main checkout's `.loops/.asks` (the first entry of
-//     `git worktree list`, as plan-finish.mjs finds its skeptic folder).
+//     `git worktree list`, as landing/plan-finish.ts finds its skeptic folder).
 //   - isGo(ask): the user's go: a question answered, not defaulted, its answer not starting
 //     _Steer_, _Don't build it_ or _Stop here_. Whether words of the user's own are a go stays
 //     the planner's and the plan skeptic's call.
