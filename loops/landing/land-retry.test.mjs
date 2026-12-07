@@ -1,4 +1,4 @@
-// Retried landings and repeated rescues (land-retry.mjs): landRetries, pure, over made-up
+// Retried landings and repeated rescues (landing/land-retry.ts): landRetries, pure, over made-up
 // run-log events; then its command line on each test's own run log from a fictional
 // project's checkout whose backlog session can't be reached (no session record), so a
 // due signal shows as one `signal` run-log event; then `prd finish` (finish.mjs) on a
@@ -8,15 +8,15 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { landRetries, retrySignal } from "./land-retry.mjs";
-import { readRunLog, reportHash } from "./report.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../config-fixture.mjs";
+import { landRetries, retrySignal } from "./land-retry.ts";
+import { readRunLog, reportHash } from "../report.mjs";
+import { copyBacklog } from "../test-backlog-files.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const CLI = join(HERE, "land-retry.mjs");
+const CLI = join(HERE, "land-retry.ts");
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 const BRANCH = "slice/widgets/2";
 
@@ -174,13 +174,13 @@ describe("the command line", () => {
 });
 
 /**
- * What `prd finish` runs: finish.mjs, land-retry.mjs (its rescue record) and ask.mjs
+ * What `prd finish` runs: finish.mjs, landing/land-retry.ts (its rescue record) and ask.mjs
  * (its report), and rm.sh and end-session.sh with the modules they name.
  */
 const FINISH_LOOPS = {
   roots: [
     "finish.mjs",
-    "land-retry.mjs",
+    "landing/land-retry.ts",
     "ask.mjs",
     "sessions.mjs",
     "headless.mjs",
@@ -252,7 +252,7 @@ describe("prd finish", () => {
     copyBacklog(main);
     mkdirSync(join(main, "ci"), { recursive: true });
     for (const f of ["outstanding.mjs", "tier-data.mjs"])
-      copyFileSync(join(HERE, "../ci", f), join(main, "ci", f));
+      copyFileSync(join(HERE, "../../ci", f), join(main, "ci", f));
     fixtureTierData(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     mkdirSync(join(main, "plans"));
