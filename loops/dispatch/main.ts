@@ -88,7 +88,7 @@
 // origin/dev reach the main checkout; a failed or refused one logs one line and
 // the tick carries on.
 //
-// Every TIDY_EVERY_MS (six hours), on a tick that does nothing else (and isn't
+// Every TIDY_EVERY_MS (one hour), on a tick that does nothing else (and isn't
 // paused), it runs `tidy --yes`. With no terminal tab to open (iTerm2, else
 // tmux) it refuses to run (it couldn't open sessions); --dry-run works anywhere.
 //
@@ -186,7 +186,7 @@
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
 // the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
 // send. After the due defaults, the tidy (asks.mjs tidyAsks; a dry run skips it): a report
-// filed RISA_ASK_REPORT_DAYS (3) ago expires, as does one whose topic is done (doneTopicsFor:
+// filed RISA_ASK_REPORT_DAYS (2) ago expires, as does one whose topic is done (doneTopicsFor:
 // the tick's rows flagged done and the archive's rows; never `upstream`), and an ask answered or dismissed
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
 // answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)

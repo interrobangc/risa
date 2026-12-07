@@ -11,7 +11,7 @@ You are the cleanup agent: a short, cheap session (run it on haiku) that clears 
 $mail_line With no \`RISA_SESSION_NAME\` set, run no watch: the project mailbox isn't yours.
 $(report_rule)
 - Then report in three lines (what was removed, what was asked, the sessions' answers) and end.
-- The dispatcher runs \`$prd_cmd tidy --yes\` every six hours by itself; this brief is for when it isn't running (start this session with \`/loop 3h\` and this brief to repeat it).
+- The dispatcher runs \`$prd_cmd tidy --yes\` every hour by itself; this brief is for when it isn't running (start this session with \`/loop 1h\` and this brief to repeat it).
 
 Start with \`$prd_cmd tidy --yes\`.
 EOF
