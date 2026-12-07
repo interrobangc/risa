@@ -18,7 +18,10 @@
 //   ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>
 //                                     file what a skeptic decided: settled, never pushed, listed
 //                                     under "decided for you"
-//   ask --topic <t> --report <text>                                         file a report
+//   ask --topic <t> --report <text> [--unless-same]                         file a report;
+//                                     --unless-same files nothing when this machine's newest report
+//                                     on the topic and session not expired by age (open, or dismissed
+//                                     by the user) has the same text: it prints that one's id
 //   ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0); 75 at the timeout.
 //                                     It applies a due default (then says so on a second line).
 //                                     Exit 76: the go-between hasn't relayed it within
@@ -194,6 +197,7 @@ import {
   relayFrom,
   relayPlan,
   shorten,
+  standingReportIn,
   tenderLive,
   tidyAsks,
   tidyFacts,
@@ -369,7 +373,7 @@ async function ask(argv) {
       "chose",
       "blocks",
     ],
-    ["defaults", "waits", "decided", "card", "no-wait"],
+    ["defaults", "waits", "decided", "card", "no-wait", "unless-same"],
   );
   if (rest.length) fail(`ask: unexpected ${rest.join(" ")} (quote the text)`);
   const dir = dirOf();
@@ -399,6 +403,7 @@ async function ask(argv) {
     fail("ask --decided needs --skeptic <id> and --chose <option>");
   if (!opts.decided && opts.chose != null) fail("--chose goes with --decided");
   if (kind === "report" && opts.blocks != null) fail("a report blocks nothing: drop --blocks");
+  if (opts["unless-same"] && kind !== "report") fail("--unless-same goes with --report");
   if (opts.blocks != null && !["now", "soon", "no"].includes(opts.blocks))
     fail(`--blocks takes now, soon or no, not ${opts.blocks}`);
   const input = {
@@ -445,6 +450,21 @@ async function ask(argv) {
   }
   const skeptic = kind === "question" ? spendVerdict(opts, input, chose) : null;
   const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
+  if (opts["unless-same"]) {
+    // The same text as this machine's newest standing report (open or dismissed by the user):
+    // nothing filed (RISA-2112). A hub out of reach files (queues) as any ask does.
+    let same = null;
+    try {
+      same = standingReportIn(dir, { topic: input.topic, session, text: input.text });
+    } catch (e) {
+      if (!hubOut(e)) throw e;
+    }
+    if (same) {
+      console.log(same.id);
+      console.log("Unchanged: the same report is standing; nothing was filed.");
+      return;
+    }
+  }
   const headless = kind === "question" && !opts.decided && askerHeadless(dir, session);
   // A live go-between takes every question first, a headless asker's too (the dispatcher
   // pushes it once the relay is overdue: asks.mjs fallbackPushes); with none, a headless

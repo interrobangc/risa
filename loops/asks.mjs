@@ -583,9 +583,50 @@ export function supersededLanding(ask, asks) {
   );
 }
 
+/** A report the tidy command files (tidy-cli.mjs main: topic and session `tidy`), not the cleanup agent's (no session `tidy`). Pure. */
+export const isTidyReport = (ask) => ask.kind === "report" && ask.topic === "tidy" && ask.session === "tidy";
+
+/**
+ * Whether a later tidy report supersedes ASK (RISA-2112): an open report the tidy command filed
+ * (isTidyReport) with a later one (by `askedAt`) from the same `machine` among ASKS. Never a
+ * question, a dismissed ask or the cleanup agent's report. Pure.
+ * @param {any} ask @param {any[]} asks
+ */
+export function supersededTidy(ask, asks) {
+  if (ask.doneAt || !isTidyReport(ask)) return false;
+  const at = Date.parse(ask.askedAt);
+  const machine = ask.machine ?? null;
+  return asks.some(
+    (o) =>
+      o.id !== ask.id && isTidyReport(o) && (o.machine ?? null) === machine && Date.parse(o.askedAt) > at,
+  );
+}
+
+/**
+ * The newest report with REPORT's topic and session from this machine (fromHere) that hasn't
+ * expired by age (open, or dismissed by the user: `doneAt` without `expired`), when its text is
+ * REPORT's; else null (`ask --report --unless-same`, RISA-2112). Pure.
+ * @param {any[]} asks @param {{ topic: string, session: string | null, text: string }} report
+ * @param {{ machine?: string }} [opts]
+ */
+export function sameStandingReport(asks, { topic, session, text }, { machine = thisMachine() } = {}) {
+  const newest = asks
+    .filter(
+      (a) =>
+        a.kind === "report" &&
+        a.topic === topic &&
+        (a.session ?? null) === (session ?? null) &&
+        fromHere(a, machine) &&
+        !a.expired &&
+        !a.archived,
+    )
+    .reduce((x, a) => (!x || Date.parse(a.askedAt) >= Date.parse(x.askedAt) ? a : x), null);
+  return newest && newest.text === text ? newest : null;
+}
+
 /**
  * Why the state has moved past a report (RISA-1703), as the tidy judges it (expireReports: isExpired,
- * isLandedReport, supersededLanding over ASKS), or null when it hasn't (and for a question). No
+ * isLandedReport, supersededLanding and supersededTidy over ASKS), or null when it hasn't (and for a question). No
  * rule of its own: the review (`asks --full`, `--show`) leaves these out. Pure (but for `landed`).
  * @param {any} ask @param {any[]} asks
  * @param {{ now?: number, days?: number, doneTopics?: Set<string>,
@@ -601,6 +642,7 @@ export function movedPastWhy(
   if (isExpired(ask, now, days, doneTopics)) return "expired (old, or on a done topic)";
   if (isLandedReport(ask, now, { landed, settledTopics })) return "its wave is in the trunk";
   if (supersededLanding(ask, asks)) return "a later landing report on its topic supersedes it";
+  if (supersededTidy(ask, asks)) return "a later tidy report supersedes it";
   return null;
 }
 
@@ -632,6 +674,9 @@ export const isArchivable = (ask, now = Date.now(), days = ARCHIVE_DAYS) => {
   );
   return Number.isFinite(last) && now - last > days * DAY_MS;
 };
+
+/** sameStandingReport over DIR's folder (not its archive). @param {string} dir @param {{ topic: string, session: string | null, text: string }} report */
+export const standingReportIn = (dir, report) => sameStandingReport(folderAsks(dir), report);
 
 /**
  * Under each ask's lock (a short wait), re-read it from the folder and, when `due` still
@@ -675,8 +720,9 @@ const changeAsk = (dir, id, write, lockWaitMs) => {
  * Expire each report filed more than days ago, or on a topic in doneTopics (isExpired), and
  * each landing report whose wave is in the trunk (isLandedReport, over landed and
  * settledTopics) or that a later landing report on its topic supersedes (supersededLanding,
- * over the folder's asks, read once; both marked `landed: true` too): dismissed with `doneAt`
- * and `expired: true`, under its lock. Returns the expired asks.
+ * over the folder's asks, read once; both marked `landed: true` too), and each tidy report a later
+ * one supersedes (supersededTidy, no `landed` mark): dismissed with `doneAt` and `expired: true`,
+ * under its lock. Returns the expired asks.
  * @param {string} dir
  * @param {{ now?: number, days?: number, doneTopics?: Set<string>, lockWaitMs?: number,
  *   landed?: (sha: string) => boolean, settledTopics?: Set<string> }} [opts]
@@ -698,12 +744,12 @@ export function expireReports(
   return tidyEach(
     dir,
     folder,
-    (a) => isExpired(a, at, days, doneTopics) || inTrunk(a),
+    (a) => isExpired(a, at, days, doneTopics) || inTrunk(a) || supersededTidy(a, folder),
     (a) => ({
       ...a,
       doneAt: nowIso(at),
       expired: true,
-      ...(!isExpired(a, at, days, doneTopics) ? { landed: true } : {}),
+      ...(!isExpired(a, at, days, doneTopics) && inTrunk(a) ? { landed: true } : {}),
     }),
     lockWaitMs,
   );
