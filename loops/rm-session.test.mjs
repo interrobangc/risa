@@ -1,0 +1,183 @@
+// `pnpm prd rm` and the sessions of the worktree it removes, against
+// rotate-fixture.mjs's throwaway repo.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import {
+  git,
+  plan,
+  MERGED,
+  root,
+  main,
+  loops,
+  sessions,
+  backlog,
+  env,
+  useRotateRepo,
+} from "./rotate-fixture.mjs";
+
+// The limits follow the load as this file starts, not only as the run did (RISA-994).
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+useRotateRepo();
+
+// RISA-2505: an orchestrator runs rm from inside its own worktree as its last step, and rm ends
+// its session. A topic left undone (--force past its unlanded items) read planned to the
+// dispatcher, which started it again on its kept branch, the session never seeing rm's lines.
+describe("rm run by the topic's own session from inside its worktree", () => {
+  // A claude stand-in under session.sh: runs rm from its cwd, then notes rm's code.
+  const SELF_STUB = `#!/usr/bin/env bash
+trap 'echo ended >> "$STUB_STATE/log"; exit 143' TERM
+mkdir -p "$STUB_STATE"
+bash "$RM_SH" "$RM_NAME" \${RM_ARGS:-} > "$STUB_STATE/rm.out" 2> "$STUB_STATE/rm.err" &
+wait $!
+echo "rm $?" >> "$STUB_STATE/log"
+`;
+  const REG = `# Backlog tracker
+
+## PRDs
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`ins\` | — | — | — | landed |
+| \`inl\` | — | — | — | landed, an item left |
+
+## Items
+
+### B-3 · bug · A follow-up
+
+- status: triaged
+- prd: inl
+`;
+  /** prd/<topic>, merged into dev, with the store's plan files beside its plan, excluded from git. */
+  const landed = (topic) => {
+    const dir = join(loops, topic);
+    git(main, "worktree", "add", "-q", "-b", `prd/${topic}`, dir, "dev");
+    writeFileSync(join(dir, `plans/${topic}-prd.md`), "# PRD\n");
+    return dir;
+  };
+  /** Its session (session.sh prd-<topic>) running rm from inside; the stub's log and rm's output. */
+  const rmFromInside = (topic, args = "") => {
+    const bin = testTempDir("rm-self-");
+    const stub = join(bin, "claude-stub");
+    writeFileSync(stub, SELF_STUB);
+    chmodSync(stub, 0o755);
+    const state = join(root, "state");
+    runGroup("bash", [join(main, "loops/session.sh"), `prd-${topic}`, "--", "x"], {
+      cwd: join(loops, topic),
+      encoding: "utf8",
+      env: { ...env, RISA_CLAUDE_BIN: stub, RM_SH: join(main, "loops/rm.sh"), RM_NAME: topic, RM_ARGS: args },
+    });
+    const read = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : "");
+    return { log: read("log"), stdout: read("rm.out"), stderr: read("rm.err") };
+  };
+  const flagsOf = (topic) =>
+    JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === topic).flags;
+  beforeAll(() => {
+    for (const [f, text] of Object.entries({
+      "plans/backlog.md": REG,
+      "plans/ins-plan.md": plan(MERGED),
+      "plans/inl-plan.md": plan(MERGED),
+    }))
+      writeFileSync(join(main, f), text);
+    git(main, "add", "-A");
+    git(main, "commit", "-q", "-m", "chore: fixture");
+    const exclude = join(
+      git(main, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+      "info/exclude",
+    );
+    mkdirSync(join(exclude, ".."), { recursive: true });
+    writeFileSync(exclude, "plans/ins-*.md\nplans/inl-*.md\n");
+  }, scaledWait(60_000));
+
+  it("removes a landed topic's worktree and marks its row done before ending the session", () => {
+    const dir = landed("ins");
+    const r = rmFromInside("ins");
+    expect(r.stderr).toBe("");
+    expect(existsSync(dir)).toBe(false);
+    expect(flagsOf("ins")).toContain("done");
+    expect(r.log).toContain("ended");
+  });
+
+  it("with an item not landed, --force refuses non-zero naming the row, removing nothing and leaving the session up", () => {
+    const dir = landed("inl");
+    const r = rmFromInside("inl", "--force");
+    expect(r.log).toMatch(/^rm [1-9]/m);
+    expect(r.log).not.toContain("ended");
+    expect(r.stderr).toMatch(/inl's row not done.*nothing was removed/);
+    expect(existsSync(dir)).toBe(true);
+    expect(flagsOf("inl")).not.toContain("done");
+  });
+});
+
+// RISA-2110: a headless slice idles after its hand-off; removing its worktree ends its live session.
+describe("removing a slice worktree ends its headless slice session", () => {
+  const STOP_STUB = `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$STOP_CALLS"
+[[ $1 != stop ]] || exit "\${STOP_CODE:-0}"
+`;
+  /** A slice/w/<n> worktree with nothing past dev; its session record, when given, live or not. */
+  const slice = (n, rec) => {
+    git(main, "worktree", "add", "-q", "-b", `slice/w/${n}`, join(loops, `w-${n}`), "dev");
+    if (!rec) return;
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, `slice-w-${n}.json`),
+      JSON.stringify({ kind: "slice", headless: "true", ...rec }),
+    );
+  };
+  const liveRec = () => {
+    const child = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+    return { pid: child.pid, started: new Date().toISOString(), bgId: "ab12cd34", configDir: "" };
+  };
+  const rm = (n, extra = {}) => {
+    const dir = testTempDir("rm-slice-stub-");
+    const bin = join(dir, "claude-stub");
+    writeFileSync(bin, STOP_STUB);
+    chmodSync(bin, 0o755);
+    const calls = join(dir, "calls");
+    const r = runGroup("bash", [join(main, "loops/rm.sh"), `w-${n}`], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...env, RISA_CLAUDE_BIN: bin, STOP_CALLS: calls, ...extra },
+    });
+    const stops = existsSync(calls)
+      ? readFileSync(calls, "utf8")
+          .split("\n")
+          .filter((l) => l.startsWith("stop"))
+      : [];
+    return { ...r, stops };
+  };
+
+  it("stops a live record once through claude stop, records its end, and removes the worktree", () => {
+    slice(5, liveRec());
+    const r = rm(5);
+    expect(r.status).toBe(0);
+    expect(r.stops).toEqual(["stop ab12cd34"]);
+    expect(r.stdout).toContain("rm: ended slice-w-5's session");
+    expect(JSON.parse(readFileSync(join(sessions, "slice-w-5.json"), "utf8")).ended).toBeTruthy();
+    expect(existsSync(join(loops, "w-5"))).toBe(false);
+  });
+
+  it("removes the worktree with no record or a dead one, stopping nothing", () => {
+    slice(6);
+    slice(7, { pid: 999_999, started: "2026-01-01T00:00:00Z", bgId: "dead0000" });
+    for (const n of [6, 7]) {
+      const r = rm(n);
+      expect(r.status).toBe(0);
+      expect(r.stops).toEqual([]);
+      expect(existsSync(join(loops, `w-${n}`))).toBe(false);
+    }
+    expect(JSON.parse(readFileSync(join(sessions, "slice-w-7.json"), "utf8")).ended).toBeUndefined();
+  });
+
+  it("removes the worktree when the stop fails, saying so in one line", () => {
+    slice(8, liveRec());
+    const r = rm(8, { STOP_CODE: "1" });
+    expect(r.status).toBe(0);
+    expect(r.stops).toEqual(["stop ab12cd34"]);
+    expect(r.stderr.split("\n").filter((l) => l.includes("slice-w-8"))).toHaveLength(1);
+    expect(existsSync(join(loops, "w-8"))).toBe(false);
+  });
+});

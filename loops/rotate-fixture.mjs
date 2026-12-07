@@ -1,4 +1,4 @@
-// The throwaway repo rotation's tests share (rotate*.test.mjs, rm-done.test.mjs):
+// The throwaway repo rotation's tests share (rotate*.test.mjs, rm-done and rm-session.test.mjs):
 // rotate.sh, rotate-into.sh, rotate.mjs, every other script and the backlog
 // tool copied in, a stub claude (RISA_CLAUDE_BIN, named claude-stub so no walk
 // up finds a real claude), RISA_ITERM_APP pointing nowhere (the opener prints
