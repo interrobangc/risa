@@ -27,15 +27,15 @@ const ORCHESTRATOR_KEPT = [
 
 /**
  * The orchestrator variants the record renders: each one's arguments and its ceiling, the length
- * before the trim, raised by 800 for direct-messaging's addresses and mail watch.
+ * before the trim; direct-messaging's addresses and mail watch put it at the render's length.
  */
 const ORCHESTRATORS = [
-  [["T"], 21213],
-  [["T", "--auto"], 21876],
-  [["T", "--resume"], 23503],
-  [["T", "--resume", "--auto"], 24374],
-  [["fixes-x"], 22173],
-  [["fixes-x", "--auto"], 22848],
+  [["T"], 21107],
+  [["T", "--auto"], 21770],
+  [["T", "--resume"], 23357],
+  [["T", "--resume", "--auto"], 24228],
+  [["fixes-x"], 22103],
+  [["fixes-x", "--auto"], 22778],
 ];
 
 // The slice prompt's rules, in every variant the prompt record renders (ddd-command-router-1-5-2, slice 2).
@@ -66,8 +66,8 @@ const SLICES = [
 const PROMPTS = {
   backlog: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    // Raised by 200 (direct-messaging): the `message … --to` addresses.
-    ceiling: 11263,
+    // direct-messaging, the `message … --to` addresses: the render's length.
+    ceiling: 11183,
     kept: [
       "coordinating is its job, never yours",
       '--to coordinator "<text>"`, citing the ledger entry',
@@ -83,8 +83,8 @@ const PROMPTS = {
   },
   coordinator: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    // Raised by 200 (direct-messaging): the `message … --to` and `--reply` lines.
-    ceiling: 15561,
+    // direct-messaging, the `message … --to` and `--reply` lines: the render's length.
+    ceiling: 15496,
     kept: [
       "Never use AskUserQuestion",
       "make no code changes and no commits but the ones the backlog commands make themselves",
@@ -101,8 +101,8 @@ const PROMPTS = {
   },
   tender: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    // Raised by 300 (direct-messaging): the `message … --to` lines.
-    ceiling: 9838,
+    // direct-messaging, the `message … --to` lines: the render's length.
+    ceiling: 9842,
     kept: [
       "never use AskUserQuestion",
       "talk to no one but the sessions you nudge and the coordinator",
@@ -175,8 +175,9 @@ describe.each(Object.entries(PROMPTS))("the %s prompt, trimmed", (kind, { ceilin
   });
 });
 
-// Briefs name the address (direct-messaging, slice 10): `risa message <project> --to <name>` is
-// the rule, SendMessage at most the faster path beside it, and an addressed session watches its mail.
+// Briefs name the address (direct-messaging, slice 10): mail (a question, a note, a relay) is
+// `risa message <project> --to <name>`, and an addressed session watches for it. A wake of a live
+// session on this machine is not mail: SendMessage first, the address only when that fails.
 describe("the briefs that reach another session", () => {
   const brief = (/** @type {string[]} */ ...args) => renderPrompts(SAMPLE_CONFIG, { cases: [args] });
   const addressable = {
@@ -206,6 +207,18 @@ describe("the briefs that reach another session", () => {
         .map((line) => `${kind}: ${line}`),
     );
     expect(bare).toEqual([]);
+  });
+
+  // A session being woken isn't reading its mailbox: mail alone would leave it stalled.
+  it.each([
+    ["tender", "  - `nudge`:", 2],
+    ["recover", "- Find the live sessions", 1],
+    ["orchestrator", "- **Watch the slice agents:**", 1],
+  ])("the %s's wake is SendMessage first, the address its fallback", (kind, start, wakes) => {
+    const line = all[kind].split("\n").find((l) => l.startsWith(start)) ?? "";
+    expect(line.match(/SendMessage[^;]*\(?[^()]*if that fails, `risa message \S+ --to /g)).toHaveLength(
+      wakes,
+    );
   });
 
   it.each(["backlog", "coordinator"])("the %s's brief names --to backlog and --to coordinator", (kind) => {
