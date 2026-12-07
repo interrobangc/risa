@@ -244,6 +244,24 @@ describe("with the coordinator's record dead", () => {
     expect(s.delivered()).toEqual(["m1"]);
   });
 
+  it("a message the ended coordinator's hook was shown still reaches the backlog session's hook (RISA-1670)", () => {
+    const s = setup();
+    const live = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", live.pid);
+      s.send("part 1");
+      expect(noteOf(hook(s, "coordinator", live.pid))).toContain("part 1");
+    } finally {
+      live.stop();
+    }
+    s.write("coordinator", "coordinator", PID);
+    s.send("part 2");
+    const note = noteOf(hook(s, "backlog", PID));
+    expect(note).toContain("part 1");
+    expect(note).toContain("part 2");
+    expect(noteOf(hook(s, "backlog", PID))).toBe("");
+  });
+
   it("messages --wait as the backlog session prints and delivers as today", () => {
     const s = setup();
     s.write("coordinator", "coordinator", PID);
