@@ -48,6 +48,11 @@ const BRAKE = "ci/brake.txt";
 const QUARANTINE = "ci/quarantine.txt";
 /** Every commit sync makes is on this date, so both doors' shas follow the same order. */
 const RUN_DATE = "2026-06-01T00:00:00Z";
+/** A fixed git identity for every commit, here and in what sync runs: a machine may have none (CI). */
+const IDENTITY = { GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com" };
+Object.assign(IDENTITY, { GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" });
+// The store's seeding commits in this process (inbox-store.mjs runs git with process.env).
+Object.assign(process.env, IDENTITY);
 
 /**
  * CMD ARGS run to the end in a group of their own (runGroup): stdout, or a throw naming stderr.
@@ -133,12 +138,7 @@ function project(
     });
   };
   run("git", ["init", "-q", "-b", TRUNK, repo]);
-  for (const [k, v] of [
-    ["user.email", "test@example.com"],
-    ["user.name", "Test"],
-    ["commit.gpgsign", "false"],
-  ])
-    git(repo, "config", k, v);
+  git(repo, "config", "commit.gpgsign", "false");
   installTool(repo);
   const config = structuredClone(SAMPLE);
   config.paths.brakeList = BRAKE;
@@ -464,6 +464,7 @@ function baseEnv(/** @type {Project} */ f) {
     RISA_NO_PIN: "1",
     RISA_INBOX_STORE: join(f.root, "clones"),
     RISA_LOAD_GATE: "off",
+    ...IDENTITY,
     GIT_AUTHOR_DATE: RUN_DATE,
     GIT_COMMITTER_DATE: RUN_DATE,
   };
