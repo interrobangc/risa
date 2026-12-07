@@ -381,6 +381,11 @@ export function usage(n: Names): string {
                               its home machine; prints where it went; a project nothing knows (nor this one) is
                               refused with the reason; <project> is its store name (this one's config name too);
                               --to addresses backlog, coordinator or a session by name (console and risa refused)
+    message --reply <id> "<text>"   answer a message of this session's mailbox (done ones too): to its sender's
+                              address, linked to it; marked done only once the reply is sent (a console message's
+                              reply goes to the console, once the messages cutover has run)
+    message --sent [--json]   this session's sent messages: queued, delivered, read or dropped (the hub down: the
+                              outbox's, queued); needs the messages cutover
     message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
                               session \`to\` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
                               live here, else queued for the machine running it; it reads as the user's only when
