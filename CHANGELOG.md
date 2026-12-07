@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **Message keys on the hub:** `risa db keys --replace <machine> --key <public key>` replaces a machine's published message key; the hub gains the message protocol's columns, the `machine_keys` table and the read views `fleet_read.console_replies` and `fleet_read.console_activity` (`risa db migrate`). (RISA-1302)
+
 ## v0.15.0
 
 ### Changes a project may need to act on

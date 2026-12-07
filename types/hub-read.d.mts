@@ -101,6 +101,31 @@ export interface AccountRow {
   fact: JsonRecord;
 }
 
+/** A reply to the console (`fleet_read.console_replies`: rows to project `console`). */
+export interface ConsoleReplyRow {
+  id: string;
+  seq: number;
+  from_project: string | null;
+  from_machine: string | null;
+  from_session: string | null;
+  in_reply_to: string | null;
+  text: string | null;
+  sent_at: string;
+  record: JsonRecord;
+}
+
+/** A session's activity a machine's state tender published (`fleet_read.console_activity`, unexpired). */
+export interface ConsoleActivityRow {
+  machine: string;
+  key: string; // "<project>/<name>"
+  project: string | null;
+  session: string | null;
+  state: string | null;
+  since: string | null;
+  seen_at: string;
+  fact: JsonRecord;
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -113,6 +138,8 @@ export interface HubReader {
   answers(): Promise<AnswerRow[]>;
   sessions(): Promise<SessionRow[]>;
   accounts(): Promise<AccountRow[]>;
+  console_replies(): Promise<ConsoleReplyRow[]>;
+  console_activity(): Promise<ConsoleActivityRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;

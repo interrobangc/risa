@@ -249,6 +249,7 @@ describe("risa coordinator", () => {
       hubCall("messages.untaken", { project: "bakery" }, { env: { ...p.env, RISA_HUB_URL: oldHub } }),
     ).toEqual({
       records: [],
+      imported: [],
     });
     const m = spawnSync(process.execPath, [MESSAGE_CLI, "messages", "--json", "--main", p.main], {
       encoding: "utf8",
