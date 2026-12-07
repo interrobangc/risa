@@ -1,4 +1,4 @@
-// The landing check (land-fence.mjs): check() with an injected hub, store and config, and
+// The landing check (loops/landing/land-fence.ts): check() with an injected hub, store and config, and
 // land.sh on the land fixture's throwaway repo (land-fixture.mjs) with a `pglite:` hub and a
 // temp inbox store whose marker lists `claims`. Projects and machines are fictional
 // (fixture, galley, pantry).
@@ -16,15 +16,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { loadConfig } from "./config.mjs";
-import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "./live-backend.mjs";
-import { HubDown, HubOld, connect, migrate } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { check, run } from "./land-fence.mjs";
-import { root, repo, git, commit, config, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { loadConfig } from "../config.mjs";
+import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../live-backend.mjs";
+import { HubDown, HubOld, connect, migrate } from "../hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
+import { check, run } from "./land-fence.ts";
+import { root, repo, git, commit, config, landWith, branch, GH_CI, useLandRepo } from "../land-fixture.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 const AT = "2026-11-30T09:00:00.000Z";
 const claim = (topic, machine, extra = {}) => ({
@@ -138,8 +138,8 @@ describe("check", () => {
 describe("land.sh's landing check", () => {
   useLandRepo();
 
-  const HUB_OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));
-  const NODE_MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
+  const HUB_OPS = fileURLToPath(new URL("../hub-ops.mjs", import.meta.url));
+  const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
   const hubRoot = tempDir("land-fence-hub-");
   const hubUrl = `pglite:${join(hubRoot, "hub")}`;
   afterAll(() => removeTemp(hubRoot));
