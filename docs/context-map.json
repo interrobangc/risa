@@ -53,7 +53,6 @@
         "loops/lease.sh",
         "loops/line-limit.mjs",
         "loops/lint-rules.mjs",
-        "loops/moves.ts",
         "loops/new-modules.ts",
         "loops/package-diff.mjs",
         "loops/prd-commands.mjs",
