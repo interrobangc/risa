@@ -12,9 +12,9 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 - **Draft rows:** never start or get a finish ask; no planner: `plan` again.
 - **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a managed tender/coordinator a newer release's prompt changed.
 - **Asks waits:** hub notices (60 s check); files poll.
-- **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to the coordinator (hub only).
+- **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to coordinator (hub).
 - **Fixes lanes:** 1 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (lone item: `hotfix-urgent-<n>`; `--wave-go` forces a wave); idle end.
-- **Stuck watch:** one ask per stuck orchestrator: quiet 30 min, unhandled watch action, notice unread 10 min.
+- **Stuck watch:** one ask per stuck orchestrator: quiet 30 min, unhandled action, notice unread 10 min.
 - **Fleet,** home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed lanes rotate/reopen/resume; offers.
 - **A start's account:** most headroom; dry: moves. **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); a gone unmarked pid: crashed.
 
@@ -42,7 +42,7 @@ A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` startin
 
 ## Worktrees and leases
 
-- **`{{prd}} tidy`** sorts leftovers safe/ask; `--yes` removes safe. A release in `~/.risa/releases` goes when unused (no link, pin, watchdog job, live session or process holds it), clean and not among the newest 8; any unread fact keeps all.
+- **`{{prd}} tidy`** sorts leftovers safe/ask; `--yes` removes safe. Releases: unused, clean, past the newest 8 go; an unread fact keeps all.
 - `rm.sh <name>`: worktree, stack, DB, slot, merged branch (dirty: `--force`).
 - **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note home's backlog; `rm` ends both.
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (`risa test-db`).
