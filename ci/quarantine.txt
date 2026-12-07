@@ -7,3 +7,4 @@ loops/sessions.test.mjs	sessions start through the wrapper each start of the mai
 loops/job-agent.test.mjs	risa job agent stop on a running agent job ends its session and reads stopped	RISA-2256
 backlog/backlog-queue.test.mjs	a refused entry whose command ran it elsewhere a command still waiting while another drains gets its own error and nobody is told	RISA-2354
 loops/workspace.test.mjs	the blockers names each thing that runs, with its command, and nothing when nothing runs	RISA-2377
+backlog/backlog-queue-faults.test.mjs	draining forty entries and a slow hub: a drain stops within its budget, later ones file the rest in order, each once	RISA-2448
