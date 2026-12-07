@@ -2,7 +2,6 @@
 // and the CLI's exit codes. A temp bare repo stands in for the inbox store; the hub is a
 // fake call (op, args) recording what reaches it. The projects (sample, other) and machines
 // (alpha, beta) are fictional.
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +14,7 @@ import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { reply, sentList } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages } from "./messages.mjs";
 import { entries, put } from "./outbox.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 const IDENTITY = {
@@ -32,7 +31,7 @@ const IDENTITY = {
 function project(hub = true) {
   const dir = testTempDir("message-reply-");
   const remote = join(dir, "store.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+  runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
   const main = join(dir, "sample");
   mkdirSync(main, { recursive: true });
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -80,7 +79,7 @@ function project(hub = true) {
   const opts = { main, env, hub: call, log: () => {}, outbox, stateDir: join(dir, "state") };
   const box = env.RISA_MESSAGES_DIR;
   const cli = (/** @type {string[]} */ args) =>
-    spawnSync(process.execPath, [CLI, "message", ...args, "--main", main], { encoding: "utf8", env });
+    runGroup(process.execPath, [CLI, "message", ...args, "--main", main], { encoding: "utf8", env });
   return { main, env, box, outbox, calls, answers, opts, cli };
 }
 
