@@ -51,6 +51,21 @@ function nodeVersion(env: Env): string | null {
 }
 
 /**
+ * `use_node` run in DIR: the `.nvmrc` Node (DIR's, else MAIN's) put first on ENV's PATH;
+ * false, after its line on stderr, when that Node still isn't the one wanted.
+ */
+export function useNode(dir: string, main: string, env: Env): boolean {
+  const found = nodeDir(dir, main, env);
+  if (found) env.PATH = `${found}:${env.PATH ?? ""}`;
+  let want = catText(join(dir, ".nvmrc")) ?? catText(`${main}/.nvmrc`) ?? "24";
+  if (want.startsWith("v")) want = want.slice(1);
+  const have = nodeVersion(env);
+  if (have !== null && (have === `v${want}` || have.startsWith(`v${want}.`))) return true;
+  put(2, `need Node ${want} (from .nvmrc); got ${have ?? "none"}\n`);
+  return false;
+}
+
+/**
  * The environment handed on, as lib.sh's setup leaves it: its exports, CDPATH gone, the
  * `.nvmrc` Node first on PATH (`use_node`); when that Node still isn't the one wanted,
  * `use_node`'s line on stderr, and the command carries on.
@@ -58,13 +73,7 @@ function nodeVersion(env: Env): string | null {
 export function handedOn(h: Here): Env {
   const env: Env = { ...h.env };
   delete env.CDPATH;
-  const dir = nodeDir(h.dir, h.main, env);
-  if (dir) env.PATH = `${dir}:${env.PATH ?? ""}`;
-  let want = catText(join(h.dir, ".nvmrc")) ?? catText(`${h.main}/.nvmrc`) ?? "24";
-  if (want.startsWith("v")) want = want.slice(1);
-  const have = nodeVersion(env);
-  if (have === null || !(have === `v${want}` || have.startsWith(`v${want}.`)))
-    put(2, `need Node ${want} (from .nvmrc); got ${have ?? "none"}\n`);
+  useNode(h.dir, h.main, env);
   return env;
 }
 
