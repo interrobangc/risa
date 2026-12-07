@@ -1,15 +1,15 @@
-// The migration clash check (land-migrations.mjs): the pure verdict, and its command
+// The migration clash check (landing/land-migrations.ts): the pure verdict, and its command
 // form on temp repos.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { migrationClash } from "./land-migrations.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { migrationClash } from "./land-migrations.ts";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "land-migrations.mjs");
+const CLI = join(HERE, "land-migrations.ts");
 
 describe("migrationClash", () => {
   const trunk = ["001-a.sql", "002-b.sql", "003-c.sql"];
@@ -107,7 +107,7 @@ describe("land-migrations command", () => {
   });
 
   it("checks the folder the repo's risa.json names", () => {
-    const config = JSON.parse(readFileSync(join(HERE, "fixture-project", "risa.json"), "utf8"));
+    const config = JSON.parse(readFileSync(join(HERE, "..", "fixture-project", "risa.json"), "utf8"));
     config.paths.migrations = "packages/data/migrations";
     const dir = repo(
       ["packages/data/migrations/0000_a.sql", "db/migrations/001-a.sql"],
