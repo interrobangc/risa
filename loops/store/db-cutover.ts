@@ -65,7 +65,9 @@ import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 
 /**
  * The first release that reads messages on the hub (the outbox, pickup from the hub): v0.6.1,
- * which shipped fleet-state-2's slices 1 to 6 (RISA-1475).
+ * which shipped fleet-state-2's slices 1 to 6 (RISA-1475). The release commit of
+ * direct-messaging sets it by hand to that topic's release: the switch needs every project on
+ * the release whose pickup verifies signed rows (the user, a1648).
  */
 export const FIRST_MESSAGES_RELEASE = "0.6.1";
 
@@ -200,7 +202,7 @@ export const KINDS = {
       }
       return { n: records.length, texts, value: records };
     },
-    import: (db: any, records: any[]) => OPS["messages.sync"](db, { entries: records }),
+    import: (db: any, records: any[]) => OPS["messages.sync"](db, { entries: records, imported: true }),
     imported: async () => "",
     shown: (texts: Record<string, string | null>) => filesShown("queue files", texts),
     async export(db: any, store: any) {

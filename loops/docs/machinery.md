@@ -20,7 +20,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/routes.ts`: each command's kind, help, gone, notice; new: an entry. `prd.sh` hands off to `cli.ts`: `pass` execs, `bash` back to `prd.sh`, `ts` to `commands.ts` (glue `arms.ts`, held by `arms-*` tests). `--help`/`-h` before `--` (`helpAsked`): the help text's lines (a subcommand's only), exit 0, no config; `risa --help`: the short list.
+`loops/routes.ts`: each command's kind, help, gone, notice; new: an entry. `prd.sh` hands off to `cli.ts`: `pass` execs, `bash` back to `prd.sh`, `ts` to `commands.ts` (glue `arms.ts`, `arms-*` tests). `--help`/`-h` before `--` (`helpAsked`): its help lines (a subcommand's only), exit 0, no config; `risa --help`: the short list.
 
 ## The load gate
 
@@ -28,21 +28,21 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for checks, starts), which 
 
 ## Recorded sessions
 
-A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`): `.messages-to/<name>/` (backlog `backlog/`; coordinator, tender `.messages/`), once a session. `{{prd}} bye` ends it or lists what's open.
+A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`): `.messages-to/<name>/` (backlog `backlog/`; coordinator, tender `.messages/`), once a session; hub-bound: signed, verified at pickup, read marks back; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
 
-**Starts:** a tab runs a launcher (`.launch` → `.ran`); a request is confirmed (live 60 s) in 3 min, retried once, else `failed`.
+**Starts:** a tab runs a launcher (`.launch` → `.ran`); confirmed (live 60 s) in 3 min, retried once, else failed.
 
-**`{{prd}} activity --json`**: state, jobs, `userAt`; headless: `headless.mjs`.
+**`{{prd}} activity --json`**: state, jobs, `userAt`.
 
 **`{{prd}} cost --items`**: spend per landed item by day, kind, lane-hour, fix hour; topic, churn.
 
 ### Allowed commands
 
-`context-settings.json` (and inbox's) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (pushes the trunk), or auto mode stalls; headless slices too.
+`context-settings.json` (and inbox's) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog`, or auto mode stalls; headless slices too.
 
 ## Worktrees and leases
 
 - **`{{prd}} tidy`** sorts leftovers safe/ask; `--yes` removes safe.
 - `rm.sh <name>`: worktree, stack, DB, slot, merged branch (dirty: `--force`).
-- **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note the home's backlog; `rm` ends both.
+- **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note home's backlog; `rm` ends both.
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (`risa test-db`).

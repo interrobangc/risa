@@ -19,12 +19,13 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   `hotfix/` branches land into `main` by PR; `release/` branches (`risa ship`) merge back into it. There is no `dev` and no `staging`.
 - **Checks:** `pnpm check` (prettier, eslint, the docs budget and headings, the type check,
   the context check, the tests) before handing off. A new, renamed or removed `loops/` module
-  changes its entry in `docs/context-map.json` in the same change. A type error in a file not
+  changes its entry in `docs/context-map.json` in the same change. The map is docs to the test gates (no tier, no tests); the context check alone reads it. A type error in a file not
   on `tsconfig.json`'s `checkJsSkip` is fixed, never added to the list, which only shrinks,
   except that a topic cut before the type check landed may add its own failing files once,
   naming them in its landing report. A change to Markdown only (a plan, a PRD, a doc) runs just `pnpm format:check`,
   `pnpm docs:budget` and `pnpm docs:headings`: the tests read no Markdown. GitHub Actions (`.github/workflows/ci.yml`) runs the same `pnpm check` on pushes
   and PRs to `main` and on `risa ci run`'s `ci/` refs; scratch tests (`*.scratch.test.mjs`, never landed) run only in the `scratch` project: `RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>`. `ci/test-times.json` is the durations table (per-file seconds from CI's reports; the 120 s per-file ceiling, reported, never failing a landing; and each test tier's seconds ceiling, lowered on each refresh and never raised: a CI run over it fails, and so does its landing; CI's twelve shards split by it, longest first, through `ci/test-shards.mjs`, and a missing table fails the run), refreshed with `node ci/test-times.mjs refresh --run <id>`: a topic that adds or splits test files refreshes it on its own branch from its own latest `ci/` run before its last landing, so it reaches `main` by landing, never any other way.
+- **New modules are `.ts`:** a new non-test module under `loops/` is TypeScript; tests stay `.mjs`, and existing `.mjs` modules are left alone (`pnpm modules:check` refuses a new one, RISA-2459).
 - **Commit subjects are Conventional Commits:** `<type>(<scope>)!: <description>`, backlog
   ids in parentheses at the end (`RISA-n`).
 - **Releases are tags** (`v0.1.0`), cut with `risa ship <version>`, which bumps
