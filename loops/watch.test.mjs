@@ -217,7 +217,7 @@ describe("decide", () => {
       quiet(8, { status: "merged (opus)" }),
       quiet(9, { handoff }),
     ];
-    const handoffsRaised = { 9: handoff.at };
+    const handoffsRaised = { 7: handoff.at, 9: handoff.at };
     const d = run([...merged, worker(5, { running: ["risa check --quick"] })], { handoffsRaised });
     expect(d.finding).toBeNull();
     expect(d.workers.map((w) => w.action)).toEqual(["none", "none", "none", "none", "none"]);
@@ -250,8 +250,8 @@ describe("decide", () => {
 describe("a re-sent hand-off (RISA-1443)", () => {
   const handoff = { at: at(1), head: "abcdef0123456789", final: true, text: "done" };
 
-  it("a final hand-off whose head is merged into the PRD branch gets none, naming the merge", () => {
-    const w = one(worker(4, { handoff, handoffMerged: true }));
+  it("a raised final hand-off whose head is merged into the PRD branch gets none, naming the merge", () => {
+    const w = one(worker(4, { handoff, handoffMerged: true }), { handoffsRaised: { 4: handoff.at } });
     expect(w).toMatchObject({ action: "none" });
     expect(w.reason).toMatch(/hand-off of abcdef0 already merged/);
     expect(w).not.toHaveProperty("handoffAt");
