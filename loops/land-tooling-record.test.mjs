@@ -6,6 +6,7 @@
 // land-queue-tooling.test.mjs; every child the test starts runs through runGroup.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -33,6 +34,8 @@ esac
 `;
 const TOOLING = `#!/usr/bin/env bash
 echo "$(git rev-parse HEAD)" >> "$TOOLING_LOG"
+[[ -z $TOOLING_CAP ]] || : > "$RISA_CHECK_CAPPED"
+[[ -z $TOOLING_FAIL ]]
 `;
 
 const run = (cmd, args, opts = {}) => {
@@ -93,6 +96,38 @@ const record = (line) => {
     env: env(),
   });
   writeFileSync(file, `${line}\n`);
+};
+
+const JOB = fileURLToPath(new URL("./job.mjs", import.meta.url));
+/**
+ * The project's tooling tests (the config's toolingTests) as a job in the worktree, as
+ * `risa job run` runs them, with EXTRA in its env; then the tooling log emptied, so
+ * `ran()` counts only the landing's runs.
+ * @param {Record<string, string>} [extra]
+ */
+const toolingJob = (extra = {}) => {
+  const r = runGroup(
+    process.execPath,
+    [JOB, "run", "--timeout", "60", "--", "bash", "-c", 'bash "$TOOLING_SH"'],
+    {
+      cwd: wt(),
+      encoding: "utf8",
+      env: { ...env(), RISA_JOBS_DIR: join(root, "jobs"), ...extra },
+      limit: 70,
+    },
+  );
+  writeFileSync(join(root, "tooling.log"), "");
+  return r.status;
+};
+/** Writes FILE in the worktree, uncommitted. */
+const change = (/** @type {string} */ file) =>
+  writeFileSync(join(wt(), "loops", file), `#!/usr/bin/env bash\necho ${file}\n`);
+/** Commits the worktree's changes and pushes; the tip. */
+const commitWt = () => {
+  run("git", ["-C", wt(), "add", "-A"]);
+  run("git", ["-C", wt(), "commit", "-qm", "more work"]);
+  git("push", "-q", "origin", "prd/throwaway-x");
+  return git("rev-parse", "prd/throwaway-x");
 };
 
 beforeEach(() => {
@@ -171,5 +206,44 @@ describe("land.sh's tooling gate reads a passing check record", () => {
     const r = land();
     expect(ran(), out(r)).toHaveLength(1);
     expect(out(r)).not.toContain("read the passing");
+  });
+});
+
+describe("land.sh's tooling gate reads a passing tooling run by its tree (RISA-2374, RISA-2426)", () => {
+  it("a pass on an uncommitted tree, then committed unchanged, isn't run again", () => {
+    prdBranch();
+    change("throwaway-more.sh");
+    expect(toolingJob()).toBe(0);
+    const tip = commitWt();
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran()).toEqual([]);
+    expect(out(r)).toContain(`run recorded on ${tip.slice(0, 7)}'s tree`);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  it("a pass on a tree that differs from the tip's by one file runs them", () => {
+    prdBranch();
+    change("throwaway-more.sh");
+    expect(toolingJob()).toBe(0);
+    change("throwaway-later.sh");
+    const tip = commitWt();
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran()).toEqual([tip]);
+  });
+
+  it.each([
+    ["failed", { TOOLING_FAIL: "1" }, 1],
+    ["capped", { TOOLING_CAP: "1" }, 0],
+  ])("a %s run on the tip's tree isn't read", (_, extra, status) => {
+    prdBranch();
+    change("throwaway-more.sh");
+    expect(toolingJob(extra)).toBe(status);
+    const tip = commitWt();
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran()).toEqual([tip]);
+    expect(out(r)).not.toContain("not run again");
   });
 });

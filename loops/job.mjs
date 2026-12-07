@@ -116,6 +116,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.mjs";
 import { parseAt, tick } from "./job-tick.mjs";
+import { toolingRunEnd, toolingRunStart } from "./tooling-record.mjs";
 import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -687,11 +688,14 @@ function runCommand(id, env, dir, log, record, close) {
     if (killer) clearTimeout(killer);
     thenPid = finishJob(id, env, dir, log, result, close) ?? undefined;
   };
+  // The project's tooling tests (or check) as a job: their end records what they passed,
+  // by the worktree's tree, for land's tooling gate (tooling-record.mjs, RISA-2374).
+  const tooling = record.watch ? null : toolingRunStart(record.cmd, record.cwd, env);
   const child = spawn(record.cmd[0], record.cmd.slice(1), {
     cwd: record.cwd,
     detached: true,
     stdio: ["ignore", log, log],
-    env,
+    env: tooling ? { ...env, RISA_CHECK_CAPPED: tooling.capped } : env,
   });
   child.on("error", (e) => {
     writeFileSync(log, `job: ${e.message}\n`, { flag: "a" });
@@ -721,6 +725,7 @@ function runCommand(id, env, dir, log, record, close) {
       }
       if (stamped && (stopping || signal)) return end({ state: "stopped", exit: code, signal });
     }
+    if (tooling) toolingRunEnd(tooling, stopping ? null : code);
     end({ state: stopping ? "stopped" : code === 0 ? "done" : "failed", exit: code, signal });
   });
   return () => {
