@@ -60,6 +60,9 @@ describe("waitingItems", () => {
     expect(items[0].line).toMatch(
       /^risa message sample "The tender: prd-early has waited .* since 00:00 UTC/,
     );
+    // The coordinator's own wait never goes to it: it goes to the user.
+    const own = waitingItems([{ session: "coordinator", since: at(30) }], {}, NOW, { coordinator: true });
+    expect(own.map((i) => i.step)).toEqual(["to-user"]);
     const handed = { [`waiting:prd-early:${at(480)}`]: { mark: "handed" } };
     expect(waitingItems(waiting, handed, NOW, { coordinator: true })).toEqual([]);
   });

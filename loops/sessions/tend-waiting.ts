@@ -10,8 +10,10 @@
 //   - waitingItems(waiting, marks, now, { waitMin, coordinator, cmd, project }): pure. One
 //     item per session waiting WAIT_MIN (RISA_TEND_WAIT_MIN) minutes or more, key
 //     `waiting:<session>:<since>`, none once that key is marked handed: `to-coordinator`
-//     with a coordinator live (`line`: the `message` to the project telling it), else
-//     `to-user` (`line`: the question the tender asks). A new waitingAt is a new key.
+//     with a coordinator live (`line`: the `message` to the project telling it), else, and
+//     for the coordinator's own wait, `to-user` (`line`: the question the tender asks). A
+//     new waitingAt is a new key.
+import { COORDINATOR } from "../coordinator-live.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { isLive, processOf, readRecords } from "../sessions.mjs";
 
@@ -76,7 +78,7 @@ export function waitingItems(
     const what = `${session} has waited on a permission prompt or dialog since ${hhmm(since)}: it does nothing until the user answers it in that session`;
     const why = `${session} has waited on the user ${waitMin}+ minutes (its heartbeat's waitingAt)`;
     items.push(
-      coordinator
+      coordinator && session !== COORDINATOR
         ? {
             key,
             step: "to-coordinator",
