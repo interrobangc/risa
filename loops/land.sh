@@ -1001,6 +1001,11 @@ run_gate() {
 # or a quick record on a tip with a merge since the trunk runs them. So does a capped
 # record (`--capped`, RISA-2174): its unit step narrowed past the cap, leaving tests
 # to CI that tier none never runs; the gate says so.
+# A passing tooling run recorded on the tip's tree (RISA-2374, RISA-2426): a job that ran
+# the same command in the worktree (tooling-record.mjs; lib.sh's tooling_record_file)
+# on content the tip's tree equals, dirty files then committed unchanged included, on a
+# tip holding the trunk: read as a full check's record is. A failed, capped or stale
+# run, another tree or another command runs them; a capped one on the tree says so.
 tooling_tested=""
 tooling_gate() {
   [[ -n $queue_live ]] || return 0
@@ -1039,6 +1044,19 @@ tooling_gate() {
     run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=$rec_mode"
     tooling_tested=$tip
     checkline="tooling tests not run again: read the passing $rec_mode check recorded on ${tip:0:7}, which holds $drift_ref"
+    echo "check: $checkline"
+    return 0
+  fi
+  local run_tree="" run_state="" run_cmd="" tip_tree
+  read -r run_tree run_state run_cmd 2> /dev/null < "$(tooling_record_file "$dir")" || true
+  tip_tree=$(git -C "$main" rev-parse "$tip^{tree}")
+  if [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == capped ]]; then
+    echo "the tooling run (\`$cmd\`) recorded on ${tip:0:7}'s tree was capped (a step narrowed past its cap, leaving tests to CI): not reading it"
+  elif [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == pass ]] &&
+    git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null; then
+    run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=tooling-run"
+    tooling_tested=$tip
+    checkline="tooling tests not run again: read the passing \`$cmd\` run recorded on ${tip:0:7}'s tree, which holds $drift_ref"
     echo "check: $checkline"
     return 0
   fi

@@ -113,6 +113,26 @@ describe("land's code-review gate on a topic wave", () => {
     expect(r.stderr).toContain("--round 2");
   });
 
+  it("carries a go over a ci/test-times.json refresh, and not when it changes another file too (RISA-2392)", () => {
+    const reviewed = tipOf();
+    record("go", reviewed);
+    git("checkout", "-q", BRANCH);
+    commit({ "ci/test-times.json": '{"files":{}}\n' }, "refresh the durations table");
+    git("checkout", "-q", "dev");
+    // The gate passes; the fixture's components verdict doesn't cover a ci/ change's full tier.
+    let r = landOn();
+    expect(r.stdout, out(r)).toContain(
+      `carried from ${reviewed.slice(0, 7)}: only trunk merges, docs and a ci/test-times.json refresh since`,
+    );
+    expect(r.stderr).not.toContain("prompt skeptic code");
+    git("checkout", "-q", BRANCH);
+    git("reset", "-q", "--hard", reviewed);
+    commit({ "ci/test-times.json": '{"files":{}}\n', "web/c.ts": "1" }, "refresh and more");
+    git("checkout", "-q", "dev");
+    r = landOn();
+    refused(r);
+  });
+
   it("never carries an older go past a newer blockers verdict", () => {
     record("go", tipOf());
     git("checkout", "-q", BRANCH);
