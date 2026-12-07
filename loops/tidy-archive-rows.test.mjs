@@ -2,13 +2,12 @@
 // finding, then tidy-cli.mjs --yes against a throwaway repo with a fictional
 // backlog, the real backlog tool archiving (stub hooks, a stub lsof; no session,
 // stack or GitHub is touched).
-import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tidy as sortFacts } from "./tidy.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
 const BACKLOG_CLI = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
@@ -74,9 +73,12 @@ describe("tidy-cli.mjs --yes and done registry rows", () => {
     writeFileSync(join(bin, "lsof"), "#!/bin/sh\nexit 1\n");
     writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
     for (const f of ["lsof", "osascript"]) chmodSync(join(bin, f), 0o755);
-    const git = (/** @type {string[]} */ a, cwd = main) =>
-      execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
-    execFileSync("git", ["init", "-q", "-b", "dev", main]);
+    const git = (/** @type {string[]} */ a) => {
+      const g = runGroup("git", ["-C", main, ...a], { encoding: "utf8" });
+      if (g.status !== 0) throw new Error(`git ${a.join(" ")}: ${g.stderr}`);
+      return String(g.stdout).trim();
+    };
+    git(["init", "-q", "-b", "dev"]);
     git(["config", "user.email", "test@example.com"]);
     git(["config", "user.name", "Test"]);
     git(["config", "commit.gpgsign", "false"]);
@@ -108,7 +110,7 @@ describe("tidy-cli.mjs --yes and done registry rows", () => {
     git(["commit", "-q", "-m", "chore: init"]);
     git(["worktree", "add", "-q", "-b", "prd/beta", join(main, ".loops", "prd-beta")]);
 
-    const r = spawnSync(process.execPath, [CLI, "--yes"], { cwd: main, encoding: "utf8", env });
+    const r = runGroup(process.execPath, [CLI, "--yes"], { cwd: main, encoding: "utf8", env });
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
     expect(r.stdout).toMatch(/^archived 1 done row$/m);
 
@@ -116,11 +118,11 @@ describe("tidy-cli.mjs --yes and done registry rows", () => {
       "plans/backlog-archive.md",
       "plans/backlog.md",
     ]);
-    const listed = execFileSync(process.execPath, [BACKLOG_CLI, "prd", "list", "--json"], {
+    const listed = runGroup(process.execPath, [BACKLOG_CLI, "prd", "list", "--json"], {
       cwd: main,
       encoding: "utf8",
       env,
-    });
+    }).stdout.toString();
     expect(JSON.parse(listed).map((/** @type {{ topic: string }} */ x) => x.topic)).toEqual([
       "beta",
       "gamma",
