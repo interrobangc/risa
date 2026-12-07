@@ -3,7 +3,9 @@
 // context owns its program (the route table's `context` names that owner). Each does what
 // its bash arm did after lib.sh's setup: the environment handed on, the defaults, the
 // refusals, then the front door's start of its program, named under this loops/ folder as
-// the bash named it beside itself. Before the start it writes only by descriptor.
+// the bash named it beside itself. Before the start it writes only by descriptor. The helpers
+// the glue modules share (the environment handed on, the refusals, the program starts, the
+// children) are in arms-base.ts.
 //
 // The records (loops/arms-starts.test.mjs and loops/arms-logic.test.mjs, their golden files
 // under sample-project/) hold what each starts and prints to what the bash arm did.
@@ -13,115 +15,41 @@
 // `node loops/arms.ts parity <rule> <arg>…` prints the answer of a rule copied from the bash
 // library (use-node, work-switch, propose-tier, stack-hook) for loops/arms-parity.test.mjs,
 // which holds it to the bash function's until the bash library goes (ddd-command-router-1-4).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
-  existsSync,
   fstatSync,
   mkdtempSync,
   openSync,
-  readFileSync,
   readSync,
   realpathSync,
   rmdirSync,
-  statSync,
   unlinkSync,
-  writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { isatty } from "node:tty";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command, Start } from "./commands.ts";
-import { HereError, LOOPS_DIR, here, hereName, nodeDir, topicOf } from "./here.ts";
+import { HereError, LOOPS_DIR, here, hereName, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "./config.mjs";
 import { onPath } from "./host.mjs";
 import { topicFolder } from "./topic-folder.mjs";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "./machine.mjs";
-
-/** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
-function put(fd: number, text: string): boolean {
-  const buf = Buffer.from(text);
-  try {
-    for (let at = 0; at < buf.length;) at += writeSync(fd, buf, at);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EPIPE") throw e;
-    return false;
-  }
-  return true;
-}
-
-/** A refusal: TEXT as one line on stderr; its exit code. */
-function refuse(text: string, code = 1): number {
-  put(2, `${text}\n`);
-  return code;
-}
-
-/** A file's text with its trailing newlines dropped (as `$(cat …)`), or null. */
-function catText(path: string): string | null {
-  try {
-    return readFileSync(path, "utf8").replace(/\n+$/, "");
-  } catch {
-    return null;
-  }
-}
-
-/** `node -v` along ENV's PATH, or null. */
-function nodeVersion(env: Env): string | null {
-  try {
-    return execFileSync("node", ["-v"], {
-      encoding: "utf8",
-      env,
-      stdio: ["ignore", "pipe", "ignore"],
-    }).replace(/\n+$/, "");
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The environment handed on, as lib.sh's setup leaves it: its exports, CDPATH gone, the
- * `.nvmrc` Node first on PATH (`use_node`); when that Node still isn't the one wanted,
- * `use_node`'s line on stderr, and the command carries on.
- */
-function handedOn(h: Here): Env {
-  const env: Env = { ...h.env };
-  delete env.CDPATH;
-  const dir = nodeDir(h.dir, h.main, env);
-  if (dir) env.PATH = `${dir}:${env.PATH ?? ""}`;
-  let want = catText(join(h.dir, ".nvmrc")) ?? catText(`${h.main}/.nvmrc`) ?? "24";
-  if (want.startsWith("v")) want = want.slice(1);
-  const have = nodeVersion(env);
-  if (have === null || !(have === `v${want}` || have.startsWith(`v${want}.`)))
-    put(2, `need Node ${want} (from .nvmrc); got ${have ?? "none"}\n`);
-  return env;
-}
-
-/** A folder variable's value: its own unless unset or empty (bash `:-`), else DIR under `.loops`. */
-const folder = (env: Env, name: string, dir: string, h: Here): string => env[name] || `${h.loops}/${dir}`;
-
-/** Starts `node <loops>/FILE ARGS` with ENV, the node ENV's PATH finds. */
-function startNode(start: Start, file: string, args: string[], env: Env): number {
-  const node = onPath("node", env);
-  if (!node) return refuse("risa: node: command not found", 127);
-  return start(node, ["node", join(LOOPS_DIR, file), ...args], env);
-}
-
-/** Starts the script `<loops>/FILE ARGS` with ENV. */
-function startScript(start: Start, file: string, args: string[], env: Env): number {
-  const path = join(LOOPS_DIR, file);
-  return start(path, [path, ...args], env, { runs: true });
-}
-
-/** The worktree's session and topic arguments (`--here-topic`, `--here-session`), none outside one. */
-function hereArgs(h: Here): string[] {
-  const name = hereName(h.dir, h.loops);
-  if (!name) return [];
-  if (name.startsWith("plan-")) return ["--here-topic", name.slice("plan-".length), "--here-session", name];
-  const topic = topicOf(name, h.loops, h.prefixes);
-  return ["--here-topic", topic, "--here-session", `prd-${topic}`];
-}
+import {
+  child,
+  configText,
+  folder,
+  handedOn,
+  hereArgs,
+  isFile,
+  nodeChild,
+  put,
+  refuse,
+  startNode,
+  startScript,
+} from "./arms-base.ts";
 
 /** The topic argument: the first one unless empty or a flag, else the worktree's; null when neither. */
 function topicArg(args: string[], h: Here): { topic: string; rest: string[] } | null {
@@ -131,24 +59,6 @@ function topicArg(args: string[], h: Here): { topic: string; rest: string[] } | 
   if (!name) return null;
   return { topic: topicOf(name, h.loops, h.prefixes), rest: args };
 }
-
-/** A config value as `config_get` prints it (a list: one item per line), "" when it has none. */
-function configText(h: Here, key: string): string {
-  const v = getValue(h.config, key).value;
-  if (v === undefined) {
-    put(2, `risa.json: no value for ${key}\n`);
-    return "";
-  }
-  return Array.isArray(v) ? v.join("\n") : v;
-}
-
-const isFile = (path: string): boolean => {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-};
 
 /** `work_switch WHO`: null when work may start, else the exit code after its line. */
 function workOff(who: string, h: Here, env: Env): number | null {
@@ -406,27 +316,6 @@ function clock(): string {
   const d = new Date();
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
 }
-
-/** A child's run in DIR with ENV: stdin and stderr passed on, its stdout read; its exit code (null: it didn't run). */
-function child(
-  file: string,
-  args: string[],
-  dir: string,
-  env: Env,
-  stderr: "inherit" | "ignore" = "inherit",
-) {
-  const r = spawnSync(file, args, { cwd: dir, env, stdio: ["inherit", "pipe", stderr], encoding: "utf8" });
-  return { status: r.error ? null : r.status, out: (r.stdout ?? "").replace(/\n+$/, "") };
-}
-
-/** A Node child running `<loops>/FILE ARGS` in DIR with ENV. */
-const nodeChild = (
-  file: string,
-  args: string[],
-  dir: string,
-  env: Env,
-  stderr: "inherit" | "ignore" = "inherit",
-) => child("node", [join(LOOPS_DIR, file), ...args], dir, env, stderr);
 
 /**
  * The environment the backlog runs with, as `backlog_config` (backlog-config.sh) leaves it,
