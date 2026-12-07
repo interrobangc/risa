@@ -231,7 +231,8 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
   file directly; any other `risa …` goes to `loops/prd.sh`, whose first lines hand it
   to the front door, `loops/cli.ts` (the setup, `--help`, the flag check, the notice
   board, then the start: a pass-through file, back to `prd.sh` for a bash command, or
-  a `ts` command's function in `loops/commands.ts`, its glue `loops/arms.ts`; where it
+  a `ts` command's function in `loops/commands.ts`, its glue `loops/arms.ts` and
+  `loops/arms-checkout.ts` over `loops/arms-base.ts`; where it
   runs is `loops/here.ts`, the help text `loops/usage.ts`)
 
 ## Develop
