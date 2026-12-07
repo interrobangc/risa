@@ -26,6 +26,9 @@ export const ROUTE_FILES = [
   "loops/commands.ts",
   // the converted commands' module (ddd-command-router-1-3)
   "loops/arms.ts",
+  // the glue's shared base and the checkout commands' module (ddd-command-router-1-3-2)
+  "loops/arms-base.ts",
+  "loops/arms-checkout.ts",
 ];
 /**
  * The help-text module (ddd-command-router-1-2): prd.sh's usage text, word for word, as
