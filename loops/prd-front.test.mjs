@@ -2,7 +2,7 @@
 // the dispatcher, land and the login job run it: `bash loops/prd.sh <arguments>` in a temp git
 // repo with the sample project's config and the loops/ files prd.sh reaches (copyLoops), every
 // pass entry's file and the notice board a stub, lib.sh logging each source, and a stub arm
-// for check and hotfix put first in prd.sh's command case. A pass command must start as the
+// for hotfix put first in prd.sh's command case. A pass command must start as the
 // route record (sample-project/route-golden.txt) says, in the bash the test started; a bash
 // command must reach its arm once, as typed, with the RISA_* variables the bash file gave it
 // before the front door (sample-project/prd-arm-env-golden.txt, written from it).
@@ -49,7 +49,7 @@ if (process.env.STUB_LOG) appendFileSync(process.env.STUB_LOG, \`notice \${proce
  * stdout; with STUB_LOG, its pid, command line, whether a child sees RISA_FRONT_PID, the
  * blocking flag of descriptors 0 to 2 and the exit status of `yes | head -1`.
  */
-const ARM = `  check | hotfix)
+const ARM = `  hotfix)
     set +eu +o pipefail
     printf 'file arm\\n'
     for a in "$@"; do printf 'arg %s\\n' "$a"; done
@@ -230,7 +230,7 @@ describe("prd.sh run by path, through the front door", () => {
   it("a bash command reaches its arm once, as typed, with the variables the bash file gave it", async () => {
     const f = fixture();
     const log = join(f.root, "stub.log");
-    const args = ["check", "a b", "--beta", ""];
+    const args = ["hotfix", "a b", "--by=beta", ""];
     const r = run(f, args, { env: { STUB_LOG: log } });
     expect(r.status, r.err).toBe(0);
     expect(r.out).toMatch(
@@ -243,7 +243,7 @@ describe("prd.sh run by path, through the front door", () => {
     );
     const lines = logOf(log);
     expect(lines.filter((l) => l.startsWith("lib "))).toEqual([`lib ${r.pid}`]);
-    expect(lines.filter((l) => l.startsWith("notice "))).toHaveLength(1);
+    expect(lines.filter((l) => l.startsWith("notice "))).toHaveLength(0);
     expect(lines).toContain(`ran arm ${r.pid}`);
     expect(lines.find((l) => l.startsWith("cmdline "))?.trimEnd()).toBe(
       `cmdline bash ${f.prd} ${args.join(" ")}`.trimEnd(),
@@ -285,24 +285,24 @@ describe("prd.sh run by path, through the front door", () => {
       `#!/bin/bash\necho "stub-bash $*" >>"$STUB_LOG"\n/bin/bash "$@"\nexit $?\n`,
       { mode: 0o755 },
     );
-    const r = run(f, ["check", "x"], {
+    const r = run(f, ["hotfix", "x"], {
       bash: "/bin/bash",
       env: { STUB_LOG: log, PATH: `${f.stubs}:${envFor(f).PATH}` },
     });
     expect(r.status, r.err).toBe(0);
     const lines = logOf(log);
     // The test's own process-group wrapper goes through the stub too; the front door's pass is the other.
-    expect(lines.filter((l) => l.startsWith(`stub-bash ${f.prd} `))).toEqual([`stub-bash ${f.prd} check x`]);
+    expect(lines.filter((l) => l.startsWith(`stub-bash ${f.prd} `))).toEqual([`stub-bash ${f.prd} hotfix x`]);
     expect(lines.filter((l) => l.startsWith("ran arm "))).toHaveLength(1);
   });
 
   it("a stale RISA_FRONT_PID: one pass through the front door, then the arm", () => {
     const f = fixture();
     const log = join(f.root, "stub.log");
-    const r = run(f, ["check", "x"], { env: { STUB_LOG: log, RISA_FRONT_PID: "1" } });
+    const r = run(f, ["hotfix", "x"], { env: { STUB_LOG: log, RISA_FRONT_PID: "1" } });
     expect(r.status, r.err).toBe(0);
     const lines = logOf(log);
-    expect(lines.filter((l) => l.startsWith("notice "))).toHaveLength(1);
+    expect(lines.filter((l) => l.startsWith("notice "))).toHaveLength(0);
     expect(lines).toEqual(expect.arrayContaining([`ran arm ${r.pid}`, "front-env 0"]));
   });
 
@@ -342,11 +342,11 @@ describe("prd.sh run by path, through the front door", () => {
       `for a in "$@"; do case $a in *.ts) echo "stub node: can't run $a" >&2; exit 9 ;; esac; done\nexec ${JSON.stringify(process.execPath)} "$@"`,
     );
     const path = `${failing}:${envFor(f).PATH}`;
-    const found = run(f, ["check", "x"], { bash: "/bin/bash", env: { PATH: path, NVM_DIR: nvm } });
+    const found = run(f, ["hotfix", "x"], { bash: "/bin/bash", env: { PATH: path, NVM_DIR: nvm } });
     expect(found.status, found.err).toBe(0);
     expect(found.out).toMatch(/^file arm\narg x\n/);
 
-    const none = run(f, ["check", "x"], { bash: "/bin/bash", env: { PATH: path } });
+    const none = run(f, ["hotfix", "x"], { bash: "/bin/bash", env: { PATH: path } });
     expect(none.status).toBe(1);
     expect(none.out).toBe("");
     expect(none.err).toContain("stub node: can't run");
@@ -359,7 +359,7 @@ describe("prd.sh run by path, through the front door", () => {
       join(f.root, "old-ts-node"),
       `exec ${JSON.stringify(process.execPath)} --import ${JSON.stringify(preload)} "$@"`,
     );
-    const refused = run(f, ["check", "x"], {
+    const refused = run(f, ["hotfix", "x"], {
       bash: "/bin/bash",
       env: { PATH: `${reads}:${envFor(f).PATH}`, STUB_LOG: log },
     });
@@ -370,7 +370,7 @@ describe("prd.sh run by path, through the front door", () => {
   it("with stdout and stderr pipes, a bash command gets them blocking and the broken-pipe signal at its default", () => {
     const f = fixture();
     const log = join(f.root, "stub.log");
-    const r = run(f, ["check", "x"], { env: { STUB_LOG: log } });
+    const r = run(f, ["hotfix", "x"], { env: { STUB_LOG: log } });
     expect(r.status, r.err).toBe(0);
     const lines = logOf(log);
     expect(lines.filter((l) => l.startsWith("fd "))).toEqual([
