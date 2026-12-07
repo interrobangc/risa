@@ -44,6 +44,7 @@ import { GUARD_TESTS, guardTests, helpTests, isDocsFile, prdTests, runsScript } 
 import { loadConfig } from "./config.mjs";
 import { importerTests } from "./importer-tests.mjs";
 import { isMain } from "./is-main.mjs";
+import { movedChanges, repoMoves } from "./moves.ts";
 import {
   PRD_SH,
   ROUTE_FILES,
@@ -112,17 +113,20 @@ const dataTests = (f, tests, modules) => [
  * module or script goes the same way, its importers still naming it, and a deleted test
  * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
  * place (a module no test imports, a script no test runs, any other
- * file): the whole tooling tests run.
+ * file): the whole tooling tests run. A move (`moves`, moves.ts, RISA-2572): a pure
+ * move's old path and the files that only follow it (not a test) place nothing, so a
+ * move reaches only the moved file's own tests and its importers'.
  * @param {string[]} changed files changed against the base, deleted ones too
  * @param {{ file: string, text: string }[]} tests every test file and its text
- * @param {{ prd?: import("./prd-commands.mjs").PrdChange | null, usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[], modules?: { file: string, text: string }[] }} [opts]
+ * @param {{ prd?: import("./prd-commands.mjs").PrdChange | null, usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[], modules?: { file: string, text: string }[], moves?: import("./moves.ts").Moves | null }} [opts]
  * @returns {{ mode: "narrow", tests: string[] } | { mode: "full", unplaced: string[] }}
  */
 export function diffTests(
   changed,
   tests,
-  { prd = null, usage = null, help = [], guards = GUARD_TESTS, modules = [] } = {},
+  { prd = null, usage = null, help = [], guards = GUARD_TESTS, modules = [], moves = null } = {},
 ) {
+  if (moves) changed = movedChanges(changed, moves);
   /** @type {Set<string>} */
   const picked = new Set();
   /** @type {string[]} */
@@ -186,6 +190,7 @@ export function repoDiffTests(root, base, list) {
   const ls = git("ls-files", "-z");
   if ((diff && diff.status !== 0) || ls.status !== 0) return null;
   const changed = (listed ?? diff?.stdout ?? "").split("\n").filter(Boolean);
+  const moves = repoMoves(root, base, changed);
   const prd = changed.includes(PRD_SH) ? repoPrdChange(root, base) : null;
   const usage = changed.includes(USAGE_TS) ? repoUsageChange(root, base) : null;
   const files = ls.stdout.split("\0");
@@ -202,7 +207,13 @@ export function repoDiffTests(root, base, list) {
   const modules = changed.some((f) => DATA.test(f))
     ? read(files.filter((f) => MODULE.test(f) && !TEST_FILE.test(f)))
     : [];
-  return diffTests(changed, tests, { prd, usage, help: repoOptionChanges(root, base, changed), modules });
+  return diffTests(changed, tests, {
+    prd,
+    usage,
+    help: repoOptionChanges(root, base, changed),
+    modules,
+    moves,
+  });
 }
 
 /**
