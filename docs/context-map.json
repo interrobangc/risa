@@ -147,7 +147,6 @@
       "name": "dispatch",
       "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, the load gate, jobs and waits, and the watchdog.",
       "modules": [
-        "loops/autostart.mjs",
         "loops/dispatch/dispatch-pick.mjs",
         "loops/dispatch.mjs",
         "loops/dispatch/autostart.ts",
