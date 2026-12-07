@@ -4,7 +4,8 @@
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
 // pair, `--help` after it and at the line's end (`<cmd> [<sub>] x1 --help`), exits 0 with
 // usage on stdout and starts nothing. The flags: each `--flag` written in the same backtick
-// span as a `risa` command in the backlog, coordinator, orchestrator and tender prompts is in
+// span as a `risa` command in the eleven trimmed prompts (backlog, coordinator, orchestrator,
+// tender, plan, slice, hotfix, recover, tidy, task, researcher) is in
 // what that command's (or pair's) `--help` prints, or a named exception. Sandboxed as
 // help-every.test.mjs: a temp project, temp HOME and machine config, no hub; help from the
 // text runs with every lines entry's file a stub and a logging `bash` on the PATH, own help
@@ -18,7 +19,7 @@ import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 import { BARE_WORD, commandUsage } from "./usage.ts";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
@@ -57,11 +58,29 @@ const DOCS = ["loops/docs", "docs"].flatMap((d) =>
     .filter((f) => f.endsWith(".md"))
     .map((f) => readFileSync(join(HERE, d, f), "utf8")),
 );
-/** The four trimmed prompts' rendered text: the record's backlog, orchestrator and tender cases, and the coordinator's. */
-const FOUR =
+/** The task and researcher prompts, rendered with a sample brief as role-prompts.test.mjs renders them. */
+const BRIEFED = (() => {
+  const dir = tempDir("help-named-brief-");
+  const brief = join(dir, "brief.md");
+  writeFileSync(brief, '## From the user\n\n- 2026-12-04: "ship v1.4"\n\n## Steps\n\n1. risa ship 1.4.0\n');
+  try {
+    return renderPrompts(SAMPLE_CONFIG, {
+      cases: [
+        ["task", "ship-v1", "--brief", brief],
+        ["researcher", "flows", "--brief", brief],
+      ],
+    });
+  } finally {
+    removeTemp(dir);
+  }
+})();
+/** The eleven trimmed prompts' rendered text: the record's cases for seven kinds, the coordinator's, the task's and the researcher's. */
+const ELEVEN =
   GOLDEN.split(/^(?====== )/m)
-    .filter((s) => /^===== (backlog|orchestrator|tender)\b/.test(s))
-    .join("") + COORDINATOR;
+    .filter((s) => /^===== (backlog|orchestrator|tender|plan|slice|hotfix|recover|tidy)\b/.test(s))
+    .join("") +
+  COORDINATOR +
+  BRIEFED;
 
 const NAMED = /\brisa ([a-z][a-z0-9-]*)(?: ([a-z][a-z0-9-]*))?/g;
 
@@ -77,11 +96,11 @@ function named(/** @type {string[]} */ texts) {
   return { words, lines };
 }
 
-/** Each `--flag` in the four prompts' backtick spans, keyed by the help line of the `risa` command before it. */
+/** Each `--flag` in the eleven prompts' backtick spans, keyed by the help line of the `risa` command before it. */
 function flags() {
   /** @type {Map<string, Set<string>>} */
   const found = new Map();
-  for (const span of FOUR.match(/`[^`\n]+`/g) ?? [])
+  for (const span of ELEVEN.match(/`[^`\n]+`/g) ?? [])
     for (const seg of span.slice(1, -1).split(/(?=\brisa )/)) {
       const m = /^risa ([a-z][a-z0-9-]*)(?: ([a-z][a-z0-9-]*))?/.exec(seg);
       if (!m) continue;
@@ -190,7 +209,7 @@ const logOf = (/** @type {ReturnType<typeof fixture>} */ f) => {
   }
 };
 
-const { words, lines } = named([GOLDEN, COORDINATOR, ...DOCS]);
+const { words, lines } = named([GOLDEN, COORDINATOR, BRIEFED, ...DOCS]);
 const FLAGS = flags();
 /** Help lines a route answers, split by where help comes from (`install`: bin/risa's own). */
 const known = [...lines].filter((l) => ROUTE_OF.has(l.split(" ")[0]) || l.split(" ")[0] === "install");
@@ -241,7 +260,7 @@ describe("every command the prompts and docs name answers --help", () => {
     expect(failed).toEqual([]);
   }, 180_000);
 
-  it("each flag the four prompts write beside a command is in its --help, or a named exception", () => {
+  it("each flag the eleven prompts write beside a command is in its --help, or a named exception", () => {
     const missing = [];
     for (const [line, set] of FLAGS) {
       const out = printed.get(line);
