@@ -16,23 +16,23 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "../is-main.mjs";
 
-import { carryRefusal, TEST_TIMES, withTestTimes } from "./codex-review.mjs";
-import { toolCmd } from "./config.mjs";
-import { checkRecord, codeRound, getRecord, listRecords } from "./skeptics.mjs";
+import { carryRefusal, TEST_TIMES, withTestTimes } from "../codex-review.mjs";
+import { toolCmd } from "../config.mjs";
+import { checkRecord, codeRound, getRecord, listRecords } from "../skeptics.mjs";
 
-const markFile = (dir, topic) => join(dir, `.landed-${encodeURIComponent(topic)}`);
+const markFile = (dir: string, topic: string) => join(dir, `.landed-${encodeURIComponent(topic)}`);
 
 /**
  * The go that allows this action, from the ids given. A `no` on the same action
  * and tip refuses even beside a go. Pure, given the records.
- * @param {(object | null)[]} records
- * @param {{ topic: string, tip: string, action: string }} wanted
- * @param {{ now?: number, maxMin?: number }} [opts]
- * @returns {{ ok: true, record: any } | { ok: false, reason: string }}
  */
-export function landGo(records, wanted, opts) {
+export function landGo(
+  records: (any | null)[],
+  wanted: { topic: string; tip: string; action: string },
+  opts?: { now?: number; maxMin?: number },
+): { ok: boolean; record?: any; reason?: string } {
   const refusal = records.find(
     (r) =>
       r?.kind === "land" &&
@@ -42,20 +42,21 @@ export function landGo(records, wanted, opts) {
       r.verdict === "no",
   );
   if (refusal) return { ok: false, reason: `the skeptic said no: ${refusal.why}` };
-  const reasons = [];
+  const reasons: string[] = [];
   for (const record of records) {
-    const result = checkRecord(record, { use: "land", ...wanted }, opts);
+    // The repo checks with strict off, so `ok` doesn't narrow the union: both shapes in one.
+    const result: { ok: boolean; reason?: string } = checkRecord(record, { use: "land", ...wanted }, opts);
     if (result.ok) return { ok: true, record };
     reasons.push(result.reason);
   }
   return { ok: false, reason: reasons.join("; ") || "no skeptic record given" };
 }
 
-/** @param {any} r a land record @returns {string} the report's line for it */
-export const verdictLine = (r) => `${r.id} ${r.verdict}: ${r.why}`;
+/** A land record's line in the report. */
+export const verdictLine = (r: any): string => `${r.id} ${r.verdict}: ${r.why}`;
 
-/** When the topic last landed (ms), or 0. @param {string} dir @param {string} topic */
-export function lastLanded(dir, topic) {
+/** When the topic last landed (ms), or 0. */
+export function lastLanded(dir: string, topic: string): number {
   try {
     const at = Date.parse(readFileSync(markFile(dir, topic), "utf8").trim());
     return Number.isFinite(at) ? at : 0;
@@ -65,14 +66,13 @@ export function lastLanded(dir, topic) {
   }
 }
 
-/** @param {string} dir @param {string} topic @param {number} [now] */
-export function markLanded(dir, topic, now = Date.now()) {
+export function markLanded(dir: string, topic: string, now: number = Date.now()) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(markFile(dir, topic), new Date(now).toISOString() + "\n");
 }
 
 /** The topic's Codex-decline verdicts since its last landing, oldest first. */
-export function declinesSince(dir, topic) {
+export function declinesSince(dir: string, topic: string): any[] {
   const since = lastLanded(dir, topic);
   return listRecords(dir, { topic }).filter(
     (r) => r.kind === "land" && r.action?.startsWith("decline ") && Date.parse(r.at) > since,
@@ -86,7 +86,7 @@ export const MARKDOWN = "\\.md$";
 export { TEST_TIMES };
 
 /** Whether a commit of the branch's own in FROM..TO (not TRUNK's) changes the table. */
-function refreshedTimes(repo, trunk, from, to) {
+function refreshedTimes(repo: string, trunk: string, from: string, to: string): boolean {
   try {
     return !!execFileSync(
       "git",
@@ -105,22 +105,26 @@ function refreshedTimes(repo, trunk, from, to) {
  * the reviewed one), so an older go
  * never carries past a newer blockers. A go or override passes; blockers or no record
  * refuses, naming the
- * review to run and its round (codeRound).
- * @param {string} dir @param {string} topic @param {string} tip @param {string} trunk
- * @param {string} repo a checkout holding the tip and the trunk
- * @param {string} [docs] the docs files' RegExp source (Markdown)
- * @returns {{ ok: boolean, line: string, record?: any }}
+ * review to run and its round (codeRound). `repo` is a checkout holding the tip and
+ * the trunk; `docs` the docs files' RegExp source (Markdown).
  */
-export function codeGo(dir, topic, tip, trunk, repo, docs = MARKDOWN) {
-  const short = (sha) => sha.slice(0, 7);
+export function codeGo(
+  dir: string,
+  topic: string,
+  tip: string,
+  trunk: string,
+  repo: string,
+  docs: string = MARKDOWN,
+): { ok: boolean; line: string; record?: any } {
+  const short = (sha: string) => sha.slice(0, 7);
   const records = listRecords(dir, { topic })
     .filter((r) => r.kind === "code")
     .reverse();
   // A commit changing only the durations table (its refresh before the last landing)
   // carries the review like a docs commit; one changing any other file with it doesn't.
   const carries = withTestTimes(docs);
-  let found = null;
-  let carried = null;
+  let found: any = null;
+  let carried: string | null = null;
   for (const r of records) {
     if (r.tip === tip) {
       found = r;
@@ -153,8 +157,19 @@ export function codeGo(dir, topic, tip, trunk, repo, docs = MARKDOWN) {
   };
 }
 
-function parse(argv) {
-  const opts = { id: [] };
+type Opts = {
+  id: string[];
+  dir?: string;
+  topic?: string;
+  tip?: string;
+  action?: string;
+  trunk?: string;
+  repo?: string;
+  docs?: string;
+};
+
+function parse(argv: string[]): Opts {
+  const opts: Opts = { id: [] };
   for (let i = 0; i < argv.length; i += 2) {
     const name = argv[i]?.replace(/^--/, "");
     if (
@@ -168,7 +183,7 @@ function parse(argv) {
   return opts;
 }
 
-function main([cmd, ...argv]) {
+function main([cmd, ...argv]: string[]): number {
   const { dir, topic, tip, action, id, trunk, repo, docs } = parse(argv);
   if (!dir || !topic) throw new Error("land-skeptic: needs --dir and --topic");
   if (cmd === "check") {

@@ -122,7 +122,7 @@
 # A passing check recorded on the same tip, which holds the trunk, is read instead of
 # rerun (RISA-1980).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
-# action (--skeptic <id>, repeated for both; land-skeptic.mjs) or the user's word
+# action (--skeptic <id>, repeated for both; landing/land-skeptic.ts) or the user's word
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
 # --force needs --by-user, and so does a brake state that couldn't be read
 # (GitHub, the fetch of origin/dev, the notice board). Codex out of credits takes
@@ -145,7 +145,7 @@
 # goes through its open PR, and land says it skipped the verdict.
 # A topic wave (a prd/ branch whose registry row isn't `standing`, its diff not
 # Markdown only; no registry or no row counts as a topic) lands on its code review
-# instead of Codex (code_gate; land-skeptic.mjs code): a `go` or `override` recorded
+# instead of Codex (code_gate; landing/land-skeptic.ts code): a `go` or `override` recorded
 # for its tip, or a go on an older tip with only trunk merges and docs commits since.
 # It is checked before the queue and again in skeptic_report, the pre-merge point
 # every path reaches; --by-user passes it, noted in the report; a refusal (cause
@@ -510,7 +510,7 @@ land_fence() {
   fence_skipped=$skip
   echo "$fence_skipped"
 }
-# land_migrations → the migration clash check (land-migrations.mjs) against the trunk
+# land_migrations → the migration clash check (landing/land-migrations.ts) against the trunk
 # as the landing sees it (drift_ref), in the project's paths.migrations (else its
 # default): a migration the branch adds must number above every one there. A clash
 # refuses with its lines and the next free number; --force never skips it. Run beside
@@ -518,10 +518,10 @@ land_fence() {
 land_migrations() {
   local rc=0 out dir
   dir=$(config_get paths.migrations 2>/dev/null || true)
-  out=$(node "$land_here/land-migrations.mjs" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
+  out=$(node "$land_here/landing/land-migrations.ts" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
   ((rc)) || return 0
   refuse_cause=precondition
-  die "${out:-the migration check (land-migrations.mjs) failed (exit $rc)}"
+  die "${out:-the migration check (landing/land-migrations.ts) failed (exit $rc)}"
 }
 # taken_why → why land syncs over merge_taken's files: a sync settles each (CI
 # lists the branch only took; CHANGELOG.md's Unreleased lines).
@@ -689,7 +689,7 @@ if [[ -z $resume ]]; then
       die "--$action needs a skeptic's go (--skeptic <id>: \`${prd_cmd} prompt skeptic land --evidence <file>\`, then \`${prd_cmd} skeptic record --kind land --action $action --tip $tip …\`) or the user's word (--by-user)"
     }
     for id in $skeptics; do args+=(--id "$id"); done
-    out=$(node "$(dirname "$0")/land-skeptic.mjs" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}") || {
+    out=$(node "$(dirname "$0")/landing/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}") || {
       refuse_cause=skeptic
       die "--$action refused: $out"
     }
@@ -1737,7 +1737,7 @@ skeptic_report() {
     refuse_cause=tip-moved
     die "$branch's tip moved after the skeptic's check: nothing landed"
   }
-  declines=$(node "$(dirname "$0")/land-skeptic.mjs" declines --dir "$skeptic_dir" --topic "$topic" 2>/dev/null) || declines=""
+  declines=$(node "$(dirname "$0")/landing/land-skeptic.ts" declines --dir "$skeptic_dir" --topic "$topic" 2>/dev/null) || declines=""
   [[ -z $declines ]] || verdict_lines+=$(sed 's/^/- /' <<< "$declines")$'\n'
   if [[ -n $verdict_lines ]]; then
     echo "The skeptic's verdicts, for the landing and run-through reports:"
@@ -1780,7 +1780,7 @@ code_gated() {
   [[ $code_row != standing ]] || return 1
   ! docs_only "$drift_ref" "$branch"
 }
-# code_gate → a topic wave lands only on its code review for the tip (land-skeptic.mjs
+# code_gate → a topic wave lands only on its code review for the tip (landing/land-skeptic.ts
 # code): a go or override passes (an override's line joins the report's verdicts);
 # else --by-user passes, noted; with the row unread a clean Codex verdict passes too;
 # else it refuses, cause code-review. Read afresh on every call, never cached by tip:
@@ -1792,7 +1792,7 @@ code_gate() {
   local tip out rc=0 unread=""
   tip=$(git -C "$main" rev-parse "$branch")
   [[ $code_row != unread ]] || unread="the PRD row couldn't be read ($code_row_why)"
-  out=$(node "$land_here/land-skeptic.mjs" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
+  out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
     --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
   if ((rc == 0)); then
     [[ -z $unread ]] || out+="; $unread"
@@ -1800,7 +1800,7 @@ code_gate() {
     [[ $out != "code review: override "* || $verdict_lines == *"- $out"$'\n'* ]] || verdict_lines+="- $out"$'\n'
     return 0
   fi
-  ((rc == 1)) || { refuse_cause=code-review; die "land-skeptic.mjs code failed (exit $rc): ${out:-no output}"; }
+  ((rc == 1)) || { refuse_cause=code-review; die "landing/land-skeptic.ts code failed (exit $rc): ${out:-no output}"; }
   if [[ -n $unread && ${state:-} == clean && ${head:-} == "$tip" ]]; then
     echo "code review: none for ${tip:0:7}; landing on Codex's clean verdict: $unread"
     return 0
@@ -1825,7 +1825,7 @@ code_topic() {
 mark_landed() {
   local t
   for t in "$topic" $([[ $(code_topic) == "$topic" ]] || code_topic); do
-    node "$(dirname "$0")/land-skeptic.mjs" landed --dir "$skeptic_dir" --topic "$t" 2>/dev/null ||
+    node "$(dirname "$0")/landing/land-skeptic.ts" landed --dir "$skeptic_dir" --topic "$t" 2>/dev/null ||
       echo "warning: couldn't mark the landing in the skeptic store (ignored)" >&2
   done
 }
@@ -2256,13 +2256,13 @@ pr_ready() {
 }
 # credits_gate → Codex out of credits under --no-review (a standing row's branch or a
 # hotfix/ one; RISA-2329): the code skeptic's review of the tip stands in for Codex, as
-# a topic wave's does (land-skeptic.mjs code): a go or override passes, noted once; else
+# a topic wave's does (landing/land-skeptic.ts code): a go or override passes, noted once; else
 # the user's word (--by-user); else it refuses, cause code-review, naming the review to
 # run. Read on every pr_ready, so a sync's new tip needs its own go (or a carried one).
 # A hotfix's review is its worktree's topic (code_topic), as `skeptic record` there names it.
 credits_gate() {
   local out rc=0 noted
-  out=$(node "$land_here/land-skeptic.mjs" code --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
+  out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
     --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
   if ((rc == 0)); then
     noted="- \`--no-review\`: Codex is out of credits; $out"$'\n'
@@ -2270,7 +2270,7 @@ credits_gate() {
     echo "$out"
     return 0
   fi
-  ((rc == 1)) || { refuse_cause=code-review; die "land-skeptic.mjs code failed (exit $rc): ${out:-no output}"; }
+  ((rc == 1)) || { refuse_cause=code-review; die "landing/land-skeptic.ts code failed (exit $rc): ${out:-no output}"; }
   if [[ -n $byuser ]]; then
     noted="- \`--no-review\`: Codex is out of credits and no code review is recorded for ${tip:0:7}: landed on the user's word (--by-user)"$'\n'
     [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted

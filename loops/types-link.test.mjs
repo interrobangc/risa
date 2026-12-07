@@ -167,7 +167,7 @@ describe("risa types link", () => {
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe("/.risa-types\n");
   });
 
-  it("sends `db migrate --db` straight to db-cli with no machine config, and `db status` through prd.sh", () => {
+  it("sends `db migrate --db` straight to db-cli with no machine config, and `db status` to the front door", () => {
     const home = testTempDir("types-link-home-");
     const release = join(home, ".risa", "releases", `v${PIN}`);
     mkdirSync(join(release, "bin"), { recursive: true });
@@ -179,9 +179,14 @@ describe("risa types link", () => {
     // A stand-in prd.sh, so a command it gets says so (bin/risa's route dropped).
     writeFileSync(
       join(release, "loops", "prd.sh"),
-      '#!/usr/bin/env bash\n[[ ${1:-} != --route ]] || shift 2\necho "prd.sh $*"\n',
+      '#!/usr/bin/env bash\n[[ ${1:-} != --route ]] || shift 2\necho "front door $*"\n',
     );
     chmodSync(join(release, "loops", "prd.sh"), 0o755);
+    // And a stand-in front door, which bin/risa starts itself on Node 24 (RISA-2585).
+    writeFileSync(
+      join(release, "loops", "cli.ts"),
+      'const a = process.argv.slice(2);\nconsole.log(`front door ${(a[0] === "--route" ? a.slice(2) : a).join(" ")}`);\n',
+    );
     const dir = testTempDir("types-link-proj-");
     expect(runGroup("git", ["init", "-q", dir]).status).toBe(0);
     const risa = (/** @type {string[]} */ args) =>
@@ -196,7 +201,7 @@ describe("risa types link", () => {
     expect(m.stderr.trim()).toBe(PGLITE_MISSING);
     expect(m.status).toBe(1);
     const s = risa(["db", "status"]);
-    expect(s.stdout).toBe("prd.sh db status\n");
+    expect(s.stdout).toBe("front door db status\n");
     expect(s.status).toBe(0);
   });
 

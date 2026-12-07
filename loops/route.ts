@@ -207,7 +207,7 @@ export const PIN_RUN = 4;
  * process, where they were two Node starts. The pin goes first, as it did: another release
  * to run prints its folder, exit PIN_RUN; a missing pinned release prints the refusal on
  * stderr, exit 2; any other failure of the pin (pin.mjs gone or broken) fails open, to the
- * lookup. Then the lookup as without `--start`, with a second line: this Node's major
+ * lookup, with one stderr line naming it. Then the lookup as without `--start`, with a second line: this Node's major
  * version, so bin/risa starts the front door itself when it is 24 or newer, with no
  * `node -v` of its own and no prd.sh in between.
  */
@@ -225,8 +225,10 @@ async function startLookup(word: string, rest: string[]): Promise<void> {
       process.stderr.write(`${t.line}\n`);
       process.exit(2);
     }
-  } catch {
-    // Fails open: no pin followed.
+  } catch (e) {
+    // Fails open: no pin followed, said in one line (bin/risa prints it).
+    const why = (e instanceof Error ? e.message : String(e)).split("\n")[0];
+    process.stderr.write(`risa: the pin check failed (${why}): running this release\n`);
   }
   const route = lookup(word, rest);
   if (!route) {

@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { declinesSince, markLanded } from "./land-skeptic.mjs";
+import { declinesSince, markLanded } from "./landing/land-skeptic.ts";
 import { recordVerdict } from "./skeptics.mjs";
 import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
 
