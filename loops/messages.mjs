@@ -11,7 +11,9 @@
 // created exclusively as the notice board creates its files (link(2) of a fully
 // written temp file; the high-water folder, so an id is never reused after its
 // file is pruned). Each mailbox file keeps `storeId` (null for a local send),
-// `deliveredAt` and `doneAt`; done files are pruned a day after `doneAt`.
+// `deliveredAt` and `doneAt`; done files are pruned a day after `doneAt`. A watch
+// (message.mjs waitForMessages) also stamps `shownTo`, the sessions (record name and
+// start) it has printed the message to: a later session is shown an undone one again.
 //
 // A console message (RISA-1215: `message --console`) also keeps `via: "console"` and
 // `console: { id, to, sentAt, sig }`, the signed fields as the console sent them. It is
@@ -357,6 +359,42 @@ export function markDelivered(dir, ids, now = Date.now()) {
   for (const m of readAll(dir, now)) {
     if (!want.has(m.id) || m.deliveredAt) continue;
     const record = { ...m, deliveredAt: new Date(now).toISOString() };
+    rewrite(dir, record);
+    stamped.push(record);
+  }
+  return stamped;
+}
+
+/**
+ * Whether message M has been shown to WHO, a session by its record's name and start
+ * (`shownTo`, stamped by markShown: RISA-1942, a fresh session's watch sees older undone
+ * mail); with WHO null (a caller with no session record), whether it was delivered at all.
+ * Pure. @param {{ deliveredAt?: string | null, shownTo?: { session: string, started: string }[] }} m
+ * @param {{ session: string, started: string } | null} who
+ */
+export const isShownTo = (m, who) =>
+  who
+    ? (m.shownTo ?? []).some((s) => s.session === who.session && s.started === who.started)
+    : !!m.deliveredAt;
+
+/**
+ * Stamp the named messages shown to WHO (isShownTo): `shownTo` gains WHO, and `deliveredAt`
+ * is set when not yet; returns those it stamped (one shown already is left, so two readers
+ * never both print it). WHO null: markDelivered's rule.
+ * @param {string} dir @param {string[]} ids @param {{ session: string, started: string } | null} who
+ * @param {number} [now]
+ */
+export function markShown(dir, ids, who, now = Date.now()) {
+  if (!who) return markDelivered(dir, ids, now);
+  const want = new Set(ids);
+  const stamped = [];
+  for (const m of readAll(dir, now)) {
+    if (!want.has(m.id) || isShownTo(m, who)) continue;
+    const record = {
+      ...m,
+      deliveredAt: m.deliveredAt ?? new Date(now).toISOString(),
+      shownTo: [...(m.shownTo ?? []), { session: who.session, started: who.started }],
+    };
     rewrite(dir, record);
     stamped.push(record);
   }
