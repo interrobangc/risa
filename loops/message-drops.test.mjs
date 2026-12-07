@@ -15,7 +15,7 @@ import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { KEY_WAIT_MS, SESSION_KEEP_MS, checkRows, pickup } from "./message-pickup.mjs";
 import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
-import { KEEP_MS, drain, put } from "./outbox.mjs";
+import { KEEP_MS, drain, entries, put } from "./outbox.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 const quiet = () => {};
@@ -199,6 +199,30 @@ describe("the outbox's 7-day expiry", () => {
     expect(existsSync(join(o.main, ".loops"))).toBe(false);
     expect(o.lines).toEqual([]);
     expect(readdirSync(o.box).filter((f) => f.endsWith(".json"))).toEqual([]);
+  });
+
+  it("stamps an entry the hub accepted, and past 7 days removes it quietly though its row is gone", async () => {
+    const o = outbox();
+    const sent = stale({ sentAt: new Date().toISOString() });
+    put(sent, { dir: o.box });
+    expect(await o.run(hub)).toEqual({ sent: true });
+    const [entry] = entries({ dir: o.box });
+    expect(entry.syncedAt).toEqual(expect.any(String));
+    // Taken, then deleted by the hub's own cleanup, as a row past TAKEN_KEEP is.
+    await db.query("delete from messages where id = $1", [sent.id]);
+    put({ ...entry, sentAt: stale({}).sentAt }, { dir: o.box });
+    expect(await o.run(hub)).toEqual({ sent: true });
+    expect(entries({ dir: o.box })).toEqual([]);
+    expect(existsSync(join(o.main, ".loops"))).toBe(false);
+    expect(o.lines).toEqual([]);
+  });
+
+  it("removes a stale entry stamped synced quietly with the hub down", () => {
+    const o = outbox();
+    put(stale({ syncedAt: new Date().toISOString() }), { dir: o.box });
+    o.run();
+    expect(entries({ dir: o.box })).toEqual([]);
+    expect(existsSync(join(o.main, ".loops"))).toBe(false);
   });
 
   it("only logs when the sender's project has no checkout here", () => {
