@@ -85,12 +85,12 @@ const HOTFIX_RUN_THROUGH_KEPT = [...HOTFIX_KEPT, "never to the user (no AskUserQ
 
 /**
  * The hotfix variants the record renders: each one's arguments, its ceiling (the length before the
- * trim, direct-messaging's mail line included) and its kept phrases.
+ * trim, direct-messaging's mail line included; +250 for the temp-files rule, RISA-2522) and its kept phrases.
  */
 const HOTFIXES = [
-  [["h"], 6652, HOTFIX_ASK_FIRST_KEPT],
-  [["h", "the menu closes twice"], 6706, HOTFIX_ASK_FIRST_KEPT],
-  [["r", "the menu closes twice"], 5390, HOTFIX_RUN_THROUGH_KEPT],
+  [["h"], 6902, HOTFIX_ASK_FIRST_KEPT],
+  [["h", "the menu closes twice"], 6956, HOTFIX_ASK_FIRST_KEPT],
+  [["r", "the menu closes twice"], 5640, HOTFIX_RUN_THROUGH_KEPT],
 ];
 
 /** Each trimmed prompt: its kept phrases (as rendered for the sample config) and its ceiling. */
