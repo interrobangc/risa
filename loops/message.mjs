@@ -7,6 +7,12 @@
 //                                                 send one; prints where it went; --to
 //                                                 addresses backlog, coordinator or a
 //                                                 session (send's)
+//   message --reply <id> "<text>"                  answer one message of the caller's mailbox
+//                                                 (done ones too): to its sender's address,
+//                                                 linked by `inReplyTo`; it is marked done
+//                                                 only once the reply is sent
+//   message --sent [--json]                       the caller's sent messages and their state
+//                                                 (messages on the hub only)
 //   message --console                             file one signed console message, the
 //                                                 JSON object { id, to, text, sentAt, sig }
 //                                                 on stdin, for the session TO names
@@ -354,6 +360,7 @@ function readsHub(project, route, facts, env) {
  * there. Any other is filed as before. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
+ *   to?: string | null, inReplyTo?: string | null,
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
  */
@@ -363,6 +370,7 @@ export function send({
   text,
   session = null,
   to = null,
+  inReplyTo = null,
   env = process.env,
   ...hubOpts
 }) {
@@ -388,13 +396,14 @@ export function send({
       text,
       sentAt: new Date(now).toISOString(),
       ...(addressed != null ? { session: addressed } : {}),
+      ...(inReplyTo ? { inReplyTo } : {}),
     };
     const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
     return sendViaHub(message, home, { ...hubOpts, now, env });
   }
   if (route.kind === "local" && to != null) {
     const dir = addressedBox(route.main, to, project === facts.self, env);
-    const m = createMessage(dir, { from, to: project, text, session: to });
+    const m = createMessage(dir, { from, to: project, text, session: to, inReplyTo });
     return `sent ${m.id} to ${project} --to ${to} (this machine)`;
   }
   if (route.kind === "local") {
@@ -408,7 +417,7 @@ export function send({
         : !isReport(text) && toBacklog(route.main, env)
           ? backlogMailbox(route.main)
           : ownMailbox(route.main, env);
-    const m = createMessage(dir, { from, to: project, text });
+    const m = createMessage(dir, { from, to: project, text, inReplyTo });
     return `sent ${m.id} to ${project} (this machine)`;
   }
   const file = storeFileFor(project);
@@ -420,6 +429,7 @@ export function send({
     text,
     sentAt: new Date(now).toISOString(),
     ...(to != null ? { session: to } : {}),
+    ...(inReplyTo ? { inReplyTo } : {}),
   };
   /** @type {NonNullable<typeof facts.store>} */ (facts.store).write(
     file,
@@ -490,6 +500,148 @@ function sendViaHub(message, home, { outbox, ...opts }) {
   return r.sent
     ? `sent to ${message.to} through the inbox store ${where}`
     : `queued to ${message.to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`;
+}
+
+// ---- replies and the sender's view (direct-messaging slice 8) ---------------------------
+
+/** The session a notice from Risa itself is sent from (messages.mjs dropNotice): never answered. */
+export const RISA_SENDER = "risa";
+
+/** What a hub-only act says before `risa db cutover messages` has run. @param {string} what */
+const beforeCutover = (what) =>
+  `${what} needs messages on the hub, and the messages cutover hasn't run (\`${toolCmd.prd} db cutover messages\`, on the user's word)`;
+
+/**
+ * The message ID in the caller's mailbox (readerOf's, done ones too; the main backlog
+ * session's own folder after it), with the folder it is in. Throws a MessageError when none.
+ * @param {string} main @param {string} id @param {Record<string, string | undefined>} env
+ * @returns {{ dir: string, message: any }}
+ */
+export function findForReply(main, id, env) {
+  const { dir } = readerOf(main, /** @type {NodeJS.ProcessEnv} */ (env));
+  const dirs = env.RISA_SESSION_NAME === "backlog" ? [dir, backlogMailbox(main)] : [dir];
+  for (const d of dirs) {
+    const message = listMessages(d, { done: true }).find((m) => m.id === id);
+    if (message) return { dir: d, message };
+  }
+  throw new MessageError(`not sent: no message ${id} in this session's mailbox`);
+}
+
+/**
+ * Answers the message ID of the caller's mailbox (findForReply) with TEXT; returns the line
+ * saying where the reply went. A peer's message: sent to its `from` (its project, its
+ * session as the address when that is a session's name, else the project's mailbox) by
+ * send, `inReplyTo` the sender's id for it (its store id, else its mailbox id). A console
+ * message: a signed row to project `console` with `session` its sender's, `inReplyTo` the
+ * console's id, through the outbox; refused before the messages cutover. A notice from
+ * Risa (`from.session` RISA_SENDER) is refused. The original is marked done only after the
+ * send returns (queued in the outbox counts: it is sent when the hub answers); a refused
+ * send throws and leaves it undone. SESSION is the replier's, as send's.
+ * @param {{ main: string, id: string, text: string, session?: string | null,
+ *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
+ *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
+ */
+export function reply({ main, id, text, session = null, env = process.env, ...hubOpts }) {
+  const { dir, message: m } = findForReply(main, id, env);
+  if (m.from?.session === RISA_SENDER)
+    throw new MessageError(`not sent: ${id} is a notice from Risa itself, and it takes no reply`);
+  let line;
+  if (m.via === "console") {
+    const facts = gather(main, env);
+    if (!facts.store || liveBackend(facts.store, "messages") !== "hub")
+      throw new MessageError(`not sent: ${beforeCutover("a reply to a console message")}`);
+    const now = hubOpts.now ?? Date.now();
+    const answer = {
+      id: newStoreId(facts.machine, now),
+      from: { project: facts.self, machine: facts.machine, session },
+      to: "console",
+      text,
+      sentAt: new Date(now).toISOString(),
+      session: m.from?.session || "console",
+      inReplyTo: m.console?.id ?? m.storeId ?? m.id,
+    };
+    line = sendViaHub(answer, null, { ...hubOpts, now, env });
+  } else {
+    const project = m.from?.project;
+    if (typeof project !== "string" || !project)
+      throw new MessageError(`not sent: ${id} names no sending project to reply to`);
+    const addressed = m.from?.session;
+    const to =
+      typeof addressed === "string" && isSessionName(addressed) && !NOT_SESSIONS.has(addressed)
+        ? addressed
+        : null;
+    line = send({ main, project, text, session, to, inReplyTo: m.storeId ?? m.id, env, ...hubOpts });
+  }
+  if (!m.doneAt) markDone(dir, m.id, hubOpts.now);
+  return `${line}; ${id} done`;
+}
+
+/**
+ * @typedef {{ id: string, to: string, session: string | null, inReplyTo: string | null,
+ *   text: string, sentAt: string, state: "queued" | "delivered" | "read" | "dropped",
+ *   dropReason: string | null }} SentRow
+ */
+
+/**
+ * The caller's sent messages (this project's, from SESSION only when given), oldest first:
+ * the hub's rows (messages.sent) by their state, then the outbox's entries the hub doesn't
+ * hold, queued. With the hub down: the outbox's alone, `hubDown` true. Refused (a
+ * MessageError) before the messages cutover.
+ * @param {{ main: string, session?: string | null, env?: Record<string, string | undefined>,
+ *   hub?: (op: string, args?: any) => any, log?: (line: string) => void, outbox?: string,
+ *   stateDir?: string, now?: number }} args
+ * @returns {{ rows: SentRow[], hubDown: boolean }}
+ */
+export function sentList({
+  main,
+  session = null,
+  env = process.env,
+  hub,
+  log = defaultLog,
+  outbox,
+  stateDir,
+  now,
+}) {
+  const facts = gather(main, env);
+  if (!facts.store || liveBackend(facts.store, "messages") !== "hub")
+    throw new MessageError(beforeCutover("--sent"));
+  const dir = outbox ?? outboxDir(env);
+  const call = hub ?? defaultHub(env);
+  const r = viaHub(() => call("messages.sent", { project: facts.self, ...(session ? { session } : {}) }), {
+    log,
+    dir: stateDir ?? dirname(dir),
+    now: now ?? Date.now(),
+    kind: "messages",
+  });
+  /** @type {(record: any, state: SentRow["state"], dropReason?: string | null) => SentRow} */
+  const row = (record, state, dropReason = null) => ({
+    id: record.id,
+    to: record.to,
+    session: record.session ?? null,
+    inReplyTo: record.inReplyTo ?? null,
+    text: record.text,
+    sentAt: record.sentAt,
+    state,
+    dropReason,
+  });
+  const held = r.down ? [] : (r.result?.rows ?? []).map((h) => row(h.record, h.state, h.dropReason ?? null));
+  const onHub = new Set(held.map((h) => h.id));
+  const queued = entries({ dir })
+    .filter((e) => e.from?.project === facts.self && (!session || e.from?.session === session))
+    .filter((e) => !onHub.has(e.id))
+    .map((e) => row(e, "queued"));
+  return { rows: [...held, ...queued], hubDown: !!r.down };
+}
+
+/** The plain `--sent` listing. @param {SentRow[]} rows @param {boolean} hubDown @param {number} [now] */
+export function formatSent(rows, hubDown, now = Date.now()) {
+  const lines = rows.map(
+    (s) =>
+      `${s.id}  to ${s.to}${s.session ? `/${s.session}` : ""}  ${s.state}${s.dropReason ? ` (${s.dropReason})` : ""}  ${age(s.sentAt, now)} ago${s.inReplyTo ? `  (reply to ${s.inReplyTo})` : ""}  ${s.text}`,
+  );
+  if (!lines.length) lines.push("no sent messages");
+  if (hubDown) lines.push("the hub is down: only this machine's outbox is listed (queued)");
+  return lines.join("\n");
 }
 
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -962,7 +1114,23 @@ async function messages(argv, main) {
 }
 
 function message(argv, main) {
-  const { opts, rest } = parse(argv, ["session", "to", "main"], ["console"]);
+  const { opts, rest } = parse(argv, ["session", "to", "main", "reply"], ["console", "sent", "json"]);
+  const session = String(opts.session || process.env.RISA_SESSION || "") || null;
+  if (opts.sent) {
+    if (rest.length) fail(`usage: ${toolCmd.prd} message --sent [--json]`);
+    const { rows, hubDown } = sentList({ main, session });
+    if (opts.json) {
+      if (hubDown)
+        console.error(`${toolCmd.prd}: the hub is down: only this machine's outbox is listed (queued)`);
+      console.log(JSON.stringify(rows, null, 2));
+    } else console.log(formatSent(rows, hubDown));
+    return;
+  }
+  if (opts.reply != null) {
+    if (rest.length !== 1) fail(`usage: ${toolCmd.prd} message --reply <id> "<text>" (quote the text)`);
+    console.log(reply({ main, id: String(opts.reply), text: rest[0], session }));
+    return;
+  }
   if (opts.console) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --console (the signed JSON object on stdin)`);
     // The shape first, so a bad one exits 1 before the config is read.
@@ -974,7 +1142,6 @@ function message(argv, main) {
   if (rest.length !== 2)
     fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
-  const session = String(opts.session || process.env.RISA_SESSION || "") || null;
   const to = opts.to == null ? null : String(opts.to);
   console.log(send({ main, project, text, session, to }));
 }
