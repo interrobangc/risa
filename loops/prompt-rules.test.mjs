@@ -1,6 +1,6 @@
 // The trimmed role prompts keep their rules (ddd-command-router-1-5, RISA-1955): the backlog,
-// coordinator, orchestrator and tender prompts, and since ddd-command-router-1-5-2 the slice
-// prompt (prompts/<role>.sh), moved their flag lists and usage syntax to each command's
+// coordinator, orchestrator and tender prompts, and since ddd-command-router-1-5-2 the slice,
+// hotfix and plan prompts (prompts/<role>.sh), moved their flag lists and usage syntax to each command's
 // `--help`, keeping every when/who rule and every rule inside a flag. Rendered
 // (prompt-render.mjs) on the sample project's config, in a temp dir: each kept phrase is in
 // its prompt, each prompt is under its size before the trim, and each has one _Commands_
@@ -93,6 +93,33 @@ const HOTFIXES = [
   [["r", "the menu closes twice"], 5640, HOTFIX_RUN_THROUGH_KEPT],
 ];
 
+// The plan prompt's rules (ddd-command-router-1-5-2, slice 6): in every render, then the --auto renders' own.
+const PLAN_KEPT = [
+  "Decide, then report: no interview",
+  "never in the main checkout",
+  "Never ask about a UX or UI detail",
+  "Research through helpers, not by reading yourself",
+  "never run yourself as a subagent",
+  "Keep each slice _Status_ shows landed, and its row, as they are",
+  "there is no third pass",
+  "A `your call` finding is the user's",
+  "never a hand edit of the table",
+  "Don't file GitHub issues.",
+];
+const PLAN_AUTO_KEPT = [...PLAN_KEPT, "Never put your own recommendation in place of an answer"];
+
+/**
+ * The plan variants the record renders: each one's arguments and its ceiling, the length before the
+ * trim (the temp-files rule, RISA-2522, included).
+ */
+const PLANS = [
+  [["T"], 12270],
+  [["T", "SAM-1", "SAM-22"], 12298],
+  [["T", "--auto"], 12789],
+  [["T", "--auto", "SAM-1"], 12803],
+  [["fixes-x"], 12450],
+];
+
 /** Each trimmed prompt: its kept phrases (as rendered for the sample config) and its ceiling. */
 const PROMPTS = {
   backlog: {
@@ -172,6 +199,13 @@ const PROMPTS = {
     HOTFIXES.map(([args, ceiling, kept]) => [
       `hotfix ${args.join(" ")}`,
       { args: ["hotfix", ...args], ceiling, kept },
+    ]),
+  ),
+  // A ceiling is the render's length before the trim. A later topic that adds a rule raises it, saying why here.
+  ...Object.fromEntries(
+    PLANS.map(([args, ceiling]) => [
+      `plan ${args.join(" ")}`,
+      { args: ["plan", ...args], ceiling, kept: args.includes("--auto") ? PLAN_AUTO_KEPT : PLAN_KEPT },
     ]),
   ),
 };
