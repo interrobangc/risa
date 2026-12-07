@@ -1,0 +1,601 @@
+// The record of what sync starts and prints (ddd-command-router-1-3-2 slice 2, RISA-2096): written
+// from its prd.sh arm before it moved to TypeScript, and compared byte for byte from then on
+// (sample-project/arm-sync-golden.txt). Each case runs once through each door, bin/risa and
+// `bash loops/prd.sh`, each in its own temp project built the same way (a git repo with the
+// sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its branch, and
+// the trunk and branch histories the case's outcome needs, every commit on its own fixed date);
+// the two must print the same, and the block is written once. Nothing sync runs is a stub: the
+// bash library and the unsynced-merge script, the plan-files module (backlog/plan-sync.mjs, on a
+// temp bare store), the changelog rebuild (sync-changelog.mjs), what dev brought
+// (dev-brought.mjs) and the types relink (types-link.mjs) run as they are; only the notice
+// board is silenced. A block holds what sync printed, its exit code, the worktree branch's log
+// after it (subjects and parents, each commit a marker: <trunk> the trunk's tip and <before>
+// the branch's tip before the sync, others c1, c2, … in the log's order) and the worktree's
+// status. Temp paths read <root>, the running Node's version <node>, any other commit <sha>,
+// the test's own process id <pid>, the store's commit
+// after "as" <sha>.
+//
+// A deliberate change to what sync starts or prints updates this record in the same change
+// (`pnpm exec vitest run loops/arms-sync.test.mjs -u`).
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { availableParallelism } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { storeFor } from "../backlog/inbox-store.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { ROOT, copyBacklog, reachable, underDir } from "./test-backlog-files.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
+import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+
+const GOLDEN = fileURLToPath(new URL("./sample-project/arm-sync-golden.txt", import.meta.url));
+const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
+const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+const POOL = Math.max(2, Math.min(availableParallelism(), 12));
+const NODE = process.execPath;
+const TRUNK = SAMPLE.branches.trunk;
+const PREFIX = SAMPLE.branches.prefixes;
+const PLANS = SAMPLE.paths.plans;
+const BRAKE = "ci/brake.txt";
+const QUARANTINE = "ci/quarantine.txt";
+/** Every commit sync makes is on this date, so both doors' shas follow the same order. */
+const RUN_DATE = "2026-06-01T00:00:00Z";
+
+/**
+ * CMD ARGS run to the end in a group of their own (runGroup): stdout, or a throw naming stderr.
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} [opts]
+ */
+function run(cmd, args, opts = {}) {
+  const r = runGroup(cmd, args, { encoding: "utf8", stdio: "pipe", limit: 60, ...opts });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: exit ${r.status}: ${r.stderr}`);
+  return String(r.stdout);
+}
+
+/** A Node in nvm's layout saying it is VERSION. */
+const nvmNode = (/** @type {string} */ version) => `#!/bin/bash
+case \${1:-} in -v | --version) echo v${version}; exit 0 ;; esac
+exec ${JSON.stringify(NODE)} "$@"
+`;
+
+/**
+ * The tool in DIR: loops/ (prd.sh, lib.sh, unsynced.sh and what sync runs), backlog's plan files
+ * module, the ci/ modules the check plan imports, bin/risa.
+ */
+function installTool(/** @type {string} */ dir) {
+  copyLoops(dir, {
+    roots: [
+      "loops/machine.mjs",
+      "loops/config.mjs",
+      "loops/host.mjs",
+      "loops/dev-brought.mjs",
+      "loops/sync-changelog.mjs",
+      "loops/types-link.mjs",
+    ],
+    extra: ["prd.sh", "lib.sh", "unsynced.sh", "backlog-config.sh"],
+  });
+  copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.mjs"] });
+  // What the check plan imports from ci/ (what dev brought reads the plan's rules).
+  for (const rel of underDir(reachable(["loops/dev-brought.mjs"]), join(ROOT, "ci"))) {
+    mkdirSync(dirname(join(dir, "ci", rel)), { recursive: true });
+    copyFileSync(join(ROOT, "ci", rel), join(dir, "ci", rel));
+  }
+  mkdirSync(join(dir, "bin"), { recursive: true });
+  copyFileSync(BIN_RISA, join(dir, "bin/risa"));
+  chmodSync(join(dir, "bin/risa"), 0o755);
+  // The notice board runs in the front door: silenced, and no part of a block.
+  writeFileSync(join(dir, "loops/notice.mjs"), "// The notice board, silenced.\n");
+}
+
+/**
+ * @typedef {object} Project
+ * @property {string} root
+ * @property {string} repo the main checkout, on the trunk
+ * @property {string} home
+ * @property {string} wt the topic's worktree, .loops/t
+ * @property {string} store the plans' bare store
+ * @property {(files: Record<string, string | null>, msg: string) => void} trunk a commit on the trunk (null deletes)
+ * @property {(files: Record<string, string | null>, msg: string) => void} topic a commit on the worktree's branch
+ * @property {() => void} land the branch merged into the trunk with --no-ff, as a landing does
+ * @property {(cwd: string, ...a: string[]) => string} git git in CWD on the next fixed date
+ */
+
+const CHANGELOG_BASE = "# Changelog\n\n## Unreleased\n\n### Added\n\n- the base's line\n";
+
+/**
+ * A case's temp project: ROOT/repo (main on the trunk, the tool, the config with the CI lists
+ * and opts.config over the sample's, the two CI lists and a changelog committed), .loops/t on
+ * BRANCH, ROOT/home (nvm with a v23.1.0), ROOT/outside (no repo), ROOT/tmp, ROOT/store.git.
+ */
+function project(
+  /** @type {{ config?: (c: any, f: { store: string }) => void, branch?: string }} */ opts = {},
+) {
+  const root = realpathSync(testTempDir("arms-sync-"));
+  const repo = join(root, "repo");
+  const home = join(root, "home");
+  const store = join(root, "store.git");
+  for (const d of [repo, home, join(root, "outside"), join(root, "tmp")]) mkdirSync(d);
+  run("git", ["init", "-q", "--bare", store]);
+  let tick = 0;
+  const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => {
+    const date = new Date(Date.UTC(2026, 0, 1, 0, tick++)).toISOString();
+    return run("git", ["-C", cwd, ...a], {
+      env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    });
+  };
+  run("git", ["init", "-q", "-b", TRUNK, repo]);
+  for (const [k, v] of [
+    ["user.email", "test@example.com"],
+    ["user.name", "Test"],
+    ["commit.gpgsign", "false"],
+  ])
+    git(repo, "config", k, v);
+  installTool(repo);
+  const config = structuredClone(SAMPLE);
+  config.paths.brakeList = BRAKE;
+  config.paths.quarantine = QUARANTINE;
+  opts.config?.(config, { store });
+  writeFileSync(join(repo, "risa.json"), `${JSON.stringify(config, null, 2)}\n`);
+  // The check plan's rules and tiers, which say what dev brought that is risky.
+  mkdirSync(join(repo, "tools"));
+  for (const rel of [SAMPLE.paths.checkPlanRules, SAMPLE.paths.tierData])
+    copyFileSync(join(dirname(SAMPLE_CONFIG), rel), join(repo, rel));
+  mkdirSync(join(repo, "ci"), { recursive: true });
+  writeFileSync(join(repo, BRAKE), "# braked tests\n");
+  writeFileSync(join(repo, QUARANTINE), "# quarantined tests\nweb/q.test.ts\tq works\tSAM-1\n");
+  writeFileSync(join(repo, "CHANGELOG.md"), CHANGELOG_BASE);
+  mkdirSync(join(repo, "web"));
+  writeFileSync(join(repo, "web/q.test.ts"), "// the quarantined test\n");
+  writeFileSync(join(repo, "web/shared.ts"), "// one\n// two\n// three\n// four\n// five\n");
+  writeFileSync(join(repo, ".gitignore"), ".loops/\n.nvmrc\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "init");
+  const wt = join(repo, ".loops/t");
+  git(repo, "worktree", "add", "-q", "-b", opts.branch ?? `${PREFIX.prd}t`, wt);
+  const commitIn =
+    (/** @type {string} */ cwd) =>
+    (/** @type {Record<string, string | null>} */ files, /** @type {string} */ msg) => {
+      for (const [rel, text] of Object.entries(files)) {
+        if (text === null) {
+          git(cwd, "rm", "-q", rel);
+          continue;
+        }
+        mkdirSync(dirname(join(cwd, rel)), { recursive: true });
+        writeFileSync(join(cwd, rel), text);
+        git(cwd, "add", rel);
+      }
+      git(cwd, "commit", "-qm", msg);
+    };
+  const bin = join(home, "nvm/versions/node/v23.1.0/bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "node"), nvmNode("23.1.0"), { mode: 0o755 });
+  const branch = opts.branch ?? `${PREFIX.prd}t`;
+  return {
+    root,
+    repo,
+    home,
+    wt,
+    store,
+    trunk: commitIn(repo),
+    topic: commitIn(wt),
+    land: () => git(repo, "merge", "-q", "--no-ff", "-m", `land ${branch}`, branch),
+    git,
+  };
+}
+
+/**
+ * @typedef {object} Case
+ * @property {string} name what the block shows
+ * @property {string[]} args the command line after `risa`
+ * @property {string} [at] where it runs: wt (default), main, sub, outside
+ * @property {string} [branch] the worktree's branch (default topic/t)
+ * @property {(c: any, f: { store: string }) => void} [config] the project config's change
+ * @property {(f: Project) => void} [setup] the histories, after the project is made
+ * @property {(f: Project) => Record<string, string>} [env] variables over the base
+ * @property {(f: Project) => string} [tool] the tool folder (default: the repo's own)
+ */
+
+const OWN = { "web/own.ts": "// the branch's own\n" };
+const DEV = { "web/dev.ts": "// the trunk's own\n" };
+const own = (/** @type {Project} */ f) => f.topic(OWN, "feat(t): the branch's own file");
+const planning = (/** @type {any} */ c, /** @type {{ store: string }} */ { store }) => {
+  c.inbox = { repo: store, planning: true };
+};
+const nvmrc = (/** @type {string} */ v) => (/** @type {Project} */ f) => {
+  own(f);
+  writeFileSync(join(f.repo, ".nvmrc"), `${v}\n`);
+};
+const listsOnly = (/** @type {Project} */ f) => {
+  own(f);
+  f.trunk({ [BRAKE]: "# braked tests\nweb/x.test.ts\tx works\tSAM-2\n" }, "ci: brake x");
+};
+const release = (/** @type {Project} */ f) => join(f.home, ".risa/releases/v9.9.9");
+const listed = (/** @type {Project} */ f) => {
+  const file = join(f.root, "machine.json");
+  writeFileSync(file, `${JSON.stringify({ repos: [{ path: f.repo }] }, null, 2)}\n`);
+  return { RISA_MACHINE_CONFIG: file };
+};
+/** The landing's marker in the worktree's git dir: TIP, DEV, PID and that process's start time. */
+const marker = (
+  /** @type {Project} */ f,
+  /** @type {string} */ tip,
+  /** @type {string} */ dev,
+  /** @type {number} */ pid,
+) => {
+  const gd = f.git(f.wt, "rev-parse", "--absolute-git-dir").trim();
+  const started = run("ps", ["-p", String(pid), "-o", "lstart="])
+    .trim()
+    .replace(/\s+/g, " ");
+  writeFileSync(join(gd, `${SAMPLE.name}-unsynced-merge`), `${tip} ${dev} ${pid}\n${started}\n`);
+};
+const sha = (/** @type {Project} */ f, /** @type {string} */ ref) => f.git(f.repo, "rev-parse", ref).trim();
+
+/** The plan files of topic t: on the trunk, then moved to the store by the trunk, the branch's copy changed. */
+const PLAN = `${PLANS}/t-plan.md`;
+const PRD = `${PLANS}/t-prd.md`;
+const PLAN_OLD = "# Plan: t\n\n## Status\n\nwave 1 planned\n";
+const PLAN_NEW = `${PLAN_OLD}\nwave 1 landed; hand-over: slice 3 next\n`;
+const PRD_TEXT = "# PRD: t\n";
+const toStore = (/** @type {Project} */ f) => {
+  storeFor(f.store, { env: { RISA_INBOX_STORE: join(f.root, "clones-seed") } }).writeFiles(
+    [`${SAMPLE.name}/t-plan.md`, `${SAMPLE.name}/t-prd.md`],
+    () => ({ [`${SAMPLE.name}/t-plan.md`]: PLAN_OLD, [`${SAMPLE.name}/t-prd.md`]: PRD_TEXT }),
+    "seed",
+    { log: () => {} },
+  );
+  f.trunk({ [PLAN]: null, [PRD]: null }, "chore(backlog): plans to the store");
+};
+
+/** @type {Case[]} */
+const SYNC = [
+  { name: "an unknown option", args: ["sync", "--bogus"], setup: own },
+  { name: "a branch without a topic prefix", args: ["sync"], branch: "other", setup: own },
+  { name: "a slice's branch", args: ["sync"], branch: `${PREFIX.slice}t/1`, setup: own },
+  { name: "outside a worktree, in the main checkout", args: ["sync"], at: "main", setup: own },
+  { name: "outside a git checkout", args: ["sync"], at: "outside", setup: own },
+  { name: "up to date", args: ["sync"], setup: own },
+  { name: "up to date, from a subfolder", args: ["sync"], at: "sub", setup: own },
+  {
+    name: "up to date, only a backlog commit newer",
+    args: ["sync"],
+    setup: (f) => {
+      own(f);
+      f.trunk({ [SAMPLE.paths.backlog]: "# Backlog\n" }, "chore(backlog): a row");
+    },
+  },
+  { name: "CI lists only", args: ["sync"], setup: listsOnly },
+  { name: "CI lists only, a plan branch", args: ["sync"], branch: `${PREFIX.plan}t`, setup: listsOnly },
+  { name: "CI lists only, a hotfix branch", args: ["sync"], branch: `${PREFIX.hotfix}t`, setup: listsOnly },
+  {
+    name: "safe to skip by fast-forward: the branch's own commits all landed",
+    args: ["sync"],
+    setup: (f) => {
+      own(f);
+      f.land();
+      f.trunk(DEV, "feat: the trunk's own file");
+    },
+  },
+  {
+    name: "safe to skip by fast-forward, the plan files the trunk moved pulled back",
+    args: ["sync"],
+    config: planning,
+    setup: (f) => {
+      f.trunk({ [PLAN]: PLAN_OLD, [PRD]: PRD_TEXT }, "docs: t's plan");
+      f.git(f.wt, "merge", "-q", "--ff-only", TRUNK);
+      own(f);
+      f.land();
+      toStore(f);
+    },
+  },
+  {
+    name: "safe to skip by fast-forward, the pin moved (the types relink)",
+    args: ["sync"],
+    setup: (f) => {
+      f.trunk({ ".gitignore": ".loops/\n.nvmrc\n/.risa-types\n" }, "chore: ignore the types link");
+      f.git(f.wt, "merge", "-q", "--ff-only", TRUNK);
+      own(f);
+      f.land();
+      const c = JSON.parse(readFileSync(join(f.repo, "risa.json"), "utf8"));
+      f.trunk(
+        { "risa.json": `${JSON.stringify({ ...c, risaVersion: "9.9.8" }, null, 2)}\n` },
+        "chore: pin 9.9.8",
+      );
+    },
+  },
+  {
+    name: "safe to skip, nothing to take",
+    args: ["sync"],
+    setup: (f) => {
+      own(f);
+      f.trunk(DEV, "feat: the trunk's own file");
+    },
+  },
+  {
+    name: "safe to skip by the CI lists' commit",
+    args: ["sync"],
+    setup: (f) => {
+      own(f);
+      f.trunk(DEV, "feat: the trunk's own file");
+      f.trunk({ [BRAKE]: "# braked tests\nweb/x.test.ts\tx works\tSAM-2\n" }, "ci: brake x");
+    },
+  },
+  {
+    name: "--force",
+    args: ["sync", "--force"],
+    setup: (f) => {
+      own(f);
+      f.trunk(DEV, "feat: the trunk's own file");
+    },
+  },
+  {
+    name: "--force, a list the branch took in an earlier sync",
+    args: ["sync", "--force"],
+    setup: (f) => {
+      own(f);
+      f.trunk({ [BRAKE]: "# braked tests\nweb/x.test.ts\tx works\tSAM-2\n" }, "ci: brake x");
+      f.trunk(DEV, "feat: the trunk's own file");
+      f.git(f.wt, "checkout", TRUNK, "--", BRAKE);
+      f.git(f.wt, "commit", "-qm", "chore(t): take main's CI lists");
+      f.trunk(
+        { [BRAKE]: "# braked tests\nweb/x.test.ts\tx works\tSAM-2\nweb/y.test.ts\ty\tSAM-3\n" },
+        "ci: brake y",
+      );
+    },
+  },
+  {
+    name: "a test taken out of quarantine and changed",
+    args: ["sync"],
+    setup: (f) => {
+      own(f);
+      f.trunk(
+        { [QUARANTINE]: "# quarantined tests\n", "web/q.test.ts": "// the quarantined test, fixed\n" },
+        "fix: q",
+      );
+    },
+  },
+  {
+    name: "a full merge: the plan files set aside and restored, the changelog rebuilt",
+    args: ["sync"],
+    config: planning,
+    setup: (f) => {
+      f.trunk({ [PLAN]: PLAN_OLD, [PRD]: PRD_TEXT }, "docs: t's plan");
+      f.git(f.wt, "merge", "-q", "--ff-only", TRUNK);
+      f.topic(
+        {
+          ...OWN,
+          [PLAN]: PLAN_NEW,
+          "web/shared.ts": "// one, the branch's\n// two\n// three\n// four\n// five\n",
+          "CHANGELOG.md": `${CHANGELOG_BASE}- the branch's line\n`,
+        },
+        "feat(t): the branch's work",
+      );
+      f.trunk(
+        {
+          "web/shared.ts": "// one\n// two\n// three\n// four\n// five, the trunk's\n",
+          "CHANGELOG.md":
+            "# Changelog\n\n## Unreleased\n\n### Added\n\n- the trunk's line\n\n## v1.0.0\n\n### Added\n\n- the base's line\n",
+        },
+        "feat: the trunk's work, v1.0.0 released",
+      );
+      toStore(f);
+    },
+  },
+  {
+    name: "a merge stopping on a conflict",
+    args: ["sync"],
+    setup: (f) => {
+      f.topic({ "web/shared.ts": "// the branch's\n" }, "feat(t): shared");
+      f.trunk({ "web/shared.ts": "// the trunk's\n" }, "feat: shared");
+    },
+  },
+  {
+    name: "the unsynced-merge marker of a live landing (the refusal)",
+    args: ["sync"],
+    setup: (f) => {
+      own(f);
+      f.trunk(DEV, "feat: the trunk's own file");
+      marker(f, sha(f, `${PREFIX.prd}t`), sha(f, TRUNK), process.pid);
+    },
+  },
+  {
+    name: "the unsynced-merge marker of a stopped landing, its merge aborted",
+    args: ["sync"],
+    setup: (f) => {
+      own(f);
+      f.trunk(DEV, "feat: the trunk's own file");
+      f.git(f.wt, "merge", "-q", "--no-ff", "--no-commit", TRUNK);
+      // A process that has ended: its start time reads as nothing.
+      const gone = run(NODE, ["-e", "console.log(process.pid)"]).trim();
+      const gd = f.git(f.wt, "rev-parse", "--absolute-git-dir").trim();
+      writeFileSync(
+        join(gd, `${SAMPLE.name}-unsynced-merge`),
+        `${sha(f, `${PREFIX.prd}t`)} ${sha(f, TRUNK)} ${gone}\nMon Jan  1 00:00:00 2001\n`,
+      );
+    },
+  },
+  {
+    name: "a pulled plan's recorded base (the retry)",
+    args: ["sync"],
+    config: planning,
+    setup: (f) => {
+      own(f);
+      const base = f
+        .git(f.wt, "rev-parse", "--path-format=absolute", "--git-path", "risa-plans/t.base")
+        .trim();
+      mkdirSync(dirname(base), { recursive: true });
+      writeFileSync(base, "");
+    },
+  },
+  {
+    name: "an installed copy",
+    args: ["sync"],
+    env: listed,
+    tool: release,
+    setup: (f) => {
+      own(f);
+      installTool(release(f));
+    },
+  },
+  { name: "an .nvmrc naming a Node not installed", args: ["sync"], setup: nvmrc("19") },
+];
+
+/** The same environment everywhere: no inherited RISA_*, a temp HOME and TMPDIR, no machine config. */
+function baseEnv(/** @type {Project} */ f) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([k]) => !k.startsWith("RISA_") && !k.startsWith("GIT_") && !["TRUNK", "CDPATH"].includes(k),
+    ),
+  );
+  return {
+    ...env,
+    HOME: f.home,
+    TMPDIR: join(f.root, "tmp"),
+    PATH: `${dirname(NODE)}:${process.env.PATH}`,
+    CDPATH: f.root,
+    NVM_DIR: join(f.home, "nvm"),
+    RISA_MACHINE_CONFIG: "",
+    RISA_NO_PIN: "1",
+    RISA_INBOX_STORE: join(f.root, "clones"),
+    RISA_LOAD_GATE: "off",
+    GIT_AUTHOR_DATE: RUN_DATE,
+    GIT_COMMITTER_DATE: RUN_DATE,
+  };
+}
+
+/** Where a case runs, from its `at`. */
+function cwdOf(/** @type {Project} */ f, /** @type {string | undefined} */ at) {
+  if (!at || at === "wt") return f.wt;
+  if (at === "main") return f.repo;
+  if (at === "sub") return join(f.wt, "web");
+  return join(f.root, "outside");
+}
+
+/** Runs C through one door (risa: TOOL/bin/risa; prd.sh: bash TOOL/loops/prd.sh): code, stdout, stderr. */
+function runDoor(/** @type {Project} */ f, /** @type {Case} */ c, /** @type {string} */ door) {
+  const tool = c.tool ? c.tool(f) : f.repo;
+  const env = { ...baseEnv(f), ...(c.env ? c.env(f) : {}) };
+  const start = door === "risa" ? [join(tool, "bin/risa")] : ["bash", join(tool, "loops/prd.sh")];
+  return new Promise((resolve, reject) => {
+    const child = spawnGroup(start[0], [...start.slice(1), ...c.args], {
+      cwd: cwdOf(f, c.at),
+      env: /** @type {NodeJS.ProcessEnv} */ (env),
+      stdio: ["ignore", "pipe", "pipe"],
+      limit: 60,
+    });
+    let out = "";
+    let err = "";
+    child.stdout?.on("data", (d) => {
+      out += d;
+    });
+    child.stderr?.on("data", (d) => {
+      err += d;
+    });
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve({ code: code ?? `signal ${signal}`, out, err }));
+  });
+}
+
+/**
+ * The worktree branch's log, newest first (topological), each commit a marker: <trunk>,
+ * <before>, else c1, c2, … by first appearance; parents after the commit, then the subject.
+ */
+function logOf(/** @type {Project} */ f, /** @type {string} */ trunkTip, /** @type {string} */ before) {
+  const lines = f
+    .git(f.wt, "log", "--topo-order", "--format=%H %P%x09%s", "HEAD")
+    .trim()
+    .split("\n")
+    .filter(Boolean);
+  /** @type {Map<string, string>} */
+  const names = new Map([
+    [trunkTip, "<trunk>"],
+    [before, "<before>"],
+  ]);
+  const name = (/** @type {string} */ s) => {
+    if (!names.has(s)) names.set(s, `c${names.size - 1}`);
+    return /** @type {string} */ (names.get(s));
+  };
+  return lines
+    .map((l) => {
+      const [shas, subject] = l.split("\t");
+      return `${shas.split(" ").map(name).join(" ")}  ${subject}`;
+    })
+    .join("\n");
+}
+
+/** Temp paths, the running Node's version, shas and the test's pid, as markers. */
+function normal(/** @type {Project} */ f, /** @type {string} */ text) {
+  return text
+    .replaceAll(f.root, "<root>")
+    .replaceAll(process.version, "<node>")
+    .replace(/\b[0-9a-f]{40}\b/g, "<sha>")
+    .replace(/ as [0-9a-f]{7,}\b/g, " as <sha>")
+    .replaceAll(`pid ${process.pid}`, "pid <pid>");
+}
+
+const quote = (/** @type {string} */ a) => (/^[\w./=@:-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);
+
+/** C run through DOOR in a project of its own: its block. */
+async function blockVia(/** @type {Case} */ c, /** @type {string} */ door) {
+  const f = project({ config: c.config, branch: c.branch });
+  try {
+    c.setup?.(f);
+    const trunkTip = sha(f, TRUNK);
+    const before = f.git(f.wt, "rev-parse", "HEAD").trim();
+    const r = /** @type {any} */ (await runDoor(f, c, door));
+    const status = f.git(f.wt, "status", "--short", "--untracked-files=all");
+    const parts = [
+      `===== sync: ${c.name}\nrisa ${c.args.map(quote).join(" ")}  ·  on ${c.branch ?? `${PREFIX.prd}t`}  ·  in ${c.at ?? "wt"}  ·  exit ${r.code}\n`,
+    ];
+    if (r.out) parts.push(`--- stdout\n${normal(f, r.out)}`);
+    if (r.err) parts.push(`--- stderr\n${normal(f, r.err)}`);
+    parts.push(`--- log\n${logOf(f, trunkTip, before)}\n`);
+    if (status) parts.push(`--- status\n${status}`);
+    return parts.map((p) => (p.endsWith("\n") ? p : `${p}\n(no newline at end)\n`)).join("");
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+}
+
+/** Runs each case through both doors, POOL at once: the blocks, in order, and what differed. */
+async function record(/** @type {Case[]} */ cases) {
+  /** @type {string[]} */
+  const blocks = new Array(cases.length);
+  /** @type {string[]} */
+  const differ = [];
+  const jobs = cases.flatMap((c, i) => [
+    { c, i, door: "risa" },
+    { c, i, door: "prd.sh" },
+  ]);
+  /** @type {Record<string, string>[]} */
+  const got = cases.map(() => ({}));
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const { c, i, door } = jobs[next++];
+      got[i][door] = await blockVia(c, door);
+    }
+  };
+  await Promise.all(Array.from({ length: POOL }, worker));
+  got.forEach((g, i) => {
+    if (g.risa !== g["prd.sh"]) differ.push(`bin/risa:\n${g.risa}\nprd.sh:\n${g["prd.sh"]}`);
+    blocks[i] = g.risa;
+  });
+  return { blocks, differ };
+}
+
+describe("the record of sync", () => {
+  it("starts and prints as the record says, through both doors", async () => {
+    const { blocks, differ } = await record(SYNC);
+    expect(differ).toEqual([]);
+    await expect(blocks.join("\n")).toMatchFileSnapshot(GOLDEN);
+  }, 120_000);
+});
