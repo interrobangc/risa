@@ -176,18 +176,25 @@ describe("messages on PGlite", () => {
     expect((await OPS["messages.sent"](db, { project: "sample" })).rows).toHaveLength(5);
   });
 
-  it("deletes console and dropped rows sent over 7 days ago, and keeps an untaken row as old", async () => {
+  it("deletes console rows sent and dropped rows dropped over 7 days ago, and keeps an untaken row as old", async () => {
     await db.query("delete from messages");
     const OLD = "2026-11-01T09:00:00.000Z";
     const reply = { ...message("console", OLD), from: FROM };
-    const dropped = message("other", OLD);
+    const droppedLong = message("other", OLD);
+    const droppedNow = message("other", OLD);
     const waiting = message("other", OLD);
     const fresh = { ...message("console", T0), from: FROM };
-    await sync(db, [reply, dropped, waiting, fresh]);
-    await OPS["messages.drop"](db, { id: dropped.id, reason: "bad signature", now: T0 });
+    await sync(db, [reply, droppedLong, droppedNow, waiting, fresh]);
+    const longAgo = new Date(Date.parse(T0) - 8 * DAY).toISOString();
+    await OPS["messages.drop"](db, { id: droppedLong.id, reason: "unknown name", now: longAgo });
+    await OPS["messages.drop"](db, { id: droppedNow.id, reason: "bad signature", now: T0 });
     expect(await taken(db, [], T0)).toEqual({ stamped: 0, deleted: 2 });
     const left = await db.query("select id from messages order by id");
-    expect(left.map((r) => r.id).sort()).toEqual([waiting.id, fresh.id].sort());
+    expect(left.map((r) => r.id).sort()).toEqual([droppedNow.id, waiting.id, fresh.id].sort());
+    expect((await OPS["messages.sent"](db, { project: "bakery" })).rows.map((r) => r.state)).toEqual([
+      "dropped",
+      "queued",
+    ]);
   });
 
   it("reads a console reply and an activity fact back through their views", async () => {

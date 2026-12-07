@@ -23,8 +23,9 @@
 //   `console` (its rows are read through fleet_read.console_replies). On a hub below the
 //   messages-protocol migration, oldest sent first and none imported.
 // - messages.taken({ ids, now? }): stamps taken_at (NOW, an ISO time, else the clock) on the
-//   rows of IDS not yet stamped, deletes the rows taken over 7 days before NOW, and the rows
-//   to `console` and the dropped ones sent over 7 days before; returns { stamped, deleted }.
+//   rows of IDS not yet stamped, deletes the rows taken (not dropped) over 7 days before NOW,
+//   those dropped over 7 days before, and the rows to `console` sent over 7 days before
+//   (a dropped row's state stays readable for 7 days after its drop); { stamped, deleted }.
 // - messages.read({ ids, now? }): stamps read_at (and taken_at, if unset) on the rows of IDS
 //   neither read nor dropped; { stamped }.
 // - messages.drop({ id, reason, now? }): stamps dropped_at, REASON and taken_at (if unset) on
@@ -358,8 +359,9 @@ async function takenMessages(db, a) {
     const keep = `$1::timestamptz - interval '${TAKEN_KEEP}'`;
     const deleted = await t.query(
       protocol
-        ? `delete from messages where taken_at < ${keep}
-             or (sent_at < ${keep} and (to_project = '${CONSOLE_PROJECT}' or dropped_at is not null))
+        ? `delete from messages where (taken_at < ${keep} and dropped_at is null)
+             or dropped_at < ${keep}
+             or (to_project = '${CONSOLE_PROJECT}' and sent_at < ${keep})
            returning id`
         : `delete from messages where taken_at < ${keep} returning id`,
       [now],
