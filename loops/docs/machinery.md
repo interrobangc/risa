@@ -28,11 +28,11 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for checks, starts), which 
 
 ## Recorded sessions
 
-A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending` while starting. Console mail: `.messages-to/<name>/` (backlog: `backlog/`; coordinator: `.messages/`). `{{prd}} bye` ends it or lists what's open (exit 3).
+A `session.sh` session has `.loops/.sessions/<name>.json` (live: pid); `.pending`: starting. Mail: `.messages-to/<name>/` (backlog: `backlog/`; coordinator, tender: `.messages/`), once a session. `{{prd}} bye` ends it or lists what's open (exit 3).
 
-**Starts:** a tab runs a launcher (`.launch` → `.ran`); a request is confirmed (live 60 s, exit 0) in 3 min, retried once, else `failed`.
+**Starts:** a tab runs a launcher (`.launch` → `.ran`); a request is confirmed (live 60 s) in 3 min, retried once, else `failed`.
 
-**`{{prd}} activity --json`**: state, jobs, `userAt`. Headless (`--bg`): `headless.mjs`.
+**`{{prd}} activity --json`**: state, jobs, `userAt`. Headless: `headless.mjs`.
 
 **`{{prd}} cost --items`**: spend per landed item by day, kind, lane-hour, fix hour; topic + churn.
 
