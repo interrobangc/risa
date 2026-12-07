@@ -19,9 +19,14 @@ import { getValue } from "./config.mjs";
 import { onPath } from "./host.mjs";
 import { configText, folder, handedOn, put, refuse, startNode, useNode } from "./arms-base.ts";
 
-/** The library runner's options: whether the function sits in unsynced.sh too. */
+/**
+ * The library runner's options: whether the function sits in unsynced.sh too, and whether the
+ * arm read its answer (`x=$(fn …)`, or `fn … || die`), where bash runs the function with errexit
+ * off: a failing command inside it doesn't end it (slice_own_changes's grep finding nothing).
+ */
 interface Lib {
   unsynced?: boolean;
+  read?: boolean;
 }
 
 /**
@@ -35,7 +40,8 @@ function libArgv(fn: string, args: string[], lib: Lib = {}): string[] {
   const q = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
   const sources = [`source ${q(`${LOOPS_DIR}/lib.sh`)}`];
   if (lib.unsynced) sources.push(`source ${q(`${LOOPS_DIR}/unsynced.sh`)}`);
-  const script = ["set -euo pipefail", ...sources, "use_node 2> /dev/null || true", `${fn} "$@"`].join("\n");
+  const call = lib.read ? `${fn} "$@" || exit $?` : `${fn} "$@"`;
+  const script = ["set -euo pipefail", ...sources, "use_node 2> /dev/null || true", call].join("\n");
   return ["bash", "-c", script, `${LOOPS_DIR}/prd.sh`, ...args];
 }
 
@@ -208,19 +214,26 @@ const check: Command = (_word, args, h, start) => {
   const git = (gitArgs: string[], io: Io = {}) => run("git", ["-C", dir, ...gitArgs], h.dir, env, io);
   if (git(["status", "--porcelain"]).out !== "")
     return refuse("commit your changes first: the check is recorded against a commit");
-  const record = libChild("checked_file", [dir], h.dir, env);
+  const record = libChild("checked_file", [dir], h.dir, env, { read: true });
   if (record.status !== 0) return record.status;
   const branch = () => git(["branch", "--show-current"]).out;
   let asked = "full";
   if (quick) asked = branch().startsWith(h.prefixes.slice) ? "slice" : "quick";
-  const based = libChild("check_base", [dir, asked], h.dir, env);
+  const based = libChild("check_base", [dir, asked], h.dir, env, { read: true });
   if (based.status !== 0) return based.status;
   const base = based.out;
   const diff = git(["diff", "--name-only", base, "HEAD"]);
   if (diff.status !== 0) return refuse(`check: git couldn't list the changes since ${base}, so no check ran`);
   let changed = diff.out;
   if (asked === "slice") {
-    const own = libChild("slice_own_changes", [dir, base], h.dir, env, {}, { input: `${changed}\n` });
+    const own = libChild(
+      "slice_own_changes",
+      [dir, base],
+      h.dir,
+      env,
+      { read: true },
+      { input: `${changed}\n` },
+    );
     if (own.status !== 0)
       return refuse(`check: git couldn't list the slice's own changes since ${base}, so no check ran`);
     changed = own.out;
