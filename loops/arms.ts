@@ -34,6 +34,7 @@ import type { Command, Start } from "./commands.ts";
 import { HereError, LOOPS_DIR, here, hereName, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "./config.mjs";
+import { docBudgetArgs } from "./hooks.mjs";
 import { onPath } from "./host.mjs";
 import { topicFolder } from "./topic-folder.mjs";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "./machine.mjs";
@@ -407,6 +408,23 @@ const tier: Command = (_word, args, h, _start) => {
   // `read -r` per line: leading and trailing blanks go.
   const [ptier = "", pwhy = ""] = proposed.out.split("\n").map((l) => l.replace(/^[ \t]+|[ \t]+$/g, ""));
   put(1, `${ptier} (${pwhy})\n`);
+  // The doc budget land refuses on, ahead of the tier's CI time (RISA-2550): a warning only.
+  const budget = stackHook(h, env, "docBudget");
+  if (budget) {
+    const args = docBudgetArgs(base, tip.out, h.main);
+    const r = child(
+      "bash",
+      ["-c", `${budget.command} "$@"`, "docBudget", ...args],
+      budget.top,
+      env,
+      "ignore",
+    );
+    if (r.status === 1)
+      put(
+        1,
+        `${r.out ? `${r.out}\n` : ""}warning: HEAD grows a doc past its budget (the config's docBudget hook): land refuses it, and \`ci run\` won't request a run: trim it first\n`,
+      );
+  }
   if (child("git", ["status", "--porcelain"], h.dir, env).out !== "")
     put(2, "(uncommitted changes don't count: commit them first)\n");
   return 0;

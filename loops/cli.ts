@@ -74,7 +74,8 @@ const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
 const { findRoute, helpAsked, parseRecord, unknownLine } = await import("./route.ts");
 const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
-const { BARE_WORD, DEFAULT_NAMES, commandUsage, namesOf, shortList } = await import("./usage.ts");
+/** The help text (usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
+const helpText = () => import("./usage.ts");
 const { onPath } = await import("./host.mjs");
 
 /** Ends the command: TEXT as one line on stderr, exit CODE. */
@@ -181,6 +182,7 @@ if (gone.dir !== pwd) process.chdir(gone.dir);
 // help text (after a bare first word, only its `<command> <word>` entries when the text has
 // any); nothing started. The configured names when the config loads, else the defaults.
 if (route.name === "help" || helpAsked(route, rest)) {
+  const { BARE_WORD, DEFAULT_NAMES, commandUsage, namesOf, shortList } = await helpText();
   let names = DEFAULT_NAMES;
   try {
     names = namesOf(here(pwd, process.env));
@@ -214,6 +216,7 @@ if (h.env.RISA_GONE_CWD && !route.gone)
 // 6. The commands that take a topic or name first refuse a flag not their own.
 const flag = unknownFlag(word, rest);
 if (flag !== null) {
+  const { commandUsage, namesOf } = await helpText();
   put(2, `${word}: unknown flag ${flag}\n${commandUsage(namesOf(h), word)}`);
   process.exit(1);
 }
