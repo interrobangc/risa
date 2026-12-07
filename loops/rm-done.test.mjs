@@ -488,6 +488,95 @@ Intro.
   });
 });
 
+// RISA-2505: an orchestrator runs rm from inside its own worktree as its last step, and rm ends
+// its session. A topic left undone (--force past its unlanded items) read planned to the
+// dispatcher, which started it again on its kept branch, the session never seeing rm's lines.
+describe("rm run by the topic's own session from inside its worktree", () => {
+  // A claude stand-in under session.sh: runs rm from its cwd, then notes rm's code.
+  const SELF_STUB = `#!/usr/bin/env bash
+trap 'echo ended >> "$STUB_STATE/log"; exit 143' TERM
+mkdir -p "$STUB_STATE"
+bash "$RM_SH" "$RM_NAME" \${RM_ARGS:-} > "$STUB_STATE/rm.out" 2> "$STUB_STATE/rm.err" &
+wait $!
+echo "rm $?" >> "$STUB_STATE/log"
+`;
+  const REG = `# Backlog tracker
+
+## PRDs
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`ins\` | — | — | — | landed |
+| \`inl\` | — | — | — | landed, an item left |
+
+## Items
+
+### B-3 · bug · A follow-up
+
+- status: triaged
+- prd: inl
+`;
+  /** prd/<topic>, merged into dev, with the store's plan files beside its plan, excluded from git. */
+  const landed = (topic) => {
+    const dir = join(loops, topic);
+    git(main, "worktree", "add", "-q", "-b", `prd/${topic}`, dir, "dev");
+    writeFileSync(join(dir, `plans/${topic}-prd.md`), "# PRD\n");
+    return dir;
+  };
+  /** Its session (session.sh prd-<topic>) running rm from inside; the stub's log and rm's output. */
+  const rmFromInside = (topic, args = "") => {
+    const bin = testTempDir("rm-self-");
+    const stub = join(bin, "claude-stub");
+    writeFileSync(stub, SELF_STUB);
+    chmodSync(stub, 0o755);
+    const state = join(root, "state");
+    runGroup("bash", [join(main, "loops/session.sh"), `prd-${topic}`, "--", "x"], {
+      cwd: join(loops, topic),
+      encoding: "utf8",
+      env: { ...env, RISA_CLAUDE_BIN: stub, RM_SH: join(main, "loops/rm.sh"), RM_NAME: topic, RM_ARGS: args },
+    });
+    const read = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : "");
+    return { log: read("log"), stdout: read("rm.out"), stderr: read("rm.err") };
+  };
+  const flagsOf = (topic) =>
+    JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === topic).flags;
+  beforeAll(() => {
+    for (const [f, text] of Object.entries({
+      "plans/backlog.md": REG,
+      "plans/ins-plan.md": plan(MERGED),
+      "plans/inl-plan.md": plan(MERGED),
+    }))
+      writeFileSync(join(main, f), text);
+    git(main, "add", "-A");
+    git(main, "commit", "-q", "-m", "chore: fixture");
+    const exclude = join(
+      git(main, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+      "info/exclude",
+    );
+    mkdirSync(join(exclude, ".."), { recursive: true });
+    writeFileSync(exclude, "plans/ins-*.md\nplans/inl-*.md\n");
+  }, scaledWait(60_000));
+
+  it("removes a landed topic's worktree and marks its row done before ending the session", () => {
+    const dir = landed("ins");
+    const r = rmFromInside("ins");
+    expect(r.stderr).toBe("");
+    expect(existsSync(dir)).toBe(false);
+    expect(flagsOf("ins")).toContain("done");
+    expect(r.log).toContain("ended");
+  });
+
+  it("with an item not landed, --force refuses non-zero naming the row, removing nothing and leaving the session up", () => {
+    const dir = landed("inl");
+    const r = rmFromInside("inl", "--force");
+    expect(r.log).toMatch(/^rm [1-9]/m);
+    expect(r.log).not.toContain("ended");
+    expect(r.stderr).toMatch(/inl's row not done.*nothing was removed/);
+    expect(existsSync(dir)).toBe(true);
+    expect(flagsOf("inl")).not.toContain("done");
+  });
+});
+
 // RISA-2110: a headless slice idles after its hand-off; removing its worktree ends its live session.
 describe("removing a slice worktree ends its headless slice session", () => {
   const STOP_STUB = `#!/usr/bin/env bash
