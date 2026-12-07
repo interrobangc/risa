@@ -1,5 +1,5 @@
 // The dispatcher's tidy (asks-relay-2): each tick, after the due defaults, a report filed
-// RISA_ASK_REPORT_DAYS (3) ago expires and an ask answered or dismissed
+// RISA_ASK_REPORT_DAYS (2) ago expires and an ask answered or dismissed
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive (asks.mjs tidyAsks); a dry run writes
 // nothing, and an archived answer to the dispatcher's own ask is still acted on. Report
 // retirement (self-healing, RISA-1294): a report on a done topic (a row flagged done, or an

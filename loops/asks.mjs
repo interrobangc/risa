@@ -126,7 +126,7 @@ export const DISPATCHER_SESSIONS = ["dispatch", "dispatch-context", "dispatch-ke
 /** How blocking a question is, most first: what `ask --blocks` takes. */
 export const BLOCKS = ["now", "soon", "no"];
 /** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
-export const REPORT_DAYS = 3;
+export const REPORT_DAYS = 2;
 /** How many days after its answer or dismissal an unlisted ask moves to the archive (RISA_ASK_ARCHIVE_DAYS). */
 export const ARCHIVE_DAYS = 1;
 /** How old a report is before the relay marks it stale. */
