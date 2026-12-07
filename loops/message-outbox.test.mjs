@@ -171,7 +171,9 @@ describe("send with messages in the marker", () => {
     expect(r.stdout.trim()).toBe("sent to faraway through the inbox store (home: mac-b)");
     expect(s.head()).toBe(before);
     expect(s.probe()).toBeNull();
-    const [entry] = entries({ dir: s.outbox });
+    // Stamped synced (never sent): the hub's row is the record without it.
+    const [{ syncedAt, ...entry }] = entries({ dir: s.outbox });
+    expect(syncedAt).toEqual(expect.any(String));
     expect(entry).toMatchObject({
       to: "faraway",
       text: "the oven timer is back",
@@ -210,7 +212,7 @@ describe("send with messages in the marker", () => {
     expect(back).toEqual({ sent: true });
     expect(lines).toEqual(["fleet: the hub is back: the outbox is sent to it again"]);
     expect(await hubIds(hub)).toContain(entry.id);
-    expect(entries({ dir: s.outbox })).toEqual([entry]);
+    expect(entries({ dir: s.outbox })).toEqual([{ ...entry, syncedAt: expect.any(String) }]);
   });
 
   it("refuses a send past MAX_QUEUED outbox entries for the project, writing nothing", () => {
@@ -377,7 +379,7 @@ describe("drain", () => {
     const env = { ...process.env, RISA_HUB_URL: emptyHub };
     expect(drain({ dir, env, log: () => {} })).toEqual({ sent: true });
     expect(await hubIds(emptyHub)).toContain(entry.id);
-    expect(entries({ dir })).toEqual([entry]);
+    expect(entries({ dir })).toEqual([{ ...entry, syncedAt: expect.any(String) }]);
   });
 
   it("removes an entry over 7 days old the hub doesn't hold with one log line and never sends it", async () => {
@@ -390,7 +392,7 @@ describe("drain", () => {
     const log = (/** @type {string} */ l) => void lines.push(l);
     // The hub is asked only which stale ids it holds: none.
     const noneHeld = (/** @type {string} */ op, /** @type {any} */ args) => {
-      expect([op, args]).toEqual(["messages.sync", { entries: [], check: [old.id] }]);
+      expect([op, args]).toEqual(["messages.sync", { entries: [], check: [old.id], accepted: true }]);
       return { taken: [], held: [] };
     };
     expect(drain({ dir, hub: noneHeld, log, now })).toEqual({ sent: true });
@@ -413,7 +415,7 @@ describe("drain", () => {
     expect(ids).toContain(fresh.id);
     expect(ids).not.toContain(stale.id);
     expect(ids).not.toContain(old.id);
-    expect(entries({ dir })).toEqual([fresh]);
+    expect(entries({ dir })).toEqual([{ ...fresh, syncedAt: expect.any(String) }]);
   });
 
   it("with the hub down returns down and keeps every entry", () => {

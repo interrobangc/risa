@@ -13,12 +13,13 @@
 // - claims.import(claims): replaces every row with a Claims value (the git file's, at the
 //   cutover), each claim given a new fence; returns { imported }.
 // - claims.export(): every claim as the git file holds them, without fences.
-// - messages.sync({ entries, imported?, check? }): ENTRIES are outbox records (loops/messages.mjs
+// - messages.sync({ entries, imported?, check?, accepted? }): ENTRIES are outbox records (loops/messages.mjs
 //   messages, each with its store id); in one transaction it inserts each the table lacks,
 //   keyed by its id, to_project its `to`, marked imported with IMPORTED (the cutover's copy
 //   from git), notifies the channel `messages` once with each project that gained a row
 //   (delivered on commit), and returns { taken: [ids] }: the entries whose row is taken; with
-//   CHECK (the outbox's stale ids, never inserted) also `held`: those of them the table holds.
+//   CHECK (the outbox's stale ids, never inserted) also `held`: those of them the table holds;
+//   with ACCEPTED true also `accepted`: the entries the table holds once the call commits.
 // - messages.untaken({ project }): { records, imported: [ids] } for PROJECT's untaken rows in
 //   the hub's order (seq), IMPORTED the ids of those the cutover copied; none for project
 //   `console` (its rows are read through fleet_read.console_replies). On a hub below the
@@ -300,16 +301,15 @@ async function syncMessages(db, a) {
   const entries = (Array.isArray(a?.entries) ? a.entries : []).map(entryOf);
   const imported = a?.imported === true;
   const check = (Array.isArray(a?.check) ? a.check : []).filter((id) => typeof id === "string" && id);
+  /** Those of IDS the table holds. @param {any} q @param {string[]} ids */
+  const holding = async (q, ids) =>
+    (await q.query(`select id from messages where id in ${IDS}`, [JSON.stringify(ids)])).map(
+      (/** @type {any} */ r) => r.id,
+    );
   /** With CHECK, `held`: those of its ids the table holds; without, no `held`. */
-  const held = async (/** @type {any} */ q) =>
-    check.length
-      ? {
-          held: (await q.query(`select id from messages where id in ${IDS}`, [JSON.stringify(check)])).map(
-            (/** @type {any} */ r) => r.id,
-          ),
-        }
-      : {};
-  if (!entries.length) return { taken: [], ...(await held(db)) };
+  const held = async (/** @type {any} */ q) => (check.length ? { held: await holding(q, check) } : {});
+  if (!entries.length)
+    return { taken: [], ...(await held(db)), ...(a?.accepted === true ? { accepted: [] } : {}) };
   if (imported) await needProtocol(db);
   return db.tx(async (t) => {
     const gained = new Set();
@@ -329,7 +329,16 @@ async function syncMessages(db, a) {
       JSON.stringify(entries.map((e) => e.id)),
     ]);
     const ids = new Set(taken.map((r) => r.id));
-    return { taken: entries.map((e) => e.id).filter((id) => ids.has(id)), ...(await held(t)) };
+    const accepted =
+      a?.accepted === true
+        ? {
+            accepted: await holding(
+              t,
+              entries.map((e) => e.id),
+            ),
+          }
+        : {};
+    return { taken: entries.map((e) => e.id).filter((id) => ids.has(id)), ...(await held(t)), ...accepted };
   });
 }
 

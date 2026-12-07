@@ -2,14 +2,17 @@
 // until the receiver has taken them. With `messages` on the hub (loops/live-backend.mjs),
 // a store-routed send puts its record here and drains; so does the watcher (slice 5).
 //
-//   ~/.risa/outbox/<id>.json   one message record { id, from, to, text, sentAt } per file
+//   ~/.risa/outbox/<id>.json   one message record { id, from, to, text, sentAt } per file,
+//                              `syncedAt` added (never sent) once the hub accepted it
 //
 // put(record, { dir }) writes one file per message id (a temp file renamed into place).
 // entries({ dir }) reads them, oldest sent first. drain({ dir, hub, log, now, env }) first
-// sends the entries sent within KEEP_MS in one `messages.sync` through viaHub, naming those
-// sent over KEEP_MS ago as `check`: the hub inserts none of them and says which it holds. A
-// stale entry the hub holds leaves the outbox quietly (it was sent; its row's state is the
-// sender's view); one it doesn't, or every stale one with the hub down, is removed unsent with
+// sends the entries sent within KEEP_MS in one `messages.sync` through viaHub, stamping
+// `syncedAt` on each the hub answers it accepted (its row may later be taken and deleted),
+// and naming the unstamped ones sent over KEEP_MS ago as `check`: the hub inserts none of them
+// and says which it holds. A stale entry stamped synced, or one the hub holds, leaves the
+// outbox quietly (it was sent; its row's state is the sender's view); any other (with the hub
+// down: every unstamped one) is removed unsent with
 // one log line and a drop notice filed in the sender's mailbox when its project has a checkout
 // here, else a line saying it can't (direct-messaging slice 9). With no entries it calls
 // nothing. The sync goes through viaHub (the claims'
@@ -188,6 +191,7 @@ export function drain({
 } = {}) {
   const box = dir ?? outboxDir(env);
   const live = [];
+  /** @type {any[]} */
   const stale = [];
   for (const r of entries({ dir: box })) {
     const sent = Date.parse(r.sentAt);
@@ -195,10 +199,15 @@ export function drain({
     else live.push(r);
   }
   if (!live.length && !stale.length) return { sent: true };
-  /** Drop the stale entries the hub doesn't hold (HELD), each with its notice; remove the rest. */
+  // An entry stamped `syncedAt` reached the hub: its row may be taken and deleted since.
+  const unstamped = stale.filter((s) => !s.syncedAt);
+  /**
+   * Remove the stale entries: quietly those stamped synced and those the hub holds (HELD);
+   * the rest (every unstamped one with the hub down: HELD empty) each with its notice.
+   */
   const expire = (/** @type {Set<string>} */ held) => {
     for (const r of stale) {
-      if (!held.has(r.id)) {
+      if (!r.syncedAt && !held.has(r.id)) {
         fileExpiryNotice(r, { log, now, env, checkoutOf });
         log(
           `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt}: dropped from the outbox, unsent`,
@@ -208,16 +217,30 @@ export function drain({
     }
   };
   const call = hub ?? defaultHub(env);
-  const r = viaHub(() => call("messages.sync", { entries: live, check: stale.map((s) => s.id) }), {
-    log,
-    dir: stateDir ?? dirname(box),
-    now,
-    kind: "messages",
-  });
+  const r = viaHub(
+    () =>
+      call("messages.sync", {
+        entries: live.map(({ syncedAt: _synced, ...e }) => e),
+        check: unstamped.map((s) => s.id),
+        accepted: true,
+      }),
+    {
+      log,
+      dir: stateDir ?? dirname(box),
+      now,
+      kind: "messages",
+    },
+  );
   const done = (/** @type {{ down: boolean, result?: any }} */ r) => {
     expire(new Set(r.down ? [] : (r.result?.held ?? [])));
     if (r.down) return /** @type {DrainResult} */ ({ sent: false, down: true });
-    for (const id of r.result?.taken ?? []) remove(box, id);
+    const taken = new Set(r.result?.taken ?? []);
+    const accepted = new Set(r.result?.accepted ?? []);
+    // Stamped one by one (put's atomic rename): only those the hub says it accepted.
+    for (const e of live)
+      if (accepted.has(e.id) && !taken.has(e.id) && !e.syncedAt)
+        put({ ...e, syncedAt: new Date(now).toISOString() }, { dir: box });
+    for (const id of taken) remove(box, id);
     return /** @type {DrainResult} */ ({ sent: true });
   };
   return typeof (/** @type {any} */ (r)?.then) === "function" ? Promise.resolve(r).then(done) : done(r);
