@@ -98,6 +98,7 @@
 // happens even when the session that started the job has gone.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
 import {
   closeSync,
   existsSync,
@@ -117,9 +118,21 @@ import { fileURLToPath } from "node:url";
 import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.mjs";
 import { parseAt, tick } from "./job-tick.mjs";
 import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mjs";
-// The tooling run's record (tooling-record.mjs, which reads the config): absent where
-// only the job modules are copied (the dispatch fixture), and then nothing records.
-const toolingRecord = await import("./tooling-record.mjs").catch(() => null);
+const require = createRequire(import.meta.url);
+/**
+ * The tooling run's record (tooling-record.mjs, which reads the config), loaded when a
+ * command job starts: null where only the job modules are copied (the dispatch fixture),
+ * and then nothing records. Required, not imported at the top: context.mjs requires the
+ * job modules, which a top-level await would refuse.
+ * @returns {typeof import("./tooling-record.mjs") | null}
+ */
+const toolingRecordModule = () => {
+  try {
+    return require("./tooling-record.mjs");
+  } catch {
+    return null;
+  }
+};
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
@@ -692,7 +705,8 @@ function runCommand(id, env, dir, log, record, close) {
   };
   // The project's tooling tests (or check) as a job: their end records what they passed,
   // by the worktree's tree, for land's tooling gate (tooling-record.mjs, RISA-2374).
-  const tooling = record.watch ? null : (toolingRecord?.toolingRunStart(record.cmd, record.cwd, env) ?? null);
+  const toolingRecord = record.watch ? null : toolingRecordModule();
+  const tooling = toolingRecord?.toolingRunStart(record.cmd, record.cwd, env) ?? null;
   const child = spawn(record.cmd[0], record.cmd.slice(1), {
     cwd: record.cwd,
     detached: true,
