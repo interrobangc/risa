@@ -33,7 +33,13 @@
 //         - a moved asks folder's sent ask files (asks-import.mjs clearableAsks:
 //           marked moved over a day ago, no stray waiting), one finding for the
 //           folder; `--yes` deletes those the hub holds (clearSentAsks), never
-//           archive/, the outage queue or the mark.
+//           archive/, the outage queue or the mark;
+//         - a release folder (v<major>.<minor>.<patch> in the releases folder) that
+//           nothing uses: not in the keep set (the risa link, a configured project's
+//           worktree's pin, the watchdog job, a live session's release, a process's
+//           folder or command line), not among the newest RELEASE_KEEP by version, and
+//           clean; a worktree goes with `git worktree remove --force` in its owning
+//           clone, a clone's folder is deleted. With the keep set unknown, none goes.
 //   ask   reported only (one `ask --report`):
 //         - a live session whose worktree is gone or whose branch landed in dev
 //           (it looks finished: ask it, then the user closes it);
@@ -54,7 +60,8 @@
 //   kept  a safe candidate held back, with why: a dirty worktree, one with
 //         something running, a plan worktree with a live session, a detached
 //         plan checkout whose plans aren't saved (or can't be read), a ticket
-//         just taken, finished items of a topic with a prd/ worktree.
+//         just taken, finished items of a topic with a prd/ worktree, a release
+//         in use or unclean, every release while the keep set is unknown.
 //
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
 // `reclaim --yes`), the main checkout, an unmerged branch, a session itself.
@@ -69,6 +76,10 @@ export const HANG_LOG_DAYS = 7;
 export const CI_REF_SECS = 86400;
 /** A session's temp folder may go once nothing in it changed for this long. */
 export const SESSION_TMP_SECS = 86400;
+/** The newest releases by version, always kept. */
+export const RELEASE_KEEP = 8;
+/** The release folders' names: nothing Risa makes is named otherwise. */
+export const RELEASE_NAME = /^v\d+\.\d+\.\d+$/;
 /** Item statuses `backlog archive` moves out. */
 export const ARCHIVABLE = ["landed", "staging", "live", "dropped"];
 /** The long-lived branches tidy never lists: the trunk and the protected ones (dev, main, staging here). */
@@ -112,6 +123,20 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {number|null} [pid]
  * @property {number|null} [ageSecs]
  *
+ * @typedef {object} TidyRelease
+ * @property {string} name              its folder's name, v<major>.<minor>.<patch>
+ * @property {string} path
+ * @property {boolean} worktree         a worktree (its .git a file), else a clone
+ * @property {string} [owner]           a worktree's owning clone
+ * @property {boolean} clean            its git status is empty
+ * @property {string} [unclean]         why it isn't clean (changes, no .git, a status that can't be read)
+ *
+ * @typedef {object} TidyReleases
+ * @property {string} dir               the releases folder
+ * @property {TidyRelease[]} folders
+ * @property {{ name: string, why: string }[]} keep   the folders in use, each with why
+ * @property {string} [unknown]         why the keep set is unknown: every release stays
+ *
  * @typedef {object} TidyFacts
  * @property {TidyWorktree[]} [worktrees]
  * @property {TidySession[]} [sessions]
@@ -141,8 +166,9 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {{ root: string, dirs: { name: string, path: string, ageSecs: number, live?: boolean }[], skipped?: string }} [sessionTmp]
  *   the sessions' temp folders unchanged past SESSION_TMP_SECS (tidy-cli.mjs collectSessionTmp);
  *   skipped: why liveness wasn't read
+ * @property {TidyReleases} [releases]   the release folders and what uses them (tidy-cli.mjs collectReleases)
  *
- * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[], kept?: string[] }} Finding
+ * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[], kept?: string[], owner?: string }} Finding
  */
 
 /**
@@ -419,7 +445,49 @@ export function tidy(facts) {
       how: `look for it in ${toolCmd.prd} asks; if it is not there, file it again with ${toolCmd.prd} ask; then delete the file`,
     });
 
+  releaseFindings(facts.releases, safe, kept);
+
   return { safe, ask, kept };
+}
+
+/**
+ * The release rule: with the keep set unknown every release stays; else one not in
+ * the keep set, not among the newest RELEASE_KEEP by version and clean is safe.
+ * @param {TidyReleases | undefined} r @param {Finding[]} safe @param {Finding[]} kept
+ */
+function releaseFindings(r, safe, kept) {
+  const folders = (r?.folders ?? []).filter((f) => RELEASE_NAME.test(f.name));
+  if (!r || !folders.length) return;
+  if (r.unknown) {
+    kept.push({
+      kind: "release",
+      target: `${folders.length} release${folders.length === 1 ? "" : "s"} in ${r.dir}`,
+      why: `not checked: ${r.unknown}`,
+    });
+    return;
+  }
+  const num = (/** @type {string} */ n) => n.slice(1).split(".").map(Number);
+  const byVersion = [...folders].sort((a, b) => {
+    const [x, y] = [num(a.name), num(b.name)];
+    return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
+  });
+  const newest = new Set(byVersion.slice(0, RELEASE_KEEP).map((f) => f.name));
+  for (const f of byVersion) {
+    if (newest.has(f.name)) continue;
+    const uses = r.keep.filter((k) => k.name === f.name).map((k) => k.why);
+    if (uses.length) kept.push({ kind: "release", target: f.name, why: `in use: ${uses.join("; ")}` });
+    else if (!f.clean)
+      kept.push({ kind: "release", target: f.name, why: `unused, but ${f.unclean ?? "it isn't clean"}` });
+    else
+      safe.push({
+        kind: "release",
+        target: f.name,
+        why: `unused, older than the newest ${RELEASE_KEEP}`,
+        how: f.worktree ? "git worktree remove --force, in its clone" : "delete the folder",
+        path: f.path,
+        ...(f.worktree && f.owner ? { owner: f.owner } : {}),
+      });
+  }
 }
 
 /** The lists as text, for the terminal. */
