@@ -283,7 +283,7 @@
     "loops/land-idle.test.mjs": 0,
     "loops/land-install-log.test.mjs": 1.2,
     "loops/land-journal.test.mjs": 0,
-    "loops/land-migrations.test.mjs": 0.8,
+    "loops/landing/land-migrations.test.mjs": 0.8,
     "loops/land-queue-finish.test.mjs": 28,
     "loops/land-queue-hot.test.mjs": 46.3,
     "loops/land-queue-land.test.mjs": 81.5,
