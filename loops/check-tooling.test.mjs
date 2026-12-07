@@ -15,6 +15,7 @@ import {
   usageChange,
 } from "./check-tooling.mjs";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
+import { cappedImporters } from "./importer-tests.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
@@ -555,6 +556,37 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     expect(repoDiff({ "loops/prd.sh": bare }, { "loops/prd.sh": arm })).toEqual({
       mode: "narrow",
       tests: ["loops/queue.test.mjs"],
+    });
+  });
+});
+
+// RISA-2416: direct-messaging-1 changed loops/hub-ops.mjs (35 importers), loops/usage.ts
+// and loops/db-cli.mjs: 46 direct importers together, past the cap of 40, so the slice
+// check dropped them all, store/db-cutover-messages.test.mjs among them.
+describe("the slice check's direct importers past its cap (RISA-2416)", () => {
+  const TESTS = [
+    { file: "loops/store/db-cutover-messages.test.mjs", text: 'import { OPS } from "../hub-ops.mjs";\n' },
+    { file: "loops/hub-messages.test.mjs", text: 'import { OPS } from "./hub-ops.mjs";\n' },
+    { file: "loops/help.test.mjs", text: 'import { USAGE } from "./usage.ts";\n' },
+    ...["a", "b", "c"].map((n) => ({
+      file: `loops/${n}.test.mjs`,
+      text: 'import { tempDir } from "./test-temp.mjs";\n',
+    })),
+    { file: "loops/other.test.mjs", text: 'import { o } from "./other.mjs";\n' },
+  ];
+  const changed = ["loops/hub-ops.mjs", "loops/usage.ts", "loops/test-temp.mjs"];
+
+  it("keeps a subfolder test of a module under the cap when the sum passes it, dropping only a widely imported one's", () => {
+    expect(diffTests(["loops/hub-ops.mjs"], TESTS, { guards: [] }).tests).toContain(
+      "loops/store/db-cutover-messages.test.mjs",
+    );
+    expect(cappedImporters(changed, TESTS, 2)).toEqual({
+      tests: [
+        "loops/help.test.mjs",
+        "loops/hub-messages.test.mjs",
+        "loops/store/db-cutover-messages.test.mjs",
+      ],
+      dropped: 3,
     });
   });
 });
