@@ -58,9 +58,6 @@ use_node || true
 if [[ ${1:-} == --route && $# -ge 2 ]]; then shift 2; fi
 cmd=${1:-help}; (($#)) && shift
 case $cmd in
-  # The project's dev server, through the config's hook.
-  serve) serve_stack "$@"; exit $? ;;
-  dev-sync) (($# <= 1)) || die "dev-sync: at most one branch name"; dev_sync "${1:-}" ;;
   plan)
     # --model <m> (or --model=<m>), anywhere: this one session's model, passed to claude --model
     # (default: $agent_model, opus; a topic's planner on Fable when its row is flagged design-fable).

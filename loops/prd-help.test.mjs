@@ -355,8 +355,9 @@ describe("the short list", () => {
 
   it("keeps each bash command's lines byte for byte", () => {
     const bash = routes.filter((r) => r.kind === "bash").map((r) => r.name);
-    expect(bash.sort()).toEqual(Object.keys(BASH_BEFORE).sort());
-    for (const w of bash)
+    // A converted command leaves the bash entries but keeps its lines pinned here.
+    expect(bash.filter((w) => !(w in BASH_BEFORE))).toEqual([]);
+    for (const w of Object.keys(BASH_BEFORE))
       expect(commandUsage(SAMPLE_NAMES, w), w).toBe(
         `${BASH_BEFORE[/** @type {keyof typeof BASH_BEFORE} */ (w)].join("\n")}\n`,
       );
