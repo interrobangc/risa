@@ -4,6 +4,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **Messages addressed to a session:** `risa message <project> "<text>" --to <name>` addresses the project's backlog session, its coordinator or a session by name (`console` and `risa` refused): on this machine `--to backlog` files in the backlog session's own folder, never the coordinator's mailbox; through the store the name rides in the message's `session`. A project's config name now reaches its store name's mailbox, and the help names the 2000-character limit. A project does nothing. (RISA-1564, RISA-1810, RISA-1977, RISA-1839, RISA-1815, RISA-1833)
 - **Message keys on the hub:** `risa db keys --replace <machine> --key <public key>` replaces a machine's published message key; the hub gains the message protocol's columns, the `machine_keys` table and the read views `fleet_read.console_replies` and `fleet_read.console_activity` (`risa db migrate`). (RISA-1302)
 
 ## v0.15.1

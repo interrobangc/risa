@@ -1512,10 +1512,10 @@ describe("the hook's console messages for a session's own mailbox", () => {
     writeFileSync(transcript, assistant(1, 40_000));
   });
 
-  it("finds a session's mailbox: the project's own for backlog and coordinator, its own folder for any other", () => {
-    expect(sessionMailbox(main, "backlog", {})).toBe(join(main, ".loops", ".messages"));
+  it("finds a session's mailbox: the project's own for coordinator, its own folder for backlog and any other", () => {
+    expect(sessionMailbox(main, "backlog", {})).toBe(join(main, ".loops", ".messages-to", "backlog"));
     expect(sessionMailbox(main, "coordinator", {})).toBe(join(main, ".loops", ".messages"));
-    expect(sessionMailbox(main, "backlog", { RISA_MESSAGES_DIR: "/x/mail" })).toBe("/x/mail");
+    expect(sessionMailbox(main, "coordinator", { RISA_MESSAGES_DIR: "/x/mail" })).toBe("/x/mail");
     expect(sessionMailbox(main, "prd-alpha", { RISA_MESSAGES_DIR: "/x/mail" })).toBe(
       join(main, ".loops", ".messages-to", "prd-alpha"),
     );
