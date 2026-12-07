@@ -175,6 +175,36 @@ describe("reply", () => {
 });
 
 describe("a named session's send and its reply", () => {
+  it("the tender answers a reply in its own folder, not the project mailbox's message of its id", () => {
+    const p = project(false);
+    const tender = { RISA_SESSION_NAME: "tender" };
+    const env = { ...p.env, ...tender };
+    const project_ = ownMailbox(p.main, env);
+    const own = sessionMailbox(p.main, "tender", env);
+    const mail = { from: { project: "other", machine: "beta", session: "coordinator" }, to: "sample" };
+    const earlier = createMessage(own, { ...mail, text: "an earlier one" });
+    expect(p.cli(["sample", "a fictional report", "--to", "backlog"], tender).status).toBe(0);
+    const [m] = listMessages(backlogMailbox(p.main));
+    expect(m.from.session).toBe("tender");
+    expect(p.cli(["--reply", m.id, "seen"], { RISA_SESSION_NAME: "backlog" }).status).toBe(0);
+    const answer = listMessages(own).find((x) => x.inReplyTo === m.id);
+    expect(answer?.id).toBe("m2");
+    // The project mailbox's m1 (the tender reads it too, PROJECT_READERS) clashes with earlier.
+    const theirs = createMessage(project_, { ...mail, text: "the project's" });
+
+    const r = p.cli(["--reply", "m2", "thanks"], tender);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(doneAt(own, "m2")).toEqual(expect.any(String));
+    expect(doneAt(project_, theirs.id)).toBeNull();
+    // m1 is in both folders: refused, neither done.
+    const both = p.cli(["--reply", earlier.id, "which?"], tender);
+    expect(both.status).not.toBe(0);
+    expect(both.stderr).toMatch(/both/);
+    expect(doneAt(project_, theirs.id)).toBeNull();
+    expect(doneAt(own, earlier.id)).toBeNull();
+  });
+
   it("carries the session as from.session, so the backlog's reply comes back to its folder", () => {
     const p = project(false);
     const sent = p.cli(["sample", "take the fictional fix", "--to", "backlog"]);
