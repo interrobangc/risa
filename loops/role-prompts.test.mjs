@@ -145,7 +145,7 @@ describe("prompt.sh task", () => {
   it("routes off-path questions to the coordinator, or an ask with none; no edits, no rotation, no flavor", () => {
     const { code, out } = run("task");
     expect(code).toBe(0);
-    expect(out).toContain('`risa message sample "<text>"`');
+    expect(out).toContain('`risa message sample --to coordinator "<text>"`');
     expect(out).toContain("`coordinator: none`");
     expect(out).toContain("`risa ask --topic ship-v1 --question");
     expect(out).toContain("No file edits");

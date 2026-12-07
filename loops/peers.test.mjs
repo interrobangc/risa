@@ -288,7 +288,7 @@ describe("the backlog prompt's peer rule", () => {
     expect(r.status).toBe(0);
     const line = r.stdout.split("\n").find((l) => l.startsWith("- **Peers**")) ?? "";
     expect(line).toContain(`**alpha-app** (home: this machine, main checkout \`${alpha}\`)`);
-    expect(line).toContain('`risa message <project> "<text>"`');
+    expect(line).toContain('`risa message <project> --to backlog "<text>"`');
     expect(line).toContain("ListAgents, which lists other machines' sessions too");
     expect(line).toContain("only for a project the store doesn't know and that has no checkout here");
     expect(line).toContain("told when a fix is deployed");

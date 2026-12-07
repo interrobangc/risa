@@ -220,13 +220,11 @@ describe("orchestrator", () => {
 
   it("falls back to the mailbox when a check-in SendMessage fails, in every variant (RISA-1457)", () => {
     const fallback =
-      /A SendMessage to a project session \(the coordinator or the backlog session\) that fails, with any error \(`session is not active` included\), is never dropped: send the same text again with `pnpm prd message \S+ "<text>"`, which waits in its mailbox/;
+      /goes by `pnpm prd message \S+ --to <backlog\|coordinator\|session> "<text>"`.*one that fails, with any error \(`session is not active` included\), is never dropped: send the same text by that command/;
     for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
       const out = ok("orchestrator", "T", ...flags);
       expect(out).toMatch(fallback);
-      expect(out).toMatch(
-        /With none there \(it is reopening\), or when that SendMessage fails \(any error, a 409 `session is not active` included\), send them with `pnpm prd message \S+ "<choice and recommendation>"`/,
-      );
+      expect(out).toMatch(/`pnpm prd message \S+ --to backlog "<choice and recommendation>"`/);
     }
     // The backlog session SendMessages the coordinator: the same rule, in its opening (role-lines).
     expect(ok("backlog")).toMatch(fallback);
@@ -239,7 +237,9 @@ describe("orchestrator", () => {
     expect(coordinatorLine).toContain("holds the user sets or lifts in conversation");
     expect(coordinatorLine).toContain("check none is open on the same fault");
     expect(ok("coordinator")).toContain("acknowledge each with the report's id");
-    expect(ok("coordinator")).toContain("tell the backlog session in a line by SendMessage first");
+    expect(ok("coordinator")).toMatch(
+      /tell the backlog session in a line \(`pnpm prd message \S+ --to backlog`\) first/,
+    );
   });
 
   it("runs the status trim after each landing, in every variant (B-598)", () => {
@@ -521,7 +521,7 @@ describe("orchestrator", () => {
       expect(out).toContain("drop a line the user has since overridden. Those lines are the user's word");
       const checkIn =
         out.split("\n").find((l) => l.startsWith("- **Check in with the backlog session**")) ?? "";
-      expect(checkIn).toMatch(/Find it with ListAgents by `backlog \([a-z0-9-]+\)` in its name/);
+      expect(checkIn).toMatch(/find it with ListAgents by `backlog \([a-z0-9-]+\)` in its name/);
       // The folder name stays the fallback for a session started before names were qualified.
       expect(checkIn).toMatch(/named after the main checkout's folder, `[a-z0-9-]+-<n>`/);
       expect(checkIn).not.toContain("not its captain");
@@ -763,8 +763,8 @@ describe("sending failures back", () => {
       "the tier `pnpm prd tier` proposes (it prints the tier and why) unless you have a reason",
     );
     expect(out).toContain("run `pnpm prd ci blame`");
-    expect(out).toContain(
-      "to the agent whose slice it names (SendMessage), with the failing tests and the run link",
+    expect(out).toMatch(
+      /to the agent whose slice it names \([^)]*\), with the failing tests and the run link/,
     );
     expect(out).toContain("an agent idle past an hour, gets a fresh fix agent in that slice's worktree");
     expect(out).toContain("run `pnpm prd rm T-<n>` then, not at the merge");
@@ -838,8 +838,8 @@ describe("waiting on a check", () => {
     expect(out).toContain(
       "When `pnpm prd slice` prints `started headless`, that slice runs in a session of its own: spawn no agent for it.",
     );
-    expect(out).toContain(
-      "its nudge is a SendMessage to the name the watch prints, its restart `pnpm prd slice T <n> --restart`",
+    expect(out).toMatch(
+      /its nudge is `pnpm prd message \S+ --to slice-T-<n> "<text>"`.*, its restart `pnpm prd slice T <n> --restart`/,
     );
     expect(out).toContain("**handoff:** read it with `pnpm prd watch T --handoff <n>`");
   });
@@ -1372,7 +1372,7 @@ describe("plan and backlog", () => {
   it("backlog relays a directive for a running topic to its orchestrator, quoted and dated", () => {
     const text = guideAll();
     const relay = text.split("\n").find((l) => l.startsWith("- **A directive for a running topic**")) ?? "";
-    expect(relay).toContain("relay it to that orchestrator with SendMessage");
+    expect(relay).toMatch(/relay it to that orchestrator with `pnpm prd message \S+ --to prd-<topic>/);
     expect(relay).toContain("as a _From the user_ line: the user's words quoted, dated, never paraphrased");
     expect(relay).toContain("records them in its _Status_ as the user's word");
     expect(text).toContain("Never open a tab yourself");
@@ -1890,7 +1890,9 @@ describe("hotfix", () => {
 
     it("one an orchestrator started sends its questions to that orchestrator", () => {
       const text = started("orchestrator");
-      expect(text).toContain("goes to the orchestrator that started it (SendMessage), else the coordinator");
+      expect(text).toMatch(
+        /goes to the orchestrator that started it \(`pnpm prd message \S+ --to prd-<its topic> "<text>"`\), else the coordinator/,
+      );
       expect(text).not.toContain("PR or local?");
     });
 
