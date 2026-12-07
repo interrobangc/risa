@@ -113,6 +113,16 @@ describe("line-limit.mjs follow-ups", () => {
   });
 });
 
+describe("line-limit.mjs errors", () => {
+  it("prints an error that isn't git's as its own, not as a git failure", () => {
+    const { repo, base, head } = repoWith({}, { "risa.json": "{}\n", ".risa/config.json": "{}\n" });
+    const r = run(repo, "follow-ups", "--base", base, "--head", head, "--repo", repo);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("two project configs");
+    expect(r.stderr).not.toContain("git failed");
+  });
+});
+
 describe("fileSplits", () => {
   /** fileSplits on a repo pushing loops/a.mjs past the limit, the backlog holding ITEMS. */
   const splitWith = (items) => {

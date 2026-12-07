@@ -255,8 +255,14 @@ if (isMain(import.meta.url)) {
       code = 2;
     }
   } catch (e) {
-    const err = /** @type {{ stderr?: string, message?: string }} */ (e);
-    console.error(`lines check: git failed: ${String(err.stderr || err.message || "").trim()}`);
+    const err = /** @type {{ stderr?: string, status?: number | null, message?: string }} */ (e);
+    // Only a failed git call (execFileSync's error) carries a status or stderr.
+    const fromGit = err.status !== undefined || err.stderr !== undefined;
+    console.error(
+      fromGit
+        ? `lines check: git failed: ${String(err.stderr || err.message || "").trim()}`
+        : `lines check: ${err.message}`,
+    );
     code = 2;
   }
   process.exit(code);
