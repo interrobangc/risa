@@ -69,7 +69,7 @@ import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
  * ships into it (a cutover refuses while it isn't a version), so no cutover runs before a
  * release signs messages (the user, a1648; RISA-2537).
  */
-export const FIRST_MESSAGES_RELEASE = "unreleased";
+export const FIRST_MESSAGES_RELEASE = "0.16.0";
 
 /**
  * The first release that reads digests, machine records and answers on the hub: the word
