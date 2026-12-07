@@ -405,7 +405,7 @@ describe("the pickup of session-addressed messages", () => {
     expect(existsSync(sessionMailbox(main, "prd-beta"))).toBe(false);
   });
 
-  it("on the hub: copies the live session's row, stamps the old one taken uncopied, leaves the rest untaken", () => {
+  it("on the hub: copies the live session's row, drops the old one uncopied, leaves the rest untaken", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");
     const at = (ago) => new Date(now - ago).toISOString();
     const { privateKey } = generateKeyPairSync("ed25519");
@@ -428,6 +428,8 @@ describe("the pickup of session-addressed messages", () => {
     const hub = (op, args) => {
       calls.push([op, args]);
       if (op === "keys.get") return { keys: { "mac-b": publicKeyOf(privateKey) } };
+      // Dropped before: no notice (message-drops.test.mjs sends one).
+      if (op === "messages.drop") return { dropped: false };
       return op === "messages.untaken" ? { records: rows } : { taken: args.ids.length };
     };
     const lines = [];
@@ -442,9 +444,10 @@ describe("the pickup of session-addressed messages", () => {
       live: new Set(["prd-alpha"]),
       now,
     });
-    expect(r.removed).toEqual(["r-alpha", "r-backlog", "r-old"]);
+    expect(r.removed).toEqual(["r-alpha", "r-backlog"]);
     expect(r.dropped).toEqual(["r-old"]);
-    expect(calls.at(-1)).toEqual(["messages.taken", { ids: ["r-alpha", "r-backlog", "r-old"] }]);
+    expect(calls.find(([op]) => op === "messages.drop")?.[1]).toMatchObject({ id: "r-old" });
+    expect(calls.at(-1)).toEqual(["messages.taken", { ids: ["r-alpha", "r-backlog"] }]);
     expect(
       listMessages(sessionMailbox(main, "prd-alpha"), { now }).map((m) => [
         m.storeId,

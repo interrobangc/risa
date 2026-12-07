@@ -6,17 +6,23 @@
 //
 // put(record, { dir }) writes one file per message id (a temp file renamed into place).
 // entries({ dir }) reads them, oldest sent first. drain({ dir, hub, log, now, env }) first
-// removes, unsent, the entries sent over KEEP_MS ago (one log line each); with none left it
+// removes, unsent, the entries sent over KEEP_MS ago (one log line each, and a drop notice
+// filed in the sender's mailbox when its project has a checkout here, else a line saying it
+// can't: direct-messaging slice 9); with none left it
 // calls nothing; else it sends the rest in one `messages.sync` through viaHub (the claims'
 // degraded mode: its state file is the folder above the outbox, ~/.risa), which inserts
 // those the hub lacks (a lost hub's too), and removes the entries the hub says are taken.
-// It returns { sent: true }, or { sent: false, down: true } when the hub can't serve.
+// It returns { sent: true }, or { sent: false, down: true } when the hub can't serve (a
+// promise of it when the hub call returns one).
 //
 // The id is the one loops/messages.mjs newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config.mjs";
 import { cacheDir, defaultHub, defaultLog, viaHub } from "./live-backend.mjs";
+import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
+import { MessageError, createMessage, dropNotice, mailboxDir, sessionMailbox } from "./messages.mjs";
 
 /** The outbox's folder name, under the cache folder. */
 export const OUTBOX = "outbox";
@@ -89,19 +95,99 @@ export function entries({ dir = outboxDir() } = {}) {
 const remove = (dir, id) => gone(join(dir, fileOf(id)));
 
 /**
- * Send the outbox to the hub: stale entries dropped first, the rest in one messages.sync,
- * the taken ones removed.
- * @param {{ dir?: string, stateDir?: string, hub?: (op: string, args?: any) => any,
- *   log?: (line: string) => void, now?: number, env?: NodeJS.ProcessEnv }} [opts]
- *   STATEDIR: viaHub's state folder (default: the outbox's parent, ~/.risa)
- * @returns {{ sent: true } | { sent: false, down: true }}
+ * The main checkout of the project whose store name is PROJECT on this machine: the machine
+ * config's repo whose config names it (the checkouts the peers list gives, loops/peers.mjs,
+ * the asking repo's own included), else null. A repo whose config won't load is passed over.
+ * @param {string} project @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | null}
  */
-export function drain({ dir, stateDir, hub, log = defaultLog, now = Date.now(), env = process.env } = {}) {
+export function checkoutHere(project, env = process.env) {
+  const machine = loadMachineConfig({ env });
+  for (const repo of machine?.repos ?? []) {
+    try {
+      const { config } = loadConfig({ path: configIn(repo.path) ?? join(repo.path, CONFIG_NAME), env });
+      if (storeNameOf(config) === project) return repo.path;
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+    }
+  }
+  return null;
+}
+
+/**
+ * The notice for outbox record R dropped unsent (messages.mjs dropNotice), filed in its
+ * sender's mailbox here: the sender project's checkout (CHECKOUTOF), its session's own folder
+ * (sessionMailbox; none, or `coordinator`: the project mailbox). No checkout here, a session
+ * name the mailbox refuses or a record naming no sender: one LOG line saying no notice is
+ * filed. A dropped notice makes none (dropNotice logs).
+ * @param {any} r @param {{ log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
+ *   checkoutOf: (project: string, env: NodeJS.ProcessEnv) => string | null }} opts
+ */
+function fileExpiryNotice(r, { log, now, env, checkoutOf }) {
+  if (typeof r.from?.project !== "string" || typeof r.from?.machine !== "string") {
+    log(`fleet: no notice for message ${r.id}: its record names no sender`);
+    return;
+  }
+  const reason = `the hub didn't take it within 7 days, so this machine's outbox dropped it, unsent`;
+  const notice = dropNotice(r, reason, { project: r.from.project, machine: r.from.machine, now, log });
+  if (!notice) return;
+  let main;
+  try {
+    main = checkoutOf(notice.to, env);
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    log(`fleet: no notice for message ${r.id}: the machine config doesn't load (${e.problems.join("; ")})`);
+    return;
+  }
+  if (!main) {
+    log(`fleet: no notice for message ${r.id}: ${notice.to} has no checkout on this machine`);
+    return;
+  }
+  try {
+    // An empty env: `coordinator`'s folder is that project's mailbox, never RISA_MESSAGES_DIR.
+    const box = notice.session ? sessionMailbox(main, notice.session, {}) : mailboxDir(main);
+    createMessage(box, {
+      from: notice.from,
+      to: notice.to,
+      text: notice.text,
+      sentAt: notice.sentAt,
+      storeId: notice.id,
+      session: notice.session ?? null,
+      inReplyTo: notice.inReplyTo,
+      now,
+    });
+  } catch (e) {
+    if (!(e instanceof MessageError)) throw e;
+    log(`fleet: no notice for message ${r.id}: ${e.message}`);
+  }
+}
+
+/**
+ * Send the outbox to the hub: stale entries dropped first, each with its notice (filed
+ * here, fileExpiryNotice), the rest in one messages.sync, the taken ones removed. A hub
+ * call that returns a promise (the pickup's) makes the result one.
+ * @param {{ dir?: string, stateDir?: string, hub?: (op: string, args?: any) => any,
+ *   log?: (line: string) => void, now?: number, env?: NodeJS.ProcessEnv,
+ *   checkoutOf?: (project: string, env: NodeJS.ProcessEnv) => string | null }} [opts]
+ *   STATEDIR: viaHub's state folder (default: the outbox's parent, ~/.risa); CHECKOUTOF: a
+ *   project's checkout here (default checkoutHere)
+ * @returns {DrainResult | Promise<DrainResult>}
+ */
+export function drain({
+  dir,
+  stateDir,
+  hub,
+  log = defaultLog,
+  now = Date.now(),
+  env = process.env,
+  checkoutOf = checkoutHere,
+} = {}) {
   const box = dir ?? outboxDir(env);
   const live = [];
   for (const r of entries({ dir: box })) {
     const sent = Date.parse(r.sentAt);
     if (Number.isNaN(sent) || now - sent > KEEP_MS) {
+      fileExpiryNotice(r, { log, now, env, checkoutOf });
       remove(box, r.id);
       log(
         `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt}: dropped from the outbox, unsent`,
@@ -116,7 +202,12 @@ export function drain({ dir, stateDir, hub, log = defaultLog, now = Date.now(), 
     now,
     kind: "messages",
   });
-  if (r.down) return { sent: false, down: true };
-  for (const id of r.result?.taken ?? []) remove(box, id);
-  return { sent: true };
+  const done = (/** @type {{ down: boolean, result?: any }} */ r) => {
+    if (r.down) return /** @type {DrainResult} */ ({ sent: false, down: true });
+    for (const id of r.result?.taken ?? []) remove(box, id);
+    return /** @type {DrainResult} */ ({ sent: true });
+  };
+  return typeof (/** @type {any} */ (r)?.then) === "function" ? Promise.resolve(r).then(done) : done(r);
 }
+
+/** @typedef {{ sent: true } | { sent: false, down: true }} DrainResult */
