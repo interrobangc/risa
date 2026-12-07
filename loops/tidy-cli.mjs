@@ -11,7 +11,8 @@
 //            `.result.json` in the jobs dir), backlog archive for finished items, a moved
 //            asks folder's sent ask files the hub holds (asks-import.mjs clearSentAsks: a
 //            running move or a hub that can't be read leaves them, not a failure); a dead
-//            lease only through lease.sh's takeover, which keeps one retaken since), then
+//            lease only through lease.sh's takeover, which keeps one retaken since; an
+//            unused release: removeRelease), then
 //            file the ask list with `ask --report` (none when it's empty)
 //
 // Reading runs git, the hooks' read-only forms (stackEngine status, stackReady,
@@ -27,11 +28,22 @@
 // each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
 // (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
-// .loops/.asks) is sorted by clearableAsks, which reads no hub.
+// .loops/.asks) is sorted by clearableAsks, which reads no hub. The release folders
+// (RISA_RELEASES_DIR, else ~/.risa/releases) and what keeps them come from
+// collectReleases.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { quarantineLines } from "../ci/ci-lists.mjs";
@@ -48,15 +60,18 @@ import {
   processTable,
   readRecords,
 } from "./sessions.mjs";
-import { SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
+import { RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
-import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
+import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
 import { ageOf, jobsDir, runnerAlive } from "./job.mjs";
 import { oldJobFiles } from "./job-tick.mjs";
 import { workAlive } from "./job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
-import { machineRepos } from "./link-check.mjs";
+import { binLink, machineRepos, releasesDir } from "./link-check.mjs";
+import { loadMachineConfig } from "./machine.mjs";
+import { pinIn } from "./pin.mjs";
+import { jobToolOf, where } from "./dispatch/autostart.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -420,6 +435,231 @@ export function collectSessionTmp({ main, env = process.env, now = Date.now() })
   return { root, dirs };
 }
 
+const messageOf = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+/** Whether PATH exists, a dangling link included. */
+const lexists = (/** @type {string} */ path) => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** One release folder's facts: worktree or clone, its owning clone, whether it is clean. */
+function releaseFolder(/** @type {string} */ name, /** @type {string} */ path) {
+  /** @type {import("./tidy.mjs").TidyRelease} */
+  const f = { name, path, worktree: false, clean: false };
+  try {
+    f.worktree = !lstatSync(join(path, ".git")).isDirectory();
+  } catch {
+    // A removal stopped part-way can leave the folder without its .git.
+    return { ...f, unclean: "it has no .git, so its state can't be read" };
+  }
+  if (f.worktree) {
+    const common = git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    if (!common.ok || !common.out) return { ...f, unclean: "its owning clone can't be read" };
+    f.owner = basename(common.out) === ".git" ? dirname(common.out) : common.out;
+  }
+  const status = git(path, ["status", "--porcelain"]);
+  if (!status.ok) return { ...f, unclean: "its git status can't be read" };
+  if (status.out) return { ...f, unclean: "it has uncommitted changes" };
+  return { ...f, clean: true };
+}
+
+/**
+ * The keep set: the release folders (by name) something on the machine uses, each
+ * with why; `unknown` when any reading failed, so none is removed. DIR: the releases
+ * folder; MAIN: this project's main checkout; CWDS: processCwds' reading (null: failed);
+ * PROCS: processTable's (null: failed).
+ * @param {{ main: string, env: Record<string, string | undefined>, now: number, dir: string,
+ *   cwds: { pid: number, cwd: string }[] | null, procs: Map<number, { ppid: number, args: string }> | null }} o
+ * @returns {{ keep: { name: string, why: string }[], unknown?: string }}
+ */
+function releaseKeep({ main, env, now, dir, cwds, procs }) {
+  /** @type {{ name: string, why: string }[]} */ const keep = [];
+  const fail = (/** @type {string} */ unknown) => ({ keep, unknown });
+  const add = (/** @type {string | null} */ name, /** @type {string} */ why) => {
+    if (name) keep.push({ name: `v${name.replace(/^v/, "")}`, why });
+  };
+  let real = dir;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    // The folder was read just before; its own path still matches.
+  }
+  const prefixes = [...new Set([dir, real])];
+  /** The release folder PATH is inside, by name, or null. */
+  const inDir = (/** @type {string} */ path) => {
+    for (const d of prefixes)
+      if (path.startsWith(`${d}/`)) {
+        const name = path.slice(d.length + 1).split("/")[0];
+        return RELEASE_NAME.test(name) ? name : null;
+      }
+    return null;
+  };
+
+  // The risa link: a dangling one still names where it points.
+  const link = binLink(/** @type {NodeJS.ProcessEnv} */ (env));
+  if (link && lexists(link)) {
+    let to;
+    try {
+      to = realpathSync(link);
+    } catch {
+      try {
+        to = resolve(dirname(link), readlinkSync(link));
+      } catch (e) {
+        return fail(`the risa link ${link} can't be read (${messageOf(e)})`);
+      }
+    }
+    add(inDir(to), `the risa link ${link} runs it`);
+  }
+
+  // The installed watchdog job: no host or no job file is no job.
+  const job = (() => {
+    try {
+      return where(/** @type {NodeJS.ProcessEnv} */ (env));
+    } catch {
+      return null;
+    }
+  })();
+  if (job) {
+    let text = null;
+    try {
+      text = readFileSync(job.file, "utf8");
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+        return fail(`the watchdog job ${job.file} can't be read (${messageOf(e)})`);
+    }
+    const tool = text ? jobToolOf(job.kind, text) : null;
+    if (tool) add(inDir(tool), `the watchdog job runs it`);
+  }
+
+  // Every worktree's pin of each configured project (a lane branched before a bump
+  // keeps its older release); the releases' own worktrees skipped.
+  let machine;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch (e) {
+    return fail(`the machine config can't be read (${messageOf(e)})`);
+  }
+  const repos = [...new Set([main, ...(machine?.repos ?? []).map((r) => r.path)].filter(Boolean))];
+  for (const repo of repos) {
+    if (!existsSync(repo)) continue;
+    const listed = git(repo, ["worktree", "list", "--porcelain"]);
+    if (!listed.ok) return fail(`${repo}'s worktrees can't be listed`);
+    for (const l of lines(listed.out)) {
+      if (!l.startsWith("worktree ")) continue;
+      const wt = l.slice("worktree ".length);
+      if (inDir(wt) || !existsSync(wt)) continue;
+      let pin;
+      try {
+        if (inDir(realpathSync(wt))) continue;
+        const file = configIn(wt);
+        pin = file ? pinIn(file) : null;
+      } catch (e) {
+        return fail(`${wt}'s pin can't be read (${messageOf(e)})`);
+      }
+      if (pin) add(pin, `${wt} pins it`);
+    }
+  }
+
+  // Each live session's release, from its record.
+  const recordDirs = new Set([
+    env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
+    ...repos.map((r) => join(r, ".loops", ".sessions")),
+  ]);
+  for (const d of recordDirs) {
+    let records;
+    try {
+      records = readRecords(d);
+    } catch (e) {
+      return fail(`the session records in ${d} can't be read (${messageOf(e)})`);
+    }
+    for (const { name, record } of records) {
+      if (!isLive(record, processOf(record.pid ?? 0, now), now)) continue;
+      if (!record.release) return fail(`the live session ${name} records no release`);
+      add(String(record.release), `the live session ${name} started from it`);
+    }
+  }
+
+  // The processes: each one's working folder, and the folders its command line names.
+  if (!cwds) return fail("the processes' working folders can't be read (lsof failed)");
+  for (const c of cwds) add(inDir(c.cwd), `pid ${c.pid} works in it`);
+  if (!procs) return fail("the process list can't be read (ps failed)");
+  const escaped = (/** @type {string} */ d) => d.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
+  const named = prefixes.map((d) => new RegExp(`${escaped(d)}/(v\\d+\\.\\d+\\.\\d+)(?=/|\\s|$)`, "g"));
+  for (const [pid, p] of procs)
+    for (const re of named) for (const m of p.args.matchAll(re)) add(m[1], `pid ${pid} runs it`);
+  return { keep };
+}
+
+/**
+ * The release folders (v<major>.<minor>.<patch> in releasesDir; other names skipped)
+ * with their facts, and the keep set (releaseKeep). Undefined when there's no releases
+ * folder, and under Vitest without RISA_RELEASES_DIR: a test never reads the machine's.
+ * @param {{ main: string, env?: Record<string, string | undefined>, now?: number,
+ *   cwds: { pid: number, cwd: string }[] | null, procs: Map<number, { ppid: number, args: string }> | null }} o
+ * @returns {import("./tidy.mjs").TidyReleases | undefined}
+ */
+export function collectReleases({ main, env = process.env, now = Date.now(), cwds, procs }) {
+  if (env.VITEST && !env.RISA_RELEASES_DIR) return undefined;
+  const dir = releasesDir(env);
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return undefined;
+  }
+  const folders = names.sort().flatMap((name) => {
+    const path = join(dir, name);
+    try {
+      if (!RELEASE_NAME.test(name) || !lstatSync(path).isDirectory()) return [];
+    } catch {
+      return [];
+    }
+    return [releaseFolder(name, path)];
+  });
+  if (!folders.length) return { dir, folders, keep: [] };
+  return { dir, folders, ...releaseKeep({ main, env, now, dir, cwds, procs }) };
+}
+
+/**
+ * Removes the release folder F.path: a worktree (F.owner its clone) with `git worktree
+ * remove --force` then `git worktree prune`, both in the owning clone; a clone's folder
+ * deleted. "removed", "gone" (already gone, or gone after a failed removal: another
+ * tidy raced it), or "failed". GIT runs git in a folder (injectable for tests).
+ * @param {{ path?: string, owner?: string }} f
+ */
+export function removeRelease(
+  f,
+  {
+    git: gitIn = (/** @type {string} */ cwd, /** @type {string[]} */ args) =>
+      spawnSync("git", ["-C", cwd, ...args], { stdio: ["ignore", "inherit", "inherit"] }).status === 0,
+  } = {},
+) {
+  const path = f.path ?? "";
+  const there = () => lexists(path);
+  if (!path) return "failed";
+  if (!there()) {
+    if (f.owner && existsSync(f.owner)) gitIn(f.owner, ["worktree", "prune"]);
+    return "gone";
+  }
+  let ok = false;
+  if (f.owner) {
+    ok = gitIn(f.owner, ["worktree", "remove", "--force", path]);
+    if (existsSync(f.owner)) gitIn(f.owner, ["worktree", "prune"]);
+  } else
+    try {
+      rmSync(path, { recursive: true, force: true });
+      ok = true;
+    } catch (e) {
+      console.error(String(e));
+    }
+  if (ok && !there()) return "removed";
+  return there() ? "failed" : "gone";
+}
+
 /**
  * The facts tidy() sorts, for the main checkout MAIN. BASE: collectFacts' for
  * MAIN, when the caller already has it.
@@ -586,6 +826,7 @@ export function collectTidyFacts({
     } catch {
       procs = null;
     }
+  const releases = collectReleases({ main, env, now, cwds, procs });
   if (procs) {
     const name = claude ?? claudeName();
     // One lookup per pid: from the lsof sweep above when it worked, else each pid's own.
@@ -658,6 +899,7 @@ export function collectTidyFacts({
     planningLeaks,
     ...(sentAsks ? { sentAsks } : {}),
     sessionTmp: collectSessionTmp({ main, env, now }),
+    ...(releases ? { releases } : {}),
   };
 }
 
@@ -822,6 +1064,13 @@ function act(/** @type {ReturnType<typeof tidy>["safe"]} */ safe, /** @type {str
           for (const id of r.kept)
             if (!before.has(id)) console.log(`kept ${join(f.target, `${id}.json`)}: the hub doesn't hold it`);
         }
+        break;
+      }
+      case "release": {
+        // Gone already, or by a racing removal (another project's tidy): done.
+        const r = removeRelease(f);
+        if (r === "gone") console.log(`removed ${label} (already gone)`);
+        else step(label, () => r === "removed");
         break;
       }
       case "session-tmp":
