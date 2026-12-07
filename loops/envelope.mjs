@@ -18,6 +18,8 @@ import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "nod
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+/** @typedef {ReturnType<typeof createPrivateKey>} PrivateKey a private key object */
+
 /** The key file's name, under ~/.risa. */
 export const KEY_FILE = "machine.key";
 
@@ -25,7 +27,7 @@ export const KEY_FILE = "machine.key";
 export const keyPath = (env = process.env) =>
   env.RISA_MACHINE_KEY || join(env.HOME || homedir(), ".risa", KEY_FILE);
 
-/** The public key's text for PRIVATEKEY (a KeyObject): base64 SPKI DER. @param {import("node:crypto").KeyObject} privateKey */
+/** The public key's text for PRIVATEKEY (a KeyObject): base64 SPKI DER. @param {PrivateKey} privateKey */
 export const publicKeyOf = (privateKey) =>
   createPublicKey(privateKey).export({ type: "spki", format: "der" }).toString("base64");
 
@@ -37,6 +39,7 @@ function parseKey(pem, file) {
   } catch (e) {
     throw new Error(
       `${file} is not a private key (${e instanceof Error ? e.message : e}): move it away to make a new one`,
+      { cause: e },
     );
   }
   if (key.asymmetricKeyType !== "ed25519")
@@ -49,7 +52,7 @@ function parseKey(pem, file) {
 /**
  * This machine's key pair, the file made on first use (0600; a racing maker's file kept).
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {{ privateKey: import("node:crypto").KeyObject, publicKey: string, path: string }}
+ * @returns {{ privateKey: PrivateKey, publicKey: string, path: string }}
  */
 export function machineKey(env = process.env) {
   const path = keyPath(env);
@@ -96,7 +99,7 @@ export const envelopeBytes = (record) =>
 /**
  * RECORD signed by PRIVATEKEY: a copy with `sig`, base64.
  * @template {Parameters<typeof envelopeBytes>[0]} R
- * @param {R} record @param {import("node:crypto").KeyObject} privateKey
+ * @param {R} record @param {PrivateKey} privateKey
  * @returns {R & { sig: string }}
  */
 export const signEnvelope = (record, privateKey) => ({

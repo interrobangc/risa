@@ -426,6 +426,7 @@ function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
   } catch (e) {
     throw new MessageError(
       `not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`,
+      { cause: e },
     );
   }
   if (!r.down) writeFileSync(marker, `${key.publicKey}\n`, { mode: 0o600 });
