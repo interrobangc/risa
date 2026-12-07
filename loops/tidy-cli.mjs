@@ -19,6 +19,7 @@
 // directories and listening ports), `ps` and the backlog's
 // `list --json` and the registry's; it writes nothing. The main checkout is
 // the repo this file is in. Env: TRUNK (the configured trunk), RISA_SESSIONS_DIR,
+// RISA_TMP_ROOT (the sessions' temp folders' root, else ~/.risa/tmp; collectSessionTmp),
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
 // and lost 3; this sets one for all; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
@@ -28,7 +29,8 @@
 // (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
 // .loops/.asks) is sorted by clearableAsks, which reads no hub.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
@@ -46,7 +48,7 @@ import {
   processTable,
   readRecords,
 } from "./sessions.mjs";
-import { formatTidy, reportText, tidy } from "./tidy.mjs";
+import { SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
@@ -54,6 +56,7 @@ import { ageOf, jobsDir, runnerAlive } from "./job.mjs";
 import { oldJobFiles } from "./job-tick.mjs";
 import { workAlive } from "./job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
+import { machineRepos } from "./link-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -341,6 +344,83 @@ export function worktreeFacts({
 }
 
 /**
+ * The newest lstat mtime (ms) anywhere in PATH's tree, PATH included; a symlink counts
+ * as itself and is never followed. Null when any of it can't be read.
+ */
+export function newestMtime(/** @type {string} */ path) {
+  try {
+    const st = lstatSync(path);
+    let newest = st.mtimeMs;
+    if (st.isDirectory())
+      for (const name of readdirSync(path)) {
+        const n = newestMtime(join(path, name));
+        if (n === null) return null;
+        newest = Math.max(newest, n);
+      }
+    return newest;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The sessions' temp folders (session.sh: <root>/<name>, the root RISA_TMP_ROOT else
+ * ~/.risa/tmp, RISA-2538): each folder (never a loose file or a symlink) whose newest
+ * mtime in its tree is past SESSION_TMP_SECS, with whether a live or rotating session
+ * of its name runs in any repo on the machine (names aren't project-qualified: risa's
+ * and caretook's backlog share one). The machine's repos come from its config
+ * (link-check.mjs machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
+ * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`.
+ * @param {{ main: string, env?: Record<string, string | undefined>, now?: number }} opts
+ */
+export function collectSessionTmp({ main, env = process.env, now = Date.now() }) {
+  const root = env.RISA_TMP_ROOT || join(env.HOME || homedir(), ".risa", "tmp");
+  /** @type {{ name: string, path: string, ageSecs: number, live?: boolean }[]} */
+  const dirs = [];
+  let names;
+  try {
+    names = readdirSync(root);
+  } catch {
+    return { root, dirs };
+  }
+  for (const name of names) {
+    const path = join(root, name);
+    try {
+      if (!lstatSync(path).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    const newest = newestMtime(path);
+    if (newest === null) continue;
+    const ageSecs = Math.floor((now - newest) / 1000);
+    if (ageSecs > SESSION_TMP_SECS) dirs.push({ name, path, ageSecs });
+  }
+  if (!dirs.length) return { root, dirs };
+  const repos = machineRepos(env);
+  if (!repos.length)
+    return {
+      root,
+      dirs,
+      skipped: "the machine config names no repos, so which sessions are live is unknown",
+    };
+  const recordDirs = new Set([
+    env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
+    ...repos.map((r) => join(r, ".loops", ".sessions")),
+  ]);
+  const live = new Set();
+  for (const d of recordDirs) {
+    try {
+      for (const { name, record } of readRecords(d))
+        if (record.rotating || isLive(record, processOf(record.pid ?? 0, now), now)) live.add(name);
+    } catch (e) {
+      return { root, dirs, skipped: `${d} can't be read (${e instanceof Error ? e.message : e})` };
+    }
+  }
+  for (const d of dirs) d.live = live.has(d.name);
+  return { root, dirs };
+}
+
+/**
  * The facts tidy() sorts, for the main checkout MAIN. BASE: collectFacts' for
  * MAIN, when the caller already has it.
  */
@@ -577,6 +657,7 @@ export function collectTidyFacts({
     planning,
     planningLeaks,
     ...(sentAsks ? { sentAsks } : {}),
+    sessionTmp: collectSessionTmp({ main, env, now }),
   };
 }
 
@@ -743,6 +824,16 @@ function act(/** @type {ReturnType<typeof tidy>["safe"]} */ safe, /** @type {str
         }
         break;
       }
+      case "session-tmp":
+        // Written to since it was read: a session took the name again; it stays.
+        if ((newestMtime(f.path ?? "") ?? 0) > Date.now() - SESSION_TMP_SECS * 1000)
+          console.log(`kept ${label}: written to since it was read`);
+        else
+          step(label, () => {
+            rmSync(f.path ?? "", { recursive: true, force: true });
+            return true;
+          });
+        break;
       case "record":
       case "hang-log":
       case "slot":
