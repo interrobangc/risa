@@ -1621,12 +1621,41 @@ describe("the hook's console messages for a session's own mailbox", () => {
     const m = {
       id: "m2",
       from: { project: "acme", machine: "studio" },
+      via: "console",
       text: "hi",
       sentAt: "2026-11-28T11:55:00Z",
     };
     const note = sessionNote([m], 0, Date.parse("2026-11-28T12:00:00Z"));
     expect(note).toContain("- m2 (unverified console claim, from acme on machine studio, 5m ago): hi");
     expect(note).not.toContain("more waiting");
+  });
+
+  it("gives a peer session's message under its own heading with its sender and the reply command", () => {
+    createMessage(sessionMailbox(main, "prd-alpha", {}), {
+      from: { project: "other", machine: "beta", session: "coordinator" },
+      to: "sample",
+      text: "Hold the fictional wave",
+      session: "prd-alpha",
+    });
+    const note = noteOf(as("prd-alpha"));
+    expect(note).toContain("- m1 from other/coordinator on beta (signature not checked), ");
+    expect(note).toContain("Hold the fictional wave");
+    expect(note).toContain('message other "<text>"');
+    expect(note).not.toContain("unverified console claim");
+    expect(note).not.toContain("from the user");
+    expect(fileOf("prd-alpha", "m1").doneAt).toEqual(expect.any(String));
+  });
+
+  it("says a peer message's signature was checked once pickup files it verified", () => {
+    const m = {
+      id: "m3",
+      from: { project: "other", machine: "beta", session: "backlog" },
+      verified: true,
+      text: "hi",
+      sentAt: "2026-11-28T11:55:00Z",
+    };
+    const note = sessionNote([m], 0, Date.parse("2026-11-28T12:00:00Z"));
+    expect(note).toContain("- m3 from other/backlog on beta (signature checked), 5m ago: hi");
   });
 });
 

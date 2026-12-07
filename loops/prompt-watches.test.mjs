@@ -133,7 +133,7 @@ describe("a wait's message in the hook's note", () => {
       const m = msg(over);
       expect(sessionNote([m], 0, NOW, null, isWait)).toBe(sessionNote([m], 0, NOW, null));
       expect(messagesNote([m], 0, NOW, null, isWait)).toBe(messagesNote([m], 0, NOW, null));
-      expect(sessionNote([m], 0, NOW, null, isWait)).toContain("unverified console claim");
+      expect(sessionNote([m], 0, NOW, null, isWait)).toContain("- m1 from sample/wait on studio");
       expect(sessionNote([m], 0, NOW, null, isWait)).not.toContain(HEAD);
     }
   });

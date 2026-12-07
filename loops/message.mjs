@@ -69,6 +69,15 @@
 // mailbox); any other name with no record here is queued to this project, by the store or
 // the hub's outbox as a store send is, carrying `session`, `via` and `console`, for
 // whichever machine runs the session to pick up (no store: refused).
+//
+// The caller's mailbox (readerOf; direct-messaging): `messages`, `--wait` and `--done` read
+// the mailbox RISA_SESSION_NAME names: `backlog` the rules above (its own folder, then the
+// project mailbox), `coordinator`, `tender` (the reports it files) or no name the project mailbox, any other name its own
+// (messages.mjs sessionMailbox), never the project's. A watch prints each undone message
+// once per session: those not yet shown to it (messages.mjs isShownTo, by the session's
+// record name and `started`), stamping them shown (markShown); one shown and still undone
+// is not printed again, so a re-armed watch waits, and a later session is shown it again.
+// With no session record a watch takes the undelivered ones, as before.
 import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
@@ -88,8 +97,10 @@ import {
   createMessage,
   listMessages,
   mailboxDir,
+  isShownTo,
   markDelivered,
   markDone,
+  markShown,
   newStoreId,
   isReport,
   leftToTender,
@@ -599,6 +610,27 @@ export const heldLine = (n) => `${n} reports with the tender`;
 export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live)";
 
 /**
+ * The sessions whose mail is the project mailbox's: the backlog session and the coordinator
+ * read it, and the tender marks done there the reports it files (tend.mjs).
+ */
+const PROJECT_READERS = new Set(["backlog", "coordinator", "tender"]);
+
+/**
+ * The caller's mailbox, from RISA_SESSION_NAME: `dir` the one it reads and marks done in
+ * (`backlog`, `coordinator`, `tender` or no name: the project mailbox; any other: its own,
+ * sessionMailbox), `who` the session a watch stamps shown (its name and its record's
+ * `started`; null with no name or no record).
+ * @param {string} main @param {NodeJS.ProcessEnv} env
+ * @returns {{ dir: string, who: { session: string, started: string } | null }}
+ */
+export function readerOf(main, env) {
+  const name = env.RISA_SESSION_NAME || "";
+  const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
+  const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
+  return { dir, who: name && started ? { session: name, started } : null };
+}
+
+/**
  * The caller's yield test: for the main backlog session, a check of whether a coordinator
  * is live now; for any other caller null (it never yields).
  * @param {string} main @param {NodeJS.ProcessEnv} env
@@ -622,8 +654,8 @@ export function readerTest(main, env) {
 }
 
 /**
- * Blocks until DIR holds an undelivered message, then prints them and marks them
- * delivered; with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing;
+ * Blocks until DIR holds an undone message not yet shown to WHO (isShownTo; WHO null: an
+ * undelivered one), then prints them and stamps them shown (markShown); with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing;
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
  * RISA_MESSAGES_POLL_MS sets the interval either way. A report left to the tender
@@ -634,8 +666,17 @@ export function readerTest(main, env) {
  * delivered and done.
  * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
+ * @param {{ session: string, started: string } | null} [who]
  */
-export async function waitForMessages(dir, env, yields = null, main = "", reads = null, own = null) {
+export async function waitForMessages(
+  dir,
+  env,
+  yields = null,
+  main = "",
+  reads = null,
+  own = null,
+  who = null,
+) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
   /** @type {(() => void) | null} */
@@ -674,7 +715,7 @@ export async function waitForMessages(dir, env, yields = null, main = "", reads 
       if (own && takeOwn(own)) return;
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
-        listMessages(dir, { now }).filter((m) => !m.deliveredAt),
+        listMessages(dir, { now }).filter((m) => !isShownTo(m, who)),
         main,
         env,
         now,
@@ -684,12 +725,17 @@ export async function waitForMessages(dir, env, yields = null, main = "", reads 
           console.log(YIELD_LINE);
           return;
         }
-        console.log(formatMessages(waiting, Date.now(), readConsoleKey()));
-        markDelivered(
+        // Stamped first: a message another reader took meanwhile is not printed twice.
+        const stamped = markShown(
           dir,
           waiting.map((m) => m.id),
+          who,
         );
-        return;
+        if (stamped.length) {
+          console.log(formatMessages(stamped, Date.now(), readConsoleKey()));
+          return;
+        }
+        continue;
       }
       let poll = set || (watcher ? WATCH_POLL_MS : POLL_MS);
       // A held report: wake at the earliest window's end (a few ms past, so it is over).
@@ -740,7 +786,7 @@ export function takeOwn(own, now = Date.now()) {
 async function messages(argv, main) {
   const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
-  const dir = ownMailbox(main);
+  const { dir, who } = readerOf(main, process.env);
   if (opts.done != null) {
     const m = markDone(dir, String(opts.done));
     console.log(`${m.id} done`);
@@ -755,7 +801,7 @@ async function messages(argv, main) {
       console.log(YIELD_LINE);
       return;
     }
-    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own);
+    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own, who);
     return;
   }
   const now = Date.now();

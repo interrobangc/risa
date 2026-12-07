@@ -46,6 +46,9 @@
 //       or JSON; the text ends with a `watchdog:` line when this machine's autostart job
 //       runs another release's watchdog (RISA-1436). A hub down: status's lines, exit 1; a
 //       hub without the facts table: a line naming `risa db migrate`, exit 1.
+//   node db-cli.mjs keys --replace <machine> --key <public key>   sets MACHINE's published
+//       public key on the hub (hub-ops.mjs keys.replace; replacing one takes the user's word);
+//       one line, exit 0; a hub that refuses or can't serve: its line, exit 1; usage: 2.
 //
 // The hub's URL is machine.mjs hubUrlOf's: RISA_HUB_URL, else the machine config's
 // `hub.url`. With none, each says so naming both and exits 1; so does a hub that doesn't
@@ -81,7 +84,7 @@ import { readerState } from "./store/hub-reader.ts";
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db clear <kind> [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]…";
+  "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db clear <kind> [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]… | risa db keys --replace <machine> --key <public key>";
 
 /** A URL for printing: a password in its user part or its query masked. @param {string} url */
 export const maskUrl = (url) => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -288,6 +291,7 @@ export async function dbMain(
     const { rotate } = await import("./store/db-rotate.ts");
     return rotate({ env, out, err, hubHost, connect: open, wait, without });
   }
+  if (verb === "keys") return replaceKey(rest, env, out, err);
   if (!["migrate", "status", "state", "cutover", "clear", "dump", "drill"].includes(verb)) {
     err(USAGE);
     return 2;
@@ -500,6 +504,45 @@ async function state(env, shown, json, out, err) {
   const other = json ? null : otherRelease({ env: /** @type {NodeJS.ProcessEnv} */ (env) });
   if (other) out(otherReleaseLine(other));
   return 0;
+}
+
+/**
+ * `db keys --replace <machine> --key <public key>`: keys.replace on the hub at ENV's URL; the
+ * exit code. prd.sh's `--main <main>` is dropped first.
+ * @param {string[]} rest @param {Record<string, string | undefined>} env
+ * @param {(l: string) => void} out @param {(l: string) => void} err
+ */
+function replaceKey(rest, env, out, err) {
+  const flags = rest.filter((a, i) => a !== "--main" && rest[i - 1] !== "--main");
+  /** @type {Record<string, string>} */
+  const got = {};
+  for (let i = 0; i < flags.length; i += 2) {
+    const [flag, value] = [flags[i], flags[i + 1]];
+    if (!["--replace", "--key"].includes(flag) || value === undefined || value.startsWith("-")) {
+      err(`db keys: unknown argument ${flag}\n${USAGE}`);
+      return 2;
+    }
+    got[flag] = value;
+  }
+  if (!got["--replace"] || !got["--key"]) {
+    err(`db keys: needs --replace <machine> and --key <public key>\n${USAGE}`);
+    return 2;
+  }
+  const machine = got["--replace"];
+  try {
+    const { replaced } = hubCall(
+      "keys.replace",
+      { machine, publicKey: got["--key"] },
+      { env: /** @type {NodeJS.ProcessEnv} */ (env) },
+    );
+    out(
+      replaced ? `keys: replaced ${machine}'s public key` : `keys: set ${machine}'s public key (none before)`,
+    );
+    return 0;
+  } catch (e) {
+    err(`db keys: ${maskUrl(e instanceof Error ? e.message : String(e))}`);
+    return 1;
+  }
 }
 
 const isMain = () => {
