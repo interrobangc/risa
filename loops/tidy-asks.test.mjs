@@ -212,7 +212,7 @@ describe("tidy-cli.mjs and a moved asks folder", () => {
   );
 
   it(
-    "keeps a file written after it was sent and one the hub lacks, and reports the first on every run",
+    "keeps a file written after it was sent and one the hub lacks, and keeps one standing report of the first",
     async () => {
       const { name, dir, env } = checkout(["Oats?", "Barley?", "Millet?"]);
       utimesSync(join(dir, "a3.json"), new Date(Date.now() - DAY), new Date(Date.now() - DAY));
@@ -235,9 +235,10 @@ describe("tidy-cli.mjs and a moved asks folder", () => {
       expect(files(dir)).toEqual(["a2.json", "a3.json"]);
       expect(reports(name).filter((t) => t.includes(join(dir, "a3.json")))).toHaveLength(1);
 
+      // The same ask list again: the standing report covers it, nothing new is filed (RISA-2112).
       ok(env, ["--yes"]);
       expect(files(dir)).toEqual(["a2.json", "a3.json"]);
-      expect(reports(name).filter((t) => t.includes(join(dir, "a3.json")))).toHaveLength(2);
+      expect(reports(name).filter((t) => t.includes(join(dir, "a3.json")))).toHaveLength(1);
     },
     CASE_MS,
   );
