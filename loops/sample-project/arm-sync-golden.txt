@@ -224,13 +224,16 @@ topic/t needs no merge: main's changes share no file with it and bring nothing r
 <before> c1  feat(t): the branch's own file
 c1 c2  init
 
-===== sync: a pulled plan's recorded base (the retry)
+===== sync: a pulled plan's edit no sync saved, the store's copy its recorded base (the retry saves it)
 risa sync  ·  on topic/t  ·  in wt  ·  exit 0
 --- stdout
+t's plan had an edit no sync saved; saved t-plan.md to <root>/store.git as <sha>
 topic/t is up to date with main (only backlog commits are newer, if any)
 --- log
 <before> <trunk>  feat(t): the branch's own file
 <trunk> c1  init
+--- status
+?? work/plans/t-plan.md
 
 ===== sync: an installed copy
 risa sync  ·  on topic/t  ·  in wt  ·  exit 0
