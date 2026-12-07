@@ -1,4 +1,4 @@
-// line-limit.mjs: the line check (RISA-2326). A code file (.mjs, .js, .ts, .sh, tests
+// line-limit.mjs: the line check (RISA-2326). A code file (CODE: JS, TS and shell, tests
 // included) a change adds over the line limit fails it; one the change takes from at or
 // under the limit to over it is a warning, a split owed (risa land files it); one already
 // over at the base is never named. Markdown and JSON keep their own budgets.
@@ -19,7 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 
-const CODE = /\.(mjs|js|ts|sh)$/;
+const CODE = /\.(mjs|cjs|js|mts|cts|ts|tsx|sh)$/;
 
 /** git ARGS in REPO, its stdout; throws on a failure. */
 const git = (/** @type {string} */ repo, /** @type {string[]} */ args) =>

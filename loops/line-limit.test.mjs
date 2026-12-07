@@ -67,6 +67,16 @@ describe("line-limit.mjs check", () => {
     expect(r.stdout).toContain("loops/grow.test.mjs: 650 lines");
   });
 
+  it("names .mts and .tsx files pushed past the limit", () => {
+    const { repo } = repoWith(
+      { "types/a.d.mts": lines(550), "ui/b.tsx": lines(550) },
+      { "types/a.d.mts": lines(650), "ui/b.tsx": lines(650) },
+    );
+    const r = run(repo);
+    expect(r.stdout).toContain("types/a.d.mts: 650 lines");
+    expect(r.stdout).toContain("ui/b.tsx: 650 lines");
+  });
+
   it("leaves a file already over the limit alone", () => {
     const { repo } = repoWith({ "bin/old.sh": lines(900) }, { "bin/old.sh": lines(950) });
     const r = run(repo);
