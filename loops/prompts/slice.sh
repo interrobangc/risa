@@ -21,6 +21,13 @@ plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null ||
     (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null); } ||
   git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
 fields_cli=$(dirname "$0")/slice-fields.mjs
+# A fixes plan's landed slices move to its history (status-trim, RISA-2546), and a
+# landed slice is never restarted: one a plan that was read no longer has is refused
+# (an unread plan keeps the warning and the defaults).
+if [[ $topic == fixes-* && -n $plan_text ]] && node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep -q 'no "Slice'; then
+  echo "slice $n is not in $plans_dir/$topic-plan.md: a landed slice is in $plans_dir/$topic-history.md (status-trim), and is never restarted" >&2
+  exit 1
+fi
 node "$fields_cli" "$n" --get model <<<"$plan_text" >/dev/null 2>&1 || {
   node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
   exit 1
