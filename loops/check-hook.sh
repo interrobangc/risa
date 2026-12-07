@@ -260,11 +260,15 @@ changed_files() {
   fi
   # A move (moves.ts, RISA-2572): its old path and the files that only follow it (not
   # a test) leave the list, so it reaches the moved file's own tests and its importers';
-  # the wave's CI run runs the rest. Unreadable: the list as it is.
-  if [[ -n $diff ]] && own=$(node "$here/moves.ts" --repo "$top" --base "$base" 2> /dev/null <<< "$diff") && [[ $own != "$diff" ]]; then
-    own_changed=1
-    ((plan_files)) || echo "The slice moves files: the check leaves out $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | paste -sd' ' -), whose changes only move a file or follow a move, and runs the moved files' own tests and their importers'."
-    diff=$own
+  # the wave's CI run runs the rest. Unreadable: the list as it is, said on stderr.
+  if [[ -n $diff ]]; then
+    if ! own=$(node "$here/moves.ts" --repo "$top" --base "$base" 2> /dev/null <<< "$diff"); then
+      echo "The slice check couldn't read the slice's moves (moves.ts failed), so it runs the tests of every changed file." >&2
+    elif [[ $own != "$diff" ]]; then
+      own_changed=1
+      ((plan_files)) || echo "The slice moves files: the check leaves out $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | paste -sd' ' -), whose changes only move a file or follow a move, and runs the moved files' own tests and their importers'."
+      diff=$own
+    fi
   fi
   changed=() gone=() named=() script_mode="" unnamed=""
   while IFS= read -r f; do
