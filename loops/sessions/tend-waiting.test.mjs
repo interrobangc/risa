@@ -39,6 +39,14 @@ describe("waitingSessions", () => {
       { session: "prd-late", since: at(10) },
     ]);
     expect(waitingSessions(join(loops, "none"), { now: NOW, proc })).toEqual([]);
+    // Given gather's live records (RISA-2528), it probes nothing and finds the same sessions.
+    const live = ["prd-late", "prd-early", "prd-working"].map((name) => ({ name, record: { pid: LIVE } }));
+    const probed = [];
+    const counting = (/** @type {number} */ pid) => (probed.push(pid), proc(pid));
+    expect(waitingSessions(sessions, { now: NOW, proc: counting, live })).toEqual(
+      waitingSessions(sessions, { now: NOW, proc }),
+    );
+    expect(probed).toEqual([]);
   });
 });
 
