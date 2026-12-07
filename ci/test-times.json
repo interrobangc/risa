@@ -350,7 +350,7 @@
     "loops/peers.test.mjs": 3.1,
     "loops/pin-target.test.mjs": 1.8,
     "loops/pin.test.mjs": 0,
-    "loops/plan-finish.test.mjs": 15.8,
+    "loops/landing/plan-finish.test.mjs": 15.8,
     "loops/plan-store-readers.test.mjs": 1.8,
     "loops/planning-readers.test.mjs": 1,
     "loops/platform.test.mjs": 0.6,
