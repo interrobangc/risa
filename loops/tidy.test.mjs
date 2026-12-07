@@ -5,7 +5,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
-import { collectPlanningLeaks } from "./tidy-cli.mjs";
+import { act, collectBranches, collectPlanningLeaks } from "./tidy-cli.mjs";
+import { branchKinds } from "./config.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const targets = (/** @type {{ target: string }[]} */ list) => list.map((f) => f.target);
@@ -216,21 +217,85 @@ describe("sessions", () => {
 });
 
 describe("branches", () => {
-  it("a branch with no worktree is asked about: merged named for deletion, unmerged never deleted", () => {
+  it("a slice/ branch with no worktree is safe once its tip is in the trunk; every other branch is as before", () => {
     const { safe, ask } = one({
       branches: [
-        { name: "slice/t/1", worktree: false, parent: "prd/t", merged: true },
-        { name: "slice/t/2", worktree: false, parent: "prd/t", merged: false },
-        { name: "slice/t/3", worktree: true, parent: "prd/t", merged: true },
+        { name: "slice/t/1", worktree: false, parent: "prd/t", merged: true, inTrunk: true },
+        { name: "slice/t/4", worktree: false, parent: "prd/t", merged: true, inTrunk: false },
+        { name: "slice/t/2", worktree: false, parent: "prd/t", merged: false, inTrunk: false },
+        { name: "slice/t/3", worktree: true, parent: "prd/t", merged: true, inTrunk: true },
+        { name: "plan/t", worktree: false, parent: "main", merged: true },
+        { name: "prd/u", worktree: false, parent: "main", merged: true },
         { name: "dev", worktree: false, parent: "dev", merged: true },
         { name: "main", worktree: false, parent: "dev", merged: false },
       ],
     });
-    expect(safe).toEqual([]);
-    expect(ask.map((a) => [a.target, a.why])).toEqual([
-      ["slice/t/1", "no worktree, merged into prd/t: can be deleted (git branch -d slice/t/1)"],
-      ["slice/t/2", "no worktree, not merged into prd/t: kept, never deleted"],
+    expect(safe.map((f) => [f.kind, f.target, f.how])).toEqual([
+      ["branch", "slice/t/1", "git branch -d slice/t/1"],
     ]);
+    expect(ask.map((a) => [a.target, a.why])).toEqual([
+      ["slice/t/4", "no worktree, merged into prd/t: can be deleted (git branch -d slice/t/4)"],
+      ["slice/t/2", "no worktree, not merged into prd/t: kept, never deleted"],
+      ["plan/t", "no worktree, merged into main: can be deleted (git branch -d plan/t)"],
+      ["prd/u", "no worktree, merged into main: can be deleted (git branch -d prd/u)"],
+    ]);
+  });
+
+  it("tidy --yes's acts in a repo whose trunk is main, TRUNK unset: deletes a landed slice/ branch, counts one gone as done, keeps and asks about one -d refuses", () => {
+    const repo = tempDir("tidy-branches-");
+    const git = (/** @type {string[]} */ ...args) =>
+      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const has = (/** @type {string} */ b) => git("branch", "--list", b).trim() !== "";
+    const commit = (/** @type {string} */ f) => {
+      writeFileSync(join(repo, f), `${f}\n`);
+      git("add", ".");
+      git("commit", "-q", "-m", f);
+    };
+    // The config's trunk is main; the fixture's own is another name.
+    const kinds = branchKinds({ branches: { prefixes: branchKinds().prefixes, trunk: "main" } });
+    try {
+      git("init", "-q", "-b", "main");
+      for (const [k, v] of [
+        ["user.email", "test@example.com"],
+        ["user.name", "Test"],
+        ["commit.gpgsign", "false"],
+      ])
+        git("config", k, v);
+      commit("base");
+      git("branch", "elsewhere");
+      git("branch", "prd/t");
+      // slice/t/1 lands in main through prd/t; slice/t/2 is merged into prd/t only.
+      for (const n of ["1", "2"]) {
+        git("checkout", "-q", "-b", `slice/t/${n}`, "prd/t");
+        commit(`work-${n}`);
+        git("checkout", "-q", "prd/t");
+        git("merge", "-q", "--no-ff", "-m", `merge ${n}`, `slice/t/${n}`);
+        if (n === "1") {
+          git("checkout", "-q", "main");
+          git("merge", "-q", "--no-ff", "-m", "land", "prd/t");
+        }
+      }
+      git("checkout", "-q", "main");
+      const branches = collectBranches({ main: repo, env: {}, checkedOut: new Set(["main"]), kinds });
+      const lists = tidy({ branches });
+      expect(lists.safe.map((f) => f.target)).toEqual(["slice/t/1"]);
+      expect(lists.ask.map((f) => f.target)).toContain("slice/t/2");
+
+      // Deleted; then, already gone, done.
+      expect(act(lists.safe, repo, lists.ask)).toBe(0);
+      expect(has("slice/t/1")).toBe(false);
+      expect(act(lists.safe, repo, lists.ask)).toBe(0);
+
+      // In main but not where the main checkout stands: -d refuses; kept and asked, no failure.
+      git("branch", "slice/t/3", "main^2");
+      git("checkout", "-q", "elsewhere");
+      /** @type {import("./tidy.mjs").Finding[]} */ const ask = [];
+      expect(act([{ kind: "branch", target: "slice/t/3", why: "" }], repo, ask)).toBe(0);
+      expect(has("slice/t/3")).toBe(true);
+      expect(ask.map((f) => [f.kind, f.target])).toEqual([["branch", "slice/t/3"]]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 

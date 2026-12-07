@@ -292,7 +292,7 @@
     "loops/land-queue.test.mjs": 6.2,
     "loops/land-rerun.test.mjs": 16,
     "loops/land-resume.test.mjs": 44.2,
-    "loops/land-retry.test.mjs": 4.4,
+    "loops/landing/land-retry.test.mjs": 4.4,
     "loops/land-services.test.mjs": 9.2,
     "loops/land-store.test.mjs": 22.2,
     "loops/land-to-test.test.mjs": 41.7,
