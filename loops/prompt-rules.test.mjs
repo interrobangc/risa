@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { headlessPrompt } from "./slice-session.mjs";
 
 // The orchestrator's rules, in every variant the prompt record renders: two from shared.sh, rendered into it.
 const ORCHESTRATOR_KEPT = [
@@ -24,14 +25,17 @@ const ORCHESTRATOR_KEPT = [
   "A `--waits` question is never decided",
 ];
 
-/** The orchestrator variants the record renders: each one's arguments and its length before the trim. */
+/**
+ * The orchestrator variants the record renders: each one's arguments and its ceiling, the length
+ * before the trim, raised by 800 for direct-messaging's addresses and mail watch.
+ */
 const ORCHESTRATORS = [
-  [["T"], 20413],
-  [["T", "--auto"], 21076],
-  [["T", "--resume"], 22703],
-  [["T", "--resume", "--auto"], 23574],
-  [["fixes-x"], 21373],
-  [["fixes-x", "--auto"], 22048],
+  [["T"], 21213],
+  [["T", "--auto"], 21876],
+  [["T", "--resume"], 23503],
+  [["T", "--resume", "--auto"], 24374],
+  [["fixes-x"], 22173],
+  [["fixes-x", "--auto"], 22848],
 ];
 
 // The slice prompt's rules, in every variant the prompt record renders (ddd-command-router-1-5-2, slice 2).
@@ -62,10 +66,11 @@ const SLICES = [
 const PROMPTS = {
   backlog: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    ceiling: 11063,
+    // Raised by 200 (direct-messaging): the `message … --to` addresses.
+    ceiling: 11263,
     kept: [
       "coordinating is its job, never yours",
-      "Pass each to it by SendMessage, citing the ledger entry",
+      '--to coordinator "<text>"`, citing the ledger entry',
       "`--by user` on their quoted words",
       "with no ask of theirs, leave it",
       "make no code changes here unless they ask for a small one",
@@ -78,7 +83,8 @@ const PROMPTS = {
   },
   coordinator: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    ceiling: 15361,
+    // Raised by 200 (direct-messaging): the `message … --to` and `--reply` lines.
+    ceiling: 15561,
     kept: [
       "Never use AskUserQuestion",
       "make no code changes and no commits but the ones the backlog commands make themselves",
@@ -95,7 +101,8 @@ const PROMPTS = {
   },
   tender: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    ceiling: 9538,
+    // Raised by 300 (direct-messaging): the `message … --to` lines.
+    ceiling: 9838,
     kept: [
       "never use AskUserQuestion",
       "talk to no one but the sessions you nudge and the coordinator",
@@ -165,5 +172,51 @@ describe.each(Object.entries(PROMPTS))("the %s prompt, trimmed", (kind, { ceilin
     expect(block.length).toBeGreaterThan(2);
     expect(block.at(-1)).toBe("- Every command has `--help`.");
     for (const line of block.slice(0, -1)) expect(line).toMatch(/^- `risa [a-z]/);
+  });
+});
+
+// Briefs name the address (direct-messaging, slice 10): `risa message <project> --to <name>` is
+// the rule, SendMessage at most the faster path beside it, and an addressed session watches its mail.
+describe("the briefs that reach another session", () => {
+  const brief = (/** @type {string[]} */ ...args) => renderPrompts(SAMPLE_CONFIG, { cases: [args] });
+  const addressable = {
+    orchestrator: brief("orchestrator", "T"),
+    hotfix: brief("hotfix", "h"),
+    "run-through hotfix": brief("hotfix", "r"),
+    task: brief("task", "t", "--brief", "<root>/brief.md"),
+    recover: brief("recover"),
+    tidy: brief("tidy"),
+    backlog: brief("backlog"),
+    coordinator: brief("coordinator"),
+    slice: headlessPrompt({ prompt: brief("slice", "T", "1"), n: 1 }),
+  };
+  const all = {
+    ...addressable,
+    "orchestrator on a fix topic": brief("orchestrator", "fixes-x"),
+    tender: brief("tender"),
+    "backlog guide: session": brief("backlog", "--guide", "session"),
+    "backlog guide: directive": brief("backlog", "--guide", "directive"),
+  };
+
+  it("never names SendMessage without the `risa message … --to` line beside it", () => {
+    const bare = Object.entries(all).flatMap(([kind, text]) =>
+      text
+        .split("\n")
+        .filter((line) => line.includes("SendMessage") && !/risa message \S+ --to /.test(line))
+        .map((line) => `${kind}: ${line}`),
+    );
+    expect(bare).toEqual([]);
+  });
+
+  it.each(["backlog", "coordinator"])("the %s's brief names --to backlog and --to coordinator", (kind) => {
+    expect(all[kind]).toContain("--to backlog");
+    expect(all[kind]).toContain("--to coordinator");
+  });
+
+  // Not the backlog's: its hook delivers its mail, and its opening names no watch (RISA-1556).
+  const watching = Object.entries(addressable).filter(([kind]) => kind !== "backlog");
+
+  it.each(watching)("the %s brief keeps a mail watch in the background", (_, text) => {
+    expect(text).toMatch(/`risa messages --wait` running in the background \(`run_in_background`\)/);
   });
 });

@@ -84,7 +84,7 @@ export function headlessPrompt({ prompt, brief, n }) {
     "",
     "- You run as your own headless Claude Code session, not as a subagent: no one sees your turns as they happen.",
     `- Open your final hand-off with the line \`${handoffMarker(n)}\`, alone on the first line, then the hand-off as your handbook says.`,
-    "- Your orchestrator reads that hand-off from a file and messages you by name (SendMessage); answer its messages as you would a subagent's.",
+    '- Your orchestrator reads that hand-off from a file and messages you with `risa message <project> --to <your session>` (SendMessage only as the faster path within one account). Keep one `risa messages --wait` running in the background (`run_in_background`) and start it again after each message; answer one with `risa message --reply <id> "<text>"`, as you would a subagent\'s.',
     "- Past your hard context limit, commit, write a brief of what is left to a file, and run `risa rotate --self --brief <file>`: a fresh session picks the slice up.",
   ].join("\n");
   const parts = [];

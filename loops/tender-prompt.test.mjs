@@ -134,7 +134,7 @@ describe("prompt.sh tender", () => {
     expect(t).toMatch(
       /stopped or lost, file it at normal urgency and send the coordinator one line opening `The tender: `/,
     );
-    expect(t).toMatch(/SendMessage to `coordinator \(\S+\)`/);
+    expect(t).toMatch(/naming the item's id \(`pnpm prd message \S+ --to coordinator`\)/);
   });
 
   it("carries the fix-topic rule, naming the backlog doc only by its _Fix topics_ section", () => {
@@ -173,11 +173,11 @@ describe("prompt.sh tender", () => {
     expect(t).toContain("`coordinator: none`");
     const live = t.split("\n").find((l) => l.startsWith("  - `coordinator: live`")) ?? "";
     expect(live).toContain("one message opening `The tender: `");
-    expect(live).toMatch(/SendMessage to `coordinator \(\S+\)`/);
+    expect(live).toMatch(/`pnpm prd message \S+ --to coordinator "<text>"`/);
     expect(live).toContain("ask the user nothing");
     expect(live).toContain("on a machine that isn't the home it arrives later");
     expect(live).toMatch(
-      /A SendMessage to a project session \(the coordinator or the backlog session\) that fails, with any error \(`session is not active` included\), is never dropped: send the same text again with `pnpm prd message \S+ "<text>"`, which waits in its mailbox/,
+      /one that fails, with any error \(`session is not active` included\), is never dropped: send the same text by that command/,
     );
     expect(t).not.toContain("travels by the store");
     const none = t.split("\n").find((l) => l.startsWith("  - `coordinator: none`")) ?? "";
