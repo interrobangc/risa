@@ -27,8 +27,9 @@
 // mailbox its backlog session's hook and `messages --wait` read, never an inbox
 // session's);
 // a store send appends to `<project>.messages.json` through the store module. With
-// `messages` on the hub (live-backend.mjs) every send to a project that reads the hub (its
-// own, a local one too; a peer routed through the store), and every console
+// `messages` on the hub (live-backend.mjs) every send to a project that reads the hub (one
+// routed through the store; one whose backlog runs here when its own config's `inbox` is
+// that live store, this project included), and every console
 // message queued for another machine is a signed envelope (envelope.mjs, the machine key
 // published to the hub once first) put in the outbox and drained to the hub (outbox.mjs;
 // queued, exit 0, while the hub can't serve). --wait
@@ -89,7 +90,7 @@ import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { age, tenderLive } from "./asks.mjs";
-import { ConfigError, inboxStore, loadConfig, toolCmd } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
@@ -242,7 +243,17 @@ export function gather(main, env) {
   );
   const storeNames = names && [...new Set([...names, ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
   const own = { main, backlog: hasBacklog(main) };
-  return { self, configName: config.name, machine, homes, peers, own, storeProjects: storeNames, store };
+  return {
+    self,
+    config,
+    configName: config.name,
+    machine,
+    homes,
+    peers,
+    own,
+    storeProjects: storeNames,
+    store,
+  };
 }
 
 /** The names `--to` refuses: projects, never a session (the console is reached by its own route). */
@@ -312,15 +323,35 @@ function backlogOwned(sessions, env) {
 }
 
 /**
+ * Whether PROJECT, routed ROUTE, reads its mail from the hub. A store route: the store the
+ * send goes through (FACTS.store) has `messages` on the hub. A local route (its backlog runs
+ * here): its own config (this project's, or the peer checkout's) names an `inbox` whose
+ * store has `messages` on the hub; with none (the machine's fallback store is not its) it
+ * never reads the hub.
+ * @param {string} project @param {Route} route
+ * @param {ReturnType<typeof gather>} facts @param {Record<string, string | undefined>} env
+ */
+function readsHub(project, route, facts, env) {
+  if (route.kind === "store") return !!facts.store && liveBackend(facts.store, "messages") === "hub";
+  if (route.kind !== "local") return false;
+  const config =
+    project === facts.self
+      ? facts.config
+      : loadConfig({ path: configIn(route.main) ?? join(route.main, CONFIG_NAME), env }).config;
+  const inbox = inboxStore(config);
+  return !!inbox && liveBackend(storeFor(inbox.repo, { env }), "messages") === "hub";
+}
+
+/**
  * Sends TEXT to PROJECT; returns the one line saying where it went. Throws a
  * MessageError when refused. PROJECT may be this project's config name: it is sent as its
  * store name (RISA-1815). TO (`--to`; checkTo) addresses a session in it, kept as the
  * record's `session`: locally filed by addressedBox, by the store or the outbox carried
  * for the pickup. With no TO, the project's mailbox as before. With `messages` on the hub
- * every send to its own project (local ones too) or a peer routed through the store is a
- * signed envelope through the outbox (loops/outbox.mjs) instead of a mailbox file or the
- * store's queue file: put, then drained; the hub down, it stays queued there. A peer routed
- * local never reads the hub: its mailbox, as before. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
+ * every send whose recipient reads the hub (readsHub: per recipient, a local one by its own
+ * config's `inbox`) is a signed envelope through the outbox (loops/outbox.mjs) instead of a
+ * mailbox file or the store's queue file: put, then drained; the hub down, it stays queued
+ * there. Any other is filed as before. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
@@ -342,15 +373,10 @@ export function send({
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: facts.self, machine: facts.machine, session };
   // On the hub every send whose recipient reads the hub is a signed envelope through the
-  // outbox: the own project's (its store live, this machine's too) and a peer's the route
-  // sends through the store. A peer routed local (its backlog here, no store, or one not
-  // live for messages) never reads the hub: it keeps today's filing in its mailbox. The
-  // pickup files it by its `session` (a coordinator's or a backlog-owned sender's note to
-  // its own project: `backlog`, as toBacklog files it).
-  const hubBound =
-    !!facts.store &&
-    liveBackend(facts.store, "messages") === "hub" &&
-    (project === facts.self || route.kind === "store");
+  // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
+  // store's queue file. The pickup files it by its `session` (a coordinator's or a
+  // backlog-owned sender's note to its own project: `backlog`, as toBacklog files it).
+  const hubBound = readsHub(project, route, facts, env);
   if (hubBound) {
     const now = hubOpts.now ?? Date.now();
     const addressed =
