@@ -2,7 +2,7 @@
 // checkouts (acme at src/acme-co, acme-console beside it), each with its stay-down mark, a
 // machine config and services file naming them, a Claude home with their history and
 // trust, and the watchdog's autostart job on a stub launchctl in a temp LaunchAgents
-// folder (autostart.test.mjs's fixture). The command runs in-process (`main`) with
+// folder (dispatch/autostart.test.mjs's fixture). The command runs in-process (`main`) with
 // blockers' machine-wide readers quiet, since this machine's own landings and watchdog
 // runs would refuse it; one run goes through bin/risa as a child.
 import {
