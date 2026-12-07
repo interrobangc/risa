@@ -3,9 +3,9 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { copyFixture, removeTemp, tempDir } from "../loops/test-temp.mjs";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { gitInit, withOldGit } from "../loops/git-init.mjs";
 import { REFUSED, candidateName, candidatePrs, runCandidate } from "./candidate.mjs";
@@ -97,11 +97,7 @@ function setUp() {
   root = realpathSync(tempDir("risa-candidate-test-"));
   const origin = join(root, "origin.git");
   repo = join(root, "repo");
-  prs = [];
-  ghCalls = [];
-  runs = [];
-  lines = [];
-  verdict = null;
+  reset();
   gitInit(["-q", "--bare", "-b", "dev", origin], { cwd: root, env: gitEnv() });
   run(root, ["clone", "-q", origin, repo]);
   git(["checkout", "-q", "-B", "dev"]);
@@ -113,10 +109,29 @@ function setUp() {
   onDev();
   commit("feat: second", "c.txt", "c\n");
   pushAll();
+}
+// A test's own state.
+function reset() {
+  prs = [];
+  ghCalls = [];
+  runs = [];
+  lines = [];
+  verdict = null;
+}
+// Built once per file; each test gets a copy (RISA-2560: its git commands, per test, put the tier over its ceiling).
+/** @type {string} */ let built;
+beforeAll(() => {
+  setUp();
+  built = root;
+});
+afterAll(() => removeTemp(built));
+beforeEach(() => {
+  root = copyFixture(built, "risa-candidate-test-", ["repo"]);
+  repo = join(root, "repo");
+  reset();
   // The guard on every test: the only remote is the bare repository in the temp directory.
   expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
-}
-beforeEach(setUp);
+});
 
 afterEach(() => {
   removeTemp(root);

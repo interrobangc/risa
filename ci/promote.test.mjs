@@ -3,9 +3,9 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { copyFixture, removeTemp, tempDir } from "../loops/test-temp.mjs";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { gitInit, withOldGit } from "../loops/git-init.mjs";
 import { REFUSED } from "./candidate.mjs";
@@ -186,18 +186,30 @@ const expectNothingMerged = (/** @type {string} */ stagingBefore) => {
   expect(onOrigin(BRANCH)).toBe(prs.find((p) => p.headRefName === BRANCH).headRefOid);
 };
 
-// The fixture: origin a bare repository in a new temp directory, repo its clone.
-function setUp() {
-  root = realpathSync(tempDir("risa-promote-test-"));
-  const origin = join(root, "origin.git");
-  repo = join(root, "repo");
-  prs = [];
+// A test's own state, over the fixture's tip.
+function reset() {
   runs = [];
   verdicts = new Map();
   ghCalls = [];
   lines = [];
   world = {};
   backlog = { items: [] };
+  prs = [
+    {
+      number: 200,
+      url: "https://example.test/pull/200",
+      headRefName: BRANCH,
+      headRefOid: tip,
+      isCrossRepository: false,
+    },
+  ];
+}
+
+// The fixture: origin a bare repository in a new temp directory, repo its clone.
+function setUp() {
+  root = realpathSync(tempDir("risa-promote-test-"));
+  const origin = join(root, "origin.git");
+  repo = join(root, "repo");
   gitInit(["-q", "--bare", "-b", "dev", origin], { cwd: root, env: gitEnv() });
   run(root, ["clone", "-q", origin, repo]);
   git(["checkout", "-q", "-B", "dev"]);
@@ -224,19 +236,23 @@ function setUp() {
     `${merged}:refs/heads/${CI_REF}`,
   ]);
   tip = merged;
-  prs = [
-    {
-      number: 200,
-      url: "https://example.test/pull/200",
-      headRefName: BRANCH,
-      headRefOid: tip,
-      isCrossRepository: false,
-    },
-  ];
+  reset();
+}
+// Built once per file; each test gets a copy (RISA-2560: its git commands, per test, put the tier over its ceiling).
+/** @type {{ root: string, tip: string }} */ let built;
+beforeAll(() => {
+  setUp();
+  built = { root, tip };
+});
+afterAll(() => removeTemp(built.root));
+beforeEach(() => {
+  root = copyFixture(built.root, "risa-promote-test-", ["repo"]);
+  repo = join(root, "repo");
+  tip = built.tip;
+  reset();
   // The guard on every test: the only remote is the bare repository in the temp directory.
   expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
-}
-beforeEach(setUp);
+});
 
 afterEach(() => {
   removeTemp(root);

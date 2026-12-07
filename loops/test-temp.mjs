@@ -9,6 +9,9 @@
 //   process was killed first) the next test process that loads this module does: the
 //   sweep removes each tagged dir whose owner pid is gone.
 // - testTempDir(prefix): one test's dir, removed when that test finishes, pass or fail.
+// - copyFixture(template, prefix, repos): a tempDir holding a copy of a fixture dir
+//   built once per file, each named repo's .git/config moved to the copy's paths, so a
+//   test starts from a fresh fixture without paying its git commands again (RISA-2560).
 // - runGroup(cmd, args, opts): spawnSync in a process group of its own, with a time
 //   limit (opts.limit seconds, default 120). When it returns the whole group is
 //   killed, so a child it left in the background can't outlive the test; a watchdog
@@ -24,7 +27,7 @@
 //   it finishes, at this process's exit, or by the watchdog at opts.limit seconds
 //   (default 120) when this process was killed first (RISA-1572).
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished } from "vitest";
@@ -54,6 +57,21 @@ export function tempDir(prefix) {
 export function removeTemp(dir) {
   dirs.delete(dir);
   rmSync(dir, { recursive: true, force: true });
+}
+
+/**
+ * A copy of TEMPLATE (a fixture dir built once) in a new tempDir, realpath'd; in each of
+ * REPOS (paths in it), .git/config's mentions of TEMPLATE name the copy instead.
+ * @param {string} template @param {string} prefix @param {string[]} [repos]
+ */
+export function copyFixture(template, prefix, repos = []) {
+  const dir = realpathSync(tempDir(prefix));
+  cpSync(template, dir, { recursive: true });
+  for (const repo of repos) {
+    const config = join(dir, repo, ".git", "config");
+    writeFileSync(config, readFileSync(config, "utf8").replaceAll(template, dir));
+  }
+  return dir;
 }
 
 /** A temp dir for the running test, removed when it finishes, failed or not. */

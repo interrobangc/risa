@@ -3,9 +3,9 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { copyFixture, removeTemp, tempDir } from "../loops/test-temp.mjs";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { gitInit, withOldGit } from "../loops/git-init.mjs";
 import { REFUSED } from "./candidate.mjs";
@@ -157,6 +157,11 @@ function setUp() {
   must(["push", "-q", "origin", "staging"]);
   must(["checkout", "-q", "-b", "throwaway"]);
   loose = commit("test: a throwaway commit");
+  reset();
+}
+
+// A test's own state, over the fixture's commits.
+function reset() {
   prs = [
     {
       number: 200,
@@ -175,7 +180,19 @@ function setUp() {
   world = {};
   clock = 0;
 }
-beforeEach(setUp);
+// Built once per file; each test gets a copy (RISA-2560: its git commands, per test, put the tier over its ceiling).
+/** @type {{ root: string, tip: string, mainTip: string, loose: string }} */ let built;
+beforeAll(() => {
+  setUp();
+  built = { root, tip, mainTip, loose };
+});
+afterAll(() => removeTemp(built.root));
+beforeEach(() => {
+  root = copyFixture(built.root, "risa-release-gate-", ["repo"]);
+  repo = join(root, "repo");
+  ({ tip, mainTip, loose } = built);
+  reset();
+});
 afterEach(() => removeTemp(root));
 
 describe("the fixture", () => {
