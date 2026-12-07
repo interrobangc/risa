@@ -222,7 +222,8 @@ describe("a fixes plan's Status table keeps its header (B-807)", () => {
 });
 
 describe("a fixes plan's landed slice sections move to the history (RISA-2546)", () => {
-  // Slice 1's row went to the history in an earlier trim; 2 and 3 are wave 1's, landed now; 4 is wave 2's, in flight.
+  // Slice 1's row went to the history in an earlier trim; 2 is planned, unstarted, with no row (waves take
+  // slices out of order); 3 and 4 are wave 1's, landed now; 5 is wave 2's, in flight.
   const text = `# Plan: fixes-s
 
 Head.
@@ -231,9 +232,9 @@ Head.
 
 | Slice | Wave | Item | State | Merge |
 | ----- | ---- | ---- | ----- | ----- |
-| 2 | 1 | B-2 | merged | aaaa1111 |
 | 3 | 1 | B-3 | merged | aaaa1111 |
-| 4 | 2 | B-4 | started | — |
+| 4 | 1 | B-4 | merged | aaaa1111 |
+| 5 | 3 | B-5 | started | — |
 
 ## How to run this plan
 
@@ -243,9 +244,13 @@ Head.
 
 **Build (B-1):** one.
 
-## Slice 2: two
+## Slice 2: planned
 
-**Build (B-2):** two.
+**Build (B-2):** not started.
+
+## Slice 3: three
+
+**Build (B-3):** three.
 
 ### A note
 
@@ -253,30 +258,30 @@ Head.
 ## Slice 9: in a fence
 \`\`\`
 
-## Slice 3: three
-
-**Build (B-3):** three.
-
 ## Slice 4: four
 
 **Build (B-4):** four.
+
+## Slice 5: five
+
+**Build (B-5):** five.
 `;
   const history =
     "# History: fixes-s\n\n## Trimmed 2026-12-01\n\n| Slice | Wave | Item | State | Merge |\n| - | - | - | - | - |\n| 1 | 0 | B-1 | merged | — |\n";
   const isLanded = (sha) => sha === "aaaa1111";
   const r = trimStatus(text, { topic: "fixes-s", historyText: history, isLanded, date: "2026-12-07" });
 
-  it("keeps the head, _Status_, How to run and the unlanded slice, and moves the landed ones in order", () => {
+  it("keeps the head, _Status_, How to run and the unlanded slices (a planned one with no row too), and moves the landed ones in order", () => {
     expect(r.slices).toBe(3);
     expect(r.plan).toContain("Head.");
     expect(r.plan).toContain("## How to run this plan\n\n- Gate.");
-    expect(r.plan).toContain("| 4 | 2 | B-4 | started | — |");
-    expect(r.plan.match(/^## Slice \d+/gm)).toEqual(["## Slice 4"]);
+    expect(r.plan).toContain("| 5 | 3 | B-5 | started | — |");
+    expect(r.plan.match(/^## Slice \d+/gm)).toEqual(["## Slice 2", "## Slice 5"]);
     const trimmed = r.history.slice(
       r.history.indexOf("## Trimmed 2026-12-07"),
       r.history.indexOf("## Trimmed 2026-12-01"),
     );
-    expect(trimmed.match(/^### Slice \d+/gm)).toEqual(["### Slice 1", "### Slice 2", "### Slice 3"]);
+    expect(trimmed.match(/^### Slice \d+/gm)).toEqual(["### Slice 1", "### Slice 3", "### Slice 4"]);
     expect(trimmed).toContain("#### A note");
     expect(trimmed).toContain("## Slice 9: in a fence"); // a fence's text stays as it is
   });
