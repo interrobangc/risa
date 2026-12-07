@@ -12,7 +12,7 @@ import { HubDown } from "./hub-db.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { reply, sentList } from "./message.mjs";
-import { backlogMailbox, createMessage, listMessages } from "./messages.mjs";
+import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
 import { entries, put } from "./outbox.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -50,8 +50,9 @@ function project(hub = true) {
     RISA_MACHINE_NAME: "alpha",
     RISA_INBOX_STORE: join(dir, "clones"),
     RISA_MESSAGES_DIR: join(dir, "box"),
-    RISA_SESSION: "prd-sample",
-    RISA_SESSION_NAME: "",
+    // A real session's env: the launchers set its name, never RISA_SESSION.
+    RISA_SESSION: "",
+    RISA_SESSION_NAME: "prd-sample",
     RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
     RISA_MACHINE_KEY: join(dir, "alpha.key"),
   };
@@ -77,9 +78,13 @@ function project(hub = true) {
   };
   const outbox = join(dir, "outbox");
   const opts = { main, env, hub: call, log: () => {}, outbox, stateDir: join(dir, "state") };
-  const box = env.RISA_MESSAGES_DIR;
-  const cli = (/** @type {string[]} */ args) =>
-    runGroup(process.execPath, [CLI, "message", ...args, "--main", main], { encoding: "utf8", env });
+  // The caller's mailbox: prd-sample's own folder (message.mjs readerOf).
+  const box = sessionMailbox(main, "prd-sample", env);
+  const cli = (/** @type {string[]} */ args, extra = {}) =>
+    runGroup(process.execPath, [CLI, "message", ...args, "--main", main], {
+      encoding: "utf8",
+      env: { ...env, ...extra },
+    });
   return { main, env, box, outbox, calls, answers, opts, cli };
 }
 
@@ -166,6 +171,36 @@ describe("reply", () => {
     expect(listMessages(backlogMailbox(p.main))).toMatchObject([
       { to: "sample", session: "backlog", inReplyTo: m.id, text: "taken" },
     ]);
+  });
+});
+
+describe("a named session's send and its reply", () => {
+  it("carries the session as from.session, so the backlog's reply comes back to its folder", () => {
+    const p = project(false);
+    const sent = p.cli(["sample", "take the fictional fix", "--to", "backlog"]);
+    expect(sent.stderr).toBe("");
+    expect(sent.status).toBe(0);
+    const [m] = listMessages(backlogMailbox(p.main));
+    expect(m.from.session).toBe("prd-sample");
+    const r = p.cli(["--reply", m.id, "taken"], { RISA_SESSION_NAME: "backlog" });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(listMessages(p.box)).toMatchObject([
+      { session: "prd-sample", inReplyTo: m.id, text: "taken", from: { session: "backlog" } },
+    ]);
+    expect(doneAt(backlogMailbox(p.main), m.id)).toEqual(expect.any(String));
+  });
+
+  it("refuses an id in both of the backlog session's folders, marking neither done", () => {
+    const p = project(false);
+    const env = { ...p.env, RISA_SESSION_NAME: "backlog" };
+    const mail = { from: { project: "other", machine: "beta", session: "coordinator" }, to: "sample" };
+    const a = createMessage(ownMailbox(p.main, env), { ...mail, text: "the project's" });
+    const b = createMessage(backlogMailbox(p.main), { ...mail, text: "the backlog's own" });
+    expect(a.id).toBe(b.id);
+    expect(() => reply({ ...p.opts, env, id: a.id, text: "which?" })).toThrow(/both/);
+    expect(doneAt(ownMailbox(p.main, env), a.id)).toBeNull();
+    expect(doneAt(backlogMailbox(p.main), b.id)).toBeNull();
   });
 });
 

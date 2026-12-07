@@ -512,19 +512,26 @@ const beforeCutover = (what) =>
   `${what} needs messages on the hub, and the messages cutover hasn't run (\`${toolCmd.prd} db cutover messages\`, on the user's word)`;
 
 /**
- * The message ID in the caller's mailbox (readerOf's, done ones too; the main backlog
- * session's own folder after it), with the folder it is in. Throws a MessageError when none.
+ * The message ID in the caller's mailbox (readerOf's, done ones too; for the backlog
+ * session its own folder too), with the folder it is in. Ids are numbered per folder, so
+ * an ID in both of the backlog session's folders is refused, naming both, never guessed.
+ * Throws a MessageError when none or both.
  * @param {string} main @param {string} id @param {Record<string, string | undefined>} env
  * @returns {{ dir: string, message: any }}
  */
 export function findForReply(main, id, env) {
   const { dir } = readerOf(main, /** @type {NodeJS.ProcessEnv} */ (env));
   const dirs = env.RISA_SESSION_NAME === "backlog" ? [dir, backlogMailbox(main)] : [dir];
-  for (const d of dirs) {
+  const found = dirs.flatMap((d) => {
     const message = listMessages(d, { done: true }).find((m) => m.id === id);
-    if (message) return { dir: d, message };
-  }
-  throw new MessageError(`not sent: no message ${id} in this session's mailbox`);
+    return message ? [{ dir: d, message }] : [];
+  });
+  if (found.length > 1)
+    throw new MessageError(
+      `not sent: ${id} names a message in both the project mailbox (${found[0].dir}) and the backlog session's own folder (${found[1].dir}); answer it with \`${toolCmd.prd} message <project> "<text>" --to <session>\``,
+    );
+  if (!found.length) throw new MessageError(`not sent: no message ${id} in this session's mailbox`);
+  return found[0];
 }
 
 /**
@@ -1115,7 +1122,10 @@ async function messages(argv, main) {
 
 function message(argv, main) {
   const { opts, rest } = parse(argv, ["session", "to", "main", "reply"], ["console", "sent", "json"]);
-  const session = String(opts.session || process.env.RISA_SESSION || "") || null;
+  // The sender's session: --session, else the session's own name (RISA_SESSION_NAME, the
+  // launchers' and the reader's), else RISA_SESSION; a reply comes back to it.
+  const session =
+    String(opts.session || process.env.RISA_SESSION_NAME || process.env.RISA_SESSION || "") || null;
   if (opts.sent) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --sent [--json]`);
     const { rows, hubDown } = sentList({ main, session });
