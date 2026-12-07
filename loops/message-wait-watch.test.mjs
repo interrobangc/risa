@@ -7,11 +7,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createMessage, listMessages, markDelivered, sessionMailbox } from "./messages.mjs";
+import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
+const CONTEXT = join(HERE, "context.mjs");
 const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
 
 const from = { project: "harbor", machine: "test-machine", session: null };
@@ -107,12 +108,12 @@ syncBuiltinESMExports();
 // (messages.mjs isShownTo, markShown): a session record in a temp records folder names
 // the session and its start.
 describe("the caller's mailbox", () => {
-  /** setup's, as session NAME started at STARTED (its record written). */
-  function asSession(name, started) {
+  /** setup's, as session NAME of KIND started at STARTED (its record written). */
+  function asSession(name, started, kind = "prd") {
     const s = setup(60_000);
     const sessions = join(s.root, "sessions");
     mkdirSync(sessions, { recursive: true });
-    writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ kind: "prd", started, pid: 1 }));
+    writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ kind, started, pid: 1 }));
     const env = { ...s.env, RISA_SESSION_NAME: name, RISA_SESSIONS_DIR: sessions };
     return { ...s, sessions, env, mine: sessionMailbox(s.root, name, env) };
   }
@@ -133,27 +134,47 @@ describe("the caller's mailbox", () => {
     expect(listMessages(box)).toHaveLength(1);
   });
 
-  it("a fresh session's watch prints older mail once; a re-armed one waits; a later session sees it again", () => {
-    const { root, env, sessions, mine } = asSession("prd-alpha", "2026-12-01T10:00:00.000Z");
-    createMessage(mine, { from, to: "sample", text: "seen by an earlier session" });
-    createMessage(mine, { from, to: "sample", text: "never seen" });
-    markDelivered(mine, ["m1"]);
-    const first = run(env, root, ["--wait"]);
-    expect(first.status).toBe(0);
-    expect(first.stdout).toMatch(/seen by an earlier session$/m);
-    expect(first.stdout).toMatch(/never seen$/m);
+  it("a message the hook showed is not shown again by the same session's watch; a later session sees it", () => {
+    const { root, box, env, sessions } = asSession("backlog", "2026-12-01T10:00:00.000Z", "backlog");
+    createMessage(box, { from, to: "sample", text: "older mail" });
+    const transcript = join(root, "s1.jsonl");
+    writeFileSync(
+      transcript,
+      JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 1 } } }) + "\n",
+    );
+    const hookEnv = {
+      ...env,
+      HOME: root,
+      RISA_MACHINE_CONFIG: "",
+      RISA_ACCOUNT_STATE: "",
+      RISA_SESSION_PID: "1",
+    };
+    const shown = runGroup("node", [CONTEXT, "hook"], {
+      input: JSON.stringify({ transcript_path: transcript }),
+      encoding: "utf8",
+      limit: 15,
+      env: hookEnv,
+    });
+    expect(shown.stdout).toMatch(/older mail/);
+    expect(listMessages(box)[0]).toMatchObject({ doneAt: null, deliveredAt: expect.any(String) });
 
-    const again = run(env, root, ["--wait"], 2);
+    const again = run(env, root, ["--wait"], 1);
     expect(again.error?.code).toBe("ETIMEDOUT");
     expect(again.stdout).toBe("");
 
     writeFileSync(
-      join(sessions, "prd-alpha.json"),
-      JSON.stringify({ kind: "prd", started: "2026-12-02T10:00:00.000Z", pid: 1 }),
+      join(sessions, "backlog.json"),
+      JSON.stringify({ kind: "backlog", started: "2026-12-02T10:00:00.000Z", pid: 1 }),
     );
     const later = run(env, root, ["--wait"]);
     expect(later.status).toBe(0);
-    expect(later.stdout).toMatch(/seen by an earlier session$/m);
-    expect(later.stdout).toMatch(/never seen$/m);
+    expect(later.stdout).toMatch(/older mail$/m);
+  });
+
+  it("the tender marks a report done in the project mailbox", () => {
+    const { root, box, env } = asSession("tender", "2026-12-01T10:00:00.000Z", "tender");
+    createMessage(box, { from, to: "sample", text: "Report (fault) from other: a check hung" });
+    expect(run(env, root, ["--done", "m1"]).status).toBe(0);
+    expect(listMessages(box)).toEqual([]);
   });
 });

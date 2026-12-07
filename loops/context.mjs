@@ -112,7 +112,7 @@ import {
   isReport,
   leftToTender,
   listMessages,
-  markDelivered,
+  markShown,
   markDone,
   ownMailbox,
   readConsoleKey,
@@ -990,17 +990,19 @@ function ownSessionMessages(
   }
 }
 
-/** Stamp the messages delivered (and done, for a session's own or the backlog's folder); the note for those this call stamped (another reader may have), or null. */
+/** Stamp the messages delivered and shown to WHO (markShown; and done, for a session's own or the backlog's folder); the note for those this call stamped (another reader may have), or null. */
 function deliverMessages(
   /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, session?: boolean, done?: boolean } | null} */ mail,
   /** @type {number} */ now,
+  /** @type {{ session: string, started: string } | null} */ who = null,
 ) {
   if (!mail) return null;
   try {
     const stamped = new Set(
-      markDelivered(
+      markShown(
         mail.dir,
         mail.list.map((m) => m.id),
+        who,
         now,
       ).map((m) => m.id),
     );
@@ -1062,7 +1064,9 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   } catch (e) {
     if (!mail) throw e;
   }
-  const additionalContext = [reminder, deliverMessages(mail, now)].filter(Boolean).join("\n\n");
+  // Shown to this session as a watch's are (messages.mjs markShown): its re-armed watch skips them.
+  const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
+  const additionalContext = [reminder, deliverMessages(mail, now, who)].filter(Boolean).join("\n\n");
   if (!additionalContext) return "";
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
 }

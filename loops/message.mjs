@@ -72,7 +72,7 @@
 //
 // The caller's mailbox (readerOf; direct-messaging): `messages`, `--wait` and `--done` read
 // the mailbox RISA_SESSION_NAME names: `backlog` the rules above (its own folder, then the
-// project mailbox), `coordinator` or no name the project mailbox, any other name its own
+// project mailbox), `coordinator`, `tender` (the reports it files) or no name the project mailbox, any other name its own
 // (messages.mjs sessionMailbox), never the project's. A watch prints each undone message
 // once per session: those not yet shown to it (messages.mjs isShownTo, by the session's
 // record name and `started`), stamping them shown (markShown); one shown and still undone
@@ -610,8 +610,14 @@ export const heldLine = (n) => `${n} reports with the tender`;
 export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live)";
 
 /**
+ * The sessions whose mail is the project mailbox's: the backlog session and the coordinator
+ * read it, and the tender marks done there the reports it files (tend.mjs).
+ */
+const PROJECT_READERS = new Set(["backlog", "coordinator", "tender"]);
+
+/**
  * The caller's mailbox, from RISA_SESSION_NAME: `dir` the one it reads and marks done in
- * (`backlog`, `coordinator` or no name: the project mailbox; any other: its own,
+ * (`backlog`, `coordinator`, `tender` or no name: the project mailbox; any other: its own,
  * sessionMailbox), `who` the session a watch stamps shown (its name and its record's
  * `started`; null with no name or no record).
  * @param {string} main @param {NodeJS.ProcessEnv} env
@@ -619,10 +625,7 @@ export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live
  */
 export function readerOf(main, env) {
   const name = env.RISA_SESSION_NAME || "";
-  const dir =
-    !name || name === "backlog" || name === "coordinator"
-      ? ownMailbox(main, env)
-      : sessionMailbox(main, name, env);
+  const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
   const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
   return { dir, who: name && started ? { session: name, started } : null };
 }
