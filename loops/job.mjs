@@ -122,16 +122,14 @@ const require = createRequire(import.meta.url);
 /**
  * The tooling run's record (tooling-record.mjs, which reads the config), loaded when a
  * command job starts: null where only the job modules are copied (the dispatch fixture),
- * and then nothing records. Required, not imported at the top: context.mjs requires the
- * job modules, which a top-level await would refuse.
+ * and then nothing records; a module there that won't load throws (RISA-2432). Required,
+ * not imported at the top: context.mjs requires the job modules, which a top-level await
+ * would refuse.
  * @returns {typeof import("./tooling-record.mjs") | null}
  */
 const toolingRecordModule = () => {
-  try {
-    return require("./tooling-record.mjs");
-  } catch {
-    return null;
-  }
+  const file = fileURLToPath(new URL("./tooling-record.mjs", import.meta.url));
+  return existsSync(file) ? require(file) : null;
 };
 
 const SELF = fileURLToPath(import.meta.url);
@@ -705,16 +703,39 @@ function runCommand(id, env, dir, log, record, close) {
   };
   // The project's tooling tests (or check) as a job: their end records what they passed,
   // by the worktree's tree, for land's tooling gate (tooling-record.mjs, RISA-2374).
-  const toolingRecord = record.watch ? null : toolingRecordModule();
-  const tooling = toolingRecord?.toolingRunStart(record.cmd, record.cwd, env) ?? null;
-  const child = spawn(record.cmd[0], record.cmd.slice(1), {
-    cwd: record.cwd,
-    detached: true,
-    stdio: ["ignore", log, log],
-    env: tooling ? { ...env, RISA_CHECK_CAPPED: tooling.capped } : env,
-  });
+  // A module that won't load fails the job, named in its log (RISA-2432); the record's
+  // own words go to the log too: the runner has no stderr.
+  const say = (/** @type {string} */ line) => writeFileSync(log, `${line}\n`, { flag: "a" });
+  /** @type {typeof import("./tooling-record.mjs") | null} */ let toolingRecord = null;
+  try {
+    toolingRecord = record.watch ? null : toolingRecordModule();
+  } catch (e) {
+    say(`job: loops/tooling-record.mjs didn't load: ${e instanceof Error ? e.message : e}`);
+    end({ state: "failed", exit: 1, signal: null });
+    return () => {};
+  }
+  const tooling = toolingRecord?.toolingRunStart(record.cmd, record.cwd, env, say) ?? null;
+  let toolingEnded = false;
+  const toolingEnd = (/** @type {number | null} */ code) => {
+    if (!tooling || toolingEnded) return;
+    toolingEnded = true;
+    toolingRecord?.toolingRunEnd(tooling, code, say);
+  };
+  let child;
+  try {
+    child = spawn(record.cmd[0], record.cmd.slice(1), {
+      cwd: record.cwd,
+      detached: true,
+      stdio: ["ignore", log, log],
+      env: tooling ? { ...env, RISA_CHECK_CAPPED: tooling.capped } : env,
+    });
+  } catch (e) {
+    toolingEnd(127);
+    throw e;
+  }
   child.on("error", (e) => {
-    writeFileSync(log, `job: ${e.message}\n`, { flag: "a" });
+    say(`job: ${e.message}`);
+    toolingEnd(127);
     end({ state: "failed", exit: 127, signal: null });
   });
   const pid = child.pid ?? null;
@@ -741,7 +762,7 @@ function runCommand(id, env, dir, log, record, close) {
       }
       if (stamped && (stopping || signal)) return end({ state: "stopped", exit: code, signal });
     }
-    if (tooling) toolingRecord?.toolingRunEnd(tooling, stopping ? null : code);
+    toolingEnd(stopping ? null : code);
     end({ state: stopping ? "stopped" : code === 0 ? "done" : "failed", exit: code, signal });
   });
   return () => {

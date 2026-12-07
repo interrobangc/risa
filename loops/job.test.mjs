@@ -1,7 +1,8 @@
 // `risa job`: the pure parts, then the CLI against a temp RISA_JOBS_DIR with short
 // shell commands as jobs (no Claude session, no real records).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -408,6 +409,21 @@ describe("risa job", () => {
     const r = spawnSync(RISA, ["job", "list", "--all"], { encoding: "utf8", env });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(id);
+  });
+});
+
+describe("the tooling record's module (RISA-2432)", () => {
+  it("a broken one fails the job, naming it; a missing one runs the job unrecorded", () => {
+    const repo = join(dir, "copy");
+    copyLoops(repo, { roots: ["loops/job.mjs"] });
+    const job = join(repo, "loops", "job.mjs");
+    writeFileSync(join(repo, "loops", "tooling-record.mjs"), "export const broken = ;\n");
+    const broken = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env });
+    expect(broken.status, broken.stderr).not.toBe(0);
+    expect(broken.stdout).toContain("tooling-record.mjs didn't load");
+    rmSync(join(repo, "loops", "tooling-record.mjs"));
+    const missing = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env });
+    expect(missing.status, missing.stdout + missing.stderr).toBe(0);
   });
 });
 
