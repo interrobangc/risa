@@ -29,7 +29,9 @@
 // to the check gate. With --docs=<regex> (land.sh passes lib.sh's docs_re:
 // Markdown), it also carries when the head builds on the reviewed commit and
 // every file changed since matches it: a Status commit after the approval
-// (docsRefusal). Otherwise it is stale (or waiting) as before.
+// (docsRefusal). With --docs, a commit changing only ci/test-times.json (a
+// durations refresh) carries like docs too (RISA-2427). Otherwise it is stale
+// (or waiting) as before.
 //
 // Codex keeps one summary comment per PR up to date, with a machine-readable
 // line `<!-- codex-review-state:v1 {"code_review":{"commit_sha":…,"status":…}} -->`
@@ -278,6 +280,12 @@ export function verdict(json) {
   return { state: "clean", findings, ...base };
 }
 
+/** The CI durations table: a refresh of it alone carries a review like docs (RISA-2392, RISA-2427). */
+export const TEST_TIMES = "ci/test-times.json";
+
+/** A docs rule (a RegExp source) widened to the durations table, which isn't docs elsewhere. */
+export const withTestTimes = (docs) => `(?:${docs})|^${TEST_TIMES.replace(/[.]/g, "\\.")}$`;
+
 const short = (sha) => (sha ? sha.slice(0, 7) : "none");
 
 /**
@@ -449,8 +457,10 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
  * even while Codex reviews the new head. A refused stale verdict gets
  * notCarried (why). Without repo and trunk this is verdict().
  */
-export function carried(json, { repo, trunk, docs } = {}) {
+export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   const v = verdict(json);
+  // A commit changing only ci/test-times.json (a durations refresh) carries like docs.
+  const docs = docsOnly && withTestTimes(docsOnly);
   if (!repo || !trunk || !["stale", "waiting", "out-of-credits"].includes(v.state)) return v;
   if (!v.reviewedSha || v.reviewedSha === v.headSha) return v;
   if (openFindings(pullRequestOf(json)).length) return v;

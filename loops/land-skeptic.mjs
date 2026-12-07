@@ -18,7 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 
-import { carryRefusal } from "./codex-review.mjs";
+import { carryRefusal, TEST_TIMES, withTestTimes } from "./codex-review.mjs";
 import { toolCmd } from "./config.mjs";
 import { checkRecord, codeRound, getRecord, listRecords } from "./skeptics.mjs";
 
@@ -83,7 +83,7 @@ export function declinesSince(dir, topic) {
 export const MARKDOWN = "\\.md$";
 
 /** The CI durations table: a refresh of it alone carries a code go like docs (RISA-2392). */
-export const TEST_TIMES = "ci/test-times.json";
+export { TEST_TIMES };
 
 /** Whether a commit of the branch's own in FROM..TO (not TRUNK's) changes the table. */
 function refreshedTimes(repo, trunk, from, to) {
@@ -118,7 +118,7 @@ export function codeGo(dir, topic, tip, trunk, repo, docs = MARKDOWN) {
     .reverse();
   // A commit changing only the durations table (its refresh before the last landing)
   // carries the review like a docs commit; one changing any other file with it doesn't.
-  const carries = `(?:${docs})|^${TEST_TIMES.replace(/[.]/g, "\\.")}$`;
+  const carries = withTestTimes(docs);
   let found = null;
   let carried = null;
   for (const r of records) {
