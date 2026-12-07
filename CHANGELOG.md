@@ -6,6 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **Tidy removes old releases nothing uses:** `risa tidy --yes` removes a release folder in `~/.risa/releases` that no link, project pin (lane worktrees too), watchdog job, live session or process uses, that is clean and is not among the newest 8; if any of those can't be read it keeps them all and says why. A project does nothing. (RISA-2112)
 - **Reports retire sooner; every session records its release; archived rows keep their After:** a report ask retires after 2 days (was 3; `RISA_ASK_REPORT_DAYS` still sets it); every session's record now carries `release`, the Risa version it started on (only tenders and coordinators did); `prd archive` keeps archived topics in the remaining rows' stored After, so a held follow-on still reaches its checkpoint, while `prd list` and the asks ranking still drop them. A project does nothing. (RISA-2112)
+- **Tidy's newer report supersedes the older:** an open report the tidy command filed is retired once a later one from the same machine is filed, and `ask --report --unless-same` (which tidy now passes) files nothing when this machine's newest report with that topic and session has the same text, open or dismissed, so an unchanged ask list leaves one standing report. A project does nothing. (RISA-2112)
 
 ## v0.16.0
 
