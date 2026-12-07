@@ -38,7 +38,8 @@ if (typeof process.execve !== "function" || Number(String(process.versions.node)
   process.exit(1);
 
 const fs = await import("node:fs");
-const { format } = await import("node:util");
+// Not import(): reading every export of node:util touches process.stderr, leaving fd 2 non-blocking.
+const { format } = process.getBuiltinModule("node:util");
 
 /** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
 function put(fd: number, text: string): boolean {
