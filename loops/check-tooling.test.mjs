@@ -16,6 +16,7 @@ import {
 } from "./check-tooling.mjs";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
 import { cappedImporters } from "./importer-tests.mjs";
+import { movesOf } from "./moves.ts";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
@@ -827,6 +828,29 @@ describe("a move's tooling tests (RISA-2572)", () => {
         unplaced: ["loops/a.mjs"],
       },
     );
+  });
+
+  it("counts a dotted call named like a moved module as code, not a path that follows the move", () => {
+    const file = (from, to, removed, added) => ({
+      from,
+      to,
+      similarity: from === to ? null : 100,
+      removed,
+      added,
+      binary: false,
+      created: false,
+      deleted: false,
+    });
+    const moved = file("loops/config.mjs", "loops/cfg/config.mjs", [], []);
+    expect(
+      movesOf([moved, file("loops/a.mjs", "loops/a.mjs", ['config.get("x");'], ['config.delete("x");'])]),
+    ).toEqual({ moved: [{ from: "loops/config.mjs", to: "loops/cfg/config.mjs" }], followers: [] });
+    expect(
+      movesOf([
+        moved,
+        file("loops/a.mjs", "loops/a.mjs", ['import "./config.mjs";'], ['import "./cfg/config.mjs";']),
+      ]).followers,
+    ).toEqual(["loops/a.mjs"]);
   });
 
   it("leaves a non-tooling change beside a move as it was: it runs them all", () => {

@@ -46,16 +46,21 @@ const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 /** A path-like run in a line: a word, a dotted name or a relative or folder path. */
 const PATHISH = /[\w.@-]+(?:\/[\w.@-]+)*/g;
 
-/** A path's name without its last extension: loops/land-fence.mjs → land-fence. */
-const stem = (path: string): string => posix.basename(path).replace(/\.[^.]*$/, "");
+/** A file's extension, as a path names it: what makes a dotted token a path (RISA-2572). */
+const EXTENSION = /\.(?:[cm]?[jt]sx?|d\.ts|sh|json|md|ya?ml|sql|html|css)$/;
+
+/** A path's name without its extension: loops/land-fence.mjs → land-fence. */
+const stem = (path: string): string => posix.basename(path).replace(EXTENSION, "");
 
 /**
  * LINE with each path in it made comparable across a move: a relative path resolved
  * against DIR (the file's own folder, given for a moved file), and a path whose name is a
- * moved file's (old or new) the move's mark.
+ * moved file's (old or new) the move's mark. Only a path counts: a token with a slash or
+ * a file's extension, never a dotted call (config.get( beside a move of config.mjs).
  */
 function canonical(line: string, moves: Move[], dir: string | null): string {
   return line.replace(PATHISH, (token) => {
+    if (!isPath(token)) return token;
     const path =
       dir !== null && (token.startsWith("./") || token.startsWith("../"))
         ? posix.normalize(posix.join(dir, token))
@@ -65,6 +70,9 @@ function canonical(line: string, moves: Move[], dir: string | null): string {
     return i < 0 ? path : `\u0000move${i}\u0000`;
   });
 }
+
+/** Whether a token is a path: it has a slash or a file's extension. */
+const isPath = (token: string): boolean => token.includes("/") || EXTENSION.test(token);
 
 /**
  * Whether a file's diff changes only paths: its removed and added lines, made comparable
