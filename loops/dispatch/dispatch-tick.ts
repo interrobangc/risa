@@ -7,6 +7,8 @@
 // Env: RISA_DISPATCH_STALE (seconds, 900: fifteen 60 s ticks, room for a long one),
 // RISA_DISPATCH_STOP_SECS (10: stopPid's grace between TERM and KILL, as dispatch --stop's).
 
+import { spawnSync } from "node:child_process";
+
 /** The stale limit's default, in seconds. */
 export const STALE_S = 15 * 60;
 
@@ -33,13 +35,25 @@ export const isStuck = (alive: boolean, ageS: number | null | undefined, limitS 
 /** An age in seconds as whole minutes, for a line. */
 export const minutesOf = (s: number): number => Math.floor(s / 60);
 
-const alive = (pid: number): boolean => {
+/**
+ * Whether PID's process is gone in all but name: its `ps` stat a zombie (`Z…`) or
+ * exiting (holds `E`, macOS), as rotate-into.sh's alive() reads `Z` (RISA-2295).
+ * `kill(pid, 0)` still succeeds for those. An empty or failed `ps` says no.
+ */
+export function pidDying(pid: number): boolean {
+  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
+  const stat = r.status === 0 && typeof r.stdout === "string" ? r.stdout.trim() : "";
+  return stat.startsWith("Z") || stat.includes("E");
+}
+
+/** Whether PID is alive: `kill(pid, 0)` succeeds (or EPERM) and it isn't a zombie or exiting. */
+export const pidAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
+    if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
   }
+  return !pidDying(pid);
 };
 
 /**
@@ -53,15 +67,15 @@ export async function stopPid(
   const grace = graceMs ?? Math.max(0.1, Number(env.RISA_DISPATCH_STOP_SECS) || 10) * 1000;
   const gone = async (ms: number): Promise<boolean> => {
     for (const end = Date.now() + ms; Date.now() < end;) {
-      if (!alive(pid)) return true;
+      if (!pidAlive(pid)) return true;
       await new Promise((r) => setTimeout(r, 100));
     }
-    return !alive(pid);
+    return !pidAlive(pid);
   };
   try {
     process.kill(pid, "SIGTERM");
   } catch {
-    return !alive(pid);
+    return !pidAlive(pid);
   }
   if (await gone(grace)) return true;
   try {

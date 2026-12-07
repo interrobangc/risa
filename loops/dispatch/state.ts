@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { listMessages, ownMailbox } from "../messages.mjs";
 import { loadConfig, toolCmd } from "../config.mjs";
 import { staleCode } from "./base.ts";
+import { pidAlive } from "./dispatch-tick.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.mjs";
@@ -221,15 +222,8 @@ export const countRestart = (s: DispatchState, topic: string) => {
   s.planRestarts = { ...s.planRestarts, [topic]: (s.planRestarts?.[topic] ?? 0) + 1 };
 };
 
-export const alive = (pid: number) => {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
+/** Whether PID is alive; a zombie or exiting process isn't (dispatch-tick.ts pidAlive, RISA-2295). */
+export const alive = (pid: number) => !!pid && pidAlive(pid);
 
 /** The running dispatcher's pid, or null (no lock, or its pid is gone). */
 export function lockHolder(lock: string) {
