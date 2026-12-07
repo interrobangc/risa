@@ -14,6 +14,7 @@
         "loops/card-later.mjs",
         "loops/card-section.mjs",
         "loops/card.ts",
+        "loops/envelope.mjs",
         "loops/message-pickup.mjs",
         "loops/message.mjs",
         "loops/messages.mjs",
