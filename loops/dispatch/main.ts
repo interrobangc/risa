@@ -286,12 +286,15 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MACHINE_DIR } from "../machine.mjs";
 import { allowableTopic, readAllowance } from "../drain.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
@@ -445,6 +448,35 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
  */
 export const startLines = (head: string, pin: string | null) => (pin ? [head, pin] : [head]);
 
+/** A path's real form, or the path itself when it can't be resolved. */
+const realOr = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/**
+ * The project's main checkout this dispatcher runs for, or why it has none (RISA-2533):
+ * RISA_MAIN unset and the current directory in no repo, or a checkout under the releases
+ * folder (~/.risa/releases: an installed release is a Risa checkout of its own, which
+ * mainCheckout() falls back to). Never a guess.
+ */
+export function projectMain(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()) {
+  const fix =
+    "run it inside the project's main checkout; a project that moved (risa workspace) leaves its old folder behind, which is no repo";
+  if (!env.RISA_MAIN) {
+    const inRepo = spawnSync("git", ["-C", cwd, "rev-parse", "--git-dir"], { stdio: "ignore" }).status === 0;
+    if (!inRepo) return { main: null, why: `no project here: ${cwd} is in no git repo; ${fix}` };
+  }
+  const checkout = mainCheckout();
+  const releases = realOr(join(env.HOME || homedir(), MACHINE_DIR, "releases"));
+  if ((realOr(checkout) + sep).startsWith(releases + sep))
+    return { main: null, why: `no project here: ${checkout} is an installed release, not a project; ${fix}` };
+  return { main: checkout, why: null };
+}
+
 async function main() {
   let o;
   try {
@@ -463,7 +495,12 @@ async function main() {
     );
     return;
   }
-  const p = pathsOf(mainCheckout());
+  const project = projectMain();
+  if (project.main === null) {
+    console.error(`${toolCmd.prd}: ${project.why}`);
+    process.exit(1);
+  }
+  const p = pathsOf(project.main);
   const log = (lines: string[], now: number) => {
     mkdirSync(p.loops, { recursive: true });
     appendFileSync(
