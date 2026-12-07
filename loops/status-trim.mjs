@@ -16,9 +16,9 @@
 //           stays in the table, and the report counts only the moved rows
 //           (RISA-1373).
 //         - for a fixes-<cat> plan, each "## Slice <n>" section of a landed
-//           slice: its row moved this trim, or it has no row and is lower
-//           than every row still in the table (with none left, no higher
-//           than the history's and this trim's rows); the history gets them
+//           slice: its row moved, this trim or an earlier one (a row of the
+//           history's tables); a slice with no row anywhere is unstarted and
+//           stays, whatever its number; the history gets them
 //           in slice order, a level deeper, under the trim's section
 //           (RISA-2546). A non-fixes plan keeps its slices.
 //       A list right after a moved paragraph that ends in ":" moves with it.
@@ -159,13 +159,13 @@ const isHandOff = (/** @type {string} */ lead) => /\bhand-?(off|over)\b/i.test(l
 const isLandingMode = (/** @type {string} */ lead) => /landing mode/i.test(lead);
 const firstSha = (/** @type {string} */ cell) => /\b[0-9a-f]{4,40}\b/.exec(cell)?.[0] ?? null;
 
-/** Every slice number the text names: slice headings and rows of slice tables. */
-function sliceNumbers(/** @type {string} */ text) {
+/** Every slice number the text names: slice headings (unless rowsOnly) and rows of slice tables. */
+function sliceNumbers(/** @type {string} */ text, rowsOnly = false) {
   const out = [];
   let inTable = false;
   for (const line of text.split("\n")) {
     const h = SLICE_HEADING.exec(line);
-    if (h) out.push(Number(h[1]));
+    if (h && !rowsOnly) out.push(Number(h[1]));
     if (!line.trim().startsWith("|")) {
       inTable = false;
       continue;
@@ -315,14 +315,13 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     if (moved.has(owner) && !isList(blocks[owner]) && /:\s*$/.test(blocks[owner])) moved.add(i);
   }
 
-  // A fixes plan's landed slices' sections (RISA-2546): a row moved now, or no row and
-  // lower than every row left (none left: no higher than any row the history or this trim has).
+  // A fixes plan's landed slices' sections (RISA-2546): those whose row moved, now or in an
+  // earlier trim (a row of the history's tables). A slice with no row anywhere is planned and
+  // unstarted, whatever its number: waves take slices out of order.
   const tail = planText.slice(at.end).replace(/^\n+/, "");
-  const bound = stayRows.length
-    ? Math.min(...stayRows)
-    : Math.max(0, ...goneRows, ...(fixes ? sliceNumbers(historyText) : [])) + 1;
+  const landedRows = new Set([...goneRows, ...(fixes ? sliceNumbers(historyText, true) : [])]);
   const cut = fixes
-    ? cutSliceSections(tail, (n) => goneRows.includes(n) || (!stayRows.includes(n) && n < bound))
+    ? cutSliceSections(tail, (n) => landedRows.has(n) && !stayRows.includes(n))
     : { text: tail, sections: [] };
 
   if (!moved.size && !movedRows.length && !cut.sections.length) {
