@@ -227,17 +227,19 @@ const held = (wave: Wave, tell: string) => ({
 });
 
 /**
- * Whether slice F's session is dead: no live session, not rotating inside the grace, and none
- * since the wave's start or the slice's last restart (or that one ended): a record not there yet
- * gets the grace to appear.
+ * Whether slice F's session is dead: no live session and not rotating inside the grace. A
+ * session not there yet (no record since the wave's start, or only one older than the slice's
+ * last restart) gets the grace to appear.
  */
 function sessionDead(wave: Wave, slice: any, f: any, now: number) {
   const s = f.session;
   if (s?.live) return false;
   const rotating = ms(s?.rotating);
   if (rotating != null && now - rotating < ROTATING_GRACE_MS) return false;
-  const since = Math.max(ms(wave.startedAt) ?? 0, ms(slice.restartAt) ?? 0);
-  if (s && s.started != null && (ms(s.started) ?? -Infinity) >= since) return true;
+  const restart = ms(slice.restartAt);
+  const before = restart != null && (ms(s?.started) ?? -Infinity) < restart;
+  if (s && !before) return true;
+  const since = Math.max(ms(wave.startedAt) ?? 0, restart ?? 0);
   return now - since >= ROTATING_GRACE_MS;
 }
 
