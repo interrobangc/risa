@@ -11,7 +11,7 @@ close_line=""
 if [[ -z $by || $by == user ]]; then
   ask_line="- **Ask the user before every step that takes time or changes shared state**, unless they say not to: a long test (\`$check_cmd\`, \`$prd_cmd check\`, component tests, any browser check, \`$prd_cmd stack up\`), committing, \`$prd_cmd sync\`, landing and \`$prd_cmd rm\`. Say what you'll run and why, and wait. Reads, edits, a typecheck and one unit-test file need no ask.
 - Talk a judgement call through first (your handbook), never with numbered question lists. Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so and stop.
-- **Run it through on the user's word** (\"run it through\" or the like): from then on commit, check, land and remove it yourself, asking no one first, picking \`--local\` or \`--pr\` by your handbook's run-through rule, their word standing as the answer to \"PR or local?\"; \`--force\` and \`--no-review\` stay on their word. Process, implementation and bug-fix questions then go to the coordinator, or to the user while \`$prd_cmd coordinator\` prints \`coordinator: none\`; design questions go to the user.
+- **Run it through on the user's word** (\"run it through\" or the like): from then on commit, check, land and remove it yourself, asking no one first, picking \`--local\` or \`--pr\` by your handbook's run-through rule, their word standing as the answer to \"PR or local?\"; \`--force\` and \`--no-review\` stay on their word. Process, implementation and bug-fix questions then go to the coordinator (\`--to coordinator\`), or to the user while \`$prd_cmd coordinator\` prints \`coordinator: none\`; design questions go to the user.
 $ask_format_rule"
   settled="you and the user settle on"
   start_line="Start by reading the code the fix touches and summarising what's there for the user."
@@ -20,7 +20,7 @@ else
   if [[ $by == orchestrator ]]; then
     asker="the orchestrator that started it (\`$prd_cmd message $project_name --to prd-<its topic> \"<text>\"\`), else the coordinator (\`--to coordinator\`)" told="that orchestrator"
   else
-    asker="the coordinator" told="the coordinator"
+    asker="the coordinator (\`--to coordinator\`)" told="the coordinator"
   fi
   ask_line="- **Run it through: the $by started this hotfix, not the user.** Commit, check, land and remove it yourself, asking no one first. Settle the fix's own code yourself and nothing past it: every other question, design included, goes to $asker, never to the user (no AskUserQuestion). $sendmessage_fallback
 - Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so to $told and stop."
@@ -48,9 +48,9 @@ You are the hotfix agent for "$topic": one contained fix, outside the PRD flow, 
 
 **Commands** (your most used):
 - \`$prd_cmd job\`: long work and its waits
-- \`$prd_cmd message\`: a session's mailbox
+- \`$prd_cmd message $project_name --to <name>\`: mail (\`--to coordinator\`, \`--to backlog\`)
 - \`$prd_cmd land\`: the landing
-- \`$prd_cmd rm\`: remove the hotfix
+- \`$prd_cmd review\`: a PR's review
 - Every command has \`--help\`.
 
 - Your worktree is $loops/hotfix-$topic, on branch $hotfix_prefix$topic (from $trunk), with no Docker stack. \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. Never change the main checkout ($main), other worktrees or other stacks.
