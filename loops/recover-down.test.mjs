@@ -263,12 +263,18 @@ describe("down and recover with the dispatcher", () => {
    * A stand-in dispatcher: a process that only sleeps, its pid in the lock. Started
    * through a shell that exits at once, so it isn't this test's child (a child that
    * died would linger as a zombie, still answering kill 0, while spawnSync blocks).
+   * A background subshell waits on it, so it is reaped the moment it dies: an orphan
+   * waited on its adoptive parent's reap, and a slow one outlasted `--stop`'s wait
+   * (RISA-2539). Like a killed dispatcher, it leaves its lock behind.
    */
   const fakeDispatcher = () => {
     const pid = Number(
       execFileSync(
         "bash",
-        ["-c", `"${process.execPath}" -e "setInterval(() => {}, 1000)" </dev/null >/dev/null 2>&1 & echo $!`],
+        [
+          "-c",
+          `( "${process.execPath}" -e "setInterval(() => {}, 1000)" </dev/null >/dev/null 2>&1 & echo $!; exec >/dev/null 2>&1 </dev/null; wait ) &`,
+        ],
         { encoding: "utf8" },
       ).trim(),
     );
