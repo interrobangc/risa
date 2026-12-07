@@ -11,6 +11,7 @@ import {
   loadMap,
   mapProblems,
   moduleFiles,
+  routeContextProblems,
 } from "./context-map.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -90,6 +91,16 @@ describe("mapProblems", () => {
       missing: [],
       unknownContext: [],
     });
+  });
+});
+
+describe("routeContextProblems (RISA-2444)", () => {
+  it("names each route whose context the map doesn't define, none when all are", () => {
+    const map = { contexts: [{ name: "store", purpose: "p", modules: [] }] };
+    expect(routeContextProblems(map, [{ name: "doc", context: "store" }])).toEqual([]);
+    expect(routeContextProblems(map, [{ name: "doc", context: "gone" }])).toEqual([
+      `loops/routes.ts: doc's context "gone" isn't in ${MAP_PATH}: name a context it defines`,
+    ]);
   });
 });
 

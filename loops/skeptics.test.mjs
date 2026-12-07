@@ -450,10 +450,17 @@ describe("the brief", () => {
     )[1];
 
   it("reads the never list as the preferences doc has it", () => {
-    expect(rules().neverList).toBe(preferencesNever());
+    expect(rules().neverList).toBe(preferencesNever().replace(/\.$/, ""));
     expect(rules().whatToAsk).toContain("costly to undo");
     expect(rules().whatToAsk).not.toContain("**Unattended**");
     expect(rules().fixesRules).toBe("A fix wave takes small fixes, one slice each.");
+  });
+
+  it("drops the never list's own period, so a brief ends it with one (RISA-2315)", () => {
+    expect(preferencesNever()).toMatch(/when unsure\.$/);
+    expect(rules().neverList).toMatch(/when unsure$/);
+    for (const kind of ["ask", "land", "plan", "stall", "hard"])
+      expect(skepticBrief(kind, { evidence: "x", rules: rules() })).not.toContain("unsure..");
   });
 
   it.each([
