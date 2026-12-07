@@ -1061,6 +1061,18 @@ export function act(
           "archived",
         );
         break;
+      case "registry-archive":
+        // One backlog commit; prd archive itself keeps a row whose prd/ worktree is back.
+        step(
+          f.target,
+          () =>
+            spawnSync(process.execPath, [join(HERE, "../backlog/backlog.mjs"), "prd", "archive"], {
+              cwd: main,
+              stdio: ["ignore", "inherit", "inherit"],
+            }).status === 0,
+          "archived",
+        );
+        break;
       case "volume":
         step(label, () => hook("stackLeftovers", ["remove", "volume", f.target]));
         break;
