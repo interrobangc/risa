@@ -336,7 +336,7 @@ describe("bin/risa's start (RISA-2585)", () => {
       const starts = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1) : [];
       return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr), starts };
     };
-    return { repo, risa };
+    return { repo, env, risa };
   }
   const trunk = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).branches.trunk;
 
@@ -363,5 +363,14 @@ describe("bin/risa's start (RISA-2585)", () => {
     const help = f.risa("--help");
     expect(help.status).toBe(0);
     expect(help.starts).toEqual(["route.ts", "cli.ts"]);
+  });
+
+  it("fails open on a broken pin check, saying so in one line", () => {
+    const f = startFixture();
+    writeFileSync(join(f.repo, "loops/pin.mjs"), 'throw new Error("the pin broke");\n');
+    delete f.env.RISA_NO_PIN;
+    const r = f.risa("report", "a");
+    expect(JSON.parse(r.stdout)).toEqual(["loops/report.mjs", "a"]);
+    expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
   });
 });
