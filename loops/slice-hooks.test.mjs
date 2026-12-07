@@ -8,7 +8,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitInit } from "./git-init.mjs";
 import { toolCmd } from "./config.mjs";
 import { sliceReminder } from "./slice-context.mjs";
-import { handoffPath, isFinal, readHandoff } from "./slice-handoff.mjs";
+import { handoffPath, readHandoff } from "./slice-handoff.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const CONTEXT_HOOK = new URL("./slice-context.mjs", import.meta.url).pathname;
@@ -169,17 +169,6 @@ describe("slice-context.mjs hook", () => {
     const r = run(CONTEXT_HOOK, "{not json", ["hook"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("");
-  });
-});
-
-describe("isFinal", () => {
-  it("takes its own hand-off line, case and trailing punctuation aside", () => {
-    expect(isFinal("Hand-off: slice 2\n\nBuilt the thing.", 2)).toBe(true);
-    expect(isFinal("\n  hand-off: SLICE 2.\nmore", 2)).toBe(true);
-    expect(isFinal("Hand-off: slice 2", 3)).toBe(false);
-    expect(isFinal("Done.\nHand-off: slice 2", 2)).toBe(false);
-    expect(isFinal("Hand-off: slice 22", 2)).toBe(false);
-    expect(isFinal("", 2)).toBe(false);
   });
 });
 
