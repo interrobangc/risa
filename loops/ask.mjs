@@ -41,7 +41,7 @@
 //                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
 //   asks --tidy [--json]              the tidy (asks.mjs tidyAsks), as the dispatcher's tick runs
-//                                     it: reports filed over RISA_ASK_REPORT_DAYS (3) days ago,
+//                                     it: reports filed over RISA_ASK_REPORT_DAYS (2) days ago,
 //                                     or on a done topic (a registry row flagged done, or an
 //                                     archived one; never `upstream`), expire (dismissed,
 //                                     `expired: true`), and so does an orchestrator's landing

@@ -321,7 +321,7 @@ export function usage(n: Names): string {
     asks --short              one line on what waits on the user: open questions oldest first, then counts
     asks --done <id>          dismiss one (a read report, a question no longer needed)
     asks --tidy [--json]      tidy the queue (the dispatcher does it each tick): reports expire after
-                              $RISA_ASK_REPORT_DAYS (3) days; answered and dismissed asks archive after
+                              $RISA_ASK_REPORT_DAYS (2) days; answered and dismissed asks archive after
                               $RISA_ASK_ARCHIVE_DAYS (1), read-only and still found by id
     asks --go-between         live or none: whether the main backlog session relays questions
     asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, push yes or no; a count of the reports (--reports: their digest)
