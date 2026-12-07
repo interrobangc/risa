@@ -101,7 +101,9 @@
 // check and ship take the release base from RISA_SHIP_AT when it is set (RISA-1453;
 // loops/ship.mjs sets it to check's tip=, so a push to main between them moves
 // neither): a commit in origin/main's first parents that changes more than plans/,
-// else a refusal naming it. Unset, both read releaseBase.
+// else a refusal naming it. Unset, both read releaseBase. Over a release commit CI
+// failed, ship ignores a pin no newer than that commit's base (a plain resume's
+// check tip) and reads releaseBase, so a landed fix rebuilds it (RISA-2565).
 //
 // The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
 // newest commit of origin/main that changes more than the backlog's files, plans/),
@@ -1158,8 +1160,13 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
       );
     const failed = redRelease(pushed, branch, deps);
     if (failed) {
+      // A plain resume keeps check's tip= as RISA_SHIP_AT: the failed commit's own base.
+      // A pin no newer than that base is stale here, so main's real tip decides.
+      const behind = (/** @type {string} */ sha) =>
+        git(["merge-base", "--is-ancestor", sha, `${pushed}^`], cwd).ok;
       base = shipBase(`origin/${TRUNK}`, cwd);
-      if (git(["merge-base", "--is-ancestor", base, `${pushed}^`], cwd).ok)
+      if (behind(base)) base = releaseBase(`origin/${TRUNK}`, cwd);
+      if (behind(base))
         refuse(`${failed}, and ${TRUNK} has nothing new since its base: land a fix in ${TRUNK} first`);
       gap = requireChangelog(base, tags, cwd);
       await requireCi(base, version, deps);

@@ -128,6 +128,26 @@ describe("ship over a release commit CI failed (RISA-2565)", () => {
     expect(out.join("")).toContain(failed.slice(0, 8));
   });
 
+  it("rebuilds on main's tip on a plain resume, RISA_SHIP_AT pinned to check's old tip", async () => {
+    const failed = await failedRelease();
+    const fix = pushMain({ "a.mjs": "3\n" }, "fix: the failing test");
+    runs[fix] = ["success"];
+    const ci = fakeCi();
+    const was = process.env.RISA_SHIP_AT;
+    process.env.RISA_SHIP_AT = git("rev-parse", `${failed}^`);
+    try {
+      await ship("0.2.1", ci.deps);
+    } finally {
+      if (was === undefined) delete process.env.RISA_SHIP_AT;
+      else process.env.RISA_SHIP_AT = was;
+    }
+    const release = branchOn();
+    expect(release).not.toBe(failed);
+    expect(bare("log", "-1", "--format=%P", release)).toBe(fix);
+    expect(ci.requests).toEqual([release]);
+    expect(tagOn()).toBe(release);
+  });
+
   it("refuses with main unmoved past it, naming the run, then reuses it once green", async () => {
     const failed = await failedRelease();
     pushMain({ "plans/backlog.md": "# Backlog\n" }, "docs(backlog): an item");
