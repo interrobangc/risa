@@ -11,36 +11,36 @@
 //     evidence) and, when signal.mjs's rescueDue says so (the third of COMMAND in 7
 //     days), signals `rescue:<command>` as an inefficiency. Never throws.
 //
-//   node land-retry.mjs retries <branch>
+//   node landing/land-retry.ts retries <branch>
 //     land.sh, right after its land-start: two or more failed attempts signal
 //     `land-retry:<last step>` (source `land`), its what naming only that step, the
 //     evidence the count and each attempt's step and exit.
-//   node land-retry.mjs rescue <command> [--evidence "<text>"]
+//   node landing/land-retry.ts rescue <command> [--evidence "<text>"]
 //     land.sh's `--resume` (land-resume); finish.mjs's acting CLI runs recordRescue
 //     (finish) itself.
 //
 // Both always exit 0, as a signal never fails its caller. The run log is RISA_RUN_LOG,
 // else the main checkout's .loops/.run-log.jsonl.
 import { join } from "node:path";
-import { checkoutRoot } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
-import { mainOf } from "./machine.mjs";
-import { readRunLog } from "./report.mjs";
-import { appendEvent } from "./run-log.mjs";
-import { rescueDue, signalReport } from "./signal.mjs";
+import { checkoutRoot } from "../config.mjs";
+import { isMain } from "../is-main.mjs";
+import { mainOf } from "../machine.mjs";
+import { readRunLog } from "../report.mjs";
+import { appendEvent } from "../run-log.mjs";
+import { rescueDue, signalReport } from "../signal.mjs";
 
 /** Failed attempts that make a landing's start a signal. */
 export const RETRY_DUE_AT = 2;
 
+/** A failed landing attempt: the journal step it stopped at, its exit and its time. */
+export type Attempt = { step: string; exit: number | null; time: string };
+
 /**
  * BRANCH's failed landing attempts that reached a journal step, since its last landing,
- * oldest first.
- * @param {Record<string, any>[]} events the run log's events, in order
- * @param {string} branch
- * @returns {{ step: string, exit: number | null, time: string }[]}
+ * oldest first. EVENTS are the run log's events, in order.
  */
-export function landRetries(events, branch) {
-  /** @type {{ step: string, exit: number | null, time: string }[]} */ let out = [];
+export function landRetries(events: Record<string, any>[], branch: string): Attempt[] {
+  let out: Attempt[] = [];
   for (const e of events) {
     if (e?.kind !== "land-end" || e.branch !== branch) continue;
     if (e.landed === true) out = [];
@@ -56,10 +56,7 @@ export function landRetries(events, branch) {
  * reportHash dedupes it (once a day per release, RISA-1792); the count and each
  * attempt's step and exit go in the evidence.
  */
-export function retrySignal(
-  /** @type {ReturnType<typeof landRetries>} */ attempts,
-  /** @type {string} */ branch,
-) {
+export function retrySignal(attempts: ReturnType<typeof landRetries>, branch: string) {
   if (attempts.length < RETRY_DUE_AT) return null;
   const last = attempts[attempts.length - 1];
   const each = attempts.map((a) => `${a.step} (exit ${a.exit ?? "?"})`).join(", ");
@@ -73,7 +70,7 @@ export function retrySignal(
 }
 
 /** The run log for ENV from CWD: RISA_RUN_LOG, else the main checkout's (as lib.sh's run_log and report.mjs read it). */
-function logOf(env, cwd) {
+function logOf(env: Record<string, string | undefined>, cwd: string): string | null {
   if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
   const top = checkoutRoot(cwd);
   return top ? join(mainOf(top) ?? top, ".loops", ".run-log.jsonl") : null;
@@ -82,13 +79,22 @@ function logOf(env, cwd) {
 /**
  * Record a rescue by COMMAND in LOG, and signal it when due. Never throws; returns the
  * signal's outcome, or null when none was due (or the record failed).
- * @param {string} command
- * @param {{ log?: string, evidence?: string | null, env?: Record<string, string | undefined>,
- *   cwd?: string, now?: number }} [opts]
  */
 export function recordRescue(
-  command,
-  { log, evidence = null, env = process.env, cwd = process.cwd(), now = Date.now() } = {},
+  command: string,
+  {
+    log,
+    evidence = null,
+    env = process.env,
+    cwd = process.cwd(),
+    now = Date.now(),
+  }: {
+    log?: string;
+    evidence?: string | null;
+    env?: Record<string, string | undefined>;
+    cwd?: string;
+    now?: number;
+  } = {},
 ) {
   try {
     const file = log ?? logOf(env, cwd);
@@ -113,8 +119,12 @@ export function recordRescue(
 
 /** `retries <branch>`: signal BRANCH's failed attempts when due. Never throws. */
 export function signalRetries(
-  /** @type {string} */ branch,
-  { env = process.env, cwd = process.cwd(), now = Date.now() } = {},
+  branch: string,
+  {
+    env = process.env,
+    cwd = process.cwd(),
+    now = Date.now(),
+  }: { env?: Record<string, string | undefined>; cwd?: string; now?: number } = {},
 ) {
   try {
     const file = logOf(env, cwd);
@@ -132,10 +142,10 @@ const USAGE = 'usage: land-retry retries <branch> | rescue <command> [--evidence
 if (isMain(import.meta.url)) {
   try {
     const [sub, name, ...rest] = process.argv.slice(2);
-    let evidence = null;
+    let evidence: string | null = null;
     if (rest[0] === "--evidence" && rest.length === 2) evidence = rest[1];
     const ok = name?.trim() && (rest.length === 0 || evidence !== null);
-    /** @type {{ outcome: string, lines: string[] } | null} */ let r = null;
+    let r: { outcome: string; lines: string[] } | null = null;
     if (sub === "retries" && ok && !evidence) r = signalRetries(name);
     else if (sub === "rescue" && ok) r = recordRescue(name, { evidence });
     else console.error(USAGE);
