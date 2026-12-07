@@ -680,7 +680,6 @@ export function collectTidyFacts({
   cwdOf = undefined,
   claude = undefined,
 } = {}) {
-  const trunk = env.TRUNK || branchKinds().trunk;
   const loops = join(main, ".loops");
   const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, outstanding });
   const byName = new Map(worktrees.map((w) => [w.name, w]));
