@@ -68,6 +68,8 @@ const HOTFIX_KEPT = [
   "Keep it to one contained change",
   "**Wait, never poll.**",
   "Background agents are allowed, in this worktree only",
+  // Who to mail and how (direct-messaging, slice 10): the address, in the Commands block.
+  "`risa message sample --to <name>`",
 ];
 const HOTFIX_ASK_FIRST_KEPT = [
   ...HOTFIX_KEPT,
