@@ -391,11 +391,11 @@ journal_note() { node "$journal_bin" step "$journal" "$journal_at" "$@" 2>/dev/n
 journal_drop() { rm -f "$journal" "$journal_body"; }
 run_log land-start "branch=$branch" "path=$path"
 trap land_log_end EXIT
-# land_signal ARGS… → land-retry.mjs on this run log (a signal: it never fails or stops
+# land_signal ARGS… → landing/land-retry.ts on this run log (a signal: it never fails or stops
 # a landing). retries: two or more failed attempts since the branch's last landing
 # report land-retry:<step>; rescue land-resume: a third --resume in 7 days reports.
 land_signal() {
-  RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/land-retry.mjs" "$@" </dev/null 2>/dev/null || true
+  RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/landing/land-retry.ts" "$@" </dev/null 2>/dev/null || true
 }
 land_signal retries "$branch"
 # read_queue_live → whether the landing queue is live (land-queue-wait.mjs queueLive;
