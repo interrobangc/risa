@@ -204,6 +204,16 @@ describe("land.sh's tooling gate at tier none", () => {
     expect(originDev()).toBe(dev);
   });
 
+  it("not live, a context-map change still runs the context check: it is run_gate's, at every tier (RISA-2444)", () => {
+    delete process.env.RISA_LAND_QUEUE_FILE;
+    contextStub();
+    const tip = prdBranch(MAP);
+    const r = land({ CONTEXT_RC: "1" });
+    expect(r.status, out(r)).toBe(5);
+    expect(r.stderr).toContain(`docs/context-map.json fails the context check on ${tip.slice(0, 7)}`);
+    expect(merges()).toEqual([]);
+  });
+
   it("not live, a tooling change runs none (today's path)", () => {
     delete process.env.RISA_LAND_QUEUE_FILE;
     prdBranch(TOOL);
