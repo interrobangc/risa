@@ -104,6 +104,18 @@ describe("second-zone filing", () => {
   });
 });
 
+describe("Risa's own config", () => {
+  it("names a CI failure topic that is one of its fix topics, so a red main's failures are filed", () => {
+    const own = JSON.parse(readFileSync(join(ROOT, "risa.json"), "utf8"));
+    const topic = ciFailureTopic(own);
+    expect(topic).toBe("fixes-bug");
+    const fixTopics = readFileSync(join(ROOT, "docs/backlog.md"), "utf8")
+      .split("\n## Fix topics\n")[1]
+      .split("\n## ")[0];
+    expect(fixTopics).toContain(`**\`${topic}\`:**`);
+  });
+});
+
 describe("the core's CI modules", () => {
   it("name no backlog id: the overflow's item is the config's", () => {
     const core = readdirSync(join(ROOT, "ci"))

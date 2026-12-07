@@ -27,6 +27,9 @@
 //         - quarantine entries whose backlog item is done;
 //         - finished backlog items: dropped ones always, others once their
 //           topic has no prd/ worktree (backlog archive <ids>);
+//         - a session's temp folder under ~/.risa/tmp (RISA_TMP_ROOT) whose name no
+//           live or rotating session on the machine holds and whose tree's newest
+//           mtime is over a day old (loose files and symlinks stay);
 //         - a moved asks folder's sent ask files (asks-import.mjs clearableAsks:
 //           marked moved over a day ago, no stray waiting), one finding for the
 //           folder; `--yes` deletes those the hub holds (clearSentAsks), never
@@ -64,6 +67,8 @@ export const TICKET_GRACE_SECS = 60;
 export const HANG_LOG_DAYS = 7;
 /** A ci/ ref with no run going may go once it's this old. */
 export const CI_REF_SECS = 86400;
+/** A session's temp folder may go once nothing in it changed for this long. */
+export const SESSION_TMP_SECS = 86400;
 /** Item statuses `backlog archive` moves out. */
 export const ARCHIVABLE = ["landed", "staging", "live", "dropped"];
 /** The long-lived branches tidy never lists: the trunk and the protected ones (dev, main, staging here). */
@@ -133,6 +138,9 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {{ dir: string, go: string[], kept: string[], age: string }} [sentAsks]
  *   the asks folder's sent ask files (clearableAsks): ids that may go, ids written after
  *   their send, and the time since the move
+ * @property {{ root: string, dirs: { name: string, path: string, ageSecs: number, live?: boolean }[], skipped?: string }} [sessionTmp]
+ *   the sessions' temp folders unchanged past SESSION_TMP_SECS (tidy-cli.mjs collectSessionTmp);
+ *   skipped: why liveness wasn't read
  *
  * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[], kept?: string[] }} Finding
  */
@@ -375,6 +383,24 @@ export function tidy(facts) {
         how: l.remote ? `git push origin --delete ${name}` : `git branch -D ${name}`,
       });
     }
+
+  const tmp = facts.sessionTmp;
+  if (tmp?.skipped && tmp.dirs.length)
+    kept.push({
+      kind: "session-tmp",
+      target: `${tmp.dirs.length} folder${tmp.dirs.length === 1 ? "" : "s"} in ${tmp.root}`,
+      why: `not checked: ${tmp.skipped}`,
+    });
+  else
+    for (const d of tmp?.dirs ?? [])
+      if (!d.live && d.ageSecs > SESSION_TMP_SECS)
+        safe.push({
+          kind: "session-tmp",
+          target: d.name,
+          why: `no live session of that name; unchanged for ${Math.floor(d.ageSecs / 86400)} days`,
+          how: "delete the folder",
+          path: d.path,
+        });
 
   const sent = facts.sentAsks;
   if (sent?.go.length)
