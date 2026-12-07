@@ -17,8 +17,10 @@
 // and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,
 // `head` and text (exit 1 with none). A final one whose `head` is already in
 // `prd/<topic>` (`git merge-base --is-ancestor`, read once a hand-off while gathering)
-// is never raised: the slice merged at or past it, so a re-sent hand-off wakes no one
-// (action none, `hand-off of <short head> already merged`; RISA-1443). A slice whose
+// and that was raised already, or whose branch merged (below), is a re-send and wakes no
+// one (action none, `hand-off of <short head> already merged`; RISA-1443). One newer than
+// the last raised is raised though its head is in: a slice that hands off with no commits
+// of its own (its head the PRD tip it started from) wakes its orchestrator (RISA-2532). A slice whose
 // branch tip is a parent of a merge commit on `prd/<topic>` is merged too (its branch
 // merged), idle by design: never nudged (RISA-2262).
 //
@@ -344,13 +346,15 @@ export function decide({
 
     // A final hand-off newer than the one last raised comes before anything else.
     const h = w.handoff;
-    // A hand-off of a commit already merged into the PRD branch is a re-send (RISA-1443).
-    if (h?.final === true && w.handoffMerged)
-      return result("none", `hand-off of ${String(h.head ?? "?").slice(0, 7)} already merged`);
     if (h?.final === true) {
       const hAt = ms(h.at);
       const before = ms(handoffsRaised[w.n]);
-      if (hAt !== null && (before === null || hAt > before))
+      const fresh = hAt !== null && (before === null || hAt > before);
+      // A re-send (RISA-1443): its head is in the PRD branch and it was raised already or its
+      // branch merged. A fresh one is raised though its head is in: a no-op slice (RISA-2532).
+      if (w.handoffMerged && (w.branchMerged || !fresh))
+        return result("none", `hand-off of ${String(h.head ?? "?").slice(0, 7)} already merged`);
+      if (fresh)
         return {
           ...result("handoff", `its final hand-off is in (${h.at}): ${toolCmd.prd} watch --handoff ${w.n}`),
           handoffAt: h.at,
