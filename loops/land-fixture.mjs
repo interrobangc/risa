@@ -158,7 +158,7 @@ else if (sub === "list") {
 }
 `;
 
-// A `pglite:` hub (land-fence.test.mjs) makes the landing queue live, and PGlite's folder
+// A `pglite:` hub (landing/land-fence.test.mjs) makes the landing queue live, and PGlite's folder
 // belongs to one process while the landing, its holder and each queue call are separate
 // ones: on such a hub the queue goes on a file in the test's root (RISA_LAND_QUEUE_FILE).
 export const landWith = (extra, ...args) => {
