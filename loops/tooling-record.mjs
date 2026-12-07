@@ -9,7 +9,9 @@
 // state is `pass` only for a run that exited 0, wasn't capped and left the tree as it
 // found it; else `fail`, `capped` (a step narrowed past its cap: RISA_CHECK_CAPPED's
 // file, as `check` reads it) or `stale` (the tree changed during the run). land.sh
-// reads only a `pass` on its tip's tree.
+// reads only a `pass` on its tip's tree. Only a run from the worktree's top is recorded
+// (land reads from the top). A config that won't load or a record that won't write
+// costs the record, never the run, and says so in one line (RISA-2432).
 //   node loops/tooling-record.mjs tree [<dir>]   the worktree's tree, as a run records it
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -21,6 +23,11 @@ import { isMain } from "./is-main.mjs";
 /** @param {string} dir @param {string[]} args @param {Record<string, string | undefined>} [env] */
 const git = (dir, args, env = process.env) =>
   spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: { ...env } });
+
+/** One line to stderr (a job's runner passes its log instead). @param {string} line */
+const toStderr = (line) => void process.stderr.write(`${line}\n`);
+/** An error's first line. @param {unknown} e */
+const firstLine = (e) => String(e instanceof Error ? e.message : e).split("\n")[0];
 
 /**
  * The tree of DIR's worktree as it stands: a temporary index (the real one's copy, for
@@ -47,16 +54,22 @@ export function worktreeTree(dir) {
 /**
  * The tooling run a job's CMD in CWD starts, or null when it isn't one: the project's
  * tooling command (commands.toolingTests, else commands.check) given whole (`pnpm
- * test:tooling` as its words, or `bash -c '<command>'`), in a git worktree, with a
- * config to read. Its tree is read now; `capped` is the file a capping step touches.
+ * test:tooling` as its words, or `bash -c '<command>'`), from a git worktree's top (a
+ * subfolder's run isn't the top's), with a config to read (one there that won't load
+ * is said through WARN). Its tree is read now; `capped` is the file a capping step
+ * touches, in a temp dir toolingRunEnd removes.
  * @param {string[]} cmd @param {string} cwd @param {Record<string, string | undefined>} env
+ * @param {(line: string) => void} [warn]
  * @returns {{ command: string, tree: string, file: string, dir: string, capped: string } | null}
  */
-export function toolingRunStart(cmd, cwd, env) {
+export function toolingRunStart(cmd, cwd, env, warn = toStderr) {
+  const path = configPath(env, cwd);
+  if (!existsSync(path)) return null;
   let config;
   try {
-    config = loadConfig({ path: configPath(env, cwd), env }).config;
-  } catch {
+    config = loadConfig({ path, env }).config;
+  } catch (e) {
+    warn(`tooling record: none for this run, the config didn't load: ${firstLine(e)}`);
     return null;
   }
   const command = config.commands?.toolingTests ?? config.commands?.check;
@@ -66,7 +79,8 @@ export function toolingRunStart(cmd, cwd, env) {
   if (given.trim() !== command.trim()) return null;
   const gitDir = git(cwd, ["rev-parse", "--absolute-git-dir"]);
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);
-  if (gitDir.status !== 0 || top.status !== 0) return null;
+  const prefix = git(cwd, ["rev-parse", "--show-prefix"]);
+  if (gitDir.status !== 0 || top.status !== 0 || prefix.status !== 0 || prefix.stdout.trim()) return null;
   const dir = top.stdout.trim();
   const tree = worktreeTree(dir);
   if (!tree) return null;
@@ -77,20 +91,22 @@ export function toolingRunStart(cmd, cwd, env) {
 
 /**
  * A tooling run's end: its record written, the state by CODE (null: stopped, so
- * `fail`), its capped mark and the tree now (`stale` when it moved).
+ * `fail`), its capped mark and the tree now (`stale` when it moved); its capped mark's
+ * temp dir removed. A record that won't write is said through WARN.
  * @param {{ command: string, tree: string, file: string, dir: string, capped: string }} run
  * @param {number | null} code
+ * @param {(line: string) => void} [warn]
  * @returns {string} the state written
  */
-export function toolingRunEnd(run, code) {
+export function toolingRunEnd(run, code, warn = toStderr) {
   const capped = existsSync(run.capped);
   rmSync(join(run.capped, ".."), { recursive: true, force: true });
   const state =
     code !== 0 ? "fail" : capped ? "capped" : worktreeTree(run.dir) !== run.tree ? "stale" : "pass";
   try {
     writeFileSync(run.file, `${run.tree} ${state} ${run.command}\n`);
-  } catch {
-    // the worktree is gone: nothing to read it
+  } catch (e) {
+    warn(`tooling record: not written to ${run.file}: ${firstLine(e)}`);
   }
   return state;
 }

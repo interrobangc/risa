@@ -4,7 +4,7 @@
 // tooling tests and says it read the record; a changed tip or a trunk the tip lacks
 // runs them. On land-fixture.mjs's throwaway repo with the queue on a file, as
 // land-queue-tooling.test.mjs; every child the test starts runs through runGroup.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -100,25 +100,28 @@ const record = (line) => {
 
 const JOB = fileURLToPath(new URL("./job.mjs", import.meta.url));
 /**
- * The project's tooling tests (the config's toolingTests) as a job in the worktree, as
- * `risa job run` runs them, with EXTRA in its env; then the tooling log emptied, so
- * `ran()` counts only the landing's runs.
+ * The project's tooling tests (the config's toolingTests) as a job in the worktree (or
+ * CWD), as `risa job run` runs them (or CMD), with EXTRA in its env; then the tooling
+ * log emptied, so `ran()` counts only the landing's runs. Its status, or with WHOLE its
+ * result.
  * @param {Record<string, string>} [extra]
  */
-const toolingJob = (extra = {}) => {
-  const r = runGroup(
-    process.execPath,
-    [JOB, "run", "--timeout", "60", "--", "bash", "-c", 'bash "$TOOLING_SH"'],
-    {
-      cwd: wt(),
-      encoding: "utf8",
-      env: { ...env(), RISA_JOBS_DIR: join(root, "jobs"), ...extra },
-      limit: 70,
-    },
-  );
+const toolingJob = (extra = {}, { cwd = wt(), cmd = ["bash", "-c", 'bash "$TOOLING_SH"'] } = {}) => {
+  const r = runGroup(process.execPath, [JOB, "run", "--timeout", "60", "--", ...cmd], {
+    cwd,
+    encoding: "utf8",
+    env: { ...env(), RISA_JOBS_DIR: join(root, "jobs"), ...extra },
+    limit: 70,
+  });
   writeFileSync(join(root, "tooling.log"), "");
-  return r.status;
+  return r;
 };
+/** The worktree's tooling-run record file (lib.sh's tooling_record_file). */
+const runFile = () =>
+  join(
+    run("git", ["-C", wt(), "rev-parse", "--absolute-git-dir"]),
+    `${JSON.parse(readFileSync(config, "utf8")).name}-tooling-run`,
+  );
 /** Writes FILE in the worktree, uncommitted. */
 const change = (/** @type {string} */ file) =>
   writeFileSync(join(wt(), "loops", file), `#!/usr/bin/env bash\necho ${file}\n`);
@@ -213,7 +216,7 @@ describe("land.sh's tooling gate reads a passing tooling run by its tree (RISA-2
   it("a pass on an uncommitted tree, then committed unchanged, isn't run again", () => {
     prdBranch();
     change("throwaway-more.sh");
-    expect(toolingJob()).toBe(0);
+    expect(toolingJob().status).toBe(0);
     const tip = commitWt();
     const r = land();
     expect(r.status, out(r)).toBe(0);
@@ -225,7 +228,7 @@ describe("land.sh's tooling gate reads a passing tooling run by its tree (RISA-2
   it("a pass on a tree that differs from the tip's by one file runs them", () => {
     prdBranch();
     change("throwaway-more.sh");
-    expect(toolingJob()).toBe(0);
+    expect(toolingJob().status).toBe(0);
     change("throwaway-later.sh");
     const tip = commitWt();
     const r = land();
@@ -239,11 +242,43 @@ describe("land.sh's tooling gate reads a passing tooling run by its tree (RISA-2
   ])("a %s run on the tip's tree isn't read", (_, extra, status) => {
     prdBranch();
     change("throwaway-more.sh");
-    expect(toolingJob(extra)).toBe(status);
+    expect(toolingJob(extra).status).toBe(status);
     const tip = commitWt();
     const r = land();
     expect(r.status, out(r)).toBe(0);
     expect(ran()).toEqual([tip]);
     expect(out(r)).not.toContain("not run again");
+  });
+});
+
+describe("the tooling-run record fails loudly (RISA-2432)", () => {
+  it("a record that won't write says so in the job's output; the run still passes", () => {
+    prdBranch();
+    mkdirSync(runFile());
+    const r = toolingJob();
+    expect(r.status, out(r)).toBe(0);
+    expect(out(r)).toContain(`tooling record: not written to ${runFile()}`);
+  });
+
+  it("a tooling command that won't spawn records a fail and leaves no temp dir", () => {
+    prdBranch();
+    const c = JSON.parse(readFileSync(config, "utf8"));
+    writeFileSync(
+      config,
+      JSON.stringify({ ...c, commands: { ...c.commands, toolingTests: "risa-no-such-tool" } }),
+    );
+    const tmp = join(root, "tmp");
+    mkdirSync(tmp);
+    const r = toolingJob({ TMPDIR: tmp }, { cmd: ["risa-no-such-tool"] });
+    expect(r.status, out(r)).toBe(127);
+    expect(readFileSync(runFile(), "utf8")).toMatch(/^\S+ fail risa-no-such-tool$/m);
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  it("a run from a subfolder isn't recorded as the top's", () => {
+    prdBranch();
+    const r = toolingJob({}, { cwd: join(wt(), "loops") });
+    expect(r.status, out(r)).toBe(0);
+    expect(existsSync(runFile())).toBe(false);
   });
 });
