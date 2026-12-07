@@ -34,6 +34,9 @@ export const SESSION_VARS = [
   "RISA_CONTEXT_HOOK",
   "RISA_RUN_LOG",
   "RISA_CHECK_LOG",
+  // A check's or a tooling job's capped mark (prd.sh, job.mjs): a test's over-cap
+  // check-hook.sh run would touch the caller's, and its pass would read as capped.
+  "RISA_CHECK_CAPPED",
   "RISA_MAIN",
   "RISA_DISPATCH_MAIN",
   "RISA_CONFIG_FOUND",
