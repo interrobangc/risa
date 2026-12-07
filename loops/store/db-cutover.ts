@@ -64,12 +64,12 @@ import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine
 import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 
 /**
- * The first release that reads messages on the hub (the outbox, pickup from the hub): v0.6.1,
- * which shipped fleet-state-2's slices 1 to 6 (RISA-1475). The release commit of
- * direct-messaging sets it by hand to that topic's release: the switch needs every project on
- * the release whose pickup verifies signed rows (the user, a1648).
+ * The first release that reads messages on the hub (the outbox, pickup from the hub, signed
+ * rows verified at pickup): the word `unreleased` until `risa ship` stamps the version it
+ * ships into it (a cutover refuses while it isn't a version), so no cutover runs before a
+ * release signs messages (the user, a1648; RISA-2537).
  */
-export const FIRST_MESSAGES_RELEASE = "0.6.1";
+export const FIRST_MESSAGES_RELEASE = "unreleased";
 
 /**
  * The first release that reads digests, machine records and answers on the hub: the word
@@ -633,6 +633,10 @@ export async function clear({
     return unserved(e, "the pins (the digests' releases)");
   }
   const release = first ?? K.firstRelease;
+  if (!isVersion(release))
+    return refuse(
+      `the code that reads ${K.reads} is not in a release yet (its first release is ${JSON.stringify(release)}): ship it, then rerun`,
+    );
   const old = tooOld(pins, release, { now });
   if (old.length)
     return refuse(

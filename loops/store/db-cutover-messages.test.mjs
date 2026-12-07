@@ -76,7 +76,13 @@ const hubRows = () =>
   );
 
 /** A fresh bare store with the two queues, both projects on RELEASE, and MORE; the store and its head. */
-function ready(/** @type {Record<string, string>} */ more = {}, release = FIRST_MESSAGES_RELEASE) {
+/**
+ * A stand-in for the release that first reads messages on the hub: FIRST_MESSAGES_RELEASE stays
+ * `unreleased` until a ship stamps it (RISA-2537), so these runs pass this as `first`.
+ */
+const FIRST = "0.6.1";
+
+function ready(/** @type {Record<string, string>} */ more = {}, release = FIRST) {
   const n = ++stores;
   const remote = join(root, `store-${n}.git`);
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -107,6 +113,7 @@ async function run(opts) {
     hub: () => connect(HUB),
     machine: "galley",
     now: NOW,
+    first: FIRST,
     out: (l) => void out.push(l),
     err: (l) => void err.push(l),
     ...opts,
@@ -122,7 +129,21 @@ describe("cutover messages", () => {
     expect(Object.keys(KINDS)).toEqual(["claims", "messages", "digests", "machines", "answers"]);
     expect(KINDS.claims.firstRelease).toBe(FIRST_MARKER_RELEASE);
     expect(KINDS.messages.firstRelease).toBe(FIRST_MESSAGES_RELEASE);
-    expect(versionBelow(FIRST_MARKER_RELEASE, FIRST_MESSAGES_RELEASE)).toBe(true);
+    expect(versionBelow(FIRST_MARKER_RELEASE, FIRST)).toBe(true);
+  });
+
+  it("refuses, changing nothing, while its first release is still unreleased: no release signs messages yet (RISA-2537)", async () => {
+    expect(FIRST_MESSAGES_RELEASE).toBe("unreleased");
+    await resetHub();
+    const { store, head } = ready({ [MARKER_FILE]: markerText(["claims"]) });
+    const before = head();
+    const r = await run({ store, first: undefined });
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(
+      /messages on the hub is not in a release yet \(its first release is "unreleased"\)/,
+    );
+    expect(head()).toBe(before);
+    expect(await hubRows()).toEqual([]);
   });
 
   it("forward: three untaken rows on the hub, the marker lists messages beside claims, the queues unchanged", async () => {
@@ -159,7 +180,7 @@ describe("cutover messages", () => {
     const before = head();
     const r = await run({ store });
     expect(r.code).toBe(1);
-    expect(r.err).toContain(`every project must pin ${FIRST_MESSAGES_RELEASE} or later`);
+    expect(r.err).toContain(`every project must pin ${FIRST} or later`);
     expect(r.err).toContain(`pantry (pins ${FIRST_MARKER_RELEASE})`);
     expect(r.err).not.toMatch(/bakery/);
     expect(head()).toBe(before);
