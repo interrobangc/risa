@@ -11,3 +11,4 @@ backlog/backlog-queue-faults.test.mjs	draining forty entries and a slow hub: a d
 loops/dispatch/load-gate.test.mjs	the scripts that wait or warn a slice start waits while the live slices reach the budget, naming count and budget	RISA-2471
 loops/dispatch/load-gate.test.mjs	the scripts that wait or warn a slice start goes ahead on the next poll once a live slice hands off and goes idle	RISA-2472
 loops/rotate-into.test.mjs	rotate-into.sh carries run-through over from the record, or from _Status_	RISA-2485
+loops/rotate-self.test.mjs	pnpm prd rotate --self a planner (RISA-1395) leads the fresh planner's prompt with the brief, and refuses --mid-wave before anything ends	RISA-2510
