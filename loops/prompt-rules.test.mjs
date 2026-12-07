@@ -1,9 +1,10 @@
 // The trimmed role prompts keep their rules (ddd-command-router-1-5, RISA-1955): the backlog,
-// coordinator, orchestrator and tender prompts (prompts/<role>.sh) moved their flag lists
-// and usage syntax to each command's `--help`, keeping every when/who rule and every rule
-// inside a flag. Rendered (prompt-render.mjs) on the sample project's config, in a temp dir:
-// each kept phrase is in its prompt, each prompt is under its size before the trim, and each
-// has one _Commands_ block ending with the `--help` line.
+// coordinator, orchestrator and tender prompts, and since ddd-command-router-1-5-2 the slice
+// prompt (prompts/<role>.sh), moved their flag lists and usage syntax to each command's
+// `--help`, keeping every when/who rule and every rule inside a flag. Rendered
+// (prompt-render.mjs) on the sample project's config, in a temp dir: each kept phrase is in
+// its prompt, each prompt is under its size before the trim, and each has one _Commands_
+// block ending with the `--help` line.
 import { describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
@@ -31,6 +32,30 @@ const ORCHESTRATORS = [
   [["T", "--resume", "--auto"], 23574],
   [["fixes-x"], 21373],
   [["fixes-x", "--auto"], 22048],
+];
+
+// The slice prompt's rules, in every variant the prompt record renders (ddd-command-router-1-5-2, slice 2).
+const SLICE_KEPT = [
+  "work only there",
+  "Leave other slices' regions and files alone",
+  "Run no other component test or browser check",
+  "with a Bash timeout of 200000 ms",
+  "**Wait, never poll.**",
+  "a turn woken by nothing new ends at once",
+  "**Never end your turn before your hand-off is written:**",
+  "Don't claim, land or reassign items",
+  "**A fix request is these steps and nothing else:**",
+];
+
+/** The slice variants the record renders: each one's arguments and its length before the trim. */
+const SLICES = [
+  [["T", "1"], 6715],
+  [["T", "1", "--continue"], 7822],
+  [["T", "2"], 6525],
+  [["T", "3"], 6885],
+  [["W", "2"], 6723],
+  [["fixes-x", "1"], 6833],
+  [["fixes-x", "1", "--continue"], 7952],
 ];
 
 /** Each trimmed prompt: its kept phrases (as rendered for the sample config) and its ceiling. */
@@ -89,6 +114,19 @@ const PROMPTS = {
     ORCHESTRATORS.map(([args, ceiling]) => [
       `orchestrator ${args.join(" ")}`,
       { args: ["orchestrator", ...args], ceiling, kept: ORCHESTRATOR_KEPT },
+    ]),
+  ),
+  // A ceiling is the render's length before the trim. A later topic that adds a rule raises it, saying why here.
+  ...Object.fromEntries(
+    SLICES.map(([args, ceiling]) => [
+      `slice ${args.join(" ")}`,
+      {
+        args: ["slice", ...args],
+        ceiling,
+        kept: args.includes("--continue")
+          ? [...SLICE_KEPT, "Don't start over, and don't redo committed work."]
+          : SLICE_KEPT,
+      },
     ]),
   ),
 };

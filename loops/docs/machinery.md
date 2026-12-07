@@ -20,7 +20,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/routes.ts`: each command's kind, help, gone, notice. `prd.sh` hands off to `cli.ts`: `pass` execs, `bash` back to `prd.sh`, `ts` to `commands.ts` (glue `arms.ts`, `arms-base.ts`; moves pinned by `arms-record.ts`). `--help`/`-h` before `--` (`helpAsked`): its help lines, exit 0, no config; `risa --help`: the short list.
+`loops/routes.ts`: each command's kind, help, gone, notice. `prd.sh` hands off to `cli.ts`: `pass` execs, `bash` back to `prd.sh`, `ts` to `commands.ts` (`arms*.ts`; `arms-record.ts` pins moves). `--help`/`-h` before `--` (`helpAsked`): its help lines, exit 0, no config; `risa --help`: the short list.
 
 ## The load gate
 
@@ -28,7 +28,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for checks, starts), which 
 
 ## Recorded sessions
 
-A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`): `.messages-to/<name>/` (backlog `backlog/`; coordinator, tender `.messages/`), once a session; hub-bound: signed, verified at pickup, read marks back; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
+A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`): `.messages-to/<name>/` (backlog `backlog/`; else `.messages/`), once a session; hub-bound: signed, verified at pickup, read marks back, a drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
 
 **Starts:** a tab runs a launcher (`.launch` → `.ran`); confirmed (live 60 s) in 3 min, retried once, else failed.
 

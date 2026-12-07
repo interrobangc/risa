@@ -85,7 +85,6 @@
     "loops/metrics.mjs",
     "loops/notices.mjs",
     "loops/open-session.mjs",
-    "loops/outbox.mjs",
     "loops/plan-finish.mjs",
     "loops/run-group.mjs",
     "loops/run-log.mjs",
