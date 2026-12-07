@@ -30,6 +30,9 @@
 # A held topic with nothing of its own (RISA-2227: its row flagged hold, its branch no commit
 # past the trunk, its worktree clean, no live prd-/plan- session) is removed without --force
 # all the same, never marked done and its hold kept: its worktree alone made it read running.
+# Run by its own session from inside the worktree (which rm then ends), a topic it won't
+# mark done (work left, --force too, or a code tail) refuses, removing nothing, and a
+# row it fails to mark exits non-zero with the session left up (RISA-2505).
 # Not marking done for another reason (a code tail, an unreadable registry or item
 # list, no slice table) removes it as before. Such a docs tail is landed in the trunk (a local merge), or
 # dropped with the branch when it changes only the topic's own plan.
@@ -259,7 +262,7 @@ fi
 # commits past its last landing in the trunk (B-431: the orchestrator's 'landed'
 # status after the final land) counts when they are docs only: a tail that
 # changes only its own plan is dropped, other Markdown is landed below.
-mark_done="" flags="" held_free="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left=""
+mark_done="" flags="" held_free="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left="" undone=""
 if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   topic=${branch#"$prd_prefix"}
   if git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
@@ -268,7 +271,10 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     read -r tail_kind _ tail_n < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || tail_kind=""
     case $tail_kind in
       empty | plan | docs) ;;
-      code) echo "Not marking $topic done: $branch has $tail_n commit(s) past its last landing in $(parent_of "$branch") that aren't Markdown only" ;;
+      code)
+        undone="$branch has $tail_n commit(s) past its last landing in $(parent_of "$branch") that aren't Markdown only"
+        echo "Not marking $topic done: $undone"
+        ;;
       *) tail_kind="" ;; # never landed: nothing to say
     esac
   fi
@@ -350,6 +356,13 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   # Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
   [[ -z $work_left || -n $force || -n $replan ]] ||
     die "rm: $topic isn't done ($work_left), so nothing was removed: finish it, or remove it anyway with \`$(tool_command prd) rm $name --force\`"
+  # From inside, its own session ends with the worktree (end_self, above), the lines rm
+  # prints unread; a topic left undone (work left under --force, or a code tail) then reads
+  # planned to the dispatcher, which starts it again on its kept branch (RISA-2505). So from
+  # inside, a topic rm won't mark done refuses, --force too, removing nothing.
+  undone=${work_left:-$undone}
+  [[ -z $end_self || -z $undone || -n $replan ]] ||
+    die "rm: $topic isn't done ($undone), and this is its own session inside $name: removing it would end the session with $topic's row not done, for the dispatcher to start again; nothing was removed: finish or move what is left, then \`$(tool_command prd) rm $name\`"
 fi
 
 # --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the
@@ -527,6 +540,7 @@ if [[ -n $mark_done ]]; then
     echo "Marked $mark_done done in the PRD registry (flags $flags)"
   else
     echo "couldn't mark $mark_done done (${backlog_cmd} prd set $mark_done flags=$flags)" >&2
+    row_left=1
   fi
 fi
 
@@ -568,7 +582,11 @@ else
 fi
 
 # Its own orchestrator or planner called this from inside the worktree (above):
-# this was its last step, so end it, as prd end would.
+# this was its last step, so end it, as prd end would; with its row not marked done,
+# it isn't ended but told, non-zero (RISA-2505).
+if [[ -n $end_self && -n ${row_left:-} ]]; then
+  die "rm: $name's worktree is gone but $mark_done's row isn't marked done (above), so $record isn't ended: mark it with \`cd $main && ${backlog_cmd} prd set $mark_done flags=$flags\`, then \`$(tool_command prd) end\`"
+fi
 if [[ -n $end_self ]]; then
   echo "Ending $record (pid $end_self): its worktree is gone, so this was its last step."
   end_pid "$end_self" "$record"
