@@ -894,6 +894,39 @@ trunk_needs_sync() {
   fi
   resync_why="$why, while CI ran"
 }
+# context_gate (RISA-2444) → before every tier's gate: the context map (check-plan.mjs's
+# CONTEXT_MAP) is docs to the tiers, the tooling tests and a carried CI verdict, so a
+# landing whose diff against the trunk changes it, in a repo whose tip holds its reader
+# (loops/context-map.mjs: Risa's own), runs the context check in the branch's worktree
+# on its tip, once a tip: it is what catches a bad merge of the map. No worktree there,
+# at the tip and clean, refuses; red refuses as a red gate does (exit 5).
+context_map=docs/context-map.json
+context_checked=""
+context_gate() {
+  local tip changed out
+  tip=$(git -C "$main" rev-parse "$branch")
+  [[ $tip != "$context_checked" ]] || return 0
+  changed=$(git -C "$main" diff --name-only "$drift_ref...$branch") || {
+    refuse_cause=ci
+    die "couldn't read $branch's changed files for the context check: nothing landed"
+  }
+  grep -qxF "$context_map" <<< "$changed" || return 0
+  git -C "$main" cat-file -e "$tip:loops/context-map.mjs" 2> /dev/null || return 0
+  [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] || {
+    refuse_cause=ci
+    die "$branch changes $context_map, whose context check runs in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
+  }
+  out=$(cd "$dir" && node loops/context-map.mjs --check 2>&1) || {
+    refuse_cause=ci
+    echo "$out" >&2
+    refuse_why="$branch's $context_map fails the context check on ${tip:0:7}: nothing landed"
+    echo "$refuse_why" >&2
+    exit 5
+  }
+  context_checked=$tip
+  checkline="context check passed on ${tip:0:7} ($out)"
+  echo "check: $checkline"
+}
 # run_gate → the CI gate on the tip, just before the merge. A refusal exits with
 # the verdict's code; nothing has landed. The watcher: while the gate waits, a look
 # at the trunk every RISA_LAND_WATCH seconds (30; off for none); a move only a sync
@@ -903,6 +936,7 @@ trunk_needs_sync() {
 # the entry's place first (queue_place): no longer the head, the gate stops the same
 # way and returns with queue_back set, for queue_reenter.
 run_gate() {
+  context_gate
   if [[ -z $tier || $tier == none ]]; then
     [[ $tier != none ]] || tooling_gate
     return 0
@@ -983,9 +1017,9 @@ run_gate() {
 }
 # tooling_gate → run_gate at tier none (RISA-1585): with the landing queue live (so at
 # its head, after its sync), check-plan.mjs --mode quick reads the landing's changed
-# files against the synced trunk, Markdown left out (it counts loops/docs/*.md as
-# tooling); its tooling line non-zero, the project's tooling tests
-# (commands.toolingTests, else its check, as the prompts pick it) run in the branch's
+# files against the synced trunk, Markdown and the context map left out (it counts
+# loops/docs/*.md as tooling; the map has run_gate's context_gate); its tooling line
+# non-zero, the project's tooling tests (commands.toolingTests, else its check, as the prompts pick it) run in the branch's
 # worktree on its tip, in a check lease, once a tip (a re-entry doesn't rerun them).
 # Their exit code is the gate's verdict: green sets the check line; red refuses as a red
 # CI verdict does (exit 5, the command's last lines on stderr; 75 when no check lease
@@ -1016,7 +1050,7 @@ tooling_gate() {
     refuse_cause=ci
     die "couldn't read $branch's changed files for its tooling tests: nothing landed"
   }
-  changed_files=$(grep -vE "$docs_re" <<< "$changed_files" || true)
+  changed_files=$(grep -vE "$docs_re" <<< "$changed_files" | grep -vxF "$context_map" || true)
   [[ -n $changed_files ]] || return 0
   plan=$(node "$land_here/check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") || {
     refuse_cause=ci

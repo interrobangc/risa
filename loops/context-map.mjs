@@ -7,12 +7,17 @@
 //
 // Run as a script:
 //   node loops/context-map.mjs --draft   prints a map drafted from names and imports
-//   node loops/context-map.mjs --check   prints the map's problems, exit 1 on any
+//   node loops/context-map.mjs --check   prints the map's problems, exit 1 on any; a
+//                                        route (loops/routes.ts) naming a context the map
+//                                        doesn't define is one (RISA-2444: the map is docs
+//                                        to the test gates, so this check, not routes.test.mjs,
+//                                        catches a bad merge of it)
 // The draft is a starting point, corrected by hand: it places a module by its name's
 // first word, then by the context most of its imports and importers have, then shared.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { relativeImports } from "./test-backlog-files.mjs";
 
@@ -134,6 +139,21 @@ export function contextOf(map, path) {
       }
     }
   return best;
+}
+
+/**
+ * The routes naming a context the map doesn't define (RISA-2444), a line each.
+ * @param {ContextMap} map
+ * @param {{ name: string, context: string }[]} routes
+ */
+export function routeContextProblems(map, routes) {
+  const defined = new Set(map.contexts.map((c) => c.name));
+  return routes
+    .filter((r) => !defined.has(r.context))
+    .map(
+      (r) =>
+        `loops/routes.ts: ${r.name}'s context "${r.context}" isn't in ${MAP_PATH}: name a context it defines`,
+    );
 }
 
 /**
@@ -293,7 +313,7 @@ const folderFiles = (root) =>
     .filter(isCodeModule);
 
 /** @param {string[]} argv @param {string} root */
-function main(argv, root) {
+async function main(argv, root) {
   const files = moduleFiles(root);
   if (argv[0] === "--draft") {
     const map = draftMap(files, importEdges(root, [...files, ...folderFiles(root)]));
@@ -310,7 +330,10 @@ function main(argv, root) {
     }
     const folders = FOLDERS.filter((d) => existsSync(join(root, d)));
     const p = mapProblems(map, files, { folders });
+    const routesFile = join(root, "loops", "routes.ts");
+    const routes = existsSync(routesFile) ? (await import(pathToFileURL(routesFile).href)).routes : [];
     const lines = [
+      ...routeContextProblems(map, routes),
       ...p.unmapped.map((f) => `${f}: not in ${MAP_PATH}: add it to its context`),
       ...p.twice.map((f) => `${f}: listed more than once in ${MAP_PATH}: keep one entry`),
       ...p.missing.map((f) => `${f}: listed in ${MAP_PATH} but not a module: remove or rename its entry`),
@@ -327,4 +350,5 @@ function main(argv, root) {
   return 2;
 }
 
-if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2), resolve(dirname(import.meta.dirname))));
+if (isMain(import.meta.url))
+  process.exit(await main(process.argv.slice(2), resolve(dirname(import.meta.dirname))));

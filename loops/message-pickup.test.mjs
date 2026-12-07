@@ -4,6 +4,7 @@
 // checkout. The watcher runs against that temp store only, and every one started is
 // killed after its test.
 import { spawn, spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -18,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, StoreError, storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { publicKeyOf, signEnvelope } from "./envelope.mjs";
 import { runHook } from "./context.mjs";
 import { readerTest, waitForMessages } from "./message.mjs";
 import {
@@ -406,7 +408,9 @@ describe("the pickup of session-addressed messages", () => {
   it("on the hub: copies the live session's row, stamps the old one taken uncopied, leaves the rest untaken", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");
     const at = (ago) => new Date(now - ago).toISOString();
-    const row = (id, session, ago = 0) => ({
+    const { privateKey } = generateKeyPairSync("ed25519");
+    const row = (id, session, ago = 0) => signEnvelope(unsignedRow(id, session, ago), privateKey);
+    const unsignedRow = (id, session, ago = 0) => ({
       id,
       from: { project: "console", machine: "mac-b", session: null },
       to: PROJECT,
@@ -423,6 +427,7 @@ describe("the pickup of session-addressed messages", () => {
     const calls = [];
     const hub = (op, args) => {
       calls.push([op, args]);
+      if (op === "keys.get") return { keys: { "mac-b": publicKeyOf(privateKey) } };
       return op === "messages.untaken" ? { records: rows } : { taken: args.ids.length };
     };
     const lines = [];
