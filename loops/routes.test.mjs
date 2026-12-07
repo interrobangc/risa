@@ -3,7 +3,16 @@
 // exceptions are named and are its only command words), the lookup's pure part, the record as
 // bash's `read` splits it, and the lookup run as a command; the ts entries held to the map
 // of their functions (loops/commands.ts), and `help`, the first, run end to end.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -278,5 +287,81 @@ describe("help, the first ts command", () => {
       }
     expect(problems).toEqual([]);
     expect(existsSync(f.sourced) ? readFileSync(f.sourced, "utf8") : "").toBe("");
+  });
+});
+
+describe("bin/risa's start (RISA-2585)", () => {
+  /** The help fixture with stubs for a pass and a front command, and a `node` on PATH that logs each start. */
+  function startFixture() {
+    const root = realpathSync(testTempDir("routes-start-"));
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "bin"), { recursive: true });
+    expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
+    copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
+    copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
+    const stub = (/** @type {string} */ rel) =>
+      writeFileSync(
+        join(repo, rel),
+        `process.stdout.write(JSON.stringify([${JSON.stringify(rel)}, ...process.argv.slice(2)]) + "\\n");\n`,
+      );
+    stub("loops/message.mjs");
+    stub("loops/report.mjs");
+    const bin = join(root, "stubs");
+    mkdirSync(bin);
+    const log = join(root, "node.log");
+    writeFileSync(
+      join(bin, "node"),
+      `#!/usr/bin/env bash\nprintf '%s\\n' "\${1##*/}" >>${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    const home = join(root, "home");
+    mkdirSync(home);
+    const env = {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([k]) => !k.startsWith("RISA_") && !k.startsWith("NODE_") && !["TRUNK", "CDPATH"].includes(k),
+        ),
+      ),
+      HOME: home,
+      PATH: `${bin}:${process.env.PATH}`,
+      NVM_DIR: join(home, "nvm"),
+      RISA_MACHINE_CONFIG: "",
+      RISA_NO_PIN: "1",
+    };
+    /** `risa ARGS` in the repo: its exit, stdout, and the node starts the stub logged (script names, `-v`). */
+    const risa = (/** @type {string[]} */ ...args) => {
+      rmSync(log, { force: true });
+      const r = runGroup(join(repo, "bin/risa"), args, { cwd: repo, env, encoding: "utf8", limit: 30 });
+      const starts = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1) : [];
+      return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr), starts };
+    };
+    return { repo, risa };
+  }
+  const trunk = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).branches.trunk;
+
+  it("routes a pass and a front command to the same file with the same arguments, in no more node starts than the change allows", () => {
+    const f = startFixture();
+    const pass = f.risa("message", "--sent", "x");
+    expect(pass.stderr).toBe("");
+    expect(JSON.parse(pass.stdout)).toEqual([
+      "loops/message.mjs",
+      "message",
+      "--sent",
+      "x",
+      "--main",
+      f.repo,
+    ]);
+    // The lookup (pin and route in one), the front door, the command. The stub isn't Node
+    // itself, so the front door asks it its version once (here.ts nodeDir); a real node
+    // on PATH is known without. Before: the pin, the lookup, prd.sh's and the front door's
+    // `node -v` too.
+    expect(pass.starts).toEqual(["route.ts", "cli.ts", "-v", "message.mjs"]);
+    const front = f.risa("report", "a", "b");
+    expect(JSON.parse(front.stdout)).toEqual(["loops/report.mjs", "a", "b"]);
+    expect(front.starts).toEqual(["route.ts", "report.mjs"]);
+    const help = f.risa("--help");
+    expect(help.status).toBe(0);
+    expect(help.starts).toEqual(["route.ts", "cli.ts"]);
   });
 });
