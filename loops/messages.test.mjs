@@ -19,10 +19,12 @@ import {
   MessageError,
   appendQueue,
   createMessage,
+  isShownTo,
   listMessages,
   mailboxDir,
   markDelivered,
   markDone,
+  markShown,
   newStoreId,
   ownMailbox,
   parseQueue,
@@ -182,6 +184,25 @@ describe("the mailbox", () => {
     expect(listMessages(dir, { now: NOW + DAY + MIN }).map((m) => m.id)).toEqual([b.id, a.id]);
     expect(existsSync(join(dir, `${c.id}.json`))).toBe(false);
     expect(createMessage(dir, local("d", { now: NOW + DAY + MIN })).id).toBe("m4");
+  });
+
+  it("a message shown to the coordinator alone stays unshown to the backlog session until it reads it (RISA-1670)", () => {
+    const dir = fresh();
+    const coordinator = { session: "coordinator", started: "2026-11-22T11:00:00.000Z" };
+    const backlog = { session: "backlog", started: "2026-11-22T11:30:00.000Z" };
+    createMessage(dir, local("part 1"));
+    markShown(dir, ["m1"], coordinator, NOW);
+    createMessage(dir, local("part 2", { now: NOW + 5000 }));
+    const unshown = () =>
+      listMessages(dir, { now: NOW })
+        .filter((m) => !isShownTo(m, backlog))
+        .map((m) => m.id);
+    expect(unshown()).toEqual(["m1", "m2"]);
+    expect(markShown(dir, unshown(), backlog, NOW).map((m) => m.id)).toEqual(["m1", "m2"]);
+    expect(unshown()).toEqual([]);
+    expect(listMessages(dir, { now: NOW }).every((m) => isShownTo(m, backlog) && isShownTo(m, null))).toBe(
+      true,
+    );
   });
 
   it("markDelivered stamps the named undelivered ones; markDone stamps doneAt and refuses an unknown or done id", () => {

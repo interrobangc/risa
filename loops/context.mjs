@@ -110,6 +110,7 @@ import {
   REPORT_MIN,
   backlogMailbox,
   isReport,
+  isShownTo,
   leftToTender,
   listMessages,
   markShown,
@@ -902,13 +903,14 @@ function tenderLiveAt(/** @type {string} */ sessions, /** @type {number} */ now)
   }
 }
 
-/** The mailbox reader's undelivered messages (its first few, and how many more), or null. */
+/** The mailbox reader's messages not yet shown to WHO (isShownTo, as `messages --wait` reads: a project message shown to one session still reaches the other, RISA-1670; WHO null: the undelivered), its first few and how many more, or null. */
 function waitingMessages(
   /** @type {any} */ session,
   /** @type {string} */ name,
   /** @type {string} */ sessions,
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {number} */ now,
+  /** @type {{ session: string, started: string } | null} */ who = null,
 ) {
   const backlog = session.kind === "backlog" && name === "backlog";
   const coordinator = session.kind === "coordinator" && name === "coordinator";
@@ -920,7 +922,7 @@ function waitingMessages(
   try {
     // The sessions folder is <main>/.loops/.sessions.
     const dir = ownMailbox(dirname(dirname(sessions)), env);
-    let waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
+    let waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !isShownTo(m, who));
     if (!waiting.length) return null;
     // One reader: the coordinator while it is live, else the backlog session.
     if (coordinatorLiveAt(sessions, now) !== coordinator) return null;
@@ -1061,7 +1063,9 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   if (!c) return "";
   if (c.event !== null && c.event !== "PostToolUse") return "";
   // Messages, for the mailbox reader's own call; they never wait on the size step.
-  const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now);
+  // Shown to this session as a watch's are (messages.mjs markShown): its re-armed watch skips them.
+  const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
+  const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who);
   /** @type {string | null} */
   let reminder = null;
   try {
@@ -1069,8 +1073,6 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   } catch (e) {
     if (!mail) throw e;
   }
-  // Shown to this session as a watch's are (messages.mjs markShown): its re-armed watch skips them.
-  const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
   const additionalContext = [reminder, deliverMessages(mail, now, who)].filter(Boolean).join("\n\n");
   if (!additionalContext) return "";
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });

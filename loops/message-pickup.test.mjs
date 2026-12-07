@@ -21,7 +21,7 @@ import { BRANCH, StoreError, storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
 import { runHook } from "./context.mjs";
-import { readerTest, waitForMessages } from "./message.mjs";
+import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {
   BACKOFF_MAX_SEC,
   SESSION_KEEP_MS,
@@ -231,12 +231,15 @@ describe("two parts of one message, picked up and read at the home", () => {
   };
   /** The texts a note carries, in the order it gives them. */
   const textsIn = (/** @type {string} */ note) => [...note.matchAll(/: (part \d of 2)$/gm)].map((m) => m[1]);
-  /** One `messages --wait` run in this process: what it printed. */
-  const waitOnce = async (/** @type {(() => boolean) | null} */ reads = null) => {
+  /** One `messages --wait` run in this process (as WHO, a session by its record): what it printed. */
+  const waitOnce = async (
+    /** @type {(() => boolean) | null} */ reads = null,
+    /** @type {{ session: string, started: string } | null} */ who = null,
+  ) => {
     const lines = [];
     const log = vi.spyOn(console, "log").mockImplementation((l) => void lines.push(String(l)));
     try {
-      await waitForMessages(mailboxDir(main), { RISA_MESSAGES_POLL_MS: "5" }, null, main, reads);
+      await waitForMessages(mailboxDir(main), { RISA_MESSAGES_POLL_MS: "5" }, null, main, reads, null, who);
     } finally {
       log.mockRestore();
     }
@@ -283,11 +286,14 @@ describe("two parts of one message, picked up and read at the home", () => {
   it("messages --wait reads each pass's part in order, and a part it read isn't printed again", async () => {
     send("part 1 of 2");
     take();
-    const first = await waitOnce();
+    // The backlog session's own wait (readerOf): the hook then skips what it was shown (RISA-1670).
+    const { who } = readerOf(main, /** @type {any} */ (hookEnv()));
+    expect(who).not.toBeNull();
+    const first = await waitOnce(null, who);
     expect(first).toContain("part 1 of 2");
     send("part 2 of 2");
     take();
-    const second = await waitOnce();
+    const second = await waitOnce(null, who);
     expect(second).toContain("part 2 of 2");
     expect(second).not.toContain("part 1 of 2");
     expect(deliveredTexts()).toEqual(["part 1 of 2", "part 2 of 2"]);

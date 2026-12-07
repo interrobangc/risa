@@ -473,6 +473,31 @@ describe("tend through prd.sh", () => {
     expect(alive(pid)).toBe(false);
   });
 
+  it("--stop-stuck takes a stuck dispatcher that is already a zombie for stopped (RISA-2295)", () => {
+    // kill(pid, 0) still succeeds for a zombie: its parent (the exec'd sleep 60) never reaps it.
+    const marker = join(loops, "zombie.pid");
+    const g = runGroup(
+      "bash",
+      [
+        "-c",
+        `bash -c 'sleep 0 & echo $! > "$1"; exec sleep 60' zombie "$1" </dev/null >/dev/null 2>&1 &
+         until [ -s "$1" ]; do :; done`,
+        "outer",
+        marker,
+      ],
+      { encoding: "utf8", hold: true, limit: 60 },
+    );
+    onTestFinished(() => g.stopGroup());
+    const pid = Number(readFileSync(marker, "utf8").trim());
+    expect(alive(pid)).toBe(true);
+    writeFileSync(join(loops, ".dispatch.lock"), `${pid}\n`);
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: Date.now() - 20 * MIN }));
+    env.RISA_DISPATCH_STOP_SECS = "0.3";
+    const r = run(["--stop-stuck", String(pid)]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toBe(`stopped the stuck dispatcher (pid ${pid})\n`);
+  });
+
   it("--watch exits 0 printing a key once a stall appears in the dispatcher's state", async () => {
     const child = spawn("bash", [PRD_SH, "tend", "--watch"], {
       cwd: root,
