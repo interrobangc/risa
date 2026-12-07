@@ -116,8 +116,10 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.mjs";
 import { parseAt, tick } from "./job-tick.mjs";
-import { toolingRunEnd, toolingRunStart } from "./tooling-record.mjs";
 import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mjs";
+// The tooling run's record (tooling-record.mjs, which reads the config): absent where
+// only the job modules are copied (the dispatch fixture), and then nothing records.
+const toolingRecord = await import("./tooling-record.mjs").catch(() => null);
 
 const SELF = fileURLToPath(import.meta.url);
 const USAGE =
@@ -690,7 +692,7 @@ function runCommand(id, env, dir, log, record, close) {
   };
   // The project's tooling tests (or check) as a job: their end records what they passed,
   // by the worktree's tree, for land's tooling gate (tooling-record.mjs, RISA-2374).
-  const tooling = record.watch ? null : toolingRunStart(record.cmd, record.cwd, env);
+  const tooling = record.watch ? null : (toolingRecord?.toolingRunStart(record.cmd, record.cwd, env) ?? null);
   const child = spawn(record.cmd[0], record.cmd.slice(1), {
     cwd: record.cwd,
     detached: true,
@@ -725,7 +727,7 @@ function runCommand(id, env, dir, log, record, close) {
       }
       if (stamped && (stopping || signal)) return end({ state: "stopped", exit: code, signal });
     }
-    if (tooling) toolingRunEnd(tooling, stopping ? null : code);
+    if (tooling) toolingRecord?.toolingRunEnd(tooling, stopping ? null : code);
     end({ state: stopping ? "stopped" : code === 0 ? "done" : "failed", exit: code, signal });
   });
   return () => {
