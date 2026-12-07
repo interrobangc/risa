@@ -15,7 +15,15 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { carried, isCodex, outOfCreditsAt, verdict, verdictLine, verdictText } from "./codex-review.mjs";
+import {
+  carried,
+  carryRefusal,
+  isCodex,
+  outOfCreditsAt,
+  verdict,
+  verdictLine,
+  verdictText,
+} from "./codex-review.mjs";
 import { applyInMerge } from "./sync-changelog.mjs";
 import { tempDir } from "./test-temp.mjs";
 
@@ -374,6 +382,19 @@ describe("a clean verdict carried over dev merges", () => {
     const head = mergeDev({ "mine.txt": lines(7) });
     const v = check(pr(head, [reviewed, "completed"]));
     expect(v).toMatchObject({ state: "stale", notCarried: "dev changed mine.txt, which the PR touches" });
+  });
+
+  it("carries the code skeptic's go (overlap) when dev changed a file the PR touches, its diff unchanged (RISA-2606)", () => {
+    const head = mergeDev({ "mine.txt": lines(7) });
+    expect(carryRefusal(repo, "dev", reviewed, head)).toBe("dev changed mine.txt, which the PR touches");
+    expect(carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true })).toBeNull();
+  });
+
+  it("doesn't carry the code skeptic's go when dev's change in a shared file reaches the PR's hunk", () => {
+    const head = mergeDev({ "mine.txt": lines(3) });
+    expect(carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true })).toBe(
+      "the PR's diff against dev changed",
+    );
   });
 
   it("doesn't carry over a merge with a conflict resolved", () => {
