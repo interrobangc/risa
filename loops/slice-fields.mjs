@@ -5,7 +5,9 @@
 //
 //   Stack: no · Reads: docs/loops.md, docs/domain/sync.md · Tests: unit, e2e:invites
 //
-// Fields are separated by "·", ";" or "|"; names are case-insensitive. A missing
+// Fields are separated by "·", ";" or "|"; names are case-insensitive. A part
+// after a ";" that isn't a known `Name: value` joins the field before it, so a
+// Reads value may hold a ";" (RISA-2335); after "·" or "|" it warns. A missing
 // field gets its default (no stack, nothing extra to read, no tests named) and a
 // warning, as does a malformed one. An optional `Blocked by: slice 3` (or `3`,
 // `1, 2`, `none`) names the slices this one waits for, and an optional
@@ -111,17 +113,27 @@ export function isFieldsLine(line) {
 export function parseFieldsLine(line) {
   const values = {};
   const warnings = [];
-  for (const part of line.trim().split(/\s*[·;|]\s*/)) {
+  // Parts alternate with their separators: [part, sep, part, sep, …].
+  const pieces = line.trim().split(/\s*([·;|])\s*/);
+  /** The field the last part set, which a part after ";" may continue. */
+  let last = null;
+  for (let i = 0; i < pieces.length; i += 2) {
+    const part = pieces[i];
     if (!part) continue;
     const m = FIELD.exec(part);
-    if (!m) {
-      warnings.push(`can't read "${part}" (expected Name: value)`);
+    const name = m ? fieldName(m[1]) : null;
+    if ((!name || !KNOWN.includes(name)) && pieces[i - 1] === ";" && last) {
+      values[last] += `; ${part}`;
       continue;
     }
-    const name = fieldName(m[1]);
-    if (!KNOWN.includes(name)) warnings.push(`unknown field "${m[1]}"`);
+    last = null;
+    if (!m) warnings.push(`can't read "${part}" (expected Name: value)`);
+    else if (!KNOWN.includes(name)) warnings.push(`unknown field "${m[1]}"`);
     else if (name in values) warnings.push(`${m[1]} is given twice; using the first`);
-    else values[name] = m[2].trim();
+    else {
+      values[name] = m[2].trim();
+      last = name;
+    }
   }
   return { values, warnings };
 }

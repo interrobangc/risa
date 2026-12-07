@@ -1,0 +1,70 @@
+// new-modules.ts: the module-kind check (RISA-2459). New code under loops/ is
+// TypeScript: a non-test .mjs file a change adds there fails it. Existing .mjs files,
+// edits to them and renames of them are left alone, like the line check
+// (line-limit.mjs); tests (*.test.mjs, scratch ones included) stay .mjs for now.
+//   node loops/new-modules.ts
+//     HEAD against its merge-base with origin/main, else main (one skip line with
+//     neither). Exit 1 on a failure, 2 when git fails.
+import { execFileSync } from "node:child_process";
+import { isMain } from "./is-main.mjs";
+
+/** git ARGS in REPO, its stdout; throws on a failure. */
+const git = (repo: string, args: string[]): string =>
+  execFileSync("git", ["-C", repo, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+
+/** Whether PATH is a module the check refuses when new: a non-test .mjs under loops/. */
+export const refused = (path: string): boolean =>
+  path.startsWith("loops/") && path.endsWith(".mjs") && !path.endsWith(".test.mjs");
+
+/**
+ * The .mjs modules added under loops/ between BASE and HEAD, in git's order. A rename
+ * (git's -M) is an existing file, not a new one.
+ */
+export function newMjsModules({ repo, base, head }: { repo: string; base: string; head: string }): string[] {
+  const out = git(repo, ["diff", "--name-only", "-z", "-M", "--diff-filter=A", base, head]);
+  return out.split("\0").filter(refused);
+}
+
+/** The first ref of REFS that names a commit in REPO, else null. */
+const firstRef = (repo: string, refs: string[]): string | null => {
+  for (const ref of refs) {
+    try {
+      git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+      return ref;
+    } catch {
+      // Not here; the next.
+    }
+  }
+  return null;
+};
+
+/** The check: HEAD against the trunk's merge-base in the current checkout. */
+const runCheck = (): number => {
+  const repo = process.cwd();
+  const trunk = firstRef(repo, ["origin/main", "main"]);
+  if (!trunk) {
+    console.log("modules check: skipped, no origin/main or main to compare HEAD with");
+    return 0;
+  }
+  const base = git(repo, ["merge-base", trunk, "HEAD"]).trim();
+  const found = newMjsModules({ repo, base, head: "HEAD" });
+  for (const path of found) console.log(`${path}: a new .mjs module; new modules are .ts (tests stay .mjs)`);
+  if (!found.length) console.log("modules check: no new .mjs module under loops/");
+  return found.length ? 1 : 0;
+};
+
+if (isMain(import.meta.url)) {
+  let code;
+  try {
+    code = runCheck();
+  } catch (e) {
+    const err = e as { stderr?: string; message?: string };
+    console.error(`modules check: git failed: ${String(err.stderr || err.message || "").trim()}`);
+    code = 2;
+  }
+  process.exit(code);
+}

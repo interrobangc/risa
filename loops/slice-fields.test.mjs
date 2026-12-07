@@ -6,6 +6,7 @@ import {
   formatFields,
   lineAnchors,
   mergedSlices,
+  parseFieldsLine,
   sliceFields,
   sliceSections,
   splitList,
@@ -127,6 +128,19 @@ describe("sliceFields", () => {
       tests: ["integration"],
       missing: [],
     });
+  });
+
+  it("joins a part after ; that isn't a field to the field before it, and warns after · (RISA-2335)", () => {
+    const reads =
+      "PRD _Implementation decisions_ (Pull to refresh), _Decisions_ (the pull row); [`public/pull.mjs`] (the pull)";
+    expect(parseFieldsLine(`Stack: no · Reads: ${reads} · Tests: unit`)).toEqual({
+      values: { stack: "no", reads, tests: "unit" },
+      warnings: [],
+    });
+    expect(parseFieldsLine("Stack: no; Tests: unit").values).toEqual({ stack: "no", tests: "unit" });
+    expect(parseFieldsLine("Stack: no · junk").warnings).toEqual([
+      'can\'t read "junk" (expected Name: value)',
+    ]);
   });
 
   it("warns about malformed fields and falls back to the defaults", () => {

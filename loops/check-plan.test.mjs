@@ -167,6 +167,15 @@ describe("Risa's own rules", () => {
     });
   });
 
+  it("the context map is docs: it asks for none and keeps a verdict (RISA-2444)", () => {
+    expect(risa.proposeTier(["docs/context-map.json", "loops/docs/loop.md"])).toEqual({
+      tier: "none",
+      reason: "docs and tooling only",
+    });
+    expect(risa.keepsVerdict(["docs/context-map.json"])).toBe(true);
+    expect(risa.proposeTier(["docs/other.json"]).tier).toBe("unit");
+  });
+
   it("a project whose rules name no such path keeps none for a tooling-only diff", () => {
     expect(fixture.proposeTier(["loops/fleet.mjs", "backlog/x.mjs"])).toEqual({
       tier: "none",

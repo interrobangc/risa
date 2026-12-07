@@ -626,7 +626,8 @@ export function readRules(root, config = loadConfig({ path: configIn(root) ?? ro
   if (!never) throw new SkepticError(`${prefsPath} has no never list to brief from`);
   return {
     preferences: preferences.trim(),
-    neverList: never,
+    // The line's list ends with its own period; the briefs add theirs (RISA-2315).
+    neverList: never.replace(/\.+$/, ""),
     whatToAsk: section("planner", "What to ask", config, root).split("**Unattended**")[0].trim(),
     fixesRules: fixes.split("\n").slice(1).join("\n").trim(),
   };

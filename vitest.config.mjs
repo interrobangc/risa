@@ -46,6 +46,10 @@ const workers = ciWorkers > 0 ? ciWorkers : testWorkers({ load });
 // (ci/test-shards.mjs); Vitest reads a sharding sequencer only from the root config. Local
 // runs keep Vitest's own order.
 const sharded = process.argv.some((a) => a === "--shard" || a.startsWith("--shard="));
+// Under --shard too, core:unit runs alone first, then the tooling projects: its files' seconds
+// are the tier check's (ci/write-verdict.mjs), and beside a shard's tooling files its git-heavy
+// ci/ tests ran up to 1.6 times slower with nothing changed (run 47731659713; RISA-2463).
+const group = (/** @type {number} */ n) => (sharded ? { sequence: { groupOrder: n } } : {});
 // A scratch test never runs in a normal project, and lands nowhere (.gitignore).
 const SCRATCH = "**/*.scratch.test.mjs";
 const unit = { testTimeout, hookTimeout, setupFiles, env };
@@ -78,6 +82,7 @@ export default defineConfig({
           testTimeout,
           hookTimeout,
           setupFiles,
+          ...group(0),
         },
       },
       {
@@ -91,6 +96,7 @@ export default defineConfig({
             SCRATCH,
           ],
           ...unit,
+          ...group(1),
         },
       },
       {
@@ -102,6 +108,7 @@ export default defineConfig({
           hookTimeout,
           setupFiles,
           env,
+          ...group(1),
         },
       },
       ...scratch,

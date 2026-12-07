@@ -131,6 +131,7 @@ function fixture({ warn = false } = {}) {
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
   stub("loops/prd.sh", PRD_STUB);
   stub("loops/notice.mjs", NOTICE_STUB);
+  stub("loops/check-times.mjs", NODE_STUB("loops/check-times.mjs"));
   // A module that warns as it loads (config.mjs, which the setup imports).
   if (warn)
     stub(
@@ -291,16 +292,16 @@ describe("the front door's pass starts", () => {
     expect(doc.status, doc.err).toBe(0);
     expect(logOf(log)).toContain(`nvm-node ${f.repo}/loops/doc.mjs x`);
     const env = { STUB_LOG: log, PATH: `${f.stubs}:${envFor(f).PATH}` };
-    const sync = run(f, ["dev-sync", "x"], { env });
-    expect(sync.status, sync.err).toBe(0);
-    expect(logOf(log)).toContain(`stub-bash ${f.repo}/loops/prd.sh dev-sync x`);
+    const hotfix = run(f, ["hotfix", "x"], { env });
+    expect(hotfix.status, hotfix.err).toBe(0);
+    expect(logOf(log)).toContain(`stub-bash ${f.repo}/loops/prd.sh hotfix x`);
   });
 });
 
 describe("the front door's bash starts", () => {
   it("starts prd.sh with the arguments and environment as received, and RISA_FRONT_PID its own id", () => {
     const f = fixture();
-    const args = ["dev-sync", "a b", "--beta", ""];
+    const args = ["hotfix", "a b", "--by=beta", ""];
     for (const [cwd, extra] of [
       [f.repo, { RISA_SESSION: "s1" }],
       [f.outside, { RISA_MAIN: f.repo }],
@@ -323,8 +324,7 @@ describe("the front door's bash starts", () => {
   it("a bash start and a self-run script start get the broken-pipe signal back at its default", () => {
     const f = fixture();
     const log = join(f.root, "stub.log");
-    for (const word of ["dev-sync", "stack"])
-      expect(run(f, [word], { env: { STUB_LOG: log } }).status).toBe(0);
+    for (const word of ["hotfix", "stack"]) expect(run(f, [word], { env: { STUB_LOG: log } }).status).toBe(0);
     expect(logOf(log).filter((l) => l.startsWith("pipe "))).toEqual(["pipe 141", "pipe 141"]);
   });
 });
@@ -408,7 +408,8 @@ describe("the front door's steps before a start", () => {
     expect(logOf(log)[0]).toMatch(/^notice gate --self/);
     expect(logOf(log)[1]).toMatch(/^ran loops\/ready\.sh /);
     rmSync(log);
-    expect(run(f, ["check", "--times"], { env: { STUB_LOG: log } }).status).toBe(0);
+    const times = { STUB_LOG: log, RISA_CHECK_LOG: join(f.root, "none.log") };
+    expect(run(f, ["check", "--times"], { env: times }).status).toBe(0);
     expect(logOf(log).filter((l) => l.startsWith("notice "))).toEqual([]);
     expect(run(f, ["check"], { env: { STUB_LOG: log } }).err).toContain("notice: a line from the board\n");
     const broken = run(f, ["ready", "x"], { env: { NOTICE_FAIL: "1" } });
@@ -452,8 +453,8 @@ describe("the front door's steps before a start", () => {
       out: "",
       err: `risa: ${f.repo}/loops/stack.sh: Permission denied\n`,
     });
-    const sync = run(f, ["dev-sync"], { via: ["/usr/bin/env", `PATH=${nobash}`] });
-    expect(sync).toMatchObject({
+    const bashless = run(f, ["hotfix"], { via: ["/usr/bin/env", `PATH=${nobash}`] });
+    expect(bashless).toMatchObject({
       status: 127,
       signal: null,
       out: "",
