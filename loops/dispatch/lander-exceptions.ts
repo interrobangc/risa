@@ -48,7 +48,8 @@ export const EXCEPTIONS: Record<
     name: "stalled",
     raised:
       "the watch flags the slice, or its session ended with no final hand-off and it isn't rotating; once per watch action and its start time",
-    before: "a slice stopped by a usage limit waits for the reset, then code restarts it once",
+    before:
+      "a slice stopped by a usage limit waits for the reset, then code restarts it once; a slice with no live session and no final hand-off is restarted once by code, and dead again is raised held (no wake) with the coordinator told",
     brief: `The slice stalled: the watch flagged it, or its session ended with no final hand-off. Find out why, get it moving, and mark the watch for this action. ${END}`,
   },
   "send-back": {
@@ -87,7 +88,8 @@ export const EXCEPTIONS: Record<
     name: "unrecognised",
     raised:
       "a step ends in a way this table doesn't name: an exit code not listed, a job lost twice, a hand-off whose head isn't the branch tip, a dirty worktree, a review agent that ends twice with no verdict, Codex with no verdict after three waits, a wave with no step for two hours with nothing running",
-    before: "nothing",
+    before:
+      "nothing; raised again with no step since the last one closed, it is held (no wake) and the coordinator told",
     brief: `A step ended in a way the lander doesn't know (its evidence is in the state). Find what happened and put the wave back on its path. ${END}`,
   },
 });
