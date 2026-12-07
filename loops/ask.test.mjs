@@ -617,7 +617,7 @@ describe("pnpm prd asks", () => {
     prd(["ask", "--topic", "demo", "--report", "Landed."], at(0));
     askQuestion(at(0));
     prd(["answer", "a2", "1"]);
-    // Past both thresholds: the report (3 days) expires, the answered question (1 day) archives.
+    // Past both thresholds: the report (2 days) expires, the answered question (1 day) archives.
     const r = prd(["asks", "--tidy"], at(4 * DAY));
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("Tidied: 1 reports expired (a1), 1 asks archived (a2).\n");

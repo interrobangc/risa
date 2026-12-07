@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **Reports retire sooner; every session records its release; archived rows keep their After:** a report ask retires after 2 days (was 3; `RISA_ASK_REPORT_DAYS` still sets it); every session's record now carries `release`, the Risa version it started on (only tenders and coordinators did); `prd archive` keeps archived topics in the remaining rows' stored After, so a held follow-on still reaches its checkpoint, while `prd list` and the asks ranking still drop them. A project does nothing. (RISA-2112)
+
 ## v0.16.0
 
 - **status-trim moves a fixes plan's landed slices:** `risa status-trim` on a `fixes-<cat>` plan also moves each landed slice's `## Slice <n>` section (its row moved, in this trim or an earlier one; a slice with no row stays) to `plans/<topic>-history.md`, in slice order under the trim's section; `risa prompt slice` refuses a fixes slice the plan no longer has. Other plans keep their slices. A project does nothing. (RISA-2546)

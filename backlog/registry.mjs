@@ -291,8 +291,10 @@ export function withArchivedRows(preamble, rows) {
 /**
  * The done rows to move to the archive, and the rows left. A done row whose
  * prd/ worktree is still there (`worktrees`) stays, so the dispatcher can
- * still name it. The rows left lose the moved topics from their After (a done
- * topic's dependency is met; nothing reads the archive for it).
+ * still name it. The rows left keep the moved topics in their stored After:
+ * the follow-on checkpoint reader (checkpoint-due.ts) reads it with the archived
+ * topics to find a held follow-on of an archived topic; `prd list` and
+ * `openRowsOf` drop them when they read (`withoutAfter`).
  * @param {Row[]} rows @param {Set<string>} [worktrees]
  * @returns {{ rows: Row[], moved: Row[], kept: string[] }}
  */
@@ -301,10 +303,7 @@ export function archiveDone(rows, worktrees = new Set()) {
   const moved = done.filter((r) => !worktrees.has(r.topic));
   const gone = new Set(moved.map((r) => r.topic));
   return {
-    rows: withoutAfter(
-      rows.filter((r) => !gone.has(r.topic)),
-      gone,
-    ),
+    rows: rows.filter((r) => !gone.has(r.topic)),
     moved,
     kept: done.filter((r) => worktrees.has(r.topic)).map((r) => r.topic),
   };
@@ -321,6 +320,19 @@ export const withoutAfter = (rows, met) =>
   rows.map((r) =>
     r.after.some((a) => met.has(a)) ? { ...r, after: r.after.filter((a) => !met.has(a)) } : r,
   );
+
+/**
+ * The open (not done) rows, each its topic and After with the archived topics
+ * dropped, as `prd list` reads them: `risa ask`'s ranking (openRows) reads the
+ * registry itself, and an archived topic is done, so it blocks no row.
+ * @param {Row[]} rows @param {Iterable<string>} archived the archived topics
+ * @returns {{ topic: string, after: string[] }[]}
+ */
+export const openRowsOf = (rows, archived) =>
+  withoutAfter(
+    rows.filter((r) => !r.flags.includes("done")),
+    new Set(archived),
+  ).map((r) => ({ topic: r.topic, after: r.after }));
 
 // ---- the worked-out state --------------------------------------------------------
 
