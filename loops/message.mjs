@@ -3,7 +3,10 @@
 // project's own: RISA-1139, so its inbox session reaches its backlog session), and
 // this project's mailbox (the shape and both stores' codecs are messages.mjs's).
 //
-//   message <project> "<text>" [--session <s>]   send one; prints where it went
+//   message <project> "<text>" [--session <s>] [--to <name>]
+//                                                 send one; prints where it went; --to
+//                                                 addresses backlog, coordinator or a
+//                                                 session (send's)
 //   message --console                             file one signed console message, the
 //                                                 JSON object { id, to, text, sentAt, sig }
 //                                                 on stdin, for the session TO names
@@ -235,7 +238,35 @@ export function gather(main, env) {
   );
   const storeNames = names && [...new Set([...names, ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
   const own = { main, backlog: hasBacklog(main) };
-  return { self, machine, homes, peers, own, storeProjects: storeNames, store };
+  return { self, configName: config.name, machine, homes, peers, own, storeProjects: storeNames, store };
+}
+
+/** The names `--to` refuses: projects, never a session (the console is reached by its own route). */
+const NOT_SESSIONS = new Set(["console", "risa"]);
+
+/**
+ * Checks `--to`'s TO: backlog, coordinator or a session's record name; `console` and
+ * `risa` refused. Throws a MessageError naming why. @param {string} to
+ */
+export function checkTo(to) {
+  if (NOT_SESSIONS.has(to))
+    throw new MessageError(
+      `not sent: --to names a session (backlog, coordinator or a session's name), and ${to} is a project's name`,
+    );
+  if (!isSessionName(to))
+    throw new MessageError(`not sent: --to must be a session's name (${SESSION_NAME_RULE})`);
+}
+
+/**
+ * The local mailbox a send to TO in the project whose main checkout is MAIN files in:
+ * `backlog` the backlog session's own folder, `coordinator` the project mailbox (OWN: this
+ * project's, so RISA_MESSAGES_DIR counts), any other name its own (sessionMailbox).
+ * @param {string} main @param {string} to @param {boolean} own @param {Record<string, string | undefined>} env
+ */
+function addressedBox(main, to, own, env) {
+  if (to === "backlog") return backlogMailbox(main);
+  if (to === "coordinator") return own ? ownMailbox(main, env) : mailboxDir(main);
+  return sessionMailbox(main, to, env);
 }
 
 /**
@@ -278,7 +309,10 @@ function backlogOwned(sessions, env) {
 
 /**
  * Sends TEXT to PROJECT; returns the one line saying where it went. Throws a
- * MessageError when refused. A store send with `messages` on the hub goes through the
+ * MessageError when refused. PROJECT may be this project's config name: it is sent as its
+ * store name (RISA-1815). TO (`--to`; checkTo) addresses a session in it, kept as the
+ * record's `session`: locally filed by addressedBox, by the store or the outbox carried
+ * for the pickup. With no TO, the project's mailbox as before. A store send with `messages` on the hub goes through the
  * outbox (loops/outbox.mjs) instead of the store's queue file: put, then drained; the
  * hub down, it stays queued there. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
@@ -286,11 +320,26 @@ function backlogOwned(sessions, env) {
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
  */
-export function send({ main, project, text, session = null, env = process.env, ...hubOpts }) {
+export function send({
+  main,
+  project: named,
+  text,
+  session = null,
+  to = null,
+  env = process.env,
+  ...hubOpts
+}) {
+  if (to != null) checkTo(to);
   const facts = gather(main, env);
+  const project = named === facts.configName ? facts.self : named;
   const route = routeFor(project, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: facts.self, machine: facts.machine, session };
+  if (route.kind === "local" && to != null) {
+    const dir = addressedBox(route.main, to, project === facts.self, env);
+    const m = createMessage(dir, { from, to: project, text, session: to });
+    return `sent ${m.id} to ${project} --to ${to} (this machine)`;
+  }
   if (route.kind === "local") {
     // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
     // from the live coordinator, a backlog-owned job or a backlog task session the backlog
@@ -313,6 +362,7 @@ export function send({ main, project, text, session = null, env = process.env, .
     to: project,
     text,
     sentAt: new Date(now).toISOString(),
+    ...(to != null ? { session: to } : {}),
   };
   if (liveBackend(facts.store ?? {}, "messages") === "hub")
     return sendViaHub(message, route.home, { ...hubOpts, now, env });
@@ -815,7 +865,7 @@ async function messages(argv, main) {
 }
 
 function message(argv, main) {
-  const { opts, rest } = parse(argv, ["session", "main"], ["console"]);
+  const { opts, rest } = parse(argv, ["session", "to", "main"], ["console"]);
   if (opts.console) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --console (the signed JSON object on stdin)`);
     // The shape first, so a bad one exits 1 before the config is read.
@@ -824,10 +874,12 @@ function message(argv, main) {
     console.log(consoleTo(main, raw));
     return;
   }
-  if (rest.length !== 2) fail(`usage: ${toolCmd.prd} message <project> "<text>" (quote the text)`);
+  if (rest.length !== 2)
+    fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
   const session = String(opts.session || process.env.RISA_SESSION || "") || null;
-  console.log(send({ main, project, text, session }));
+  const to = opts.to == null ? null : String(opts.to);
+  console.log(send({ main, project, text, session, to }));
 }
 
 if (isMain(import.meta.url)) {

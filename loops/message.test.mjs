@@ -25,6 +25,7 @@ import {
 import { entries, outboxDir } from "./outbox.mjs";
 import { processOf } from "./sessions.mjs";
 import { scaledWait } from "./test-limits.mjs";
+import { DEFAULT_NAMES, commandUsage } from "./usage.ts";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -765,5 +766,118 @@ describe("message --console to a session (console-direct)", () => {
     });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("no inbox store");
+  });
+});
+
+describe("message --to (direct-messaging)", () => {
+  /** @type {string} */ let root;
+  /** @type {string} */ let remote;
+  /** @type {string} */ let sample;
+  /** @type {Record<string, string | undefined>} */ let env;
+
+  const run = (/** @type {string[]} */ args, extra = {}) =>
+    spawnSync("node", [CLI, ...args, "--main", sample], {
+      encoding: "utf8",
+      env: { ...env, RISA_CONFIG: join(sample, "risa.json"), ...extra },
+    });
+  const texts = (/** @type {string} */ dir) => listMessages(dir).map((m) => m.text);
+
+  beforeAll(() => {
+    root = realpathSync(tempDir("message-to-test-"));
+    remote = join(root, "store.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    // Its config name is `sample`, its store name `sample-store` (its inbox file's stem).
+    sample = join(root, "sample");
+    mkdirSync(join(sample, ".loops", ".sessions"), { recursive: true });
+    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(
+      join(sample, "risa.json"),
+      JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, file: "sample-store.md" } }),
+    );
+    // Its backlog runs here: a backlog session record (ended), no homes entry.
+    writeFileSync(
+      join(sample, ".loops", ".sessions", "backlog.json"),
+      JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-28T09:00:00Z", exit: 0 }),
+    );
+    const machineFile = join(root, "machine.json");
+    writeFileSync(machineFile, JSON.stringify({ repos: [{ path: sample }] }));
+    env = {
+      ...process.env,
+      HOME: join(root, "home"),
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+      RISA_MACHINE_CONFIG: machineFile,
+      RISA_MACHINE_NAME: "alpha",
+      RISA_INBOX_STORE: join(root, "clones"),
+      RISA_MESSAGES_DIR: "",
+      RISA_SESSION: "coordinator",
+      RISA_SESSION_NAME: "coordinator",
+    };
+    // other's home is beta.
+    storeFor(remote, { env }).write(
+      HOMES_FILE,
+      () => JSON.stringify({ other: { machine: "beta", since: "2026-11-28T10:00:00Z" } }) + "\n",
+      "home: other on beta",
+      { log: () => {} },
+    );
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("a coordinator's --to backlog lands in the backlog folder, never the project mailbox (RISA-1564)", () => {
+    const r = run(["message", "sample", "the wave landed", "--to", "backlog"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(listMessages(backlogMailbox(sample))).toMatchObject([
+      { text: "the wave landed", to: "sample-store", session: "backlog" },
+    ]);
+    expect(texts(mailboxDir(sample))).not.toContain("the wave landed");
+  });
+
+  it("--to coordinator lands in the project mailbox, a session name in its own folder", () => {
+    expect(run(["message", "sample", "for the coordinator", "--to", "coordinator"]).status).toBe(0);
+    expect(run(["message", "sample", "for the prd", "--to", "prd-alpha"]).status).toBe(0);
+    expect(texts(mailboxDir(sample))).toContain("for the coordinator");
+    expect(listMessages(sessionMailbox(sample, "prd-alpha", {}))).toMatchObject([
+      { text: "for the prd", session: "prd-alpha" },
+    ]);
+    expect(texts(backlogMailbox(sample))).not.toContain("for the coordinator");
+  });
+
+  it("a project named by its config name reaches its store name's mailbox (RISA-1815)", () => {
+    const r = run(["message", "sample", "checkpoints due"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const m = listMessages(mailboxDir(sample)).find((x) => x.text === "checkpoints due");
+    expect(m).toMatchObject({ to: "sample-store", from: { project: "sample-store" } });
+  });
+
+  it("a send to another machine carries the addressed name in session", () => {
+    const r = run(["message", "other", "is the fixture ready", "--to", "prd-beta"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const probe = { ...env, RISA_INBOX_STORE: join(root, "probe-clones") };
+    const file = storeFileFor("other");
+    expect(parseQueue(storeFor(remote, { env: probe }).read(file), file)).toMatchObject([
+      { to: "other", text: "is the fixture ready", session: "prd-beta" },
+    ]);
+  });
+
+  it("refuses console and risa as --to, sending nothing", () => {
+    for (const to of ["console", "risa"]) {
+      const r = run(["message", "sample", "not for a project", "--to", to]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(to);
+    }
+    expect([...texts(mailboxDir(sample)), ...texts(backlogMailbox(sample))]).not.toContain(
+      "not for a project",
+    );
+  });
+
+  it("the message help names --to and the text limit", () => {
+    const help = commandUsage(DEFAULT_NAMES, "message");
+    expect(help).toContain("--to");
+    expect(help).toContain(String(MAX_TEXT));
   });
 });

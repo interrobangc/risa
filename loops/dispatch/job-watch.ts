@@ -60,7 +60,7 @@ import {
   waitMessage,
   declare,
 } from "../job-watch-rules.mjs";
-import { backlogMailbox, createMessage, listMessages, sessionMailbox } from "../messages.mjs";
+import { backlogMailbox, createMessage, listMessages, mailboxDir, sessionMailbox } from "../messages.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -295,7 +295,11 @@ const backlogLive = (main: string) => {
 const tellBox = (main: string, session: string, owner: unknown) =>
   session === "backlog" && owner === "backlog" && backlogLive(main)
     ? backlogMailbox(main)
-    : sessionMailbox(main, session, {});
+    : roleBox(main, session);
+
+/** A role's session mailbox in MAIN, `backlog`'s the project mailbox (sessionMailbox names its own folder). */
+const roleBox = (main: string, session: string) =>
+  session === "backlog" ? mailboxDir(main) : sessionMailbox(main, session, {});
 
 /**
  * Whether a `backlog` wake from a backlog-owned wait is already in either of the pair's
@@ -306,7 +310,7 @@ const tellBox = (main: string, session: string, owner: unknown) =>
 const toldElsewhere = (main: string, session: string, owner: unknown, storeId: string, now: number) =>
   session === "backlog" &&
   owner === "backlog" &&
-  [backlogMailbox(main), sessionMailbox(main, session, {})].some((box) =>
+  [backlogMailbox(main), roleBox(main, session)].some((box) =>
     listMessages(box, { now, done: true }).some((m: any) => m.storeId === storeId),
   );
 
