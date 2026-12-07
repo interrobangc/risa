@@ -1,0 +1,126 @@
+// The envelope (direct-messaging): the machine's ed25519 key and the signature a hub-borne
+// message record carries. The only module that builds or checks one.
+//
+//   machineKey(env)            this machine's key pair: the private key (PKCS#8 PEM) at
+//                              ~/.risa/machine.key (RISA_MACHINE_KEY overrides the path),
+//                              made once, kept 0600; { privateKey, publicKey, path }
+//   publicKeyOf(privateKey)    the public key's text: base64 of its SPKI DER, as published
+//   envelopeBytes(record)      the signed bytes: the JSON array [id, from.project,
+//                              from.machine, from.session, to, session, text, sentAt,
+//                              inReplyTo], an absent one null
+//   signEnvelope(record, key)  RECORD with `sig` (base64 ed25519 over its signed bytes)
+//   verifyEnvelope(record, pk) whether RECORD's `sig` verifies under the published key PK
+//
+// A key proves the machine only: the agents on one machine share one user (the card's
+// _Won't do_). No dependency: node:crypto. Imports no package.
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+/** The key file's name, under ~/.risa. */
+export const KEY_FILE = "machine.key";
+
+/** The key file's path: RISA_MACHINE_KEY, else ~/.risa/machine.key. @param {NodeJS.ProcessEnv} [env] */
+export const keyPath = (env = process.env) =>
+  env.RISA_MACHINE_KEY || join(env.HOME || homedir(), ".risa", KEY_FILE);
+
+/** The public key's text for PRIVATEKEY (a KeyObject): base64 SPKI DER. @param {import("node:crypto").KeyObject} privateKey */
+export const publicKeyOf = (privateKey) =>
+  createPublicKey(privateKey).export({ type: "spki", format: "der" }).toString("base64");
+
+/** PEM's private key, an ed25519 one, else an Error naming FILE. @param {string} pem @param {string} file */
+function parseKey(pem, file) {
+  let key;
+  try {
+    key = createPrivateKey(pem);
+  } catch (e) {
+    throw new Error(
+      `${file} is not a private key (${e instanceof Error ? e.message : e}): move it away to make a new one`,
+    );
+  }
+  if (key.asymmetricKeyType !== "ed25519")
+    throw new Error(
+      `${file} holds a ${key.asymmetricKeyType} key, not an ed25519 one: move it away to make a new one`,
+    );
+  return key;
+}
+
+/**
+ * This machine's key pair, the file made on first use (0600; a racing maker's file kept).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ privateKey: import("node:crypto").KeyObject, publicKey: string, path: string }}
+ */
+export function machineKey(env = process.env) {
+  const path = keyPath(env);
+  let pem;
+  try {
+    pem = readFileSync(path, "utf8");
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+    const { privateKey } = generateKeyPairSync("ed25519");
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    try {
+      writeFileSync(path, privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 });
+    } catch (w) {
+      if (/** @type {NodeJS.ErrnoException} */ (w).code !== "EEXIST") throw w;
+    }
+    pem = readFileSync(path, "utf8");
+  }
+  if (statSync(path).mode & 0o077) chmodSync(path, 0o600);
+  const privateKey = parseKey(pem, path);
+  return { privateKey, publicKey: publicKeyOf(privateKey), path };
+}
+
+/**
+ * The signed bytes of RECORD: the project and the full address both ways.
+ * @param {{ id: string, from: { project: string, machine: string, session?: string | null },
+ *   to: string, session?: string | null, text: string, sentAt: string, inReplyTo?: string | null }} record
+ */
+export const envelopeBytes = (record) =>
+  Buffer.from(
+    JSON.stringify([
+      record.id,
+      record.from?.project ?? null,
+      record.from?.machine ?? null,
+      record.from?.session ?? null,
+      record.to,
+      record.session ?? null,
+      record.text,
+      record.sentAt,
+      record.inReplyTo ?? null,
+    ]),
+    "utf8",
+  );
+
+/**
+ * RECORD signed by PRIVATEKEY: a copy with `sig`, base64.
+ * @template {Parameters<typeof envelopeBytes>[0]} R
+ * @param {R} record @param {import("node:crypto").KeyObject} privateKey
+ * @returns {R & { sig: string }}
+ */
+export const signEnvelope = (record, privateKey) => ({
+  ...record,
+  sig: sign(null, envelopeBytes(record), privateKey).toString("base64"),
+});
+
+/**
+ * Whether RECORD's `sig` verifies under PUBLICKEY (publicKeyOf's text); a missing or
+ * malformed signature or key does not.
+ * @param {any} record @param {string} publicKey
+ */
+export function verifyEnvelope(record, publicKey) {
+  if (typeof record?.sig !== "string" || !record.sig || typeof publicKey !== "string") return false;
+  let key;
+  try {
+    key = createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" });
+  } catch {
+    return false; // not a key: nothing verifies under it
+  }
+  if (key.asymmetricKeyType !== "ed25519") return false;
+  try {
+    return verify(null, envelopeBytes(record), key, Buffer.from(record.sig, "base64"));
+  } catch {
+    return false; // a record whose fields aren't strings: not signed
+  }
+}

@@ -2,7 +2,8 @@
 // `messages` in the store's marker): a temp bare repo standing in for the inbox store, a
 // sender project with `inbox`, a `pglite:` hub folder reached through hubCall's child, and
 // a temp HOME, so the outbox and the hub state file are the test's, never ~/.risa. The
-// projects (bakery, faraway) and machines (mac-a, mac-b) are fictional.
+// projects (bakery, faraway) and machines (mac-a, mac-b, mac-c) are fictional; mac-a signs
+// with one key file across the tests, as the hub holds one key per machine.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -11,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -18,11 +20,13 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { verifyEnvelope } from "./envelope.mjs";
 import { connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { HOMES_FILE } from "./home.mjs";
-import { MARKER_FILE, QUIET_MS, markerText } from "./live-backend.mjs";
-import { MAX_QUEUED, storeFileFor } from "./messages.mjs";
+import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "./live-backend.mjs";
+import { consoleTo, send } from "./message.mjs";
+import { MAX_QUEUED, consoleSig, storeFileFor } from "./messages.mjs";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
@@ -39,6 +43,8 @@ const DAY = 24 * 60 * 60_000;
 
 const root = realpathSync(tempDir("message-outbox-"));
 afterAll(() => removeTemp(root));
+// One machine key for mac-a across the tests: the hub holds one key per machine.
+const MAC_A_KEY = join(root, "mac-a.key");
 
 /** A migrated PGlite folder's URL; one per hub (a new folder takes about 2 s). */
 async function newHub(/** @type {string} */ name) {
@@ -85,7 +91,7 @@ const record = (at = new Date().toISOString(), text = "the proofer is fixed") =>
  * A sender (bakery, with `inbox`) on mac-a, a bare store whose homes put faraway on mac-b,
  * and MARKER in the store (its text, or none). Returns the CLI runner and the store probes.
  */
-function sender(/** @type {string | null} */ marker) {
+function sender(/** @type {string | null} */ marker, homes = {}) {
   const dir = testTempDir("message-outbox-sender-");
   const remote = join(dir, "store.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -110,11 +116,12 @@ function sender(/** @type {string | null} */ marker) {
     RISA_MESSAGES_DIR: join(dir, "box"),
     RISA_SESSION: "backlog",
     RISA_HUB_URL: hub,
+    RISA_MACHINE_KEY: MAC_A_KEY,
   };
   const store = storeFor(remote, { env });
   store.write(
     HOMES_FILE,
-    () => `${JSON.stringify({ faraway: { machine: "mac-b", since: "2026-11-28T10:00:00Z" } })}\n`,
+    () => `${JSON.stringify({ faraway: { machine: "mac-b", since: "2026-11-28T10:00:00Z" }, ...homes })}\n`,
     "home: faraway on mac-b",
     { log: () => {} },
   );
@@ -124,12 +131,12 @@ function sender(/** @type {string | null} */ marker) {
     storeFor(remote, { env: { ...env, RISA_INBOX_STORE: join(dir, `probe-${n++}`) } }).read(
       storeFileFor("faraway"),
     );
-  const run = (/** @type {string} */ text, extra = {}) =>
-    spawnSync(process.execPath, [CLI, "message", "faraway", text, "--main", main], {
+  const run = (/** @type {string} */ text, extra = {}, /** @type {string[]} */ args = []) =>
+    spawnSync(process.execPath, [CLI, "message", "faraway", text, "--main", main, ...args], {
       encoding: "utf8",
       env: { ...env, ...extra },
     });
-  return { env, run, head, probe, outbox: outboxDir(env), state: join(home, ".risa") };
+  return { env, main, run, head, probe, outbox: outboxDir(env), state: join(home, ".risa") };
 }
 
 describe("send with no marker", () => {
@@ -206,6 +213,85 @@ describe("send with messages in the marker", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(`the outbox for faraway already holds ${MAX_QUEUED} messages`);
     expect(entries({ dir: s.outbox })).toHaveLength(MAX_QUEUED);
+  });
+});
+
+/** MACHINE's public key on the hub, or undefined. @param {string} machine */
+const keyOn = (machine) =>
+  onHub(hub, async (db) => (await OPS["keys.get"](db, { machines: [machine] })).keys[machine]);
+
+describe("the signed send, messages on the hub", () => {
+  it("signs the record with the published key; a changed to or session no longer verifies", async () => {
+    const s = sender(markerText(["messages"]));
+    const r = s.run("the starter needs feeding", {}, ["--to", "coordinator"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(statSync(MAC_A_KEY).mode & 0o777).toBe(0o600);
+    const [entry] = entries({ dir: s.outbox });
+    expect(entry).toMatchObject({ to: "faraway", session: "coordinator", from: { machine: "mac-a" } });
+    const rows = await onHub(hub, (db) => OPS["messages.untaken"](db, { project: "faraway" }));
+    const row = rows.records.find((/** @type {any} */ m) => m.id === entry.id);
+    const key = await keyOn("mac-a");
+    expect(verifyEnvelope(row, key)).toBe(true);
+    expect(verifyEnvelope({ ...row, to: "bakery" }, key)).toBe(false);
+    expect(verifyEnvelope({ ...row, session: "backlog" }, key)).toBe(false);
+    expect(verifyEnvelope({ ...row, from: { ...row.from, project: "faraway" } }, key)).toBe(false);
+  });
+
+  it("publishes the machine key once over two sends", async () => {
+    const s = sender(markerText(["messages"]));
+    const env = { ...s.env, RISA_MACHINE_NAME: "mac-c", RISA_MACHINE_KEY: join(s.state, "mac-c.key") };
+    /** @type {string[]} */
+    const ops = [];
+    const real = defaultHub(env);
+    const spy = (/** @type {string} */ op, /** @type {any} */ args) => {
+      ops.push(op);
+      return real(op, args);
+    };
+    for (const text of ["the first loaf is out", "the second loaf is out"])
+      send({ main: s.main, project: "faraway", text, env, hub: spy, log: () => {} });
+    expect(ops.filter((op) => op === "keys.publish")).toHaveLength(1);
+    const key = await keyOn("mac-c");
+    expect(key).toBeTypeOf("string");
+    expect(entries({ dir: s.outbox }).every((e) => verifyEnvelope(e, key))).toBe(true);
+  });
+
+  it("sends to its own project, on this machine, through the outbox and files no mailbox", () => {
+    const s = sender(markerText(["messages"]), {
+      bakery: { machine: "mac-a", since: "2026-11-28T10:00:00Z" },
+    });
+    const line = send({
+      main: s.main,
+      project: "bakery",
+      text: "the flour order is in",
+      to: "backlog",
+      env: s.env,
+      log: () => {},
+    });
+    expect(line).toBe("sent to bakery through the inbox store (home: mac-a)");
+    expect(entries({ dir: s.outbox })).toMatchObject([
+      { to: "bakery", session: "backlog", text: "the flour order is in", sig: expect.any(String) },
+    ]);
+    expect(existsSync(join(s.main, ".loops"))).toBe(false);
+    expect(existsSync(s.env.RISA_MESSAGES_DIR)).toBe(false);
+  });
+
+  it("signs a console message queued for another machine and keeps its console HMAC", async () => {
+    const s = sender(markerText(["messages"]));
+    const consoleKey = Buffer.alloc(32, 7);
+    const fields = {
+      id: "console-oven-1",
+      to: "slice-oven-2",
+      text: "how is the oven slice?",
+      sentAt: "2026-12-06T09:00:00.000Z",
+    };
+    const signed = { ...fields, sig: consoleSig(consoleKey, fields) };
+    const line = consoleTo(s.main, JSON.stringify(signed), { env: s.env, log: () => {} });
+    expect(line).toContain("queued console message console-oven-1 for slice-oven-2");
+    const [entry] = entries({ dir: s.outbox });
+    expect(entry).toMatchObject({ to: "bakery", session: "slice-oven-2", via: "console", console: signed });
+    expect(entry.console.sig).toBe(consoleSig(consoleKey, entry.console));
+    expect(verifyEnvelope(entry, await keyOn("mac-a"))).toBe(true);
   });
 });
 
