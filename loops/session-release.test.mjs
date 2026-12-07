@@ -4,11 +4,9 @@
 // package.json leaves it empty. Against a throwaway tool folder (these scripts copied
 // in) and project, a stub claude that answers `--bg` and `agents --json` as
 // headless-slice.test.mjs's does and exits at once otherwise, and throwaway sessions folders.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -21,11 +19,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
@@ -60,13 +57,13 @@ if (a[0] === "--bg") {
 /** @type {string} */ let root;
 /** @type {string} */ let project;
 /** @type {string} */ let state;
-/** @type {import("node:child_process").ChildProcess} */ let sleeper;
+/** @type {ReturnType<typeof spawnGroup>} */ let sleeper;
 /** @type {NodeJS.ProcessEnv} */ let env;
 
 /** A git folder with the fixture config named NAME. */
 const repo = (/** @type {string} */ dir, /** @type {string} */ name) => {
   mkdirSync(dir, { recursive: true });
-  execFileSync("git", ["init", "-q", "-b", "dev", dir]);
+  expect(runGroup("git", ["init", "-q", "-b", "dev", dir]).status).toBe(0);
   const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(join(dir, "risa.json"), JSON.stringify({ ...config, name }, null, 2));
   for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
@@ -79,7 +76,6 @@ const tool = (/** @type {string} */ dir, /** @type {string | null} */ version) =
   if (version) writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "risa", version }));
   mkdirSync(join(dir, "loops"));
   copyLoops(dir, LOOPS_COPY);
-  cpSync(join(HERE, "prompts"), join(dir, "loops/prompts"), { recursive: true });
 };
 
 beforeAll(() => {
@@ -93,7 +89,7 @@ beforeAll(() => {
   const stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
-  sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+  sleeper = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600 });
   const machine = join(root, "machine.json");
   writeFileSync(
     machine,
@@ -113,7 +109,7 @@ beforeAll(() => {
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR"]) delete env[k];
 }, scaledWait(60_000));
 afterAll(() => {
-  sleeper?.kill();
+  sleeper?.stopGroup();
   if (root) removeTemp(root);
 });
 
@@ -121,7 +117,7 @@ afterAll(() => {
 const start = (/** @type {string} */ at, /** @type {string} */ name, /** @type {string[]} */ args) => {
   const sessions = join(root, `${at}-${name}.sessions`);
   rmSync(join(state, "row.json"), { force: true });
-  const r = spawnSync("bash", [join(root, at, "loops/session.sh"), name, ...args, "--", "a prompt"], {
+  const r = runGroup("bash", [join(root, at, "loops/session.sh"), name, ...args, "--", "a prompt"], {
     cwd: project,
     encoding: "utf8",
     env: { ...env, RISA_SESSIONS_DIR: sessions },
