@@ -839,7 +839,7 @@ describe("waiting on a check", () => {
       "When `pnpm prd slice` prints `started headless`, that slice runs in a session of its own: spawn no agent for it.",
     );
     expect(out).toMatch(
-      /its nudge is `pnpm prd message \S+ --to slice-T-<n> "<text>"`.*, its restart `pnpm prd slice T <n> --restart`/,
+      /its nudge is a SendMessage to the name the watch prints.*, its restart `pnpm prd slice T <n> --restart`/,
     );
     expect(out).toContain("**handoff:** read it with `pnpm prd watch T --handoff <n>`");
   });
