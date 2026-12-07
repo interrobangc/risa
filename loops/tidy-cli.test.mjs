@@ -334,7 +334,7 @@ describe("a failed process inspection", () => {
 });
 
 describe("no TRUNK set", () => {
-  it("reads the configured trunk: a slice branch merged into main is merged, not kept (RISA-2141)", () => {
+  it("reads the configured trunk: a slice branch in main is safe, not kept (RISA-2141)", () => {
     // A config whose trunk is main, and a main one commit past dev holding slice/u/1.
     const dir = join(root, "main-trunk");
     mkdirSync(dir, { recursive: true });
@@ -354,9 +354,10 @@ describe("no TRUNK set", () => {
         env: { ...noTrunk, RISA_CONFIG: config },
       });
       expect(r.status, r.stderr).toBe(0);
-      const { ask } = JSON.parse(r.stdout);
-      const u1 = ask.find((f) => f.target === "slice/u/1");
-      expect(u1?.why).toMatch(/^no worktree, merged into main:/);
+      // Its tip is in the configured trunk, so it is safe to delete (RISA-2112).
+      const { safe } = JSON.parse(r.stdout);
+      const u1 = safe.find((f) => f.target === "slice/u/1");
+      expect(u1).toMatchObject({ kind: "branch", how: "git branch -d slice/u/1" });
     } finally {
       git(main, "branch", "-D", "slice/u/1", "main");
     }
