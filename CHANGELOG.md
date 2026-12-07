@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.16.0
+
 - **status-trim moves a fixes plan's landed slices:** `risa status-trim` on a `fixes-<cat>` plan also moves each landed slice's `## Slice <n>` section (its row moved, in this trim or an earlier one; a slice with no row stays) to `plans/<topic>-history.md`, in slice order under the trim's section; `risa prompt slice` refuses a fixes slice the plan no longer has. Other plans keep their slices. A project does nothing. (RISA-2546)
 - **serve, dev-sync, check and sync run in TypeScript:** their bash arms leave `loops/prd.sh`; each calls the bash library's own functions, and its output, flags and exit codes are unchanged (pinned by records written from the bash). A project does nothing. (RISA-2096)
 - **Messages addressed to a session:** `risa message <project> "<text>" --to <name>` addresses the project's backlog session, its coordinator or a session by name (`console` and `risa` refused): on this machine `--to backlog` files in the backlog session's own folder, never the coordinator's mailbox; through the store the name rides in the message's `session`. A project's config name now reaches its store name's mailbox, and the help names the 2000-character limit. A project does nothing. (RISA-1564, RISA-1810, RISA-1977, RISA-1839, RISA-1815, RISA-1833)
