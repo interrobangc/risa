@@ -171,7 +171,9 @@ describe("send with messages in the marker", () => {
     expect(r.stdout.trim()).toBe("sent to faraway through the inbox store (home: mac-b)");
     expect(s.head()).toBe(before);
     expect(s.probe()).toBeNull();
-    const [entry] = entries({ dir: s.outbox });
+    // Stamped synced (never sent): the hub's row is the record without it.
+    const [{ syncedAt, ...entry }] = entries({ dir: s.outbox });
+    expect(syncedAt).toEqual(expect.any(String));
     expect(entry).toMatchObject({
       to: "faraway",
       text: "the oven timer is back",
@@ -210,7 +212,7 @@ describe("send with messages in the marker", () => {
     expect(back).toEqual({ sent: true });
     expect(lines).toEqual(["fleet: the hub is back: the outbox is sent to it again"]);
     expect(await hubIds(hub)).toContain(entry.id);
-    expect(entries({ dir: s.outbox })).toEqual([entry]);
+    expect(entries({ dir: s.outbox })).toEqual([{ ...entry, syncedAt: expect.any(String) }]);
   });
 
   it("refuses a send past MAX_QUEUED outbox entries for the project, writing nothing", () => {
@@ -377,10 +379,10 @@ describe("drain", () => {
     const env = { ...process.env, RISA_HUB_URL: emptyHub };
     expect(drain({ dir, env, log: () => {} })).toEqual({ sent: true });
     expect(await hubIds(emptyHub)).toContain(entry.id);
-    expect(entries({ dir })).toEqual([entry]);
+    expect(entries({ dir })).toEqual([{ ...entry, syncedAt: expect.any(String) }]);
   });
 
-  it("removes an entry over 7 days old with one log line and never sends it", async () => {
+  it("removes an entry over 7 days old the hub doesn't hold with one log line and never sends it", async () => {
     const dir = box();
     const now = Date.now();
     const old = record(new Date(now - KEEP_MS - DAY).toISOString(), "a week too late");
@@ -388,13 +390,17 @@ describe("drain", () => {
     /** @type {string[]} */
     const lines = [];
     const log = (/** @type {string} */ l) => void lines.push(l);
-    const noHub = () => {
-      throw new Error("the hub was called");
+    // The hub is asked only which stale ids it holds: none.
+    const noneHeld = (/** @type {string} */ op, /** @type {any} */ args) => {
+      expect([op, args]).toEqual(["messages.sync", { entries: [], check: [old.id], accepted: true }]);
+      return { taken: [], held: [] };
     };
-    expect(drain({ dir, hub: noHub, log, now })).toEqual({ sent: true });
+    expect(drain({ dir, hub: noneHeld, log, now })).toEqual({ sent: true });
     expect(entries({ dir })).toEqual([]);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`message ${old.id} to faraway was not sent within 7 days`);
+    // Today's line, beside the one saying its notice can't be filed (message-drops.test.mjs).
+    expect(
+      lines.filter((l) => l.includes(`message ${old.id} to faraway was not sent within 7 days`)),
+    ).toHaveLength(1);
 
     // Beside a fresh one, into the empty hub: only the fresh one goes in.
     const stale = record(new Date(now - KEEP_MS - DAY).toISOString(), "also too late");
@@ -403,13 +409,13 @@ describe("drain", () => {
     put(fresh, { dir });
     lines.length = 0;
     expect(drain({ dir, env: { ...process.env, RISA_HUB_URL: emptyHub }, log, now })).toEqual({ sent: true });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(stale.id);
+    expect(lines.filter((l) => l.includes("was not sent within 7 days"))).toHaveLength(1);
+    expect(lines.every((l) => l.includes(stale.id))).toBe(true);
     const ids = await hubIds(emptyHub);
     expect(ids).toContain(fresh.id);
     expect(ids).not.toContain(stale.id);
     expect(ids).not.toContain(old.id);
-    expect(entries({ dir })).toEqual([fresh]);
+    expect(entries({ dir })).toEqual([{ ...fresh, syncedAt: expect.any(String) }]);
   });
 
   it("with the hub down returns down and keeps every entry", () => {

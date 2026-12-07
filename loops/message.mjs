@@ -106,6 +106,7 @@ import {
   MAX_TEXT,
   MessageError,
   REPORT_MIN,
+  RISA_SENDER,
   appendQueue,
   backlogMailbox,
   createMessage,
@@ -446,9 +447,11 @@ const publishedMarker = (path) => `${path}.published`;
  * Publishes KEY's public key for MACHINE to the hub once (keys.publish; the marker file
  * beside the key records it). The hub down: not marked, so a later send publishes it. A
  * different key already on the hub: a MessageError naming it (replacing takes the user's word).
+ * A hub call that returns a promise (the pickup's) makes the result one.
  * @param {{ publicKey: string, path: string }} key @param {string} machine
  * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
  *   dir: string, now: number, env: Record<string, string | undefined> }} opts
+ * @returns {void | Promise<void>}
  */
 function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
   const marker = publishedMarker(key.path);
@@ -460,6 +463,13 @@ function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
   }
   if (held === key.publicKey) return;
   const call = hub ?? defaultHub(env);
+  const refused = (/** @type {unknown} */ e) =>
+    new MessageError(`not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`, {
+      cause: e,
+    });
+  const mark = (/** @type {{ down: boolean }} */ r) => {
+    if (!r.down) writeFileSync(marker, `${key.publicKey}\n`, { mode: 0o600 });
+  };
   let r;
   try {
     r = viaHub(() => call("keys.publish", { machine, publicKey: key.publicKey }), {
@@ -469,12 +479,40 @@ function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
       kind: "messages",
     });
   } catch (e) {
-    throw new MessageError(
-      `not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`,
-      { cause: e },
-    );
+    throw refused(e);
   }
-  if (!r.down) writeFileSync(marker, `${key.publicKey}\n`, { mode: 0o600 });
+  if (typeof (/** @type {any} */ (r)?.then) === "function")
+    return Promise.resolve(r).then(mark, (e) => {
+      throw refused(e);
+    });
+  mark(r);
+}
+
+/**
+ * Signs RECORDS by this machine's key (envelope.mjs; the key published first, once) and puts
+ * each in the outbox, undrained: a drop notice from the pickup (message-pickup.mjs). Every
+ * record is from this machine (`from.machine`). Returns the outbox folder, or a promise of it
+ * when the hub call returns one. A refused key throws (or rejects with) a MessageError.
+ * @param {any[]} records
+ * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
+ *   outbox?: string, stateDir?: string, now?: number, env?: Record<string, string | undefined> }} opts
+ * @returns {string | Promise<string>}
+ */
+export function queueSigned(records, { outbox, stateDir, now = Date.now(), env = process.env, ...opts }) {
+  const dir = outbox ?? outboxDir(/** @type {NodeJS.ProcessEnv} */ (env));
+  if (!records.length) return dir;
+  const key = machineKey(/** @type {NodeJS.ProcessEnv} */ (env));
+  const putAll = () => {
+    for (const r of records) put(signEnvelope(r, key.privateKey), { dir });
+    return dir;
+  };
+  const published = publishKey(key, records[0].from.machine, {
+    ...opts,
+    dir: stateDir ?? dirname(dir),
+    now,
+    env,
+  });
+  return published ? published.then(putAll) : putAll();
 }
 
 /**
@@ -495,7 +533,8 @@ function sendViaHub(message, home, { outbox, ...opts }) {
   const key = machineKey(opts.env);
   publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
   put(signEnvelope(message, key.privateKey), { dir });
-  const r = drain({ dir, ...opts });
+  // A sync hub call (send's) drains synchronously.
+  const r = /** @type {import("./outbox.mjs").DrainResult} */ (drain({ dir, ...opts }));
   const where = `(home: ${home ?? "no home yet"})`;
   return r.sent
     ? `sent to ${message.to} through the inbox store ${where}`
@@ -504,8 +543,7 @@ function sendViaHub(message, home, { outbox, ...opts }) {
 
 // ---- replies and the sender's view (direct-messaging slice 8) ---------------------------
 
-/** The session a notice from Risa itself is sent from (messages.mjs dropNotice): never answered. */
-export const RISA_SENDER = "risa";
+export { RISA_SENDER };
 
 /** What a hub-only act says before `risa db cutover messages` has run. @param {string} what */
 const beforeCutover = (what) =>

@@ -44,11 +44,19 @@
 // its sender machine's published key, the keys fetched once per pickup (`keys.get`). An
 // unsigned or bad-signature row, or one whose machine has published no key KEY_WAIT_MS after
 // sending (RISA-2435: a send queued before its key was published waits that long), is dropped
-// with its reason (`messages.drop`) and a line, filed nowhere. A row's `session` addresses it:
+// with its reason (`messages.drop`) and a line, filed nowhere; so is one dated over
+// CLOCK_SKEW_MS ahead of this machine's clock with no key (RISA-2454: its wait would never
+// end). A row's `session` addresses it:
 // `backlog` and `coordinator` are always the home's, filed by sessionMailbox; any other name as
 // above. The filed message keeps `hubId`, `from`, `inReplyTo` and `verified`. After each pickup
 // the done marks of hub-borne mail in this checkout's mailboxes not yet sent (unsentReads) go up
 // as `messages.read`, each then stamped `readSent`.
+//
+// Every row the hub's pickup drops (a bad check above, or entryStep's 24 h drop of a name no
+// machine took: both by `messages.drop`, with its reason) makes a drop notice to its sender
+// (messages.mjs dropNotice, direct-messaging slice 9): signed into the outbox (message.mjs
+// queueSigned), then the outbox drained. A drop the hub says was made already makes none, and
+// a dropped notice only logs.
 //
 // Every machine with the project's inbox runs the watcher (the dispatcher starts it): the
 // home's as above, any other's with `--away` (awayTake): it picks up only entries for this
@@ -77,6 +85,7 @@ import { join } from "node:path";
 import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
+import { machineName } from "./home.mjs";
 import { connect as connectHub } from "./hub-db.mjs";
 import { isMain } from "./is-main.mjs";
 import {
@@ -92,6 +101,7 @@ import { HUB_VAR } from "./machine.mjs";
 import {
   MessageError,
   createMessage,
+  dropNotice,
   markReadSent,
   ownMailbox,
   parseQueue,
@@ -100,7 +110,8 @@ import {
   storeFileFor,
   unsentReads,
 } from "./messages.mjs";
-import { drain } from "./outbox.mjs";
+import { queueSigned } from "./message.mjs";
+import { OUTBOX, drain } from "./outbox.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 
 /** Seconds between polls of the store's head. */
@@ -117,6 +128,8 @@ export const QUIET_KINDS = ["claims", "digests", "machines", "answers"];
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
 /** On the hub: how long a row whose machine has published no key waits for it (RISA-2435). */
 export const KEY_WAIT_MS = 24 * 60 * 60_000;
+/** On the hub: how far ahead of this machine's clock a row with no key may be dated and still wait (RISA-2454). */
+export const CLOCK_SKEW_MS = 10 * 60_000;
 /** The sessions every project has: their mail is always the home's to file. */
 const ALWAYS = new Set(["backlog", "coordinator"]);
 
@@ -301,8 +314,8 @@ const chain = (v, ...fs) => fs.reduce((acc, f) => after(acc, f), v);
 /**
  * The check of hub ROWS before any is filed: "ok" (an imported one, IMPORTED holding its id,
  * or one whose `sig` verifies under its machine's key in KEYS), "wait" (its machine has
- * published no key and it was sent under KEY_WAIT_MS before NOW: RISA-2435), else the reason
- * it is dropped. Pure. @param {any[]} rows
+ * published no key and it was sent under KEY_WAIT_MS before NOW, and is dated under
+ * CLOCK_SKEW_MS after it: RISA-2435, RISA-2454), else the reason it is dropped. Pure. @param {any[]} rows
  * @param {{ imported: Set<string>, keys: Record<string, string>, now: number }} facts
  * @returns {string[]}
  */
@@ -312,9 +325,11 @@ export function checkRows(rows, { imported, keys, now }) {
     if (typeof m.sig !== "string" || !m.sig) return "unsigned: the row carries no signature";
     const key = keys[m.from.machine];
     if (!key) {
-      const sent = Date.parse(m.sentAt ?? "");
-      if (!Number.isNaN(sent) && now - sent < KEY_WAIT_MS) return "wait";
-      return `unknown key: machine ${m.from.machine} has published no key`;
+      const age = now - Date.parse(m.sentAt ?? "");
+      if (age < KEY_WAIT_MS && age > -CLOCK_SKEW_MS) return "wait";
+      return age <= -CLOCK_SKEW_MS
+        ? `unknown key: machine ${m.from.machine} has published no key, and the row is dated ${m.sentAt}, ahead of this machine's clock`
+        : `unknown key: machine ${m.from.machine} has published no key`;
     }
     return verifyEnvelope(m, key)
       ? "ok"
@@ -341,11 +356,12 @@ function mailboxesOf(main, env) {
  * senders' keys fetched once by keys.get), each one dropped with its reason by messages.drop
  * (filed nowhere) and each one waiting for its key left untaken; the rest into the mailboxes as
  * the queue's entries are (an id the mailbox holds is not created again; a refused one, or one
- * entryStep leaves, stays untaken), then one messages.taken with the ids copied and those
- * entryStep dropped; then the read marks (pushReads). Every call goes through viaHub: a hub
+ * entryStep leaves, stays untaken; one entryStep drops is dropped by messages.drop too, with
+ * its reason), then one messages.taken with the ids copied; then each drop's notice
+ * (sendNotices), then the read marks (pushReads). Every call goes through viaHub: a hub
  * that can't serve picks up nothing (the empty result), and a taken call that can't leaves the
  * rows untaken, so the next pickup finds them in the mailbox and stamps them then. `removed` is
- * the ids stamped taken, `dropped` those entryStep dropped and those the check did (`refused`);
+ * the ids stamped taken, `dropped` those the hub dropped (the check's and entryStep's);
  * `commit` is always null.
  * @param {{ main: string, project: string, dryRun: boolean, out: (line: string) => void,
  *   env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any, stateDir?: string,
@@ -407,31 +423,76 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
       });
       const result = { ...none, delivered: s.delivered, already: s.already };
       if (dryRun) return result;
+      const byId = new Map(good.map((m) => [m.id, m]));
+      /** Each drop: the row and its reason, the check's first, then entryStep's. */
+      const dropping = [
+        ...refused.map(({ id, reason }) => ({ m: records.find((x) => x.id === id), reason })),
+        ...s.dropped.map((id) => {
+          const m = byId.get(id);
+          return { m, reason: `no machine took it within 24 hours: ${m.session} is unknown or has ended` };
+        }),
+      ];
       /** @type {string[]} */
-      const refusedIds = [];
-      const drops = refused.map(
-        ({ id, reason }) =>
+      const droppedIds = [];
+      /** @type {any[]} */
+      const notices = [];
+      const machine = machineName(/** @type {NodeJS.ProcessEnv} */ (env));
+      const drops = dropping.map(
+        ({ m, reason }) =>
           () =>
-            after(via("messages.drop", { id, reason }), (d) => {
-              if (!d.down) refusedIds.push(id);
+            after(via("messages.drop", { id: m.id, reason }), (d) => {
+              if (d.down) return;
+              droppedIds.push(m.id);
+              if (d.result?.dropped !== true) return;
+              const notice = dropNotice(m, reason, { project, machine, now: at, log: out });
+              if (notice) notices.push(notice);
             }),
       );
-      const gone = [...s.copied, ...s.dropped];
+      const gone = s.copied;
       return chain(
         undefined,
         ...drops,
         () => (gone.length ? via("messages.taken", { ids: gone }) : { down: true }),
         (t) => {
           const taken = gone.length && !t.down;
-          return after(pushReads({ main, env, via, now: at }), () => ({
-            ...result,
-            removed: taken ? gone : [],
-            dropped: [...(taken ? s.dropped : []), ...refusedIds],
-          }));
+          return chain(
+            sendNotices(notices, { env, call, out, stateDir: dir, now: at }),
+            () => pushReads({ main, env, via, now: at }),
+            () => ({ ...result, removed: taken ? gone : [], dropped: droppedIds }),
+          );
         },
       );
     });
   });
+}
+
+/**
+ * NOTICES (the pickup's drop notices) signed into this machine's outbox (message.mjs
+ * queueSigned; its folder `outbox` under STATEDIR), then the outbox drained by CALL. One that
+ * can't be queued (a refused key) is a line, never a failed pickup: its drop stands.
+ * @param {any[]} notices
+ * @param {{ env: Record<string, string | undefined>, call: (op: string, args?: any) => any,
+ *   out: (line: string) => void, stateDir: string, now: number }} opts
+ */
+function sendNotices(notices, { env, call, out, stateDir, now }) {
+  if (!notices.length) return undefined;
+  const outbox = join(stateDir, OUTBOX);
+  const failed = (/** @type {unknown} */ e) => {
+    if (!(e instanceof MessageError)) throw e;
+    out(`pickup: ${notices.length} drop notices not sent: ${e.message}`);
+    return null;
+  };
+  let queued;
+  try {
+    queued = queueSigned(notices, { hub: call, log: out, outbox, stateDir, now, env });
+  } catch (e) {
+    return failed(e);
+  }
+  const drained = () =>
+    drain({ dir: outbox, stateDir, hub: call, log: out, now, env: /** @type {NodeJS.ProcessEnv} */ (env) });
+  return typeof (/** @type {any} */ (queued)?.then) === "function"
+    ? Promise.resolve(queued).then(drained, failed)
+    : drained();
 }
 
 /**
