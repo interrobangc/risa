@@ -133,11 +133,10 @@ describe("cutover messages", () => {
   });
 
   it("refuses, changing nothing, while its first release is still unreleased: no release signs messages yet (RISA-2537)", async () => {
-    expect(FIRST_MESSAGES_RELEASE).toBe("unreleased");
     await resetHub();
     const { store, head } = ready({ [MARKER_FILE]: markerText(["claims"]) });
     const before = head();
-    const r = await run({ store, first: undefined });
+    const r = await run({ store, first: "unreleased" });
     expect(r.code).toBe(1);
     expect(r.err).toMatch(
       /messages on the hub is not in a release yet \(its first release is "unreleased"\)/,

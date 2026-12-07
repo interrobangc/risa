@@ -178,7 +178,7 @@ describe("clear refuses, removing nothing", () => {
   it("messages while its first release is still unreleased: no release reads it yet (RISA-2537)", async () => {
     const { store, head } = storeWith(["claims", "messages"]);
     const before = head();
-    const r = await run({ store, kind: "messages", first: undefined });
+    const r = await run({ store, kind: "messages", first: "unreleased" });
     expect(r.code).toBe(1);
     expect(r.err).toMatch(
       /messages on the hub is not in a release yet \(its first release is "unreleased"\)/,
