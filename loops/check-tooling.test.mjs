@@ -15,8 +15,7 @@ import {
   usageChange,
 } from "./check-tooling.mjs";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
-import { cappedImporters } from "./importer-tests.mjs";
-import { movesOf } from "./moves.ts";
+import { cappedImporters, movesOf } from "./importer-tests.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
