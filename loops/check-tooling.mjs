@@ -40,7 +40,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GUARD_TESTS, guardTests, helpTests, prdTests, runsScript } from "./check-plan.mjs";
+import { GUARD_TESTS, guardTests, helpTests, isDocsFile, prdTests, runsScript } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
 import { importerTests } from "./importer-tests.mjs";
 import { isMain } from "./is-main.mjs";
@@ -80,7 +80,7 @@ const SCRIPT_DIRS = ["loops", "ci", "bin"];
 const DATA = /^(?!(?:loops|ci|bin)\/)[^/]+\/.+\.json$/;
 /**
  * A data file's tests (RISA-2405): those naming its path, and those importing a module
- * naming it (docs/context-map.json: loops/context-map.mjs's tests).
+ * naming it.
  * @param {string} f
  * @param {{ file: string, text: string }[]} tests
  * @param {{ file: string, text: string }[]} modules
@@ -107,7 +107,8 @@ const dataTests = (f, tests, modules) => [
  * too (check-plan.mjs's helpTests, RISA-2393); the
  * guard tests listing a changed file's folder (GUARD_TESTS); a JSON file in a folder
  * the tests naming its path or importing a module (`modules`) naming it (dataTests,
- * RISA-2405: a slice's docs/context-map.json entry ran the whole suite); Markdown none. A deleted
+ * RISA-2405); docs (Markdown and docs/context-map.json, check-plan.mjs's isDocsFile,
+ * RISA-2444) none: the static step's context check reads the map. A deleted
  * module or script goes the same way, its importers still naming it, and a deleted test
  * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
  * place (a module no test imports, a script no test runs, any other
@@ -128,7 +129,7 @@ export function diffTests(
   const unplaced = [];
   const have = new Set(tests.map((t) => t.file));
   for (const f of changed) {
-    if (f.endsWith(".md")) continue;
+    if (isDocsFile(f)) continue;
     /** @type {string[]} */
     let hits;
     if (TEST_FILE.test(f)) {
@@ -154,7 +155,7 @@ export function diffTests(
   }
   if (unplaced.length) return { mode: "full", unplaced };
   for (const g of guardTests(
-    changed.filter((f) => !f.endsWith(".md")),
+    changed.filter((f) => !isDocsFile(f)),
     [...have],
     guards,
   ))

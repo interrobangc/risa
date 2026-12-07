@@ -54,7 +54,8 @@
 //   tooling         paths that are tooling beyond the config's paths.tooling and the
 //                   core's own folders: a change only to tooling asks for no tier,
 //                   or the tier data's toolingTier when it sets one
-// A file's tier is the first that answers: Markdown (none), a package.json's scripts
+// A file's tier is the first that answers: docs (Markdown and the context map, isDocsFile:
+// none, RISA-2444), a package.json's scripts
 // (none), the suite's rules, byPath, the browser harness, tooling (toolingTier, else
 // none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
 // product (Risa itself) names those folders there to ask for a tier, and Markdown in
@@ -300,14 +301,14 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
   const isProjectConfig = (file) => file === CONFIG_NAME || file === `${CONFIG_DIR}/${CONFIG_FILE}`;
 
   /**
-   * One file's tier. Markdown comes first, so a note can't match the seeds' pattern;
+   * One file's tier. Docs (Markdown and the context map, isDocsFile) come first, so a note can't match the seeds' pattern;
    * a file no rule covers asks for the suite's.
    * @param {string} file
    * @param {Set<string>} scriptsOnly
    * @returns {{ tier: string, why: string }}
    */
   const fileProposal = (file, scriptsOnly) => {
-    if (file.endsWith(".md")) return { tier: "none", why: "docs" };
+    if (isDocsFile(file)) return { tier: "none", why: "docs" };
     if (scriptsOnly.has(file)) return { tier: "none", why: "a package.json's scripts" };
     for (const r of suite) if (r.re.test(file)) return { tier: suiteTier, why: r.why };
     for (const r of byPath) if (r.re.test(file)) return { tier: r.tier, why: r.why };
@@ -464,6 +465,18 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     riskyRule,
   });
 }
+
+/**
+ * Risa's context map (context-map.mjs's MAP_PATH): documentation to the test gates
+ * (RISA-2444). A merge resolving a conflict in it asks no tier and pulls in no tests;
+ * the context check (`pnpm contexts`, in the static step and the land gate) still reads it.
+ */
+export const CONTEXT_MAP = "docs/context-map.json";
+/**
+ * Whether a changed file is documentation to the test gates: Markdown, or the context map.
+ * @param {string} file
+ */
+export const isDocsFile = (file) => file.endsWith(".md") || file === CONTEXT_MAP;
 
 /**
  * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,

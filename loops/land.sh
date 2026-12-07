@@ -983,8 +983,8 @@ run_gate() {
 }
 # tooling_gate → run_gate at tier none (RISA-1585): with the landing queue live (so at
 # its head, after its sync), check-plan.mjs --mode quick reads the landing's changed
-# files against the synced trunk, Markdown left out (it counts loops/docs/*.md as
-# tooling); its tooling line non-zero, the project's tooling tests
+# files against the synced trunk, Markdown and the context map left out (it counts
+# loops/docs/*.md as tooling; the map runs context_gate first); its tooling line non-zero, the project's tooling tests
 # (commands.toolingTests, else its check, as the prompts pick it) run in the branch's
 # worktree on its tip, in a check lease, once a tip (a re-entry doesn't rerun them).
 # Their exit code is the gate's verdict: green sets the check line; red refuses as a red
@@ -1006,6 +1006,28 @@ run_gate() {
 # on content the tip's tree equals, dirty files then committed unchanged included, on a
 # tip holding the trunk: read as a full check's record is. A failed, capped or stale
 # run, another tree or another command runs them; a capped one on the tree says so.
+# context_gate TIP FILES (RISA-2444): the context map (check-plan.mjs's CONTEXT_MAP) is
+# docs to the tiers and the tooling tests, so a landing changing it, in a repo with its
+# reader (loops/context-map.mjs: Risa's own), runs the context check in the branch's
+# worktree on its tip instead: it is what catches a bad merge of the map. Red refuses.
+context_map=docs/context-map.json
+context_gate() {
+  grep -qxF "$context_map" <<< "$2" && [[ -f $dir/loops/context-map.mjs ]] || return 0
+  [[ $(git -C "$dir" rev-parse HEAD) == "$1" && -z $(git -C "$dir" status --porcelain) ]] || {
+    refuse_cause=ci
+    die "$branch changes $context_map, whose context check runs in its worktree at its tip, and $dir isn't at ${1:0:7} and clean: nothing landed"
+  }
+  local out
+  out=$(cd "$dir" && node loops/context-map.mjs --check 2>&1) || {
+    refuse_cause=ci
+    echo "$out" >&2
+    refuse_why="$branch's $context_map fails the context check on ${1:0:7}: nothing landed"
+    echo "$refuse_why" >&2
+    exit 5
+  }
+  checkline="context check passed on ${1:0:7} ($out)"
+  echo "check: $checkline"
+}
 tooling_tested=""
 tooling_gate() {
   [[ -n $queue_live ]] || return 0
@@ -1016,7 +1038,8 @@ tooling_gate() {
     refuse_cause=ci
     die "couldn't read $branch's changed files for its tooling tests: nothing landed"
   }
-  changed_files=$(grep -vE "$docs_re" <<< "$changed_files" || true)
+  context_gate "$tip" "$changed_files"
+  changed_files=$(grep -vE "$docs_re" <<< "$changed_files" | grep -vxF "$context_map" || true)
   [[ -n $changed_files ]] || return 0
   plan=$(node "$land_here/check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") || {
     refuse_cause=ci
