@@ -98,6 +98,12 @@ export const TERM_TO_KILL_MS = 2000;
 export const LATE_RECORD_MS = 3000;
 /** end-session.sh's own wait (RISA_END_WAIT, seconds) inside a stop. */
 export const STOP_END_WAIT = "2";
+/**
+ * end-session.sh's wait once a side session's result is in (a clean end, no stop's grace
+ * to fit): Claude Code archives a Remote Control session as it exits, taking up to about
+ * 10 s, and a KILL before then leaves it unarchived (RISA-2531).
+ */
+export const CLEAN_END_WAIT = "15";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const AGENT_USAGE =
@@ -332,16 +338,18 @@ function newestRanPid(dir, name) {
 
 /**
  * Stops a side session whatever its stage (RISA-2178); returns a line per thing stopped
- * or left. A live record: `stopSession` (end-session.sh, RISA_END_WAIT STOP_END_WAIT). A
+ * or left. A live record: `stopSession` (end-session.sh, RISA_END_WAIT the given endWait: STOP_END_WAIT,
+ * or CLEAN_END_WAIT for a session whose result is in). A
  * start claim held by a live wrapper with no live record: the wrapper, only when its pid
  * runs `session.sh <name>`, else it is left alone; neither: the newest launcher stamp's pid
  * (`.ran`), only while it runs the launcher or `session.sh <name>`. A wrapper or launcher
  * so found gets TERM with every process under it, KILL after TERM_TO_KILL_MS, and then a
  * live record that showed meanwhile (within LATE_RECORD_MS) is ended too.
  * @param {any} record the agent job's @param {Record<string, string | undefined>} env
+ * @param {string} [endWait]
  * @returns {string[]}
  */
-export function stopSide(record, env) {
+export function stopSide(record, env, endWait = STOP_END_WAIT) {
   const name = record?.session;
   if (!name) return [];
   const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
@@ -355,7 +363,7 @@ export function stopSide(record, env) {
       return false;
     }
   };
-  const end = () => stopSession(record, { ...env, RISA_END_WAIT: STOP_END_WAIT }) || `ended ${name}`;
+  const end = () => stopSession(record, { ...env, RISA_END_WAIT: endWait }) || `ended ${name}`;
   if (liveRecord()) return [end()];
   /** TERM PID and all under it, KILL what is left, then end a record that showed. @param {number} pid @param {string} what */
   const stopTree = (pid, what) => {
@@ -509,9 +517,9 @@ export function superviseAgent(record, env) {
     if (timer) clearInterval(timer);
     thenPid = finishJob(id, env, dir, log, result, close);
   };
-  /** The side session stopped, whatever its stage, each thing stopped logged. */
-  const stopAgent = () => {
-    for (const line of stopSide(record, env)) say(`--- ${line}`);
+  /** The side session stopped, whatever its stage, each thing stopped logged. @param {string} [endWait] */
+  const stopAgent = (endWait) => {
+    for (const line of stopSide(record, env, endWait)) say(`--- ${line}`);
   };
   /** A failed end: its line, the side session stopped, state failed. @param {string} line */
   const fail = (line) => {
@@ -606,7 +614,7 @@ export function superviseAgent(record, env) {
     }
     if (timer) clearInterval(timer);
     say(text.replace(/\n$/, ""));
-    stopAgent();
+    stopAgent(CLEAN_END_WAIT);
     const failed = isFailedResult(text);
     end({ state: failed ? "failed" : "done", exit: failed ? 1 : 0, signal: null });
     return true;
