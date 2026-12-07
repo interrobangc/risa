@@ -484,7 +484,7 @@ export function planVerdict(dir, topic) {
   return records.at(-1) ?? null;
 }
 
-// The topic's landing mark, as land-skeptic.mjs writes it (`.landed-<topic>` beside the records).
+// The topic's landing mark, as landing/land-skeptic.ts writes it (`.landed-<topic>` beside the records).
 const landedAt = (dir, topic) => {
   try {
     const at = Date.parse(readFileSync(join(dir, `.landed-${encodeURIComponent(topic)}`), "utf8").trim());

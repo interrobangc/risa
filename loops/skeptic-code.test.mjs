@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { markLanded } from "./land-skeptic.mjs";
+import { markLanded } from "./landing/land-skeptic.ts";
 import { codeBriefRefusal, codeRound, formatRecords, listRecords, recordVerdict } from "./skeptics.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
