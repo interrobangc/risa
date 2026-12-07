@@ -86,6 +86,7 @@ import {
   isStuck,
   minutesOf,
   pidAlive,
+  pidDying,
   staleLimitS,
   stopPid,
   tickAgeS,
@@ -494,9 +495,13 @@ async function main(/** @type {string[]} */ argv) {
       console.error("usage: tend --stop-stuck <pid>");
       return 2;
     }
-    // Only the one still stuck: the lock still names it, alive, its tick still stale.
+    // Only the one still stuck: the lock still names it, alive, its tick still stale. One
+    // already a zombie or exiting (facts read it stopped) still goes to stopPid, which takes
+    // it for stopped (RISA-2295, RISA-2512).
     const { facts } = await gather(p);
-    if (facts.lock?.pid !== pid || !isStuck(facts.lock.alive, facts.tickAge, facts.staleS)) {
+    const named = facts.lock?.pid === pid;
+    const dying = named && !facts.lock.alive && pidDying(pid);
+    if (!named || !isStuck(facts.lock.alive || dying, facts.tickAge, facts.staleS)) {
       console.error(
         `tend: pid ${pid} isn't a stuck dispatcher now (its lock or its tick says otherwise): left alone`,
       );
