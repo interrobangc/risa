@@ -4,7 +4,7 @@
 // down; and messages.mjs dropNotice itself. The projects (sample, other), machines (alpha,
 // beta) and session names are fictional; temp dirs come from loops/test-temp.mjs.
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
@@ -159,8 +159,8 @@ function outbox() {
   const down = () => {
     throw new HubDown("the hub at pglite:nowhere doesn't answer");
   };
-  const run = () =>
-    drain({ dir: box, stateDir: join(dir, "state"), hub: down, log: (l) => lines.push(l), env });
+  const run = (/** @type {any} */ via = down) =>
+    drain({ dir: box, stateDir: join(dir, "state"), hub: via, log: (l) => lines.push(l), env });
   return { main, box, lines, run };
 }
 
@@ -186,6 +186,19 @@ describe("the outbox's 7-day expiry", () => {
       inReplyTo: r.id,
     });
     expect(notice.text).toContain("other --to coordinator");
+  });
+
+  it("makes no notice for a stale entry the hub holds, taken or not, and empties the outbox", async () => {
+    const o = outbox();
+    const [read, waiting] = [stale({}), stale({})];
+    await OPS["messages.sync"](db, { entries: [read, waiting] });
+    await OPS["messages.taken"](db, { ids: [read.id] });
+    put(read, { dir: o.box });
+    put(waiting, { dir: o.box });
+    expect(await o.run(hub)).toEqual({ sent: true });
+    expect(existsSync(join(o.main, ".loops"))).toBe(false);
+    expect(o.lines).toEqual([]);
+    expect(readdirSync(o.box).filter((f) => f.endsWith(".json"))).toEqual([]);
   });
 
   it("only logs when the sender's project has no checkout here", () => {
