@@ -42,7 +42,7 @@ A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` startin
 
 ## Worktrees and leases
 
-- **`{{prd}} tidy`** sorts leftovers safe/ask; `--yes` removes safe.
+- **`{{prd}} tidy`** sorts leftovers safe/ask; `--yes` removes safe. A release in `~/.risa/releases` goes when unused (no link, pin, watchdog job, live session or process holds it), clean and not among the newest 8; any unread fact keeps all.
 - `rm.sh <name>`: worktree, stack, DB, slot, merged branch (dirty: `--force`).
 - **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note home's backlog; `rm` ends both.
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (`risa test-db`).
