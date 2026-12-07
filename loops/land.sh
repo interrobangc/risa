@@ -41,7 +41,7 @@
 # (one with a marker) until the home landed and its risaVersion names an installed
 # release whose tag carries that landing. --force keeps them; --force --by-user
 # skips them, and the report and the to-test file say so.
-# Then the landing check (land-fence.mjs): with `claims` on the hub, a prd/ branch
+# Then the landing check (landing/land-fence.ts): with `claims` on the hub, a prd/ branch
 # refuses while another machine's running claim holds its topic, or while the hub
 # can't be asked; --force --by-user skips it as it skips the cross-repo gates. It
 # runs again after the CI gate, before the landing's journal starts.
@@ -493,17 +493,17 @@ land_sync() {
   [[ -z ${pr_read:-} ]] || { sync_reread=1; pr_ready; sync_reread=""; }
 }
 
-# land_fence → the landing check (land-fence.mjs): its refusal, unless --force
+# land_fence → the landing check (landing/land-fence.ts): its refusal, unless --force
 # --by-user skips it (echoed, and kept in fence_skipped for the landing report). Run
 # with the other refusals and again after the gate, never after a journal_start: a
 # refusal there would leave a cut-off landing, and a skip would miss the report.
 land_fence() {
   local rc=0 line skip
-  line=$(node "$land_here/land-fence.mjs" check --branch "$branch" --main "$main" 2>&1) || rc=$?
+  line=$(node "$land_here/landing/land-fence.ts" check --branch "$branch" --main "$main" 2>&1) || rc=$?
   ((rc)) || return 0
   if [[ -z $force || -z $byuser ]]; then
     refuse_cause=fence
-    die "${line:-the landing check (land-fence.mjs) failed (exit $rc)}"
+    die "${line:-the landing check (landing/land-fence.ts) failed (exit $rc)}"
   fi
   skip="the landing check was skipped (--force --by-user): ${line:-exit $rc}"
   [[ $skip != "$fence_skipped" ]] || return 0
@@ -816,7 +816,7 @@ if [[ -z $resume ]]; then
     cross_skipped="the cross-repo gate was skipped (--force --by-user): ${cross_line:-exit $cross_rc}"
     echo "$cross_skipped"
   fi
-  # The landing check (land-fence.mjs): with `claims` on the hub, a prd/ branch whose
+  # The landing check (landing/land-fence.ts): with `claims` on the hub, a prd/ branch whose
   # topic another machine's running claim holds, or a hub that can't be asked, refuses;
   # --force --by-user skips it as it skips the cross-repo gate. Again before the journal.
   land_fence

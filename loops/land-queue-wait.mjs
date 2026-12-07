@@ -4,7 +4,7 @@
 // the hub (live-backend.mjs defaultHub), or fileCall(env.RISA_LAND_QUEUE_FILE)
 // (loops/land-queue-file.mjs, a test seam) when that is set.
 //
-// - queueLive({ config, store, env }): true exactly when the landing fence (land-fence.mjs
+// - queueLive({ config, store, env }): true exactly when the landing fence (landing/land-fence.ts
 //   check) would ask the hub of a prd/ branch: the config has an inbox store and its last
 //   fetched marker lists `claims`; also true when RISA_LAND_QUEUE_FILE is set.
 // - Each call below takes { project, env, call, live } (LIVE defaults to queueLive over the
