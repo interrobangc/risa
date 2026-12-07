@@ -23,7 +23,15 @@ fi
 # children, reads its modules compiled (and stripped of types) from the cache after the
 # first run, about half a TypeScript module's start. A folder the caller set is kept, and
 # NODE_DISABLE_COMPILE_CACHE=1 turns it off; Node keys it by version and file content.
-export NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/node-compile-cache}
+# The default is the user's own: under TMPDIR when set, else the user's cache folder,
+# never a /tmp folder other users share.
+if [[ -z ${NODE_COMPILE_CACHE:-} ]]; then
+  if [[ -n ${TMPDIR:-} ]]; then
+    export NODE_COMPILE_CACHE=$TMPDIR/node-compile-cache
+  else
+    export NODE_COMPILE_CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/risa/node-compile-cache
+  fi
+fi
 # Run from a node_modules install (a git dependency, RISA-2303), where Node strips no
 # types: every node this command starts, itself and its children, preloads the hook that
 # strips Risa's own .ts modules (loops/ts-hook.mjs explains); once per environment, so a
@@ -35,7 +43,8 @@ fi
 # The start lookup (RISA-1902, RISA-2585): one Node process (loops/route.ts --start) for the
 # pin and the route. The pin first: run from a release in a project whose risaVersion
 # names another, the pinned release runs instead (exit 4, its folder printed), or the
-# refusal naming its install line exits 2; it fails open (pin.mjs gone or broken: no pin).
+# refusal naming its install line exits 2; it fails open (pin.mjs gone or broken: no pin,
+# one stderr line saying so).
 # Then the route: the word and the arguments after it go to the lookup, which decides (a
 # directly-run command asked for help comes back for prd.sh); one line, its fields split
 # on the unit separator, read and never evaluated, then a line with Node's major version.
@@ -85,7 +94,9 @@ fi
 # argument, never a variable: a variable would reach every `risa` the command starts):
 # started here when this Node is 24 or newer, else through prd.sh, which finds one. An
 # unknown word (exit 3) goes to prd.sh with no record: it answers the word, once. Any
-# other failure prints its error and exits 1.
+# other failure prints its error and exits 1. A lookup that ran prints its stderr (a pin
+# check that failed open says so there).
+if ((route_rc == 0)) && [[ -n $route_err ]]; then printf '%s\n' "$route_err" >&2; fi
 if ((route_rc == 3)); then
   exec bash "$root/loops/prd.sh" "$@"
 elif ((route_rc != 0)); then
