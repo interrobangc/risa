@@ -28,7 +28,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 for checks, starts), which 
 
 ## Recorded sessions
 
-A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`): `.messages-to/<name>/` (backlog `backlog/`; coordinator, tender `.messages/`), once a session; a hub reader: signed via the outbox (`envelope.mjs`). `{{prd}} bye` ends it or lists open work.
+A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`): `.messages-to/<name>/` (backlog `backlog/`; coordinator, tender `.messages/`), once a session; a hub reader: signed via the outbox (`envelope.mjs`); pickup verifies (an unknown key waits 24 h), files by `session` and pushes read marks. `--reply <id>` (readerOf's folder plus its own) answers at `from`; `--sent` by state. `{{prd}} bye` ends it or lists open work.
 
 **Starts:** a tab runs a launcher (`.launch` → `.ran`); confirmed (live 60 s) in 3 min, retried once, else failed.
 
