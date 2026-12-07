@@ -12,7 +12,8 @@
 //     script, themselves or through a fixture module they import (with --base,
 //     loops/prd.sh's narrowed to the commands its diff touches, prdTests) and the guard tests listing a changed file's folder (GUARD_TESTS)
 //     (space-separated), and the changed scripts no test runs; on stderr a line per
-//     script some tests only mention ("N tests only mention <script>: left to CI").
+//     script some tests only mention ("N tests only mention <script>: left to CI"); a test
+//     reading a changed script's source (readsScript) runs it, and with prd.sh narrowed stays.
 //     With --script-cap N (a slice check whose Check field names its files), past N
 //     tests running changed scripts it keeps only the guard tests (capScriptTests) and
 //     adds a fourth line: how many it dropped, 0 when it kept them (RISA-1802)
@@ -543,11 +544,13 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * is mapped to the test files that run it (RISA-1440; runsScript): one named for it, or
  * one whose text spawns, joins, sources or copies it into a fixture. A test that only
  * mentions it (its basename, `land.sh`, or its path when it has no extension, `bin/risa`,
- * as a whole word) is left to the wave's CI and counted in `mentioned`. A script no test
+ * as a whole word) is left to the wave's CI and counted in `mentioned`; one reading its
+ * source (readsScript, RISA-2486) runs it, as it pins its text. A script no test
  * runs makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
  * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
  * loops/prd.sh with PRD (the commands its diff touches, prd-commands.mjs's prdChange)
- * keeps only its tests naming them (prdTests, RISA-1570). A changed route table or lookup
+ * keeps only its tests naming them (prdTests, RISA-1570), and always those reading its
+ * source (RISA-2486): a moved or deleted arm or help line fails them. A changed route table or lookup
  * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh; a changed help-text
  * module (USAGE_TS) with USAGE (its usage text's commands, usageChange) the tests prdTests
  * picks for them, without it every test running prd.sh. A changed command file whose
@@ -579,7 +582,9 @@ export function scriptTests(
   /** The tests running SCRIPT themselves or through a helper they import (helperRuns). */
   const running = (/** @type {string} */ script) => {
     const via = new Set(helpers.filter((h) => helperRuns(h, script)).map((h) => h.file));
-    return tests.filter((t) => runsScript(t, script) || imports.get(t)?.some((f) => via.has(f)));
+    return tests.filter(
+      (t) => runsScript(t, script) || readsScript(t, script) || imports.get(t)?.some((f) => via.has(f)),
+    );
   };
   const scripts = changed.filter(
     (f) =>
@@ -599,7 +604,8 @@ export function scriptTests(
     const name = base.includes(".") ? base : script;
     const re = new RegExp(`(^|[^\\w.-])${escapeRe(name)}(?![\\w-])`);
     const runs = running(script);
-    const hits = script === PRD_SH && prd ? prdTests(tests, prd) : runs;
+    const readers = runs.filter((t) => readsScript(t, script));
+    const hits = script === PRD_SH && prd ? [...new Set([...prdTests(tests, prd), ...readers])] : runs;
     const only = tests.filter((t) => !own.has(t.file) && !runs.includes(t) && re.test(t.text)).length;
     if (only) mentioned.push({ script, count: only });
     if (!runs.length) unnamed.push(script);
@@ -738,6 +744,30 @@ export function runsScript(test, script) {
   const own = basename(test.file).replace(TEST_FILE, "");
   if (own === stem || own.startsWith(`${stem}-`)) return true;
   return textRuns(test.text, script);
+}
+
+/**
+ * Whether a test reads SCRIPT's source (RISA-2486), and so pins its text: a `readFile` or
+ * `readFileSync` call whose arguments hold a string ending in the script's path
+ * (`readFileSync(join(ROOT, "loops/prd.sh"))`) or name a constant declared with one
+ * (`const PRD_SH = new URL("./prd.sh", …).pathname; … readFileSync(PRD_SH)`).
+ * @param {{ file: string, text: string }} test
+ * @param {string} script
+ */
+export function readsScript(test, script) {
+  const base = basename(script);
+  const path = escapeRe(base.includes(".") ? base : script);
+  const names = (/** @type {string} */ t) => literalRuns(t, path, () => true);
+  for (const m of test.text.matchAll(/\breadFile(?:Sync)?\s*\(/g)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const args = test.text.slice(open, closer(test.text, open) + 1);
+    if (names(args)) return true;
+    for (const [id] of args.matchAll(/[A-Za-z_$][\w$]*/g)) {
+      const decl = new RegExp(`\\b(?:const|let|var)\\s+${escapeRe(id)}\\s*=([^;\\n]*)`).exec(test.text);
+      if (decl?.[1] && names(decl[1])) return true;
+    }
+  }
+  return false;
 }
 
 /**

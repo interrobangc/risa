@@ -71,6 +71,10 @@ Stack: no · Reads: none · Tests: unit
 ## Slice 5: Fifth
 
 Stack: no · Reads: none · Tests: unit
+
+## Slice 6: Sixth
+
+Stack: no · Reads: none · Tests: unit
 `;
 
 // The stub claude: `--bg` lists a background row with STUB_PID (or fails with
@@ -321,5 +325,25 @@ describe("new.sh slice and slice-session.mjs", () => {
     expect(waitAt, r.out).toBeGreaterThanOrEqual(0);
     expect(startedAt, r.out).toBeGreaterThan(waitAt);
     expect(lines.at(-1)).toMatch(/slice slot/);
+    // A wait ending before the repeat interval (60s by default) prints no repeat line.
+    expect(r.out).not.toMatch(/still waiting/i);
+  });
+
+  it("a wait past the repeat interval says it is still waiting, with the seconds waited and the holders (RISA-2487)", () => {
+    expect(launcher(["live", "t", "2"]).status).toBe(0);
+    const r = newSh(["slice", "t", "6"], {
+      RISA_LOAD_GATE: "",
+      RISA_LEASES: "",
+      RISA_LOAD_BUSY: "100000",
+      RISA_MAX_SLICES: "1",
+      RISA_SLICE_WAIT: "3",
+      RISA_LOAD_POLL: "1",
+      RISA_SLICE_WAIT_EVERY: "1",
+    });
+    expect(r.status, r.out).toBe(0);
+    const repeat = r.stdout.split("\n").find((l) => l.startsWith("Still waiting for a slice slot after"));
+    expect(repeat, r.out).toMatch(/after \d+s \(\d+ of 1 live, held by .*t-2.*\)/);
+    // The same line reaches stderr through progress, for a caller whose stdout is held.
+    expect(r.out).toMatch(/slice t-6: still waiting for a slice slot after \d+s/);
   });
 });

@@ -237,24 +237,35 @@ progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
 # worktrees whose session record outlived its session never count; the wait line
 # names them, so they can be removed (RISA-2378). Each poll re-counts: a slice handed
 # off whose session is idle, waiting for its merge, holds no slot (RISA-2380), so a
-# start goes ahead at the first poll below the budget.
+# start goes ahead at the first poll below the budget. A long wait repeats its line
+# about once a minute (RISA_SLICE_WAIT_EVERY seconds, not every poll), with the
+# seconds waited, the live count and the slices holding the slots, so its caller
+# tells a wait from a hang (RISA-2487).
 if [[ $kind == slice ]] && ! ((restart || continuing)); then
   slice_budget() {
     local out
     out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" 2>/dev/null || true)
-    echo "${out:-unread - - -}"
+    echo "${out:-unread - - - -}"
   }
   sb_max=${RISA_SLICE_WAIT:-1800}
   [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
-  sb_t0=$(date +%s) sb_said="" sb_waited=0
-  while read -r sb_state sb_count sb_budget sb_stale <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
+  sb_every=${RISA_SLICE_WAIT_EVERY:-60}
+  [[ $sb_every =~ ^[1-9][0-9]*$ ]] || sb_every=60
+  sb_t0=$(date +%s) sb_said="" sb_waited=0 sb_last=0
+  while read -r sb_state sb_count sb_budget sb_stale sb_live <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
     sb_waited=$(($(date +%s) - sb_t0))
     if [[ -z $sb_said ]]; then
       echo "The machine runs $sb_count live slices (budget $sb_budget; RISA_MAX_SLICES): waiting up to ${sb_max}s for a slot before slice $topic-$n (RISA_SLICE_WAIT)…"
       [[ -z $sb_stale || $sb_stale == - ]] ||
         echo "Not counted, their session gone (stale records; risa rm removes them): ${sb_stale//,/, }"
       progress "waiting for a slice slot ($sb_count of $sb_budget live)"
-      sb_said=1
+      sb_said=1 sb_last=$sb_waited
+    elif ((sb_waited - sb_last >= sb_every && sb_waited < sb_max)); then
+      sb_holders=""
+      [[ -z $sb_live || $sb_live == - ]] || sb_holders=", held by ${sb_live//,/, }"
+      echo "Still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live$sb_holders) before slice $topic-${n}…"
+      progress "still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live)"
+      sb_last=$sb_waited
     fi
     if ((sb_waited >= sb_max)); then
       echo "Gave up waiting for a slice slot after ${sb_waited}s (still $sb_count of $sb_budget): starting slice $topic-$n anyway."
