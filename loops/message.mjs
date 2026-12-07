@@ -436,7 +436,8 @@ function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
  * A send with `messages` on the hub: MESSAGE signed by this machine's key (envelope.mjs;
  * the key published first, once), into the outbox (refused past MAX_QUEUED entries there
  * for its project, or a bad text), then the outbox drained.
- * @param {{ id: string, to: string, text: string, sentAt: string } & Record<string, any>} message
+ * @param {{ id: string, from: { project: string, machine: string, session?: string | null }, to: string,
+ *   text: string, sentAt: string } & Record<string, any>} message
  * @param {string | null} home
  * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
  *   outbox?: string, stateDir?: string, now: number, env: Record<string, string | undefined> }} opts
