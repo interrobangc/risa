@@ -146,3 +146,25 @@ describe("the record of check", () => {
     await expect(blocks.join("\n")).toMatchFileSnapshot(GOLDEN);
   }, 150_000);
 });
+
+// A slice that merged the trunk past its base with no file of its own changed: the library's
+// slice_own_changes finds nothing (its grep fails under pipefail), which the arm read with
+// errexit off, so the slice check ran on an empty list rather than refusing (s581).
+describe("a slice check with no changes of its own", () => {
+  it("reaches the check after merging the trunk", async () => {
+    const c = {
+      name: "slice, only the trunk's changes merged",
+      args: ["check", "--quick", "slice hand-off"],
+      at: "slice",
+      setup: (/** @type {Project} */ f) => {
+        git(f.slice, "reset", "-q", "--hard", "HEAD~1");
+        local(f, "m.txt", "m\n");
+        git(f.slice, "merge", "-q", "--no-ff", "-m", "chore: merge the trunk", TRUNK);
+      },
+    };
+    const { blocks, differ } = await record([["check", /** @type {Case} */ (c)]]);
+    expect(differ).toEqual([]);
+    expect(blocks[0]).toContain("·  exit 0\n");
+    expect(blocks[0]).toContain("quick check passed on");
+  }, 60_000);
+});

@@ -17,6 +17,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LEASE_SH, takeLease } from "./lease.mjs";
 
 const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+// check's glue (ddd-command-router-1-3-2 moved its arm out of prd.sh).
+const CHECK_TS = new URL("./arms-checkout.ts", import.meta.url).pathname;
 // The variable naming the lease root lease.sh reads, named once (the boundary lint counts each).
 const ROOT_VAR = "RISA_LEASE_ROOT";
 // The test hook's variable: a marker pauses a take after its mkdir, write:<marker> before its name file.
@@ -643,13 +645,16 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     await Promise.all([...held, land, slice].map((h) => h.exit));
   });
 
-  it("is marked by land's typecheck and by prd.sh check on a prd/ or hotfix/ branch, not passed to the command", () => {
+  it("is marked by land's typecheck and by check on a prd/ or hotfix/ branch, not passed to the command", () => {
     expect(readFileSync(new URL("./land.sh", import.meta.url), "utf8")).toMatch(
       new RegExp(`${PRIORITY_VAR}=1 exec "\\$here/lease\\.sh" run check`),
     );
-    const prd = readFileSync(PRD_SH, "utf8");
-    expect(prd).toMatch(/"\$prd_prefix"\* \| "\$hotfix_prefix"\*\) priority=1 ;;/);
-    expect(prd).toMatch(new RegExp(`${PRIORITY_VAR}=\\$priority "\\$bin/lease\\.sh" run check`));
+    const check = readFileSync(CHECK_TS, "utf8");
+    expect(check).toMatch(
+      /priority = on\.startsWith\(h\.prefixes\.prd\) \|\| on\.startsWith\(hotfix\) \? "1" : ""/,
+    );
+    expect(check).toMatch(/spawnSync\(lease, \["run", "check"/);
+    expect(check).toMatch(new RegExp(`${PRIORITY_VAR}: p\\.priority`));
     const r = cli(["run", "check", "--", "sh", "-c", `echo "[\${${PRIORITY_VAR}-unset}]"`], {
       [ROOT_VAR]: join(root, "priority-run", "leases"),
       [PRIORITY_VAR]: "1",
@@ -808,10 +813,12 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     await Promise.all([h.exit, long.exit, short.exit]);
   });
 
-  it("is set by prd.sh check from the check log's usual time and not passed to the command", () => {
-    const prd = readFileSync(PRD_SH, "utf8");
-    expect(prd).toMatch(/expect=\$\(node "\$bin\/check-budget\.mjs" --expect 1 /);
-    expect(prd).toMatch(new RegExp(`${EXPECT_VAR}=\\$expect `));
+  it("is set by check from the check log's usual time and not passed to the command", () => {
+    const check = readFileSync(CHECK_TS, "utf8");
+    expect(check).toMatch(
+      /expect = quiet\("node", \[\s*join\(LOOPS_DIR, "check-budget\.mjs"\),\s*"--expect",\s*"1",/,
+    );
+    expect(check).toMatch(new RegExp(`${EXPECT_VAR}: expect,`));
     const r = cli(["run", "check", "--", "sh", "-c", `echo "[\${${EXPECT_VAR}-unset}]"`], {
       [ROOT_VAR]: join(root, "expect-run", "leases"),
       [EXPECT_VAR]: "60",
@@ -1145,9 +1152,11 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
 
 describe("pnpm prd check's check lease", SLOW, () => {
   it("wraps the check (quick or full: the project's hook, then the tooling tests) in `lease.sh run check`", () => {
-    expect(readFileSync(PRD_SH, "utf8")).toMatch(
-      /lease\.sh" run check --label "pnpm check[^"]*" -- \\\n\s*"\$bin\/check-run\.sh" "\$pmode" [^\n]* -- "\$bin\/check-hook\.sh"/,
-    );
+    const check = readFileSync(CHECK_TS, "utf8");
+    expect(check).toMatch(/const hook = join\(LOOPS_DIR, "check-hook\.sh"\)/);
+    expect(check).toMatch(/const label = `pnpm check/);
+    expect(check).toMatch(/const runner = \[join\(LOOPS_DIR, "check-run\.sh"\), p\.mode, [^\n]*"--", hook, /);
+    expect(check).toMatch(/spawnSync\(lease, \["run", "check", "--label", label, "--", \.\.\.runner\]/);
   });
 
   // Every run's command holds until the test creates `go`, so nothing ends

@@ -200,7 +200,7 @@ export const routes: Route[] = [
   node("home", "fleet", "loops/home.mjs"),
   bash("hotfix", "sessions", { gone: true }),
   ts("start", "commands", "loops/arms.ts", { gone: true }),
-  bash("check", "checks", { notices: true }),
+  ts("check", "checks", "loops/arms-checkout.ts", { notices: true }),
   bash("sync", "commands", { notices: true }),
   node("tend", "sessions", "loops/tend.mjs", { defaults: [asksDir], gone: true }),
   node("coordinator", "sessions", "loops/coordinator.mjs", { main: "after" }),
