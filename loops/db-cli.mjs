@@ -78,7 +78,7 @@ import { renderState, stateView } from "./state-view.mjs";
 import { URL_FILE, setup } from "./store/db-setup.ts";
 import { reader } from "./store/db-reader.ts";
 import { readerState } from "./store/hub-reader.ts";
-// autostart.mjs, store/db-cutover.ts, store/db-drill.ts and store/db-rotate.ts are imported by the verbs
+// dispatch/autostart.ts, store/db-cutover.ts, store/db-drill.ts and store/db-rotate.ts are imported by the verbs
 // that use them, not here: at import they load the project's config (autostart's LABEL,
 // backlog/format.mjs's ids, skeptics.mjs's toolCmd), which `migrate --db` never reads, so it
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
@@ -500,7 +500,7 @@ async function state(env, shown, json, out, err) {
   const view = stateView(got.rows, Date.now());
   out(json ? JSON.stringify(view, null, 2) : renderState(view));
   // The tender publishes from this machine's watchdog: one on another release stops (RISA-1436).
-  const { otherRelease, otherReleaseLine } = await import("./autostart.mjs");
+  const { otherRelease, otherReleaseLine } = await import("./dispatch/autostart.ts");
   const other = json ? null : otherRelease({ env: /** @type {NodeJS.ProcessEnv} */ (env) });
   if (other) out(otherReleaseLine(other));
   return 0;
