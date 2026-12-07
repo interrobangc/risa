@@ -19,7 +19,7 @@ import { toolCmd } from "../config.mjs";
 export const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** How often an idle tick runs `tidy --yes`. */
-export const TIDY_EVERY_MS = 6 * 3600_000;
+export const TIDY_EVERY_MS = 3600_000;
 /** How often the pickup (`dev-sync`) runs by default, in seconds (RISA_PICKUP_EVERY). */
 export const PICKUP_EVERY_S = 300;
 /** The longest a pickup may take before the tick gives up on it (a hung fetch). */
@@ -77,7 +77,7 @@ export function pickupDue(
   return typeof state.lastPickup !== "number" || now - state.lastPickup >= everyMs;
 }
 
-/** Whether this tick runs tidy: nothing else happened, not paused, six hours since the last. */
+/** Whether this tick runs tidy: nothing else happened, not paused, one hour since the last. */
 export function tidyDue(
   state: { lastTidy?: number },
   now: number,

@@ -1159,7 +1159,7 @@ You are the cleanup agent: a short, cheap session (run it on haiku) that clears 
 - **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): `risa report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"`. A fault in Risa itself, outside Risa's own repository, adds `--risa`; one whose fix lies upstream adds `--upstream` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.
 - **Temp files go under `$TMPDIR` only** (this session's own folder, which the Claude settings let you write; your scratchpad is there too): never write to `/tmp` or `/private/tmp` straight, where a write stops on a permission prompt nobody sees.
 - Then report in three lines (what was removed, what was asked, the sessions' answers) and end.
-- The dispatcher runs `risa tidy --yes` every six hours by itself; this brief is for when it isn't running (start this session with `/loop 3h` and this brief to repeat it).
+- The dispatcher runs `risa tidy --yes` every hour by itself; this brief is for when it isn't running (start this session with `/loop 1h` and this brief to repeat it).
 
 Start with `risa tidy --yes`.
 ----- stderr

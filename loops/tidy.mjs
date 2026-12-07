@@ -40,11 +40,14 @@
 //           folder or command line), not among the newest RELEASE_KEEP by version, and
 //           clean; a worktree goes with `git worktree remove --force` in its owning
 //           clone, a clone's folder is deleted. With the keep set unknown, none goes.
+//         - a local slice/ branch with no worktree whose tip is in the trunk
+//           (`git branch -d` in the main checkout; a refusal keeps it, as an ask).
 //   ask   reported only (one `ask --report`):
 //         - a live session whose worktree is gone or whose branch landed in dev
 //           (it looks finished: ask it, then the user closes it);
 //         - a local branch with no worktree: merged ones are named for
-//           deletion, unmerged ones are never deleted;
+//           deletion (a slice/ one merged only into its prd/ branch waits for
+//           its wave to land), unmerged ones are never deleted;
 //         - PRD registry rows that look done (not on hold, standing, running or
 //           draft: a draft is being planned, never finished);
 //         - a landed topic (landedTopics, or landedWithCode: code past its
@@ -114,6 +117,7 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {boolean} worktree         checked out in some worktree
  * @property {string} parent            the branch it merges into
  * @property {boolean} merged           merged into its parent
+ * @property {boolean} [inTrunk]        a slice/ branch whose tip is in the configured trunk
  *
  * @typedef {object} TidyLock
  * @property {"slot"|"lease"|string} kind
@@ -247,6 +251,16 @@ export function tidy(facts) {
 
   for (const b of facts.branches ?? []) {
     if (b.worktree || protectedBranches().includes(b.name)) continue;
+    // Landed: its wave is in the trunk, so nothing holds it for a fix.
+    if (b.inTrunk && branchKinds().sliceOf(b.name)) {
+      safe.push({
+        kind: "branch",
+        target: b.name,
+        why: "no worktree, its tip is in the trunk",
+        how: `git branch -d ${b.name}`,
+      });
+      continue;
+    }
     ask.push(
       b.merged
         ? {
