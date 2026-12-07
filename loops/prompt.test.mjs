@@ -619,6 +619,13 @@ describe("slice", () => {
     expect(out).not.toContain("----- end");
   });
 
+  it("refuses a fixes slice the plan no longer has: status-trim moved it to the history (RISA-2546)", () => {
+    const r = prompt("slice", "fixes-w", "99");
+    expect(r.code).toBe(1);
+    expect(r.out).toBe("");
+    expect(r.err).toContain("slice 99 is not in plans/fixes-w-plan.md");
+  });
+
   it("names only the half of the slice check the config runs (RISA-1381)", () => {
     const without = ok("slice", "T", "1");
     expect(without).toContain(
