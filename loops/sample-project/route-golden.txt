@@ -31,7 +31,7 @@ arg --beta
 env RISA_MACHINE_CONFIG=
 env RISA_NO_PIN=1
 ===== risa landings alpha --beta (exit 0)
-file loops/landings.mjs
+file loops/landing/landings.ts
 arg alpha
 arg --beta
 env RISA_MACHINE_CONFIG=

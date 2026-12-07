@@ -140,7 +140,7 @@ export const routes: Route[] = [
   front("config", "config", "loops/setup.mjs", { passWord: true, help: "lines" }),
   front("research", "sessions", "loops/research.mjs", { help: "lines" }),
   front("types", "config", "loops/types-link.mjs", { help: "lines" }),
-  front("landings", "landing", "loops/landings.mjs", { help: "lines" }),
+  front("landings", "landing", "loops/landing/landings.ts", { help: "lines" }),
   front("job", "dispatch", "loops/job.mjs", { help: "lines" }),
   front("service", "config", "loops/service-cli.mjs"),
   front("report", "asks", "loops/report.mjs", { help: "lines" }),
