@@ -9,29 +9,28 @@
 //     already on the trunk or not above its highest. `next`: the trunk's highest plus
 //     one, zero-padded to that number's width (none: 1, padded to 3).
 //
-// CLI: node land-migrations.mjs <repo> <base-ref> <branch> [<dir>]
+// CLI: node landing/land-migrations.ts <repo> <base-ref> <branch> [<dir>]
 //   <dir> (from the repo's root): unset, the repo's `paths.migrations`, else
 //   db/migrations. Lists the base's files directly in it and the ones the branch adds
 //   there (never a subfolder's: drizzle's meta/), prints one line per clash and `next
 //   free number: <n>`, exits 1 on a clash, else 0 (the folder on neither side too).
 import { spawnSync } from "node:child_process";
-import { configIn, loadConfigOrExit } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { configIn, loadConfigOrExit } from "../config.mjs";
+import { isMain } from "../is-main.mjs";
 
 /** The folder a project's migrations live in when its config names none. */
 export const DEFAULT_MIGRATIONS = "db/migrations";
 
 const MIGRATION = /^(\d+)[-_].*\.sql$/;
 
-/** A migration name's digits, or null for any other name. @param {string} name */
-const digitsOf = (name) => name.match(MIGRATION)?.[1] ?? null;
+/** A migration name's digits, or null for any other name. */
+const digitsOf = (name: string) => name.match(MIGRATION)?.[1] ?? null;
 
-/**
- * @param {{ trunk: string[], added: string[] }} names
- * @returns {{ clashes: { name: string, why: string }[], next: string }}
- */
-export function migrationClash({ trunk, added }) {
-  const taken = new Set();
+export function migrationClash({ trunk, added }: { trunk: string[]; added: string[] }): {
+  clashes: { name: string; why: string }[];
+  next: string;
+} {
+  const taken = new Set<number>();
   let highest = -1;
   let width = 3;
   for (const name of trunk) {
@@ -42,7 +41,7 @@ export function migrationClash({ trunk, added }) {
     if (n > highest) [highest, width] = [n, digits.length];
   }
   const next = String(highest + 1 > 0 ? highest + 1 : 1).padStart(width, "0");
-  const clashes = [];
+  const clashes: { name: string; why: string }[] = [];
   for (const name of added) {
     const digits = digitsOf(name);
     if (digits === null) continue;
@@ -54,22 +53,29 @@ export function migrationClash({ trunk, added }) {
 }
 
 /** git in REPO: its stdout, or throws with its stderr. */
-function git(repo, args) {
+function git(repo: string, args: string[]) {
   const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${(r.stderr || "").trim()}`);
   return r.stdout;
 }
 
-const lines = (text) => text.split("\n").filter(Boolean);
+const lines = (text: string) => text.split("\n").filter(Boolean);
 
-/**
- * The check on a repo: the lines to print and the exit code.
- * @param {{ repo: string, base: string, branch: string, dir: string }} opts
- * @returns {{ lines: string[], code: number }}
- */
-export function checkBranch({ repo, base, branch, dir }) {
+/** The check on a repo: the lines to print and the exit code. */
+export function checkBranch({
+  repo,
+  base,
+  branch,
+  dir,
+}: {
+  repo: string;
+  base: string;
+  branch: string;
+  dir: string;
+}): { lines: string[]; code: number } {
   const folder = dir.replace(/\/+$/, "");
-  const own = (paths) => paths.map((p) => p.slice(folder.length + 1)).filter((name) => !name.includes("/"));
+  const own = (paths: string[]) =>
+    paths.map((p) => p.slice(folder.length + 1)).filter((name) => !name.includes("/"));
   const trunk = own(lines(git(repo, ["ls-tree", "--name-only", base, "--", `${folder}/`])));
   const added = own(
     lines(git(repo, ["diff", "--diff-filter=A", "--name-only", `${base}...${branch}`, "--", `${folder}/`])),
@@ -85,11 +91,10 @@ export function checkBranch({ repo, base, branch, dir }) {
   };
 }
 
-/** @param {string[]} argv */
-function main(argv) {
+function main(argv: string[]) {
   const [repo, base, branch, given] = argv;
   if (!repo || !base || !branch) {
-    process.stderr.write("usage: node land-migrations.mjs <repo> <base-ref> <branch> [<dir>]\n");
+    process.stderr.write("usage: node landing/land-migrations.ts <repo> <base-ref> <branch> [<dir>]\n");
     return 2;
   }
   let dir = given;
