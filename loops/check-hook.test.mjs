@@ -787,7 +787,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 5: one prd.sh case\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 6: prd.sh outside its cases\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 7: prd.sh, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
+    "## Slice 7: prd.sh, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
+    "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n";
   const STUB_RELATED = [
     "#!/bin/sh",
     'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
@@ -848,6 +849,10 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
     git("add", "-A");
     git("commit", "-qm", "part/t/7");
+    // RISA-2433: slice 8 is slice 4 with a second module, imported by fewer tests.
+    git("checkout", "-q", "-B", "part/t/8", "part/t/4");
+    writeFileSync(join(cap, "src/mid.mjs"), 'export { hub as mid } from "./hub.mjs";\n');
+    git("commit", "-qam", "part/t/8");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -877,6 +882,7 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(r.out).toContain(
       "the 2 tests importing a changed module directly pass the cap too, so it drops them",
     );
+    expect(r.out).not.toContain("the other changed modules");
     expect(r.out).toContain("affected: src/new.test.mjs\n");
     expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "1" }).out).toBe("1\n");
     const c = on("part/t/3", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
@@ -886,6 +892,14 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" }).out).toContain(
       "affected: src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n",
     );
+  });
+
+  it("names the importers it kept beside those it dropped (RISA-2433)", () => {
+    const r = on("part/t/8", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("the tests importing the other changed modules directly");
+    expect(r.out).toContain("the 2 tests importing a widely imported module directly");
+    expect(r.out).toContain("affected: src/new.test.mjs src/far.test.mjs\n");
   });
 
   it("adds the Check files over the cap", () => {

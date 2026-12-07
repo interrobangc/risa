@@ -346,7 +346,8 @@ related_tests() {
 # wave's CI run. A changed module whose own direct importers alone pass the cap too
 # (RISA-1576: a module every test imports, as test-temp.mjs, has hundreds) loses them,
 # the other modules keeping theirs (RISA-2416: their sum passing it dropped them all),
-# `importer_count` saying how many it dropped (0 when it kept them); when `named` alone
+# `importer_count` saying how many it dropped (0 when it kept them) and `importers_kept`
+# whether any module's importers stayed (RISA-2433); when `named` alone
 # passes it (RISA-1689: loops/prd.sh, which most tooling tests run), it drops
 # those as well, `named_count` saying how many (0 when it kept them). FILE… and
 # the changed tests always stay. Sets `cap`, `affected_count` and, under the
@@ -354,7 +355,7 @@ related_tests() {
 # affectedTests that isn't `vitest related`).
 over_cap() {
   local importers f kept=()
-  importer_count=0 named_count=0
+  importer_count=0 importers_kept=0 named_count=0
   cap=${RISA_AFFECTED_CAP:-40}
   [[ $cap =~ ^[0-9]+$ ]] || cap=40
   affected_list=$(related_tests "$@" ${named[@]+"${named[@]}"}) || return 2
@@ -363,6 +364,7 @@ over_cap() {
   { read -r importers; read -r importer_count; } <<< "$(printf '%s\n' ${changed[@]+"${changed[@]}"} |
     node "$here/importer-tests.mjs" --repo "$top" --cap "$cap")" || return 2
   [[ ${importer_count:-} =~ ^[0-9]+$ ]] || return 2
+  [[ -z $importers ]] || importers_kept=1
   if ((${#named[@]} > cap)); then named_count=${#named[@]}; else kept=(${named[@]+"${named[@]}"}); fi
   narrowed=()
   # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
@@ -390,7 +392,10 @@ say_capped() {
   else
     kept+=("the tests naming changed scripts")
   fi
-  if ((importer_count)); then
+  if ((importer_count && importers_kept)); then
+    kept+=("the tests importing the other changed modules directly")
+    gone+=("the $importer_count tests importing a widely imported module directly")
+  elif ((importer_count)); then
     gone+=("the $importer_count tests importing a changed module directly")
   else
     kept+=("those importing a changed module directly")
