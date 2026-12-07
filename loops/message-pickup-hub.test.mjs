@@ -3,8 +3,10 @@
 // naming `messages`), one in-memory PGlite hub serves the whole file (a hub call here runs
 // OPS on it in this process, as the watcher's injectable hub call allows), and each test
 // has its own mailbox folder, clones folder and HOME, so viaHub's state file is the
-// test's, never ~/.risa. The projects (sample, other) and machine (mac-b) are fictional.
+// test's, never ~/.risa. The projects (sample, other) and machines (mac-b, alpha, beta) are
+// fictional. Rows are signed (loops/envelope.mjs) by keys made here, published on the PGlite.
 import { execFileSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -18,19 +20,29 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { publicKeyOf, signEnvelope } from "./envelope.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import {
   BACKOFF_MAX_SEC,
   HEAD_SEC,
+  KEY_WAIT_MS,
   PICKUP_SEC,
   WATCH_SEC,
   hubWatchStep,
   pickup,
   watch,
 } from "./message-pickup.mjs";
-import { appendQueue, createMessage, listMessages, parseQueue, storeFileFor } from "./messages.mjs";
+import {
+  appendQueue,
+  backlogMailbox,
+  createMessage,
+  listMessages,
+  markDone,
+  parseQueue,
+  storeFileFor,
+} from "./messages.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
@@ -44,12 +56,19 @@ const PROJECT = "sample";
 const quiet = () => {};
 
 /** @type {any} */ let db;
-/** The hub call this file's pickups make: OPS on the one PGlite, counted. */
+/** The hub call this file's pickups make: OPS on the one PGlite, counted, each op named in OPSMADE. */
 let calls = 0;
+/** @type {string[]} */
+let opsMade = [];
 const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
   calls++;
+  opsMade.push(op);
   return /** @type {any} */ (OPS)[op](db, args);
 };
+/** A machine's key pair, made here. */
+const keyPair = () => generateKeyPairSync("ed25519").privateKey;
+/** @type {Record<string, any>} */
+const KEYS = { "mac-b": keyPair(), beta: keyPair(), alpha: keyPair() };
 const down = () => {
   calls++;
   throw new HubDown("the hub at pglite:nowhere doesn't answer");
@@ -58,25 +77,41 @@ const down = () => {
 beforeAll(async () => {
   db = await connect("pglite:");
   await migrate(db);
+  for (const machine of ["mac-b", "beta"])
+    await OPS["keys.publish"](db, { machine, publicKey: publicKeyOf(KEYS[machine]) });
 }, 60_000);
 afterAll(async () => {
   await db?.end();
 });
 beforeEach(async () => {
   calls = 0;
+  opsMade = [];
   await db.query("delete from messages");
 });
 
 let n = 0;
-/** A fictional message record to sample from other on mac-b. */
-const record = (text = "the proofer is fixed", to = PROJECT) => ({
-  id: `mac-b-${Date.now()}-${(n++).toString(36).padStart(6, "0")}`,
-  from: { project: "other", machine: "mac-b", session: "backlog" },
+/** A fictional message record to sample from other on mac-b, signed by mac-b's key. */
+const record = (text = "the proofer is fixed", to = PROJECT) => signed(unsigned(text, to));
+/** The record before signing: from MACHINE, sent AGO ms before now, addressed to SESSION. */
+const unsigned = (
+  text = "the proofer is fixed",
+  to = PROJECT,
+  { machine = "mac-b", session = /** @type {string | undefined} */ (undefined), ago = 60_000 } = {},
+) => ({
+  id: `${machine}-${Date.now()}-${(n++).toString(36).padStart(6, "0")}`,
+  from: { project: "other", machine, session: "backlog" },
   to,
+  ...(session ? { session } : {}),
   text,
-  sentAt: new Date(Date.now() - 60_000 + n).toISOString(),
+  sentAt: new Date(Date.now() - ago + n).toISOString(),
 });
-const sync = (/** @type {any[]} */ entries) => OPS["messages.sync"](db, { entries });
+/** R signed by its machine's key. @param {ReturnType<typeof unsigned>} r */
+const signed = (r) => signEnvelope(r, KEYS[r.from.machine]);
+const sync = (/** @type {any[]} */ entries, imported = false) =>
+  OPS["messages.sync"](db, { entries, ...(imported ? { imported } : {}) });
+/** The hub's own state of row ID. @param {string} id */
+const rowOf = async (/** @type {string} */ id) =>
+  (await db.query("select taken_at, read_at, dropped_at, drop_reason from messages where id = $1", [id]))[0];
 const untaken = async () =>
   (await db.query("select id from messages where taken_at is null order by id")).map((r) => r.id);
 
@@ -178,6 +213,96 @@ describe("pickup on the hub", () => {
     expect(typeof r.commit).toBe("string");
     expect(parseQueue(p.store.read(file), file)).toEqual([]);
     expect(calls).toBe(0);
+  });
+});
+
+describe("pickup on the hub: verified, by address, marked read", () => {
+  it("files a signed row from beta for the backlog in its folder, verified, and stamps it taken", async () => {
+    const p = project();
+    const a = signed({
+      ...unsigned("for the backlog", PROJECT, { machine: "beta", session: "backlog" }),
+      inReplyTo: "alpha-1-000001",
+    });
+    await sync([a]);
+    await p.run();
+    const [m] = listMessages(backlogMailbox(p.main));
+    expect(m).toMatchObject({
+      storeId: a.id,
+      hubId: a.id,
+      from: a.from,
+      inReplyTo: "alpha-1-000001",
+      verified: true,
+      session: "backlog",
+    });
+    expect(p.files()).toEqual([]);
+    expect((await rowOf(a.id)).taken_at).not.toBeNull();
+  });
+
+  it("files a coordinator row with no live coordinator in the project mailbox", async () => {
+    const p = project();
+    const a = signed(unsigned("for the coordinator", PROJECT, { machine: "beta", session: "coordinator" }));
+    await sync([a]);
+    await p.run();
+    expect(listMessages(p.box).map((m) => [m.storeId, m.verified])).toEqual([[a.id, true]]);
+    expect(await untaken()).toEqual([]);
+  });
+
+  it("drops a tampered row and an unsigned one with their reasons, filing neither", async () => {
+    const p = project();
+    const tampered = { ...signed(unsigned("pay 5", PROJECT, { machine: "beta" })), text: "pay 500" };
+    const bare = unsigned("no signature", PROJECT, { machine: "beta" });
+    await sync([tampered, bare]);
+    const r = await p.run();
+    expect(r.dropped.sort()).toEqual([tampered.id, bare.id].sort());
+    expect((await rowOf(tampered.id)).drop_reason).toMatch(/^bad signature/);
+    expect((await rowOf(bare.id)).drop_reason).toMatch(/^unsigned/);
+    expect(p.files()).toEqual([]);
+    expect(listMessages(backlogMailbox(p.main))).toEqual([]);
+    expect(await untaken()).toEqual([]);
+  });
+
+  it("files an imported unsigned row", async () => {
+    const p = project();
+    const a = unsigned("from the git queue", PROJECT, { machine: "alpha" });
+    await sync([a], true);
+    await p.run();
+    expect(listMessages(p.box).map((m) => [m.storeId, m.verified])).toEqual([[a.id, false]]);
+    expect(opsMade).not.toContain("keys.get");
+    expect(await untaken()).toEqual([]);
+  });
+
+  it("leaves a row whose machine has no key yet untaken, files it once published, drops a stale one (RISA-2435)", async () => {
+    const p = project();
+    const early = signed(unsigned("before the key", PROJECT, { machine: "alpha" }));
+    const stale = signed(unsigned("long ago", PROJECT, { machine: "alpha", ago: KEY_WAIT_MS + 60_000 }));
+    await sync([early, stale]);
+    await p.run();
+    expect(await untaken()).toEqual([early.id]);
+    expect((await rowOf(stale.id)).drop_reason).toMatch(/^unknown key/);
+    expect(p.files()).toEqual([]);
+    await OPS["keys.publish"](db, { machine: "alpha", publicKey: publicKeyOf(KEYS.alpha) });
+    try {
+      await p.run();
+      expect(listMessages(p.box).map((m) => [m.storeId, m.verified])).toEqual([[early.id, true]]);
+      expect(await untaken()).toEqual([]);
+    } finally {
+      await db.query("delete from machine_keys where machine = 'alpha'");
+    }
+  });
+
+  it("marks a done hub-borne message read once", async () => {
+    const p = project();
+    const a = record("read me");
+    await sync([a]);
+    await p.run();
+    const [m] = listMessages(p.box);
+    markDone(p.box, m.id);
+    await p.run();
+    expect((await rowOf(a.id)).read_at).not.toBeNull();
+    expect(listMessages(p.box, { done: true })[0].readSent).toEqual(expect.any(String));
+    opsMade = [];
+    await p.run();
+    expect(opsMade).not.toContain("messages.read");
   });
 });
 
