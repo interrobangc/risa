@@ -258,7 +258,8 @@ describe("pickup on the hub: verified, by address, marked read", () => {
     expect((await rowOf(bare.id)).drop_reason).toMatch(/^unsigned/);
     expect(p.files()).toEqual([]);
     expect(listMessages(backlogMailbox(p.main))).toEqual([]);
-    expect(await untaken()).toEqual([]);
+    // Their drop notices to other wait untaken (message-drops.test.mjs); the two are taken.
+    expect(await untaken()).toEqual([tampered.id, bare.id].map((id) => `${id}-dropped`).sort());
   });
 
   it("files an imported unsigned row", async () => {
