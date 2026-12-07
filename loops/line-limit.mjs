@@ -1,4 +1,4 @@
-// line-limit.mjs: the line check (RISA-2326). A code file (.mjs, .js, .ts, .sh, tests
+// line-limit.mjs: the line check (RISA-2326). A code file (CODE: JS, TS and shell, tests
 // included) a change adds over the line limit fails it; one the change takes from at or
 // under the limit to over it is a warning, a split owed (risa land files it); one already
 // over at the base is never named. Markdown and JSON keep their own budgets.
@@ -19,7 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 
-const CODE = /\.(mjs|js|ts|sh)$/;
+const CODE = /\.(mjs|cjs|js|mts|cts|ts|tsx|sh)$/;
 
 /** git ARGS in REPO, its stdout; throws on a failure. */
 const git = (/** @type {string} */ repo, /** @type {string[]} */ args) =>
@@ -173,7 +173,48 @@ const options = (/** @type {string[]} */ argv) => {
   return opts;
 };
 
-/** The check form: HEAD against the trunk's merge-base in the current checkout. */
+/** A file's line count on disk (a last line with no newline counts). */
+const linesOnDisk = (/** @type {string} */ repo, /** @type {string} */ path) => {
+  const text = readFileSync(join(repo, path), "utf8");
+  if (!text) return 0;
+  return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+};
+
+/**
+ * The line check of the working tree against BASE (RISA-2352): the tracked code files
+ * changed since BASE, staged or not, and the untracked, non-ignored ones as new, each
+ * counted from disk. The check form's alone; the landing reads commits (lineCheck).
+ * @param {{ repo: string, base: string, limit: number }} opts
+ */
+const worktreeCheck = ({ repo, base, limit }) => {
+  const parts = git(repo, ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMR", base])
+    .split("\0")
+    .filter(Boolean);
+  const files = /** @type {{ path: string, from: string | null }[]} */ ([]);
+  for (let i = 0; i < parts.length;) {
+    const status = parts[i++] ?? "";
+    const from = status.startsWith("R") || status.startsWith("C") ? (parts[i++] ?? "") : null;
+    const path = parts[i++] ?? "";
+    files.push({ path, from: status.startsWith("R") ? from : status === "M" ? path : null });
+  }
+  for (const path of git(repo, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0"))
+    if (path) files.push({ path, from: null });
+  const failed = [];
+  const pushed = [];
+  for (const { path, from } of files) {
+    if (!CODE.test(path)) continue;
+    const lines = linesOnDisk(repo, path);
+    if (lines <= limit) continue;
+    if (from === null) failed.push({ path, lines });
+    else if (linesAt(repo, base, from) <= limit) pushed.push({ path, lines });
+  }
+  return { failed, pushed };
+};
+
+/**
+ * The check form: HEAD against the trunk's merge-base in the current checkout, and with
+ * uncommitted changes the working tree too, so a new file not yet committed counts.
+ */
 const runCheck = () => {
   const repo = process.cwd();
   const trunk = firstRef(repo, ["origin/main", "main"]);
@@ -183,7 +224,10 @@ const runCheck = () => {
   }
   const base = git(repo, ["merge-base", trunk, "HEAD"]).trim();
   const limit = lineLimit(loadConfigOrExit("lines check").config);
-  const { failed, pushed } = lineCheck({ repo, base, head: "HEAD", limit });
+  const dirty = git(repo, ["status", "--porcelain"]).trim() !== "";
+  const { failed, pushed } = dirty
+    ? worktreeCheck({ repo, base, limit })
+    : lineCheck({ repo, base, head: "HEAD", limit });
   for (const f of failed) console.log(`${f.path}: ${f.lines} lines, a new file over the ${limit}-line limit`);
   for (const f of pushed)
     console.log(
@@ -255,8 +299,14 @@ if (isMain(import.meta.url)) {
       code = 2;
     }
   } catch (e) {
-    const err = /** @type {{ stderr?: string, message?: string }} */ (e);
-    console.error(`lines check: git failed: ${String(err.stderr || err.message || "").trim()}`);
+    const err = /** @type {{ stderr?: string, status?: number | null, message?: string }} */ (e);
+    // Only a failed git call (execFileSync's error) carries a status or stderr.
+    const fromGit = err.status !== undefined || err.stderr !== undefined;
+    console.error(
+      fromGit
+        ? `lines check: git failed: ${String(err.stderr || err.message || "").trim()}`
+        : `lines check: ${err.message}`,
+    );
     code = 2;
   }
   process.exit(code);

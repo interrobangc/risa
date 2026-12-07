@@ -6,12 +6,21 @@
 //   risa/fixture-copy: a test copies loops/ and backlog/ through copyLoops,
 //     copyLoopsFolders or copyBacklog, never a list of its own; a copyFileSync,
 //     cpSync or cp call whose arguments hold a "loops" or "backlog" path
-//     literal, or a for-of variable over an array holding one, is flagged.
+//     literal (or a template literal piece naming one), a for-of variable over
+//     an array holding one, or a const whose initialiser holds one (one level),
+//     is flagged; so is a copy from a test's own folder (import.meta.dirname,
+//     dirname(fileURLToPath(import.meta.url)), directly or through a const) when
+//     the test sits in loops/ or backlog/ and the path doesn't climb out with ".."
+//     or enter sample-project/ or fixture-project/ (test data, not code).
 // KNOWN_EXCEPTIONS lists the test files that broke each rule when it landed;
 // the config turns the rule off for them. The list only shrinks.
 
+import { relative, sep } from "node:path";
+
 const CHILD_PROCESS = new Set(["node:child_process", "child_process"]);
 const COPY_CALLS = new Set(["copyFileSync", "cpSync", "cp"]);
+const FIXTURE_FOLDER = /^(loops|backlog)\//;
+const FIXTURE_SEGMENT = /(^|\/)(loops|backlog)(\/|$)/;
 
 /** @param {unknown} value */
 const isFixturePath = (value) =>
@@ -20,9 +29,10 @@ const isFixturePath = (value) =>
 
 /**
  * Whether a node, or any node under it, is a string literal naming loops/ or
- * backlog/ (a template literal counts by its fixed parts' first piece). An
+ * backlog/ (a template literal with no expressions counts by its text; one with
+ * expressions by any fixed piece holding a loops or backlog segment). An
  * identifier counts by what `bound` returns for it: the array entries a for-of
- * walks it through.
+ * walks it through, or a const's initialiser.
  * @param {any} node
  * @param {(id: any) => any[]} bound
  * @returns {boolean}
@@ -32,6 +42,11 @@ const holdsFixturePath = (node, bound) => {
   if (node.type === "Literal") return isFixturePath(node.value);
   if (node.type === "TemplateLiteral" && node.expressions.length === 0)
     return isFixturePath(node.quasis[0]?.value.cooked);
+  if (
+    node.type === "TemplateLiteral" &&
+    node.quasis.some((/** @type {any} */ q) => FIXTURE_SEGMENT.test(q.value.cooked ?? ""))
+  )
+    return true;
   if (node.type === "Identifier") return bound(node).some((entry) => holdsFixturePath(entry, () => []));
   for (const [key, child] of Object.entries(node)) {
     if (key === "parent" || key === "loc" || key === "range") continue;
@@ -68,6 +83,107 @@ const arrayEntries = (scope, node) => {
   const def = findVariable(scope, node.name)?.defs[0];
   if (def?.type !== "Variable" || def.parent.kind !== "const") return [];
   return def.node.init?.type === "ArrayExpression" ? def.node.init.elements : [];
+};
+
+/**
+ * A const's initialiser, the one level a path held in a const is read through.
+ * @param {any} scope
+ * @param {any} id
+ * @returns {any[]}
+ */
+const constInit = (scope, id) => {
+  const def = findVariable(scope, id.name)?.defs[0];
+  if (def?.type !== "Variable" || def.parent.kind !== "const" || def.node.id.type !== "Identifier") return [];
+  return def.node.init ? [def.node.init] : [];
+};
+
+/** @param {any} node */
+const isImportMeta = (node, /** @type {string} */ prop) =>
+  node?.type === "MemberExpression" &&
+  node.object.type === "MetaProperty" &&
+  node.object.meta.name === "import" &&
+  !node.computed &&
+  node.property.name === prop;
+
+/**
+ * Whether an expression is the folder its module sits in: import.meta.dirname,
+ * new URL(".", import.meta.url).pathname, or import.meta.url (through
+ * fileURLToPath) under exactly one dirname.
+ * @param {any} node
+ * @param {number} ups the dirname calls already around it
+ * @returns {boolean}
+ */
+const isOwnFolder = (node, ups = 0) => {
+  if (isImportMeta(node, "dirname")) return ups === 0;
+  if (isImportMeta(node, "url")) return ups === 1;
+  if (
+    ups === 0 &&
+    node?.type === "MemberExpression" &&
+    !node.computed &&
+    node.property.name === "pathname" &&
+    node.object.type === "NewExpression" &&
+    node.object.callee.name === "URL" &&
+    [".", "./"].includes(node.object.arguments[0]?.value) &&
+    isImportMeta(node.object.arguments[1], "url")
+  )
+    return true;
+  if (node?.type !== "CallExpression" || node.arguments.length !== 1) return false;
+  const name = calleeName(node.callee);
+  if (name === "dirname") return isOwnFolder(node.arguments[0], ups + 1);
+  return name === "fileURLToPath" && isOwnFolder(node.arguments[0], ups);
+};
+
+/**
+ * Whether a literal or template literal leaves the code the helpers copy: it
+ * climbs out with "..", or enters a sample or fixture project (test data).
+ * @param {any} node
+ */
+const leavesCode = (node) => {
+  const text =
+    node?.type === "Literal"
+      ? node.value
+      : node?.type === "TemplateLiteral"
+        ? node.quasis[0]?.value.cooked
+        : undefined;
+  return typeof text === "string" && /^(\.\.|sample-project|fixture-project)(\/|$)/.test(text);
+};
+
+/**
+ * Whether an identifier is a HERE imported from a module in the same folder
+ * (dispatch-fixture.mjs's), read as that folder.
+ * @param {any} scope
+ * @param {any} id
+ */
+const isImportedHere = (scope, id) => {
+  const def = findVariable(scope, id.name)?.defs[0];
+  return (
+    def?.type === "ImportBinding" &&
+    def.node.type === "ImportSpecifier" &&
+    def.node.imported.name === "HERE" &&
+    /^\.\/[^/]+$/.test(def.parent.source.value)
+  );
+};
+
+/**
+ * Whether an argument is a path in the test's own folder: the folder itself
+ * (directly, through a const or a HERE imported from beside it), or a
+ * join/resolve from it that stays in its code.
+ * @param {any} node
+ * @param {any} scope
+ * @returns {boolean}
+ */
+const inOwnFolder = (node, scope) => {
+  /** @param {any} n */
+  const folder = (n) =>
+    isOwnFolder(n) ||
+    (n?.type === "Identifier" &&
+      (isImportedHere(scope, n) || constInit(scope, n).some((init) => isOwnFolder(init))));
+  if (folder(node)) return true;
+  if (node?.type !== "CallExpression") return false;
+  const name = calleeName(node.callee);
+  if (name !== "join" && name !== "resolve") return false;
+  const [first, next] = node.arguments;
+  return folder(first) && !leavesCode(next);
 };
 
 /**
@@ -148,8 +264,15 @@ const fixtureCopy = {
         if (!name || !COPY_CALLS.has(name)) return;
         const scope = context.sourceCode.getScope(node);
         /** @param {any} id */
-        const bound = (id) => forOfEntries(scope, id);
-        if (node.arguments.some((/** @type {any} */ arg) => holdsFixturePath(arg, bound)))
+        const bound = (id) => [...forOfEntries(scope, id), ...constInit(scope, id)];
+        const args = node.arguments;
+        const inFixtureFolder = FIXTURE_FOLDER.test(
+          relative(context.cwd, context.filename).split(sep).join("/"),
+        );
+        if (
+          args.some((/** @type {any} */ arg) => holdsFixturePath(arg, bound)) ||
+          (inFixtureFolder && args.some((/** @type {any} */ arg) => inOwnFolder(arg, scope)))
+        )
           context.report({ node, messageId: "fixtureCopy" });
       },
     };
@@ -461,9 +584,12 @@ export const KNOWN_EXCEPTIONS = {
     "loops/coordinator-prompt.test.mjs",
     "loops/coordinator-session.test.mjs",
     "loops/dev-sync.test.mjs",
+    "loops/dispatch-headless.test.mjs",
+    "loops/dispatch-requests.test.mjs",
     "loops/dispatch/load-gate.test.mjs",
     "loops/dispatch/queue.test.mjs",
     "loops/drain.test.mjs",
+    "loops/exports.test.mjs",
     "loops/finish-cli.test.mjs",
     "loops/finish-tick.test.mjs",
     "loops/fix-topics-prompt.test.mjs",
@@ -474,6 +600,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/home.test.mjs",
     "loops/install.test.mjs",
     "loops/job-agent.test.mjs",
+    "loops/lander-dispatch.test.mjs",
     "loops/lander-start.test.mjs",
     "loops/ls.test.mjs",
     "loops/new-slice-progress.test.mjs",
@@ -486,10 +613,14 @@ export const KNOWN_EXCEPTIONS = {
     "loops/prompt.test.mjs",
     "loops/review.test.mjs",
     "loops/rm-ledger.test.mjs",
+    "loops/rotate-headless.test.mjs",
+    "loops/rotate-slice-self.test.mjs",
     "loops/route-golden.test.mjs",
+    "loops/second-repo.test.mjs",
     "loops/session-headless-resume.test.mjs",
     "loops/session-memory.test.mjs",
     "loops/session.test.mjs",
+    "loops/sessions.test.mjs",
     "loops/slice-session.test.mjs",
     "loops/status-extra.test.mjs",
     "loops/tender-prompt.test.mjs",

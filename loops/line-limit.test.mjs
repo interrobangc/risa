@@ -1,7 +1,8 @@
 // The line check on throwaway repos, through its CLI: a new code file over the limit
-// fails, an existing one pushed past it warns, one already over is left alone, Markdown
-// is not counted, a repo with no trunk skips, and follow-ups names only the pushed-past
-// file. The limit is the default 600 (Risa's own config, which sets none).
+// fails, committed or not, an existing one pushed past it warns, one already over is
+// left alone, Markdown is not counted, a repo with no trunk skips, and follow-ups names
+// only the pushed-past file. The limit is the default 600 (Risa's own config, which
+// sets none).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,11 +61,29 @@ describe("line-limit.mjs check", () => {
     expect(r.stdout).toContain("loops/big.mjs: 700 lines");
   });
 
+  it("fails an untracked new file over the limit, not yet committed", () => {
+    const { repo } = repoWith({}, { "notes.txt": "x\n" });
+    writeFileSync(join(repo, "fresh.mjs"), lines(700));
+    const r = run(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("fresh.mjs: 700 lines");
+  });
+
   it("warns on an existing file pushed past the limit and passes", () => {
     const { repo } = repoWith({ "loops/grow.test.mjs": lines(550) }, { "loops/grow.test.mjs": lines(650) });
     const r = run(repo);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("loops/grow.test.mjs: 650 lines");
+  });
+
+  it("names .mts and .tsx files pushed past the limit", () => {
+    const { repo } = repoWith(
+      { "types/a.d.mts": lines(550), "ui/b.tsx": lines(550) },
+      { "types/a.d.mts": lines(650), "ui/b.tsx": lines(650) },
+    );
+    const r = run(repo);
+    expect(r.stdout).toContain("types/a.d.mts: 650 lines");
+    expect(r.stdout).toContain("ui/b.tsx: 650 lines");
   });
 
   it("leaves a file already over the limit alone", () => {
@@ -110,6 +129,16 @@ describe("line-limit.mjs follow-ups", () => {
     const r = run(repo, "follow-ups", "--base", base, "--head", head, "--repo", repo);
     expect(r.status).toBe(0);
     expect(r.stdout.trim().split("\n")).toEqual(["loops/grow.mjs"]);
+  });
+});
+
+describe("line-limit.mjs errors", () => {
+  it("prints an error that isn't git's as its own, not as a git failure", () => {
+    const { repo, base, head } = repoWith({}, { "risa.json": "{}\n", ".risa/config.json": "{}\n" });
+    const r = run(repo, "follow-ups", "--base", base, "--head", head, "--repo", repo);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("two project configs");
+    expect(r.stderr).not.toContain("git failed");
   });
 });
 
