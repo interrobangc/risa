@@ -202,6 +202,7 @@ $first_line
 - Ask with AskUserQuestion, never numbered question lists.
 $ask_format_rule
 $(bye_line "$(role_doc backlog)")
+$tmp_rule
 - The user doesn't read ids: wherever you name an item, in a question, its options or the text before it, give its short plain title with the id (${backlog_id_prefix}52 export all data). Name a PRD topic by what it does, not only its slug.
 $peer_line
 $report_line

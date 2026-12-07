@@ -1666,8 +1666,9 @@ describe("inbox", () => {
   it("runs with no topic, refuses one, and stays short", () => {
     // Under a fixed size, the main checkout's path (a test's temporary one) counted as one word;
     // 2200 since the hand-off took the backlog session's and the dispatcher's requests (RISA-1077);
-    // 2350 since a fresh session re-attaches to its jobs (RISA-913); 2950 since it reports faults (RISA-1289).
-    expect(ok("inbox").replaceAll(main, "<main>").length).toBeLessThan(2950);
+    // 2350 since a fresh session re-attaches to its jobs (RISA-913); 2950 since it reports faults (RISA-1289);
+    // 3200 since its temp files go under $TMPDIR (RISA-2522).
+    expect(ok("inbox").replaceAll(main, "<main>").length).toBeLessThan(3200);
     const r = prompt("inbox", "T");
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("prompt: inbox takes no topic or options");

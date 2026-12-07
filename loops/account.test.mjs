@@ -388,14 +388,18 @@ describe("risa account use", () => {
     expect([r.status, r.stderr]).toEqual([0, ""]);
     expect(r.stdout).toContain("Lanes unpinned from their old account, to reopen on work: prd-x.");
     expect(JSON.parse(readFileSync(f, "utf8"))).toEqual({ name: "prd-x" });
-    // A records' folder outside the OS temp dir (TMPDIR moved off it) stands in for a real
-    // checkout's: refused, the record untouched.
+    // A records' folder outside the run's temp dir (RISA_TEST_TEMP and TMPDIR moved off it)
+    // stands in for a real checkout's: refused, the record untouched.
     const outside = join(root, "live", ".loops", ".sessions");
     const g = record(outside, "work");
     const before = readFileSync(g, "utf8");
     const refused = spawnSync(process.execPath, [ACCOUNT, "use", "main"], {
       encoding: "utf8",
-      env: env({ RISA_SESSIONS_DIR: outside, TMPDIR: join(root, "elsewhere") }),
+      env: env({
+        RISA_SESSIONS_DIR: outside,
+        TMPDIR: join(root, "elsewhere"),
+        RISA_TEST_TEMP: join(root, "elsewhere"),
+      }),
     });
     expect(refused.status).toBe(1);
     expect(refused.stderr).toMatch(/refusing to write session records .* under Vitest/);

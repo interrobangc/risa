@@ -609,9 +609,15 @@ const realish = (/** @type {string} */ p) => {
 
 /**
  * Why a write to DIR is refused, or null: under Vitest (ENV.VITEST), a
- * `.loops/.sessions` that isn't inside the OS temp dir is a real checkout's.
+ * `.loops/.sessions` that isn't inside the test run's temp dir is a real checkout's. That
+ * dir is RISA_TEST_TEMP (test-global-setup.mjs), which a session's claude keeps when
+ * session.sh moves its TMPDIR (RISA-2522), else the OS temp dir.
  */
-export function liveDirRefusal(/** @type {string} */ dir, env = process.env, tmp = tmpdir()) {
+export function liveDirRefusal(
+  /** @type {string} */ dir,
+  env = process.env,
+  tmp = env.RISA_TEST_TEMP || tmpdir(),
+) {
   if (!env.VITEST) return null;
   const real = realish(dir);
   if (!real.endsWith(`${sep}.loops${sep}.sessions`)) return null;

@@ -69,6 +69,10 @@
 //     it goes when the message is done, or when its window ends (then it is the coordinator's).
 //   - ingest: the inbox store holds lines not filed yet (key `ingest:<count>`): `line` is the
 //     project's own `backlog ingest`. No mark: it goes when none is left. None with no store.
+//   - to-coordinator / to-user (RISA-2524): a live session waiting on the user (a permission
+//     prompt or a dialog) RISA_TEND_WAIT_MIN (5) minutes or more (key `waiting:<session>:<since>`,
+//     sessions/tend-waiting.ts): with a coordinator live, `line` is the `message` telling it;
+//     with none, the question to ask. Marked `handed`.
 // The file and ingest items come after the lane items.
 // Never `rotate it now`: a stall that outlasts its nudge goes to the user (or the coordinator). A stall whose
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
@@ -99,6 +103,7 @@ import { thisMachine } from "./live-backend.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { lockPid } from "./status-extra.mjs";
 import { inboxPending } from "./sessions/tend-inbox.ts";
+import { WAIT_MIN, waitingItems, waitingSessions } from "./sessions/tend-waiting.ts";
 
 /** Whether a tender is live: asks.mjs tenderLive, exported here for tend's readers. */
 export { tenderLive };
@@ -121,12 +126,13 @@ export const INBOX_FETCH_POLLS = 20;
  *   stopped?: { pid?: number, why?: string, stoppedAt?: string } | null,
  *   tickAge?: number | null, staleS?: number, coordinator?: boolean, project?: string,
  *   reports?: { id: string, text: string }[], undone?: { id: string, sentAt: string }[],
- *   inboxNew?: number }} TendFacts
+ *   inboxNew?: number, waiting?: import("./sessions/tend-waiting.ts").Waiting[] }} TendFacts
  *   `asks`: the open asks of STUCK_SESSION; `tickAge`: the dispatcher's last tick's age in
  *   seconds (null: unknown); `staleS`: the stale limit; `coordinator`: whether one is live;
  *   `project`: the project's name as `message` takes it; `reports`: the report messages the
  *   tender owns; `undone`: the mailbox's messages left undone past the limit, oldest first;
- *   `inboxNew`: the inbox store's lines not filed yet
+ *   `inboxNew`: the inbox store's lines not filed yet; `waiting`: the live sessions waiting
+ *   on the user (sessions/tend-waiting.ts, RISA-2524)
  * @typedef {{ marks?: Record<string, { mark: string, at: string }>, restarts?: string[] }} TendState
  * @typedef {{ key: string, step: "nudge" | "answer" | "to-user" | "to-coordinator" | "restart" | "file" | "ingest",
  *   session?: string, askId?: string, line: string, why: string, text?: string }} TendItem
@@ -139,7 +145,7 @@ const hhmm = (/** @type {number} */ ms) => new Date(ms).toISOString().slice(11, 
 /**
  * The lane problems and the step for each. Pure.
  * @param {TendFacts} facts @param {TendState} state @param {number} now
- * @param {{ nudgeMin?: number, cmd?: string, backlogCmd?: string, reportMin?: number }} [opts]
+ * @param {{ nudgeMin?: number, cmd?: string, backlogCmd?: string, reportMin?: number, waitMin?: number }} [opts]
  *   cmd: the command's name in the lines; backlogCmd: the backlog command's (default
  *   `<cmd> backlog`); reportMin: the tender's report window, for the file items' why
  * @returns {TendItem[]}
@@ -148,7 +154,13 @@ export function tendPlan(
   facts,
   state,
   now,
-  { nudgeMin = NUDGE_MIN, cmd = "risa", backlogCmd = `${cmd} backlog`, reportMin = REPORT_MIN } = {},
+  {
+    nudgeMin = NUDGE_MIN,
+    cmd = "risa",
+    backlogCmd = `${cmd} backlog`,
+    reportMin = REPORT_MIN,
+    waitMin = WAIT_MIN,
+  } = {},
 ) {
   const marks = state?.marks ?? {};
   const open = new Map((facts.asks ?? []).filter(awaitsAnswer).map((a) => [a.id, a]));
@@ -265,6 +277,14 @@ export function tendPlan(
       );
     }
   }
+  items.push(
+    ...waitingItems(facts.waiting ?? [], marks, now, {
+      waitMin,
+      coordinator: facts.coordinator === true,
+      cmd,
+      project: facts.project,
+    }),
+  );
   const oldest = facts.coordinator ? facts.undone?.[0] : undefined;
   if (oldest && !marks[`undone:${oldest.id}`]) {
     const at = Date.parse(oldest.sentAt);
@@ -446,6 +466,7 @@ async function gather(
     reports,
     undone,
     inboxNew: await inboxPending(p.main, { fetch }),
+    waiting: waitingSessions(p.sessions, { now }),
   };
   return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true };
 }
@@ -460,6 +481,7 @@ async function plan(/** @type {ReturnType<typeof tendPaths>} */ p, { fetch = tru
     cmd: toolCmd.prd,
     backlogCmd: toolCmd.backlog,
     reportMin: reportMinOf(),
+    waitMin: minutes(process.env.RISA_TEND_WAIT_MIN, WAIT_MIN),
   });
   return { live, coordinator, items };
 }
