@@ -13,7 +13,8 @@
 //            running move or a hub that can't be read leaves them, not a failure); a dead
 //            lease only through lease.sh's takeover, which keeps one retaken since; an
 //            unused release: removeRelease), then
-//            file the ask list with `ask --report` (none when it's empty)
+//            file the ask list with `ask --report --unless-same` (none when it's empty;
+//            none while this machine's newest standing tidy report has the same text)
 //
 // Reading runs git, the hooks' read-only forms (stackEngine status, stackReady,
 // testDb facts and orphans, stackLeftovers), `lsof` (processes' working
@@ -1149,6 +1150,7 @@ function main() {
         "tidy",
         "--report",
         reportText(lists.ask),
+        "--unless-same",
       ],
       {
         cwd: mainDir,
