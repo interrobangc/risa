@@ -302,12 +302,23 @@ function slicePath(wave: Wave, slice: any, facts: Facts): { steps?: Step[]; read
   const h = f.handoff;
   const fresh = h && h.final && later(h.at, slice.restartAt) && later(h.at, f.session?.started);
   if (!fresh) {
-    if (f.watch?.action) {
+    const dead = sessionDead(wave, slice, f, facts.now);
+    // A watch restart on a slice with no live session (a lost hand-off, `handoff-missing`,
+    // included) takes the dead slice's way below: code restarts it once it reads dead (a
+    // restarted one gets its grace first), no model is woken for it (RISA-2556).
+    if (f.watch?.action && !(f.watch.action === "restart" && !f.session?.live)) {
       const key = `${f.watch.action}@${f.watch.since ?? ""}`;
       if (raisedBefore(wave, "stalled", n, key)) return none;
       return { steps: [raise("stalled", n, `the watch: ${f.watch.action}`, { key })] };
     }
-    if (!sessionDead(wave, slice, f, facts.now)) return none;
+    if (!dead) return none;
+    // While the drain says draining or limited it ends headless slices on purpose and nothing
+    // opens a claude: no restart, and a slice it ended isn't counted dead (its code restart
+    // is given back); once the drain lifts the rule below applies.
+    if (drained(facts))
+      return slice.deadRestartAt
+        ? { steps: [{ kind: "restart", slice: n, record: true, drained: true }] }
+        : none;
     // A dead slice (no live session, no final hand-off) is restarted once by code (RISA-2556);
     // dead again after that, it is held and the coordinator told: no model is woken for it.
     if (!slice.deadRestartAt) return { steps: [{ kind: "restart", slice: n, dead: true }] };
@@ -712,6 +723,9 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
       if (step.limited) {
         slice.limited = true;
         said = "limited: waits for the reset";
+      } else if (step.drained) {
+        slice.deadRestartAt = null;
+        said = "ended by the drain: not counted dead";
       } else {
         if (slice.limited) slice.limitedRestarted = true;
         slice.limited = false;
