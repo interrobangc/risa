@@ -9,6 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../loops/config.mjs";
+import { docBudgetHook } from "../loops/hooks.mjs";
 import { gh } from "../loops/host.mjs";
 import { flakeTopicFor } from "./blame.mjs";
 import { createNotice, listNotices, withdrawNotice } from "../loops/notices.mjs";
@@ -46,8 +47,10 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ id: string, commit?: string }} BacklogRow an item as `backlog list --json` prints it
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, flakeTopic?: () => string, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void }} Io
+ * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, flakeTopic?: () => string, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
  *   record: appends one event to the run log (a CI verdict); fakes may leave it out
+ *   docBudget: the project's doc budget on HEAD as land checks it (docBudgetHook); null with
+ *   no docBudget hook; fakes may leave it out (no budget)
  */
 
 const command = (
@@ -203,6 +206,7 @@ export const realIo = () => ({
   terminal: () => !!process.stdin.isTTY && !!process.stdout.isTTY,
   ask: askTerminal,
   record,
+  docBudget: (head, trunk) => docBudgetHook(head, { trunk, repo: mainCheckout() }),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
   log: (line) => console.log(line),

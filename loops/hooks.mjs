@@ -9,6 +9,9 @@
 //                                  whose pid onStart gets before the hook's command runs
 //                                  (it waits for a line on stdin first: a caller that dies
 //                                  before onStart returns leaves the hook unrun, exit 125)
+//   docBudgetHook(head, { trunk, repo, env })   the docBudget hook as land.sh runs it
+//                                  (`land TRUNK --head HEAD --repo REPO`): runHook's result,
+//                                  or null when the config sets none (RISA-2550)
 //   fact(key, out)                 a key's value, the last when there are several
 //   factList(key, out)             every value of a repeated key (volume=, orphan=)
 import { spawn, spawnSync } from "node:child_process";
@@ -94,6 +97,25 @@ export function startHook(name, args = [], { env = process.env, onStart = () => 
     }
     child.stdin.end("\n");
   });
+}
+
+/** The docBudget hook's arguments, as land.sh passes them: the one form land, pr, ready, ci run and tier run. */
+export const docBudgetArgs = (
+  /** @type {string} */ trunk,
+  /** @type {string} */ head,
+  /** @type {string} */ repo,
+) => ["land", trunk, "--head", head, "--repo", repo];
+
+/**
+ * The project's doc budget on HEAD, the check land refuses on (the config's docBudget hook):
+ * status 1 is a breach, its lines name each doc, its size and its budget; another non-zero
+ * status, a hook that didn't run. Null when the config sets no docBudget hook (no budget).
+ * @param {string} head a ref or commit
+ * @param {{ trunk: string, repo: string, env?: NodeJS.ProcessEnv }} opts
+ */
+export function docBudgetHook(head, { trunk, repo, env = process.env }) {
+  if (!hookCommand("docBudget", env)) return null;
+  return runHook("docBudget", docBudgetArgs(trunk, head, repo), { env });
 }
 
 /** Every value of KEY in a hook's key=value lines, in order. */
