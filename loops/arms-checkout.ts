@@ -26,7 +26,7 @@ import { basename, join } from "node:path";
 import type { Command, Start } from "./commands.ts";
 import { LOOPS_DIR, hereName } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { getValue } from "./config.mjs";
+import { CI_LIST_KEYS, getValue } from "./config.mjs";
 import { onPath } from "./host.mjs";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 
@@ -381,7 +381,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
   if (isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
   const lists = read(lib("trunk_lists", [branch]));
   const unquarantined = read(lib("trunk_unquarantined", [branch]));
-  const ciLists = ["paths.brakeList", "paths.quarantine"].flatMap((key) => {
+  const ciLists = CI_LIST_KEYS.flatMap((key) => {
     const v = getValue(h.config, key).value;
     return v === undefined ? [] : [Array.isArray(v) ? v.join("\n") : String(v)];
   });

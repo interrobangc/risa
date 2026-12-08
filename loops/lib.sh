@@ -362,9 +362,10 @@ plan_prefix=$(config_get branches.prefixes.plan)
 hotfix_prefix=$(config_get branches.prefixes.hotfix)
 backlog_files=("$(config_get paths.backlog)" "$(config_get paths.inbox)" "$(config_get paths.archive)")
 ci_lists=()
-for _k in paths.brakeList paths.quarantine; do
+# The keys are config.mjs's CI_LIST_KEYS, from dump's _ciListKeys lines (RISA-2717).
+while IFS= read -r _k; do
   _b=$(config_get "$_k" 2>/dev/null) && ci_lists+=("$_b")
-done
+done < <(config_get _ciListKeys)
 unset _b _k
 # Backlog ids are <idPrefix>-<n> (config.mjs's backlogIds builds the rest from the
 # same value): backlog_id_prefix is "B-" here.
