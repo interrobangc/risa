@@ -78,6 +78,8 @@ import { branchKinds, toolCmd } from "./config.mjs";
 export const TICKET_GRACE_SECS = 60;
 /** Browser-hang logs older than this go. */
 export const HANG_LOG_DAYS = 7;
+/** A loose file at the top of .loops/ unmodified this many days or more is removed. */
+export const LOOSE_FILE_DAYS = 7;
 /** A ci/ ref with no run going may go once it's this old. */
 export const CI_REF_SECS = 86400;
 /** A session's temp folder may go once nothing in it changed for this long. */
@@ -144,6 +146,13 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {{ name: string, why: string }[]} keep   the folders in use, each with why
  * @property {string} [unknown]         why the keep set is unknown: every release stays
  *
+ * @typedef {object} TidyLoose
+ * @property {string} name              its name in .loops/
+ * @property {string} path
+ * @property {boolean} dir              a folder, else a file
+ * @property {number|null} [ageSecs]    a file's time since its last change; null when unreadable
+ * @property {boolean|null} [worktree]  a folder that is a registered worktree; null when unreadable
+ *
  * @typedef {object} TidyFacts
  * @property {TidyWorktree[]} [worktrees]
  * @property {TidySession[]} [sessions]
@@ -156,6 +165,7 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {{ name: string, why: string }[]} [volumes]   the stack's leftovers no worktree's stack uses (the stackLeftovers hook)
  * @property {string} [volumesSkipped]   why the leftovers weren't read (a stack hook failed)
  * @property {{ path: string, ageSecs: number }[]} [hangLogs]
+ * @property {TidyLoose[]} [looseFiles]   the top level of the main checkout's .loops/, dot-named entries left out
  * @property {{ id: string, state: string, age: string, paths: string[] }[]} [jobs]   ended jobs past the keep, each with its files
  * @property {{ id: string, title?: string, status: string, prd?: string }[] | null} [items]   backlog items, archived ones left out
  * @property {string[] | null} [prdWorktrees]   topics with a prd/ worktree; null when unreadable (a topic's finished items stay)
@@ -330,6 +340,30 @@ export function tidy(facts) {
         why: `${Math.floor(h.ageSecs / 86400)} days old`,
         how: "delete it",
       });
+
+  // Dot-named entries are live state and worktree folders are checkouts: never listed.
+  for (const l of facts.looseFiles ?? []) {
+    if (l.name.startsWith(".")) continue;
+    if (l.dir) {
+      if (l.worktree === null)
+        kept.push({ kind: "loose-dir", target: l.path, why: "the registered worktrees can't be read" });
+      else if (!l.worktree)
+        ask.push({
+          kind: "loose-dir",
+          target: l.path,
+          why: "a folder in .loops/ that isn't a registered worktree: it may hold work",
+          how: "look inside, then delete it or move it",
+        });
+    } else if (l.ageSecs == null) kept.push({ kind: "loose", target: l.path, why: "its age can't be read" });
+    else if (l.ageSecs >= LOOSE_FILE_DAYS * 86400)
+      safe.push({
+        kind: "loose",
+        target: l.path,
+        why: `a loose file in .loops/, unchanged for ${Math.floor(l.ageSecs / 86400)} days`,
+        how: "delete it",
+        path: l.path,
+      });
+  }
 
   for (const j of facts.jobs ?? [])
     safe.push({
