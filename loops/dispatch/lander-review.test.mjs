@@ -4,13 +4,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { applyResult, newWave } from "./dispatch/lander-plan.ts";
-import * as reviewSeam from "./lander-review.mjs";
-import { BIN, commands, sliceCriteria } from "./lander-review.mjs";
-import { askBack, readWave, writeWave } from "./dispatch/lander-store.ts";
-import { stepWave } from "./lander.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { applyResult, newWave } from "./lander-plan.ts";
+import * as reviewSeam from "./lander-review.ts";
+import { BIN, commands, sliceCriteria } from "./lander-review.ts";
+import { askBack, readWave, writeWave } from "./lander-store.ts";
+import { stepWave } from "../lander.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
