@@ -6,7 +6,9 @@
 //   message <project> "<text>" [--session <s>] [--to <name>]
 //                                                 send one; prints where it went; --to
 //                                                 addresses backlog, coordinator or a
-//                                                 session (send's)
+//                                                 session (send's); orchestrator:<topic>
+//                                                 or a bare registry topic is prd-<topic>,
+//                                                 an unknown name refused (resolveTo)
 //   message --reply <id> "<text>"                  answer one message of the caller's mailbox
 //                                                 (done ones too): to its sender's address,
 //                                                 linked by `inReplyTo`; it is marked done
@@ -115,6 +117,8 @@ import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "nod
 import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
+import { backlogText } from "../backlog/backlog-home.mjs";
+import { parseRegistry } from "../backlog/registry.mjs";
 import { age, tenderLive } from "./asks.mjs";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
@@ -300,6 +304,60 @@ export function checkTo(to) {
     throw new MessageError(`not sent: --to must be a session's name (${SESSION_NAME_RULE})`);
 }
 
+/** The `--to` prefix that names a topic's orchestrator: `orchestrator:<topic>` is `prd-<topic>`. */
+const ORCHESTRATOR = "orchestrator:";
+
+/** The `--to` forms a refusal names. */
+const TO_FORMS = "backlog, coordinator, a live session's name, orchestrator:<topic> or a registry topic";
+
+/**
+ * The session a CLI `--to` TO names (RISA-2662, RISA-2667): `orchestrator:<topic>` is
+ * `prd-<topic>`; backlog and coordinator stay; a live record's name stays; a bare registry
+ * topic (TOPICS) is its orchestrator, `prd-<topic>`; a `prd-`/`plan-` name of a registry
+ * topic stays (its mailbox is read once it starts). Anything else is refused (a MessageError
+ * naming the forms), never filed where no session reads. Pure over LIVE (live record names)
+ * and TOPICS (a thunk: the registry is read only when asked).
+ * @param {string} to @param {{ live: Set<string>, topics: () => Set<string> }} facts
+ */
+export function resolveTo(to, { live, topics }) {
+  const name = to.startsWith(ORCHESTRATOR) ? `prd-${to.slice(ORCHESTRATOR.length)}` : to;
+  if (name === "backlog" || name === "coordinator" || live.has(name)) return name;
+  const registered = topics();
+  if (to === name && registered.has(name)) return `prd-${name}`;
+  const topic = /^(?:prd|plan)-(.+)$/.exec(name)?.[1];
+  if (topic && registered.has(topic)) return name;
+  throw new MessageError(
+    `not sent: no live session or registry topic is named ${to}; --to takes ${TO_FORMS}`,
+  );
+}
+
+/**
+ * The live record names in the sessions folder of the project whose main checkout is MAIN
+ * (OWN: this project's, so RISA_SESSIONS_DIR counts), and its registry topics (cost.mjs
+ * registryTopics' way, by its own config; unreadable: none).
+ * @param {string} main @param {boolean} own @param {Record<string, string | undefined>} env
+ */
+function addressFacts(main, own, env) {
+  const sessions = (own && env.RISA_SESSIONS_DIR) || join(main, ".loops", ".sessions");
+  const now = Date.now();
+  const live = new Set(
+    readRecords(sessions)
+      .filter(({ record }) => isLive(record, processOf(record.pid ?? 0), now))
+      .map(({ name }) => name),
+  );
+  const topics = () => {
+    try {
+      const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
+      const text = backlogText(config, main, { env });
+      const reg = text === null ? null : parseRegistry(text);
+      return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
+    } catch {
+      return new Set();
+    }
+  };
+  return { live, topics };
+}
+
 /**
  * The local mailbox a send to TO in the project whose main checkout is MAIN files in:
  * `backlog` the backlog session's own folder, `coordinator` the project mailbox (OWN: this
@@ -375,14 +433,15 @@ function readsHub(project, route, facts, env) {
  * MessageError when refused. PROJECT may be this project's config name: it is sent as its
  * store name (RISA-1815). TO (`--to`; checkTo) addresses a session in it, kept as the
  * record's `session`: locally filed by addressedBox, by the store or the outbox carried
- * for the pickup. With no TO, the project's mailbox as before. With `messages` on the hub
+ * for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
+ * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. With `messages` on the hub
  * every send whose recipient reads the hub (readsHub: per recipient, a local one by its own
  * config's `inbox`) is a signed envelope through the outbox (loops/outbox.mjs) instead of a
  * mailbox file or the store's queue file: put, then drained; the hub down, it stays queued
  * there. Any other is filed as before. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
- *   to?: string | null, inReplyTo?: string | null,
+ *   to?: string | null, inReplyTo?: string | null, resolve?: boolean,
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
  */
@@ -393,14 +452,18 @@ export function send({
   session = null,
   to = null,
   inReplyTo = null,
+  resolve = false,
   env = process.env,
   ...hubOpts
 }) {
+  if (resolve && to?.startsWith(ORCHESTRATOR)) to = `prd-${to.slice(ORCHESTRATOR.length)}`;
   if (to != null) checkTo(to);
   const facts = gather(main, env);
   const project = named === facts.configName ? facts.self : named;
   const route = routeFor(project, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
+  if (resolve && to != null && route.kind === "local")
+    to = resolveTo(to, addressFacts(route.main, project === facts.self, env));
   const from = { project: facts.self, machine: facts.machine, session };
   // On the hub every send whose recipient reads the hub is a signed envelope through the
   // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
@@ -1343,7 +1406,9 @@ function message(argv, main) {
   if (rest.length !== 2)
     fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
-  console.log(send({ main, project, text, session, to: cliTo(project, text, opts.to) }));
+  console.log(
+    send({ main, project, text, session, to: cliTo(project, text, opts.to), resolve: opts.to != null }),
+  );
 }
 
 if (isMain(import.meta.url)) {
