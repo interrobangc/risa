@@ -708,6 +708,12 @@ if [[ -z $resume ]]; then
       die "the doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then land"
     }
   fi
+  # skeptic_stderr FILE → the line of land-skeptic.ts's stderr that names a crash (its
+  # first Error line, else its first line), for a crash's refusal; removes FILE.
+  skeptic_stderr() {
+    { grep -m1 -E 'Error' "$1" || head -n1 "$1"; } 2>/dev/null || true
+    rm -f "$1"
+  }
   # authorize ACTION TIP → the skeptic's go or the user's word for --ACTION, noted
   # for the report; anything else refuses, naming both ways.
   authorize() {
@@ -722,7 +728,16 @@ if [[ -z $resume ]]; then
       die "--$action needs a skeptic's go (--skeptic <id>: \`${prd_cmd} prompt skeptic land --evidence <file>\`, then \`${prd_cmd} skeptic record --kind land --action $action --tip $tip …\`) or the user's word (--by-user)"
     }
     for id in $skeptics; do args+=(--id "$id"); done
-    out=$(node "$(dirname "$0")/landing/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}") || {
+    local rc=0 err
+    err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
+    out=$(node "$(dirname "$0")/landing/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}" 2> "$err") || rc=$?
+    err=$(skeptic_stderr "$err")
+    # A no-go is exit 1; exit 2 or more is a crash, never read as a refusal (RISA-2804).
+    ((rc < 2)) || {
+      refuse_cause=skeptic
+      die "--$action: the skeptic's go couldn't be read (landing/land-skeptic.ts check crashed, exit $rc: ${out:-no output}${err:+; stderr: $err}); not a refusal: rerun once it reads"
+    }
+    ((rc == 0)) || {
       refuse_cause=skeptic
       die "--$action refused: $out"
     }
@@ -796,9 +811,19 @@ if [[ -z $resume ]]; then
     IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
     if [[ $go != go ]]; then resync_why=$why; return 0; fi
     # Refused now, not after the CI wait: a merge that conflicts lands only synced.
-    # It refuses with no brake read (no GitHub call): it refuses either way.
+    # It refuses with no CI brake read (no GitHub call): it refuses either way. A live
+    # dev-brake notice whose fix isn't on the trunk (local, read with no GitHub call)
+    # names the refusal instead: it is what the `sync --force` the conflict asks for
+    # would hit next (RISA-2804).
     if merge_conflicts; then
       queue_keep
+      if [[ -z $force ]]; then
+        unsynced_dev_brake "$(git -C "$main" rev-parse "$drift_ref")" notices
+        if [[ -n $dev_brake && -z $dev_brake_fixed ]]; then
+          refuse_cause=brake
+          drift_refusal "$dev_brake"
+        fi
+      fi
       drift_refusal "the merge with $drift_ref conflicts"
     fi
     # Refused now too (RISA-1685): a known dev brake whose fix isn't on the trunk
@@ -863,27 +888,35 @@ if [[ -z $resume ]]; then
   # the head's line naming the review the synced tip needs; not after the queue's wait
   # and the head's sync (RISA-2780). A merge that stops, or a check that can't run, is
   # the head's to judge.
-  # entry_carry_unread RC OUT → land-skeptic.ts code failed at entry (exit RC >= 2): one
-  # stderr line naming it; the queue head's code_gate judges it (and dies on it).
+  # entry_carry_unread RC OUT ERR → land-skeptic.ts code crashed at entry (exit RC >= 2):
+  # one stderr line naming it, its stdout's line and its stderr's (skeptic_stderr ERR);
+  # the queue head's code_gate judges it (and dies on it). Never on a no-go's exit 1,
+  # whose line is its stdout alone (RISA-2804).
   entry_carry_unread() {
-    echo "the entry carry check couldn't run (landing/land-skeptic.ts code exited $1: $(head -1 <<< "${2:-no output}")); the queue head's code review gate judges it" >&2
+    local err
+    err=$(skeptic_stderr "$3")
+    echo "the entry carry check couldn't run (landing/land-skeptic.ts code crashed, exit $1: $(head -1 <<< "${2:-no output}")${err:+; stderr: $err}); the queue head's code review gate judges it" >&2
   }
   entry_carry() {
-    local ref=$1 tip tree trial out rc=0
+    local ref=$1 tip tree trial out rc=0 err
     [[ -z $byuser ]] && code_gated && [[ $code_row != unread ]] || return 0
     tip=$(git -C "$main" rev-parse "$branch")
+    err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
     out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
-      --trunk "$drift_ref" --repo "$main" --docs "$docs_re" 2>&1) || rc=$?
-    ((rc != 1)) || return 0
-    ((rc == 0)) || { entry_carry_unread "$rc" "$out"; return 0; }
+      --trunk "$drift_ref" --repo "$main" --docs "$docs_re" 2> "$err") || rc=$?
+    ((rc < 2)) || { entry_carry_unread "$rc" "$out" "$err"; return 0; }
+    rm -f "$err"
+    ((rc == 0)) || return 0
     tree=$(git -C "$main" merge-tree --write-tree --no-messages "$branch" "$ref" 2>/dev/null) || return 0
     trial=$(GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa \
       GIT_COMMITTER_EMAIL=risa@localhost git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$tip" -p "$ref" \
       -m "land: trial merge of $ref" 2>/dev/null) || return 0
+    err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
     out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$trial" \
-      --trunk "$ref" --repo "$main" --docs "$docs_re" 2>&1) || rc=$?
+      --trunk "$ref" --repo "$main" --docs "$docs_re" 2> "$err") || rc=$?
+    ((rc < 2)) || { entry_carry_unread "$rc" "$out" "$err"; return 0; }
+    rm -f "$err"
     ((rc != 0)) || return 0
-    ((rc == 1)) || { entry_carry_unread "$rc" "$out"; return 0; }
     out=${out//$trial/<the synced tip>}
     out=${out//${trial:0:7}/the synced tip}
     refuse_cause=code-review
