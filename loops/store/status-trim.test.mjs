@@ -1,12 +1,13 @@
-// status-trim.mjs: moving finished-wave history out of a plan's _Status_ (B-598).
+// The status trim (loops/store/status-trim.test.mjs): moving finished-wave history out of a
+// plan's _Status_ (B-598).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.mjs";
-import { loadConfig } from "./config.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "../status-trim.mjs";
+import { loadConfig } from "../config.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 /** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;
