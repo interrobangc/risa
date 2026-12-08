@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { coordinatorLive, formatNotes } from "./coordinator.mjs";
+import { coordinatorLive, formatNotes, lastResume } from "./coordinator.mjs";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS, notesSchema } from "./hub-ops.mjs";
 import { hubCall } from "./hub.mjs";
@@ -116,6 +116,43 @@ describe("coordinatorLive and formatNotes", () => {
     expect(formatNotes(false, [], NOW)).toBe("coordinator: none\nnotes: none");
     expect(formatNotes(false, null, NOW)).toBe("coordinator: none\nnotes: no hub configured");
     expect(formatNotes(false, [], NOW, { list: true })).toBe("coordinator: none\nnotes: none");
+  });
+
+  it("marks a note written before the dispatch log's last resume as history, a later one not (RISA-2576)", () => {
+    const log = join(testTempDir("coordinator-log-"), ".dispatch.log");
+    const resumeAt = NOW - 60 * 60_000;
+    const stamp = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+    writeFileSync(
+      log,
+      [
+        `${stamp(NOW - 5 * 3600_000)} resumed`,
+        `${stamp(NOW - 3 * 3600_000)} paused: the oven is down`,
+        `  a continuation line`,
+        `${stamp(resumeAt)} resumed`,
+        `${stamp(NOW - 30 * 60_000)} tick: nothing to start`,
+      ].join("\n") + "\n",
+    );
+    const notes = [
+      {
+        id: 361,
+        text: "pause the dispatcher: the oven is down",
+        at: new Date(NOW - 2 * 3600_000).toISOString(),
+      },
+      { id: 400, text: "ship v1.2 once slice 4 lands", at: new Date(NOW - 10 * 60_000).toISOString() },
+    ];
+    const resumed = lastResume(log);
+    expect(resumed).toBe(resumeAt);
+    const [, old, fresh] = formatNotes(true, notes, NOW, { list: true, resumed }).split("\n");
+    expect(old).toMatch(/^361 .*history, not an order\)$/);
+    expect(fresh).toBe("400  10m  ship v1.2 once slice 4 lands");
+
+    writeFileSync(log, `${stamp(NOW - 3 * 3600_000)} paused: the oven is down\n`);
+    expect(lastResume(log)).toBe(null);
+    expect(lastResume(join(log, "missing"))).toBe(null);
+    expect(formatNotes(true, notes, NOW, { list: true, resumed: null }).split("\n").slice(1)).toEqual([
+      "361  2h  pause the dispatcher: the oven is down",
+      "400  10m  ship v1.2 once slice 4 lands",
+    ]);
   });
 });
 
