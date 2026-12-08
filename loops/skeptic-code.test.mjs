@@ -63,6 +63,7 @@ describe("the code record", () => {
     );
     expect(blocker).toHaveLength(1);
     expect(parseFindings("go\nwhy\n1. follow-up loops/a.mjs:3 numbered")).toHaveLength(1);
+    expect(parseFindings("go\nfollow-up a.mjs:1 x\nfollow-up b.mjs:2 y")).toHaveLength(2);
     expect(() => parseFindings("go\nwhy\nfollow-up loops/a.mjs:3")).toThrow(/don't read as/);
     expect(() => code({ findings: blocker })).toThrow(/record blockers/);
     expect(() => code({ verdict: "blockers", findings: findings })).toThrow(/at least one blocker/);

@@ -192,21 +192,22 @@ export const FINDING_LEVELS = ["blocker", "follow-up", "test-pruning"];
 const FINDING_LINE = `${FINDING_LEVELS.join("|")} <file:line> <what>`;
 
 /**
- * Every finding line of a code skeptic's answer (FINDING_LINE, a list marker, a number or bold
- * allowed), in order, after its verdict and why lines (the first two non-blank ones). Pure.
+ * Every finding line of a code skeptic's answer (FINDING_LINE, its place a path or file:line; a list marker, a number or bold
+ * allowed), in order, after its verdict line and its why line (the second non-blank line, unless it
+ * reads as a finding: an answer with no why loses none). Pure.
  * @param {string} answer @returns {Finding[]}
  */
 export function parseFindings(answer) {
   const line = new RegExp(
-    `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S+)\\s+(.*\\S)\\s*$`,
+    `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S*[.:/]\\S*)\\s+(.*\\S)\\s*$`,
     "i",
   );
   const named = new RegExp(`^\\W*(?:\\d+[.)])?\\W*(?:${FINDING_LEVELS.join("|")})\\b`, "i");
-  const lines = answer
+  const rest = answer
     .split("\n")
     .filter((l) => l.trim())
-    .slice(2)
-    .filter((l) => named.test(l));
+    .slice(1);
+  const lines = (rest.length && !line.test(rest[0]) ? rest.slice(1) : rest).filter((l) => named.test(l));
   const findings = lines.flatMap((l) => {
     const m = line.exec(l);
     return m ? [{ level: m[1].toLowerCase(), where: m[2].replace(/^`|`$/g, ""), what: m[3] }] : [];
