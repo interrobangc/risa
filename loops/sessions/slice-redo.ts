@@ -10,7 +10,8 @@
 //
 // Exports:
 //   redoPath(main, topic, env)          the log's file
-//   readRedos(main, topic, env)         its lines, parsed (a bad line is skipped)
+//   readRedos(main, topic, env)         its lines, parsed; a torn line is skipped with a
+//       stderr line naming it
 //   sonnetTokens(rows, n)               the Sonnet rows' weighted tokens for slice N. Pure.
 //   recordRedo(main, topic, n, why, { env, rows })  appends the line; a second rerun of
 //       the slice, or a reason not in REDO_WHYS, throws RedoRefusal. ROWS (attributed
@@ -42,15 +43,19 @@ export function readRedos(main: string, topic: string, env: Env = process.env): 
   const file = redoPath(main, topic, env);
   if (!existsSync(file)) return [];
   const out: Redo[] = [];
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const r = JSON.parse(line);
+  readFileSync(file, "utf8")
+    .split("\n")
+    .forEach((line, i) => {
+      if (!line.trim()) return;
+      let r;
+      try {
+        r = JSON.parse(line);
+      } catch {
+        r = null;
+      }
       if (r && Number.isInteger(r.slice)) out.push(r);
-    } catch {
-      /* a torn line counts for nothing */
-    }
-  }
+      else process.stderr.write(`slice-redo: ${file}:${i + 1}: not a rerun line, skipped\n`);
+    });
   return out;
 }
 
