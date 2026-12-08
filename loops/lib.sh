@@ -424,17 +424,37 @@ run_hook() {
 # skipped, not failed (RISA-973).
 has_hook() { config_get "hooks.$1" >/dev/null 2>&1; }
 
-# doc_budget_note BRANCH → the doc budget land would hold BRANCH to, ahead of the
-# landing (RISA-1575: `risa pr` and `risa ready`): with hooks.docBudget set, runs it
-# as land.sh does (`land TRUNK --head BRANCH --repo MAIN`) and prints its lines (the
-# doc, its bytes, its budget), then a one-line warning on a breach (exit 1) or a
-# hook that didn't run. Never fails: land is where it refuses. No hook: nothing.
+# doc_budget_hook TRUNK HEAD REPO → the project's docBudget hook through the seam
+# `ci run` reads (hooks.mjs docBudgetHook, its arguments docBudgetArgs: `land TRUNK
+# --head HEAD --repo REPO`, from the config's main checkout), so no caller keeps a
+# copy of the call: its lines (stdout, then stderr) and its exit code: 1 a breach,
+# another non-zero a hook that didn't run; 0, silent, with no hook. HEAD is read
+# in the main checkout: a worktree's caller passes a commit, not `HEAD`.
+doc_budget_hook() {
+  HOOKS_MJS="$loops_lib_dir/hooks.mjs" node --input-type=module -e '
+    const { docBudgetHook } = await import(process.env.HOOKS_MJS);
+    const [trunk, head, repo] = process.argv.slice(1);
+    const r = docBudgetHook(head, { trunk, repo });
+    if (!r) process.exit(0);
+    if (r.out) console.log(r.out);
+    if (r.err) console.error(r.err);
+    process.exit(r.status);' "$1" "$2" "$3"
+}
+
+# doc_budget_note BRANCH [--refuse] → the doc budget land would hold BRANCH to,
+# ahead of the landing (RISA-1575: `risa pr` and `risa ready`): with
+# hooks.docBudget set, runs it as land.sh does (doc_budget_hook, TRUNK BRANCH
+# MAIN) and prints its lines (the doc, its bytes, its budget), then a one-line
+# warning on a breach (exit 1) or a hook that didn't run. Never fails, land is
+# where it refuses; with --refuse (`risa pr`, RISA-2657) a breach prints the
+# hook's lines and returns 1, for the caller to refuse on. No hook: nothing.
 doc_budget_note() {
   has_hook docBudget || return 0
   local out rc=0
-  out=$(run_hook docBudget land "$trunk" --head "$1" --repo "$main" 2>&1) || rc=$?
+  out=$(doc_budget_hook "$trunk" "$1" "$main" 2>&1) || rc=$?
   [[ -z $out ]] || printf '%s\n' "$out"
   if ((rc == 1)); then
+    [[ ${2:-} != --refuse ]] || return 1
     echo "warning: $1 grows a doc past its budget (the config's docBudget hook): trim it before land"
   elif ((rc)); then
     echo "warning: the doc budget (the config's docBudget hook) failed to run (exit $rc): fix it before land"

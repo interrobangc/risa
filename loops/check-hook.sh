@@ -27,9 +27,10 @@
 #   writes no `projects`, and its tooling step runs as before.
 # With no hook set the check fails (exit 2): a project with no check can't pass one.
 #
-# The doc budget (RISA-1512): before any step, a slice check runs the config's
-# docBudget hook as land.sh does (`land BASE --head HEAD --repo TOP`) and fails on
-# its breach (exit 1), naming what the hook names; below, where it runs.
+# The doc budget (RISA-1512, RISA-2657): before any other step, a slice check and
+# a quick check on a prd branch run the config's docBudget hook as land.sh does
+# (`land BASE --head HEAD --repo TOP`), as the step `budget`, and fail on its
+# breach (exit 1), naming what the hook names; below, where it runs.
 #
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
 # slice names test files (its `Check:` field, slice-fields.mjs) in a config that
@@ -200,6 +201,9 @@ affected_check() {
   [[ -z $files ]]
 }
 top=$(git rev-parse --show-toplevel) || exit
+# The doc budget's base: the check's own, before a prd quick check moves it (below):
+# the budget reads the whole branch, as land does.
+budget_base=$base
 # On a prd branch a quick check's diff starts at the branch's last merge commit
 # (a slice's merge or a sync; RISA-1577): what came after it is the fix being
 # checked. No merge since the branch left the trunk: BASE, as for a slice.
@@ -541,29 +545,35 @@ if ((plan_files)); then
   count_files
   exit
 fi
-# The doc budget (RISA-1512): a slice check runs the project's docBudget hook as
-# `risa land` does (land.sh), from BASE to HEAD, so a slice that grows a doc past
-# its budget fails here, not at the landing a wave later. Exit 1 is a breach: the
-# check fails with the hook's lines (the doc, its size, its budget). A doc already
-# over and not grown passes the hook, its lines a warning. Any other exit is a
-# hook that didn't run, and fails the check as it refuses a landing. No hook: none.
-if [[ $mode == slice ]] && config_get hooks.docBudget > /dev/null 2>&1; then
-  budget_rc=0
-  budget_out=$(run_hook docBudget land "$base" --head HEAD --repo "$top" 2>&1) || budget_rc=$?
-  if ((budget_rc == 1)); then
-    {
-      echo "The slice grows a doc past its budget (the config's docBudget hook, as risa land runs it): trim it, then check again."
-      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
-    } >&2
-    exit 1
-  elif ((budget_rc)); then
-    {
-      echo "The doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then check again."
-      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
-    } >&2
-    exit "$budget_rc"
+# The doc budget (RISA-1512): a slice check, and a quick check on a prd branch
+# (the wave's merged slices, each within a budget, can merge over it: RISA-2657),
+# runs the project's docBudget hook as `risa land` does, through the seam `ci run`
+# reads (lib.sh, doc_budget_hook), from BASE to HEAD, so a branch that grows a
+# doc past its budget fails here, not at the landing a wave later. It is the
+# check's first step, `budget` (cheap: the hook reads sizes). Exit 1 is a breach:
+# the step fails with the hook's lines (the doc, its size, its budget). A doc
+# already over and not grown passes the hook, its lines a warning. Any other exit
+# is a hook that didn't run, and fails the check as it refuses a landing. No hook: none.
+if [[ $mode == slice ]] || prd_quick; then
+  if has_hook docBudget; then
+    [[ -z ${RISA_CHECK_STATE:-} ]] || echo budget > "$RISA_CHECK_STATE/step"
+    budget_rc=0
+    budget_out=$(doc_budget_hook "$budget_base" "$(git -C "$top" rev-parse HEAD)" "$top" 2>&1) || budget_rc=$?
+    if ((budget_rc == 1)); then
+      {
+        echo "The branch grows a doc past its budget (the config's docBudget hook, as risa land runs it): trim it, then check again."
+        [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+      } >&2
+      exit 1
+    elif ((budget_rc)); then
+      {
+        echo "The doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then check again."
+        [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+      } >&2
+      exit "$budget_rc"
+    fi
+    [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
   fi
-  [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
 fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
