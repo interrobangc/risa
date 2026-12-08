@@ -97,6 +97,8 @@ const run = (mode, why, cmd, { clock = "", hold = false, ...extra } = {}) =>
       RISA_CHECK_BUDGET_FLOOR: "",
       RISA_CHECK_STEPS: "",
       RISA_CHECK_FILES: "",
+      RISA_CHECK_FILES_LIST: "",
+      RISA_CHECK_FILES_SHOWN: "",
       RISA_CLOCK_FILE: clock,
       ...extra,
     },
@@ -226,6 +228,30 @@ describe("check-run.sh budget and silence limit", () => {
       expect(r.stdout).toMatch(/^Check budget 10m00s \(from \d+ passing quick runs/m);
       expect(r.stdout).not.toMatch(/files to run/);
     }
+  });
+
+  it("prints the test files it will run after the count, capped, on a pass (RISA-2688)", () => {
+    const list = join(root, "files-list");
+    const said = (paths, mode = "quick") => {
+      writeFileSync(list, paths.map((p) => `${p}\n`).join(""));
+      const r = run(mode, "list", "exit 0", {
+        RISA_CHECK_FILES: String(paths.length),
+        RISA_CHECK_FILES_LIST: list,
+      });
+      expect(r.status).toBe(0);
+      return r.stdout.split("\n").filter((l) => l.startsWith("  "));
+    };
+    for (const mode of ["quick", "slice"]) {
+      expect(said(["loops/a.test.mjs", "loops/b.test.mjs"], mode)).toEqual([
+        "  loops/a.test.mjs",
+        "  loops/b.test.mjs",
+      ]);
+    }
+    const many = Array.from({ length: 43 }, (_, i) => `loops/t${i}.test.mjs`);
+    const shown = said(many);
+    expect(shown).toHaveLength(41);
+    expect(shown.slice(0, 40)).toEqual(many.slice(0, 40).map((p) => `  ${p}`));
+    expect(shown[40]).toMatch(/\b3 more\b/);
   });
 
   it("names the files done and the budget's basis when it stops past its budget (RISA-1462)", () => {

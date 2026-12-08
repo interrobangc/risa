@@ -136,6 +136,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -181,6 +182,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -203,6 +205,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -232,6 +235,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -278,6 +282,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -300,6 +305,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -329,6 +335,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -374,6 +381,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -396,6 +404,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -425,6 +434,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -471,6 +481,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -493,6 +504,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -522,6 +534,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -567,6 +580,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -589,6 +603,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -621,6 +636,7 @@ arg loops/b.test.mjs
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -670,6 +686,7 @@ arg loops/a.test.mjs
 arg loops/b.test.mjs
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -692,6 +709,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -721,6 +739,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -766,6 +785,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -788,6 +808,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -817,6 +838,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -862,6 +884,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -884,6 +907,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -913,6 +937,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -959,6 +984,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -981,6 +1007,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1010,6 +1037,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -1055,6 +1083,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1077,6 +1106,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1106,6 +1136,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=1
@@ -1151,6 +1182,7 @@ arg <c1>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1173,6 +1205,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1202,6 +1235,7 @@ arg 0
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=
@@ -1247,6 +1281,7 @@ arg <topic>
 arg 0
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1269,6 +1304,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1298,6 +1334,7 @@ arg 0
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=
@@ -1344,6 +1381,7 @@ arg <topic>
 arg 0
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1366,6 +1404,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1395,6 +1434,7 @@ arg 0
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=
@@ -1440,6 +1480,7 @@ arg <topic>
 arg 0
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1462,6 +1503,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1491,6 +1533,7 @@ arg 0
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_LEASE_EXPECT=42
 env RISA_LEASE_PRIORITY=
@@ -1537,6 +1580,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1559,6 +1603,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t-1
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
@@ -1637,6 +1682,7 @@ arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
 env RISA_CHECK_FILES=3
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CHECK_STEPS=typecheck lint unit
 env RISA_CONFIG=<root>/repo/.loops/t/risa.json
 env RISA_CONFIG_FOUND=<root>/repo/.loops/t/risa.json
@@ -1688,6 +1734,7 @@ arg <trunk>
 arg 0
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CONFIG=<root>/repo/.loops/t/risa.json
 env RISA_CONFIG_FOUND=<root>/repo/.loops/t/risa.json
 env RISA_MACHINE_CONFIG=<root>/machine.json
@@ -1712,6 +1759,7 @@ arg --files
 arg 3
 pwd <root>/repo/.loops/t
 env RISA_CHECK_CAPPED=<root>/tmp/risa-check-capped.<rand>
+env RISA_CHECK_FILES_LIST=<root>/tmp/risa-check-files.<rand>/list
 env RISA_CONFIG=<root>/repo/.loops/t/risa.json
 env RISA_CONFIG_FOUND=<root>/repo/.loops/t/risa.json
 env RISA_MACHINE_CONFIG=<root>/machine.json
