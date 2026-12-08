@@ -30,7 +30,6 @@ import { fileURLToPath } from "node:url";
 
 import { isMain } from "../loops/is-main.mjs";
 import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
-import { TABLE_FILE } from "../loops/dispatch/test-times-file.ts";
 
 /**
  * @typedef {{ ceiling: number, files: Record<string, number>, tiers?: Record<string, { ceiling?: number }> }} Table
@@ -42,7 +41,7 @@ import { TABLE_FILE } from "../loops/dispatch/test-times-file.ts";
  */
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-export { TABLE_FILE };
+export const TABLE_FILE = "ci/test-times.json";
 export const DEFAULT_CEILING = 120;
 /** The runs a listing reads: enough to find a few with their tests run among PR and main runs. */
 const LIST_LIMIT = 100;

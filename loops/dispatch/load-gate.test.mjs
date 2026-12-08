@@ -18,9 +18,16 @@ import { dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { estimateSeconds, loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
+import {
+  TABLE_FILE,
+  estimateSeconds,
+  loadGate,
+  parseLoad,
+  readLoadGate,
+  sayGate,
+  stateOf,
+} from "./load-gate.mjs";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
-import { TABLE_FILE } from "./test-times-file.ts";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
 import { stubHookConfig } from "../config-fixture.mjs";
 
@@ -432,9 +439,9 @@ describe("the scripts that wait or warn", () => {
       const s = start("new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
       await until(() => /waiting up to/.test(s.out()), "the budget line");
       expect(s.out()).toMatch(
-        /The machine runs 1 live slices \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
+        /The machine runs 1 live slices, held by v-1\(\d+s\) \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
       );
-      expect(s.out()).toContain(`stale records; risa rm removes them): ${join(loops, "v-2")}`);
+      expect(s.out()).toContain(`(stale; risa rm removes them): ${join(loops, "v-2")}`);
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       rmSync(join(loops, ".sessions", "slice-v-1.json"));
       const r = await s.done;

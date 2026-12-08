@@ -26,10 +26,17 @@ import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
-import { TABLE_FILE } from "./test-times-file.ts";
 
 /** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
  *   setting: boolean, estimate: number | null, small: boolean }} Gate */
+
+/**
+ * The durations table, relative to the checkout: ci/test-times.mjs's TABLE_FILE (RISA-2765),
+ * kept here, not imported: that module loads the CI tooling (ci-io.mjs, the config, hooks), and
+ * this one, started from shell (lib.sh) and copied into fixtures with loops/ alone, stays a
+ * light .mjs reaching no .ts file. The tests pin the two equal.
+ */
+export const TABLE_FILE = "ci/test-times.json";
 
 /** The load quick and slice checks and slice starts wait above: they are short. */
 export const LIGHT_BUSY = 30;
