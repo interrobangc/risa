@@ -3,7 +3,7 @@
 // its tip, in place of Codex. The throwaway repo is land-fixture.mjs's; the CI gate
 // reads a green verdict on the tip from the fake gh, and Codex has said nothing.
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, landWith, GH_CI, useLandRepo } from "./land-fixture.mjs";
@@ -131,6 +131,41 @@ describe("land's code-review gate on a topic wave", () => {
     git("checkout", "-q", "dev");
     r = landOn();
     refused(r);
+  });
+
+  // RISA-2707, RISA-2711: the go passed on the pre-sync tip, the queue head's sync staled
+  // it, and land refused only after a green CI run on the synced tip.
+  it("refuses before requesting a CI run when the go won't carry to the synced tip", () => {
+    const lines = (...changed) =>
+      Array.from({ length: 9 }, (_, i) => (changed.includes(i) ? `line ${i} changed` : `line ${i}`)).join(
+        "\n",
+      ) + "\n";
+    commit({ "web/m.ts": lines() }, "m");
+    git("push", "-q", "origin", "dev");
+    git("checkout", "-q", BRANCH);
+    git("merge", "-q", "--no-ff", "-m", "chore(throwaway-x): merge dev", "dev");
+    commit({ "web/m.ts": lines(1) }, "work in m");
+    git("push", "-q", "origin", BRANCH);
+    git("checkout", "-q", "dev");
+    git("worktree", "add", "-q", join(repo, ".loops", TOPIC), BRANCH);
+    const reviewed = tipOf();
+    record("go", reviewed);
+    // Dev's change lands within the PR's hunk context: it merges cleanly, but the diff changes.
+    commit({ "web/m.ts": lines(3) }, "dev work in m");
+    git("push", "-q", "origin", "dev");
+    const r = landOn([], {
+      PR_HEAD_REMOTE: "1",
+      RISA_LAND_QUEUE_FILE: join(root, "land-queue.json"),
+      RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_LOAD_GATE: "off",
+      RISA_LAND_WATCH: "off",
+    });
+    expect(r.stdout, out(r)).toContain("land syncs prd/throwaway-x");
+    expect(tipOf()).not.toBe(reviewed);
+    refused(r);
+    expect(r.stderr).toContain("--round 2");
+    expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
+    expect(existsSync(join(root, "fixture.json.902"))).toBe(false);
   });
 
   it("never carries an older go past a newer blockers verdict", () => {

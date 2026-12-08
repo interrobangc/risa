@@ -541,6 +541,32 @@ describe("a clean verdict carried over dev merges", () => {
       expect(go(mixed)).toMatch(/changes a\.mjs and 1 more, not only docs$/);
     });
 
+    // RISA-2711 (m1685): land's sync took only main's context map, conflicting with the
+    // branch's own edit there, and the go asked for a round 2 after a green CI run.
+    it("carries over a sync merge taking only dev's context map, naming it, not over a map edit with a .mjs file", () => {
+      const MAP = "docs/context-map.json";
+      const go = (head, from) =>
+        carryRefusal(repo, "dev", from, head, withTestTimes(docs), { overlap: true });
+      mkdirSync(join(repo, "docs"), { recursive: true });
+      git("checkout", "-q", "dev");
+      commit({ [MAP]: lines() }, "the map");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+      const reviewedMap = commit({ [MAP]: lines(1) }, "map entry");
+      git("checkout", "-q", "dev");
+      commit({ [MAP]: lines().replace("line 1\n", "") }, "map entry gone");
+      git("checkout", "-q", "prd/x");
+      expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+      git("checkout", "dev", "--", MAP);
+      const synced = commit({}, "merge dev");
+      expect(go(synced, reviewedMap)).toBeNull();
+      const v = checkDocs(pr(synced, [reviewedMap, "completed"]));
+      expect(v).toMatchObject({ state: "clean", carriedFrom: reviewedMap, carriedMap: true });
+      expect(verdictLine(v)).toContain(`only plain dev merges, docs and ${MAP} since`);
+      const mixed = commit({ [MAP]: lines(2), "a.mjs": "x\n" }, "map and code");
+      expect(go(mixed, reviewedMap)).toMatch(/changes a\.mjs, not only docs$/);
+    });
+
     it("isn't clean when a code file changed since too", () => {
       planCommit();
       const head = commit({ "mine.txt": lines(1, 5) }, "more work");
