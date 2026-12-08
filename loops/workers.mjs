@@ -29,7 +29,7 @@ import { dirname, join } from "node:path";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { parseEtime } from "./sessions.mjs";
 import { branchKinds } from "./config.mjs";
-import { isHeadless } from "./slice-session.mjs";
+import { isHeadless } from "./sessions/slice-session.ts";
 
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 const latest = (/** @type {(string | null | undefined)[]} */ times) => {
