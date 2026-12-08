@@ -36,6 +36,7 @@ export const LAST_HEADINGS = {
   "recovery.md": "# Recovery",
   "services.md": "## Tailscale and secrets",
   "ship.md": "# Ship",
+  "slice-rules.md": "## Code checks",
 };
 
 /**
