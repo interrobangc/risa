@@ -1179,7 +1179,7 @@ describe("plan and backlog", () => {
       expect(out).toContain("`pnpm prd ask --decided --skeptic <id> --topic T");
       expect(out).toContain("with no PushNotification and no wait");
       expect(out).toContain("A `--waits` question is never decided");
-      expect(out).toContain("a land `no` or a plan `send-back` already counts");
+      expect(out).toContain("a land `no` or a plan's non-`go` already counts");
     }
     // A terminal the user is watching gets no skeptic unless it files (on live), as an attended planner does.
     for (const out of [ok("orchestrator", "T"), ok("orchestrator", "T", "--resume")]) {
