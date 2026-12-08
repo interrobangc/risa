@@ -218,7 +218,7 @@ describe("bin/risa's route lookup", () => {
     expect(doc.status, doc.err).toBe(0);
     expect(doc.out).toMatch(/^file loops\/doc\.mjs\narg planner\n/);
     expect(research.status, research.err).toBe(0);
-    expect(research.out).toMatch(/^file loops\/research\.mjs\narg alpha\n/);
+    expect(research.out).toMatch(/^file loops\/sessions\/research\.ts\narg alpha\n/);
   });
 
   it("exits 1 with the lookup's error and the Node 24 line when nvm has no Node 24", () => {
@@ -237,7 +237,7 @@ describe("bin/risa's route lookup", () => {
     const f = fixture();
     const risa = join(f.repo, "bin", "risa");
     writeFileSync(
-      join(f.repo, "loops", "research.mjs"),
+      join(f.repo, "loops", "sessions", "research.ts"),
       `import { execFileSync } from "node:child_process";
 process.stdout.write(execFileSync(${JSON.stringify(risa)}, ["status", ...process.argv.slice(2)], { encoding: "utf8" }));
 `,

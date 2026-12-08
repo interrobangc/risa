@@ -231,6 +231,29 @@ describe("land.sh on an unsynced tip", () => {
         atTip();
       });
 
+      // RISA-2777: a drift whose verdict is sync (a file both changed, merging
+      // cleanly) reads the brake too: unfixed refuses, fixed syncs.
+      const shared = () => {
+        toDev({ "web/s.ts": "1\n2\n3\n4\n5\n" });
+        return braked({ "web/s.ts": "x\n2\n3\n4\n5\n", [OWN]: "own" }, { "web/s.ts": "1\n2\n3\n4\ny\n" });
+      };
+
+      it("off the trunk, with a drift that syncs, refuses naming the brake", () => {
+        shared();
+        const r = go({ PR_HEAD_REMOTE: "1", ...item(git("rev-parse", "prd/throwaway-x")) });
+        refused(r, "a dev-brake notice is live: dev brake B-9");
+        expect(r.stdout).not.toContain("land syncs");
+        atTip();
+      });
+
+      it("on the trunk, with a drift that syncs, syncs and lands", () => {
+        const fix = shared();
+        const r = go({ PR_HEAD_REMOTE: "1", ...item(fix) });
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain("land syncs prd/throwaway-x");
+        expect(git("merge-base", "--is-ancestor", "dev", "prd/throwaway-x")).toBe("");
+      });
+
       it("on the trunk, with a drift that conflicts, still refuses", () => {
         const fix = braked({ "docs/n.md": "mine", "web/b.ts": "2", [OWN]: "own" }, { "docs/n.md": "theirs" });
         const r = go(item(fix));

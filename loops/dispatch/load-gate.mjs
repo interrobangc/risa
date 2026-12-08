@@ -31,10 +31,9 @@ import { isMain } from "../is-main.mjs";
  *   setting: boolean, estimate: number | null, small: boolean }} Gate */
 
 /**
- * The durations table, relative to the checkout: ci/test-times.mjs's TABLE_FILE (RISA-2765),
- * kept here, not imported: that module loads the CI tooling (ci-io.mjs, the config, hooks), and
- * this one, started from shell (lib.sh) and copied into fixtures with loops/ alone, stays a
- * light .mjs reaching no .ts file. The tests pin the two equal.
+ * The durations table, relative to the checkout: its one name (RISA-2781). ci/test-times.mjs and
+ * codex-review.mjs import it from here: this module, started from shell (lib.sh) and copied
+ * into fixtures with loops/ alone, stays a light .mjs reaching no .ts file and no CI tooling.
  */
 export const TABLE_FILE = "ci/test-times.json";
 

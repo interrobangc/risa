@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { TABLE_FILE } from "../loops/dispatch/load-gate.mjs";
 import { isMain } from "../loops/is-main.mjs";
 import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
 
@@ -41,7 +42,8 @@ import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
  */
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-export const TABLE_FILE = "ci/test-times.json";
+/** The table, named once in load-gate.mjs (RISA-2781). */
+export { TABLE_FILE };
 export const DEFAULT_CEILING = 120;
 /** The runs a listing reads: enough to find a few with their tests run among PR and main runs. */
 const LIST_LIMIT = 100;
