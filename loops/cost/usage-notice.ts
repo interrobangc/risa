@@ -21,13 +21,13 @@
 //
 // The hub record is the told set: two machines reading the same account tell it once, and a
 // new reset time (the window rolled over) is a new key, so the next window tells again.
-import { mergeReadings } from "./usage.mjs";
+import { mergeReadings } from "../usage.mjs";
 
 /** The notice's windows: the machine config's name, the reading's, and the label people read. */
-export const NOTICE_WINDOWS = /** @type {const} */ ([
+export const NOTICE_WINDOWS = [
   ["fiveHour", "fiveHour", "5-hour"],
   ["weekly", "sevenDay", "weekly"],
-]);
+] as const;
 
 /** The hub record kind the told notices live in. */
 export const NOTICE_KIND = "usage-notice";
@@ -38,59 +38,67 @@ export const NOTICE_TOPIC = "usage";
 /** Two resets this close are one window (usage.mjs's rule). */
 const SAME_RESET_MS = 60_000;
 
-/**
- * @typedef {{ percent: number, resetsAt: number | null }} NoticeWindow
- * @typedef {{ account: string, fiveHour: NoticeWindow | null, weekly: NoticeWindow | null }} AccountReading
- * @typedef {{ account: string, window: "fiveHour" | "weekly", percent: number, line: number,
- *   resetsAt: string }} Notice
- */
+export type NoticeWindow = { percent: number; resetsAt: number | null };
+export type AccountReading = { account: string; fiveHour: NoticeWindow | null; weekly: NoticeWindow | null };
+export type Notice = {
+  account: string;
+  window: "fiveHour" | "weekly";
+  percent: number;
+  line: number;
+  resetsAt: string;
+};
 
 /**
  * Each account's merged reading. NAMEOF names an account by its reading's `account` (the
  * Claude config folder, null for Claude Code's default). Pure.
- * @param {any[]} readings every session's (usage.mjs readReadings)
- * @param {{ now: number, staleMs: number, nameOf?: (account: string | null) => string }} opts
- * @returns {AccountReading[]}
+ * READINGS: every session's (usage.mjs readReadings).
  */
-export function accountReadings(readings, { now, staleMs, nameOf = (a) => a ?? "default" }) {
-  /** @type {Map<string | null, any[]>} */
-  const by = new Map();
+export function accountReadings(
+  readings: any[],
+  {
+    now,
+    staleMs,
+    nameOf = (a) => a ?? "default",
+  }: { now: number; staleMs: number; nameOf?: (account: string | null) => string },
+): AccountReading[] {
+  const by = new Map<string | null, any[]>();
   for (const r of readings) {
     if (!r || typeof r !== "object") continue;
     const a = r.account ?? null;
     by.set(a, [...(by.get(a) ?? []), r]);
   }
-  /** @type {AccountReading[]} */
-  const out = [];
+  const out: AccountReading[] = [];
   for (const [account, mine] of by) {
     const m = mergeReadings(mine, { now, staleMs });
-    const win = (/** @type {any} */ w) => (w ? { percent: w.percent, resetsAt: w.resetsAt } : null);
+    const win = (w: any) => (w ? { percent: w.percent, resetsAt: w.resetsAt } : null);
     out.push({ account: nameOf(account), fiveHour: win(m.fiveHour), weekly: win(m.sevenDay) });
   }
   return out.sort((x, y) => x.account.localeCompare(y.account));
 }
 
-/** A notice's hub key: `<account>:<window>:<resetsAt>`. @param {Pick<Notice, "account" | "window" | "resetsAt">} n */
-export const noticeKey = (n) => `${n.account}:${n.window}:${n.resetsAt}`;
+/** A notice's hub key: `<account>:<window>:<resetsAt>`. */
+export const noticeKey = (n: Pick<Notice, "account" | "window" | "resetsAt">) =>
+  `${n.account}:${n.window}:${n.resetsAt}`;
 
 const KEY = /^(.*):(fiveHour|weekly):([^:]*T.*)$/;
 
 /**
  * The notices due. Pure.
- * @param {AccountReading[]} readings each account's (accountReadings)
- * @param {Partial<Record<"fiveHour" | "weekly", number>> | null | undefined} notice the lines (usage.notice)
- * @param {Iterable<string>} told the keys already told (noticeKey)
- * @returns {Notice[]}
+ * READINGS: each account's (accountReadings). NOTICE: the lines (usage.notice). TOLD: the keys
+ * already told (noticeKey).
  */
-export function noticeDue(readings, notice, told) {
+export function noticeDue(
+  readings: AccountReading[],
+  notice: Partial<Record<"fiveHour" | "weekly", number>> | null | undefined,
+  told: Iterable<string>,
+): Notice[] {
   if (!notice) return [];
   const toldList = [...told].flatMap((k) => {
     const m = KEY.exec(k);
     const at = m ? Date.parse(m[3]) : NaN;
     return m && Number.isFinite(at) ? [{ account: m[1], window: m[2], at }] : [];
   });
-  /** @type {Notice[]} */
-  const due = [];
+  const due: Notice[] = [];
   for (const r of readings)
     for (const [window] of NOTICE_WINDOWS) {
       const line = notice[window];
@@ -116,11 +124,11 @@ export function noticeDue(readings, notice, told) {
 
 /**
  * The notice's text, as the user reads it on the phone.
- * @param {Notice} n @param {(ms: number) => string} [when] the reset time as read (default: ISO minutes, UTC)
+ * WHEN: the reset time as read (default: ISO minutes, UTC).
  */
 export function noticeText(
-  n,
-  when = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + "Z",
+  n: Notice,
+  when: (ms: number) => string = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + "Z",
 ) {
   const label = NOTICE_WINDOWS.find(([w]) => w === n.window)?.[2] ?? n.window;
   return `Usage: ${n.account} is at ${Math.round(n.percent)}% of its ${label} window (your notice line ${n.line}%); it resets ${when(Date.parse(n.resetsAt))}.`;
@@ -128,13 +136,13 @@ export function noticeText(
 
 /**
  * File each notice, then mark it told. Throws what FILE or PUT throws.
- * @param {Notice[]} due
- * @param {{ file: (n: Notice) => unknown, put: (n: Notice) => unknown }} io
- * @returns {Notice[]} the notices told
+ * Returns the notices told.
  */
-export function tellUsage(due, { file, put }) {
-  /** @type {Notice[]} */
-  const told = [];
+export function tellUsage(
+  due: Notice[],
+  { file, put }: { file: (n: Notice) => unknown; put: (n: Notice) => unknown },
+): Notice[] {
+  const told: Notice[] = [];
   for (const n of due) {
     file(n);
     put(n);

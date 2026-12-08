@@ -1,4 +1,4 @@
-// The usage notice (RISA-1503): usage-notice.mjs noticeDue and tellUsage, the machine
+// The usage notice (RISA-1503): usage-notice.ts noticeDue and tellUsage, the machine
 // config's `usage.notice` check, the pushed notice in the asks store, and the watchdog's
 // step (tellUsageNotices) over temp readings with an injected hub and filer. Fictional
 // accounts and folders.
@@ -15,12 +15,12 @@ import {
   markRelayed,
   relayPlan,
   toPush,
-} from "./asks.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { machineProblems, noticeLinesOf } from "./machine.mjs";
-import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.mjs";
-import { testTempDir } from "./test-temp.mjs";
-import { tellUsageNotices } from "./dispatch/watchdog.ts";
+} from "../asks.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { machineProblems, noticeLinesOf } from "../machine.mjs";
+import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.ts";
+import { testTempDir } from "../test-temp.mjs";
+import { tellUsageNotices } from "../dispatch/watchdog.ts";
 
 const T = Date.parse("2026-11-20T10:00:00Z");
 const HOUR = 3_600_000;
