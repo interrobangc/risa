@@ -1,8 +1,9 @@
 // The record of what `risa hotfix` starts and prints (ddd-command-router-1-3-3 slice 2), written
 // from its bash arm in loops/prd.sh before the arm moves to TypeScript, and pinning the move. Each
 // case runs through both doors, bin/risa and `bash loops/prd.sh`, each in a fresh temp project of
-// its own: a git repo with the sample config, a copy of loops/ and bin/risa, a topic's worktree
-// .loops/t (topic/t, with a `sub` folder), a real machine config naming the repo, and every
+// its own (arms-record.ts's harness, as the plan and inbox record's): a git repo with the sample
+// config, a copy of loops/ and bin/risa, a topic's worktree .loops/t (with a `sub` folder), a real
+// machine config naming the repo (ROOT/machine.json), and every
 // program the command starts or reads replaced by a stub: new.sh (makes only the hotfix's folder),
 // open-session.sh (exit STUB_OPEN: 0, 67, 124 or a failure), session.sh (exit STUB_SESSION),
 // prompt.sh (answers `prompt <its args>`), dispatch/run.ts (--tabs-hung), the backlog command
@@ -12,44 +13,39 @@
 // arguments, its folder, every RISA_* variable and TRUNK, whether CDPATH is set and the folder
 // put first on PATH. After the run the block lists the reservations folder (.loops/.hotfix-items:
 // links and their targets) and the sessions records. A live holder is a sleeping child of this
-// test, a dead one a pid that has exited; the two read <live> and <dead>, temp paths <root>, the
-// running Node's version <node>, prd.sh's line number in bash's own usage line <n>. The two doors
-// must print the same.
+// test, a dead one a pid that has exited; the two read <live> and <dead> (the harness's other
+// markers as it says). The two doors must print the same.
 //
 // A deliberate change to what hotfix starts or prints updates this record in the same change
 // (`vitest -u`), and says so.
 import {
-  chmodSync,
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   readlinkSync,
-  realpathSync,
   renameSync,
-  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { SAMPLE, installed, record } from "./arms-record.ts";
+import { runGroup, spawnGroup } from "./test-temp.mjs";
+
+/** @typedef {import("./arms-record.ts").Project} Project */
+/**
+ * One case here: its name, the arguments after `risa`, where it runs (main, wt, sub), the
+ * variables over the base, more set-up, whether in an installed copy, and a terminal.
+ * @typedef {{ name: string, args: string[], at?: string, env?: Record<string, string>, setup?: (f: Project) => void, installed?: boolean, tty?: boolean }} HotfixCase
+ */
 
 const RECORD = fileURLToPath(new URL("./sample-project/arm-hotfix-golden.txt", import.meta.url));
-const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
-const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
-const TRUNK = SAMPLE.branches.trunk;
 const ID = `${SAMPLE.backlog.idPrefix}-7`;
-const POOL = Math.max(2, Math.min(availableParallelism(), 12));
-const NODE = process.execPath;
-const RELEASE = ".risa/releases/v9.9.9";
+const loopsOf = (/** @type {Project} */ f) => join(f.repo, ".loops");
 
 /** The lines every script stub logs: its file, arguments, folder, variables, CDPATH, PATH. */
 const SHELL_LINES = `stub_lines() {
@@ -129,30 +125,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 }
 `;
 
-/** A Node in nvm's layout saying it is VERSION. */
-const nvmNode = (/** @type {string} */ version) =>
-  `#!/bin/bash\ncase \${1:-} in -v | --version) echo v${version}; exit 0 ;; esac\nexec ${JSON.stringify(NODE)} "$@"\n`;
-
-/** git ARGS in CWD; a failure throws with its stderr. */
-function git(/** @type {string | null} */ cwd, /** @type {string[]} */ ...args) {
-  const r = runGroup("git", cwd ? ["-C", cwd, ...args] : args, { encoding: "utf8", limit: 30 });
-  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${String(r.stderr)}`);
-  return String(r.stdout).trim();
-}
-
-/** The tool in DIR: loops/ (prd.sh, lib.sh and what the front door runs), bin/risa, the stubs. */
-function installTool(/** @type {string} */ dir) {
-  copyLoops(dir, {
-    roots: ["loops/machine.mjs", "loops/config.mjs", "loops/host.mjs", "loops/sessions.mjs"],
-    extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
-  });
-  mkdirSync(join(dir, "bin"), { recursive: true });
-  copyFileSync(BIN_RISA, join(dir, "bin/risa"));
-  chmodSync(join(dir, "bin/risa"), 0o755);
-  renameSync(join(dir, "loops/sessions.mjs"), join(dir, "loops/sessions-real.mjs"));
+/** The stubs over TOOL: the real sessions module kept as sessions-real.mjs, under the stub's re-export. */
+function stubTool(/** @type {string} */ tool) {
+  renameSync(join(tool, "loops/sessions.mjs"), join(tool, "loops/sessions-real.mjs"));
   const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {
-    mkdirSync(dirname(join(dir, rel)), { recursive: true });
-    writeFileSync(join(dir, rel), text, { mode: 0o755 });
+    mkdirSync(dirname(join(tool, rel)), { recursive: true });
+    writeFileSync(join(tool, rel), text, { mode: 0o755 });
   };
   stub("loops/new.sh", NEW_SH);
   stub("loops/open-session.sh", OPEN_SH);
@@ -161,48 +139,7 @@ function installTool(/** @type {string} */ dir) {
   stub("loops/dispatch/run.ts", RUN_TS);
   stub("loops/sessions.mjs", SESSIONS_STUB);
   stub("backlog/backlog.mjs", BACKLOG_STUB);
-  // The notice board runs in the front door: silenced, and no part of a block.
-  stub("loops/notice.mjs", "// The notice board, silenced.\n");
 }
-
-/**
- * A case's temp project: ROOT/repo (the trunk, the tool, the sample config), .loops/t on topic/t
- * with a sub folder, ROOT/home (nvm with a v23.1.0), ROOT/tmp, ROOT/machine.json naming the repo.
- */
-function project() {
-  const root = realpathSync(testTempDir("arm-hotfix-"));
-  const repo = join(root, "repo");
-  const home = join(root, "home");
-  for (const d of [repo, home, join(root, "tmp")]) mkdirSync(d);
-  git(null, "init", "-q", "-b", TRUNK, repo);
-  for (const [k, v] of [
-    ["user.email", "test@example.com"],
-    ["user.name", "Test"],
-    ["commit.gpgsign", "false"],
-    ["core.hooksPath", "/dev/null"],
-  ])
-    git(repo, "config", k, v);
-  installTool(repo);
-  writeFileSync(join(repo, "risa.json"), `${JSON.stringify(SAMPLE, null, 2)}\n`);
-  writeFileSync(join(repo, ".gitignore"), ".loops/\n.nvmrc\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "-qm", "init");
-  const wt = join(repo, ".loops/t");
-  git(repo, "worktree", "add", "-q", "-b", `${SAMPLE.branches.prefixes.prd}t`, wt);
-  mkdirSync(join(wt, "sub"));
-  const bin = join(home, "nvm/versions/node/v23.1.0/bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "node"), nvmNode("23.1.0"), { mode: 0o755 });
-  writeFileSync(join(root, "machine.json"), `${JSON.stringify({ repos: [{ path: repo }] }, null, 2)}\n`);
-  return { root, repo, home, wt, loops: join(repo, ".loops") };
-}
-
-/** @typedef {ReturnType<typeof project>} Project */
-/**
- * One case: its name, the arguments after `risa`, where it runs (main, wt, sub, outside), the
- * variables over the base, more set-up, the tool folder (an installed copy), and a terminal.
- * @typedef {{ name: string, args: string[], at?: string, env?: Record<string, string>, setup?: (f: Project) => void, installed?: boolean, tty?: boolean }} Case
- */
 
 /** The holders a reservation names: a live child of this test and a pid that has exited. */
 const pids = { live: 0, dead: 0 };
@@ -211,7 +148,7 @@ const pids = { live: 0, dead: 0 };
 const held =
   (/** @type {"live" | "dead"} */ who, lock = "none") =>
   (/** @type {Project} */ f) => {
-    const items = join(f.loops, ".hotfix-items");
+    const items = join(loopsOf(f), ".hotfix-items");
     mkdirSync(items, { recursive: true });
     symlinkSync(`${pids[who]} other`, join(items, ID));
     if (lock === "none") return;
@@ -223,9 +160,9 @@ const held =
 const records = (/** @type {object} */ record) => (/** @type {Project} */ f) =>
   writeFileSync(join(f.root, "sessions.json"), JSON.stringify(record));
 const worktree = (/** @type {string} */ name) => (/** @type {Project} */ f) =>
-  mkdirSync(join(f.loops, name), { recursive: true });
+  mkdirSync(join(loopsOf(f), name), { recursive: true });
 
-/** @type {Case[]} */
+/** @type {HotfixCase[]} */
 const CASES = [
   // The refusals: names, --by, options, the fix as more than one argument.
   { name: "no name", args: ["hotfix"] },
@@ -426,37 +363,9 @@ CASES.push({
   setup: (f) => writeFileSync(join(f.repo, ".nvmrc"), "21\n"),
 });
 
-/** The same environment everywhere: no inherited RISA_*, a temp HOME and TMPDIR, the project's machine config. */
-function envOf(/** @type {Project} */ f, /** @type {Case} */ c, /** @type {string} */ log) {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([k]) =>
-        !k.startsWith("RISA_") &&
-        !k.startsWith("STUB_") &&
-        !k.startsWith("GIT_") &&
-        !["TRUNK", "CDPATH"].includes(k),
-    ),
-  );
-  const path = `${dirname(NODE)}:${process.env.PATH}`;
-  return {
-    ...env,
-    HOME: f.home,
-    TMPDIR: join(f.root, "tmp"),
-    PATH: path,
-    STUB_PATH: path,
-    CDPATH: f.root,
-    NVM_DIR: join(f.home, "nvm"),
-    RISA_MACHINE_CONFIG: join(f.root, "machine.json"),
-    RISA_NO_PIN: "1",
-    STUB_LOG: log,
-    STUB_SESSIONS: join(f.root, "sessions.json"),
-    ...c.env,
-  };
-}
-
 /** The reservations folder and the sessions records after the run. */
 function after(/** @type {Project} */ f) {
-  const items = join(f.loops, ".hotfix-items");
+  const items = join(loopsOf(f), ".hotfix-items");
   const lines = [];
   if (!existsSync(items)) lines.push("no .hotfix-items");
   else {
@@ -473,84 +382,37 @@ function after(/** @type {Project} */ f) {
   return `${lines.join("\n")}\n`;
 }
 
-/** Runs C through DOOR in F: code, stdout, stderr (with a terminal, script's one stream), the log. */
-function runDoor(/** @type {Project} */ f, /** @type {Case} */ c, /** @type {string} */ door) {
-  const log = join(f.root, "stub.log");
-  writeFileSync(log, "");
-  const tool = c.installed ? join(f.home, RELEASE) : f.repo;
-  const env = envOf(f, c, log);
-  if (c.installed) installTool(tool);
-  let argv =
-    door === "risa" ? [join(tool, "bin/risa"), ...c.args] : ["bash", join(tool, "loops/prd.sh"), ...c.args];
-  if (c.tty) {
-    const line = argv.map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" ");
-    argv =
-      process.platform === "darwin"
-        ? ["script", "-q", "/dev/null", ...argv]
-        : ["script", "-qec", line, "/dev/null"];
-  }
-  const cwd = { main: f.repo, wt: f.wt, sub: join(f.wt, "sub") }[c.at ?? "main"];
-  return new Promise((resolve, reject) => {
-    const child = spawnGroup(argv[0], argv.slice(1), {
-      cwd,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      limit: 60,
-    });
-    let out = "";
-    let err = "";
-    child.stdout?.on("data", (d) => {
-      out += d;
-    });
-    child.stderr?.on("data", (d) => {
-      err += d;
-    });
-    child.on("error", reject);
-    child.on("close", (code, signal) =>
-      resolve({
-        code: code ?? `signal ${signal}`,
-        out: c.tty ? untty(out) : out,
-        err,
-        log: readFileSync(log, "utf8"),
-      }),
-    );
+/** C as the harness's case: the stubs, the machine config and a sub folder before C's own set-up; its environment, place, tool, markers and the after lines. */
+const harnessCase = (/** @type {HotfixCase} */ c) =>
+  /** @type {import("./arms-record.ts").Case} */ ({
+    name: c.name,
+    args: c.args,
+    at: c.at === "sub" ? ".loops/t/sub" : c.at,
+    tty: c.tty,
+    setup: (f) => {
+      stubTool(f.repo);
+      if (c.installed) {
+        installed.setup(f);
+        stubTool(installed.tool(f));
+      }
+      writeFileSync(
+        join(f.root, "machine.json"),
+        `${JSON.stringify({ repos: [{ path: f.repo }] }, null, 2)}\n`,
+      );
+      c.setup?.(f);
+    },
+    env: (f) => ({
+      RISA_MACHINE_CONFIG: join(f.root, "machine.json"),
+      STUB_SESSIONS: join(f.root, "sessions.json"),
+      ...c.env,
+    }),
+    tool: c.installed ? installed.tool : undefined,
+    after,
+    marks: () => [
+      [String(pids.live), "<live>"],
+      [String(pids.dead), "<dead>"],
+    ],
   });
-}
-
-/** Script's stream as plain lines: no carriage returns, no "^D" echo of stdin's end first. */
-const untty = (/** @type {string} */ s) => {
-  const t = s.replaceAll("\r\n", "\n");
-  return t.startsWith("^D\b\b") ? t.slice(4) : t;
-};
-
-const quote = (/** @type {string} */ a) => (/^[\w./=@:-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);
-
-/** C through DOOR in a fresh project of its own: the block. */
-async function caseBlock(/** @type {Case} */ c, /** @type {string} */ door) {
-  const f = project();
-  try {
-    c.setup?.(f);
-    const r = await runDoor(f, c, door);
-    const at = c.installed ? "main, an installed copy" : (c.at ?? "main");
-    const parts = [
-      `===== hotfix: ${c.name}\nrisa ${c.args.map(quote).join(" ")}  ·  in ${at}  ·  exit ${r.code}\n`,
-    ];
-    if (r.out) parts.push(`--- stdout\n${r.out}`);
-    if (r.err) parts.push(`--- stderr\n${r.err}`);
-    if (r.log) parts.push(`--- log\n${r.log}`);
-    parts.push(`--- after\n${after(f)}`);
-    return parts
-      .map((p) => (p.endsWith("\n") ? p : `${p}\n(no newline at end)\n`))
-      .join("")
-      .replaceAll(f.root, "<root>")
-      .replaceAll(process.version, "<node>")
-      .replace(/prd\.sh: line \d+: /g, "prd.sh: line <n>: ")
-      .replace(new RegExp(`\\b${pids.live}\\b`, "g"), "<live>")
-      .replace(new RegExp(`\\b${pids.dead}\\b`, "g"), "<dead>");
-  } finally {
-    rmSync(f.root, { recursive: true, force: true });
-  }
-}
 
 describe("what risa hotfix starts and prints, from the bash", () => {
   it("each case runs the same through both doors, as the record says", async () => {
@@ -559,22 +421,9 @@ describe("what risa hotfix starts and prints, from the bash", () => {
     pids.dead = Number(
       String(runGroup("bash", ["-c", "true & echo $!; wait"], { encoding: "utf8" }).stdout).trim(),
     );
-    const jobs = CASES.flatMap((c, i) => ["risa", "prd.sh"].map((door) => ({ i, c, door })));
-    /** @type {Record<string, string>[]} */
-    const got = CASES.map(() => ({}));
-    let next = 0;
-    const worker = async () => {
-      while (next < jobs.length) {
-        const j = jobs[next++];
-        got[j.i][j.door] = await caseBlock(j.c, j.door);
-      }
-    };
-    await Promise.all(Array.from({ length: POOL }, worker));
+    const { blocks, differ } = await record(CASES.map((c) => ["hotfix", harnessCase(c)]));
     sleeper.stopGroup();
-    const differ = got
-      .filter((b) => b.risa !== b["prd.sh"])
-      .map((b) => `bin/risa:\n${b.risa}\nprd.sh:\n${b["prd.sh"]}`);
     expect(differ.join("\n")).toBe("");
-    await expect(got.map((b) => b.risa).join("")).toMatchFileSnapshot(RECORD);
+    await expect(blocks.join("")).toMatchFileSnapshot(RECORD);
   }, 170_000);
 });

@@ -14,7 +14,8 @@
 // is named by what held it when the set-up ended: <trunk> (the main checkout's trunk), <origin>
 // (origin's trunk), <topic> (topic/t's tip), <slice> (part/t/1's tip), any other c1, c2, … by
 // first appearance in the block, its short form <name:short>; epoch seconds read <epoch>,
-// mktemp's suffix <rand>, the running Node's version <node>.
+// mktemp's suffix <rand>, the running Node's version <node>, prd.sh's line number in bash's own
+// messages <n>, and each of a case's marks its marker. A case with a terminal runs under script(1).
 import {
   chmodSync,
   copyFileSync,
@@ -201,6 +202,10 @@ export interface Case {
   tool?: (f: Project) => string;
   /** lines the block adds after the run */
   after?: (f: Project) => string;
+  /** run with a terminal on stdin and stdout (script(1)), stderr in the same stream */
+  tty?: boolean;
+  /** each [text, marker]: the number or word TEXT reads MARKER in the block (read at the run) */
+  marks?: () => [string, string][];
 }
 
 const GIT_CONFIG = [
@@ -324,17 +329,35 @@ interface Run {
   log: string;
 }
 
+/** script(1)'s stream as plain lines: no carriage returns, no echo of stdin's end (^D, backspaces) first. */
+function untty(s: string): string {
+  let t = s.replaceAll("\r\n", "\n").replaceAll("\r", "");
+  for (;;) {
+    const next = t.startsWith("^D") ? t.slice(2) : t.startsWith("\b") ? t.slice(1) : t;
+    if (next === t) return t;
+    t = next;
+  }
+}
+
 /** Runs C through one door (risa: TOOL/bin/risa; prd.sh: bash TOOL/loops/prd.sh): code, stdout, stderr, the log. */
 function runDoor(f: Project, c: Case, door: string): Promise<Run> {
   const log = join(f.root, "stub.log");
   writeFileSync(log, "");
   const tool = c.tool ? c.tool(f) : f.tool;
   const env = { ...baseEnv(f), ...(c.env ? c.env(f) : {}), STUB_LOG: log };
-  const start = door === "risa" ? [join(tool, "bin/risa")] : ["bash", join(tool, "loops/prd.sh")];
+  let start = door === "risa" ? [join(tool, "bin/risa")] : ["bash", join(tool, "loops/prd.sh")];
+  if (c.tty) {
+    const line = [...start, ...c.args].map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" ");
+    start =
+      process.platform === "darwin"
+        ? ["script", "-q", "/dev/null", ...start]
+        : ["script", "-qec", line, "/dev/null"];
+  }
   const cwd = cwdOf(f, c.at);
   mkdirSync(cwd, { recursive: true });
   return new Promise((resolve, reject) => {
-    const child = spawnGroup(start[0], [...start.slice(1), ...c.args], {
+    const args = c.tty && process.platform !== "darwin" ? [] : c.args;
+    const child = spawnGroup(start[0], [...start.slice(1), ...args], {
       cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -350,7 +373,12 @@ function runDoor(f: Project, c: Case, door: string): Promise<Run> {
     });
     child.on("error", reject);
     child.on("close", (code, signal) =>
-      resolve({ code: code ?? `signal ${signal}`, out, err, log: readFileSync(log, "utf8") }),
+      resolve({
+        code: code ?? `signal ${signal}`,
+        out: c.tty ? untty(out) : out,
+        err,
+        log: readFileSync(log, "utf8"),
+      }),
     );
   });
 }
@@ -408,6 +436,7 @@ function normal(f: Project, names: Map<string, string>, text: string): string {
   for (const [s, n] of all) t = t.replaceAll(s, `<${n}>`);
   for (const [s, n] of all) t = t.replaceAll(s.slice(0, 7), `<${n}:short>`);
   return t
+    .replace(/prd\.sh: line \d+: /g, "prd.sh: line <n>: ")
     .replace(/\b\d{10}\b/g, "<epoch>")
     .replace(/(risa-check-capped|risa-check-files)\.\w+/g, "$1.<rand>");
 }
@@ -423,7 +452,10 @@ function blockOf(f: Project, names: Map<string, string>, group: string, c: Case,
   if (r.err) parts.push(`--- stderr\n${r.err}`);
   if (r.log) parts.push(`--- log\n${r.log}`);
   if (c.after) parts.push(`--- after\n${c.after(f)}`);
-  return normal(f, names, parts.map((p) => (p.endsWith("\n") ? p : `${p}\n(no newline at end)\n`)).join(""));
+  let text = parts.map((p) => (p.endsWith("\n") ? p : `${p}\n(no newline at end)\n`)).join("");
+  for (const [from, to] of c.marks?.() ?? [])
+    text = text.replace(new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g"), to);
+  return normal(f, names, text);
 }
 
 /** C through DOOR in a fresh project of its own: the block. */
