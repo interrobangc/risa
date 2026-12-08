@@ -9,6 +9,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Tidy's newer report supersedes the older:** an open report the tidy command filed is retired once a later one from the same machine is filed, and `ask --report --unless-same` (which tidy now passes) files nothing when this machine's newest report with that topic and session has the same text, open or dismissed, so an unchanged ask list leaves one standing report. A project does nothing. (RISA-2112)
 - **Tidy runs hourly and deletes landed slice branches:** the dispatcher runs `tidy` every hour (was six); `risa tidy --yes` deletes a local `slice/` branch with no checkout whose tip is in the trunk (`git branch -d`; one it refuses stays on the ask list, and the run still exits 0), while one merged only into its `prd/` branch stays an ask. A project does nothing. (RISA-2112)
 - **Tidy archives done PRD rows:** `risa tidy --yes` runs `prd archive` when any registry row is flagged done and its topic has no `prd/` worktree (one commit for all of them); a row whose worktree still exists, or every row when the worktrees can't be listed, is kept. A project does nothing. (RISA-2112)
+- **Tidy clears loose `.loops/` files:** `risa tidy --yes` deletes a file at the top of the main checkout's `.loops/` unchanged for 7 days or more; a folder there that isn't a registered worktree goes on the ask list and is never removed; dot-named entries and worktrees are left alone. A project does nothing. (RISA-2112)
 
 ## v0.16.0
 
