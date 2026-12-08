@@ -816,7 +816,6 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
   it("lets no check pass a long lease run it queued more than RISA_LEASE_PASS after, and a landing's check still first (RISA-2611)", async () => {
     // Scaled: a 9 s run (as --expect 900) and 1 s slice checks, passed only within 2 s.
     const extra = { ...slots("sjfpass"), RISA_LEASE_PASS: "2" };
-    // With a lease free, a long take takes it at once.
     const held = await holdAll("sjfpass", ["slice one", "slice two"], { ...extra, [EXPECT_VAR]: "9" });
     const run = start(["hold", "sjfpass", "--label", "lease run"], { ...extra, [EXPECT_VAR]: "9" });
     await until(() => taken(run));

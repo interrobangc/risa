@@ -29,10 +29,18 @@
 // up to the bound; the check names the rest, which the wave's CI run runs. A pure move's
 // new path (--moves BASE --targets lists them) is exempt: a move runs as slice 102 had it.
 //
+// Per file (RISA-2628): a bounded file's tests past the bound are its importers past it and
+// every test reaching it only through other modules (reachTests, read from the tracked
+// modules' imports), less any test a file within the bound reaches: those run whole, and
+// the check runs every affected test but the ones named past the bound. --named binds each
+// changed module's importers among them on its own, the rest (tests naming a script) as one.
+// With no readable ci/test-times.json it says so once, and keeps the first by name.
+//
 // CLI: node importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
 //     with --cap, a second: the count cappedImporters dropped; with --bound, a third:
-//     the importing tests past the bound, and two more: the tests of --named (those
+//     the tests past the bound (a bounded file's importers and the tests reaching it
+//     through other modules, none a file within the bound reaches), and two more: the tests of --named (those
 //     naming a changed script) within the bound and past it; --exempt "FILES" (a pure
 //     move's new paths) are not bounded, nor --named while any is
 //      node importer-tests.mjs [--repo DIR] --moves BASE [--targets] < changed-files
@@ -48,6 +56,16 @@ const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 const SPECIFIER = /(?:\bfrom|\bimport)\s*\(?\s*["']([^"'\n]+)["']/g;
 /** The extensions an extensionless specifier may name, and an index module's. */
 const EXTENSIONS = ["", ".mjs", ".js", ".cjs", ".ts", ".mts", ".tsx", ".jsx"];
+
+/** Each entry's imports (importsOf), read once. @type {WeakMap<{ file: string, text: string }, string[]>} */
+const IMPORTS = new WeakMap();
+
+/** @param {{ file: string, text: string }} t */
+function entryImports(t) {
+  let out = IMPORTS.get(t);
+  if (!out) IMPORTS.set(t, (out = importsOf(t.file, t.text)));
+  return out;
+}
 
 /**
  * The modules TEXT (the test file FILE's) imports by a relative path, as repo paths.
@@ -83,7 +101,7 @@ export function importerTests(changed, tests) {
   const hits = (/** @type {string} */ path) =>
     EXTENSIONS.some((e) => modules.has(path + e) || (e && modules.has(`${path}/index${e}`)));
   return tests
-    .filter((t) => !own.has(t.file) && importsOf(t.file, t.text).some(hits))
+    .filter((t) => !own.has(t.file) && entryImports(t).some(hits))
     .map((t) => t.file)
     .sort();
 }
@@ -100,28 +118,94 @@ export function importerTests(changed, tests) {
  * @param {number} [bound]
  * @param {Record<string, number>} [seconds]
  * @param {string[]} [exempt] files never bounded (a pure move's new paths)
+ * @param {{ file: string, text: string }[]} [modules] every non-test module and its text, for
+ *   the tests reaching a file through others (reachTests); none: its importers alone
  * @returns {{ tests: string[], dropped: number, skipped: string[] }} the kept tests, sorted,
  *   how many tests only a dropped file's importers named, and those past the bound
  */
-export function cappedImporters(changed, tests, cap, bound = Infinity, seconds = {}, exempt = []) {
+export function cappedImporters(
+  changed,
+  tests,
+  cap,
+  bound = Infinity,
+  seconds = {},
+  exempt = [],
+  modules = [],
+) {
   const own = new Set(changed);
   const kept = new Set();
   const gone = new Set();
   const past = new Set();
+  const whole = new Set();
   for (const f of changed) {
     const hits = importerTests([f], tests).filter((t) => !own.has(t));
     if (hits.length > cap) for (const h of hits) gone.add(h);
     else {
       const b = boundTests([f], hits, exempt.includes(f) ? Infinity : bound, seconds);
       for (const h of b.kept) kept.add(h);
-      for (const h of b.skipped) past.add(h);
+      const reach = reachTests(f, tests, modules).filter((t) => !own.has(t));
+      if (b.skipped.length)
+        for (const h of [...b.skipped, ...reach.filter((t) => !hits.includes(t))]) past.add(h);
+      else for (const h of reach) whole.add(h);
     }
   }
   return {
     tests: [...kept].sort(),
     dropped: [...gone].filter((t) => !kept.has(t)).length,
-    skipped: [...past].filter((t) => !kept.has(t) && !gone.has(t)).sort(),
+    skipped: [...past].filter((t) => !kept.has(t) && !gone.has(t) && !whole.has(t)).sort(),
   };
+}
+
+/**
+ * The tests reaching FILE through any chain of MODULES' relative imports (RISA-2628), its
+ * direct importers among them: what `vitest related` runs for it, read without Vitest.
+ * @param {string} file @param {{ file: string, text: string }[]} tests
+ * @param {{ file: string, text: string }[]} modules every non-test module and its text
+ * @returns {string[]} sorted
+ */
+export function reachTests(file, tests, modules) {
+  const reached = new Set([file]);
+  let frontier = [file];
+  while (frontier.length) {
+    frontier = importerTests(frontier, modules).filter((m) => !reached.has(m));
+    for (const m of frontier) reached.add(m);
+  }
+  return importerTests([...reached], tests);
+}
+
+/**
+ * NAMED (tests naming a changed script or importing a deleted module) within BOUND
+ * (RISA-2628): each changed module's importers among them bound on their own, as
+ * cappedImporters bounds a file's, so a deleted module keeps its tests beside a script's
+ * many; the rest (a script's tests) bound as one.
+ * @param {string[]} changed @param {string[]} named
+ * @param {{ file: string, text: string }[]} tests every test file and its text
+ * @param {number} bound @param {Record<string, number>} seconds
+ * @returns {{ kept: string[], skipped: string[] }} both sorted
+ */
+export function boundNamed(changed, named, tests, bound, seconds) {
+  const entries = tests.filter((t) => named.includes(t.file));
+  const kept = new Set();
+  const past = new Set();
+  const claimed = new Set();
+  const add = (/** @type {{ kept: string[], skipped: string[] }} */ b) => {
+    for (const t of b.kept) kept.add(t);
+    for (const t of b.skipped) past.add(t);
+  };
+  for (const f of changed.filter((c) => !TEST_FILE.test(c))) {
+    const hits = importerTests([f], entries);
+    for (const t of hits) claimed.add(t);
+    add(boundTests([f], hits, bound, seconds));
+  }
+  add(
+    boundTests(
+      changed,
+      named.filter((t) => !claimed.has(t)),
+      bound,
+      seconds,
+    ),
+  );
+  return { kept: [...kept].sort(), skipped: [...past].filter((t) => !kept.has(t)).sort() };
 }
 
 /** A test's path less its test suffix: loops/asks.test.mjs → loops/asks. @param {string} t */
@@ -150,14 +234,27 @@ export function boundTests(changed, tests, bound, seconds) {
   return { kept: [...own, ...rest.slice(0, room)].sort(), skipped: rest.slice(room).sort() };
 }
 
-/** REPO's ci/test-times.json files' seconds, or none. @param {string} repo @returns {Record<string, number>} */
+/**
+ * REPO's ci/test-times.json files' seconds, or none, said once on stderr (RISA-2628): with
+ * no table the bound keeps the first tests by name, not the cheapest.
+ * @param {string} repo @returns {Record<string, number>}
+ */
 function testSeconds(repo) {
+  const path = join(repo, "ci/test-times.json");
   try {
-    return JSON.parse(readFileSync(join(repo, "ci/test-times.json"), "utf8")).files ?? {};
-  } catch {
+    const files = JSON.parse(readFileSync(path, "utf8")).files;
+    if (files && typeof files === "object" && !Array.isArray(files)) return files;
+    throw new Error("it has no files table");
+  } catch (e) {
+    console.error(
+      `importer-tests: can't read ${path} (${e instanceof Error ? e.message : String(e)}): past the bound, a file keeps its own tests and the first of the rest by name, not the cheapest`,
+    );
     return {};
   }
 }
+
+/** A module's extension: what reachTests reads. */
+const MODULE = /\.[cm]?[jt]sx?$/;
 
 /** A file's extension, as a path names it: what makes a dotted token a path. */
 const EXTENSION = /\.(?:[cm]?[jt]sx?|d\.ts|sh|json|md|ya?ml|sql|html|css)$/;
@@ -315,22 +412,28 @@ function cli(repo, changed, cap, bound, named, exempt) {
     console.error(`importer-tests: can't list the test files in ${repo} (${ls.stderr.trim()})`);
     process.exit(2);
   }
-  /** @type {{ file: string, text: string }[]} */
-  const tests = [];
-  for (const file of ls.stdout.split("\0").filter((f) => TEST_FILE.test(f)))
-    try {
-      tests.push({ file, text: readFileSync(join(repo, file), "utf8") });
-    } catch {
-      // deleted in the working tree
-    }
+  const files = ls.stdout.split("\0");
+  /** @param {string[]} list @returns {{ file: string, text: string }[]} */
+  const read = (list) => {
+    const out = [];
+    for (const file of list)
+      try {
+        out.push({ file, text: readFileSync(join(repo, file), "utf8") });
+      } catch {
+        // deleted in the working tree
+      }
+    return out;
+  };
+  const tests = read(files.filter((f) => TEST_FILE.test(f)));
   if (cap === null) return console.log(importerTests(changed, tests).join(" "));
   if (bound === null) {
     const r = cappedImporters(changed, tests, cap);
     return console.log(`${r.tests.join(" ")}\n${r.dropped}`);
   }
   const seconds = testSeconds(repo);
-  const r = cappedImporters(changed, tests, cap, bound, seconds, exempt);
-  const n = boundTests(changed, named, exempt.length ? Infinity : bound, seconds);
+  const modules = read(files.filter((f) => MODULE.test(f) && !TEST_FILE.test(f)));
+  const r = cappedImporters(changed, tests, cap, bound, seconds, exempt, modules);
+  const n = boundNamed(changed, named, tests, exempt.length ? Infinity : bound, seconds);
   console.log([r.tests, [r.dropped], r.skipped, n.kept, n.skipped].map((l) => l.join(" ")).join("\n"));
 }
 

@@ -23,6 +23,7 @@ import {
   verdict,
   verdictLine,
   verdictText,
+  withTestTimes,
 } from "./codex-review.mjs";
 import { applyInMerge } from "./sync-changelog.mjs";
 import { tempDir } from "./test-temp.mjs";
@@ -491,6 +492,27 @@ describe("a clean verdict carried over dev merges", () => {
       });
       const mixed = commit({ "ci/test-times.json": '{"a.test.mjs":2}\n', "a.mjs": "x\n" }, "times and code");
       expect(checkDocs(pr(mixed, [reviewed, "completed"]))).toMatchObject({ state: "stale" });
+    });
+
+    // RISA-2392 reopen (m1423): a go, then a refresh and close docs; land's codeGo reads it so.
+    it("carries the code skeptic's go over refresh and docs commits, not over one adding a .mjs file", () => {
+      const go = (head, from = reviewed) =>
+        carryRefusal(repo, "dev", from, head, withTestTimes(docs), { overlap: true });
+      mkdirSync(join(repo, "ci"), { recursive: true });
+      commit({ "ci/test-times.json": '{"a.test.mjs":1}\n' }, "refresh times");
+      const closed = planCommit();
+      expect(go(closed)).toBeNull();
+      const both = commit(
+        { "ci/test-times.json": '{"a.test.mjs":2}\n', "notes.md": "n\n" },
+        "times and docs",
+      );
+      expect(go(both, closed)).toBeNull();
+      expect(go(both)).toBeNull();
+      const code = commit(
+        { "ci/test-times.json": '{"a.test.mjs":3}\n', "notes.md": "m\n", "a.mjs": "x\n" },
+        "code",
+      );
+      expect(go(code)).toMatch(/changes a\.mjs, not only docs$/);
     });
 
     it("isn't clean when a code file changed since too", () => {
