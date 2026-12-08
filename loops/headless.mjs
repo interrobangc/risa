@@ -53,13 +53,14 @@
 //       when the args carry one) under the current CLAUDE_CONFIG_DIR, polls
 //       `agents --json` every second for the row, reads its pid's start, and
 //       prints the record's fields as key=value lines (pid, started, sessionId,
-//       bgId, configDir, settingsFile). On failure it stops any session it saw
+//       bgId, configDir, launchId: the UUID it chose, which `--bg` may not keep as the
+//       sessionId, RISA-2577, settingsFile). On failure it stops any session it saw
 //       start and exits 1 with one line on stderr.
 //   node headless.mjs launch <name> --resume -- "<prompt>"
 //       for a dead headless record: only `claude --bg --resume <sessionId>
 //       "<prompt>"` under the record's configDir, the row matched by that
 //       sessionId; prints the new pid and started (and the record's sessionId,
-//       bgId, configDir, settingsFile, kept). Exit 1 as above, and for a live
+//       launchId, bgId, configDir, settingsFile, kept). Exit 1 as above, and for a live
 //       record or one that isn't headless.
 //   node headless.mjs stop <name>
 //       `claude stop <bgId>` under the record's configDir, then the record's
@@ -374,7 +375,9 @@ function launch(
     file,
     ...rest,
   ];
-  return { ...start(name, args, { sessionId, name: named ? undefined : display }, env), settingsFile: file };
+  // launchId: the id the env carries, which --bg may not keep (RISA-2577; heartbeat.mjs sessionPidFor).
+  const fields = start(name, args, { sessionId, name: named ? undefined : display }, env);
+  return { ...fields, launchId: sessionId, settingsFile: file };
 }
 
 /** A dead headless record woken with its saved options: `--bg --resume <id> "<prompt>"` only. */
@@ -397,6 +400,7 @@ function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
     pid: fields.pid,
     started: fields.started,
     sessionId: record.sessionId,
+    launchId: record.launchId,
     bgId: record.bgId ?? fields.bgId,
     configDir: record.configDir ?? fields.configDir,
     settingsFile: record.settingsFile,
