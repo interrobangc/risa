@@ -25,7 +25,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CONTEXT = join(HERE, "context.mjs");
 const CLI = join(HERE, "message.mjs");
 const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
-// The backlog session's pid: past any pid the OS hands out, so it is never live.
+// The backlog session's pid: past any pid the OS hands out, so it is never live. A test
+// that waits as the backlog session gives it a live one: an ended session's wait stops
+// (RISA-2744).
 const PID = 99_999_999;
 const from = { project: "harbor", machine: "test-machine", session: null };
 
@@ -118,8 +120,10 @@ describe("with a live coordinator", () => {
   it("messages --wait as the main backlog session keeps waiting, taking nothing; as the coordinator it prints and delivers", () => {
     const s = setup();
     const live = liveProcess();
+    const backlog = liveProcess();
     try {
       s.write("coordinator", "coordinator", live.pid);
+      s.write("backlog", "backlog", backlog.pid);
       s.send("already here");
       const r = wait(s, "backlog", 2);
       expect(r.error?.code).toBe("ETIMEDOUT");
@@ -131,13 +135,16 @@ describe("with a live coordinator", () => {
       expect(s.delivered()).toEqual(["m1"]);
     } finally {
       live.stop();
+      backlog.stop();
     }
   });
 
   it("a backlog session's wait begun before the coordinator came up leaves the batch and takes mail to the backlog", () => {
     const s = setup();
     const live = liveProcess();
+    const backlog = liveProcess();
     try {
+      s.write("backlog", "backlog", backlog.pid);
       // The wait starts with no coordinator record; a second later the record, then a
       // project message, then one to the backlog's own folder, which ends the wait.
       const create = `import { createMessage } from ${JSON.stringify(MESSAGES)};
@@ -172,6 +179,7 @@ echo "exit $?"`;
       expect(s.delivered()).toEqual([]);
     } finally {
       live.stop();
+      backlog.stop();
     }
   });
 
@@ -266,12 +274,18 @@ describe("with the coordinator's record dead", () => {
 
   it("messages --wait as the backlog session prints and delivers as today", () => {
     const s = setup();
-    s.write("coordinator", "coordinator", PID);
-    s.send("hello");
-    const r = wait(s, "backlog");
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}hello$/m);
-    expect(s.delivered()).toEqual(["m1"]);
+    const backlog = liveProcess();
+    try {
+      s.write("coordinator", "coordinator", PID);
+      s.write("backlog", "backlog", backlog.pid);
+      s.send("hello");
+      const r = wait(s, "backlog");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}hello$/m);
+      expect(s.delivered()).toEqual(["m1"]);
+    } finally {
+      backlog.stop();
+    }
   });
 
   it("with a live tender, the backlog session's hook delivers a fresh report as today", () => {
