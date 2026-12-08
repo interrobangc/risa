@@ -18,7 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
 
-import { carryRefusal, TEST_TIMES, withTestTimes } from "../codex-review.mjs";
+import { CONTEXT_MAP, carryReport, TEST_TIMES, withTestTimes } from "../codex-review.mjs";
 import { toolCmd } from "../config.mjs";
 import { checkRecord, codeRound, getRecord, listRecords } from "../skeptics.mjs";
 
@@ -101,7 +101,8 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
 /**
  * A topic wave's code review on TIP: the topic's code records, newest first, give the
  * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
- * TRUNK merges and commits changing only docs or ci/test-times.json since, the code diff
+ * TRUNK merges and commits changing only docs, ci/test-times.json or docs/context-map.json
+ * since (a map the carry took is named in the line: RISA-2711), the code diff
  * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606), so an older go
  * never carries past a newer blockers. A go or override passes; blockers or no record
  * refuses, naming the
@@ -125,6 +126,7 @@ export function codeGo(
   const carries = withTestTimes(docs);
   let found: any = null;
   let carried: string | null = null;
+  let tookMap = false;
   for (const r of records) {
     if (r.tip === tip) {
       found = r;
@@ -132,15 +134,19 @@ export function codeGo(
     }
     // Any verdict carries: a newer blockers on an older tip stops the walk before an
     // older go could carry past it.
-    if (!carryRefusal(repo, trunk, r.tip, tip, carries, { overlap: true })) {
-      [found, carried] = [r, r.tip];
+    const seen = carryReport(repo, trunk, r.tip, tip, carries, { overlap: true });
+    if (!seen.why) {
+      [found, carried, tookMap] = [r, r.tip, seen.map];
       break;
     }
   }
-  const since =
-    carried && refreshedTimes(repo, trunk, carried, tip)
-      ? `only trunk merges, docs and a ${TEST_TIMES} refresh`
-      : "only trunk merges and docs";
+  const took = [
+    carried && refreshedTimes(repo, trunk, carried, tip) && `a ${TEST_TIMES} refresh`,
+    tookMap && CONTEXT_MAP,
+  ].filter(Boolean);
+  const since = took.length
+    ? `only trunk merges, docs and ${took.join(" and ")}`
+    : "only trunk merges and docs";
   const from = carried ? `, carried from ${short(carried)}: ${since} since` : "";
   if (found?.verdict === "go")
     return { ok: true, record: found, line: `code review: go on ${short(tip)} (${found.id})${from}` };

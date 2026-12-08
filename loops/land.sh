@@ -452,7 +452,10 @@ plan_finish() {
 # above none), from a clean worktree at the branch's tip, at most LAND_SYNC_MAX times
 # a landing; else, or on a merge that stops, the drift refusal. On the PR path the
 # branch goes to origin (never forced), and a
-# landing past its PR check reads the PR again (pr_ready).
+# landing past its PR check reads the PR again (pr_ready). A landing past its code
+# gate reads it again on the synced tip (code_gate), so a go that won't carry there
+# refuses, naming the round to run, before the gate requests a CI run, never after a
+# green one (RISA-2707, RISA-2711).
 LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
 # land_again → how a sync-and-retry hint ends: on the PR path the synced tip must
 # reach the PR and get its review first, or the next land refuses on a stale PR
@@ -491,6 +494,7 @@ land_sync() {
     }
   fi
   [[ -z ${pr_read:-} ]] || { sync_reread=1; pr_ready; sync_reread=""; }
+  [[ -z ${code_gate_read:-} ]] || code_gate
 }
 
 # land_fence → the landing check (landing/land-fence.ts): its refusal, unless --force
@@ -1786,8 +1790,11 @@ code_gated() {
 # else it refuses, cause code-review. Read afresh on every call, never cached by tip:
 # skeptic_report's call at the pre-merge point sees a sync's new tip, and a blockers
 # recorded for the same tip while the landing waited in the queue or CI (RISA-2247).
-# A report line is added once, however many calls pass.
+# A report line is added once, however many calls pass. Once called, land_sync calls
+# it again on the synced tip (code_gate_read).
+code_gate_read=""
 code_gate() {
+  code_gate_read=1
   code_gated || return 0
   local tip out rc=0 unread=""
   tip=$(git -C "$main" rev-parse "$branch")
