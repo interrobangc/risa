@@ -60,7 +60,7 @@ import { span } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
 import { claudeAccount, claudeState } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
-import { KEPT_KINDS } from "./dispatch/keep-alive.mjs";
+import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./dispatch/keep-alive.mjs";
 import { loadMachineConfig, usageLinesOf } from "./machine.mjs";
 import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "./usage.mjs";
 
@@ -575,10 +575,11 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
 /**
  * @typedef {{ account: string, from?: string | null, at?: string | number | null }} SwapState
  *   the state file's (account.mjs): the account moved to, the one moved from, when
- * @typedef {{ holding: boolean, why: string, held: string[], old: Record<string, string | null>,
+ * @typedef {{ holding: boolean, why: string, held: string[], kept: string[], old: Record<string, string | null>,
  *   actions: LimitAction[] }} SwapStep
- *   held: the managed prd/plan sessions and headless slices still on the old account; old: each session found on
- *   the old account, its reading's account (the stall mark keeps it)
+ *   held: the managed prd/plan sessions and headless slices still on the old account; kept: the
+ *   dispatcher-kept coordinator and tender on it (ended past the grace, never holding the tick); old: each
+ *   session found on the old account, its reading's account (the stall mark keeps it)
  */
 
 /**
@@ -590,7 +591,9 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
  * current account, since the folder is chosen at open (so a reopened session is never ended
  * again). The managed prd/plan ones, and the headless slices, hold the tick (no start, plan or reopen); past GRACEMS
  * after the swap's `at` each is ended as limitActions ends one (`end`, then `kill` ENDWAITMS
- * after its `swap` mark), one running a landing waiting for it. Backlog, inbox, side and
+ * after its `swap` mark), one running a landing waiting for it. A managed coordinator or tender
+ * (the keep-alive's) is ended the same way past the grace, without holding the tick: the
+ * keep-alive reopens it on the current account (RISA-2574). Backlog, inbox, side and
  * hand-opened ones are one report, once per swap (REPORTED: those already named), past the
  * grace; never ended. Pure.
  * @param {{ sessions: LimitSession[], landing?: Set<string>,
@@ -618,6 +621,8 @@ export function swapActions({
   const actions = [];
   /** @type {LimitSession[]} */
   const held = [];
+  /** @type {LimitSession[]} */
+  const kept = [];
   /** @type {string[]} */
   const told = [];
   /** @type {Record<string, string | null>} */
@@ -641,6 +646,7 @@ export function swapActions({
     if (kind === "slice") held.push(s);
     else if (!s.managed || KEPT_KINDS.includes(s.kind ?? s.name)) told.push(s.name);
     else if (kind === "prd" || kind === "plan") held.push(s);
+    else if (kind === COORDINATOR_KIND || kind === TENDER_KIND) kept.push(s);
   }
   const from = swap.from ?? "the old account";
   const at = timeOf(swap.at ?? null);
@@ -648,7 +654,7 @@ export function swapActions({
   const due = at === null ? now : at + graceMs;
   const past = now >= due;
   if (past)
-    for (const s of held) {
+    for (const s of [...held, ...kept]) {
       if (landing.has(s.name)) {
         actions.push({ type: "wait", session: s.name, why: "it runs a landing: ended once that finishes" });
         continue;
@@ -678,7 +684,7 @@ export function swapActions({
           : `ended at ${clock(due, now, timeZone)} unless handed off first`
       })`
     : "";
-  return { holding: names.length > 0, why, held: names, old, actions };
+  return { holding: names.length > 0, why, held: names, kept: kept.map((s) => s.name), old, actions };
 }
 
 /** The drain state from the readings in DIR, for scripts, at the lines read now (drainSettings). */
