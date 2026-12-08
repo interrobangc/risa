@@ -829,8 +829,10 @@ export function trustFolder(dir, { main, state }) {
     real = realpathSync(dir);
     root = realpathSync(main);
     if (!sibling("./config.mjs")?.configIn(root)) return null;
-  } catch {
-    return null;
+  } catch (e) {
+    // configIn answers null for an unconfigured repo: only a real fault lands here (two project
+    // configs, a folder that can't be resolved), said aloud as a failed write is.
+    return `couldn't record ${real ?? dir} trusted in ${state}: ${e instanceof Error ? e.message : String(e)}`;
   }
   if (real !== root && dirname(real) !== join(root, ".loops")) return null;
   if (!existsSync(state)) return null;
