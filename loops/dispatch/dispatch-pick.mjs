@@ -71,7 +71,9 @@
 //      nothing runnable, its waiting items all left for running topics' hot files. The pick can't
 //      know an item's files (the orchestrator reads them), so the dispatcher remembers instead
 //      (standingMemory): it stays parked while every topic that held hot files at its start still
-//      runs and no new item is filed; its reason names those topics. Nor does one whose waiting
+//      runs and no new item is filed; its reason names those topics. One that closed with
+//      nothing runnable while no topic held hot files (its items waiting on the user or a CI
+//      diagnostic no declared wait names, RISA-2630) stays parked until a new item or a wave go. Nor does one whose waiting
 //      items all wait outside it (RISA-1972): each named by a live declared wait (facts.waited, a
 //      CI run's or a command's: `job watch --note <id>`); the wave minimum counts only the rest.
 //   6. A `to-write` topic with waiting items, a `replan` one (flagged
@@ -312,8 +314,8 @@ export function runningTopics(facts) {
 
 /**
  * What the dispatcher remembers of starting standing TOPIC (RISA-1569): its waiting items' ids
- * and the other running topics with hot files. Null when it isn't standing or none of those runs:
- * then no item of it can wait on a hot file.
+ * and the other running topics with hot files, `by: []` when none runs (RISA-2630: its items may
+ * still wait on the user or a CI run no declared wait names). Null when it isn't standing.
  * @param {PickFacts} facts the facts the pick started it on @param {string} topic @returns {StandingRun | null}
  */
 export function standingRun(facts, topic) {
@@ -322,7 +324,6 @@ export function standingRun(facts, topic) {
   if (!row?.flags?.includes("standing") || !row.waitingIds) return null;
   const running = runningTopics(facts);
   const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && (r.hot ?? []).some(Boolean));
-  if (!by.length) return null;
   return {
     items: [...row.waitingIds],
     by: by.map((r) => r.topic),
@@ -334,9 +335,10 @@ export function standingRun(facts, topic) {
  * The dispatcher's memory of its standing starts, brought up to FACTS (RISA-1569): RUNS (topic →
  * StandingRun) as they stay, and the parked ones the pick reads. A run whose prd/ worktree is
  * still there stays as it is. One whose worktree is gone is parked when it closed with nothing
- * runnable: the same items waiting, none claimed or new, and every `by` topic still running. A
- * parked one stays parked while every `by` topic runs and no new item is filed; anything else
- * is forgotten, so the next start is the pick's as before.
+ * runnable: the same items waiting, none claimed or new, and every `by` topic still running (none
+ * held hot files: `by` empty, RISA-2630). A parked one stays parked while every `by` topic runs
+ * and no new item is filed; anything else is forgotten, so the next start is the pick's as before.
+ * A wave go starts a parked one with `by` empty (parkedBlock); the start's run replaces it.
  * @param {Record<string, StandingRun>} runs @param {PickFacts} facts
  * @returns {{ runs: Record<string, StandingRun>, parked: Record<string, StandingRun> }}
  */
@@ -360,7 +362,7 @@ export function standingMemory(runs = {}, facts) {
     }
     const row = (facts.rows ?? []).find((r) => r.topic === topic);
     const ids = row?.waitingIds;
-    if (!row || !ids?.length || !run.by.length || !run.by.every((t) => running.has(t))) continue;
+    if (!row || !ids?.length || !run.by.every((t) => running.has(t))) continue;
     const had = new Set(run.items);
     if (!ids.every((id) => had.has(id))) continue;
     if (!run.parked && ids.length !== had.size) continue;
@@ -372,16 +374,37 @@ export function standingMemory(runs = {}, facts) {
 /**
  * The topics PARKED standing ROW waits on (RISA-1569), or null when it may start: none recorded,
  * a `by` topic no longer running, or a waiting item it didn't have (a new one; with no ids, more
- * waiting than it had).
- * @param {PickRow} row @param {StandingRun | undefined} run @param {Set<string>} running @returns {string[] | null}
+ * waiting than it had). An empty list: it closed with nothing runnable and no topic held hot
+ * files (RISA-2630), so only a new item or a wave go (GO) starts it.
+ * @param {PickRow} row @param {StandingRun | undefined} run @param {Set<string>} running
+ * @param {unknown} [go] the row's wave go (facts.waveGo[topic]) @returns {string[] | null}
  */
-export function parkedBlock(row, run, running) {
-  if (!run?.parked || !(row.flags ?? []).includes("standing") || !run.by.length) return null;
+export function parkedBlock(row, run, running, go) {
+  if (!run?.parked || !(row.flags ?? []).includes("standing")) return null;
+  if (!run.by.length && go) return null;
   if (!run.by.every((t) => running.has(t))) return null;
   const had = new Set(run.items);
   const fresh = row.waitingIds ? row.waitingIds.some((id) => !had.has(id)) : (row.waiting ?? 0) > had.size;
   return fresh ? null : run.by;
 }
+
+/**
+ * Whether TOPIC's wave go is what starts it (RISA-2630): parked with nothing runnable and no
+ * topic holding hot files, no new item since. Its start spends the go, or each close would
+ * start it again. @param {PickFacts} facts @param {string} topic
+ */
+export function goUnparks(facts, topic) {
+  const row = (facts.rows ?? []).find((r) => r.topic === topic);
+  const by = row ? parkedBlock(row, facts.parked?.[topic], runningTopics(facts)) : null;
+  return !!by && !by.length && !!facts.waveGo?.[topic];
+}
+
+/**
+ * The reason a standing ROW parked with no topic holding hot files gives (RISA-2630): its N
+ * waiting items unchanged since it closed. @param {PickRow} row @param {number} n
+ */
+const closedParked = (row, n) =>
+  `parked: it closed with nothing runnable (${n} item${n === 1 ? "" : "s"} unchanged since); a new item or \`${toolCmd.prd} dispatch --wave-go ${row.topic}\` starts it`;
 
 /**
  * Whether TOPIC's start is the coordinator's order (RISA-2257): its wave go (`dispatch
@@ -400,9 +423,17 @@ export function parkTells(facts) {
   const running = runningTopics(facts);
   return (facts.rows ?? []).flatMap((r) => {
     const run = facts.parked?.[r.topic];
-    const by = parkedBlock(r, run, running);
+    const by = parkedBlock(r, run, running, facts.waveGo?.[r.topic]);
     if (!by || !(run?.coordinator || coordinatorOrdered(facts, r.topic))) return [];
     const n = r.waiting ?? run?.items.length ?? 0;
+    if (!by.length)
+      return [
+        {
+          key: `park:${r.topic}`,
+          topic: r.topic,
+          text: `Your order to start ${r.topic} is ${closedParked(r, n)}.`,
+        },
+      ];
     const ending = by.length === 1 ? `${by[0]} ending` : "one of them ending";
     const rm = by.map((t) => `\`${toolCmd.prd} rm ${t}\` if ${t} is held with nothing of its own`).join("; ");
     return [
@@ -682,7 +713,9 @@ export function pick(facts) {
         .filter((t) => flags(byTopic.get(t)).includes("hold"))
         .map((t) => ` (held: \`risa rm ${t}\` frees its hot files, its hold kept)`)
         .join("");
-    const by = parkedBlock(r, facts.parked?.[r.topic], running);
+    const run = facts.parked?.[r.topic];
+    const by = parkedBlock(r, run, running, facts.waveGo?.[r.topic]);
+    if (by && !by.length) return closedParked(r, r.waiting ?? run?.items.length ?? 0);
     if (by) {
       const n = r.waiting ?? 0;
       return `parked: its ${n} waiting item${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} on ${by.join(", ")}'s hot files (it closed with nothing runnable; a new item or ${by.length === 1 ? `${by[0]} ending` : "one of them ending"} starts it)${heldNote(by)}`;

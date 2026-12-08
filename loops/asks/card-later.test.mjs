@@ -1,9 +1,9 @@
-// card-later.mjs (RISA-2333): a card's "Later, if you want it" field read, and filed into its
+// asks/card-later.ts (RISA-2333): a card's "Later, if you want it" field read, and filed into its
 // held follow-on row through a fake backlog command that records each call.
 import { describe, expect, it } from "vitest";
 
-import { CHECKPOINT_MARKER } from "../backlog/registry.mjs";
-import { fileLater, followOnRow, laterOf } from "./card-later.mjs";
+import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
+import { fileLater, followOnRow, laterOf } from "./card-later.ts";
 
 // The shape of a real card (fictional topic and items).
 const CARD = `Problem: the lamps have no rules.

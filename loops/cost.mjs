@@ -18,7 +18,7 @@
 //   node loops/cost.mjs report --items [--since <date>] [--until <date>] [--json]
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature,
 //     hotfix, side, standing-session), the velocity review (items per working lane-hour,
-//     lane-hours.mjs) and a total (cost-items.mjs): the same rows, the trunk's landings
+//     cost/lane-hours.ts) and a total (cost-items.mjs): the same rows, the trunk's landings
 //     and the registry's kinds; then a line per topic, its weighted spend beside its test
 //     churn (cost-churn.mjs, from this machine's run log and check log: RISA_RUN_LOG,
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
@@ -84,7 +84,7 @@ import {
 } from "./cost-items.mjs";
 import { churnByTopic } from "./cost-churn.mjs";
 import { runLogPath } from "./run-log.mjs";
-import { laneHours } from "./lane-hours.mjs";
+import { laneHours } from "./cost/lane-hours.ts";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.mjs";

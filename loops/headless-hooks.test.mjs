@@ -90,6 +90,12 @@ describe("sessionPidFor", () => {
     expect(sessionPidFor({ RISA_SESSION_ID: SESSION_ID }, { ...rec, headless: undefined }, input)).toBeNull();
     expect(sessionPidFor({ RISA_SESSION_ID: SESSION_ID }, null, input)).toBeNull();
     expect(sessionPidFor({}, rec, JSON.stringify(input))).toBeNull();
+    // RISA-2577: --bg gave the session another id than the launcher's (the env's, launchId).
+    const bgRec = { ...rec, sessionId: OTHER_ID, launchId: SESSION_ID };
+    expect(sessionPidFor({ RISA_SESSION_ID: SESSION_ID }, bgRec, { session_id: OTHER_ID })).toBe(PID);
+    expect(sessionPidFor({ RISA_SESSION_ID: SESSION_ID }, bgRec, input)).toBe(PID);
+    expect(sessionPidFor({ RISA_SESSION_ID: OTHER_ID }, bgRec, { session_id: OTHER_ID })).toBeNull();
+    expect(sessionPidFor({ RISA_SESSION_ID: SESSION_ID }, bgRec, { session_id: "copy" })).toBeNull();
   });
 });
 

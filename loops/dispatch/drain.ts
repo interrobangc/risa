@@ -100,6 +100,19 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
 }
 
 /**
+ * The account state file's `at` (account.mjs), read now: null with none, or no account.mjs. The
+ * keep-alive compares it before an open (keep-alive.mjs keepOpenStale, RISA-2574).
+ */
+export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
+  try {
+    const mod: typeof AccountModule = requireHere("./account.mjs");
+    return mod.readAccountState(mod.accountStatePath(env))?.at ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The automatic swap's facts and decision (account.mjs autoSwapDecision): each account's
  * merged reading (through host.mjs accountKey) and its own plan's drain line; null without
  * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
@@ -520,6 +533,12 @@ function swapStep(
       } catch (e) {
         marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
       }
+      // A kept coordinator or tender: its keep-alive entry says the swap ended it, so its end
+      // is no quick death and the keep-alive reopens it on the current account (RISA-2574).
+      if (swap.step.kept.includes(a.session))
+        updateState(p.state, (s) => {
+          s.keepAlive = { ...s.keepAlive, [a.session]: { ...s.keepAlive?.[a.session], swapped: now } };
+        });
       const sent = endSession(p, env, {
         name: a.session,
         pid: a.pid,

@@ -3,20 +3,20 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MAP_PATH } from "./context-map.mjs";
-import { crossImports, reportLines } from "./context-report.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { MAP_PATH } from "../context-map.mjs";
+import { crossImports, reportLines } from "./context-report.ts";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
-const SCRIPT = join(import.meta.dirname, "context-report.mjs");
+const SCRIPT = join(import.meta.dirname, "context-report.ts");
 
-/** @param {Record<string, string[]>} byName @returns {import("./context-map.mjs").ContextMap} */
+/** @param {Record<string, string[]>} byName @returns {import("../context-map.mjs").ContextMap} */
 const mapOf = (byName) => ({
   contexts: Object.entries(byName).map(([name, modules]) => ({ name, purpose: `${name} things`, modules })),
 });
 
 /**
  * A git repo holding MAP (at MAP_PATH) and FILES (path to text), untracked.
- * @param {import("./context-map.mjs").ContextMap} map
+ * @param {import("../context-map.mjs").ContextMap} map
  * @param {Record<string, string>} files
  */
 const repoWith = (map, files) => {

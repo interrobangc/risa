@@ -19,7 +19,6 @@ import { tell } from "./dispatch/job-watch.ts";
 import { newRecord, writeRecord } from "./job.mjs";
 import { declare } from "./job-watch-rules.mjs";
 import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.mjs";
-import { YIELD_LINE } from "./message.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -77,11 +76,11 @@ const hook = (s, name, pid) =>
     env: { ...s.env, RISA_SESSION_NAME: name, RISA_SESSION_PID: String(pid) },
   });
 
-/** `messages --wait` run as NAME, on a mailbox with a message already waiting. */
-const wait = (s, name) =>
+/** `messages --wait` run as NAME, on a mailbox with a message already waiting (LIMIT seconds). */
+const wait = (s, name, limit = 30) =>
   runGroup("node", [CLI, "messages", "--wait", "--main", s.root], {
     encoding: "utf8",
-    limit: 30,
+    limit,
     env: { ...s.env, RISA_SESSION_NAME: name },
   });
 
@@ -116,15 +115,15 @@ describe("with a live coordinator", () => {
     }
   });
 
-  it("messages --wait as the main backlog session exits 0 with the line; as the coordinator it prints and delivers", () => {
+  it("messages --wait as the main backlog session keeps waiting, taking nothing; as the coordinator it prints and delivers", () => {
     const s = setup();
     const live = liveProcess();
     try {
       s.write("coordinator", "coordinator", live.pid);
       s.send("already here");
-      const r = wait(s, "backlog");
-      expect(r.status).toBe(0);
-      expect(r.stdout.trim()).toBe(YIELD_LINE);
+      const r = wait(s, "backlog", 2);
+      expect(r.error?.code).toBe("ETIMEDOUT");
+      expect(r.stdout).toBe("");
       expect(s.delivered()).toEqual([]);
       const c = wait(s, "coordinator");
       expect(c.status).toBe(0);
@@ -135,13 +134,15 @@ describe("with a live coordinator", () => {
     }
   });
 
-  it("a backlog session's wait begun before the coordinator came up yields instead of taking the batch", () => {
+  it("a backlog session's wait begun before the coordinator came up leaves the batch and takes mail to the backlog", () => {
     const s = setup();
     const live = liveProcess();
     try {
-      // The wait starts with no coordinator record; a second later the record, then a message.
+      // The wait starts with no coordinator record; a second later the record, then a
+      // project message, then one to the backlog's own folder, which ends the wait.
       const create = `import { createMessage } from ${JSON.stringify(MESSAGES)};
-createMessage(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" });`;
+createMessage(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" });
+createMessage(process.env.WAIT_OWN, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "for the backlog" });`;
       const script = `node "$WAIT_CLI" messages --wait --main "$WAIT_MAIN" &
 w=$!
 sleep 1
@@ -158,12 +159,13 @@ echo "exit $?"`;
           WAIT_CLI: CLI,
           WAIT_MAIN: s.root,
           WAIT_BOX: s.box,
+          WAIT_OWN: backlogMailbox(s.root),
           WAIT_RECORD: s.record("coordinator", "coordinator", live.pid),
           WAIT_CREATE: create,
         },
       });
       expect(r.stderr).toBe("");
-      expect(r.stdout).toContain(YIELD_LINE);
+      expect(r.stdout).toContain("for the backlog");
       expect(r.stdout).not.toContain("the tide is in");
       expect(r.stdout).toMatch(/^exit 0$/m);
       expect(listMessages(s.box)).toHaveLength(1);
@@ -268,7 +270,6 @@ describe("with the coordinator's record dead", () => {
     s.send("hello");
     const r = wait(s, "backlog");
     expect(r.status).toBe(0);
-    expect(r.stdout).not.toContain(YIELD_LINE);
     expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}hello$/m);
     expect(s.delivered()).toEqual(["m1"]);
   });
@@ -367,7 +368,6 @@ describe("the backlog session's own folder", () => {
       // The backlog session's wait takes its own, no yield line, and it is done.
       const w = wait(s, "backlog");
       expect(w.status).toBe(0);
-      expect(w.stdout).not.toContain(YIELD_LINE);
       expect(w.stdout).toContain("item 12 is triaged");
       expect(listMessages(own)).toEqual([]);
     } finally {
@@ -489,7 +489,6 @@ describe("a send from a session the backlog session owns", () => {
       expect(noteOf(hook(s, "coordinator", coord.pid))).not.toContain("the side check passed");
       const w = wait(s, "backlog");
       expect(w.status).toBe(0);
-      expect(w.stdout).not.toContain(YIELD_LINE);
       expect(w.stdout).toContain("the side check passed");
       expect(listMessages(own)).toEqual([]);
     } finally {

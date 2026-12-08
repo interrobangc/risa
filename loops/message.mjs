@@ -48,11 +48,13 @@
 // queued, exit 0, while the hub can't serve). --wait
 // watches the mailbox folder and reads it on each change and every 15 s; where the
 // watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either).
-// While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the mailbox's
-// one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
-// `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main
-// checkout's .loops/.sessions) prints YIELD_LINE and exits 0, marking nothing delivered,
-// at its start and again before it takes each batch (agent-roles). The other side of that
+// While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the project
+// mailbox's one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
+// `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main checkout's
+// .loops/.sessions) takes a project batch only while no coordinator is live, checked before
+// each batch; else it keeps waiting on its own folder, marking the project's nothing, and
+// never returns for the coordinator alone (RISA-2616: it used to exit at once, so mail to
+// the backlog woke nothing). Every session kind keeps its wait from its start. The other side of that
 // rule: `messages --wait` run as the coordinator (RISA_SESSION_NAME `coordinator`) takes a
 // batch only while coordinatorLiveIn holds; else it keeps waiting, marking nothing, so the
 // backlog session, the reader then, gets each message. Without it, a coordinator whose
@@ -65,12 +67,14 @@
 // session included, whose record's owner is `backlog`, or a backlog task session), files there while the main backlog session is live (coordinator.mjs
 // backlogLiveIn), not in the project mailbox the coordinator reads; a report (isReport,
 // `risa report`'s send) never does: the tender and the coordinator read it there. `messages --wait` run
-// as the main backlog session reads that folder first: a message there is printed, never
-// yielded, and stamped delivered and done at once (no `--done` id: `messages --done`
-// marks the project mailbox's alone). The listing reads the project mailbox only.
+// as the main backlog session reads that folder first, coordinator live or not: a message
+// there is printed and stamped delivered and done at once. The main backlog session's
+// listing reads both, the project mailbox's then its own folder's undone ones, and its
+// `--done` marks the project mailbox's message of that id, else its own folder's (a peer's
+// message filed there by a CLI send with no `--to`, RISA-2573, that no wait took yet).
 //
 // While a coordinator and a tender are both live (coordinatorLiveIn, and asks.mjs
-// tenderLive over the `tender` record, both from the records folder yieldTest reads), a
+// tenderLive over the `tender` record, both from the records folder sessionsDirOf names), a
 // report message under its window (messages.mjs leftToTender; REPORT_MIN minutes,
 // RISA_REPORT_MIN overrides it here) is the tender's (agent-roles-tender): the listing and
 // its --json leave it out, marking nothing, and the plain listing ends with `<n> reports
@@ -91,14 +95,18 @@
 // whichever machine runs the session to pick up (no store: refused).
 //
 // The caller's mailbox (readerOf; direct-messaging): `messages`, `--wait` and `--done` read
-// the mailbox RISA_SESSION_NAME names: `backlog` the rules above (its own folder, then the
+// the mailbox the caller's session names (callerSession: RISA_SESSION_NAME, else RISA_SESSION,
+// else the one live record of its checkout, so a hotfix's worktree reads its own; RISA-2624),
+// and so does a send's `from.session`; a reply to an own-project message with no sending
+// session is refused, never filed for the backlog: `backlog` the rules above (its own folder, then the
 // project mailbox), `coordinator`, `tender` (the reports it files) or no name the project mailbox, any other name its own
 // (messages.mjs sessionMailbox), never the project's. A watch prints each undone message
 // once per session: those not yet shown to it (messages.mjs isShownTo, by the session's
 // record name and `started`), stamping them shown (markShown); one shown and still undone
 // is not printed again, so a re-armed watch waits, and a later session is shown it again.
 // With no session record a watch takes the undelivered ones, as before.
-import { mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
@@ -568,7 +576,7 @@ const beforeCutover = (what) =>
  */
 export function findForReply(main, id, env) {
   const { dir } = readerOf(main, /** @type {NodeJS.ProcessEnv} */ (env));
-  const name = env.RISA_SESSION_NAME || "";
+  const name = callerSession(main, env) || "";
   const own = isSessionName(name) ? sessionMailbox(main, name, env) : null;
   const dirs = own && resolve(own) !== resolve(dir) ? [dir, own] : [dir];
   const found = dirs.flatMap((d) => {
@@ -621,6 +629,13 @@ export function reply({ main, id, text, session = null, env = process.env, ...hu
     const project = m.from?.project;
     if (typeof project !== "string" || !project)
       throw new MessageError(`not sent: ${id} names no sending project to reply to`);
+    // One of the own project's with no sending session: send would file it as a note to the
+    // own project (the backlog's folder, from the coordinator: toBacklog), never to its sender
+    // (RISA-2624).
+    if (!m.from?.session && project === gather(main, env).self)
+      throw new MessageError(
+        `not sent: ${id} names no sending session; answer it with \`${toolCmd.prd} message ${project} --to <session> "<text>"\``,
+      );
     const addressed = m.from?.session;
     const to =
       typeof addressed === "string" && isSessionName(addressed) && !NOT_SESSIONS.has(addressed)
@@ -940,6 +955,55 @@ function parse(argv, valued, flags = []) {
 const sessionsDirOf = (/** @type {string} */ main, /** @type {NodeJS.ProcessEnv} */ env) =>
   env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
 
+/** The sessions a checkout's records never stand for by their `dir` alone: the main checkout's own. */
+const MAIN_SESSIONS = new Set(["backlog", "coordinator", "tender"]);
+
+/** PATH resolved through links, or null when it doesn't exist. @param {string} path */
+function real(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The caller's session (RISA-2624): RISA_SESSION_NAME, else RISA_SESSION, else the one live
+ * record (MAIN's records folder, sessionsDirOf) whose `dir` is CWD's checkout top, when
+ * exactly one is and it isn't `backlog`, `coordinator` or `tender`; else null. A hotfix
+ * session runs without RISA_SESSION_NAME (session.sh sets it only for kinds with hooks), so
+ * its sends name it and its reads take its own folder by its worktree.
+ * @param {string} main @param {Record<string, string | undefined>} env @param {string} [cwd]
+ * @returns {string | null}
+ */
+export function callerSession(main, env, cwd = process.cwd()) {
+  const named = env.RISA_SESSION_NAME || env.RISA_SESSION || "";
+  if (named) return named;
+  const withDir = readRecords(sessionsDirOf(main, /** @type {NodeJS.ProcessEnv} */ (env))).filter(
+    (r) => typeof r.record?.dir === "string" && r.record.dir,
+  );
+  if (!withDir.length) return null;
+  let top;
+  try {
+    top = execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+  const here = real(top);
+  if (!here) return null;
+  const now = Date.now();
+  const matches = withDir.filter(({ record }) => {
+    if (real(/** @type {string} */ (record.dir)) !== here) return false;
+    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
+    return isLive(record, proc, now);
+  });
+  if (matches.length !== 1 || MAIN_SESSIONS.has(matches[0].name)) return null;
+  return matches[0].name;
+}
+
 /**
  * Whether a tender is live in the records folder DIR: asks.mjs tenderLive over its
  * `tender` record alone (one process lookup); unreadable: none.
@@ -984,9 +1048,6 @@ export function heldReports(list, main, env, now = Date.now()) {
 /** The plain listing's closing line for N held reports. @param {number} n */
 export const heldLine = (n) => `${n} reports with the tender`;
 
-/** What `messages --wait` prints, as the main backlog session, while a coordinator is live. */
-export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live)";
-
 /**
  * The sessions whose mail is the project mailbox's: the backlog session and the coordinator
  * read it, and the tender marks done there the reports it files (tend.mjs).
@@ -994,35 +1055,34 @@ export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live
 const PROJECT_READERS = new Set(["backlog", "coordinator", "tender"]);
 
 /**
- * The caller's mailbox, from RISA_SESSION_NAME: `dir` the one it reads and marks done in
+ * The caller's mailbox, from its session (callerSession): `dir` the one it reads and marks done in
  * (`backlog`, `coordinator`, `tender` or no name: the project mailbox; any other: its own,
  * sessionMailbox), `who` the session a watch stamps shown (its name and its record's
  * `started`; null with no name or no record).
- * @param {string} main @param {NodeJS.ProcessEnv} env
+ * @param {string} main @param {NodeJS.ProcessEnv} env @param {string} [cwd]
  * @returns {{ dir: string, who: { session: string, started: string } | null }}
  */
-export function readerOf(main, env) {
-  const name = env.RISA_SESSION_NAME || "";
+export function readerOf(main, env, cwd = process.cwd()) {
+  const name = callerSession(main, env, cwd) || "";
   const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
   const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
   return { dir, who: name && started ? { session: name, started } : null };
 }
 
 /**
- * The caller's yield test: for the main backlog session, a check of whether a coordinator
- * is live now; for any other caller null (it never yields).
- * @param {string} main @param {NodeJS.ProcessEnv} env
+ * Whether the caller is the main backlog session: RISA_SESSION_NAME `backlog` and its
+ * record of kind `backlog`. @param {string} main @param {NodeJS.ProcessEnv} env
  */
-function yieldTest(main, env) {
-  const sessions = sessionsDirOf(main, env);
-  if (env.RISA_SESSION_NAME !== "backlog" || readRecord(sessions, "backlog")?.kind !== "backlog") return null;
-  return () => coordinatorLiveIn(sessions);
+function isMainBacklog(main, env) {
+  return (
+    env.RISA_SESSION_NAME === "backlog" && readRecord(sessionsDirOf(main, env), "backlog")?.kind === "backlog"
+  );
 }
 
 /**
  * The caller's reader test: for the coordinator, a check of whether it is the mailbox's
  * reader now (its record live: coordinatorLiveIn, the hook's rule); for any other caller
- * null (it reads whenever it doesn't yield).
+ * null (it reads always; messages() gives the main backlog session its own).
  * @param {string} main @param {NodeJS.ProcessEnv} env
  */
 export function readerTest(main, env) {
@@ -1033,16 +1093,16 @@ export function readerTest(main, env) {
 
 /**
  * Blocks until DIR holds an undone message not yet shown to WHO (isShownTo; WHO null: an
- * undelivered one), then prints them and stamps them shown (markShown); with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing;
+ * undelivered one), then prints them and stamps them shown (markShown);
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
  * RISA_MESSAGES_POLL_MS sets the interval either way. A report left to the tender
  * (heldReports, over MAIN's records) is not taken: while only such reports wait, the
  * wait's timer is set to the earliest window's end, so it takes each then. OWN, the
  * backlog session's own folder (backlogMailbox), is read first on each pass and watched
- * too: its undelivered messages are printed whatever YIELDS and READS say, and stamped
+ * too: its undelivered messages are printed whatever READS says, and stamped
  * delivered and done.
- * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
+ * @param {string} dir @param {NodeJS.ProcessEnv} env
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
  * @param {{ session: string, started: string } | null} [who]
  * @param {(() => Promise<unknown>) | null} [pass] the reader's pickup pass (pickupPass), run every
@@ -1051,7 +1111,6 @@ export function readerTest(main, env) {
 export async function waitForMessages(
   dir,
   env,
-  yields = null,
   main = "",
   reads = null,
   own = null,
@@ -1107,10 +1166,6 @@ export async function waitForMessages(
         now,
       );
       if (waiting.length && (!reads || reads())) {
-        if (yields?.()) {
-          console.log(YIELD_LINE);
-          return;
-        }
         // Stamped first: a message another reader took meanwhile is not printed twice.
         const stamped = markShown(
           dir,
@@ -1174,8 +1229,17 @@ async function messages(argv, main) {
   const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
   const { dir, who } = readerOf(main, process.env);
+  // The main backlog session's own folder (backlogMailbox) is its alone: read beside the project's.
+  const own = isMainBacklog(main, process.env) ? backlogMailbox(main) : null;
   if (opts.done != null) {
-    const m = markDone(dir, String(opts.done));
+    const id = String(opts.done);
+    let m;
+    try {
+      m = markDone(dir, id);
+    } catch (e) {
+      if (!own || !(e instanceof MessageError)) throw e;
+      m = markDone(own, id);
+    }
     console.log(`${m.id} done`);
     return;
   }
@@ -1183,19 +1247,17 @@ async function messages(argv, main) {
   const pass = () => pickupPass({ main });
   await pass();
   if (opts.wait) {
-    const yields = yieldTest(main, process.env);
-    // The main backlog session's own folder is its alone: read first, never yielded.
-    const own = yields ? backlogMailbox(main) : null;
+    // The main backlog session waits on its own folder always, on the project's only while
+    // no coordinator is live (RISA-2616); the coordinator only while it is.
+    const sessions = sessionsDirOf(main, process.env);
+    const reads = own ? () => !coordinatorLiveIn(sessions) : readerTest(main, process.env);
     if (own && takeOwn(own)) return;
-    if (yields?.()) {
-      console.log(YIELD_LINE);
-      return;
-    }
-    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own, who, pass);
+    await waitForMessages(dir, process.env, main, reads, own, who, pass);
     return;
   }
   const now = Date.now();
-  const { shown, held } = heldReports(listMessages(dir, { now }), main, process.env, now);
+  const listed = [...listMessages(dir, { now }), ...(own ? listMessages(own, { now }) : [])];
+  const { shown, held } = heldReports(listed, main, process.env, now);
   if (opts.json) {
     console.log(JSON.stringify(shown, null, 2));
     return;
@@ -1204,12 +1266,26 @@ async function messages(argv, main) {
   console.log(held.length ? `${lines}\n${heldLine(held.length)}` : lines);
 }
 
+/**
+ * The CLI's `--to` for a send to PROJECT: the given one, else `backlog` for another
+ * project's message that isn't a report (RISA-2573: its project mailbox is the coordinator's,
+ * and the backlog session reads it only while none is live), else none. send()'s own default stays for programmatic
+ * callers (ship notices, the dispatcher's, report --risa).
+ * @param {string} project @param {string} text @param {unknown} given
+ */
+function cliTo(project, text, given) {
+  if (given != null) return String(given);
+  if (isReport(text)) return null;
+  const { config } = loadConfig({ env: process.env });
+  return project === storeNameOf(config) || project === config.name ? null : "backlog";
+}
+
 function message(argv, main) {
   const { opts, rest } = parse(argv, ["session", "to", "main", "reply"], ["console", "sent", "json"]);
-  // The sender's session: --session, else the session's own name (RISA_SESSION_NAME, the
-  // launchers' and the reader's), else RISA_SESSION; a reply comes back to it.
-  const session =
-    String(opts.session || process.env.RISA_SESSION_NAME || process.env.RISA_SESSION || "") || null;
+  // The sender's session: --session, else callerSession's (RISA_SESSION_NAME, the launchers'
+  // and the reader's, else RISA_SESSION, else the live record of this checkout); a reply comes
+  // back to it.
+  const session = String(opts.session || callerSession(main, process.env) || "") || null;
   if (opts.sent) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --sent [--json]`);
     const { rows, hubDown } = sentList({ main, session });
@@ -1236,8 +1312,7 @@ function message(argv, main) {
   if (rest.length !== 2)
     fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
-  const to = opts.to == null ? null : String(opts.to);
-  console.log(send({ main, project, text, session, to }));
+  console.log(send({ main, project, text, session, to: cliTo(project, text, opts.to) }));
 }
 
 if (isMain(import.meta.url)) {

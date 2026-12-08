@@ -88,7 +88,7 @@ sendmessage_fallback="A message to a project session goes by \`$prd_cmd message 
 # The mail an addressed session gets (direct-messaging): the orchestrator's, the
 # hotfix's, the task's, the recovery's and the cleanup's briefs carry it. The backlog,
 # the coordinator and a headless slice (slice-session.mjs) word their own.
-mail_line="- **Your mail:** keep one \`$prd_cmd messages --wait\` running in the background (\`run_in_background\`) and start it again after each message; answer one with \`$prd_cmd message --reply <id> \"<text>\"\` (it marks it done), else mark it \`$prd_cmd messages --done <id>\`."
+mail_line="- **Your mail:** from your start, keep one \`$prd_cmd messages --wait\` running in the background (\`run_in_background\`), restarted after each message; answer one with \`$prd_cmd message --reply <id> \"<text>\"\` (it marks it done), else run \`$prd_cmd messages --done <id>\`."
 # Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
 # session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
 # _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.

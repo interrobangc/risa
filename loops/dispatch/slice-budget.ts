@@ -14,7 +14,7 @@
 // wait line can say which to end. A slice that has handed off and waits for its merge
 // (RISA-2380: its final hand-off is in, slice-handoff.mjs readHandoff, and its session's
 // own heartbeat is stopped, with no call or background work out but its own dev server,
-// RISA-2400, and no wake since) is
+// RISA-2400, or its mail wait, RISA-2577, and no wake since) is
 // finished, not live: it holds no slot. One handed off and at work again (a fix after
 // review) is live.
 //
@@ -99,13 +99,33 @@ export function isDevServer(entry: unknown) {
   return serves.length > 0 && steps.every((s) => serves.includes(s) || SETUP.test(s));
 }
 
+/** The session's mail wait (`risa messages --wait`, or `pnpm prd messages --wait`), bare. */
+const MAIL = /^(?:risa|pnpm\s+prd)\s+messages(?:\s+\S+)*\s+--wait(?:\s|$)/;
+
+/**
+ * Whether a background entry is the session's mail wait, which the headless brief keeps
+ * running after the hand-off (RISA-2577): every step a set-up or the wait, and one the wait.
+ * A job wait, or any other command, is work. Pure.
+ */
+export function isMailWait(entry: unknown) {
+  const command = (entry as { command?: unknown } | null)?.command;
+  if (typeof command !== "string") return false;
+  const steps = command
+    .split(STEP)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const waits = steps.filter((s) => MAIL.test(s));
+  return waits.length === 1 && steps.every((s) => waits.includes(s) || SETUP.test(s));
+}
+
 /**
  * Whether a session's own heartbeat is idle: its turn stopped, nothing out but its own dev
- * server (a stack slice's runs in the background, RISA-2400), no wake since.
+ * server (a stack slice's runs in the background, RISA-2400) or its mail wait (RISA-2577),
+ * no wake since.
  */
 const idle = (h: Beat) =>
   !working(h) &&
-  Object.values(h.background ?? {}).every(isDevServer) &&
+  Object.values(h.background ?? {}).every((e) => isDevServer(e) || isMailWait(e)) &&
   !(h.busyAt && Date.parse(h.busyAt) > Date.parse(h.stoppedAt as string));
 
 /**
