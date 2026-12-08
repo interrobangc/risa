@@ -60,6 +60,8 @@ export const FLAGS = [
   "lander",
   "no-card-wait",
 ];
+/** Flags no longer set or read; `flags-=` still removes them (design, RISA-2677). */
+export const RETIRED_FLAGS = ["design"];
 /** The refusal of `lander` on a row without `standing` (setRow, wherever the table is kept). */
 export const LANDER_STANDING = "lander is for standing topics only";
 /** The worked-out states, as `prd list` prints them. */
@@ -409,7 +411,7 @@ const localDate = (d = new Date()) =>
  * Apply "key=value" pairs (flags, after, hot: comma-separated, — or empty
  * clears; notes: text; why: a hold's reason, — clears it; review: a design
  * review's go, "<hash> <skeptic id> <date>", — clears it) to a copy of `row`.
- * `flags+=a,b` adds flags and `flags-=a,b` removes them (any, a retired one too), keeping the others
+ * `flags+=a,b` adds flags and `flags-=a,b` removes them (a retired one too), keeping the others
  * (a hold keeps `standing`). `why=` records its reason with `today`; it needs
  * the row held once the pairs are applied. A hold that stays keeps its reason;
  * clearing the hold clears it. `lander` needs `standing` once the pairs are applied.
@@ -433,8 +435,9 @@ export function setRow(row, pairs, opts = {}) {
     else if (key === "why") why = value.trim() === NONE ? "" : value.trim();
     else if (key === "flags") {
       const flags = [...new Set(parseList(value))];
-      // Removing takes any flag, so a retired one (design, RISA-2677) can be cleared.
-      const bad = op === "-" ? [] : flags.filter((f) => !FLAGS.includes(f));
+      // Removing also takes a retired flag, so a leftover one can be cleared.
+      const known = op === "-" ? [...FLAGS, ...RETIRED_FLAGS] : FLAGS;
+      const bad = flags.filter((f) => !known.includes(f));
       if (bad.length) throw new BacklogError(`unknown flag ${bad.join(", ")} (flags: ${FLAGS.join(", ")})`);
       if (op === "+") r.flags = [...new Set([...r.flags, ...flags])];
       else if (op === "-") r.flags = r.flags.filter((f) => !flags.includes(f));

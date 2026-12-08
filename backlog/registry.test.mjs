@@ -282,6 +282,7 @@ describe("findings", () => {
     expect(problems([set])).toEqual([expect.stringContaining('a: has an unknown flag "design"')]);
     expect(reg.plannerModel(set)).toBe("opus");
     expect(reg.setRow(set, ["flags-=design"]).flags).toEqual(["hold"]);
+    expect(() => reg.setRow(set, ["flags-=desing"])).toThrow(/unknown flag desing/);
     expect(reg.plannerModel(row("b"))).toBe("opus");
     expect(reg.plannerModel(undefined)).toBe("opus");
   });
