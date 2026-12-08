@@ -13,9 +13,12 @@
 //   and current hub passwords' fingerprints, each left out when null), the sessions (fleet/state-scan.ts scanSessions) and the
 //   accounts (state-accounts.mjs scanAccounts, its login cache CACHE kept by the caller),
 //   then one `activity` fact per live recorded session in each configured repo, keyed
-//   `<project>/<name>`: { project, session, state, since, commands, subagents, jobs }
-//   (sessions/activity.ts activityRows over the repo's .loops/.sessions and .loops/.jobs).
-//   One repo's scan failing drops only that repo's rows and logs it (LOG, stderr by default).
+//   `<project>/<name>`: { project, session, label, state, since, userAt, commands, subagents,
+//   jobs, context: { size, limit, hard, over, note } } (sessions/activity.ts activityRows over
+//   the repo's .loops/.sessions, .loops/.jobs and .loops/.context, its limits under the repo's
+//   own config); a missing reading is null. fleet_read.console_activity carries `fact` whole.
+//   One repo's scan failing drops only that repo's rows and logs it (LOG, stderr by default);
+//   its config failing to load logs it and publishes that repo's limits null.
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
 //   renamed under a guard folder (`<lock>.takeover`) so of two takers one wins; a dead
@@ -194,17 +197,44 @@ export function withHubFacts(facts, { hubNext = null, hubNow = null } = {}) {
 }
 
 /**
- * One repo's activity rows (activityRows over its main checkout's sessions and jobs).
- * @param {{ project: string, path: string, now: number }} repo
+ * One repo's activity rows (ROWS, activityRows, over its main checkout's sessions and jobs),
+ * its context limits from the repo's own config. A config that doesn't load is told to LOG
+ * and its rows' limits published null (with over and note, which read them), never defaults.
+ * @param {{ project: string, path: string, now: number, log: (line: string) => void }} repo
+ * @param {typeof activityRows} [rows]
  */
-const repoActivity = ({ path, now }) =>
-  activityRows(sessionsDirOf(path), { jobsDir: join(path, ".loops", ".jobs"), now });
+export function repoActivity({ project, path, now, log }, rows = activityRows) {
+  const scan = (/** @type {Record<string, any> | null} */ config) =>
+    rows(sessionsDirOf(path), { jobsDir: join(path, ".loops", ".jobs"), now, config });
+  let config;
+  try {
+    const file = configIn(path);
+    config = file ? loadConfig({ path: file }).config : null;
+  } catch (e) {
+    log(`config of ${project} (${path}) failed to load, its context limits published null: ${message(e)}`);
+    return scan(null).map((r) => ({
+      ...r,
+      context: { ...r.context, limit: null, hard: null, over: null, note: null },
+    }));
+  }
+  return scan(config);
+}
+
+/**
+ * A row's context use as published: { size, limit, hard, over, note }, each missing
+ * reading null, never a guess.
+ * @param {any} c
+ */
+const contextFact = (c) => {
+  const of = (/** @type {string} */ k) => (c && typeof c === "object" && c[k] !== undefined ? c[k] : null);
+  return { size: of("size"), limit: of("limit"), hard: of("hard"), over: of("over"), note: of("note") };
+};
 
 /**
  * One `activity` fact per row of each repo's ACTIVITY scan, keyed `<project>/<name>`; a
  * repo whose scan throws gives none, LOG told why.
  * @param {Map<string, string>} repos @param {number} now
- * @param {(repo: { project: string, path: string, now: number }) => any[]} activity
+ * @param {(repo: { project: string, path: string, now: number, log: (line: string) => void }) => any[]} activity
  * @param {(line: string) => void} log
  * @returns {Fact[]}
  */
@@ -214,17 +244,28 @@ function activityFacts(repos, now, activity, log) {
   for (const [project, path] of repos) {
     let rows;
     try {
-      rows = activity({ project, path, now });
+      rows = activity({ project, path, now, log });
     } catch (e) {
       log(`activity scan of ${project} (${path}) failed, its sessions left out: ${message(e)}`);
       continue;
     }
     for (const r of rows) {
-      const { name, state, since, commands, subagents, jobs } = r;
+      const { name, label, state, since, userAt, commands, subagents, jobs, context } = r;
       facts.push({
         kind: "activity",
         key: `${project}/${name}`,
-        fact: { project, session: name, state, since, commands, subagents, jobs },
+        fact: {
+          project,
+          session: name,
+          label: label ?? null,
+          state,
+          since,
+          userAt: userAt ?? null,
+          commands,
+          subagents,
+          jobs,
+          context: contextFact(context),
+        },
       });
     }
   }
@@ -237,10 +278,10 @@ function activityFacts(repos, now, activity, log) {
  * @param {{ machine?: import("./machine.mjs").Machine | null, env?: Record<string, string | undefined>,
  *   now?: number, cache?: Map<string, any>, pid?: number, startedAt?: string,
  *   sessions?: (opts: any) => any[], accounts?: (opts: any) => any[],
- *   activity?: (repo: { project: string, path: string, now: number }) => any[],
+ *   activity?: (repo: { project: string, path: string, now: number, log: (line: string) => void }) => any[],
  *   log?: (line: string) => void, hubNext?: string | null, hubNow?: string | null }} [opts]
  *   sessions, accounts, activity: the scans (scanSessions, scanAccounts, one repo's
- *   activityRows), for tests; log: where a repo's failed activity scan is told
+ *   activityRows), for tests; log: where a repo's failed activity scan or config load is told
  * @returns {Fact[]}
  */
 export function tenderFacts({

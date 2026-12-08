@@ -8,12 +8,12 @@ import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.mjs";
-import { writeMarker } from "./dispatch/lander-store.ts";
-import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { loadConfig } from "../config.mjs";
+import { writeMarker } from "./lander-store.ts";
+import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-temp.mjs";
 
-const TOOL_DIR = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
+const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const FAKE_BACKLOG = `const [, , a, b, topic] = process.argv;
 const mode = process.env.FAKE_PRD_SHOW ?? "";
 if (a !== "prd" || b !== "show" || mode === "fail") process.exit(1);

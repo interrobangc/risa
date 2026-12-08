@@ -159,6 +159,21 @@ describe("swapActions on headless sessions", () => {
     });
     expect(step).toMatchObject({ holding: false, held: [], actions: [], old: {} });
   });
+
+  it("leaves a slice on the account swapped to though its prd runs on the old one (RISA-2747)", () => {
+    // The orchestrator opened on personal (its record's account); its headless slice runs under
+    // Claude Code's default (work, null): never ended for the swap to work.
+    const step = swapActions({
+      sessions: [sessions[0]],
+      readings: [{ session: "slice-t-1", pid: 101, account: null }],
+      current: null,
+      expected: { "prd-t": "/home/x/.claude-personal" },
+      swap: { ...swap, at: iso(NOW - 2 * 24 * 60 * MIN) },
+      now: NOW,
+      graceMs,
+    });
+    expect(step).toMatchObject({ holding: false, held: [], actions: [], old: {} });
+  });
 });
 
 describe("resumeDecision on headless sessions", () => {

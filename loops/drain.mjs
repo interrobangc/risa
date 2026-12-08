@@ -38,7 +38,7 @@
 // side agent, headless or in a tab, ended as a managed one).
 // swapActions (pure): what a tick does after an account swap (account.mjs's state file names
 // one): each managed prd/plan session still on the old account (its live pid's reading names
-// another account than the current one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
+// neither the current account nor its expected one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
 // (15) after the swap each is ended (a landing first finishes), marked stalled with error
 // "swap", which the resume (dispatch/resume-decision.ts) takes as reset at once; a headless slice
 // (slice-<topic>-<n>) is held and ended as one, its expected account its prd-<topic>'s;
@@ -584,7 +584,7 @@ export const swapGraceMs = (/** @type {Record<string, string | undefined>} */ en
 
 /**
  * What a tick does after the swap SWAP. A live session is on the old account when its
- * reading, written by its live pid, names another account than its expected one: EXPECTED's
+ * reading, written by its live pid, names neither CURRENT nor its expected account: EXPECTED's
  * entry for it (the account its own folder choice picks now, a pin first; for a headless slice,
  * slice-<topic>-<n>, its orchestrator's prd-<topic> entry first), else CURRENT (host.mjs
  * accountKey's form: null for Claude Code's default); a reading from an older pid, or none, counts as the
@@ -641,7 +641,9 @@ export function swapActions({
         : Object.hasOwn(expected, s.name)
           ? expected[s.name]
           : current;
-    if (account === want) continue;
+    // On the account swapped to, a session isn't on the old one, whatever it expects (RISA-2747:
+    // a headless slice under Claude Code's default while its orchestrator runs on another).
+    if (account === want || account === current) continue;
     old[s.name] = account;
     if (kind === "slice") held.push(s);
     else if (!s.managed || KEPT_KINDS.includes(s.kind ?? s.name)) told.push(s.name);

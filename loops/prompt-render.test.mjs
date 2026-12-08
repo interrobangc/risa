@@ -115,3 +115,12 @@ describe("renderPrompts on a project with an inbox store (RISA-1150)", () => {
     expect(out).toContain("- `far`, no checkout on this machine\n");
   }, 30_000);
 });
+
+describe("a slice's commit subjects (RISA-2644)", () => {
+  it("end with the Build label's id, not one the slice's text mentions", () => {
+    const prefix = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).backlog.idPrefix;
+    const out = renderPrompts(SAMPLE_CONFIG, { cases: [["slice", "fixes-x", "1"]] });
+    expect(out).toContain(`(slice 1, ${prefix}-20)`);
+    expect(out).not.toContain(`(slice 1, ${prefix}-10)`);
+  }, 30_000);
+});
