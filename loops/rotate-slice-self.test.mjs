@@ -1,7 +1,7 @@
 // A headless slice rotates itself (RISA-912): `rotate --self --brief <f>` from a
 // slice worktree whose slice-<topic>-<n> record is the calling session's live
 // headless one stops it (headless.mjs stop) and starts a fresh one through
-// slice-session.mjs start --continue, the brief first; any other slice shell is
+// sessions/slice-session.ts start --continue, the brief first; any other slice shell is
 // refused as before; a fresh start that fails leaves its refusal. Against
 // rotate-fixture.mjs's throwaway repo, with a stub prompt.sh and a stub claude
 // that answers `--bg` (a sleeping node process of its own as the session),
@@ -304,7 +304,7 @@ describe("rotate --self from a headless slice", () => {
     };
     /** The slice launcher, as `risa slice w 2 [--restart]` runs it. */
     const launcher = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra) => {
-      const r = runGroup(process.execPath, [scripts("slice-session.mjs"), ...args], {
+      const r = runGroup(process.execPath, [scripts("sessions/slice-session.ts"), ...args], {
         cwd: dir,
         encoding: "utf8",
         env: { ...env, ...slEnv, ...extra },

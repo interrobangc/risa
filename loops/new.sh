@@ -19,14 +19,14 @@
 # prefs pull` (the store's preferences, when it holds them). Without the setting, no pull.
 #
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
-# `slice` (slice-session.mjs enabled), a new slice's worktree, once ready, gets its
-# own headless session (slice-session.mjs start: record slice-<topic>-<n>, the
+# `slice` (sessions/slice-session.ts enabled), a new slice's worktree, once ready, gets its
+# own headless session (sessions/slice-session.ts start: record slice-<topic>-<n>, the
 # plan's model, the orchestrator's config folder), and this prints its line
 # (`started headless: …` or `headless launch failed: …`, either naming what the
 # start waited on before its worktree, when it waited; a failed launch doesn't
 # fail this: the orchestrator spawns the agent as before). --continue (before the
 # kind or after <n>) starts it with the --continue prompt, also on an existing
-# worktree; --restart on an existing worktree is slice-session.mjs restart (stop
+# worktree; --restart on an existing worktree is sessions/slice-session.ts restart (stop
 # the session, start it again with --continue) and nothing else. Neither starts
 # anything on a machine that doesn't list `slice`, nor in a side (RISA_CROSS_HOME).
 #
@@ -98,7 +98,7 @@ case $kind in
       esac
     done
     # A headless slice's session on an existing worktree: --restart, or --continue.
-    slice_session=$(dirname "$0")/slice-session.mjs
+    slice_session=$(dirname "$0")/sessions/slice-session.ts
     if ((restart)) || { ((continuing)) && [[ -e $loops/$topic-$n ]]; }; then
       [[ -e $loops/$topic-$n ]] || { echo "--restart: no worktree $loops/$topic-$n" >&2; exit 1; }
       if ((restart)); then exec node "$slice_session" restart "$topic" "$n"; fi
