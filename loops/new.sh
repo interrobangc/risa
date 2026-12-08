@@ -29,6 +29,10 @@
 # worktree; --restart on an existing worktree is sessions/slice-session.ts restart (stop
 # the session, start it again with --continue) and nothing else. Neither starts
 # anything on a machine that doesn't list `slice`, nor in a side (RISA_CROSS_HOME).
+# --redo <why> (after <n>; check-failed-twice or code-blocker, RISA-2117) reruns a
+# Sonnet slice on Opus: sessions/slice-session.ts redo, then on its exit 0 the
+# first-start path (a fresh worktree from prd/<topic>, its model opus, headless or
+# not); on its exit 3 (an Opus slice, or one already rerun) this stops, exit 0.
 #
 # A slice whose plan gives `Repo: <project>` naming another configured project (a
 # side; cross.mjs) is made there, only by a `tool.self` home (Risa's own): this
@@ -90,15 +94,30 @@ case $kind in
       echo "already $(prd_count) PRD worktrees (cap $max_prds; from $max_prds_from: ${prd_cmd} dispatch --cap <n> changes it)" >&2; exit 1
     fi ;;
   slice) n=${3:?slice number}; [[ $n =~ ^[0-9]+$ ]] || { echo "slice number: digits" >&2; exit 1; }
-    for flag in "${@:4}"; do
-      case $flag in
+    redo=""
+    set -- "${@:4}"
+    while (($#)); do
+      case $1 in
         --restart) restart=1 ;;
         --continue) continuing=1 ;;
-        *) echo "slice takes --restart or --continue, not $flag" >&2; exit 1 ;;
+        --redo) redo=${2:?--redo check-failed-twice or code-blocker}; shift ;;
+        *) echo "slice takes --restart, --continue or --redo <why>, not $1" >&2; exit 1 ;;
       esac
+      shift
     done
-    # A headless slice's session on an existing worktree: --restart, or --continue.
     slice_session=$(dirname "$0")/sessions/slice-session.ts
+    # A Sonnet slice's rerun on Opus (RISA-2117): slice-session.ts redo clears the way
+    # (the attempt tagged, its merges reverted, worktree and branch gone, the rerun
+    # logged), then the slice starts fresh below, on opus. A slice it has nothing to
+    # rerun for (an Opus one, or one already rerun) stops here, changing nothing.
+    if [[ -n $redo ]]; then
+      ((!restart && !continuing)) || { echo "--redo starts the slice fresh: not with --restart or --continue" >&2; exit 1; }
+      redo_rc=0
+      (cd "$main" && node "$slice_session" redo "$topic" "$n" "$redo") || redo_rc=$?
+      ((redo_rc == 3)) && exit 0
+      ((redo_rc == 0)) || exit 1
+    fi
+    # A headless slice's session on an existing worktree: --restart, or --continue.
     if ((restart)) || { ((continuing)) && [[ -e $loops/$topic-$n ]]; }; then
       [[ -e $loops/$topic-$n ]] || { echo "--restart: no worktree $loops/$topic-$n" >&2; exit 1; }
       if ((restart)); then exec node "$slice_session" restart "$topic" "$n"; fi
@@ -112,7 +131,8 @@ case $kind in
     # The registry's rows answer it as they answer rotate's close (sessions/rotate.ts
     # replan-close); an unreadable registry never refuses, and resuming an existing
     # slice branch is never refused.
-    if ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
+    # A rerun (--redo) restarts a slice in flight, as a resume does.
+    if [[ -z $redo ]] && ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
       rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) &&
       node "$(dirname "$0")/sessions/rotate.ts" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
       echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
@@ -192,6 +212,9 @@ case $kind in
         exit "$side_rc"
       fi
     fi
+    # A slice rerun on Opus (sessions/slice-redo.ts) runs on its rerun model, not the plan's.
+    rerun_model=$(node "$(dirname "$0")/sessions/slice-redo.ts" model "$main" "$topic" "$n" 2>/dev/null || true)
+    model=${rerun_model:-$model}
     echo "plan: slice $n says Stack: $planned${stack:+ (overridden by --stack/--no-stack)}"
     [[ $planned == yes ]] && planned=1 || planned=0
     name=$topic-$n branch=$slice_prefix$topic/$n base=${base:-$prd_prefix$topic} stack=${stack:-$planned} ;;
