@@ -1068,7 +1068,9 @@ describe("plan and backlog", () => {
     );
     expect(text).toContain("- No dispatcher is running. To run a planned one, never run `pnpm prd start`");
     expect(text).toContain("print the commands as options for the user to run themselves");
-    expect(text).toContain("(the user runs `! pnpm prd plan <topic> --open [B-n …]` themselves)");
+    expect(text).toContain(
+      "(`pnpm prd plan <topic> --open [B-n …]`: run from your shell, it opens in a background tab)",
+    );
     expect(text).not.toContain("moving and holding rows");
   });
 
@@ -1090,7 +1092,7 @@ describe("plan and backlog", () => {
       expect(text).toContain("**Print no start commands**");
       expect(text).toContain("The next question: move up, hold or leave each topic.");
       expect(text).toContain("leave it to the dispatcher (move it first;");
-      expect(text).not.toContain("(the user runs `! pnpm prd plan <topic> --open");
+      expect(text).not.toContain("(`pnpm prd plan <topic> --open [B-n …]`: run from your shell");
       expect(text).not.toContain("No dispatcher is running");
     } finally {
       rmSync(lock);
@@ -1177,7 +1179,7 @@ describe("plan and backlog", () => {
       expect(out).toContain("`pnpm prd ask --decided --skeptic <id> --topic T");
       expect(out).toContain("with no PushNotification and no wait");
       expect(out).toContain("A `--waits` question is never decided");
-      expect(out).toContain("a land `no` or a plan `send-back` already counts");
+      expect(out).toContain("a land `no` or a plan's non-`go` already counts");
     }
     // A terminal the user is watching gets no skeptic unless it files (on live), as an attended planner does.
     for (const out of [ok("orchestrator", "T"), ok("orchestrator", "T", "--resume")]) {
@@ -1502,7 +1504,6 @@ describe("plan and backlog", () => {
       "ingest, the registry and the waiting items",
       "which topic (your recommendation first), then terminal or inline (below)",
       "- To plan a topic, first ask with AskUserQuestion:",
-      "Never run `--open` from your own shell: it runs the planner inside your command instead of opening a tab.",
       // What to run.
       "`pnpm prd status`, the dispatcher and the registry",
       "start, queue or wait for each ready PRD",
