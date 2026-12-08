@@ -692,15 +692,8 @@ function mergedInto(/** @type {string} */ dir, /** @type {string} */ head, /** @
 }
 
 /**
- * Whether DIR's HEAD is merged into the topic's PRD branch (sessions/slice-merged.ts, the
- * reading the slice budget shares). False on any error.
- */
-export function branchMergedInto(/** @type {string} */ dir, /** @type {string} */ topic) {
-  return readBranchMerged(dir, branchKinds().branch("prd", topic)).merged;
-}
-
-/**
- * Whether each slice's branch is merged into the topic's PRD branch, by number, and the
+ * Whether each slice's branch is merged into the topic's PRD branch (sessions/slice-merged.ts,
+ * the reading the slice budget shares), by number, and the
  * slices whose merge git couldn't read, each with git's error and counted not merged
  * (RISA-2796): the watch says so rather than reading a failure as "not merged".
  * @param {{ n: string, name: string, dir: string }[]} slices
