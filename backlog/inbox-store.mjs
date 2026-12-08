@@ -300,9 +300,12 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     for (const file of files) {
       const eol = out.indexOf(10, at);
       if (eol < 0) break;
-      const header = out.toString("utf8", at, eol).split(" ");
+      const line = out.toString("utf8", at, eol);
       at = eol + 1;
-      if (header.length !== 3) continue; // `<name> missing` (or ambiguous)
+      // `<name> missing` (or ambiguous) has no body; the name may hold spaces, so a
+      // found object is told by its whole `<oid> <type> <size>` shape (RISA-2801).
+      const header = /^[0-9a-f]+ (\S+) (\d+)$/.exec(line);
+      if (!header) continue;
       const end = at + Number(header[2]);
       if (header[1] === "blob") texts[file] = out.toString("utf8", at, end);
       at = end + 1;

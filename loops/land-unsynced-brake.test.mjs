@@ -231,6 +231,26 @@ describe("land.sh on an unsynced tip", () => {
         atTip();
       });
 
+      // RISA-2790: a commit field naming several SHAs (a fix in more than one
+      // commit) reads fixed when any one of them is on the tip.
+      it("on the trunk, a field of two SHAs with one on the tip, syncs and lands", () => {
+        const fix = braked({ "web/b.ts": "2", [OWN]: "own" }, { "web/x.test.ts": "t" });
+        const off = git("rev-parse", "--short", "prd/throwaway-x");
+        const r = go({ PR_HEAD_REMOTE: "1", ...item(`${off}, ${fix.slice(0, 7)}`) });
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain("land syncs prd/throwaway-x");
+        expect(git("merge-base", "--is-ancestor", "dev", "prd/throwaway-x")).toBe("");
+      });
+
+      it("a field of SHAs none on the tip still refuses", () => {
+        braked({ "web/b.ts": "2", [OWN]: "own" }, { "web/x.test.ts": "t" });
+        const off = git("rev-parse", "prd/throwaway-x");
+        const r = go(item(`${off} deadbeef`));
+        refused(r, "a dev-brake notice is live: dev brake B-9");
+        expect(steps()).toEqual([]);
+        atTip();
+      });
+
       // RISA-2777: a drift whose verdict is sync (a file both changed, merging
       // cleanly) reads the brake too: unfixed refuses, fixed syncs.
       const shared = () => {
