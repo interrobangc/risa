@@ -397,7 +397,7 @@ if [[ $kind == plan ]] && ((plan_from_store)); then
 fi
 # A planner's start (RISA-1280): its row gets the `draft` flag (added with it when there
 # is none), so the pick never starts a plan being written, and the draft's start is
-# stamped beside the skeptic records (plan-finish.mjs --start), so only a plan skeptic
+# stamped beside the skeptic records (landing/plan-finish.ts --start), so only a plan skeptic
 # verdict made since counts at its finish. A row already `draft` (a reopened planner)
 # keeps its stamp, so its predecessor's verdict still counts; a `standing` row (and a
 # fixes-* topic) has no planning phase and is left as it is. A failed write warns.
@@ -413,8 +413,8 @@ if [[ $kind == plan && $topic != fixes-* ]]; then
   esac
   if [[ -n $draft_set ]]; then
     echo "$topic: a draft in the PRD registry (risa land $plan_prefix$topic finishes it)"
-    (cd "$main" && node "$loops_lib_dir/plan-finish.mjs" --start "$topic") ||
-      echo "Warning: couldn't stamp $topic's draft start (node loops/plan-finish.mjs --start $topic)" >&2
+    (cd "$main" && node "$loops_lib_dir/landing/plan-finish.ts" --start "$topic") ||
+      echo "Warning: couldn't stamp $topic's draft start (node loops/landing/plan-finish.ts --start $topic)" >&2
   elif [[ ,$row_flags, == *,draft,* ]]; then
     echo "$topic: already a draft in the PRD registry (a reopened planner)"
   elif [[ ,$row_flags, != *,standing,* ]]; then

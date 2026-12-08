@@ -476,7 +476,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/open-session.test.mjs",
     "loops/peers.test.mjs",
     "loops/pin-target.test.mjs",
-    "loops/plan-finish.test.mjs",
+    "loops/landing/plan-finish.test.mjs",
     "loops/plan-store-readers.test.mjs",
     "loops/planning-readers.test.mjs",
     "loops/platform.test.mjs",

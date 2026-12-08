@@ -28,7 +28,7 @@
 # the title and the done mark read the store's plan (`plans show`); a prd/ or plan/
 # branch whose worktree's pulled copy is unsaved refuses, naming `plans save`; a
 # plan/ branch with it saved and nothing committed has nothing to land and exits 0.
-# A plan/ landing finishes the plan (plan-finish.mjs): a row flagged draft needs the
+# A plan/ landing finishes the plan (landing/plan-finish.ts): a row flagged draft needs the
 # plan skeptic's go (or a send-back on a held row), a store topic's branch may change
 # no plan file, and the row then loses draft. A store topic with no plan/ branch (its
 # planner's detached checkout) is finished in the store, with nothing to merge.
@@ -424,7 +424,7 @@ plan_text() {
   fi
 }
 
-# plan_finish [ARG…] → plan-finish.mjs for this topic (a plan/ landing: the skeptic's
+# plan_finish [ARG…] → landing/plan-finish.ts for this topic (a plan/ landing: the skeptic's
 # verdict on a draft row, a store topic's plans leak; then the row loses draft; with
 # --check it only judges), on the backlog's config as backlog_run reads it. Refuses
 # (dies, cause skeptic) with its reason; its exit 3 (CARD_EXIT) is the card gate's
@@ -435,13 +435,13 @@ plan_finish() {
     # shellcheck source=backlog-config.sh
     source "$loops_lib_dir/backlog-config.sh"
     backlog_config "$loops_lib_dir/.." || exit 2
-    cd "$main" && node "$land_here/plan-finish.mjs" "$topic" --repo "$main" --trunk "$drift_ref" \
+    cd "$main" && node "$land_here/landing/plan-finish.ts" "$topic" --repo "$main" --trunk "$drift_ref" \
       --skeptic-dir "$skeptic_dir" "$@" 2>&1
   ) || rc=$?
   ((rc == 0)) || {
     refuse_cause=skeptic
     ((rc != 3)) || refuse_cause=card
-    die "${out:-plan-finish.mjs failed (exit $rc)}"
+    die "${out:-landing/plan-finish.ts failed (exit $rc)}"
   }
   [[ -z $out ]] || echo "$out"
 }

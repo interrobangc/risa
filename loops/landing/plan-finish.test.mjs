@@ -1,4 +1,4 @@
-// Finishing a plan (plan-finish.mjs, through land.sh's plan/ path) on land-store's
+// Finishing a plan (landing/plan-finish.ts, through land.sh's plan/ path) on land-store's
 // fixture: a store topic flagged draft lands only on the plan skeptic's verdict made
 // since its draft began (a go, or a send-back on a held row), with or without a
 // plan branch, and a branch carrying plan files refuses. The stub backlog's one row
@@ -10,19 +10,19 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "./asks.mjs";
-import { storeHooks } from "./asks-store.mjs";
-import { cardSection } from "./card-section.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { root, repo, config, git, commit, useLandRepo } from "./land-fixture.mjs";
-import { finishPlan } from "./plan-finish.mjs";
-import { markPlanStart, questionHash, recordVerdict, useRecord } from "./skeptics.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks.mjs";
+import { storeHooks } from "../asks-store.mjs";
+import { cardSection } from "../card-section.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { root, repo, config, git, commit, useLandRepo } from "../land-fixture.mjs";
+import { finishPlan } from "./plan-finish.ts";
+import { markPlanStart, questionHash, recordVerdict, useRecord } from "../skeptics.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 useLandRepo();
 
-const REAL_BACKLOG = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
+const REAL_BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
