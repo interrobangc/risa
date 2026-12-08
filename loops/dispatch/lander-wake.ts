@@ -18,10 +18,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAccountOf } from "./account.mjs";
-import { configPath, loadConfig } from "./config.mjs";
-import { EXCEPTIONS } from "./dispatch/lander-exceptions.ts";
-import { applyResult, writeStatusRows } from "./dispatch/lander-plan.ts";
+import { currentAccountOf } from "../account.mjs";
+import { configPath, loadConfig } from "../config.mjs";
+import { EXCEPTIONS } from "./lander-exceptions.ts";
+import { applyResult, writeStatusRows } from "./lander-plan.ts";
 import {
   LockBusy,
   OtherMachine,
@@ -31,12 +31,12 @@ import {
   readWave,
   withLock,
   writeWave,
-} from "./dispatch/lander-store.ts";
-import { loadMachineConfig } from "./machine.mjs";
+} from "./lander-store.ts";
+import { loadMachineConfig } from "../machine.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */
-export const BIN = join(HERE, "..", "bin");
+export const BIN = join(HERE, "..", "..", "bin");
 /** `job` is a front command: prd.sh refuses it, so the wake starts bin/risa itself. */
 export const RISA = join(BIN, "risa");
 /** A command's wait for the topic's lock. */
@@ -46,10 +46,17 @@ const WAYS = ["pass", "retry", "send-back", "drop", "ask"];
 
 /**
  * The wake's prompt: the case's brief, the one read, what it may do and the five endings.
- * @param {string} topic
- * @param {{ id: string, case: string, slice?: number | null, answered?: string | null, answer?: string | null }} exception
  */
-export function wakePrompt(topic, exception) {
+export function wakePrompt(
+  topic: string,
+  exception: {
+    id: string;
+    case: string;
+    slice?: number | null;
+    answered?: string | null;
+    answer?: string | null;
+  },
+) {
   const { id, slice } = exception;
   const brief = EXCEPTIONS[exception.case]?.brief ?? EXCEPTIONS.unrecognised.brief;
   const resolve = `risa lander resolve ${topic} ${id}`;
@@ -79,9 +86,8 @@ export function wakePrompt(topic, exception) {
 /**
  * The wake's environment: CLAUDE_CONFIG_DIR the machine's current account's folder (none
  * listed: the default, never the caller's), this release's bin first on PATH.
- * @param {any} deps
  */
-export function wakeEnv(deps) {
+export function wakeEnv(deps: any) {
   const env = { ...deps.env };
   const account = deps.account ? deps.account() : currentAccountOf(loadMachineConfig({ env }), env);
   if (account?.dir) env.CLAUDE_CONFIG_DIR = account.dir;
@@ -92,17 +98,19 @@ export function wakeEnv(deps) {
 
 /**
  * The command that starts a wake's side session: this release's `bin/risa job agent`. Pure.
- * @param {{ label: string, model: string, prompt: string }} a
- * @returns {[string, string[]]}
  */
-export function agentCommand(a) {
+export function agentCommand(a: { label: string; model: string; prompt: string }): [string, string[]] {
   return [RISA, ["job", "agent", "--label", a.label, "--model", a.model, "--", a.prompt]];
 }
 
 /** Start a side session with this release's `risa job agent`; returns its job id. */
-function startAgent(
-  /** @type {{ label: string, model: string, cwd: string, env: NodeJS.ProcessEnv, prompt: string }} */ a,
-) {
+function startAgent(a: {
+  label: string;
+  model: string;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  prompt: string;
+}) {
   const [cmd, args] = agentCommand(a);
   const r = spawnSync(cmd, args, {
     cwd: a.cwd,
@@ -115,8 +123,7 @@ function startAgent(
 }
 
 export const steps = {
-  /** @param {any} step @param {{ topic: string, deps: any }} ctx */
-  wake(step, { topic, deps }) {
+  wake(step: any, { topic, deps }: { topic: string; deps: any }) {
     const prompt = wakePrompt(topic, { id: step.exception, ...step });
     const agent = (deps.agent ?? startAgent)({
       label: `wake-${topic}-${step.exception}`,
@@ -132,26 +139,26 @@ export const steps = {
 // ---- the hand-back's job ------------------------------------------------------------------
 
 /** The topic's plan file in its worktree (the project config's paths.plans). */
-function planFile(/** @type {string} */ topic, /** @type {any} */ deps) {
+function planFile(topic: string, deps: any) {
   const dir = deps.topicDir(topic);
   const { config } = loadConfig({ path: configPath(deps.env, dir), env: deps.env });
   const plans = config.paths?.plans ?? "plans";
   return join(dir, plans, `${topic}-plan.md`);
 }
 
-const idsOf = (/** @type {any} */ wave) => wave.slices.map((/** @type {any} */ s) => s.id).filter(Boolean);
+const idsOf = (wave: any) => wave.slices.map((s: any) => s.id).filter(Boolean);
 
 /** The hand-back's report text. */
-function backReport(/** @type {any} */ wave) {
+function backReport(wave: any) {
   const slices = wave.slices
     .map(
-      (/** @type {any} */ s) =>
+      (s: any) =>
         `${s.n}${s.id ? ` ${s.id}` : ""} ${s.state}${s.mergeSha ? ` ${String(s.mergeSha).slice(0, 7)}` : ""}`,
     )
     .join("; ");
   const open = wave.exceptions
-    .filter((/** @type {any} */ e) => e.state === "open")
-    .map((/** @type {any} */ e) => `${e.id} ${e.case}${e.slice != null ? ` (slice ${e.slice})` : ""}`);
+    .filter((e: any) => e.state === "open")
+    .map((e: any) => `${e.id} ${e.case}${e.slice != null ? ` (slice ${e.slice})` : ""}`);
   return [
     `${wave.topic} wave ${wave.wave} handed back by the lander: ${wave.backAsked?.why ?? "asked for"}.`,
     `Slices: ${slices}.`,
@@ -164,8 +171,7 @@ export const jobSteps = {
   "hand-back": [
     {
       name: "status",
-      /** @param {{ wave: any, topic: string, deps: any }} a */
-      run({ wave, topic, deps }) {
+      run({ wave, topic, deps }: { wave: any; topic: string; deps: any }) {
         const file = planFile(topic, deps);
         if (!existsSync(file)) return { said: `no plan at ${file}: Status not written` };
         const text = readFileSync(file, "utf8");
@@ -176,8 +182,7 @@ export const jobSteps = {
     },
     {
       name: "save",
-      /** @param {{ wave: any, topic: string, deps: any }} a */
-      run({ wave, topic, deps }) {
+      run({ wave, topic, deps }: { wave: any; topic: string; deps: any }) {
         const dir = deps.topicDir(topic);
         const file = planFile(topic, deps);
         if (!existsSync(file)) return { said: "nothing to save" };
@@ -201,8 +206,7 @@ export const jobSteps = {
     },
     {
       name: "report",
-      /** @param {{ wave: any, topic: string, deps: any }} a */
-      run({ wave, topic, deps }) {
+      run({ wave, topic, deps }: { wave: any; topic: string; deps: any }) {
         const r = deps.run(["ask", "--topic", topic, "--report", backReport(wave)]);
         if (r.status !== 0) throw new Error(`risa ask --report exited ${r.status}`);
         return { said: "report filed" };
@@ -216,20 +220,18 @@ export const jobSteps = {
 /**
  * The asks an open exception waits on, read from the asks store, for those the caller's
  * facts don't hold: `{ open, answer }`; one that can't be read is left out (it waits).
- * @param {any} wave @param {any} facts @param {any} deps
  */
-export async function facts(wave, facts, deps) {
+export async function facts(wave: any, facts: any, deps: any) {
   const want = wave.exceptions
-    .filter((/** @type {any} */ e) => e.state === "open" && e.ask && !(e.ask in (facts.asks ?? {})))
-    .map((/** @type {any} */ e) => e.ask);
+    .filter((e: any) => e.state === "open" && e.ask && !(e.ask in (facts.asks ?? {})))
+    .map((e: any) => e.ask);
   if (!want.length) return {};
-  const { getAsk } = await import("./asks.mjs");
+  const { getAsk } = await import("../asks.mjs");
   const dir = deps.env.RISA_ASKS_DIR || join(deps.mainDir, ".loops", ".asks");
-  /** @type {Record<string, any>} */
-  const asks = { ...facts.asks };
+  const asks: Record<string, any> = { ...facts.asks };
   for (const id of want)
     try {
-      const a = /** @type {any} */ (getAsk(dir, id));
+      const a = getAsk(dir, id) as any;
       if (a) asks[id] = a.answeredAt ? { open: false, answer: a.answer ?? null } : { open: true };
     } catch {
       /* unread: it waits */
@@ -240,11 +242,9 @@ export async function facts(wave, facts, deps) {
 // ---- the commands ---------------------------------------------------------------------------
 
 /** --name value pairs and positionals of ARGS. */
-function parse(/** @type {string[]} */ args) {
-  /** @type {Record<string, string>} */
-  const opts = {};
-  /** @type {string[]} */
-  const pos = [];
+function parse(args: string[]) {
+  const opts: Record<string, string> = {};
+  const pos: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a.startsWith("--")) opts[a.slice(2)] = args[++i] ?? "";
@@ -254,7 +254,7 @@ function parse(/** @type {string[]} */ args) {
 }
 
 /** FN under TOPIC's lock with a minute's wait; 75 and one line when a live process keeps it. */
-async function locked(/** @type {string} */ topic, /** @type {any} */ deps, /** @type {() => any} */ fn) {
+async function locked(topic: string, deps: any, fn: () => any) {
   try {
     return await withLock(topic, fn, {
       waitMs: deps.lockMs ?? LOCK_MS,
@@ -271,7 +271,7 @@ async function locked(/** @type {string} */ topic, /** @type {any} */ deps, /** 
 }
 
 /** Why WAVE takes no resolve (final, asked back, or a request naming it), or null. */
-function closedWhy(/** @type {any} */ wave, /** @type {any} */ deps) {
+function closedWhy(wave: any, deps: any) {
   if (FINAL.includes(wave.state)) return `the ${wave.topic} wave is ${wave.state}`;
   if (wave.backAsked) return `the ${wave.topic} wave is asked back (${wave.backAsked.why})`;
   const req = readBack(wave.project, wave.topic, deps.hub);
@@ -285,9 +285,8 @@ const RESOLVE_USAGE =
 
 /**
  * `resolve <topic> <exception> --by <way> [--reason <text>] [--ask <id>]`: a wake's ending.
- * @param {string[]} args @param {any} deps @returns {Promise<number>}
  */
-async function resolveCmd(args, deps) {
+async function resolveCmd(args: string[], deps: any): Promise<number> {
   const { opts, pos } = parse(args);
   const [topic, exId] = pos;
   const by = opts.by;
@@ -305,7 +304,7 @@ async function resolveCmd(args, deps) {
     }
     const closed = closedWhy(wave, deps);
     if (closed) return refuse(deps, `${closed}: resolve is refused; nothing changed`);
-    const ex = wave.exceptions.find((/** @type {any} */ e) => e.id === exId);
+    const ex = wave.exceptions.find((e: any) => e.id === exId);
     if (!ex || ex.state !== "open")
       return refuse(deps, `no open exception ${exId} in the ${topic} wave; nothing changed`);
     // A pass on Codex's findings stands only on the head Codex reviewed: a fix after it is
@@ -319,7 +318,7 @@ async function resolveCmd(args, deps) {
           `the topic branch moved past ${ex.head ? ex.head.slice(0, 7) : "the head"} Codex reviewed: \`--by retry\` so Codex reviews the fix; nothing changed`,
         );
     }
-    const slice = ex.slice == null ? null : wave.slices.find((/** @type {any} */ s) => s.n === ex.slice);
+    const slice = ex.slice == null ? null : wave.slices.find((s: any) => s.n === ex.slice);
     // A drop with no slice would leave the wave as it was (RISA-2556).
     if (by === "drop" && !slice)
       return refuse(deps, `${exId} names no slice: nothing to drop; nothing changed`);
@@ -358,9 +357,8 @@ async function resolveCmd(args, deps) {
  * `back <topic> --why "<text>" [--by <who>]`: ask for the wave's hand-back. On the wave's
  * machine it is set under the lock (the next tick stops and hands back); on another the
  * request is written for the wave's machine to apply.
- * @param {string[]} args @param {any} deps @returns {Promise<number>}
  */
-async function backCmd(args, deps) {
+async function backCmd(args: string[], deps: any): Promise<number> {
   const { opts, pos } = parse(args);
   const [topic] = pos;
   if (!topic || !opts.why) return refuse(deps, 'usage: risa lander back <topic> --why "<text>"', 2);
@@ -402,7 +400,7 @@ async function backCmd(args, deps) {
 }
 
 /** One line, the exit. */
-function refuse(/** @type {any} */ deps, /** @type {string} */ line, code = 1) {
+function refuse(deps: any, line: string, code = 1) {
   deps.log(line);
   return code;
 }

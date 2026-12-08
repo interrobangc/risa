@@ -367,7 +367,7 @@ const AFTER_LAND = [
       const dir = deps.topicDir(topic);
       const ids = wave.slices.filter((s: any) => s.state === "done" && s.id).map((s: any) => s.id);
       const subject = `docs(${topic}): wave ${wave.wave} landed${ids.length ? ` (${ids.join(", ")})` : ""}`;
-      // A store topic's plan is saved to the store (as the hand-back's save, lander-wake.mjs);
+      // A store topic's plan is saved to the store (as the hand-back's save, dispatch/lander-wake.ts);
       // only a repo topic's is committed.
       const where = deps.run(["backlog", "plans", "status", topic, "--dir", dir], { cwd: dir });
       if (!/in the repo/.test(`${where.stdout}`)) {

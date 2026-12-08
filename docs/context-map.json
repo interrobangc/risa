@@ -188,7 +188,7 @@
         "loops/lander-start.mjs",
         "loops/lander-state.mjs",
         "loops/dispatch/lander-store.ts",
-        "loops/lander-wake.mjs",
+        "loops/dispatch/lander-wake.ts",
         "loops/lander.mjs",
         "loops/dispatch/load-gate.mjs",
         "loops/dispatch/ready.mjs",
