@@ -111,9 +111,10 @@
 // project's; any other session's, its own folder), never a message it sent itself (sentBySelf:
 // `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
 // hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728). A
-// wait by a session with a record stops once that session has ended (waitedSessionLive: its
+// wait by a named session stops once that session has ended (waitedSessionLive: its
 // record gone, ended, replaced or its pid gone), printing a line and exiting WAIT_ENDED_EXIT,
-// so an ended session's background wait never polls on nor takes mail (RISA-2744).
+// so an ended session's background wait never polls on nor takes mail (RISA-2744); a record
+// it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -156,7 +157,16 @@ import {
 import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
 import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
-import { SESSION_NAME_RULE, isLive, isSessionName, processOf, readRecord, readRecords } from "./sessions.mjs";
+import {
+  SESSION_NAME_RULE,
+  isLive,
+  isSessionName,
+  processOf,
+  processProbe,
+  readRecord,
+  readRecordStrict,
+  readRecords,
+} from "./sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./coordinator.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
@@ -1257,28 +1267,62 @@ export function namelessTest(name) {
 
 /**
  * The live test of the session a wait is for (RISA-2744): null without WHO (no session
- * record to watch); else a check, run on each pass, that WHO's record in MAIN's records folder
- * is still the one it started as (`started` WHO's) and live by the reading `risa status` uses
- * (sessions.mjs isLive: not ended, its pid running since its start). A record gone, ended,
- * replaced or with its pid gone is an ended session. Reads the pid only for a record not
- * marked ended; never acts on any process.
+ * name); else a check, run on each pass, that WHO's record in MAIN's records folder is still
+ * the one it started as and live by the reading `risa status` uses (sessions.mjs isLive: not
+ * ended, its pid running since its start). The record is keyed on WHO's name: with no
+ * `started`, the record's own as first read (at the wait's start, else the first pass that
+ * finds one), so a caller with a name but no record, or one with no `started`, still stops
+ * with its session (RISA-2788). Only a record gone (after one was seen), ended, replaced or
+ * whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
+ * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
+ * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
- * @param {{ session: string, started: string } | null} who
+ * @param {{ session: string, started?: string | null } | null} who
+ * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void }} [deps]
  * @returns {(() => boolean) | null}
  */
-export function waitedSessionLive(main, env, who) {
-  if (!who) return null;
+export function waitedSessionLive(main, env, who, deps = {}) {
+  if (!who?.session) return null;
+  const { read = readRecordStrict, probe = processProbe, warn = (l) => console.error(l) } = deps;
   const sessions = sessionsDirOf(main, env);
-  return () => {
-    let record;
+  const said = new Set();
+  const note = (/** @type {string} */ cause) => {
+    if (said.has(cause)) return;
+    said.add(cause);
+    warn(`messages: can't tell whether session ${who.session} is live (${cause}): its wait goes on`);
+  };
+  /** @returns {{ record: any } | null} null: the read failed */
+  const readIt = () => {
     try {
-      record = readRecord(sessions, who.session);
-    } catch {
-      return false;
+      return { record: read(sessions, who.session) };
+    } catch (e) {
+      note(`its record can't be read: ${/** @type {Error} */ (e)?.message ?? e}`);
+      return null;
     }
-    if (!record || record.ended || !record.pid || record.started !== who.started) return false;
+  };
+  // The record the wait is for, by its `started` (null: a record with none); unset until one is seen.
+  /** @type {string | null | undefined} */
+  let started = who.started || undefined;
+  if (started === undefined) {
+    const got = readIt();
+    if (got?.record) started = got.record.started ?? null;
+  }
+  return () => {
+    const got = readIt();
+    if (!got) return true;
+    const { record } = got;
+    if (!record) return started === undefined;
+    if (started === undefined) started = record.started ?? null;
+    if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
     const now = Date.now();
-    return isLive(record, processOf(record.pid, now), now);
+    const p = probe(record.pid, now);
+    if (p.state === "unknown") {
+      note(p.cause);
+      return true;
+    }
+    if (p.state === "gone") return false;
+    // With no `started` to match the pid's start against, a running pid is the session's.
+    return started === null || isLive(record, p.proc, now);
   };
 }
 
@@ -1456,7 +1500,8 @@ async function messages(argv, main) {
       : (readerTest(main, process.env) ?? namelessTest(name));
     if (own && takeOwn(own)) return;
     // A wait whose session has ended stops with a line and its own exit code (RISA-2744).
-    const live = waitedSessionLive(main, process.env, who);
+    // Keyed on the name: a caller with no record, or none with `started`, too (RISA-2788).
+    const live = waitedSessionLive(main, process.env, name ? { session: name, started: who?.started } : null);
     const how = await waitForMessages(dir, process.env, main, reads, own, who, pass, name || null, live);
     if (how === "ended") {
       console.log(`messages: session ${name} has ended: its wait stops`);

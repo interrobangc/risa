@@ -6,7 +6,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { CLAIMS_FILE } from "./fleet-claims.mjs";
@@ -338,6 +338,13 @@ describe("the CLI", () => {
       RISA_MESSAGES_DIR: "",
       RISA_MESSAGES_POLL_MS: "50",
     };
+    // The waiter is plain's backlog session, live (this test's process): a wait whose
+    // session's record is ended stops (RISA-2744, RISA-2788). The ended record comes back after.
+    const record = join(peer, ".loops", ".sessions", "backlog.json");
+    const ended = readFileSync(record, "utf8");
+    const started = new Date(Date.now() - Math.round(process.uptime() * 1000)).toISOString();
+    writeFileSync(record, JSON.stringify({ pid: process.pid, kind: "backlog", started }));
+    onTestFinished(() => writeFileSync(record, ended));
     // What earlier tests sent is waiting already: a first --wait takes it at once.
     const first = run(peer, ["messages", "--wait"], asPeer);
     expect(first.status).toBe(0);
