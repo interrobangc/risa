@@ -323,6 +323,7 @@
         "loops/sessions/rotate.ts",
         "loops/sessions/session-requests.ts",
         "loops/sessions/slice-merged.ts",
+        "loops/sessions/slice-redo.ts",
         "loops/sessions/slice-session.ts",
         "loops/sessions/tend-inbox.ts",
         "loops/sessions/tend-waiting.ts",
