@@ -1,10 +1,10 @@
 // The state tender's activity facts (state-tender.mjs tenderFacts): one `activity` fact
 // per session of each configured repo, keyed `<project>/<name>`, and a repo whose scan
-// throws dropping only its own rows. The repos, sessions and machine are fictional.
-import { mkdirSync } from "node:fs";
+// throws dropping only its own rows, and one whose config won't load publishing null limits. The repos, sessions and machine are fictional.
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { tenderFacts } from "./state-tender.mjs";
+import { repoActivity, tenderFacts } from "./state-tender.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -111,5 +111,30 @@ describe("tenderFacts activity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("sample");
     expect(lines[0]).toContain("sessions folder unreadable");
+  });
+
+  it("publishes null limits for a repo whose config won't load, and logs it", () => {
+    const { home, machine } = machineWithTwoRepos();
+    writeFileSync(join(home, "sample", "risa.json"), "{ not json");
+    const lines = [];
+    const configs = new Map();
+    const context = { size: 130_000, limit: 120_000, hard: 225_000, over: true, note: "130k over soft" };
+    const rows = (sessions, { config }) => {
+      const project = sessions.includes(join(home, "sample")) ? "sample" : "other";
+      configs.set(project, config);
+      return [{ ...ROW(project === "sample" ? "backlog" : "coordinator", "working"), context }];
+    };
+    const got = facts(
+      home,
+      machine,
+      (repo) => repoActivity(repo, rows),
+      (line) => lines.push(line),
+    );
+    expect(configs.get("sample")).toBeNull();
+    expect(got[0].fact.context).toEqual({ size: 130_000, limit: null, hard: null, over: null, note: null });
+    expect(got[1].fact.context).toEqual(context);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("sample");
+    expect(lines[0]).toContain("context limits published null");
   });
 });

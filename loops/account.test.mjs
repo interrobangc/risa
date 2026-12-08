@@ -67,18 +67,16 @@ describe("the current account", () => {
 });
 
 describe("a headless slice's account (RISA-2733)", () => {
-  it("is its orchestrator's: the record's account, else its folder, else the caller's; none unlisted", () => {
+  it("is its orchestrator's: the record's account, else the chosen folder's; none unlisted", () => {
     const env = { HOME: "/h" };
-    const at = (/** @type {any} */ prd, extra = {}) =>
-      sliceAccount({ accounts: ACCOUNTS, prd, env: { ...env, ...extra } })?.name ?? null;
-    expect(at({ account: "work", configDir: "/h/.claude" }, { CLAUDE_CONFIG_DIR: "/h/.claude" })).toBe(
-      "work",
-    );
-    expect(at({ account: "gone", configDir: "/h/.claude" }, { CLAUDE_CONFIG_DIR: "/acct/work" })).toBe(
-      "main",
-    );
-    expect(at(null, { CLAUDE_CONFIG_DIR: "/acct/work/" })).toBe("work");
-    expect([at(null), at(null, { CLAUDE_CONFIG_DIR: "/acct/other" })]).toEqual([null, null]);
+    const at = (/** @type {any} */ prd, /** @type {string | undefined} */ dir) =>
+      sliceAccount({ accounts: ACCOUNTS, prd, dir, env })?.name ?? null;
+    expect(at({ account: "work", configDir: "/h/.claude" }, "/h/.claude")).toBe("work");
+    expect(at({ account: "gone" }, "/h/.claude")).toBe("main");
+    expect(at(null, "/acct/work/")).toBe("work");
+    // The folder given decides: a record's configDir is configDirFor's to read, not this one's.
+    expect(at({ configDir: "/acct/work" }, "/h/.claude")).toBe("main");
+    expect([at(null, undefined), at(null, "/acct/other")]).toEqual([null, null]);
     expect(sliceAccount({ accounts: [], prd: { account: "work" }, env })).toBeNull();
   });
 });
