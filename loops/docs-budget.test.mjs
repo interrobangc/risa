@@ -1,6 +1,7 @@
 // The doc budget's hook form on a throwaway repo whose trunk already holds a role doc
-// over its budget: a branch that leaves it alone passes with a warning, one that grows
-// it (or another doc past its budget) fails. A slice check's static step leaves the
+// over its budget: every overrun is a warning naming its bytes and budget, and the
+// hook exits 0, whether the branch leaves it alone, grows it, grows another doc past
+// its budget or adds a doc with no budget (RISA-2885). A slice check's static step leaves the
 // plain, base-less form to the full gate (RISA-1751).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -60,16 +61,38 @@ describe("docs-budget.mjs land", () => {
     expect(r.stdout).toContain("doesn't grow it");
   });
 
-  it("fails a branch that grows the over-budget doc", () => {
+  it("warns of a branch that grows the over-budget doc, and passes it", () => {
     const repo = overRepo();
-    branch(repo, "grows", { "loops/docs/loop.md": "x".repeat(BUDGETS["loop.md"] + 200) });
-    expect(land(repo, "grows").status).toBe(1);
+    const bytes = BUDGETS["loop.md"] + 200;
+    branch(repo, "grows", { "loops/docs/loop.md": "x".repeat(bytes) });
+    const r = land(repo, "grows");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`loops/docs/loop.md: ${bytes} B, over its ${BUDGETS["loop.md"]} B`);
+    expect(r.stdout).toContain("the branch grows it");
   });
 
-  it("fails a branch that grows another doc past its budget", () => {
+  it("warns of a branch that grows another doc past its budget, and passes it", () => {
     const repo = overRepo();
-    branch(repo, "another", { "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 1) });
-    expect(land(repo, "another").status).toBe(1);
+    const bytes = BUDGETS["hub.md"] + 1;
+    branch(repo, "another", { "loops/docs/hub.md": "y".repeat(bytes) });
+    const r = land(repo, "another");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`loops/docs/hub.md: ${bytes} B, over its ${BUDGETS["hub.md"]} B`);
+  });
+
+  it("warns of a doc with no budget, and passes it", () => {
+    const repo = overRepo();
+    branch(repo, "unbudgeted", { "loops/docs/new-role.md": "z".repeat(40) });
+    const r = land(repo, "unbudgeted");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("loops/docs/new-role.md: 40 B, no budget");
+  });
+
+  it("exits 2 when git can't read the head", () => {
+    const repo = overRepo();
+    const r = land(repo, "no-such-branch");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("can't read no-such-branch");
   });
 });
 
