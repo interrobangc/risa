@@ -138,7 +138,7 @@ export const routes: Route[] = [
   front("backlog", "store", "backlog/backlog.mjs", { config: true }),
   front("init", "config", "loops/setup.mjs", { passWord: true, help: "lines" }),
   front("config", "config", "loops/setup.mjs", { passWord: true, help: "lines" }),
-  front("research", "sessions", "loops/research.mjs", { help: "lines" }),
+  front("research", "sessions", "loops/sessions/research.ts", { help: "lines" }),
   front("types", "config", "loops/types-link.mjs", { help: "lines" }),
   front("landings", "landing", "loops/landing/landings.ts", { help: "lines" }),
   front("job", "dispatch", "loops/job.mjs", { help: "lines" }),
