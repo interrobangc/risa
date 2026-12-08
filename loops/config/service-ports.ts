@@ -24,21 +24,21 @@ import { join } from "node:path";
 export const PROBE_MS = 200;
 
 /** The allocation file of the main checkout MAIN. */
-export const portsFile = (main) => join(main, ".loops", ".services", "ports.json");
+export const portsFile = (main: string): string => join(main, ".loops", ".services", "ports.json");
 
 /** The file's object, keeping only well-formed records; {} when missing or unreadable. */
-function read(main) {
+function read(main: string): Record<string, Record<string, number>> {
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(portsFile(main), "utf8"));
   } catch {
     return {};
   }
-  const out = {};
+  const out: Record<string, Record<string, number>> = {};
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
   for (const [service, byTree] of Object.entries(parsed)) {
     if (!byTree || typeof byTree !== "object" || Array.isArray(byTree)) continue;
-    const kept = {};
+    const kept: Record<string, number> = {};
     for (const [worktree, port] of Object.entries(byTree)) {
       if (Number.isInteger(port)) kept[worktree] = port;
     }
@@ -48,7 +48,7 @@ function read(main) {
 }
 
 /** Write DATA whole, through a temp file and a rename; empty services are dropped. */
-function write(main, data) {
+function write(main: string, data: Record<string, Record<string, number>>): void {
   const file = portsFile(main);
   mkdirSync(join(main, ".loops", ".services"), { recursive: true });
   const kept = Object.fromEntries(Object.entries(data).filter(([, t]) => Object.keys(t).length));
@@ -58,10 +58,10 @@ function write(main, data) {
 }
 
 /** Whether something accepts a TCP connect on 127.0.0.1:PORT within PROBE_MS. */
-export function isListening(port) {
+export function isListening(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect({ host: "127.0.0.1", port });
-    const done = (yes) => {
+    const done = (yes: boolean) => {
       socket.destroy();
       resolve(yes);
     };
@@ -74,12 +74,19 @@ export function isListening(port) {
 /**
  * The port of service SVC's copy in WORKTREE: the recorded one, else the lowest free in
  * its range, recorded.
- * @param {string} main
- * @param {{ name: string, range?: [number, number] | null, worktreePorts?: [number, number] | null }} svc
- * @param {string} worktree
- * @param {{ listening?: (port: number) => boolean | Promise<boolean>, stop?: (service: string, worktree: string) => unknown }} [opts]
  */
-export async function portFor(main, svc, worktree, { listening = isListening, stop = () => {} } = {}) {
+export async function portFor(
+  main: string,
+  svc: { name: string; range?: [number, number] | null; worktreePorts?: [number, number] | null },
+  worktree: string,
+  {
+    listening = isListening,
+    stop = () => {},
+  }: {
+    listening?: (port: number) => boolean | Promise<boolean>;
+    stop?: (service: string, worktree: string) => unknown;
+  } = {},
+): Promise<number> {
   const range = svc.range ?? svc.worktreePorts;
   if (!Array.isArray(range) || range.length !== 2) {
     throw new Error(`${svc.name}: no worktreePorts range`);
@@ -115,11 +122,10 @@ export async function portFor(main, svc, worktree, { listening = isListening, st
 
 /**
  * Drop every record for WORKTREE; the copies it held.
- * @returns {{ service: string, port: number }[]}
  */
-export function release(main, worktree) {
+export function release(main: string, worktree: string): { service: string; port: number }[] {
   const data = read(main);
-  const freed = [];
+  const freed: { service: string; port: number }[] = [];
   for (const [service, byTree] of Object.entries(data)) {
     if (!(worktree in byTree)) continue;
     freed.push({ service, port: byTree[worktree] });
@@ -131,9 +137,8 @@ export function release(main, worktree) {
 
 /**
  * Every recorded copy.
- * @returns {{ service: string, worktree: string, port: number, gone: boolean }[]}
  */
-export function copies(main) {
+export function copies(main: string): { service: string; worktree: string; port: number; gone: boolean }[] {
   return Object.entries(read(main)).flatMap(([service, byTree]) =>
     Object.entries(byTree).map(([worktree, port]) => ({
       service,
