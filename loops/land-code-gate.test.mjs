@@ -236,6 +236,17 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(r.stderr).toContain("found blockers");
   });
 
+  // RISA-2802: a crash used to exit 1, read as a no-go (and passed under --by-user).
+  it("refuses on a crash in land-skeptic.ts, naming it, even with --by-user", () => {
+    const broken = join(root, "skeptic-file");
+    writeFileSync(broken, "a file where the store's folder should be");
+    const r = landOn(["--by-user"], { RISA_SKEPTIC_DIR: broken });
+    expect(r.status, out(r)).not.toBe(0);
+    expect(r.stderr).toContain("the code gate couldn't be read (landing/land-skeptic.ts code exited 2:");
+    expect(r.stderr).toContain("crashed: ENOTDIR");
+    expect(r.stderr).not.toContain("    at ");
+  });
+
   it("keeps Codex as a standing row's gate", () => {
     record("go", tipOf());
     const r = landOn([], { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }) });

@@ -12,6 +12,9 @@
 //       a topic wave's code review (codeGo): its go or override line (exit 0), or the
 //       refusal naming the review to run (exit 1)
 //
+// A crash in any command exits 2 with one line naming it on stdout, apart from a
+// no-go's 1: land reads 2 as "the code gate couldn't be read" (RISA-2802).
+//
 // The mark is `.landed-<topic>` beside the records; the store's listing ignores it.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -229,4 +232,14 @@ function main([cmd, ...argv]: string[]): number {
   throw new Error(`land-skeptic: unknown command ${cmd}`);
 }
 
-if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));
+/** main, with a crash as exit 2 and one line naming it, never a no-go's 1. */
+export function run(argv: string[]): number {
+  try {
+    return main(argv);
+  } catch (e) {
+    console.log(`land-skeptic ${argv[0] ?? ""} crashed: ${String(e?.message ?? e).split("\n")[0]}`);
+    return 2;
+  }
+}
+
+if (isMain(import.meta.url)) process.exit(run(process.argv.slice(2)));

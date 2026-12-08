@@ -1872,7 +1872,7 @@ code_gate() {
     [[ $out != "code review: override "* || $verdict_lines == *"- $out"$'\n'* ]] || verdict_lines+="- $out"$'\n'
     return 0
   fi
-  ((rc == 1)) || { refuse_cause=code-review; die "landing/land-skeptic.ts code failed (exit $rc): ${out:-no output}"; }
+  ((rc == 1)) || { refuse_cause=code-review; die "the code gate couldn't be read (landing/land-skeptic.ts code exited $rc: ${out:-no output}); not a no-go: rerun once it reads"; }
   if [[ -n $unread && ${state:-} == clean && ${head:-} == "$tip" ]]; then
     echo "code review: none for ${tip:0:7}; landing on Codex's clean verdict: $unread"
     return 0
@@ -2342,7 +2342,7 @@ credits_gate() {
     echo "$out"
     return 0
   fi
-  ((rc == 1)) || { refuse_cause=code-review; die "landing/land-skeptic.ts code failed (exit $rc): ${out:-no output}"; }
+  ((rc == 1)) || { refuse_cause=code-review; die "the code gate couldn't be read (landing/land-skeptic.ts code exited $rc: ${out:-no output}); not a no-go: rerun once it reads"; }
   if [[ -n $byuser ]]; then
     noted="- \`--no-review\`: Codex is out of credits and no code review is recorded for ${tip:0:7}: landed on the user's word (--by-user)"$'\n'
     [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted
