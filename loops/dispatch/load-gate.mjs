@@ -91,6 +91,17 @@ export function estimateSeconds(paths, table) {
   return sum;
 }
 
+/**
+ * DIR's durations table's files (TABLE_FILE's `files`: test file → seconds); throws when it
+ * can't be read or has no files map. check-hook.sh's unit tier reads it too (RISA-2799).
+ * @param {string} dir @returns {Record<string, unknown>}
+ */
+export function readTableFiles(dir) {
+  const files = JSON.parse(readFileSync(join(dir, TABLE_FILE), "utf8")).files;
+  if (!files || typeof files !== "object") throw new Error(`${TABLE_FILE} has no files map`);
+  return files;
+}
+
 /** The check's estimate: RISA_LOAD_CHECK_LIST's files against DIR's ci/test-times.json, or null. */
 function checkEstimate(env, dir) {
   if (!env.RISA_LOAD_CHECK_LIST) return null;
@@ -99,8 +110,7 @@ function checkEstimate(env, dir) {
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean);
-    const table = JSON.parse(readFileSync(join(dir, TABLE_FILE), "utf8")).files;
-    return estimateSeconds(paths, table);
+    return estimateSeconds(paths, readTableFiles(dir));
   } catch {
     return null;
   }

@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { BacklogError } from "./format.mjs";
 import * as reg from "./registry.mjs";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
+import { hotCollision } from "../loops/dispatch/dispatch-pick.mjs";
+import { MAP_PATH } from "../loops/context-map.mjs";
+import { NEVER_HOT } from "../loops/config.mjs";
 
 // The table before the registry (fictional rows), which the tooling refuses.
 const OLD = [
@@ -104,6 +107,16 @@ describe("edits", () => {
     expect(() => reg.updateRow(rows, "b", ["oops"])).toThrow(/isn't key=value/);
     expect(() => reg.updateRow(rows, "zz", ["flags=hold"])).toThrow(/no PRD row/);
     expect(() => reg.updateRow(rows, "b", [])).toThrow(/usage/);
+  });
+
+  it("never holds docs/context-map.json: dropped on write, no overlap on an old row (RISA-2806)", () => {
+    expect(NEVER_HOT).toContain(MAP_PATH); // one source: the map's own path
+    const set = reg.setRow(row("b"), ["hot=loops/,docs/context-map.json"]);
+    expect(set.hot).toEqual(["loops/"]);
+    const old = row("a", { hot: ["docs/context-map.json", "web/"] });
+    expect(hotCollision(old.hot, ["docs/"])).toBeNull();
+    expect(hotCollision(old.hot, ["docs/context-map.json"])).toBeNull();
+    expect(hotCollision(old.hot, ["web/app.ts"])).toBe("web/app.ts");
   });
 
   it("flags+= and flags-= add and remove flags, keeping the others", () => {

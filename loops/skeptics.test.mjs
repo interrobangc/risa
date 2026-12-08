@@ -533,6 +533,35 @@ describe("the brief", () => {
     expect(planChecklist()).not.toContain(PLAN_SKIP);
   });
 
+  it("the code brief inlines only the slices the tip merged, else all and says so (RISA-2808)", () => {
+    const text = [1, 2, 3, 4, 5].map((n) => `## Slice ${n}: s\n\nBODY-${n}\n`).join("\n");
+    const brief = (mergeSubjects) =>
+      skepticBrief("code", {
+        evidence: "x",
+        rules: rules(),
+        principles: "p",
+        plan: { topic: "t", text, prd: null },
+        code: { tip: "a".repeat(40), round: 1, diffStat: " a.mjs | 1 +", mergeSubjects },
+      });
+    const has = (b) => [1, 2, 3, 4, 5].filter((n) => b.includes(`BODY-${n}`));
+    const merged = brief([
+      "fix(t): three (slice 3, RISA-1)",
+      "Merge branch 'slice/t/4' into prd/t",
+      "chore(t): merge prd/t into slice/t/1",
+      "fix(other): five (slice 5, RISA-2)",
+    ]);
+    expect(has(merged)).toEqual([3, 4]);
+    expect(merged).not.toContain("every slice is here");
+    const none = brief(["chore(t): merge main into prd/t"]);
+    expect(has(none)).toEqual([1, 2, 3, 4, 5]);
+    expect(none).toContain("every slice is here");
+    // A git failure (null) says the merges couldn't be read, not that none names a slice.
+    const unread = brief(null);
+    expect(has(unread)).toEqual([1, 2, 3, 4, 5]);
+    expect(unread).toContain("couldn't be read");
+    expect(unread).not.toContain("names a slice");
+  });
+
   it("the plan and code briefs carry the commandments passed, or the missing-doc note; the ask brief doesn't (RISA-2323)", () => {
     const code = { tip: "a".repeat(40), round: 1, diffStat: " a.mjs | 1 +" };
     const plan = { topic: "t", text: "## Slice 1: x\n", prd: null };
