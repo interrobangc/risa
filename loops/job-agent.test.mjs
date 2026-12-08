@@ -48,6 +48,7 @@ const SCRIPTS = {
     "loops/session-names.mjs",
     "loops/account.mjs",
     "loops/machine.mjs",
+    "loops/message-pickup.mjs",
   ],
   extra: [
     "lib.sh",
@@ -381,6 +382,22 @@ describe("risa job agent", () => {
       env: { ...baseEnv, STUB_STATE: state, STUB_TEST_PID: String(dead) },
     });
     expect(r.status).toBe(3);
+  });
+
+  it("end-session.sh in the fixture tool drops the ended session's mailbox with no warning (RISA-2843)", () => {
+    const c = setup();
+    mkdirSync(c.sessions, { recursive: true });
+    writeFileSync(
+      join(c.sessions, "side-gone.json"),
+      JSON.stringify({ kind: "side", pid: 1, ended: "2026-01-02T03:04:05Z" }),
+    );
+    const r = runGroup("bash", [join(tool, "loops/end-session.sh"), "side-gone"], {
+      cwd: project,
+      encoding: "utf8",
+      env: c.env,
+    });
+    expect(r.status, String(r.stderr)).toBe(0);
+    expect(String(r.stderr)).toBe("");
   });
 
   it("refuses with one line where no terminal tab can open", () => {
