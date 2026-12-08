@@ -714,6 +714,13 @@ if [[ -z $resume ]]; then
     { grep -m1 -E 'Error' "$1" || head -n1 "$1"; } 2>/dev/null || true
     rm -f "$1"
   }
+  # skeptic_pass FILE → land-skeptic.ts's stderr on a go or a no-go (exit 0 or 1), passed
+  # through to land's own (a warning such as codex-review's unloaded config names the
+  # cause of a no-go); removes FILE.
+  skeptic_pass() {
+    cat "$1" >&2 2>/dev/null || true
+    rm -f "$1"
+  }
   # authorize ACTION TIP → the skeptic's go or the user's word for --ACTION, noted
   # for the report; anything else refuses, naming both ways.
   authorize() {
@@ -731,8 +738,8 @@ if [[ -z $resume ]]; then
     local rc=0 err
     err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
     out=$(node "$(dirname "$0")/landing/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}" 2> "$err") || rc=$?
-    err=$(skeptic_stderr "$err")
     # A no-go is exit 1; exit 2 or more is a crash, never read as a refusal (RISA-2804).
+    if ((rc < 2)); then skeptic_pass "$err"; else err=$(skeptic_stderr "$err"); fi
     ((rc < 2)) || {
       refuse_cause=skeptic
       die "--$action: the skeptic's go couldn't be read (landing/land-skeptic.ts check crashed, exit $rc: ${out:-no output}${err:+; stderr: $err}); not a refusal: rerun once it reads"
@@ -905,7 +912,7 @@ if [[ -z $resume ]]; then
     out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
       --trunk "$drift_ref" --repo "$main" --docs "$docs_re" 2> "$err") || rc=$?
     ((rc < 2)) || { entry_carry_unread "$rc" "$out" "$err"; return 0; }
-    rm -f "$err"
+    skeptic_pass "$err"
     ((rc == 0)) || return 0
     tree=$(git -C "$main" merge-tree --write-tree --no-messages "$branch" "$ref" 2>/dev/null) || return 0
     trial=$(GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa \
@@ -915,7 +922,7 @@ if [[ -z $resume ]]; then
     out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$trial" \
       --trunk "$ref" --repo "$main" --docs "$docs_re" 2> "$err") || rc=$?
     ((rc < 2)) || { entry_carry_unread "$rc" "$out" "$err"; return 0; }
-    rm -f "$err"
+    skeptic_pass "$err"
     ((rc != 0)) || return 0
     out=${out//$trial/<the synced tip>}
     out=${out//${trial:0:7}/the synced tip}
