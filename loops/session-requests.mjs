@@ -690,7 +690,7 @@ async function cli(/** @type {string[]} */ argv) {
   if (!validName(name))
     throw new RequestError(`a session name is lowercase words and dashes, ${MAX_NAME} characters at most`);
   if (brief) {
-    const { briefProblem } = await import("./rotate.mjs");
+    const { briefProblem } = await import("./sessions/rotate.ts");
     const why = briefProblem(brief);
     if (why) throw new RequestError(why);
   }

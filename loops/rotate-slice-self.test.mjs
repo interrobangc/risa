@@ -105,7 +105,7 @@ beforeAll(() => {
     RISA_MACHINE_CONFIG: machine,
     RISA_HEADLESS_WAIT: secs(5),
     RISA_ROTATE_WAIT: secs(5),
-    // rotate.sh's wait for rotate-into to start (rotate.mjs handoff-wait); the fixture's is a fixed 5.
+    // rotate.sh's wait for rotate-into to start (sessions/rotate.ts handoff-wait); the fixture's is a fixed 5.
     RISA_ROTATE_START_WAIT: secs(5),
     RISA_LOAD_GATE: "off",
     RISA_USAGE_DIR: join(root, "usage"),

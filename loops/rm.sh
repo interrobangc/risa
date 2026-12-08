@@ -428,7 +428,7 @@ if [[ -z $rows_read && -n $registry && $branch == "$prd_prefix"* ]]; then
   hot_rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || hot_rows=""
 fi
 if [[ -n $registry && $branch == "$prd_prefix"* && -n $hot_rows ]] &&
-  node "$(dirname "$0")/rotate.mjs" clears-hot "${branch#"$prd_prefix"}" <<<"$hot_rows"; then
+  node "$(dirname "$0")/sessions/rotate.ts" clears-hot "${branch#"$prd_prefix"}" <<<"$hot_rows"; then
   clear_hot=${branch#"$prd_prefix"}
 fi
 
