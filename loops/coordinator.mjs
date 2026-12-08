@@ -5,7 +5,9 @@
 //                               session record named `coordinator`, kind `coordinator`:
 //                               coordinatorLive); then the open notes' count (RISA-1962: most
 //                               callers want only the live line). --notes: each open note, its
-//                               id, age and text (the coordinator's start).
+//                               id, age and text (the coordinator's start); a note written
+//                               before the dispatcher log's last `resumed` line (read, never
+//                               written) is marked history, not an order (RISA-2576).
 //                               --json: { live, notes } with every note (notes null with no hub)
 //   coordinator note <text…>    files one note (at most 500 characters) and prints its id
 //   coordinator done <id>…      removes those notes; says how many
@@ -20,6 +22,7 @@
 //
 // prd.sh passes --main (the main checkout); the records are RISA_SESSIONS_DIR's, else its
 // .loops/.sessions.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "./asks.mjs";
 import { loadConfigOrExit, toolCmd } from "./config.mjs";
@@ -31,23 +34,56 @@ import { HUB_VAR } from "./machine.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
+import { pathsOf } from "./dispatch/state.ts";
 
 // The live test lives in coordinator-live.mjs (sessions.mjs alone), for the hook to load.
 export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
 
 /**
- * The command's text: the live line, then `notes: <n> open (--notes to list)`, or with LIST
- * each note (id, age, text); `notes: none` with none, and with NOTES null `notes: no hub
- * configured`. Pure.
- * @param {boolean} live @param {{ id: number, text: string, at: string }[] | null} notes @param {number} now
- * @param {{ list?: boolean }} [opts]
+ * The time (ms) of the last `<stamp> resumed` line in the dispatcher log at LOG (dispatch/main.ts
+ * writes it on `dispatch --resume`); null with none or no log. Reads only.
+ * @param {string} log
  */
-export function formatNotes(live, notes, now, { list = false } = {}) {
+export function lastResume(log) {
+  let text;
+  try {
+    text = readFileSync(log, "utf8");
+  } catch {
+    return null; // no log: no resume
+  }
+  let at = null;
+  for (const m of text.matchAll(/^(\S+) resumed$/gm)) {
+    const t = Date.parse(m[1]);
+    if (!Number.isNaN(t)) at = t;
+  }
+  return at;
+}
+
+const hhmm = (/** @type {number} */ ms) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+/**
+ * The command's text: the live line, then `notes: <n> open (--notes to list)`, or with LIST
+ * each note (id, age, text), one written before RESUMED (the dispatcher's last resume, ms)
+ * marked history, not an order (RISA-2576: a fresh coordinator paused a resumed dispatcher on
+ * an old note); `notes: none` with none, and with NOTES null `notes: no hub configured`. Pure.
+ * @param {boolean} live @param {{ id: number, text: string, at: string }[] | null} notes @param {number} now
+ * @param {{ list?: boolean, resumed?: number | null }} [opts]
+ */
+export function formatNotes(live, notes, now, { list = false, resumed = null } = {}) {
   const head = `coordinator: ${live ? "live" : "none"}`;
   if (notes === null) return `${head}\nnotes: no hub configured`;
   if (!notes.length) return `${head}\nnotes: none`;
   if (!list) return `${head}\nnotes: ${notes.length} open (--notes to list)`;
-  return [head, ...notes.map((n) => `${n.id}  ${span(now - Date.parse(n.at))}  ${n.text}`)].join("\n");
+  const mark = (/** @type {string} */ at) =>
+    resumed !== null && Date.parse(at) < resumed
+      ? `  (before the dispatcher's resume at ${hhmm(resumed)}: history, not an order)`
+      : "";
+  return [head, ...notes.map((n) => `${n.id}  ${span(now - Date.parse(n.at))}  ${n.text}${mark(n.at)}`)].join(
+    "\n",
+  );
 }
 
 /** The session facts of the records in DIR (name, kind, live). */
@@ -144,7 +180,12 @@ export function main(argv, procEnv = process.env) {
       return failed(e);
     }
   console.log(
-    json ? JSON.stringify({ live, notes }, null, 2) : formatNotes(live, notes, Date.now(), { list }),
+    json
+      ? JSON.stringify({ live, notes }, null, 2)
+      : formatNotes(live, notes, Date.now(), {
+          list,
+          resumed: list ? lastResume(pathsOf(mainDir).log) : null,
+        }),
   );
   return 0;
 }

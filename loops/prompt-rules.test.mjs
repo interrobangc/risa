@@ -142,7 +142,8 @@ const PROMPTS = {
   coordinator: {
     // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
     // direct-messaging, the `message … --to` and `--reply` lines: the render's length.
-    ceiling: 15746,
+    // fixes-bug slice 307 (RISA-2576), a note before the dispatcher's resume closed and the pause rule.
+    ceiling: 16070,
     kept: [
       "Never use AskUserQuestion",
       "make no code changes and no commits but the ones the backlog commands make themselves",

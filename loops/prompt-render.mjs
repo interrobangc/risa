@@ -99,6 +99,7 @@ export const CASES = [
   ["tidy"],
   ["tender"],
   ["tender", "extra"],
+  ["coordinator"],
   ["bogus", "T"],
 ];
 
