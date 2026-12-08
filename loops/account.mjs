@@ -153,6 +153,29 @@ export function clearLaneAccounts(dir, account, at) {
 }
 
 /**
+ * The account a headless slice opens on (RISA-2733): its orchestrator's. The orchestrator's
+ * record (PRD, prd-<topic>'s) `account` when ACCOUNTS lists it, else the listed account whose
+ * folder is that record's configDir, else the one whose folder is the caller's
+ * CLAUDE_CONFIG_DIR (ENV: the orchestrator starts its slices); null when none names a listed
+ * one (the slice opens as any session does). Folders compare through host.mjs accountKey.
+ * @param {{ accounts: Account[], prd?: Record<string, any> | null,
+ *   env?: Record<string, string | undefined> }} at
+ * @returns {Account | null}
+ */
+export function sliceAccount({ accounts, prd, env = process.env }) {
+  if (!accounts.length) return null;
+  const named = typeof prd?.account === "string" ? accounts.find((a) => a.name === prd.account) : undefined;
+  if (named) return named;
+  const { accountKey } = hostLayer();
+  const byDir = (/** @type {unknown} */ dir) => {
+    if (typeof dir !== "string" || !dir) return null;
+    const key = accountKey(dir, env);
+    return accounts.find((a) => accountKey(a.dir, env) === key) ?? null;
+  };
+  return byDir(prd?.configDir) ?? byDir(env.CLAUDE_CONFIG_DIR);
+}
+
+/**
  * The current account: the state's when ACCOUNTS lists it, else the first; null with no
  * accounts. Pure.
  * @param {Account[]} accounts @param {AccountState | null} state

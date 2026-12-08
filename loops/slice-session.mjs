@@ -15,6 +15,10 @@
 //       prd-<topic> record's configDir (one folder keeps SendMessage working
 //       between the orchestrator and the slice), else CLAUDE_CONFIG_DIR (or
 //       undefined: Claude Code's default)
+//   stampAccount(sessions, topic, n, { continuing, env })  the slice's record stamped
+//       with its orchestrator's account (account.mjs sliceAccount: the prd-<topic>
+//       record's, else the caller's CLAUDE_CONFIG_DIR's; RISA-2733), so session.sh's
+//       claude-session opens it, and each --continue and --restart of it, on that folder
 //   handoffPath(main, topic, n)  <main>/.loops/.handoffs/<topic>/<n>.json
 //   isHeadless(record)         a record session.sh --headless wrote
 //   withWaits(line, waited)    LINE, then ` (after waiting <waited>)` when WAITED
@@ -28,7 +32,7 @@
 //       from the worktree's plan (slice-fields.mjs; opus with no plan), then
 //       `session.sh slice-<topic>-<n> --kind slice --topic <topic> --headless --
 //       --model <m> "<prompt>"` in the worktree, CLAUDE_CONFIG_DIR set to
-//       configDirFor's folder. A fresh start (no --continue) first removes the
+//       configDirFor's folder, or the stamped account's (stampAccount). A fresh start (no --continue) first removes the
 //       slice's old hand-off file and drops its brief in the private store. With
 //       --continue and no --brief, the brief is the local draft
 //       (<main>/.loops/.briefs/slice-<topic>-<n>.md, `rotate --self --brief-path`'s)
@@ -65,8 +69,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { headlessKinds, loadMachineConfig } from "./machine.mjs";
-import { isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
+import { sliceAccount } from "./account.mjs";
+import { accountKey } from "./host.mjs";
+import { accountsOf, headlessKinds, loadMachineConfig } from "./machine.mjs";
+import { isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -109,6 +115,43 @@ export function configDirFor(records, topic, env) {
   const prd = records.find((r) => r.name === `prd-${topic}`)?.record;
   if (prd && typeof prd.configDir === "string" && prd.configDir) return prd.configDir;
   return env.CLAUDE_CONFIG_DIR || undefined;
+}
+
+/**
+ * Stamps slice N of TOPIC's record in SESSIONS with its orchestrator's account (RISA-2733:
+ * sliceAccount over the machine config's `accounts`, the prd-<topic> record and ENV's
+ * CLAUDE_CONFIG_DIR), so session.sh's claude-session (host.mjs claudeChoiceFor, the
+ * record's `account`) opens it, and every --continue and --restart of it, on that account,
+ * not the current one. A fresh start (not CONTINUING) whose orchestrator names none drops
+ * an old stamp; a --continue keeps it. A machine config that doesn't load stamps nothing.
+ * Returns the stamped account's folder for the launch's CLAUDE_CONFIG_DIR (null: Claude
+ * Code's default; undefined: none stamped) and whether it made the record (a failed start
+ * removes it).
+ * @param {string} sessions @param {string} topic @param {number | string} n
+ * @param {{ continuing: boolean, env?: Record<string, string | undefined> }} opts
+ * @returns {{ dir: string | null | undefined, made: boolean }}
+ */
+export function stampAccount(sessions, topic, n, { continuing, env = process.env }) {
+  let accounts = [];
+  try {
+    accounts = accountsOf(loadMachineConfig({ env }));
+  } catch {
+    /* a machine config that doesn't load lists none: claude-session says so */
+  }
+  const name = recordName(topic, n);
+  const made = !readRecord(sessions, name);
+  const account = sliceAccount({ accounts, prd: readRecord(sessions, `prd-${topic}`), env });
+  if (account) {
+    writeRecord(sessions, name, {
+      kind: "slice",
+      topic,
+      account: account.name,
+      accountAt: new Date().toISOString(),
+    });
+    return { dir: accountKey(account.dir, env), made };
+  }
+  if (!continuing && !made) writeRecord(sessions, name, { account: undefined, accountAt: undefined });
+  return { dir: undefined, made: false };
 }
 
 /** Where the slice's hand-off file is (the hand-off writer's). Pure. */
@@ -292,6 +335,9 @@ function start(
   const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
   delete env.RISA_SLICE_WAITED;
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
+  const stamp = stampAccount(w.sessions, topic, n, { continuing: opts.continuing });
+  if (stamp.dir) env.CLAUDE_CONFIG_DIR = stamp.dir;
+  else if (stamp.dir === null) delete env.CLAUDE_CONFIG_DIR;
   const r = spawnSync(
     "bash",
     [
@@ -310,6 +356,8 @@ function start(
     { cwd: w.worktree, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   if (r.status !== 0) {
+    // A record made only for the account's stamp goes with the start that failed.
+    if (stamp.made) rmSync(join(w.sessions, `${w.name}.json`), { force: true });
     // session.sh removed the draft before its launch: a --restart reads it again.
     if (fromDraft && brief !== null && !existsSync(draft)) {
       mkdirSync(dirname(draft), { recursive: true });
