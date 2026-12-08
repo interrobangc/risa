@@ -32,6 +32,8 @@
 // `go`, `blockers` or the coordinator's `override`, bound to its 40-hex tip and its round
 // (codeRound: 1 for the first review since the topic's last landing, 2 for a later tip
 // descending from one reviewed since then). It is never spent and has no age limit.
+// A go or blockers code record keeps every finding the answer listed (parseFindings: level,
+// place, what), so each follow-up is countable, never just the first (RISA-2748).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -49,6 +51,7 @@ import { join } from "node:path";
 import { configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
 import { cardSection, readCard } from "./card-section.mjs";
+import { sliceSections } from "./slice-fields.mjs";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
 export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -181,14 +184,76 @@ const idNumbers = (dir) => {
   });
 };
 
+/** A code finding's levels, as the brief names them. */
+export const FINDING_LEVELS = ["blocker", "follow-up", "test-pruning"];
+
+/** @typedef {{ level: string, where: string, what: string }} Finding */
+
+/** A finding line's shape, as the brief asks for it. */
+const FINDING_LINE = `${FINDING_LEVELS.join("|")} <file:line> <what>`;
+
+/**
+ * Every finding line of a code skeptic's answer (FINDING_LINE, its place a path or file:line; a list marker, a number or bold
+ * allowed), in order, after its verdict line and its why line (the second non-blank line, unless it
+ * reads as a finding: an answer with no why loses none). Pure.
+ * @param {string} answer @returns {Finding[]}
+ */
+export function parseFindings(answer) {
+  const line = new RegExp(
+    `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S*[.:/]\\S*)\\s+(.*\\S)\\s*$`,
+    "i",
+  );
+  // A level word spelled near enough (blockers, follow up, test pruning) is a finding line too,
+  // so a misspelt one fails below instead of dropping out.
+  const named = /^\W*(?:\d+[.)])?\W*(?:blockers?|follow[- ]?ups?|test[- ]?prun\w*)\b/i;
+  const rest = answer
+    .split("\n")
+    .filter((l) => l.trim())
+    .slice(1);
+  const lines = (rest.length && !line.test(rest[0]) ? rest.slice(1) : rest).filter((l) => named.test(l));
+  const findings = lines.flatMap((l) => {
+    const m = line.exec(l);
+    return m ? [{ level: m[1].toLowerCase(), where: m[2].replace(/^`|`$/g, ""), what: m[3] }] : [];
+  });
+  if (findings.length < lines.length)
+    throw new SkepticError(
+      `${lines.length - findings.length} finding line(s) don't read as \`${FINDING_LINE}\`: ${lines.find((l) => !line.test(l))?.trim()}`,
+    );
+  return findings;
+}
+
+/** Findings ride only on a code go or blockers, and agree with it: blockers lists one, a go none. */
+function checkFindings(kind, verdict, findings) {
+  if (kind !== "code" || verdict === "override")
+    throw new SkepticError("only a code go or blockers records its findings");
+  if (!Array.isArray(findings) || findings.some((f) => !FINDING_LEVELS.includes(f?.level)))
+    throw new SkepticError(`each finding is ${FINDING_LEVELS.join(", ")}`);
+  const blockers = findings.filter((f) => f.level === "blocker").length;
+  if (verdict === "blockers" && !blockers)
+    throw new SkepticError("a blockers verdict lists at least one blocker line in its findings");
+  if (verdict === "go" && blockers)
+    throw new SkepticError(`a go lists no blocker, and its findings list ${blockers}: record blockers`);
+}
+
+/** A code record's findings counted, e.g. "2 blockers, 1 follow-up", or "" with none recorded. */
+export function findingCounts(findings) {
+  if (!findings) return "";
+  if (!findings.length) return "no findings";
+  return FINDING_LEVELS.flatMap((level) => {
+    const n = findings.filter((f) => f.level === level).length;
+    return n ? [`${n} ${level}${n === 1 ? "" : "s"}`] : [];
+  }).join(", ");
+}
+
 /**
  * Record a verdict; returns the stored record.
  * @param {string} dir
  * @param {{ kind: string, verdict: string, why: string, topic: string, session?: string | null,
  *   option?: string | null, tip?: string | null, action?: string | null, question?: string | null,
  *   offers?: string[], askerClass?: "defaults" | "waits" | null, slice?: string | null,
- *   trigger?: string | null, round?: number | null, pass?: number | null, now?: number }} input
- *   pass: a plan verdict's, 1 by default
+ *   trigger?: string | null, round?: number | null, pass?: number | null,
+ *   findings?: Finding[] | null, now?: number }} input
+ *   pass: a plan verdict's, 1 by default; findings: a code go's or blockers' (parseFindings)
  */
 export function recordVerdict(dir, input) {
   const {
@@ -206,6 +271,7 @@ export function recordVerdict(dir, input) {
     slice = null,
     trigger = null,
     round = null,
+    findings = null,
     now,
   } = input;
   const pass = kind === "plan" ? (input.pass ?? 1) : (input.pass ?? null);
@@ -239,6 +305,7 @@ export function recordVerdict(dir, input) {
         `a second plan pass follows only a pass-1 redesign, and ${topic} has none since its draft began`,
       );
   }
+  if (findings != null) checkFindings(kind, verdict, findings);
   if (kind === "code" && verdict === "override") {
     const blocked = listRecords(dir, { topic }).some(
       (r) => r.kind === "code" && r.verdict === "blockers" && r.round === 2 && r.tip === tip,
@@ -264,6 +331,7 @@ export function recordVerdict(dir, input) {
     trigger,
     ...(kind === "plan" ? { pass } : {}),
     ...(kind === "code" ? { round } : {}),
+    ...(findings != null ? { findings } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
   let n = Math.max(0, ...idNumbers(dir)) + 1;
@@ -549,7 +617,7 @@ export function formatRecords(records) {
             : r.kind === "hard"
               ? ` ${r.trigger}`
               : r.kind === "code"
-                ? `${r.round ? ` round ${r.round}` : ""} @${r.tip.slice(0, 7)}`
+                ? `${r.round ? ` round ${r.round}` : ""} @${r.tip.slice(0, 7)}${r.findings ? ` (${findingCounts(r.findings)})` : ""}`
                 : "";
       const chose = r.option ? ` "${r.option}"` : "";
       const used = r.usedAt ? " (used)" : "";
@@ -714,11 +782,11 @@ Look only for these (the closed list):
 4. A race, only with a trace through real code or a failing test.
 5. Tests built on a wrong assumption.
 6. Over-testing minutiae.
-7. A commandment breach in new code: a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
+7. A commandment breach in new code. A new breach of _Global code_ rule 2 (one source of truth: logic or a fact duplicated, not read from its one place) or rule 7 (fail loudly: a failure swallowed, such as a catch that discards the error or returns an empty value with no trace) is a blocker. Any other breach is a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
 
 Each finding takes one level:
 
-- **blocker:** \`file:line\` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security.
+- **blocker:** \`file:line\` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security, a new rule 2 or rule 7 breach.
 - **follow-up:** real, but off today's real paths or out of scope.
 - **test-pruning:** a test to cut or shrink; never a blocker.
 
@@ -815,7 +883,7 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
  *   code?: { tip: string, round: 1 | 2, diffStat: string } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
- *     a code brief's topic, plan text (for its slice headings) and PRD (for its card block)
+ *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2: the round-1 blockers)
  *   code: a code brief's tip, round and the diff's --stat from the trunk
@@ -885,7 +953,10 @@ function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   if (!FULL_SHA.test(code?.tip ?? "")) throw new SkepticError("a code brief needs the full tip: --tip <sha>");
   if (code.round !== 1 && code.round !== 2)
     throw new SkepticError("a code brief names its round: --round 1 or 2");
-  const slices = (plan.text ?? "").split("\n").filter((l) => /^## Slice\b/.test(l));
+  // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749.
+  const slices = sliceSections(plan.text ?? "")
+    .map((sl) => `${sl.heading}\n${sl.body}`.trim())
+    .join("\n\n");
   const lastRound = earlier?.trim()
     ? `
 ## The last round
@@ -903,7 +974,7 @@ ${JOB.code(rules, { code })}
 ${cardBlock(plan.topic, plan.prd, "code")}
 ## The plan's slices
 
-${slices.length ? slices.join("\n") : `(\`${plan.topic}\`'s plan has no slice headings)`}
+${slices || `(\`${plan.topic}\`'s plan has no slice headings)`}
 
 ## The diff
 
@@ -919,6 +990,6 @@ ${capHints(evidence)}
 ${lastRound}
 ## Your answer
 
-The first line is the verdict and nothing else: \`${ANSWER.code}\`. Then one line per finding: \`blocker|follow-up|test-pruning <file:line> <what>\`. The session records it with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round}\`.
+The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`. The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
 `;
 }
