@@ -119,9 +119,13 @@ Another fix text.
 
 let root, main, loops, machineBefore;
 // The fake backlog answers `prd show` with the row's flags from FAKE_PRD_SHOW (comma-separated)
-// and fails everything else, as no backlog does: unset, the row read fails (a topic).
+// and `list` with none, and fails everything else, as no backlog does: unset, the row read fails (a topic).
 const FAKE_BACKLOG = `const [, , a, b, topic] = process.argv;
 const mode = process.env.FAKE_PRD_SHOW;
+if (a === "list") {
+  console.log("[]");
+  process.exit(0);
+}
 if (a !== "prd" || b !== "show" || mode === undefined) process.exit(1);
 console.log(JSON.stringify({ topic, flags: mode ? mode.split(",") : [], state: "idle" }));
 `;

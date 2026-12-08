@@ -88,7 +88,10 @@ fi
 # stderr (RISA-2776).
 topic_items_err=$(mktemp "${TMPDIR:-/tmp}/slice-items.XXXXXX")
 if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>"$topic_items_err"); then
-  echo "slice: couldn't read $topic's backlog items: $(tr '\n' ' ' <"$topic_items_err" | sed 's/ *$//')" >&2
+  # Node's error line, not its stack; else the whole stderr on one line; else the exit.
+  cause=$(grep -m1 -E '^[A-Za-z]*Error:' "$topic_items_err" || true)
+  [[ -n $cause ]] || cause=$(tr '\n' ' ' <"$topic_items_err" | sed 's/  */ /g; s/^ //; s/ $//')
+  echo "slice: couldn't read $topic's backlog items: ${cause:-backlog list failed}" >&2
   topic_items=""
 fi
 rm -f "$topic_items_err"

@@ -504,6 +504,7 @@ Stack: no · Reads: docs/loops.md · Tests: unit
 
 ----- end
 ----- stderr
+slice: couldn't read T's backlog items: Error: Cannot find module '<root>/main/backlog/backlog.mjs'
 ===== slice T 1 --continue (exit 0)
 You are the agent for slice 1 of the "T" PRD.
 
@@ -556,6 +557,7 @@ Stack: no · Reads: docs/loops.md · Tests: unit
 
 ----- end
 ----- stderr
+slice: couldn't read T's backlog items: Error: Cannot find module '<root>/main/backlog/backlog.mjs'
 ===== slice T 2 (exit 0)
 You are the agent for slice 2 of the "T" PRD.
 
@@ -602,6 +604,7 @@ Stack: yes · Reads: none · Tests: e2e:invites
 
 ----- end
 ----- stderr
+slice: couldn't read T's backlog items: Error: Cannot find module '<root>/main/backlog/backlog.mjs'
 ===== slice T 3 (exit 0)
 You are the agent for slice 3 of the "T" PRD.
 
@@ -647,6 +650,7 @@ Slice 3, from work/plans/T-plan.md and work/plans/T-prd.md:
 
 ----- end
 ----- stderr
+slice: couldn't read T's backlog items: Error: Cannot find module '<root>/main/backlog/backlog.mjs'
 ===== slice W 2 (exit 0)
 You are the agent for slice 2 of the "W" PRD.
 
@@ -693,6 +697,7 @@ Stack: yes · Reads: none · Tests: e2e:invites
 
 ----- end
 ----- stderr
+slice: couldn't read W's backlog items: Error: Cannot find module '<root>/main/backlog/backlog.mjs'
 ===== slice fixes-x 1 (exit 0)
 You are the agent for slice 1 of the "fixes-x" PRD.
 
@@ -741,6 +746,7 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit
 
 ----- end
 ----- stderr
+slice: couldn't read fixes-x's backlog items: Error: Cannot find module '<root>/main/backlog/backlog.mjs'
 ===== slice fixes-x 1 --continue (exit 0)
 You are the agent for slice 1 of the "fixes-x" PRD.
 
@@ -795,6 +801,7 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit
 
 ----- end
 ----- stderr
+slice: couldn't read fixes-x's backlog items: Error: Cannot find module '<root>/main/backlog/backlog.mjs'
 ===== slice T 1 --bogus (exit 1)
 ----- stderr
 slice takes --continue, not --bogus
