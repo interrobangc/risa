@@ -5,7 +5,10 @@
 // on a later find instead of a second item. A finding that names its tested commit
 // (a second-zone failure) also notes a finished item whose fix that commit lacks;
 // one whose fix it has is a new failure, filed naming the old item. A finding may
-// carry a quarantine entry; an entry whose item is finished leaves on any write.
+// carry a quarantine entry; an entry whose item is finished leaves on any write. A
+// new entry passes the project's own stale-entry check (write.check, its quarantineCheck
+// hook) on the would-be list first: one it refuses is not listed, and its item says so;
+// with no check, the entry is listed and the result says none ran (RISA-2702).
 import { createHash } from "node:crypto";
 
 import { dropQuarantine, isQuarantined, parseQuarantine } from "./ci-lists.mjs";
@@ -59,13 +62,37 @@ export function pruneQuarantine(text, items, archived = []) {
   return dropQuarantine(text, (item) => gone.has(item) || FINISHED.has(status.get(item) ?? ""));
 }
 
+/** The note on an item whose entry the project's stale-entry check refuses: listing it would fail the project's unit step. */
+export const refusedNote = (/** @type {{ file: string, name: string }} */ q) =>
+  `Not quarantined: the project's stale-entry check (hooks.quarantineCheck) refuses the entry for "${q.name}" in ${q.file}, so listing it would fail every run; fix the test by hand.`;
+
+/** The run's line for an entry the check refused (refusedNote). */
+export const refusedLine = (/** @type {{ id: string, file: string, name: string }} */ u) =>
+  `  not quarantined (the project's stale-entry check refuses it; fix it by hand, ${u.id}): ${u.file} ${u.name}`;
+
+/** The run's one line when entries were listed with no stale-entry check (the config names none). */
+export const UNCHECKED_LINE =
+  "  no stale-entry check was run on the new quarantine entries: the config names no hooks.quarantineCheck";
+
+/**
+ * The run's lines for a filing's stale-entry checks: each refused entry, and one line when
+ * an entry was listed with no check run.
+ * @param {{ refused?: { id: string, file: string, name: string }[], unchecked?: boolean } | null | undefined} out
+ */
+export const checkLines = (out) => [
+  ...(out?.refused ?? []).map(refusedLine),
+  ...(out?.unchecked ? [UNCHECKED_LINE] : []),
+];
+
 /**
  * Apply findings to a parsed backlog and the quarantine text.
  * @param {{ items: Item[], archived?: string[] }} backlog changed in place
  * @param {string | null} quarantineText null when the repo has no list
  * @param {Finding[]} findings
- * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean }} write
- *   hasFix: whether a commit contains an item's fix (none given: it doesn't)
+ * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean, check?: (text: string) => boolean | null }} write
+ *   hasFix: whether a commit contains an item's fix (none given: it doesn't); check: whether
+ *   the project's stale-entry check accepts a would-be list, null when the project names
+ *   none (none given: none)
  */
 export function applyFindings(backlog, quarantineText, findings, write) {
   /** @type {{ key: string, id: string, created: boolean }[]} */ const filed = [];
@@ -75,6 +102,8 @@ export function applyFindings(backlog, quarantineText, findings, write) {
       : pruneQuarantine(quarantineText, backlog.items, backlog.archived ?? []);
   let text = pruned.text;
   /** @type {string[]} */ const missed = [];
+  /** @type {{ id: string, file: string, name: string }[]} */ const refused = [];
+  let unchecked = false;
   const noted = (/** @type {Item} */ item, /** @type {Finding} */ f) =>
     !!f.once && (item.notes ?? "").includes(f.once);
   for (const f of findings) {
@@ -97,9 +126,18 @@ export function applyFindings(backlog, quarantineText, findings, write) {
     filed.push({ key: f.key, id: item.id, created: !open });
     if (text !== null && f.quarantine && canQuarantine(f.quarantine.name)) {
       const { file, name } = f.quarantine;
-      if (!isQuarantined(parseQuarantine(text), file, name))
-        text = `${text.replace(/\n*$/, "\n")}${file}\t${name}\t${item.id}\n`;
+      if (isQuarantined(parseQuarantine(text), file, name)) continue;
+      const next = `${text.replace(/\n*$/, "\n")}${file}\t${name}\t${item.id}\n`;
+      const accepted = write.check?.(next) ?? null;
+      if (accepted === false) {
+        refused.push({ id: item.id, file, name });
+        const note = refusedNote({ file, name });
+        if (!(item.notes ?? "").includes(note)) write.note(item, note);
+        continue;
+      }
+      if (accepted === null) unchecked = true;
+      text = next;
     }
   }
-  return { filed, removed: pruned.removed, quarantine: text, missed };
+  return { filed, removed: pruned.removed, quarantine: text, missed, refused, unchecked };
 }

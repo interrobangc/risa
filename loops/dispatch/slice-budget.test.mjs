@@ -1,11 +1,14 @@
 // The slice budget's pure reading (slice-budget.ts): the budget, the full/ok/off state,
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
 // RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 import {
   budgetState,
   isDevServer,
   isMailWait,
+  isMergedSlice,
   liveSlices,
   sayBudget,
   sliceBudget,
@@ -150,6 +153,46 @@ describe("the slice budget", () => {
     ];
     const args = { slices, records: slices.map(rec), heartbeats, handedOff: ["e-1", "e-2", "e-3", "e-5"] };
     expect(liveSlices(args)).toEqual(["e-3", "e-4", "e-5"]);
+    expect(staleSlices(args)).toEqual([]);
+  });
+
+  // RISA-2577 (reopened): merged headless slices still read live, and the next slices waited
+  // for a slot until each was ended by hand.
+  it("never counts a slice merged into its prd branch live, whatever its session shows", () => {
+    const main = testTempDir("slice-merged-");
+    const git = (cwd, ...args) => {
+      const r = runGroup("git", args, { cwd, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
+    git(main, "init", "-q", "-b", "main");
+    git(main, "config", "user.email", "sample@example.test");
+    git(main, "config", "user.name", "Sample");
+    git(main, "commit", "-q", "--allow-empty", "-m", "chore: start");
+    git(main, "branch", "prd/f");
+    const loops = join(main, ".loops");
+    git(main, "worktree", "add", "-q", join(loops, "f"), "prd/f");
+    for (const n of [1, 2, 3]) {
+      git(main, "worktree", "add", "-q", "-b", `slice/f/${n}`, join(loops, `f-${n}`), "prd/f");
+      if (n < 3) git(join(loops, `f-${n}`), "commit", "-q", "--allow-empty", "-m", `fix: ${n}`);
+    }
+    git(join(loops, "f"), "merge", "-q", "--no-ff", "-m", "merge 1", "slice/f/1");
+    // f-1 merged; f-2 at work with its own commit; f-3 just cut, its tip on prd/f's own line.
+    const slices = ["f-1", "f-2", "f-3"];
+    const merged = slices.filter((name) => isMergedSlice(main, loops, name));
+    expect(merged).toEqual(["f-1"]);
+    const records = slices.map((s) => ({
+      name: `slice-${s}`,
+      live: true,
+      record: { headless: "true", pid: 1 },
+    }));
+    const heartbeats = slices.map((s) => ({
+      session: `slice-${s}`,
+      agent: null,
+      stoppedAt: null,
+      running: {},
+    }));
+    const args = { slices, records, heartbeats, merged };
+    expect(liveSlices(args)).toEqual(["f-2", "f-3"]);
     expect(staleSlices(args)).toEqual([]);
   });
 

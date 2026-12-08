@@ -16,7 +16,9 @@
 // own heartbeat is stopped, with no call or background work out but its own dev server,
 // RISA-2400, or its mail wait, RISA-2577, and no wake since) is
 // finished, not live: it holds no slot. One handed off and at work again (a fix after
-// review) is live.
+// review) is live. A slice whose branch is merged into its topic's prd branch never holds a
+// slot, whatever its session or heartbeat shows (RISA-2577, isMergedSlice: merged headless
+// slices still read live, and the next slices waited for a slot until ended by hand).
 //
 // new.sh waits, before a new slice's worktree, while the live slices reach the
 // budget (a restart takes no new slot), re-counting on each poll. RISA_LOAD_GATE=off or RISA_LEASES=off is
@@ -132,22 +134,27 @@ const idle = (h: Beat) =>
  * The live slices of one repo, by worktree name. Pure.
  * `slices`: the repo's slice worktrees; `records`: its session records, each with whether it
  * is live; `heartbeats`: the live sessions' heartbeat records; `handedOff`: the slices whose
- * final hand-off is in (a headless one among them whose session is idle is finished).
+ * final hand-off is in (a headless one among them whose session is idle is finished);
+ * `merged`: the slices whose branch is merged into their topic's prd branch (never live).
  */
 export function liveSlices({
   slices,
   records,
   heartbeats,
   handedOff = [],
+  merged = [],
 }: {
   slices: string[];
   records: { name: string; record: Record<string, any>; live: boolean }[];
   heartbeats: Beat[];
   handedOff?: string[];
+  merged?: string[];
 }): string[] {
   const byName = new Map(records.map((r) => [r.name, r]));
   const done = new Set(handedOff);
+  const landed = new Set(merged);
   return slices.filter((name) => {
+    if (landed.has(name)) return false;
     const rec = byName.get(`slice-${name}`);
     if (rec && isHeadless(rec.record) && rec.live && !rec.record.ended) {
       const own = heartbeats.find((h) => h.session === rec.name && !h.agent);
@@ -228,6 +235,39 @@ export function sliceWorktrees(loops: string) {
   return out;
 }
 
+const gitOut = (main: string, args: string[]) => {
+  try {
+    return execFileSync("git", ["-C", main, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether a slice's branch is merged into its topic's prd branch (RISA-2577): its tip is in the
+ * prd branch's history but not on its first-parent line. A slice just cut, its tip the prd
+ * branch's tip or an earlier first-parent commit, isn't merged; slices land by --no-ff merge,
+ * so a merged tip is a merge's second parent. The prd branch is the one `.loops/<topic>`
+ * checks out, else `prd/<topic>`. A failed reading is not merged (the slice may count live).
+ */
+export function isMergedSlice(main: string, loops: string, name: string) {
+  const m = /^(.+)-(\d+)$/.exec(name);
+  const branch = branchOf(join(loops, name));
+  if (!m || !branch) return false;
+  const prd = branchOf(join(loops, m[1])) ?? `prd/${m[1]}`;
+  const tip = gitOut(main, ["rev-parse", "--verify", "-q", `refs/heads/${branch}^{commit}`]);
+  const head = gitOut(main, ["rev-parse", "--verify", "-q", `refs/heads/${prd}^{commit}`]);
+  if (!tip || !head || tip === head) return false;
+  if (gitOut(main, ["merge-base", "--is-ancestor", tip, head]) === null) return false;
+  // The prd branch's first-parent line down to the slice tip's parents: the tip is on it only
+  // if the slice never left it (cut there, no commits of its own).
+  const line = gitOut(main, ["rev-list", "--first-parent", head, "--not", `${tip}^@`]);
+  return line !== null && !line.split("\n").includes(tip);
+}
+
 /** Every process's start time (ms), by pid, from one ps. */
 function startTimes(now = Date.now()) {
   const out: Map<number, number> = new Map();
@@ -292,7 +332,8 @@ export function readSlices(repos: string[], { now = Date.now() }: { now?: number
     const live: Map<number, string> = new Map();
     for (const r of records) if (r.live) live.set(Number(r.record.pid), r.name);
     const heartbeats = readHeartbeats(heartbeatDirOf(sessionsDir), (s, pid) => live.get(pid) === s);
-    const args = { slices, records, heartbeats, handedOff };
+    const merged = slices.filter((name) => isMergedSlice(main, loops, name));
+    const args = { slices, records, heartbeats, handedOff, merged };
     for (const name of liveSlices(args)) out.push(join(loops, name));
     for (const name of staleSlices(args)) stale.push(join(loops, name));
   }

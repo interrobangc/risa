@@ -55,7 +55,9 @@
 // running job or wait of its own, is state `handoff-missing`, action restart with
 // `--continue` (whose brief verifies the committed work and writes the hand-off), ahead
 // of stopped and unknown; one already restarted goes to the skeptic. With its session
-// live it reads as before.
+// live it reads as before. A headless slice whose session is gone (record ended, or its
+// host gone) with no final hand-off of HEAD is one too, with no check record needed, with
+// or without commits (RISA-2752, RISA-2417): it no longer reads stopped with no action.
 //
 // Never acted on: a worker running a command or holding or queuing for a lease;
 // a slice _Status_ marks handed off or merged; a stopped or unknown agent (shown
@@ -244,10 +246,12 @@ export function watchFacts({
     const gone = f.headless
       ? !f.headless.live
       : agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length);
+    // A headless session that ended with no final hand-off of HEAD is one too, checked or not
+    // (RISA-2752, RISA-2417): its record's stop alone woke no one.
+    const checked = head !== null && checks[n]?.checked === head;
     const handoffMissing =
-      head !== null &&
-      checks[n]?.checked === head &&
-      !(h?.final === true && h.head === head) &&
+      (checked || Boolean(f.headless)) &&
+      !(h?.final === true && (head === null || h.head === head)) &&
       gone &&
       !job &&
       !wait &&
@@ -266,6 +270,7 @@ export function watchFacts({
       handoffMissing: handoffMissing
         ? {
             head,
+            checked,
             restart: f.headless
               ? `${toolCmd.prd} slice ${topic} ${n} --restart`
               : `${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
@@ -340,7 +345,9 @@ export function decide({
       s = {
         state: "handoff-missing",
         since: null,
-        reason: `handoff missing: its check passed on ${String(w.handoffMissing.head).slice(0, 7)}, no hand-off of it, and its session is gone`,
+        reason: w.handoffMissing.checked
+          ? `handoff missing: its check passed on ${String(w.handoffMissing.head).slice(0, 7)}, no hand-off of it, and its session is gone`
+          : "handoff missing: its headless session ended with no hand-off",
       };
     else if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
     else if (w.stopped) s = { state: "stopped", since: last, reason: "its stop is recorded" };
