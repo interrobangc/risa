@@ -1,4 +1,4 @@
-// token-price.mjs on fixture transcripts in a throwaway projects folder: every
+// token-price.ts on fixture transcripts in a throwaway projects folder: every
 // reply, model and token count here is made up.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -15,8 +15,8 @@ import {
   tally,
   weightedTokens,
   weights,
-} from "./token-price.mjs";
-import { tempDir } from "./test-temp.mjs";
+} from "./token-price.ts";
+import { tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const SINCE = Date.parse("2026-11-01");
@@ -135,7 +135,7 @@ describe("token-price", () => {
     ).toBe(dir);
     const r = spawnSync(
       process.execPath,
-      [join(HERE, "token-price.mjs"), "--since", "2026-11-01", "--cutoff", "2026-11-10", "--dir", dir],
+      [join(HERE, "token-price.ts"), "--since", "2026-11-01", "--cutoff", "2026-11-10", "--dir", dir],
       { encoding: "utf8" },
     );
     expect(r.status).toBe(0);
@@ -176,7 +176,7 @@ describe("token-price", () => {
     expect(parseArgs(["--weights", "--json"])).toEqual({ weights: true, json: true });
     expect(() => parseArgs(["--weights", "--bogus"])).toThrow(/unknown argument --bogus/);
 
-    const script = join(HERE, "token-price.mjs");
+    const script = join(HERE, "token-price.ts");
     const plain = spawnSync(process.execPath, [script, "--weights"], { encoding: "utf8" });
     expect(plain.status).toBe(0);
     for (const model of Object.keys(PRICES)) expect(plain.stdout).toContain(model);

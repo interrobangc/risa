@@ -23,7 +23,7 @@
 //     churn (cost/cost-churn.ts, from this machine's run log and check log: RISA_RUN_LOG,
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
-//     exits 1 when its rows have a model id loops/token-price.mjs doesn't price (RISA-1899)
+//     exits 1 when its rows have a model id loops/cost/token-price.ts doesn't price (RISA-1899)
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
 //   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
 //                                                   tagged backlog, inbox, coordinator, tender,
@@ -53,7 +53,7 @@
 // Each assistant message counts once, by its id, across every file and the ledger:
 // the last line of a streamed message wins, a --continue copy adds nothing. A row
 // keeps its message's time (`at`, ISO) and the 1-hour part of its cache write
-// (`cacheWrite1h`, as token-price.mjs's tokensOf splits it), for the hub's cost rows.
+// (`cacheWrite1h`, as cost/token-price.ts's tokensOf splits it), for the hub's cost rows.
 // A message that ran a CI or sync command (CI_COMMAND) and the assistant message
 // after it (reading the result) are the CI turns (`ci`, kept in the ledger); `runs`
 // counts its `ci run` and `land` calls; --ci prices them per topic.
@@ -90,7 +90,7 @@ import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
-import { tokensOf, unpricedModels } from "./token-price.mjs";
+import { tokensOf, unpricedModels } from "./cost/token-price.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -915,13 +915,15 @@ function parseArgs(/** @type {string[]} */ argv) {
 
 /**
  * The line `risa cost` writes to stderr (then exits 1) after a report over rows with a
- * model id loops/token-price.mjs doesn't price (unpricedModels), else "": weighted spend
+ * model id loops/cost/token-price.ts doesn't price (unpricedModels), else "": weighted spend
  * is never silently wrong (RISA-1899). Nothing is looked up at run time.
  * @param {{ model: string }[]} rows
  */
 export function unpricedLine(rows) {
   const ids = unpricedModels(/** @type {any} */ (rows));
-  return ids.length ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/token-price.mjs)` : "";
+  return ids.length
+    ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/cost/token-price.ts)`
+    : "";
 }
 
 /**

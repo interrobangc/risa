@@ -134,11 +134,11 @@
         "loops/cost.mjs",
         "loops/cost/cost-churn.ts",
         "loops/cost/lane-hours.ts",
+        "loops/cost/token-price.ts",
         "loops/escapes.mjs",
         "loops/hub-cost.mjs",
         "loops/metrics.mjs",
         "loops/skeptic-rates.mjs",
-        "loops/token-price.mjs",
         "loops/usage-notice.mjs",
         "loops/usage.mjs"
       ]

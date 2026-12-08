@@ -96,7 +96,6 @@
     "loops/test-limits.mjs",
     "loops/test-progress.mjs",
     "loops/test-temp.mjs",
-    "loops/token-price.mjs",
     "loops/usage.mjs",
     "loops/watch.mjs",
     "release/ship.mjs"

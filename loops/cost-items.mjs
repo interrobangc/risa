@@ -1,7 +1,7 @@
 // Weighted tokens per landed item per day (RISA-1543), for `risa cost --items`: did a
 // change make items cheaper?
 //
-//   - weighted(row, prices): token-price.mjs's weightedTokens, the one weighting: a cost
+//   - weighted(row, prices): cost/token-price.ts's weightedTokens, the one weighting: a cost
 //     row's price at PRICES over Opus 5.5's input price per token. A model PRICES doesn't
 //     know counts its raw tokens (costPerItem lists it as unpriced).
 //   - landedByDay(repo, trunk, { since, until }): the distinct backlog ids in feat and fix
@@ -35,7 +35,7 @@ import { execFileSync } from "node:child_process";
 
 import { fableRow, parseRegistry } from "../backlog/registry.mjs";
 import { backlogIds } from "./config.mjs";
-import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.mjs";
+import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./cost/token-price.ts";
 
 /** @typedef {import("./cost/cost-churn.ts").Churn} Churn */
 
@@ -65,7 +65,7 @@ const PARTS = /** @type {const} */ (["planning", "orchestration", "slices"]);
  * @typedef {{ byClass: { feature: number, design: number, fix: number, hotfix: number } }} Hours
  */
 
-/** ROW's weighted tokens: token-price.mjs's one weighting, under its old name. */
+/** ROW's weighted tokens: cost/token-price.ts's one weighting, under its old name. */
 export const weighted = weightedTokens;
 
 const dayOf = (/** @type {string} */ t) => new Date(Date.parse(t)).toISOString().slice(0, 10);
