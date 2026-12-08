@@ -37,7 +37,8 @@
 //   busyAt     the start of the current turn: set by a prompt or a wake, and by a
 //              start when the record is stopped (or has none yet); or null
 //   waitingAt  when the agent began waiting on the user (a Notification of a
-//              permission prompt or a dialog; not idle_prompt), or null: the next
+//              permission prompt or a dialog; not idle_prompt, and none while an
+//              AskUserQuestion call of its own is running), or null: the next
 //              start, end, stop, prompt or wake clears it. A subagent's waiting
 //              Notification sets it on the session's own record too, and the
 //              subagent's other events clear it there.
@@ -144,6 +145,10 @@ function launchedAsync(/** @type {unknown} */ response) {
  * (elicitation_dialog, …), never idle_prompt or auth_success. Pure. */
 export const waitsOnUser = (/** @type {unknown} */ kind) =>
   typeof kind === "string" && (kind === "permission_prompt" || /(?:^|_)dialog$/.test(kind));
+
+/** Whether RUNNING (a record's unfinished calls) holds an AskUserQuestion. Pure. */
+const asking = (/** @type {Record<string, { tool?: string }>} */ running) =>
+  Object.values(running).some((c) => c?.tool === "AskUserQuestion");
 
 /** Whether a UserPromptSubmit's PROMPT is one a person typed. Pure. */
 export const typedPrompt = (/** @type {unknown} */ prompt) =>
@@ -315,8 +320,9 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     r.transcript = event.transcript ?? r.transcript;
   }
   if (event.prompted && !event.agent) r.promptAt = at;
-  // Waiting on the user until the next event of any other kind.
-  r.waitingAt = event.type === "notify" ? at : null;
+  // Waiting on the user until the next event of any other kind; the session's own open
+  // AskUserQuestion fires a Notification too, and is a question, not a stuck prompt (RISA-2621).
+  r.waitingAt = event.type === "notify" && !asking(r.running) ? at : null;
   if (event.type === "prompt" || event.type === "wake") {
     // A new turn: promptAt (a typed prompt's, above) and busyAt; no start, no stop.
     r.busyAt = at;
