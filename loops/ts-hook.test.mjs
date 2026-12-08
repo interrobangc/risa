@@ -114,6 +114,29 @@ describe("ts-hook", () => {
     }
   });
 
+  it("every node session.sh started directly (a tab's start) preloads the hook, once even when preset", () => {
+    const { project, pkg } = installed();
+    const shim = testTempDir("ts-hook-node-");
+    const log = join(shim, "log");
+    writeFileSync(
+      join(shim, "node"),
+      `#!/usr/bin/env bash\nprintf '%s|%s\\n' "$*" "\${NODE_OPTIONS:-}" >>${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    const hook = realpathSync(join(pkg, "loops", "ts-hook.mjs"));
+    for (const preset of [undefined, `--import "${hook}"`]) {
+      writeFileSync(log, "");
+      const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
+      if (preset) e.NODE_OPTIONS = preset;
+      // No session name: the shortest refusal, after lib.sh's and the Node check's starts.
+      const r = runGroup(join(pkg, "loops", "session.sh"), [], { cwd: project, env: e, encoding: "utf8" });
+      expect(r.stderr).toContain("usage: session.sh");
+      const runs = readFileSync(log, "utf8").trim().split("\n");
+      expect(runs.map((l) => l.split("|")[0]).join("\n")).toContain("-v");
+      for (const l of runs) expect(l.split("|")[1].match(/ts-hook\.mjs/g)).toHaveLength(1);
+    }
+  });
+
   it("leaves another package's .ts to Node", () => {
     const { project, pkg } = installed();
     const other = join(project, "node_modules", "other");
