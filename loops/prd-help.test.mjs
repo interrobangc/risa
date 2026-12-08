@@ -378,7 +378,7 @@ describe("the short list", () => {
   it("gives the ten commands moving onto the help text every subcommand and flag their files print", () => {
     const sources = {
       job: usageIn("loops/job.mjs"),
-      research: usageIn("loops/research.mjs"),
+      research: usageIn("loops/sessions/research.ts"),
       types: usageIn("loops/types-link.mjs"),
       report: usageIn("loops/report.mjs"),
       workspace: usageIn("loops/workspace.mjs"),

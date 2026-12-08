@@ -1,11 +1,11 @@
-// tend.mjs lockFacts: the dispatcher lock's pid read as the dispatcher reads it
+// sessions/tend.ts lockFacts: the dispatcher lock's pid read as the dispatcher reads it
 // (dispatch-tick's pidAlive): a zombie is stopped, a live process alive (RISA-2512).
 import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { lockFacts } from "./tend.mjs";
-import { spawnGroup, testTempDir } from "./test-temp.mjs";
+import { lockFacts } from "./tend.ts";
+import { spawnGroup, testTempDir } from "../test-temp.mjs";
 
 // A zombie: the background subshell prints its pid, waits for stdin's EOF and exits;
 // its parent has exec'd into sleep, which never reaps it. Stdout ends once the parent
