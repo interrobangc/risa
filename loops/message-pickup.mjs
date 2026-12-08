@@ -34,7 +34,10 @@
 // when this machine's records hold that session live; otherwise it stays: left in the
 // queue file, or untaken on the hub, for whichever machine runs the session. The home drops
 // one sent more than SESSION_KEEP_MS ago, with one line: removed from the queue file, or
-// stamped taken on the hub, with no copy. Every copy keeps `via`, `console` and `session`.
+// stamped taken on the hub, with no copy. A `backlog` entry is always the home's, filed in the
+// backlog session's own folder by sessionMailbox on either route (RISA-2695: the store route
+// filed it in the project mailbox, the live coordinator's). Every copy keeps `via`, `console`
+// and `session`.
 // The decision for each entry, copy, leave or drop, is pure (entryStep); with `home` false
 // (a machine that isn't the project's home) only a live session's entries are copied and
 // none is dropped.
@@ -235,11 +238,11 @@ export function liveSessions(main, now = Date.now()) {
 
 /**
  * Acts on entryStep's decisions for ENTRIES (the queue's, or the hub's rows): creates the
- * mailbox file of each one copied (in its session's mailbox, or the project's), keeping
- * `via`, `console` and `session`; names each dropped one in a line. LEFT says where a
- * refused one stays. VERIFIED (hub rows only) maps each row's id to whether its signature
- * checked: given, every session-addressed row is filed by sessionMailbox (`backlog` in its
- * own folder) and keeps `hubId`, `inReplyTo` and `verified`.
+ * mailbox file of each one copied (one with a `session` by sessionMailbox, `backlog` in its
+ * own folder, on either route; else the project's), keeping `via`, `console` and `session`;
+ * names each dropped one in a line. LEFT says where a refused one stays. VERIFIED (hub rows
+ * only) maps each row's id to whether its signature checked: given, each row keeps `hubId`,
+ * `inReplyTo` and `verified`.
  * @param {any[]} entries
  * @param {{ main: string, env: Record<string, string | undefined>, live?: Set<string>, now?: number,
  *   home: boolean, dryRun: boolean, out: (line: string) => void, left: string,
@@ -273,8 +276,9 @@ function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun,
     }
     let record;
     try {
-      const addressed = verified ? !!m.session : forSession(m);
-      const dir = addressed ? sessionMailbox(main, m.session, env) : ownMailbox(main, env);
+      // Every session-addressed entry, `backlog` included, by sessionMailbox: the store route
+      // as the hub's and the local send's (RISA-2695; ownMailbox is the coordinator's).
+      const dir = m.session ? sessionMailbox(main, m.session, env) : ownMailbox(main, env);
       record = createMessage(dir, {
         from: m.from,
         to: m.to,

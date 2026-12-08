@@ -172,18 +172,19 @@ describe("the mailbox", () => {
     expect(readdirSync(dir).sort()).toEqual(before);
   });
 
-  it("lists the undone oldest first, prunes a file done over a day ago, and never reuses its id", () => {
+  it("lists the undone oldest first, keeps a delivered one done 4 days ago, prunes it at 6, and never reuses its id", () => {
     const dir = fresh();
     const a = createMessage(dir, local("a", { sentAt: new Date(NOW - 5 * MIN).toISOString() }));
     const b = createMessage(dir, local("b", { sentAt: new Date(NOW - 10 * MIN).toISOString() }));
     const c = createMessage(dir, local("c"));
     expect(listMessages(dir, { now: NOW }).map((m) => m.id)).toEqual([b.id, a.id, c.id]);
+    markDelivered(dir, [c.id], NOW);
     markDone(dir, c.id, NOW);
-    expect(listMessages(dir, { now: NOW + DAY - MIN }).map((m) => m.id)).toEqual([b.id, a.id]);
+    expect(listMessages(dir, { now: NOW + 4 * DAY }).map((m) => m.id)).toEqual([b.id, a.id]);
     expect(existsSync(join(dir, `${c.id}.json`))).toBe(true);
-    expect(listMessages(dir, { now: NOW + DAY + MIN }).map((m) => m.id)).toEqual([b.id, a.id]);
+    expect(listMessages(dir, { now: NOW + 6 * DAY }).map((m) => m.id)).toEqual([b.id, a.id]);
     expect(existsSync(join(dir, `${c.id}.json`))).toBe(false);
-    expect(createMessage(dir, local("d", { now: NOW + DAY + MIN })).id).toBe("m4");
+    expect(createMessage(dir, local("d", { now: NOW + 6 * DAY })).id).toBe("m4");
   });
 
   it("a message shown to the coordinator alone stays unshown to the backlog session until it reads it (RISA-1670)", () => {

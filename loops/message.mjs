@@ -6,7 +6,9 @@
 //   message <project> "<text>" [--session <s>] [--to <name>]
 //                                                 send one; prints where it went; --to
 //                                                 addresses backlog, coordinator or a
-//                                                 session (send's)
+//                                                 session (send's); orchestrator:<topic>
+//                                                 or a bare registry topic is prd-<topic>,
+//                                                 an unknown name refused (resolveTo)
 //   message --reply <id> "<text>"                  answer one message of the caller's mailbox
 //                                                 (done ones too): to its sender's address,
 //                                                 linked by `inReplyTo`; it is marked done
@@ -104,12 +106,19 @@
 // once per session: those not yet shown to it (messages.mjs isShownTo, by the session's
 // record name and `started`), stamping them shown (markShown); one shown and still undone
 // is not printed again, so a re-armed watch waits, and a later session is shown it again.
-// With no session record a watch takes the undelivered ones, as before.
+// With no session record a watch takes the undelivered ones, as before. What a wait takes is
+// what is addressed to it (RISA-2703, RISA-2699): its mailbox above (a role holder's, the
+// project's; any other session's, its own folder), never a message it sent itself (sentBySelf:
+// `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
+// hotfix callerSession can't place) takes project mail only while neither the coordinator nor
+// the main backlog session is live (namelessTest).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
+import { backlogText } from "../backlog/backlog-home.mjs";
+import { parseRegistry } from "../backlog/registry.mjs";
 import { age, tenderLive } from "./asks.mjs";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
@@ -295,6 +304,60 @@ export function checkTo(to) {
     throw new MessageError(`not sent: --to must be a session's name (${SESSION_NAME_RULE})`);
 }
 
+/** The `--to` prefix that names a topic's orchestrator: `orchestrator:<topic>` is `prd-<topic>`. */
+const ORCHESTRATOR = "orchestrator:";
+
+/** The `--to` forms a refusal names. */
+const TO_FORMS = "backlog, coordinator, a live session's name, orchestrator:<topic> or a registry topic";
+
+/**
+ * The session a CLI `--to` TO names (RISA-2662, RISA-2667): `orchestrator:<topic>` is
+ * `prd-<topic>`; backlog and coordinator stay; a live record's name stays; a bare registry
+ * topic (TOPICS) is its orchestrator, `prd-<topic>`; a `prd-`/`plan-` name of a registry
+ * topic stays (its mailbox is read once it starts). Anything else is refused (a MessageError
+ * naming the forms), never filed where no session reads. Pure over LIVE (live record names)
+ * and TOPICS (a thunk: the registry is read only when asked).
+ * @param {string} to @param {{ live: Set<string>, topics: () => Set<string> }} facts
+ */
+export function resolveTo(to, { live, topics }) {
+  const name = to.startsWith(ORCHESTRATOR) ? `prd-${to.slice(ORCHESTRATOR.length)}` : to;
+  if (name === "backlog" || name === "coordinator" || live.has(name)) return name;
+  const registered = topics();
+  if (to === name && registered.has(name)) return `prd-${name}`;
+  const topic = /^(?:prd|plan)-(.+)$/.exec(name)?.[1];
+  if (topic && registered.has(topic)) return name;
+  throw new MessageError(
+    `not sent: no live session or registry topic is named ${to}; --to takes ${TO_FORMS}`,
+  );
+}
+
+/**
+ * The live record names in the sessions folder of the project whose main checkout is MAIN
+ * (OWN: this project's, so RISA_SESSIONS_DIR counts), and its registry topics (cost.mjs
+ * registryTopics' way, by its own config; unreadable: none).
+ * @param {string} main @param {boolean} own @param {Record<string, string | undefined>} env
+ */
+function addressFacts(main, own, env) {
+  const sessions = (own && env.RISA_SESSIONS_DIR) || join(main, ".loops", ".sessions");
+  const now = Date.now();
+  const live = new Set(
+    readRecords(sessions)
+      .filter(({ record }) => isLive(record, processOf(record.pid ?? 0), now))
+      .map(({ name }) => name),
+  );
+  const topics = () => {
+    try {
+      const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
+      const text = backlogText(config, main, { env });
+      const reg = text === null ? null : parseRegistry(text);
+      return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
+    } catch {
+      return new Set();
+    }
+  };
+  return { live, topics };
+}
+
 /**
  * The local mailbox a send to TO in the project whose main checkout is MAIN files in:
  * `backlog` the backlog session's own folder, `coordinator` the project mailbox (OWN: this
@@ -370,14 +433,15 @@ function readsHub(project, route, facts, env) {
  * MessageError when refused. PROJECT may be this project's config name: it is sent as its
  * store name (RISA-1815). TO (`--to`; checkTo) addresses a session in it, kept as the
  * record's `session`: locally filed by addressedBox, by the store or the outbox carried
- * for the pickup. With no TO, the project's mailbox as before. With `messages` on the hub
+ * for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
+ * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. With `messages` on the hub
  * every send whose recipient reads the hub (readsHub: per recipient, a local one by its own
  * config's `inbox`) is a signed envelope through the outbox (loops/outbox.mjs) instead of a
  * mailbox file or the store's queue file: put, then drained; the hub down, it stays queued
  * there. Any other is filed as before. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
- *   to?: string | null, inReplyTo?: string | null,
+ *   to?: string | null, inReplyTo?: string | null, resolve?: boolean,
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
  */
@@ -388,14 +452,18 @@ export function send({
   session = null,
   to = null,
   inReplyTo = null,
+  resolve = false,
   env = process.env,
   ...hubOpts
 }) {
+  if (resolve && to?.startsWith(ORCHESTRATOR)) to = `prd-${to.slice(ORCHESTRATOR.length)}`;
   if (to != null) checkTo(to);
   const facts = gather(main, env);
   const project = named === facts.configName ? facts.self : named;
   const route = routeFor(project, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
+  if (resolve && to != null && route.kind === "local")
+    to = resolveTo(to, addressFacts(route.main, project === facts.self, env));
   const from = { project: facts.self, machine: facts.machine, session };
   // On the hub every send whose recipient reads the hub is a signed envelope through the
   // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
@@ -1066,8 +1134,15 @@ export function readerOf(main, env, cwd = process.cwd()) {
   const name = callerSession(main, env, cwd) || "";
   const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
   const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
-  return { dir, who: name && started ? { session: name, started } : null };
+  return { dir, name, who: name && started ? { session: name, started } : null };
 }
+
+/**
+ * Whether M is SELF's own send to its own project (`from.session` SELF, `from.project` its
+ * `to`): never SELF's wait's to take, or its addressee's wait may never wake (RISA-2699). Pure.
+ * @param {any} m @param {string | null | undefined} self the caller's session name
+ */
+export const sentBySelf = (m, self) => !!self && m?.from?.session === self && m?.from?.project === m?.to;
 
 /**
  * Whether the caller is the main backlog session: RISA_SESSION_NAME `backlog` and its
@@ -1092,6 +1167,19 @@ export function readerTest(main, env) {
 }
 
 /**
+ * The reader test of a wait by a caller with no session (NAME empty: callerSession found
+ * none, as for a hotfix it couldn't place; RISA-2703): the project mailbox is the role
+ * holders', so it takes a batch only while neither the coordinator nor the main backlog
+ * session is live (coordinatorLiveIn, backlogLiveIn), checked before each; else null.
+ * @param {string} main @param {NodeJS.ProcessEnv} env @param {string} name
+ */
+export function namelessTest(main, env, name) {
+  if (name) return null;
+  const sessions = sessionsDirOf(main, env);
+  return () => !coordinatorLiveIn(sessions) && !backlogLiveIn(sessions);
+}
+
+/**
  * Blocks until DIR holds an undone message not yet shown to WHO (isShownTo; WHO null: an
  * undelivered one), then prints them and stamps them shown (markShown);
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
@@ -1107,6 +1195,8 @@ export function readerTest(main, env) {
  * @param {{ session: string, started: string } | null} [who]
  * @param {(() => Promise<unknown>) | null} [pass] the reader's pickup pass (pickupPass), run every
  *   PICKUP_SEC from the wait's start (the caller ran one just before it)
+ * @param {string | null} [self] the caller's session name: its own sends (sentBySelf) are
+ *   never taken, left for their addressee (RISA-2699)
  */
 export async function waitForMessages(
   dir,
@@ -1116,6 +1206,7 @@ export async function waitForMessages(
   own = null,
   who = null,
   pass = null,
+  self = null,
 ) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
@@ -1160,7 +1251,7 @@ export async function waitForMessages(
       if (own && takeOwn(own)) return;
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
-        listMessages(dir, { now }).filter((m) => !isShownTo(m, who)),
+        listMessages(dir, { now }).filter((m) => !isShownTo(m, who) && !sentBySelf(m, self)),
         main,
         env,
         now,
@@ -1228,7 +1319,7 @@ export function takeOwn(own, now = Date.now()) {
 async function messages(argv, main) {
   const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
-  const { dir, who } = readerOf(main, process.env);
+  const { dir, name, who } = readerOf(main, process.env);
   // The main backlog session's own folder (backlogMailbox) is its alone: read beside the project's.
   const own = isMainBacklog(main, process.env) ? backlogMailbox(main) : null;
   if (opts.done != null) {
@@ -1248,11 +1339,14 @@ async function messages(argv, main) {
   await pass();
   if (opts.wait) {
     // The main backlog session waits on its own folder always, on the project's only while
-    // no coordinator is live (RISA-2616); the coordinator only while it is.
+    // no coordinator is live (RISA-2616); the coordinator only while it is; a caller with no
+    // session only while neither is (RISA-2703). None takes its own sends (RISA-2699).
     const sessions = sessionsDirOf(main, process.env);
-    const reads = own ? () => !coordinatorLiveIn(sessions) : readerTest(main, process.env);
+    const reads = own
+      ? () => !coordinatorLiveIn(sessions)
+      : (readerTest(main, process.env) ?? namelessTest(main, process.env, name));
     if (own && takeOwn(own)) return;
-    await waitForMessages(dir, process.env, main, reads, own, who, pass);
+    await waitForMessages(dir, process.env, main, reads, own, who, pass, name || null);
     return;
   }
   const now = Date.now();
@@ -1312,7 +1406,9 @@ function message(argv, main) {
   if (rest.length !== 2)
     fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
-  console.log(send({ main, project, text, session, to: cliTo(project, text, opts.to) }));
+  console.log(
+    send({ main, project, text, session, to: cliTo(project, text, opts.to), resolve: opts.to != null }),
+  );
 }
 
 if (isMain(import.meta.url)) {

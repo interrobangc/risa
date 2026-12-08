@@ -705,7 +705,7 @@ export function sizeNote(
 // its own record, a second backlog session) gets, at its own next call, the console and peer
 // messages waiting in its own mailbox (messages.mjs sessionMailbox), in sessionNote:
 // three at most, each stamped delivered and done at once (it has no `messages` command;
-// done files are pruned a day on). A subagent's call never gets any.
+// done files are pruned 5 days on). A subagent's call never gets any.
 
 /** How many waiting messages one call adds. */
 export const MESSAGES_PER_CALL = 3;
