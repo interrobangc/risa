@@ -15,32 +15,25 @@
 //     run crossing midnight split at it), and the total.
 
 /** The classes, in report order. */
-export const LANE_CLASSES = /** @type {const} */ (["feature", "design", "fix", "hotfix"]);
+export const LANE_CLASSES = ["feature", "design", "fix", "hotfix"] as const;
 
-/**
- * @typedef {{ at?: string | null, topic?: string, line?: string, kind?: string | null }} LaneRow
- * @typedef {(typeof LANE_CLASSES)[number]} LaneClass
- * @typedef {{ lane: string, topic: string, start: number, end: number }} Run
- */
+export type LaneRow = { at?: string | null; topic?: string; line?: string; kind?: string | null };
+export type LaneClass = (typeof LANE_CLASSES)[number];
+export type Run = { lane: string; topic: string; start: number; end: number };
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
 
-/** ROW's lane, or null. @param {LaneRow} row */
-export function laneOf(row) {
+/** ROW's lane, or null. */
+export function laneOf(row: LaneRow) {
   if (row.kind === "hotfix") return row.line && /^hotfix-/.test(row.line) ? row.line : null;
   if (row.kind) return null;
   return row.topic || null;
 }
 
-/**
- * @param {LaneRow[]} rows @param {{ gapMinutes?: number }} [opts]
- * @returns {Run[]}
- */
-export function workingIntervals(rows, { gapMinutes = 5 } = {}) {
+export function workingIntervals(rows: LaneRow[], { gapMinutes = 5 }: { gapMinutes?: number } = {}): Run[] {
   const gap = gapMinutes * 60e3;
-  /** @type {Map<string, { topic: string, t: number[] }>} */
-  const lanes = new Map();
+  const lanes: Map<string, { topic: string; t: number[] }> = new Map();
   for (const r of rows) {
     const lane = laneOf(r);
     const t = r.at ? Date.parse(r.at) : NaN;
@@ -49,12 +42,11 @@ export function workingIntervals(rows, { gapMinutes = 5 } = {}) {
     entry.t.push(t);
     lanes.set(lane, entry);
   }
-  /** @type {Run[]} */
-  const runs = [];
+  const runs: Run[] = [];
   for (const lane of [...lanes.keys()].sort()) {
-    const { topic, t } = /** @type {{ topic: string, t: number[] }} */ (lanes.get(lane));
+    const { topic, t } = lanes.get(lane) as { topic: string; t: number[] };
     t.sort((a, b) => a - b);
-    let start = /** @type {number} */ (t[0]);
+    let start = t[0] as number;
     let end = start;
     for (const x of t.slice(1)) {
       if (x - end > gap) {
@@ -68,8 +60,8 @@ export function workingIntervals(rows, { gapMinutes = 5 } = {}) {
   return runs;
 }
 
-/** A run's class. @param {Run} run @param {Record<string, string>} kinds @returns {LaneClass} */
-const classOf = (run, kinds) => {
+/** A run's class. */
+const classOf = (run: Run, kinds: Record<string, string>): LaneClass => {
   if (run.topic === "hotfix") return "hotfix";
   const k = kinds[run.topic];
   if (k === "feature" || k === "design" || k === "fix") return k;
@@ -78,16 +70,13 @@ const classOf = (run, kinds) => {
 
 const blank = () => ({ feature: 0, design: 0, fix: 0, hotfix: 0 });
 
-/**
- * @param {LaneRow[]} rows
- * @param {{ kinds?: Record<string, string>, gapMinutes?: number }} [opts]
- */
-export function laneHours(rows, { kinds = {}, gapMinutes = 5 } = {}) {
-  /** @type {Record<string, number>} */
-  const byLane = {};
+export function laneHours(
+  rows: LaneRow[],
+  { kinds = {}, gapMinutes = 5 }: { kinds?: Record<string, string>; gapMinutes?: number } = {},
+) {
+  const byLane: Record<string, number> = {};
   const byClass = blank();
-  /** @type {Map<string, ReturnType<typeof blank>>} */
-  const days = new Map();
+  const days: Map<string, ReturnType<typeof blank>> = new Map();
   let total = 0;
   for (const run of workingIntervals(rows, { gapMinutes })) {
     const cls = classOf(run, kinds);
@@ -108,7 +97,7 @@ export function laneHours(rows, { kinds = {}, gapMinutes = 5 } = {}) {
     }
   }
   const byDay = [...days.keys()].sort().map((day) => {
-    const c = /** @type {ReturnType<typeof blank>} */ (days.get(day));
+    const c = days.get(day) as ReturnType<typeof blank>;
     return { day, ...c, total: c.feature + c.design + c.fix + c.hotfix };
   });
   return { total, byLane, byClass, byDay };
