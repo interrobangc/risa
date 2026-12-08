@@ -33,13 +33,15 @@
 #   prompt.sh coordinator              the coordinator, in the main checkout: the mailbox, reports,
 #     self-healing, releases and row moves, every act reported; it never talks to the user
 #   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (skeptic.mjs; hard: Fable)
-#   prompt.sh skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its planner)
+#   prompt.sh skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design row, else Opus)
+#   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
 # Where each part lives: this file only picks the kind's part and sources it,
 # so open just the one you change.
-#   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind), report_rule
+#   prompts/shared.sh        default_rule (orchestrator, plan, coordinator), skeptic_rule (those
+#                            and tender), bye_line (orchestrator, plan, hotfix, backlog, recover), report_rule
 #                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
-#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender: RISA-1457),
+#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender, hotfix: RISA-1457),
 #                            watches_line (the exit path's waits, RISA-1708), tmp_rule
 #                            (report_rule's second line, and the backlog's: RISA-2522),
 #                            override_rule and role_brief (researcher, task),
@@ -77,7 +79,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, inbox, recover, tidy, tender, coordinator or skeptic}
+kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic}
 flavor_role="" flavor_name=""
 case $kind in
   backlog) [[ ${2:-} == --guide ]] || flavor_role=backlog flavor_name=${RISA_CAPTAIN:-} ;;
@@ -135,5 +137,5 @@ case $kind in
     # shellcheck disable=SC1090
     source "$prompts/$kind.sh"
     ;;
-  *) echo "kind must be orchestrator, plan, slice, hotfix, backlog or recover" >&2; exit 1 ;;
+  *) echo "kind must be orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic" >&2; exit 1 ;;
 esac
