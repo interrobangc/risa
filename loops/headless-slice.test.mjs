@@ -217,6 +217,10 @@ Stack: no · Reads: none · Tests: unit
 ## Slice 4: Sonnet, not headless
 
 Stack: no · Reads: none · Tests: unit · Model: sonnet
+
+## Slice 5: Sonnet, its rerun log unreadable
+
+Stack: no · Reads: none · Tests: unit · Model: sonnet
 `;
 
 describe("new.sh slice --redo", () => {
@@ -357,6 +361,15 @@ describe("new.sh slice --redo", () => {
     expect(r.status, r.out).toBe(0);
     expect(r.stdout).toContain("spawn its agent on opus");
     expect(existsSync(join(main, ".loops/t-4"))).toBe(true);
+  });
+
+  it("a rerun log that can't be read stops the start, naming the read", () => {
+    const watch = join(root, "watch-broken");
+    mkdirSync(join(watch, "t/redo.jsonl"), { recursive: true });
+    const r = newSh(["5"], { RISA_MACHINE_CONFIG: plain, RISA_WATCH_DIR: watch });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain("couldn't read slice t-5's rerun model");
+    expect(existsSync(join(main, ".loops/t-5"))).toBe(false);
   });
 
   it("the orchestrator prompt has the code record's --redo lines run as printed", () => {

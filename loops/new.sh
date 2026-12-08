@@ -64,7 +64,7 @@ set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
-slot="" stack="" base="" plan_file="" restart=0 continuing=0 plan_from_store=0
+slot="" stack="" base="" plan_file="" restart=0 continuing=0 plan_from_store=0 redo=""
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --restart) restart=1; shift ;;
@@ -106,17 +106,15 @@ case $kind in
       shift
     done
     slice_session=$(dirname "$0")/sessions/slice-session.ts
-    # A Sonnet slice's rerun on Opus (RISA-2117): slice-session.ts redo clears the way
-    # (the attempt tagged, its merges reverted, worktree and branch gone, the rerun
-    # logged), then the slice starts fresh below, on opus. A slice it has nothing to
-    # rerun for (an Opus one, or one already rerun) stops here, changing nothing.
-    if [[ -n $redo ]]; then
-      ((!restart && !continuing)) || { echo "--redo starts the slice fresh: not with --restart or --continue" >&2; exit 1; }
-      redo_rc=0
-      (cd "$main" && node "$slice_session" redo "$topic" "$n" "$redo") || redo_rc=$?
-      ((redo_rc == 3)) && exit 0
-      ((redo_rc == 0)) || exit 1
+    # A Sonnet slice's rerun on Opus (RISA-2117): run after the base and drain checks below.
+    if [[ -n $redo ]] && ((restart || continuing)); then
+      echo "--redo starts the slice fresh: not with --restart or --continue" >&2; exit 1
     fi
+    # Slice N's rerun model (sessions/slice-redo.ts), or nothing; a failed read stops the start.
+    rerun_model() {
+      node "$(dirname "$0")/sessions/slice-redo.ts" model "$main" "$topic" "$n" ||
+        die "couldn't read slice $topic-$n's rerun model (sessions/slice-redo.ts model)"
+    }
     # A headless slice's session on an existing worktree: --restart, or --continue.
     if ((restart)) || { ((continuing)) && [[ -e $loops/$topic-$n ]]; }; then
       [[ -e $loops/$topic-$n ]] || { echo "--restart: no worktree $loops/$topic-$n" >&2; exit 1; }
@@ -213,8 +211,8 @@ case $kind in
       fi
     fi
     # A slice rerun on Opus (sessions/slice-redo.ts) runs on its rerun model, not the plan's.
-    rerun_model=$(node "$(dirname "$0")/sessions/slice-redo.ts" model "$main" "$topic" "$n" 2>/dev/null || true)
-    model=${rerun_model:-$model}
+    rerun=$(rerun_model)
+    model=${rerun:-$model}
     echo "plan: slice $n says Stack: $planned${stack:+ (overridden by --stack/--no-stack)}"
     [[ $planned == yes ]] && planned=1 || planned=0
     name=$topic-$n branch=$slice_prefix$topic/$n base=${base:-$prd_prefix$topic} stack=${stack:-$planned} ;;
@@ -229,7 +227,8 @@ if ((stack)) && ! has_hook stackUp; then
   stack=0
 fi
 dir=$loops/$name
-[[ -e $dir ]] && { echo "$dir already exists" >&2; exit 1; }
+# A rerun (--redo) removes the existing worktree itself, after the checks below.
+[[ -e $dir && -z ${redo:-} ]] && { echo "$dir already exists" >&2; exit 1; }
 git -C "$main" rev-parse --verify --quiet "$base" >/dev/null || { echo "no branch $base" >&2; exit 1; }
 
 # The drain (drain.mjs): no new slice worktree near or past a usage limit, but while
@@ -239,6 +238,20 @@ if [[ $kind == slice ]]; then
   drain_rc=0
   drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/drain.mjs" check "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
   if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
+fi
+
+# A Sonnet slice's rerun on Opus (RISA-2117), once the checks above passed:
+# slice-session.ts redo clears the way (the attempt tagged, its merges reverted,
+# worktree and branch gone, the rerun logged), then the slice starts fresh below, on
+# opus. A slice it has nothing to rerun for (an Opus one, or one already rerun) stops
+# here, changing nothing.
+if [[ $kind == slice && -n $redo ]]; then
+  redo_rc=0
+  (cd "$main" && node "$slice_session" redo "$topic" "$n" "$redo") || redo_rc=$?
+  ((redo_rc == 3)) && exit 0
+  ((redo_rc == 0)) || exit 1
+  rerun=$(rerun_model)
+  model=${rerun:-$model}
 fi
 
 # What a new slice waited on before its worktree (the slice budget, the load gate):
