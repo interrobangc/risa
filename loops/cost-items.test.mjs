@@ -272,7 +272,7 @@ describe("costPerItem: the velocity review", () => {
 });
 
 describe("topicKinds and itemTopics", () => {
-  it("reads standing as fix, design as design and the rest as feature, the archive's rows too", () => {
+  it("reads standing as fix, a Fable flag (an archived row's retired design too) as design and the rest as feature", () => {
     const table = (...rows) =>
       [
         "# Backlog",
@@ -286,15 +286,22 @@ describe("topicKinds and itemTopics", () => {
       ].join("\n");
     const backlog = table(
       "| weeding | standing | — | — | — |",
-      "| arbor | design, hold | — | — | — |",
+      "| arbor | skeptic-fable, hold | — | — | — |",
+      "| trellis | plan-skeptic-fable | — | — | — |",
+      "| hedge | code-skeptic-fable | — | — | — |",
+      "| orchard | design-fable | — | — | — |",
       "| garden | — | — | — | — |",
     );
-    const archive = table("| shed | done | — | — | — |");
+    const archive = table("| shed | done | — | — | — |", "| pergola | design, done | — | — | — |");
     expect(topicKinds(backlog, archive, null)).toEqual({
       weeding: "fix",
       arbor: "design",
+      trellis: "design",
+      hedge: "design",
+      orchard: "design",
       garden: "feature",
       shed: "feature",
+      pergola: "design",
     });
   });
 
