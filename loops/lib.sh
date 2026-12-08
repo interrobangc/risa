@@ -494,7 +494,7 @@ budget_merge() {
 # be built reads the tip. No hook: nothing.
 doc_budget_note() {
   has_hook docBudget || return 0
-  local out rc=0 refuse="" with="" head=$1 base=$trunk m
+  local out rc=0 refuse="" with="" name=$1 head=$1 base=$trunk m
   shift
   while (($#)); do
     case $1 in
@@ -512,7 +512,7 @@ doc_budget_note() {
   [[ -z $out ]] || printf '%s\n' "$out"
   if ((rc == 1)); then
     [[ -z $refuse ]] || return 1
-    echo "warning: $1 grows a doc past its budget (the config's docBudget hook): trim it before land"
+    echo "warning: $name grows a doc past its budget (the config's docBudget hook): trim it before land"
   elif ((rc)); then
     echo "warning: the doc budget (the config's docBudget hook) failed to run (exit $rc): fix it before land"
   fi
