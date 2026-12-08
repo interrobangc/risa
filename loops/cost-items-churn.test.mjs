@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
-import { formatTopicChurn, topicChurn } from "./cost-items.mjs";
+import { formatTopicChurn, topicChurn } from "./cost/cost-items.ts";
 import { putCostRows } from "./hub-cost.mjs";
 import { connect, migrate } from "./hub-db.mjs";
 import { makeRepo, sampleData } from "./sample-project/repo.mjs";

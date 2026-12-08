@@ -1,13 +1,13 @@
-// cost-items.mjs: the weighting, the per-item report on fixture rows and landings, the
+// cost/cost-items.ts: the weighting, the per-item report on fixture rows and landings, the
 // registry's kinds, and landedByDay on a temp repo. Every project, topic and id is made up.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SECTION } from "../backlog/registry.mjs";
-import { backlogIds } from "./config.mjs";
-import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds, weighted } from "./cost-items.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { SECTION } from "../../backlog/registry.mjs";
+import { backlogIds } from "../config.mjs";
+import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds, weighted } from "./cost-items.ts";
+import { testTempDir } from "../test-temp.mjs";
 
 const IDS = backlogIds({ backlog: { idPrefix: "SAM" } });
 const OPUS = "claude-opus-5-5";

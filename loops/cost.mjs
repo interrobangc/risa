@@ -18,7 +18,7 @@
 //   node loops/cost.mjs report --items [--since <date>] [--until <date>] [--json]
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature,
 //     hotfix, side, standing-session), the velocity review (items per working lane-hour,
-//     cost/lane-hours.ts) and a total (cost-items.mjs): the same rows, the trunk's landings
+//     cost/lane-hours.ts) and a total (cost/cost-items.ts): the same rows, the trunk's landings
 //     and the registry's kinds; then a line per topic, its weighted spend beside its test
 //     churn (cost/cost-churn.ts, from this machine's run log and check log: RISA_RUN_LOG,
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
@@ -81,7 +81,7 @@ import {
   landedByDay,
   topicChurn,
   topicKinds,
-} from "./cost-items.mjs";
+} from "./cost/cost-items.ts";
 import { churnByTopic } from "./cost/cost-churn.ts";
 import { runLogPath } from "./run-log.mjs";
 import { laneHours } from "./cost/lane-hours.ts";
