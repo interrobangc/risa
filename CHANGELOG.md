@@ -4,6 +4,17 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.18.1
+
+### Changes a project may need to act on
+
+- **Opus slices must justify their model:** every Opus slice now carries `Opus because: <test number>: <evidence>` under its fields line, and `check-plan --plan` refuses an unmarked slice or an Opus slice without that line. A project marks every slice in its draft plans and adds the line to each Opus one; running plans are left alone. The plan skeptic judges whether the evidence holds, and any doubt is still Opus, written down. The plan prompt is also kept under its ceiling. (RISA-2894)
+
+### Other changes
+
+- **Clearer slice tests:** test 4 now names a running topic's hot file instead of "hot shared code", and a no-go area fails test 2 only when a slice changes how it works, not when it moves, renames, calls or reads such code. Risa's no-go additions say what changing each one means, `plan.sh` and skeptic item 6 say the same, and the slice-rules budget rises to 2.25 KB.
+- **Slice-rules budget format:** the budget is now written in the form the BUDGETS merge reads.
+
 ## v0.18.0
 
 - **A new generic role doc, `slice-rules.md`:** its sections `Sonnet's four tests`, `No-go areas`, `Done referees` and `Code checks` (the last section) take a project's additions (`roles.slice-rules.additions`); a `replacement` for it is refused. (RISA-2117)
