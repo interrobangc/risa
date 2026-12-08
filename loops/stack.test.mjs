@@ -136,7 +136,6 @@ echo "$?" > "$STUB_STATE/code"
   copyLoops(main, {
     roots: [
       "slice-fields.mjs",
-      "sessions/slice-redo.ts",
       "config.mjs",
       "run-log.mjs",
       "is-main.mjs",
