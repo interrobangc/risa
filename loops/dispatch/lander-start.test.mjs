@@ -13,15 +13,15 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import * as reg from "../backlog/registry.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { newWave } from "./dispatch/lander-plan.ts";
-import { commands } from "./lander-start.mjs";
-import { readMarker, readWave, writeWave } from "./dispatch/lander-store.ts";
-import { claimPending, processOf, readRecord, writeRecord } from "./sessions.mjs";
-import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import * as reg from "../../backlog/registry.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { newWave } from "./lander-plan.ts";
+import { commands } from "./lander-start.ts";
+import { readMarker, readWave, writeWave } from "./lander-store.ts";
+import { claimPending, processOf, readRecord, writeRecord } from "../sessions.mjs";
+import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
@@ -363,7 +363,7 @@ describe("the lander flag", () => {
     git(["add", "."]);
     git(["commit", "-q", "-m", "init"]);
     const cli = (/** @type {string[]} */ a) =>
-      run(process.execPath, [join(HERE, "../backlog/backlog.mjs"), ...a], {
+      run(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), ...a], {
         cwd: root,
         env: { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Baker", GIT_COMMITTER_NAME: "Baker" },
       });
@@ -394,7 +394,7 @@ describe("session.sh and the mark", () => {
     }
     mkdirSync(join(tool, "loops"));
     copyLoops(tool, SESSION_SH);
-    cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
+    cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
     const stub = join(root, "claude-stub");
     writeFileSync(stub, "#!/usr/bin/env bash\nexit 0\n");
     chmodSync(stub, 0o755);
