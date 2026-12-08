@@ -33,9 +33,10 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { activityOf } from "./sessions/activity.ts";
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { accountsOf } from "./machine.mjs";
+import { activityOf } from "../sessions/activity.ts";
+import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { accountsOf } from "../machine.mjs";
+import type { Machine, MachineAccount } from "../machine.mjs";
 import {
   ancestorClaude,
   claudeName,
@@ -45,27 +46,34 @@ import {
   processTable,
   readRecords,
   runs,
-} from "./sessions.mjs";
+} from "../sessions.mjs";
+import type { SessionRecord } from "../sessions.mjs";
 
-/**
- * @typedef {{ pid: number, startedAt: string | null, account: string, project: string | null,
- *   name: string | null, kind: string | null, topic: string | null, dir: string | null,
- *   state: "busy" | "idle" | "unknown", since: string | null, risa: boolean }} SessionFact
- */
+export type SessionFact = {
+  pid: number;
+  startedAt: string | null;
+  account: string;
+  project: string | null;
+  name: string | null;
+  kind: string | null;
+  topic: string | null;
+  dir: string | null;
+  state: "busy" | "idle" | "unknown";
+  since: string | null;
+  risa: boolean;
+};
 
 const ENV_WORD = /(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)=/g;
 
-/** The NAME=value words of a `ps eww` line, as an object. Pure. @param {string} line */
-export function envFromPs(line) {
+/** The NAME=value words of a `ps eww` line, as an object. Pure. */
+export function envFromPs(line: string): Record<string, string> {
   const text = (line ?? "").replace(/\n+$/, "");
-  /** @type {{ name: string, from: number, to: number }[]} */
-  const marks = [];
+  const marks: { name: string; from: number; to: number }[] = [];
   for (const m of text.matchAll(ENV_WORD)) {
-    const at = /** @type {number} */ (m.index);
+    const at = m.index as number;
     marks.push({ name: m[1], from: at + m[0].length, to: at });
   }
-  /** @type {Record<string, string>} */
-  const env = {};
+  const env: Record<string, string> = {};
   marks.forEach((m, i) => {
     const end = i + 1 < marks.length ? marks[i + 1].to : text.length;
     env[m.name] = text.slice(m.from, end).replace(/\s+$/, "");
@@ -73,8 +81,8 @@ export function envFromPs(line) {
   return env;
 }
 
-/** The environment of /proc/<pid>/environ's NUL-separated text. Pure. @param {string} text */
-const envFromProc = (text) =>
+/** The environment of /proc/<pid>/environ's NUL-separated text. Pure. */
+const envFromProc = (text: string) =>
   Object.fromEntries(
     text
       .split("\0")
@@ -82,8 +90,8 @@ const envFromProc = (text) =>
       .map((w) => [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)]),
   );
 
-/** PID's environment, or {} when it can't be read. @param {number} pid @returns {Record<string, string>} */
-export function envOf(pid) {
+/** PID's environment, or {} when it can't be read. */
+export function envOf(pid: number): Record<string, string> {
   try {
     return envFromProc(readFileSync(`/proc/${pid}/environ`, "utf8"));
   } catch {
@@ -102,17 +110,19 @@ export function envOf(pid) {
 
 /**
  * The pids of the claude processes in TABLE with no claude ancestor, in pid order.
- * @param {Map<number, { ppid: number, args: string }>} table
- * @param {string} [name] the claude command's name
+ * NAME is the claude command's name.
  */
-export function claudeProcesses(table, name = claudeName()) {
+export function claudeProcesses(
+  table: Map<number, { ppid: number; args: string }>,
+  name: string = claudeName(),
+) {
   return [...table.keys()]
     .filter((pid) => runs(table.get(pid)?.args ?? "", name) && ancestorClaude(pid, table, name) === null)
     .sort((a, b) => a - b);
 }
 
-/** P with its symlinks resolved when it exists, else made absolute. @param {string} p */
-const real = (p) => {
+/** P with its symlinks resolved when it exists, else made absolute. */
+const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -120,36 +130,22 @@ const real = (p) => {
   }
 };
 
-/** DIR with a leading `~` taken against HOME. @param {string} dir @param {string} home */
-const expand = (dir, home) => (dir === "~" ? home : dir.startsWith("~/") ? join(home, dir.slice(2)) : dir);
+/** DIR with a leading `~` taken against HOME. */
+const expand = (dir: string, home: string) =>
+  dir === "~" ? home : dir.startsWith("~/") ? join(home, dir.slice(2)) : dir;
 
 /**
- * The account name whose folder is DIR's (resolved), else DIR's path.
- * @param {string | undefined} dir the process's CLAUDE_CONFIG_DIR
- * @param {import("./machine.mjs").MachineAccount[]} accounts
- * @param {string} home
+ * The account name whose folder is DIR's (resolved), else DIR's path. DIR is the
+ * process's CLAUDE_CONFIG_DIR.
  */
-export function accountOf(dir, accounts, home) {
+export function accountOf(dir: string | undefined, accounts: MachineAccount[], home: string) {
   const folder = real(expand(dir || "~/.claude", home));
   return accounts.find((a) => real(expand(a.dir, home)) === folder)?.name ?? folder;
 }
 
-const STATES = /** @type {const} */ ({ working: "busy", "waiting-on-user": "busy", idle: "idle" });
+const STATES = { working: "busy", "waiting-on-user": "busy", idle: "idle" } as const;
 
-/**
- * One session fact per claude process with no claude ancestor.
- * @param {{
- *   machine: import("./machine.mjs").Machine | null,
- *   repos: Record<string, string> | Map<string, string>,
- *   table?: Map<number, { ppid: number, args: string }>,
- *   env?: (pid: number) => Record<string, string | undefined>,
- *   cwd?: (pid: number) => string | null,
- *   records?: (dir: string) => { name: string, record: import("./sessions.mjs").SessionRecord }[],
- *   heartbeats?: (dir: string, live: (session: string, pid: number) => boolean) => any[],
- *   proc?: (pid: number, now: number) => { startedMs: number } | null,
- *   now?: number, home?: string, claude?: string }} facts
- * @returns {SessionFact[]}
- */
+/** One session fact per claude process with no claude ancestor. */
 export function scanSessions({
   machine,
   repos,
@@ -162,7 +158,19 @@ export function scanSessions({
   now = Date.now(),
   home = homedir(),
   claude = claudeName(),
-}) {
+}: {
+  machine: Machine | null;
+  repos: Record<string, string> | Map<string, string>;
+  table?: Map<number, { ppid: number; args: string }>;
+  env?: (pid: number) => Record<string, string | undefined>;
+  cwd?: (pid: number) => string | null;
+  records?: (dir: string) => { name: string; record: SessionRecord }[];
+  heartbeats?: (dir: string, live: (session: string, pid: number) => boolean) => any[];
+  proc?: (pid: number, now: number) => { startedMs: number } | null;
+  now?: number;
+  home?: string;
+  claude?: string;
+}): SessionFact[] {
   const accounts = accountsOf(machine);
   const projects = [...(repos instanceof Map ? repos.entries() : Object.entries(repos ?? {}))].map(
     ([project, main]) => ({ project, sessions: join(main, ".loops", ".sessions") }),
@@ -175,8 +183,7 @@ export function scanSessions({
     : [];
   return pids.map((pid) => {
     const p = proc(pid, now);
-    const started = (/** @type {{ record: import("./sessions.mjs").SessionRecord }} */ r) =>
-      Date.parse(r.record.started ?? "") || 0;
+    const started = (r: { record: SessionRecord }) => Date.parse(r.record.started ?? "") || 0;
     const match =
       all
         .filter((r) => Number(r.record?.pid) === pid && isLive(r.record, p, now))
@@ -188,7 +195,7 @@ export function scanSessions({
         ).find((h) => !h.agent) ?? null)
       : null;
     const act = beat ? activityOf(beat, { now }) : null;
-    const state = act ? (STATES[/** @type {keyof typeof STATES} */ (act.state)] ?? "unknown") : "unknown";
+    const state = act ? (STATES[act.state as keyof typeof STATES] ?? "unknown") : "unknown";
     return {
       pid,
       startedAt: p ? new Date(p.startedMs).toISOString() : null,

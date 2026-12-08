@@ -31,7 +31,7 @@
     "lines:check": "node loops/line-limit.mjs",
     "modules:check": "node loops/new-modules.ts",
     "typecheck": "node loops/typecheck.mjs",
-    "contexts": "node loops/context-report.mjs",
+    "contexts": "node loops/checks/context-report.ts",
     "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm typecheck && pnpm contexts && pnpm test"
   },
   "devDependencies": {

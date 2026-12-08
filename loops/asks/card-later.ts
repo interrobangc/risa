@@ -22,8 +22,8 @@
 //     check); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
 //     queued, never filed. Returns { row, lines, failed }: what it did, one line each, and
 //     what it couldn't, which the caller reports loudly (exit 1).
-import { CHECKPOINT_MARKER } from "../backlog/registry.mjs";
-import { FINISHED } from "../backlog/format.mjs";
+import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
+import { FINISHED } from "../../backlog/format.mjs";
 
 const FIELD =
   /^\s*(?:[-*]\s+)?(?:\*\*|_)?Later, if you want it(?:\*\*|_)?\s*(?:\(([^)]*)\))?\s*:\s*(?:\*\*|_)?\s*(.*)$/i;
@@ -36,14 +36,12 @@ const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
 /** The backlog's word for a command it queued instead of running (backlog.mjs queueCommand). */
 const QUEUED = /^queued (f\d+):/;
 
-/**
- * @typedef {{ text: string, ids: string[] }} Part
- * @typedef {{ row: string | null, parts: Part[] }} Later
- * @typedef {(args: string[]) => { status: number | null, stdout: string, stderr: string }} Run
- */
+export type Part = { text: string; ids: string[] };
+export type Later = { row: string | null; parts: Part[] };
+export type Run = (args: string[]) => { status: number | null; stdout: string; stderr: string };
 
-/** One part read: its words and the items it names whole. @param {string} raw @returns {Part | null} */
-function partOf(raw) {
+/** One part read: its words and the items it names whole. */
+function partOf(raw: string): Part | null {
   const text = raw
     .replace(/^\s*(?:[-*]|\d+\.)\s+/, "")
     .replace(/\s+/g, " ")
@@ -55,12 +53,12 @@ function partOf(raw) {
   return { text, ids: [...new Set(ids)] };
 }
 
-/** The "Later, if you want it" field of a card's TEXT. @param {string} text @returns {Later} */
-export function laterOf(text) {
+/** The "Later, if you want it" field of a card's TEXT. */
+export function laterOf(text: string): Later {
   const lines = text.split("\n");
   const at = lines.findIndex((l) => FIELD.test(l));
   if (at < 0) return { row: null, parts: [] };
-  const m = /** @type {RegExpExecArray} */ (FIELD.exec(lines[at]));
+  const m = FIELD.exec(lines[at]) as RegExpExecArray;
   const named = (m[1] ?? "").split(/[,\s]+/).find((w) => TOPIC.test(w) && /-/.test(w)) ?? null;
   const body = [m[2]];
   for (const l of lines.slice(at + 1)) {
@@ -69,34 +67,43 @@ export function laterOf(text) {
   }
   const bullets = body.slice(1).filter((l) => /^\s*(?:[-*]|\d+\.)\s+/.test(l));
   const raws = bullets.length ? [body[0], ...bullets] : body.join(" ").split(";");
-  const parts = /** @type {Part[]} */ (raws.map(partOf).filter(Boolean));
+  const parts = raws.map(partOf).filter(Boolean) as Part[];
   return { row: named, parts };
 }
 
-/** The row a field naming none files into. @param {string} topic */
-export function followOnRow(topic) {
+/** The row a field naming none files into. */
+export function followOnRow(topic: string) {
   const n = /^(.*)-(\d+)$/.exec(topic);
   return n ? `${n[1]}-${Number(n[2]) + 1}` : `${topic}-later`;
 }
 
-/** An item's status and topic from `show`'s text, or null. @param {string} out */
-function shown(out) {
+/** An item's status and topic from `show`'s text, or null. */
+function shown(out: string) {
   const status = /^\s*status: (\S+)/m.exec(out)?.[1];
   return status ? { status, prd: /^\s*prd: (\S*)/m.exec(out)?.[1] ?? "" } : null;
 }
 
-/**
- * File LATER's parts into its follow-on row (see the header).
- * @param {{ topic: string, askId: string, later: Later, rows: { topic: string, flags?: string[] }[], run: Run, queued?: string[][] }} o
- * @returns {{ row: string | null, lines: string[], failed: string[] }}
- */
-export function fileLater({ topic, askId, later, rows, run, queued = [] }) {
+/** File LATER's parts into its follow-on row (see the header). */
+export function fileLater({
+  topic,
+  askId,
+  later,
+  rows,
+  run,
+  queued = [],
+}: {
+  topic: string;
+  askId: string;
+  later: Later;
+  rows: { topic: string; flags?: string[] }[];
+  run: Run;
+  queued?: string[][];
+}): { row: string | null; lines: string[]; failed: string[] } {
   if (!later.parts.length) return { row: null, lines: [], failed: [] };
   const row = later.row ?? followOnRow(topic);
-  const lines = [];
-  const failed = [];
-  const err = (/** @type {{ stdout: string, stderr: string }} */ r) =>
-    `${r.stderr || r.stdout}`.trim().split("\n")[0];
+  const lines: string[] = [];
+  const failed: string[] = [];
+  const err = (r: { stdout: string; stderr: string }) => `${r.stderr || r.stdout}`.trim().split("\n")[0];
   const existing = rows.find((r) => r.topic === row);
   if (!existing) {
     const why = `follows ${topic} (card ${askId}'s later parts); ${CHECKPOINT_MARKER}`;
@@ -112,8 +119,7 @@ export function fileLater({ topic, askId, later, rows, run, queued = [] }) {
       failed: [`${row} isn't held: the later parts wait for the user's pick, so file them into a held row`],
     };
   const listed = run(["list", "--prd", row, "--json", "--all"]);
-  /** @type {{ id: string, title: string }[]} */
-  let there;
+  let there: { id: string; title: string }[];
   try {
     if (listed.status !== 0) throw new Error(err(listed));
     there = JSON.parse(listed.stdout);
@@ -122,13 +128,12 @@ export function fileLater({ topic, askId, later, rows, run, queued = [] }) {
     return { row, lines, failed: [`couldn't list ${row}'s items: ${e instanceof Error ? e.message : e}`] };
   }
   const note = ["--note", `A later part of ${topic}'s card ${askId}`];
-  const flag = (/** @type {string[]} */ a, /** @type {string} */ f) =>
-    a.includes(f) ? a[a.indexOf(f) + 1] : null;
-  const addQueued = (/** @type {string} */ text) =>
+  const flag = (a: string[], f: string) => (a.includes(f) ? a[a.indexOf(f) + 1] : null);
+  const addQueued = (text: string) =>
     queued.some((a) => a[0] === "add" && a.includes(text) && flag(a, "--prd") === row);
-  const setQueued = (/** @type {string} */ id) =>
+  const setQueued = (id: string) =>
     queued.some((a) => a[0] === "set" && a[1] === id && a.includes(`prd=${row}`));
-  const queuedAs = (/** @type {{ stdout: string }} */ r) => QUEUED.exec(r.stdout.trimStart())?.[1] ?? null;
+  const queuedAs = (r: { stdout: string }) => QUEUED.exec(r.stdout.trimStart())?.[1] ?? null;
   for (const part of later.parts) {
     if (part.ids.length) {
       for (const id of part.ids) {

@@ -37,7 +37,8 @@
 //   busyAt     the start of the current turn: set by a prompt or a wake, and by a
 //              start when the record is stopped (or has none yet); or null
 //   waitingAt  when the agent began waiting on the user (a Notification of a
-//              permission prompt or a dialog; not idle_prompt), or null: the next
+//              permission prompt or a dialog; not idle_prompt, and none while an
+//              AskUserQuestion call of its own is running), or null: the next
 //              start, end, stop, prompt or wake clears it. A subagent's waiting
 //              Notification sets it on the session's own record too, and the
 //              subagent's other events clear it there.
@@ -62,9 +63,11 @@
 // Whose session a hook runs for (sessionPidFor; the heartbeat, the context watch and
 // the usage reading share it): RISA_SESSION_PID when set and equal to the record's
 // pid (a tab session); else, with the record marked headless (RISA-438: the daemon's
-// environment carries no pid of its own), the record's pid when the input's
-// session_id equals both RISA_SESSION_ID and the record's sessionId (a copy of the
-// conversation, or the daemon's other session, has another id); else none.
+// environment carries no pid of its own), the record's pid when RISA_SESSION_ID is the
+// record's launchId (the id the launcher chose; else its sessionId) and the input's
+// session_id is the record's sessionId or that launchId (a copy of the conversation, or
+// the daemon's other session, has another id); else none. Claude Code's --bg may not
+// keep the launcher's --session-id (RISA-2577: no headless heartbeat was written).
 //
 // Standing, hotfix, side and recovery sessions' Claude ids (tagClaude, on every hook call
 // of the live session, before its heartbeat): a backlog, inbox, coordinator, tender,
@@ -142,6 +145,10 @@ function launchedAsync(/** @type {unknown} */ response) {
  * (elicitation_dialog, …), never idle_prompt or auth_success. Pure. */
 export const waitsOnUser = (/** @type {unknown} */ kind) =>
   typeof kind === "string" && (kind === "permission_prompt" || /(?:^|_)dialog$/.test(kind));
+
+/** Whether RUNNING (a record's unfinished calls) holds an AskUserQuestion. Pure. */
+const asking = (/** @type {Record<string, { tool?: string }>} */ running) =>
+  Object.values(running).some((c) => c?.tool === "AskUserQuestion");
 
 /** Whether a UserPromptSubmit's PROMPT is one a person typed. Pure. */
 export const typedPrompt = (/** @type {unknown} */ prompt) =>
@@ -313,8 +320,9 @@ export function applyHeartbeat(current, event, { session, pid, now }) {
     r.transcript = event.transcript ?? r.transcript;
   }
   if (event.prompted && !event.agent) r.promptAt = at;
-  // Waiting on the user until the next event of any other kind.
-  r.waitingAt = event.type === "notify" ? at : null;
+  // Waiting on the user until the next event of any other kind; the session's own open
+  // AskUserQuestion fires a Notification too, and is a question, not a stuck prompt (RISA-2621).
+  r.waitingAt = event.type === "notify" && !asking(r.running) ? at : null;
   if (event.type === "prompt" || event.type === "wake") {
     // A new turn: promptAt (a typed prompt's, above) and busyAt; no start, no stop.
     r.busyAt = at;
@@ -386,7 +394,10 @@ export function sessionPidFor(env, record, input) {
   if (env.RISA_SESSION_PID) return Number(env.RISA_SESSION_PID) === pid ? pid : null;
   if (record.headless !== true && record.headless !== "true") return null;
   const id = claudeInput(input)?.sessionId;
-  return id && id === env.RISA_SESSION_ID && id === record.sessionId ? pid : null;
+  // The launcher's id (launchId) is the env's; Claude Code's --bg may give the session
+  // another (the record's sessionId, RISA-2577). Either names it; the env must be its own.
+  const own = record.launchId || record.sessionId;
+  return id && env.RISA_SESSION_ID === own && (id === record.sessionId || id === own) ? pid : null;
 }
 
 /** The record kinds whose Claude ids are tagged: the standing sessions. */

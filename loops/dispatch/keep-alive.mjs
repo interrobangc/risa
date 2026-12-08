@@ -20,7 +20,9 @@
 // A session that dies within QUICK_DEATH_MS of being opened is a quick death.
 // The third gets a question ("open again" or "stop keeping it alive") with its
 // own marker (KEEP_SESSION) and state entry, so it is never read as a reopen
-// question. "Stop" holds until the dispatcher next starts.
+// question. "Stop" holds until the dispatcher next starts. One the account swap ended
+// (its entry's `swapped`, set by the swap step after the open) is no death: it reopens on the
+// current account with its count as it was (RISA-2574).
 //
 // The repo's work switch (machine.mjs's workSwitch, the dispatcher's
 // facts.work) off: no kind is opened, and the why says so. Session requests
@@ -97,7 +99,8 @@ export const workOffWhy = (/** @type {{ on: boolean, why: string } | null | unde
   work && !work.on ? `the work switch is off (${work.why}; ${WORK_VAR}=1 turns it on for one process)` : null;
 
 /**
- * @typedef {{ deaths?: number, openedAt?: number, asked?: { id: string }, stopped?: boolean }} KeepEntry
+ * @typedef {{ deaths?: number, openedAt?: number, asked?: { id: string }, stopped?: boolean,
+ *   swapped?: number }} KeepEntry swapped: when the account swap ended it (drain.mjs swapActions)
  * @typedef {Record<string, KeepEntry>} KeepState
  * @typedef {{ name: string, live: boolean, rotating?: boolean, rotatingAt?: number | string | null,
  *   bye?: number | string | null }} KeepSession bye: when the session signed off with `risa bye` (its record's `bye`)
@@ -210,14 +213,18 @@ export function keepAliveDecision({
     // A sign-off with `risa bye` since the last open is a clean end, not a death, and ends the run (RISA-1494).
     const byeAt = asTime(s?.bye);
     const signedOff = !Number.isNaN(byeAt) && byeAt >= (e.openedAt ?? -Infinity);
+    // Ended by the account swap since the last open: no death, the count left as it was (RISA-2574).
+    const swapped = typeof e.swapped === "number" && e.swapped >= (e.openedAt ?? -Infinity);
     const deaths =
       (e.deaths ?? 0) >= MAX_QUICK_DEATHS
         ? e.deaths
         : signedOff
           ? 0
-          : sinceOpen < QUICK_DEATH_MS
-            ? (e.deaths ?? 0) + 1
-            : 0;
+          : swapped
+            ? (e.deaths ?? 0)
+            : sinceOpen < QUICK_DEATH_MS
+              ? (e.deaths ?? 0) + 1
+              : 0;
     if (/** @type {number} */ (deaths) >= MAX_QUICK_DEATHS)
       return {
         kind,
@@ -227,11 +234,13 @@ export function keepAliveDecision({
         text: `The ${kind} session died ${MAX_QUICK_DEATHS} times within ${QUICK_DEATH_MS / 60_000} minutes of opening. Open it again, or stop keeping it alive until the dispatcher next starts?`,
         options: KEEP_OPTIONS,
       };
-    const why = deaths
-      ? `${kind} died soon after opening (${deaths} of ${MAX_QUICK_DEATHS})`
-      : signedOff
-        ? `${kind} signed off (risa bye)`
-        : `no live ${kind} session`;
+    const why = swapped
+      ? `${kind} was ended by the account swap`
+      : deaths
+        ? `${kind} died soon after opening (${deaths} of ${MAX_QUICK_DEATHS})`
+        : signedOff
+          ? `${kind} signed off (risa bye)`
+          : `no live ${kind} session`;
     return {
       kind,
       action: /** @type {const} */ ("open"),
@@ -239,4 +248,25 @@ export function keepAliveDecision({
       deaths,
     };
   });
+}
+
+/**
+ * @typedef {{ paused: boolean, accountAt: string | number | null | undefined }} KeepOpenFacts
+ *   paused: the dispatcher state's pause; accountAt: the account state file's `at` (account.mjs)
+ */
+
+/**
+ * Why a keep-alive open the tick decided must not run, or null: the pause or the account state
+ * changed after the tick read its facts (TICK), as read again just before the open (NOW). A
+ * session opened then could open paused, or on the account a swap just left (RISA-2574). Pure.
+ * @param {KeepOpenFacts} tick @param {KeepOpenFacts} now
+ */
+export function keepOpenStale(tick, now) {
+  if (Boolean(now.paused) !== Boolean(tick.paused))
+    return now.paused
+      ? "the dispatcher was paused after this tick read its facts"
+      : "the pause changed after this tick read its facts";
+  if (String(now.accountAt ?? "") !== String(tick.accountAt ?? ""))
+    return "the account state changed after this tick read its facts (a swap): a later tick opens it on the current account";
+  return null;
 }

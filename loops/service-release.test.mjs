@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { copies, portFor } from "./service-ports.mjs";
+import { copies, portFor } from "./config/service-ports.ts";
 import { releaseWorktree } from "./service-release.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 

@@ -1227,13 +1227,16 @@ describe("a parked standing topic (RISA-1569)", () => {
     ]);
   });
 
-  it("standingRun: its waiting ids and the running topics with hot files; none running with hot files: null", () => {
+  it("standingRun: its waiting ids and the running topics with hot files; none running with hot files: by empty; not standing: null", () => {
     const facts = {
       rows: [med, row("other", "running"), fixes(["RISA-1420"])],
       ...runningFacts(["med-intervals-6"]),
     };
     expect(standingRun(facts, "fixes-bug")).toEqual({ items: ["RISA-1420"], by: ["med-intervals-6"] });
-    expect(standingRun({ rows: [fixes(["RISA-1420"])] }, "fixes-bug")).toBeNull();
+    expect(standingRun({ rows: [fixes(["RISA-1420"])] }, "fixes-bug")).toEqual({
+      items: ["RISA-1420"],
+      by: [],
+    });
     expect(standingRun(facts, "med-intervals-6")).toBeNull();
   });
 

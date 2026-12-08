@@ -22,7 +22,7 @@
 //                             before the card mark
 //   card <topic> --show       print the PRD's `## Card` section; exit 1 with none
 // It writes nothing to any ask. An answered card's "Later, if you want it" parts are filed
-// as items in its held follow-on row once it is attached (card-later.mjs, RISA-2333), one
+// as items in its held follow-on row once it is attached (asks/card-later.ts, RISA-2333), one
 // line each; a part it couldn't file exits 1 naming it (the card stays attached; run it
 // again once fixed: what is filed already is left).
 import { spawnSync } from "node:child_process";
@@ -43,7 +43,7 @@ import {
   sectionOf,
   withCard,
 } from "./card-section.mjs";
-import { fileLater, laterOf } from "./card-later.mjs";
+import { fileLater, laterOf } from "./asks/card-later.ts";
 import { isMain } from "./is-main.mjs";
 
 // The section's text is card-section.mjs's: plain JavaScript, so a script Node starts under

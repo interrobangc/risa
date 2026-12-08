@@ -34,7 +34,8 @@
 # no tab owns it) in place of claude in the foreground. The record then has
 # headless (the string "true"), pid (the session's own, from `agents --json`:
 # not this script's, which is gone at once), started (that pid's start, from
-# ps), sessionId (the UUID the launcher chose: --session-id), bgId (its
+# ps), sessionId (the row's: the UUID the launcher chose, --session-id, unless --bg
+# gave another), launchId (that chosen UUID, its env's RISA_SESSION_ID, RISA-2577), bgId (its
 # background id: the UUID's first 8 hex digits), configDir (the Claude config
 # folder it runs under) and settingsFile (its own settings, with Risa's hooks,
 # status line and an env block: the daemon's environment wins over this

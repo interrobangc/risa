@@ -2,7 +2,8 @@
 // meets a permission prompt or a dialog waits, headless or in a tab nobody watches, until
 // someone answers it there; the context hook records when it began as its heartbeat's
 // waitingAt (heartbeat.mjs: a permission_prompt or *_dialog Notification, not idle_prompt
-// and not an AskUserQuestion), and nothing else would tell anyone (one sat 8 hours).
+// and none while the session's own AskUserQuestion call is open, RISA-2621), and nothing
+// else would tell anyone (one sat 8 hours).
 //
 //   - waitingSessions(sessionsDir, { now, proc, live }): each live recorded session (sessions.mjs
 //     isLive) whose own heartbeat record, under its pid, holds a waitingAt: { session, since },

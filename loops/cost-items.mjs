@@ -14,7 +14,7 @@
 //   - itemTopics(items): each backlog item's topic (its `prd`), by id.
 //   - costPerItem({ rows, landed, itemTopic, kinds, hours, prices }): pure. Per UTC day
 //     and kind (a row's by its topic, a landed item's by its item's topic; a topic the
-//     registry doesn't name: a fix if it is `fixes-*`, else a feature, lane-hours.mjs's
+//     registry doesn't name: a fix if it is `fixes-*`, else a feature, cost/lane-hours.ts's
 //     rule; an item with no topic: a fix if its landing commit is a fix, else a feature):
 //     the items landed, the weighted tokens of planning, orchestration and slices, their total, and the total per item (null with no items).
 //     A day's spend is set against that day's landings; an undated row is in no day and
@@ -22,7 +22,7 @@
 //     that line's, any other (the four standing kinds, recovery) standing-session; no item
 //     lands as one of those. Also the total over the days (all kinds), the unpriced models
 //     and the velocity review over the range (RISA-1896, RISA-1898): feature+design items,
-//     their working lane-hours (HOURS, lane-hours.mjs's laneHours) and items per hour;
+//     their working lane-hours (HOURS, cost/lane-hours.ts's laneHours) and items per hour;
 //     fix items, fix hours (fix topics' and hotfix lane-hours) and items per hour (null
 //     with no hours); the weighted spend, all and without the four standing kinds.
 //   - formatItems(result): the text report, a line per day and kind, the review, then the
