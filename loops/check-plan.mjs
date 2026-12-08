@@ -70,7 +70,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, loadConfig } from "./config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config.mjs";
 import { landingsOf, slicesLeft } from "./landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
 import {
@@ -84,7 +84,6 @@ import {
   sliceSections,
 } from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
-import { liveHot } from "../backlog/registry.mjs";
 import {
   PRD_SH,
   ROUTE_FILES,
