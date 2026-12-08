@@ -478,7 +478,9 @@ export function usage(n: Names): string {
                               clean and the CI gate passes, then dev-sync (--tier: the tier to wait for, by
                               default the diff's proposal; below it needs --why; --fixes: the dev brake
                               this landing fixes; --force (skip the gate) and --no-review (skip the verdict)
-                              need a land skeptic's go for this tip or --by-user; out of credits needs neither;
+                              need a land skeptic's go for this tip or --by-user; Codex out of credits,
+                              --no-review needs no land skeptic and no --by-user, only the code skeptic's go
+                              for the tip (prompt skeptic code, then skeptic record --kind code);
                               --local: a local merge, the fallback, on their word)
     land ${n.hotfixPrefix}<name> --pr|--local [-m subject]   a hotfix: the user chooses only for one they started
                               (ask "PR or local?"); any other's session chooses itself

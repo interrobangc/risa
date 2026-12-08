@@ -41,7 +41,9 @@
 //                     already on origin whose commit's package.json has the version is
 //                     done (the merge-back finished when main lacks it); a release branch
 //                     already on origin with the release commit is reused, committing
-//                     nothing. Prints tag=v<version>, commit=<sha> and merge=<sha>.
+//                     nothing, unless CI failed on it: then, with main moved past its
+//                     base, the branch is dropped (lease on its sha) and built again
+//                     from main, else ship refuses (RISA-2565). Prints tag=v<version>, commit=<sha> and merge=<sha>.
 //                     Where the landing queue is live (shipQueue, landing-queue), the
 //                     merge-back first migrates the hub (migrateForQueue), then runs
 //                     between the queue's enter (kind ship) and leave, commit before the
@@ -99,7 +101,9 @@
 // check and ship take the release base from RISA_SHIP_AT when it is set (RISA-1453;
 // loops/ship.mjs sets it to check's tip=, so a push to main between them moves
 // neither): a commit in origin/main's first parents that changes more than plans/,
-// else a refusal naming it. Unset, both read releaseBase.
+// else a refusal naming it. Unset, both read releaseBase. Over a release commit CI
+// failed, ship ignores a pin no newer than that commit's base (a plain resume's
+// check tip) and reads releaseBase, so a landed fix rebuilds it (RISA-2565).
 //
 // The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
 // newest commit of origin/main that changes more than the backlog's files, plans/),
@@ -375,6 +379,22 @@ export async function requireReleaseCi(
     refuse(
       `CI didn't pass on the release commit ${short} (exit ${code})${link ? `: ${link}` : ""}: nothing is tagged`,
     );
+}
+
+/**
+ * Why a pushed release commit SHA failed CI (RISA-2565): its runs all done and the
+ * newest neither green nor cancelled, as requireCi reads them; null when green, not yet
+ * run, still running, cancelled (requireReleaseCi runs it again) or unreadable.
+ */
+function redRelease(
+  /** @type {string} */ sha,
+  /** @type {string} */ branch,
+  /** @type {typeof CI_DEPS} */ deps,
+) {
+  const runs = commitRuns(deps.io(), sha, deps.listRuns);
+  if (!runs?.length || runs.some((r) => r.status !== "completed")) return null;
+  const v = ciVerdict(runs, sha);
+  return v.ok || v.cancelled ? null : `${branch}'s release commit failed: ${v.why}`;
 }
 
 /** Refuses a version that isn't above origin's highest tag (TAGS without its own). */
@@ -1127,7 +1147,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
   }
   requireAbove(version, tags);
   const remote = must(["ls-remote", "origin", `refs/heads/${branch}`], `reading origin's ${branch}`, cwd);
-  const pushed = remote.split(/\s/)[0] || null;
+  let pushed = remote.split(/\s/)[0] || null;
   let base = pushed;
   /** @type {ReturnType<typeof requireChangelog>} */
   let gap = null;
@@ -1138,6 +1158,34 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
         `${branch} is on origin at ${pushed.slice(0, 8)}, which isn't ${tag}'s release commit: ` +
           `delete the branch or ship another version`,
       );
+    const failed = redRelease(pushed, branch, deps);
+    if (failed) {
+      // A plain resume keeps check's tip= as RISA_SHIP_AT: the failed commit's own base.
+      // A pin no newer than that base is stale here, so main's real tip decides.
+      const behind = (/** @type {string} */ sha) =>
+        git(["merge-base", "--is-ancestor", sha, `${pushed}^`], cwd).ok;
+      base = shipBase(`origin/${TRUNK}`, cwd);
+      if (behind(base)) base = releaseBase(`origin/${TRUNK}`, cwd);
+      if (behind(base))
+        refuse(`${failed}, and ${TRUNK} has nothing new since its base: land a fix in ${TRUNK} first`);
+      gap = requireChangelog(base, tags, cwd);
+      await requireCi(base, version, deps);
+      must(
+        [
+          "push",
+          "-q",
+          `--force-with-lease=refs/heads/${branch}:${pushed}`,
+          "origin",
+          `:refs/heads/${branch}`,
+        ],
+        `dropping ${branch}`,
+        cwd,
+      );
+      say(
+        `${branch}'s release commit ${pushed.slice(0, 8)} failed CI: dropped it; building the release again from ${TRUNK} at ${base.slice(0, 8)}`,
+      );
+      pushed = null;
+    }
   } else {
     base = shipBase(`origin/${TRUNK}`, cwd);
     gap = requireChangelog(base, tags, cwd);

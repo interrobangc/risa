@@ -320,6 +320,9 @@ async function resolveCmd(args, deps) {
         );
     }
     const slice = ex.slice == null ? null : wave.slices.find((/** @type {any} */ s) => s.n === ex.slice);
+    // A drop with no slice would leave the wave as it was (RISA-2556).
+    if (by === "drop" && !slice)
+      return refuse(deps, `${exId} names no slice: nothing to drop; nothing changed`);
     if (by === "send-back" && slice) {
       const briefs = join(deps.mainDir, ".loops", ".briefs");
       mkdirSync(briefs, { recursive: true });
