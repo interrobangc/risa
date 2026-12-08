@@ -2980,19 +2980,20 @@ function main() {
     case "ci-file": {
       const { findings = [] } = JSON.parse(readFileSync(0, "utf8") || "{}");
       let pushed = null;
-      // The project's own stale-entry check on a would-be list, once per list (RISA-2702):
-      // the hub's second pass asks again for the same text.
-      /** @type {Map<string, boolean | null>} */ const checked = new Map();
+      // The project's own stale-entry check on a would-be list, on the trunk, once per list
+      // (RISA-2702): the hub's second pass asks again for the same text. Its output's tail is
+      // the cause the run prints (the result's refused, failed and stale).
+      /** @type {Map<string, { status: number, detail: string } | null>} */ const checked = new Map();
       const check = (/** @type {string} */ text) => {
         if (!checked.has(text)) {
           const r = quarantineCheckHook(text, {
             repo: mainCheckout,
+            ref: `refs/heads/${TRUNK}`,
             rel: /** @type {string} */ (QUARANTINE_REL),
           });
-          if (r && !r.ok) process.stderr.write(`quarantine check refused the list:\n${r.out}\n${r.err}\n`);
-          checked.set(text, r ? r.ok : null);
+          checked.set(text, /** @type {NonNullable<typeof filing>} */ (filing).checkResult(r));
         }
-        return /** @type {boolean | null} */ (checked.get(text));
+        return checked.get(text) ?? null;
       };
       /** The findings applied to B and the trunk HEAD's quarantine list. @param {import("./format.mjs").Backlog} b */
       const applyCi = (b) =>
@@ -3060,6 +3061,8 @@ function main() {
           pushed,
           missed: out.missed,
           refused: out.refused,
+          failed: out.failed,
+          stale: out.stale,
           unchecked: out.unchecked,
         }),
       );

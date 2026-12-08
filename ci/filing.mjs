@@ -66,33 +66,73 @@ export function pruneQuarantine(text, items, archived = []) {
 export const refusedNote = (/** @type {{ file: string, name: string }} */ q) =>
   `Not quarantined: the project's stale-entry check (hooks.quarantineCheck) refuses the entry for "${q.name}" in ${q.file}, so listing it would fail every run; fix the test by hand.`;
 
+/**
+ * A check's result (write.check): status 0 accepts, 1 refuses, any other is a check that
+ * didn't run; detail is its output's tail (the cause).
+ * @typedef {{ status: number, detail: string }} CheckResult
+ * @typedef {{ id: string, file: string, name: string, detail: string }} Unlisted
+ */
+
+/**
+ * A quarantineCheck hook's result (runHook's) as write.check gives it: its status, and its
+ * output's last lines as one line, the cause the run prints; null (no hook) stays null.
+ * @param {{ status: number, out: string, err: string } | null} r
+ * @returns {CheckResult | null}
+ */
+export const checkResult = (r) =>
+  r && {
+    status: r.status,
+    detail: [r.out, r.err].filter(Boolean).join("\n").split("\n").slice(-3).join(" | ").slice(-400),
+  };
+
 /** The run's line for an entry the check refused (refusedNote). */
-export const refusedLine = (/** @type {{ id: string, file: string, name: string }} */ u) =>
-  `  not quarantined (the project's stale-entry check refuses it; fix it by hand, ${u.id}): ${u.file} ${u.name}`;
+export const refusedLine = (/** @type {Unlisted} */ u) =>
+  `  not quarantined (the project's stale-entry check refuses it; fix it by hand, ${u.id}): ${u.file} ${u.name}${u.detail ? `: ${u.detail}` : ""}`;
+
+/** The run's line for an entry left off because the check couldn't run (the next filing tries again). */
+export const failedLine = (/** @type {Unlisted} */ u) =>
+  `  not quarantined this run (${u.id}): ${u.file} ${u.name}: the stale-entry check failed to run: ${u.detail}`;
 
 /** The run's one line when entries were listed with no stale-entry check (the config names none). */
 export const UNCHECKED_LINE =
   "  no stale-entry check was run on the new quarantine entries: the config names no hooks.quarantineCheck";
 
+/** The run's line when the list was already refused before any new entry: each entry was checked alone. */
+export const staleLine = (/** @type {string} */ detail) =>
+  `  the quarantine list already fails the stale-entry check, so each new entry was checked alone${detail ? `: ${detail}` : ""}`;
+
 /**
- * The run's lines for a filing's stale-entry checks: each refused entry, and one line when
- * an entry was listed with no check run.
- * @param {{ refused?: { id: string, file: string, name: string }[], unchecked?: boolean } | null | undefined} out
+ * The run's lines for a filing's stale-entry checks: each refused entry, each entry the
+ * check couldn't run on, a list already stale, and one line when an entry was listed with
+ * no check run.
+ * @param {{ refused?: Unlisted[], failed?: Unlisted[], stale?: string | null, unchecked?: boolean } | null | undefined} out
  */
 export const checkLines = (out) => [
+  ...(typeof out?.stale === "string" ? [staleLine(out.stale)] : []),
   ...(out?.refused ?? []).map(refusedLine),
+  ...(out?.failed ?? []).map(failedLine),
   ...(out?.unchecked ? [UNCHECKED_LINE] : []),
 ];
+
+/** TEXT's comment and blank lines only: the list with no entries, to check one entry alone. */
+const commentsOnly = (/** @type {string} */ text) =>
+  text
+    .split("\n")
+    .filter((line) => /^\s*(#|$)/.test(line))
+    .join("\n")
+    .replace(/\n*$/, "\n");
 
 /**
  * Apply findings to a parsed backlog and the quarantine text.
  * @param {{ items: Item[], archived?: string[] }} backlog changed in place
  * @param {string | null} quarantineText null when the repo has no list
  * @param {Finding[]} findings
- * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean, check?: (text: string) => boolean | null }} write
- *   hasFix: whether a commit contains an item's fix (none given: it doesn't); check: whether
- *   the project's stale-entry check accepts a would-be list, null when the project names
- *   none (none given: none)
+ * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean, check?: (text: string) => CheckResult | null }} write
+ *   hasFix: whether a commit contains an item's fix (none given: it doesn't); check: the
+ *   project's stale-entry check on a would-be list, null when the project names none (none
+ *   given: none). The list as it stands is checked first: an entry is refused only by the
+ *   check's own exit 1, and a check that didn't run leaves the entry off this run, with no
+ *   note, for the next filing to try again.
  */
 export function applyFindings(backlog, quarantineText, findings, write) {
   /** @type {{ key: string, id: string, created: boolean }[]} */ const filed = [];
@@ -102,8 +142,11 @@ export function applyFindings(backlog, quarantineText, findings, write) {
       : pruneQuarantine(quarantineText, backlog.items, backlog.archived ?? []);
   let text = pruned.text;
   /** @type {string[]} */ const missed = [];
-  /** @type {{ id: string, file: string, name: string }[]} */ const refused = [];
+  /** @type {Unlisted[]} */ const refused = [];
+  /** @type {Unlisted[]} */ const failed = [];
   let unchecked = false;
+  /** @type {CheckResult | null | undefined} the list as it stood, checked before the first new entry */
+  let baseline;
   const noted = (/** @type {Item} */ item, /** @type {Finding} */ f) =>
     !!f.once && (item.notes ?? "").includes(f.once);
   for (const f of findings) {
@@ -128,16 +171,28 @@ export function applyFindings(backlog, quarantineText, findings, write) {
       const { file, name } = f.quarantine;
       if (isQuarantined(parseQuarantine(text), file, name)) continue;
       const next = `${text.replace(/\n*$/, "\n")}${file}\t${name}\t${item.id}\n`;
-      const accepted = write.check?.(next) ?? null;
-      if (accepted === false) {
-        refused.push({ id: item.id, file, name });
-        const note = refusedNote({ file, name });
-        if (!(item.notes ?? "").includes(note)) write.note(item, note);
+      if (baseline === undefined) baseline = write.check?.(text) ?? null;
+      if (baseline === null) {
+        unchecked = true;
+        text = next;
         continue;
       }
-      if (accepted === null) unchecked = true;
-      text = next;
+      const entry = { id: item.id, file, name };
+      // A list already stale refuses anything added: the entry is then checked alone.
+      const r =
+        baseline.status === 0 || baseline.status === 1
+          ? (/** @type {NonNullable<typeof write.check>} */ (write.check)(
+              baseline.status === 0 ? next : `${commentsOnly(text)}${file}\t${name}\t${item.id}\n`,
+            ) ?? { status: 125, detail: "the check went away" })
+          : baseline;
+      if (r.status === 0) text = next;
+      else if (r.status === 1) {
+        refused.push({ ...entry, detail: r.detail });
+        const note = refusedNote({ file, name });
+        if (!(item.notes ?? "").includes(note)) write.note(item, note);
+      } else failed.push({ ...entry, detail: r.detail || `exit ${r.status}` });
     }
   }
-  return { filed, removed: pruned.removed, quarantine: text, missed, refused, unchecked };
+  const stale = baseline?.status === 1 ? baseline.detail : null;
+  return { filed, removed: pruned.removed, quarantine: text, missed, refused, failed, stale, unchecked };
 }
