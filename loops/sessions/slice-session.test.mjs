@@ -344,7 +344,7 @@ describe("new.sh slice and slice-session.ts", () => {
       RISA_LEASES: "",
       RISA_LOAD_BUSY: "100000",
       RISA_MAX_SLICES: "1",
-      RISA_SLICE_WAIT: "3",
+      RISA_SLICE_WAIT: "6",
       RISA_LOAD_POLL: "1",
       RISA_SLICE_WAIT_EVERY: "1",
     });

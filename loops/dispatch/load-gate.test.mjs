@@ -495,12 +495,23 @@ describe("the scripts that wait or warn", () => {
     }
   });
 
-  it("a restart takes no slot, and below the budget a slice starts as now", async () => {
+  // RISA-2779: a --continue start took no slot check, so a machine ran past its budget.
+  it("a --continue start of a slice holding no slot waits at a full budget; below it a slice starts as now", async () => {
     const sleeper = spawn("sleep", ["300"]);
     try {
       liveSlice("v-1", "v", 1, sleeper);
+      try {
+        const r = await run("new.sh", ["slice", "t", "1", "--continue"], {
+          RISA_MAX_SLICES: "1",
+          RISA_SLICE_WAIT: "1",
+          RISA_LOAD_POLL: "1",
+        });
+        expect(r.status, r.out).toBe(0);
+        expect(r.out).toMatch(/waiting up to 1s for a slot before slice t-1/);
+      } finally {
+        fresh("t-1");
+      }
       for (const [args, extra] of [
-        [["slice", "t", "1", "--continue"], { RISA_MAX_SLICES: "1" }],
         [["slice", "t", "1"], { RISA_MAX_SLICES: "2" }],
         [["slice", "t", "1"], {}],
       ]) {
