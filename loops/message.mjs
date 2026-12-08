@@ -1264,6 +1264,20 @@ async function messages(argv, main) {
   console.log(held.length ? `${lines}\n${heldLine(held.length)}` : lines);
 }
 
+/**
+ * The CLI's `--to` for a send to PROJECT: the given one, else `backlog` for another
+ * project's message that isn't a report (RISA-2573: its project mailbox is the coordinator's,
+ * and the backlog session yields it), else none. send()'s own default stays for programmatic
+ * callers (ship notices, the dispatcher's, report --risa).
+ * @param {string} project @param {string} text @param {unknown} given
+ */
+function cliTo(project, text, given) {
+  if (given != null) return String(given);
+  if (isReport(text)) return null;
+  const { config } = loadConfig({ env: process.env });
+  return project === storeNameOf(config) || project === config.name ? null : "backlog";
+}
+
 function message(argv, main) {
   const { opts, rest } = parse(argv, ["session", "to", "main", "reply"], ["console", "sent", "json"]);
   // The sender's session: --session, else callerSession's (RISA_SESSION_NAME, the launchers'
@@ -1296,8 +1310,7 @@ function message(argv, main) {
   if (rest.length !== 2)
     fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
-  const to = opts.to == null ? null : String(opts.to);
-  console.log(send({ main, project, text, session, to }));
+  console.log(send({ main, project, text, session, to: cliTo(project, text, opts.to) }));
 }
 
 if (isMain(import.meta.url)) {
