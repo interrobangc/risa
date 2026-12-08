@@ -287,6 +287,12 @@ describe("sliceSections", () => {
       [2, "z"],
     ]);
   });
+
+  it("takes no fenced line as a slice's end or start (RISA-2754)", () => {
+    const fenced = ["````\n```\n## x\n````", "~~~\n```\n## x\n~~~", "```\n### Slice 9: y\n```"];
+    const text = fenced.map((f, i) => `## Slice ${i + 1}: a\n\n${f}\n`).join("\n");
+    expect(sliceSections(text).map((s) => [s.n, s.body.trim()])).toEqual(fenced.map((f, i) => [i + 1, f]));
+  });
 });
 
 describe("the command line", () => {
