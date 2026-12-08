@@ -22,6 +22,8 @@
 # the caller's own) is never signalled: `headless.mjs stop <name>` stops it
 # through Claude Code (`claude stop <bgId>` under its config folder) and records
 # its end. A dead one isn't running.
+#
+# An ended session's mailbox folder (.loops/.messages-to/<name>) goes once empty (RISA-2726).
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -47,15 +49,24 @@ headless() {
   node -e 'const r = JSON.parse(process.argv[1] || "{}"); process.exit(r.headless === true || r.headless === "true" ? 0 : 1)' \
     "$(node "$bin/sessions.mjs" get "$1" 2>/dev/null || true)"
 }
+# drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726; never fails the end).
+drop_mailbox() {
+  node "$bin/message-pickup.mjs" drop-mailbox --main "$main" "$1" > /dev/null 2>&1 || true
+}
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
-  node "$bin/sessions.mjs" live "$1" > /dev/null 2>&1 || { echo "$1 isn't running (its headless session has ended)"; exit 0; }
+  node "$bin/sessions.mjs" live "$1" > /dev/null 2>&1 || {
+    echo "$1 isn't running (its headless session has ended)"
+    drop_mailbox "$1"
+    exit 0
+  }
   # Say it first: stopping the caller's own session may take this output with it.
   echo "Ending $1 (headless, through claude stop)."
   node "$bin/headless.mjs" stop "$1" || exit 1
+  drop_mailbox "$1"
   exit 0
 }
-case ${1:-} in -h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
+case ${1:-} in -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
 name=${1:-}
 
 if [[ -n $name ]]; then
@@ -63,7 +74,11 @@ if [[ -n $name ]]; then
   ! headless "$name" || stop_headless "$name"
   rc=0
   found=$(checked "$name") || rc=$?
-  ((rc != 4)) || { echo "$name isn't running (its record says it has ended)"; exit 0; }
+  ((rc != 4)) || {
+    echo "$name isn't running (its record says it has ended)"
+    drop_mailbox "$name"
+    exit 0
+  }
   ((rc == 0)) || exit 1
   pid=${found%% *} how=${found#* }
 else
@@ -93,3 +108,5 @@ fi
 # Say it first: ending the caller's own session may take this output with it.
 echo "Ending $name (pid $pid, from $how)."
 end_pid "$pid" "$name" "$wait_secs"
+# Its mailbox folder, when empty (an ancestor with no record has none of its own).
+[[ $name == "this shell's claude" ]] || drop_mailbox "$name"

@@ -68,6 +68,11 @@
 //
 //   node message-pickup.mjs watch --main <main> [--away]
 //
+// Ended sessions' mailbox folders go once empty (RISA-2726): the hub pickup's read marks sweep
+// `.loops/.messages-to` (sweepMailboxes), and end-session.sh drops the ended one's
+// (`drop-mailbox --main <main> <name>`, dropEmptyMailbox); a folder holding a message, or a live
+// session's, stays.
+//
 // Its lock is `.loops/.messages-watch.lock` (its pid, taken exclusively: a live
 // holder makes it exit 0), its log `.loops/.messages-watch.log`. It exits when the
 // dispatcher's lock (`.loops/.dispatch.lock`, read again each poll) is missing,
@@ -91,7 +96,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
@@ -349,9 +354,44 @@ export function checkRows(rows, { imported, keys, now }) {
   });
 }
 
-/** The mailboxes of MAIN that hold hub-borne mail: the project's, and each session folder. @param {string} main @param {Record<string, string | undefined>} env */
-function mailboxesOf(main, env) {
-  const to = join(main, ".loops", ".messages-to");
+/** The folder of MAIN's session mailboxes (`.loops/.messages-to`). @param {string} main */
+const sessionFolders = (main) => join(main, ".loops", ".messages-to");
+
+/**
+ * Removes session NAME's own mailbox folder under MAIN's `.loops/.messages-to` (messages.mjs
+ * sessionMailbox) when it is empty (RISA-2726: ended sessions' folders piled up, and the
+ * console reads each one); a folder holding anything stays, and so does the coordinator's (the
+ * project mailbox). The caller says NAME's session has ended. Returns whether it removed one.
+ * @param {string} main @param {string} name
+ */
+export function dropEmptyMailbox(main, name) {
+  let dir;
+  try {
+    dir = sessionMailbox(main, name, {});
+  } catch (e) {
+    if (e instanceof MessageError) return false;
+    throw e;
+  }
+  if (dirname(dir) !== sessionFolders(main)) return false;
+  try {
+    rmdirSync(dir);
+    return true;
+  } catch (e) {
+    const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+    if (code === "ENOENT" || code === "ENOTEMPTY" || code === "EEXIST" || code === "ENOTDIR") return false;
+    throw e;
+  }
+}
+
+/**
+ * The session folders under MAIN's `.loops/.messages-to`, after the sweep: each empty one whose
+ * session isn't live (LIVE, asked only when an empty folder is found: it reads the records'
+ * processes) is removed (dropEmptyMailbox) and left out; one holding a message, or a live
+ * session's, stays.
+ * @param {string} main @param {() => Set<string>} live
+ */
+export function sweepMailboxes(main, live) {
+  const to = sessionFolders(main);
   let names = [];
   try {
     names = readdirSync(to, { withFileTypes: true })
@@ -360,7 +400,24 @@ function mailboxesOf(main, env) {
   } catch (e) {
     if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
   }
-  return [ownMailbox(main, /** @type {NodeJS.ProcessEnv} */ (env)), ...names.map((n) => join(to, n))];
+  /** @type {Set<string> | null} */ let held = null;
+  return names.filter((n) => {
+    if (readdirSync(join(to, n)).length) return true;
+    held ??= live();
+    return held.has(n) || !dropEmptyMailbox(main, n);
+  });
+}
+
+/**
+ * The mailboxes of MAIN that hold hub-borne mail: the project's, and each session folder the
+ * sweep keeps (sweepMailboxes). @param {string} main @param {Record<string, string | undefined>} env
+ */
+function mailboxesOf(main, env) {
+  const names = sweepMailboxes(main, () => liveSessions(main));
+  return [
+    ownMailbox(main, /** @type {NodeJS.ProcessEnv} */ (env)),
+    ...names.map((n) => join(sessionFolders(main), n)),
+  ];
 }
 
 /**
@@ -1067,6 +1124,17 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
 
 if (isMain(import.meta.url)) {
   const [verb, ...rest] = process.argv.slice(2);
+  // A session's end (end-session.sh): its mailbox folder goes when empty.
+  //   node message-pickup.mjs drop-mailbox --main <main> <name>
+  if (verb === "drop-mailbox") {
+    const [flag, at, name, ...more] = rest;
+    if (flag !== "--main" || !at || !name || more.length) {
+      console.error("usage: message-pickup.mjs drop-mailbox --main <main> <name>");
+      process.exit(2);
+    }
+    dropEmptyMailbox(at, name);
+    process.exit(0);
+  }
   const away = rest.includes("--away");
   const args = rest.filter((a) => a !== "--away");
   const at = args.indexOf("--main");
