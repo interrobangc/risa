@@ -76,7 +76,8 @@
 //
 //   context                    the calling session's size and its limits
 //   context --keep "<why>"     leave it alone for RISA_CONTEXT_KEEP_MIN (30)
-//   context --all [--json]     every live session (each JSON row's `label`: its flavor label, or null)
+//   context --all [--json]     every live session (each JSON row's `label`: its flavor label, or null;
+//                              its `model`: the session record's, or null)
 //
 // A project sets any of the three per role in risa.json (roles.<role>.context.{soft,urgent,hard}:
 // orchestrator, planner, backlog, inbox, tender, coordinator). Env is the last word, for every kind: RISA_CONTEXT_LIMIT
@@ -1280,6 +1281,7 @@ export function liveSizes(
       return {
         name,
         pid: record.pid,
+        model: record.model ?? null,
         size: size?.size ?? null,
         limit,
         hard,
