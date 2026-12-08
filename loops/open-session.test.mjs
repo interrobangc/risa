@@ -21,10 +21,12 @@ import {
   carryOnPrompt,
   chooseCommand,
   chooseMainCommand,
+  BACKLOG_ALLOWED,
   inboxDirOf,
   inboxUntrusted,
   projectFolder,
   runThrough,
+  trustWorktree,
 } from "./open-session.mjs";
 import { namesOf } from "./flavor.mjs";
 import { requestLine } from "./session-requests.mjs";
@@ -37,6 +39,8 @@ import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from ".
 const ADMIRALS = namesOf("backlog");
 
 const SESSION_SH = "/o/loops/session.sh";
+/** A backlog launch's session-scoped allow flag (RISA-2678), as the command carries it. */
+const ALLOW = `--allowedTools ${BACKLOG_ALLOWED.map((t) => `'${t}'`).join(" ")}`;
 const W = `cd /w/.loops/t && ${SESSION_SH} prd-t`;
 /** A continued session's first message after a reopen (RISA-1303), as the command quotes it. */
 const reopenLine = (kind, topic) =>
@@ -242,7 +246,7 @@ describe("backlog, recovery and hotfix sessions", () => {
       title: "Pike",
       mode: "fresh",
       managed: true,
-      command: `cd /m && ${wrapper} backlog --kind backlog --managed -- --model sonnet --permission-mode auto --remote-control Pike "$(RISA_CAPTAIN=Pike /o/prompt.sh backlog)"`,
+      command: `cd /m && ${wrapper} backlog --kind backlog --managed -- ${ALLOW} --model sonnet --permission-mode auto --remote-control Pike "$(RISA_CAPTAIN=Pike /o/prompt.sh backlog)"`,
     });
   });
 
@@ -259,7 +263,7 @@ describe("backlog, recovery and hotfix sessions", () => {
       expect(c.title).not.toBe("Riker");
       expect(c.session).toBe("backlog");
       expect(c.command).toContain(
-        `${wrapper} backlog --kind backlog -- --model opus --permission-mode auto --remote-control ${c.title} `,
+        `${wrapper} backlog --kind backlog -- ${ALLOW} --model opus --permission-mode auto --remote-control ${c.title} `,
       );
       seen.add(c.title);
     }
@@ -283,7 +287,7 @@ describe("backlog, recovery and hotfix sessions", () => {
         record: { kind: "backlog", model: "sonnet", managed: true, remote: "backlog - x" },
       }).command,
     ).toBe(
-      `cd /m && ${wrapper} backlog-x --kind backlog --managed -- --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog)"`,
+      `cd /m && ${wrapper} backlog-x --kind backlog --managed -- ${ALLOW} --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog)"`,
     );
   });
 
@@ -293,6 +297,60 @@ describe("backlog, recovery and hotfix sessions", () => {
     ).toBe(
       `cd /m && ${wrapper} recover --kind recovery -- --permission-mode auto --remote-control recover "$(/o/prompt.sh recover)"`,
     );
+  });
+
+  it("only a backlog launch carries the session's allow flag; it reaches claude as a flag, not swallowing the prompt (RISA-2678)", () => {
+    const backlog = chooseMainCommand({
+      name: "b",
+      main: "/m",
+      wrapper,
+      record: { kind: "backlog" },
+    }).command;
+    expect(backlog).toMatch(/-- --allowedTools '[^']+'( '[^']+')* --model /);
+    expect(BACKLOG_ALLOWED).toContain("Bash(risa:*)");
+    for (const kind of ["recovery", "tender", "coordinator"])
+      expect(chooseMainCommand({ name: kind, main: "/m", wrapper, record: { kind } }).command).not.toContain(
+        "--allowedTools",
+      );
+    for (const conversation of [false, true])
+      expect(
+        chooseCommand({ dir: "/w/.loops/t", branch: "prd/t", runThrough: false, wrapper, conversation })
+          .command,
+      ).not.toContain("--allowedTools");
+  });
+
+  it("records a fresh worktree trusted in the account's .claude.json, keeping its other keys (RISA-2675)", () => {
+    const tmp = realpathSync(testTempDir("trust-"));
+    const main = join(tmp, "repo");
+    const wt = join(main, ".loops", "fresh");
+    mkdirSync(wt, { recursive: true });
+    writeFileSync(join(main, "risa.json"), "{}");
+    const state = join(tmp, ".claude.json");
+    const before = {
+      oauthAccount: { id: "x" },
+      projects: { [main]: { allowedTools: ["a"], hasTrustDialogAccepted: true }, [wt]: { lastCost: 3 } },
+    };
+    // A worktree isn't covered by its main checkout's answer in Claude Code: written all the same.
+    before.projects[main].hasTrustDialogAccepted = false;
+    writeFileSync(state, JSON.stringify(before));
+    expect(trustWorktree(wt, { main, state })).toBe(true);
+    const after = JSON.parse(readFileSync(state, "utf8"));
+    expect(after.oauthAccount).toEqual({ id: "x" });
+    expect(after.projects[main]).toEqual(before.projects[main]);
+    expect(after.projects[wt]).toEqual({ lastCost: 3, hasTrustDialogAccepted: true });
+    expect(readdirSync(tmp).sort()).toEqual([".claude.json", "repo"]);
+    // Not a Risa worktree of a configured project: left alone.
+    const elsewhere = join(tmp, "elsewhere");
+    mkdirSync(elsewhere);
+    expect(trustWorktree(elsewhere, { main, state })).toBe(false);
+    rmSync(join(main, "risa.json"));
+    mkdirSync(join(main, ".loops", "other"));
+    expect(trustWorktree(join(main, ".loops", "other"), { main, state })).toBe(false);
+    expect(JSON.parse(readFileSync(state, "utf8")).projects).toEqual(after.projects);
+    // No account file: none is created.
+    writeFileSync(join(main, "risa.json"), "{}");
+    expect(trustWorktree(wt, { main, state: join(tmp, "none.json") })).toBe(false);
+    expect(existsSync(join(tmp, "none.json"))).toBe(false);
   });
 
   it("refuses any other kind of record", () => {
