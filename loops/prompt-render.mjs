@@ -43,11 +43,14 @@ Stack: yes · Reads: none · Tests: e2e:invites
 ## Slice 3: No fields
 `;
 
+/** A fixes plan whose slice 1 builds <id>20, its body mentioning <id>10 (RISA-2644). */
 const FIXES_PLAN = `# Plan: fixes-x
 
 ## Slice 1: A fix
 
 Stack: no · Reads: plans/fixes-rules.md · Tests: unit
+
+**Build (<id>20):** like <id>10's test name says.
 `;
 
 // Each case: the arguments (<id> is the config's backlog id prefix), and whether the dispatcher runs (a lock naming a live pid).
@@ -137,7 +140,7 @@ export function renderPrompts(config, { cases = CASES, env: extra = {} } = {}) {
         [`${paths.plans}/T-plan.md`]: PLAN,
         [`${paths.plans}/T-prd.md`]: "# PRD: T\n",
         [`${paths.plans}/W-plan.md`]: PLAN,
-        [`${paths.plans}/fixes-x-plan.md`]: FIXES_PLAN,
+        [`${paths.plans}/fixes-x-plan.md`]: FIXES_PLAN.replaceAll("<id>", `${backlog.idPrefix}-`),
       },
     });
     // A worktree that exists without a stack wins over the plan's "Stack: yes".
