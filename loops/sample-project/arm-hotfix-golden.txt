@@ -3268,7 +3268,7 @@ path same
 no .hotfix-items
 sessions {"hotfix-x":{"kind":"hotfix","topic":"x","by":"agent","item":"SAM-90","filing":""}}
 ===== hotfix: in a subfolder
-risa hotfix x --by agent 'Fix it'  ·  in sub  ·  exit 0
+risa hotfix x --by agent 'Fix it'  ·  in .loops/t/sub  ·  exit 0
 --- stdout
 Filed SAM-90, an urgent item for hotfix-x: cite it in every commit subject.
 
@@ -3359,7 +3359,7 @@ path same
 no .hotfix-items
 sessions {"hotfix-x":{"kind":"hotfix","topic":"x","by":"agent","item":"SAM-90","filing":""}}
 ===== hotfix: in an installed copy
-risa hotfix x --by agent 'Fix it'  ·  in main, an installed copy  ·  exit 0
+risa hotfix x --by agent 'Fix it'  ·  in main  ·  exit 0
 --- stdout
 Filed SAM-90, an urgent item for hotfix-x: cite it in every commit subject.
 
@@ -3545,7 +3545,7 @@ path same
 .hotfix-items empty
 sessions {"hotfix-x":{"kind":"hotfix","topic":"x","by":"agent","item":"SAM-7","filing":""}}
 ===== hotfix: in a subfolder
-risa hotfix x --item SAM-7 --by agent --open  ·  in sub  ·  exit 0
+risa hotfix x --item SAM-7 --by agent --open  ·  in .loops/t/sub  ·  exit 0
 --- log
 file <root>/repo/backlog/backlog.mjs
 arg show
@@ -3640,7 +3640,7 @@ path same
 .hotfix-items empty
 sessions {"hotfix-x":{"kind":"hotfix","topic":"x","by":"agent","item":"SAM-7","filing":""}}
 ===== hotfix: in an installed copy
-risa hotfix x --item SAM-7 --by agent --open  ·  in main, an installed copy  ·  exit 0
+risa hotfix x --item SAM-7 --by agent --open  ·  in main  ·  exit 0
 --- log
 file <root>/home/.risa/releases/v9.9.9/backlog/backlog.mjs
 arg show
