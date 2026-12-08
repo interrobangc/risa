@@ -65,6 +65,24 @@ describe.each(["a"] as const)("table %s", () => {
     expect(namesTest("suite", "no tests here")).toBe(false);
   });
 
+  it("matches a test under a suite it can't read: a variable title, a called modifier", () => {
+    const flavors = `describe("every pack", () => {
+  for (const flavor of FLAVORS)
+    describe(flavor, () => {
+      it("has an address, and every role a pool of single-word names no other role holds", () => {});
+    });
+});`;
+    const name =
+      "every pack starfleet has an address, and every role a pool of single-word names no other role holds";
+    expect(namesTest(name, flavors)).toBe(true);
+    const hub = `describe.skipIf(inCi)('openPgliteHub', () => {
+  it.concurrent('serves a query', () => {});
+});`;
+    expect(namesTest("openPgliteHub serves a query", hub)).toBe(true);
+    expect(namesTest("openPgliteHub mends", hub)).toBe(false);
+    expect(namesTest("anything at all", "it(name, () => {});")).toBe(true);
+  });
+
   it("flags an entry whose file is gone or names no such test, and not a good one", () => {
     const read = (/** @type {string} */ f) => (f === "a/b.test.ts" ? source : null);
     const good = { file: "a/b.test.ts", name: "suite breaks" };
