@@ -1,11 +1,11 @@
-// The process scan (state-scan.mjs) over made-up process tables and environments, with
+// The process scan (fleet/state-scan.ts) over made-up process tables and environments, with
 // session and heartbeat records written into temp repos of fictional projects. No real
 // process is read: the table, environments, process start times and cwds are fakes.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { claudeProcesses, envFromPs, scanSessions } from "./state-scan.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { claudeProcesses, envFromPs, scanSessions } from "./state-scan.ts";
+import { testTempDir } from "../test-temp.mjs";
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const at = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();
