@@ -5,10 +5,12 @@
 // on a later find instead of a second item. A finding that names its tested commit
 // (a second-zone failure) also notes a finished item whose fix that commit lacks;
 // one whose fix it has is a new failure, filed naming the old item. A finding may
-// carry a quarantine entry; an entry whose item is finished leaves on any write.
+// carry a quarantine entry; an entry whose item is finished leaves on any write. A
+// new entry passes the stale-entry check (ci-lists.mjs's, the project check's) on the
+// test tree first: one it can't match is not listed, and its item says so (RISA-2702).
 import { createHash } from "node:crypto";
 
-import { dropQuarantine, isQuarantined, parseQuarantine } from "./ci-lists.mjs";
+import { dropQuarantine, isQuarantined, parseQuarantine, staleQuarantine } from "./ci-lists.mjs";
 
 /** Item statuses that count as finished: the fix is in dev, or the item was dropped. */
 const FINISHED = new Set(["landed", "staging", "live", "dropped"]);
@@ -59,13 +61,23 @@ export function pruneQuarantine(text, items, archived = []) {
   return dropQuarantine(text, (item) => gone.has(item) || FINISHED.has(status.get(item) ?? ""));
 }
 
+/** The note on an item whose test the stale-entry check can't find: listing it would fail every run. */
+export const unmatchedNote = (/** @type {{ file: string, name: string }} */ q) =>
+  `Not quarantined: the stale-entry check finds no test named "${q.name}" in ${q.file}, so the entry would fail every run; fix the test by hand.`;
+
+/** The run's line for an entry left off the list (unmatchedNote). */
+export const unmatchedLine = (/** @type {{ id: string, file: string, name: string }} */ u) =>
+  `  not quarantined (the stale-entry check finds no such test; fix it by hand, ${u.id}): ${u.file} ${u.name}`;
+
 /**
  * Apply findings to a parsed backlog and the quarantine text.
  * @param {{ items: Item[], archived?: string[] }} backlog changed in place
  * @param {string | null} quarantineText null when the repo has no list
  * @param {Finding[]} findings
- * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean }} write
- *   hasFix: whether a commit contains an item's fix (none given: it doesn't)
+ * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean, read?: (file: string) => string | null }} write
+ *   hasFix: whether a commit contains an item's fix (none given: it doesn't); read: a test
+ *   file's text on the tree the list is committed onto, null when it's gone (none given:
+ *   no entry is checked)
  */
 export function applyFindings(backlog, quarantineText, findings, write) {
   /** @type {{ key: string, id: string, created: boolean }[]} */ const filed = [];
@@ -75,6 +87,7 @@ export function applyFindings(backlog, quarantineText, findings, write) {
       : pruneQuarantine(quarantineText, backlog.items, backlog.archived ?? []);
   let text = pruned.text;
   /** @type {string[]} */ const missed = [];
+  /** @type {{ id: string, file: string, name: string }[]} */ const unmatched = [];
   const noted = (/** @type {Item} */ item, /** @type {Finding} */ f) =>
     !!f.once && (item.notes ?? "").includes(f.once);
   for (const f of findings) {
@@ -97,9 +110,15 @@ export function applyFindings(backlog, quarantineText, findings, write) {
     filed.push({ key: f.key, id: item.id, created: !open });
     if (text !== null && f.quarantine && canQuarantine(f.quarantine.name)) {
       const { file, name } = f.quarantine;
-      if (!isQuarantined(parseQuarantine(text), file, name))
-        text = `${text.replace(/\n*$/, "\n")}${file}\t${name}\t${item.id}\n`;
+      if (isQuarantined(parseQuarantine(text), file, name)) continue;
+      if (write.read && staleQuarantine([{ file, name }], write.read).length) {
+        unmatched.push({ id: item.id, file, name });
+        const note = unmatchedNote({ file, name });
+        if (!(item.notes ?? "").includes(note)) write.note(item, note);
+        continue;
+      }
+      text = `${text.replace(/\n*$/, "\n")}${file}\t${name}\t${item.id}\n`;
     }
   }
-  return { filed, removed: pruned.removed, quarantine: text, missed };
+  return { filed, removed: pruned.removed, quarantine: text, missed, unmatched };
 }
