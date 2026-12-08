@@ -37,8 +37,10 @@ import { BacklogError } from "./format.mjs";
 const { config } = loadConfigOrExit(commandName("backlog"));
 
 /**
- * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it; design: its plan pass runs on Fable (no separate review), its planner on opus;
- * design-fable: design, with its planner on Fable too (setRow adds design with it);
+ * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it;
+ * plan-skeptic-fable: its plan pass runs on Fable; code-skeptic-fable: its waves' code reviews run on Fable;
+ * skeptic-fable: both; design-fable: all Fable (its planner, its plan pass, its code reviews). Without them all three run on Opus
+ * (the `design` flag is retired, RISA-2677);
  * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
  * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only;
@@ -49,13 +51,17 @@ export const FLAGS = [
   "done",
   "standing",
   "alone",
-  "design",
+  "plan-skeptic-fable",
+  "code-skeptic-fable",
+  "skeptic-fable",
   "design-fable",
   "replan",
   "draft",
   "lander",
   "no-card-wait",
 ];
+/** Flags no longer set or read; `flags-=` still removes them (design, RISA-2677). */
+export const RETIRED_FLAGS = ["design"];
 /** The refusal of `lander` on a row without `standing` (setRow, wherever the table is kept). */
 export const LANDER_STANDING = "lander is for standing topics only";
 /** The worked-out states, as `prd list` prints them. */
@@ -205,8 +211,15 @@ function locate(lines) {
   return { start, end, tableStart, tableEnd };
 }
 
-/** The model a row's planner runs on: Fable when flagged `design-fable`, else opus (a `design` row too). @param {{ flags?: string[] } | undefined} row */
+/** The model a row's planner runs on: Fable when flagged `design-fable`, else opus. @param {{ flags?: string[] } | undefined} row */
 export const plannerModel = (row) => (row?.flags?.includes("design-fable") ? "fable" : "opus");
+/** The flags that put a row's plan pass on Fable (RISA-2677). */
+export const PLAN_SKEPTIC_FABLE = ["plan-skeptic-fable", "skeptic-fable", "design-fable"];
+/** The flags that put a row's wave code reviews on Fable (RISA-2677). */
+export const CODE_SKEPTIC_FABLE = ["code-skeptic-fable", "skeptic-fable", "design-fable"];
+/** Has the row any flag that runs one of its sessions on Fable? @param {{ flags?: string[] } | undefined} row */
+export const fableRow = (row) =>
+  !!row?.flags?.some((f) => [...PLAN_SKEPTIC_FABLE, ...CODE_SKEPTIC_FABLE].includes(f));
 
 /** @param {string} preamble @returns {Registry} */
 export function parseRegistry(preamble) {
@@ -398,11 +411,10 @@ const localDate = (d = new Date()) =>
  * Apply "key=value" pairs (flags, after, hot: comma-separated, — or empty
  * clears; notes: text; why: a hold's reason, — clears it; review: a design
  * review's go, "<hash> <skeptic id> <date>", — clears it) to a copy of `row`.
- * `flags+=a,b` adds flags and `flags-=a,b` removes them, keeping the others
+ * `flags+=a,b` adds flags and `flags-=a,b` removes them (a retired one too), keeping the others
  * (a hold keeps `standing`). `why=` records its reason with `today`; it needs
  * the row held once the pairs are applied. A hold that stays keeps its reason;
- * clearing the hold clears it. `lander` needs `standing` once the pairs are applied;
- * `design-fable` brings `design` with it.
+ * clearing the hold clears it. `lander` needs `standing` once the pairs are applied.
  * @param {Row} row @param {string[]} pairs @param {{ today?: string }} [opts] @returns {Row}
  */
 export function setRow(row, pairs, opts = {}) {
@@ -423,7 +435,9 @@ export function setRow(row, pairs, opts = {}) {
     else if (key === "why") why = value.trim() === NONE ? "" : value.trim();
     else if (key === "flags") {
       const flags = [...new Set(parseList(value))];
-      const bad = flags.filter((f) => !FLAGS.includes(f));
+      // Removing also takes a retired flag, so a leftover one can be cleared.
+      const known = op === "-" ? [...FLAGS, ...RETIRED_FLAGS] : FLAGS;
+      const bad = flags.filter((f) => !known.includes(f));
       if (bad.length) throw new BacklogError(`unknown flag ${bad.join(", ")} (flags: ${FLAGS.join(", ")})`);
       if (op === "+") r.flags = [...new Set([...r.flags, ...flags])];
       else if (op === "-") r.flags = r.flags.filter((f) => !flags.includes(f));
@@ -444,7 +458,6 @@ export function setRow(row, pairs, opts = {}) {
       }
     } else throw new BacklogError(`can't set "${key}" (use flags, after, hot, notes, why or review)`);
   }
-  if (r.flags.includes("design-fable") && !r.flags.includes("design")) r.flags = [...r.flags, "design"];
   if (r.flags.includes("lander") && !r.flags.includes("standing"))
     throw new BacklogError(
       row.flags.includes("lander") && row.flags.includes("standing")

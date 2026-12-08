@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dbMain } from "../db-cli.mjs";
+import { dbMain } from "./db-cli.ts";
 import { HBA_LINE, setup, setupSteps } from "./db-setup.ts";
 import { PG_TOOLS, findPgTools, pgEnv, urlParts } from "../pg-tools.mjs";
 import { testTempDir } from "../test-temp.mjs";

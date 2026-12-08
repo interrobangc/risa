@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dbMain } from "../db-cli.mjs";
+import { dbMain } from "./db-cli.ts";
 import { READ_URL_FILE, reader, readerSteps } from "./db-reader.ts";
 import { HBA_LINE, readerHbaLine } from "./db-setup.ts";
 import { testTempDir } from "../test-temp.mjs";

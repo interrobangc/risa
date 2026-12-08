@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
 import { ROOT, copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
-import { PGLITE_MISSING } from "./db-cli.mjs";
+import { PGLITE_MISSING } from "./store/db-cli.ts";
 import { check, link, relinkMoved } from "./types-link.mjs";
 
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
@@ -174,7 +174,7 @@ describe("risa types link", () => {
     copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
     chmodSync(join(release, "bin", "risa"), 0o755);
     copyLoops(release, { roots: ["loops/pin.mjs", "loops/route.ts"] });
-    copyBacklog(release, { roots: ["loops/db-cli.mjs"], cli: false });
+    copyBacklog(release, { roots: ["loops/store/db-cli.ts"], cli: false });
     for (const f of ["risa.json", "package.json"]) copyFileSync(join(ROOT, f), join(release, f));
     // A stand-in prd.sh, so a command it gets says so (bin/risa's route dropped).
     writeFileSync(
@@ -212,7 +212,7 @@ describe("risa types link", () => {
     copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
     chmodSync(join(release, "bin", "risa"), 0o755);
     copyLoops(release, { roots: ["loops/pin.mjs"] });
-    copyBacklog(release, { roots: ["loops/db-cli.mjs"], cli: false });
+    copyBacklog(release, { roots: ["loops/store/db-cli.ts"], cli: false });
     copyFileSync(join(ROOT, "package.json"), join(release, "package.json"));
     const dir = testTempDir("types-link-proj-");
     expect(runGroup("git", ["init", "-q", dir]).status).toBe(0);

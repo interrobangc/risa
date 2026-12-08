@@ -104,7 +104,7 @@ export function usage(n: Names): string {
                               planning session here (from a tool call, with no terminal: in a background tab)
                               (it decides, writes both, lands them; few questions)
     plan                      no topic: a backlog and inbox planning session in the main checkout, here
-                              (on opus, a \`design\` row's planner on Fable; --model <m> runs that one session on model m)
+                              (on opus, a \`design-fable\` row's planner on Fable; --model <m> runs that one session on model m)
                               (it reads the backlog and helps you decide what's next; its Remote Control
                               name and tab title are a captain's, a new one each session; its record stays backlog)
     inbox [--model <m>]       the inbox agent: you tell it ideas in plain words (here or from the phone) and it

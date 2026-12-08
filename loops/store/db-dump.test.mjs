@@ -1,5 +1,5 @@
 // `risa db dump` and the nightly run (loops/store/db-dump.ts), its start from the state tender
-// (loops/state-tender.mjs) and its lines in `risa db status` (loops/db-cli.mjs). No real
+// (loops/state-tender.mjs) and its lines in `risa db status` (loops/store/db-cli.ts). No real
 // command runs: RUN plays a fictional pg_dump and report script and records each call.
 // With RISA_TEST_PG_URL set and the Postgres tools found, one test dumps and restores a
 // scratch database for real.
@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dbMain } from "../db-cli.mjs";
+import { dbMain } from "./db-cli.ts";
 import {
   DUMPS_DIR,
   KEEP,
