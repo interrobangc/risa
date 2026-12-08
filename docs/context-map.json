@@ -352,6 +352,7 @@
         "loops/status-trim.mjs",
         "loops/store/brief-home.ts",
         "loops/store/checkpoint-due.ts",
+        "loops/store/db-cli.ts",
         "loops/store/db-cutover.ts",
         "loops/store/db-drill.ts",
         "loops/store/db-dump.ts",
