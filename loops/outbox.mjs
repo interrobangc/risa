@@ -135,7 +135,7 @@ export function checkoutHere(project, env = process.env) {
  * (sessionMailbox; none, or `coordinator`: the project mailbox). No checkout here, a session
  * name the mailbox refuses or a record naming no sender: one LOG line saying no notice is
  * filed. A dropped notice makes none (dropNotice logs).
- * @param {any} r @param {{ log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
+ * @param {any} r @param {string} reason @param {{ log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
  *   checkoutOf: (project: string, env: NodeJS.ProcessEnv) => string | null }} opts
  */
 function fileExpiryNotice(r, reason, { log, now, env, checkoutOf }) {
