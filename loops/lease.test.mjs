@@ -48,7 +48,7 @@ beforeAll(() => {
   };
   for (const k of Object.keys(env)) {
     if (
-      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|CHECK_SLOTS_MAX|CHECK_SHORT_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_SHORT|LEASE_LOAD|LEASE_CORES)$/.test(
+      /^RISA_(BROWSER_LEASES|BROWSER_OLD_LEASES|BROWSER_SLOTS|CHECK_SLOTS|CHECK_SLOTS_MAX|CHECK_SHORT_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_SHORT|LEASE_PASS|LEASE_LOAD|LEASE_CORES)$/.test(
         k,
       ) ||
       /_WAIT$/.test(k)
@@ -811,6 +811,30 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     await until(() => holdLine(short), 8000);
     short.child.stdin.end();
     await Promise.all([h.exit, long.exit, short.exit]);
+  });
+
+  it("lets no check pass a long lease run it queued more than RISA_LEASE_PASS after, and a landing's check still first (RISA-2611)", async () => {
+    // Scaled: a 9 s run (as --expect 900) and 1 s slice checks, passed only within 2 s.
+    const extra = { ...slots("sjfpass"), RISA_LEASE_PASS: "2" };
+    // With a lease free, a long take takes it at once.
+    const held = await holdAll("sjfpass", ["slice one", "slice two"], { ...extra, [EXPECT_VAR]: "9" });
+    const run = start(["hold", "sjfpass", "--label", "lease run"], { ...extra, [EXPECT_VAR]: "9" });
+    await until(() => taken(run));
+    // 1.5 s later: within 9 - 1 s it went ahead; past 2 - 1 s it waits its turn.
+    await sleep(1500);
+    const slice = start(["hold", "sjfpass", "--label", "slice three"], { ...extra, [EXPECT_VAR]: "1" });
+    await until(() => slice.err.includes("then 1 waiter(s) ahead"));
+    const land = start(["hold", "sjfpass", "--label", "landing"], { ...extra, [PRIORITY_VAR]: "1" });
+    await until(() => run.err.includes("Yielding to a landing's check"));
+    held[0].child.stdin.end();
+    await until(() => holdLine(land), 8000);
+    held[1].child.stdin.end();
+    await until(() => holdLine(run), 8000);
+    // (no wait: the winner holds the one slot freed, so the loser has none to take)
+    expect(holdLine(slice)).toBeNull();
+    slice.child.kill("SIGTERM");
+    for (const h of [land, run]) h.child.stdin.end();
+    await Promise.all([...held, land, run, slice].map((h) => h.exit));
   });
 
   it("is set by check from the check log's usual time and not passed to the command", () => {
