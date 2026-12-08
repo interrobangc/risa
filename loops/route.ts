@@ -129,7 +129,7 @@ export function lookup(word: string, rest: string[], table: Route[] = routes): R
 
 /** The value as it goes into a record; throws on a separator or a newline in it. */
 function value(route: Route, field: string, v: string): string {
-  if (/[\x1f,\n]/.test(v))
+  if (v.includes("\x1f") || /[,\n]/.test(v))
     throw new Error(`route ${route.name}: ${field} value ${JSON.stringify(v)} holds a separator or newline`);
   return v;
 }
