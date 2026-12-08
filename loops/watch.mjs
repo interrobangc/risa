@@ -109,6 +109,7 @@ import { workerFacts } from "./workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { liveJobs } from "./dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./sessions/slice-merged.ts";
+import { sayUnread } from "./dispatch/slice-budget.ts";
 import { branchKinds, toolCmd } from "./config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
@@ -699,6 +700,26 @@ export function branchMergedInto(/** @type {string} */ dir, /** @type {string} *
 }
 
 /**
+ * Whether each slice's branch is merged into the topic's PRD branch, by number, and the
+ * slices whose merge git couldn't read, each with git's error and counted not merged
+ * (RISA-2796): the watch says so rather than reading a failure as "not merged".
+ * @param {{ n: string, name: string, dir: string }[]} slices
+ * @param {string} topic
+ */
+export function readBranchesMerged(slices, topic) {
+  /** @type {Record<string, boolean>} */
+  const merged = {};
+  /** @type {{ slice: string, error: string }[]} */
+  const unread = [];
+  for (const s of slices) {
+    const r = readBranchMerged(s.dir, branchKinds().branch("prd", topic));
+    merged[s.n] = r.merged;
+    if (r.error !== null) unread.push({ slice: s.name, error: r.error });
+  }
+  return { merged, unread };
+}
+
+/**
  * When DIR's slice branch last merged into the topic's PRD branch (ms), or null: the newest
  * merge commit on the PRD branch's first-parent chain naming, as a later parent, a commit
  * on HEAD's first-parent chain (an earlier tip of the slice, before a fix round's merge and
@@ -815,8 +836,8 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
   const handoffs = {};
   /** @type {Record<string, boolean>} */
   const handoffsMerged = {};
-  /** @type {Record<string, boolean>} */
-  const branchesMerged = {};
+  /** @type {{ n: string, name: string, dir: string }[]} */
+  const slices = [];
   /** @type {Record<string, string>} */
   const mergedAt = {};
   /** @type {Record<string, { head: string | null, checked: string | null }>} */
@@ -828,7 +849,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     if (n) handoffs[n] = readHandoff(dirname(loops), topic, n);
     const head = n ? handoffs[n]?.head : null;
     if (n && handoffs[n]?.final === true && head) handoffsMerged[n] = mergedInto(f.dir, head, topic);
-    if (n) branchesMerged[n] = branchMergedInto(f.dir, topic);
+    if (n) slices.push({ n, name: f.name, dir: f.dir });
     // Only read for a final hand-off with no line of its own (RISA-2645): a fix round's stop.
     const h = n ? handoffs[n] : null;
     if (n && h?.final === true && h.via !== "handback" && !isFinal(h.text, n)) {
@@ -837,6 +858,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     }
     if (n) checks[n] = checkedHeadOf(f.dir);
   }
+  const { merged: branchesMerged, unread } = readBranchesMerged(slices, topic);
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
   let jobs = /** @type {ReturnType<typeof liveJobs>} */ ([]);
@@ -885,7 +907,14 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     handoffsRaised: prev?.handoffs ?? {},
   });
   writeState(watchDir, topic, nextState(prev, d, now, clockFrom, { raise: raise && hasAction(d) }));
-  return { topic, at: iso(now), clockFrom: clockFrom === null ? null : iso(clockFrom), gapSeconds, ...d };
+  return {
+    topic,
+    at: iso(now),
+    clockFrom: clockFrom === null ? null : iso(clockFrom),
+    gapSeconds,
+    unread,
+    ...d,
+  };
 }
 
 /** The reading as text. */
@@ -898,6 +927,7 @@ export function formatReading(/** @type {ReturnType<typeof reading>} */ r) {
     lines.push(`${x.name.padEnd(w)}  ${x.state.padEnd(11)}  ${x.action.padEnd(7)}  ${x.reason}`.trimEnd());
   if (r.orchestrator) lines.push(`orchestrator: ${r.orchestrator.state}`);
   if (r.finding) lines.push(`finding${r.finding.raised ? " (raised)" : ""}: ${r.finding.text}`);
+  if (r.unread?.length) lines.push(sayUnread(r.unread));
   return `${lines.join("\n")}\n`;
 }
 
