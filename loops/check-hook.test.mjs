@@ -1212,6 +1212,18 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     expect(r.err).not.toContain("past its budget");
   });
 
+  it("fails on a hook killed by a signal as a failed run, not a breach (RISA-2683)", () => {
+    setHook("kill -TERM $$;:");
+    try {
+      const r = on(1);
+      expect(r.step).toBe("budget");
+      expect(r.err).toContain("the config's docBudget hook) failed to run (exit 143)");
+      expect(r.err).not.toContain("past its budget");
+    } finally {
+      setHook("sh budget.sh");
+    }
+  });
+
   it("runs no budget in a quick or full check, nor with no docBudget hook", () => {
     expect(on(1, "quick")).toMatchObject({ status: 0 });
     expect(calls()).toBe("");

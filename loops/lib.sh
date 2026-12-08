@@ -428,13 +428,21 @@ has_hook() { config_get "hooks.$1" >/dev/null 2>&1; }
 # `ci run` reads (hooks.mjs docBudgetHook, its arguments docBudgetArgs: `land TRUNK
 # --head HEAD --repo REPO`, from the config's main checkout), so no caller keeps a
 # copy of the call: its lines (stdout, then stderr) and its exit code: 1 a breach,
-# another non-zero a hook that didn't run; 0, silent, with no hook. HEAD is read
-# in the main checkout: a worktree's caller passes a commit, not `HEAD`.
+# another non-zero a hook that didn't run (125 when this node step itself fails, a
+# failed import or a config error; 128 + n for a signal: never 1, RISA-2683); 0,
+# silent, with no hook. HEAD is read in the main checkout: a worktree's caller
+# passes a commit, not `HEAD`.
 doc_budget_hook() {
   HOOKS_MJS="$loops_lib_dir/hooks.mjs" node --input-type=module -e '
-    const { docBudgetHook } = await import(process.env.HOOKS_MJS);
     const [trunk, head, repo] = process.argv.slice(1);
-    const r = docBudgetHook(head, { trunk, repo });
+    let r;
+    try {
+      const { docBudgetHook } = await import(process.env.HOOKS_MJS);
+      r = docBudgetHook(head, { trunk, repo });
+    } catch (e) {
+      console.error(`the docBudget hook did not run: ${e instanceof Error ? e.message : e}`);
+      process.exit(125);
+    }
     if (!r) process.exit(0);
     if (r.out) console.log(r.out);
     if (r.err) console.error(r.err);
