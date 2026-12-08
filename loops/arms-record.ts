@@ -407,7 +407,9 @@ function normal(f: Project, names: Map<string, string>, text: string): string {
   const all = [...names, ...others.map(([s], i) => [s, `c${i + 1}`] as const)];
   for (const [s, n] of all) t = t.replaceAll(s, `<${n}>`);
   for (const [s, n] of all) t = t.replaceAll(s.slice(0, 7), `<${n}:short>`);
-  return t.replace(/\b\d{10}\b/g, "<epoch>").replace(/(risa-check-capped)\.\w+/g, "$1.<rand>");
+  return t
+    .replace(/\b\d{10}\b/g, "<epoch>")
+    .replace(/(risa-check-capped|risa-check-files)\.\w+/g, "$1.<rand>");
 }
 
 const quote = (a: string) => (/^[\w./=@:-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);
