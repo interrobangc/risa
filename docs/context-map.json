@@ -341,7 +341,6 @@
       "purpose": "The records: the backlog and PRD registry (backlog/), the hub's database and its operations, the console types a project imports (types/: the hub's read views, its test migrator), the git or hub backend switch, briefs and plan housekeeping.",
       "modules": [
         "backlog/",
-        "loops/brief-home.mjs",
         "loops/db-cli.mjs",
         "loops/hub-db.mjs",
         "loops/hub-ops.mjs",
@@ -351,6 +350,7 @@
         "loops/live-backend.mjs",
         "loops/pg-tools.mjs",
         "loops/status-trim.mjs",
+        "loops/store/brief-home.ts",
         "loops/store/checkpoint-due.ts",
         "loops/store/db-cutover.ts",
         "loops/store/db-drill.ts",
