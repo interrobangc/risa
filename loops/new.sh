@@ -109,12 +109,12 @@ case $kind in
     fi
     # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
     # merge, the wave lands, and rotate's next hand-over closes it for the replan.
-    # The registry's rows answer it as they answer rotate's close (rotate.mjs
+    # The registry's rows answer it as they answer rotate's close (sessions/rotate.ts
     # replan-close); an unreadable registry never refuses, and resuming an existing
     # slice branch is never refused.
     if ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
       rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) &&
-      node "$(dirname "$0")/rotate.mjs" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
+      node "$(dirname "$0")/sessions/rotate.ts" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
       echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
       exit 1
     fi
