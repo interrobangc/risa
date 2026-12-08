@@ -453,12 +453,16 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # sessions never run it. Any other kind clears what it could inherit from a
 # session that started it. The tender goes as the role backlog: the backlog
 # session's settings and account (its limits are context.mjs's for its record).
-# The coordinator goes the same way.
+# The coordinator goes the same way. Where it runs goes too: the host records that folder
+# trusted in that account's .claude.json first (host.mjs trustFolder, RISA-2675), so no
+# session Risa opens in a new worktree waits on Claude Code's trust dialog; every launcher
+# (open-session.mjs, the dispatcher's starts, prd.sh, rotate-into.sh) comes through here.
+# A failed write is one stderr line, and the start goes on.
 host_kind=$kind
 [[ $kind != tender ]] || host_kind=backlog
 [[ $kind != coordinator ]] || host_kind=backlog
 bounded claude-session "not starting: its account and settings are unknown" \
-  node "$bin/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" || exit 2
+  node "$bin/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)" || exit 2
 claude_lines=$bounded_out
 start_step claude-session
 { read -r claude_env || true; read -r settings || true; read -r hooks || true; } <<< "$claude_lines"
@@ -499,6 +503,17 @@ fi
 # The settings as JSON (claude --settings takes it as is): the hooks above, and what a
 # managed session drops of Claude Code's unused load (host.mjs dropsFor, RISA-1323).
 if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
+
+# A backlog session's usual commands, allowed for this session alone (RISA-2678): Risa's own
+# and read-only git, which stopped it on permission prompts. A launch flag, one word
+# (--allowedTools=, comma-separated, so the list never takes the prompt after it); no
+# settings file of the user's is written (RISA-1385: Risa adds no allow rule).
+if [[ $kind == backlog ]]; then
+  backlog_allowed=("Bash(risa *)" "Bash(git status *)" "Bash(git log *)" "Bash(git diff *)"
+    "Bash(git show *)" "Bash(git rev-parse *)" "Bash(git ls-files *)" "Bash(git merge-base *)"
+    "Bash(git worktree list *)")
+  set -- "--allowedTools=$(IFS=,; echo "${backlog_allowed[*]}")" "$@"
+fi
 
 # The project's Claude memory through its store (backlog/memory-copy.mjs, `backlog memory
 # sync`), in the config folder settled above: before every launch, tab or headless, and
