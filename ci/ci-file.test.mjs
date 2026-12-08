@@ -1,14 +1,19 @@
 // `ci zone-file` against a finished item: a landed or dropped item whose fix the
 // tested commit lacks takes the run as a note; one whose fix is in it is a new failure.
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { quarantineCheckHook } from "../loops/hooks.mjs";
+import { testTempDir } from "../loops/test-temp.mjs";
 
 import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
 import { fileFlakes, fileZoneVerdict } from "./ci-file.mjs";
 import { EXIT } from "./ci-io.mjs";
-import { applyFindings, findingKey, keyMark } from "./filing.mjs";
+import { UNCHECKED_LINE, applyFindings, findingKey, keyMark, refusedNote } from "./filing.mjs";
 import { buildVerdict } from "./write-verdict.mjs";
 
 const TESTED = "c".repeat(40);
@@ -234,5 +239,113 @@ describe("a flake's note", () => {
     const note = noteFor("- 1\n+ 2");
     expect(note).toContain(`First failure: ${MESSAGE} Diff: - 1 + 2`);
     expect(note).not.toContain("(cut ");
+  });
+});
+
+// RISA-2702: `ci file` listed an entry the project's own stale-entry check refused, so its
+// unit step failed every run. The filing now runs that check (hooks.quarantineCheck) on a
+// scratch tree of the trunk with the would-be entry, and lists nothing it refuses.
+describe("a new quarantine entry and the project's stale-entry check", () => {
+  const LIST = "# flakes\n";
+  const TEST = "src/b.test.ts";
+
+  // The project's own check, in the scratch tree: each listed test's own title is in its file.
+  const CHECK = `cd "$1" || exit 2
+grep -v '^#' quarantine.txt | while IFS=$'\\t' read -r f n _; do grep -qF "\\"\${n##* }\\"" "$f" || exit 1; done
+`;
+
+  /**
+   * A throwaway project whose trunk has TEST and LIST, with CHECK as its quarantineCheck
+   * hook when CHECKED; its env (RISA_CONFIG).
+   * @param {boolean} checked
+   */
+  function project(checked) {
+    const repo = testTempDir("quarantine-check-");
+    mkdirSync(join(repo, "src"));
+    writeFileSync(join(repo, TEST), `describe("b", () => { it("works", () => {}); });\n`);
+    writeFileSync(join(repo, "quarantine.txt"), LIST);
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    raw.hooks = checked ? { quarantineCheck: "bash check.sh" } : {};
+    writeFileSync(join(repo, "check.sh"), CHECK);
+    writeFileSync(join(repo, "risa.json"), JSON.stringify(raw));
+    const git = (/** @type {string[]} */ ...a) =>
+      execFileSync("git", ["-C", repo, ...a], { stdio: "ignore" });
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-q", "--no-verify", "-m", "init");
+    return { repo, env: { ...process.env, RISA_CONFIG: join(repo, "risa.json"), RISA_MACHINE_CONFIG: "" } };
+  }
+
+  /** `ci file` of one flake naming NAME, on PROJECT's list, its backlog's write checking through the hook. */
+  function fileOne(/** @type {string} */ name, /** @type {{ repo: string, env: NodeJS.ProcessEnv }} */ p) {
+    /** @type {any[]} */ const items = [];
+    const write = {
+      add: (/** @type {any} */ f) => {
+        const item = { id: `X-${items.length + 1}`, title: f.title, status: "triaged", notes: f.note };
+        items.push(item);
+        return item;
+      },
+      note: (/** @type {any} */ item, /** @type {string} */ text) => {
+        item.notes += `\n${text}`;
+      },
+      check: (/** @type {string} */ text) =>
+        quarantineCheckHook(text, { repo: p.repo, rel: "quarantine.txt", env: p.env })?.ok ?? null,
+    };
+    const finding = {
+      key: findingKey({ file: TEST, name }),
+      title: "flaky",
+      prd: "fixes-test",
+      note: "flaky on main",
+      quarantine: { file: TEST, name },
+    };
+    /** @type {any} */ let out = null;
+    /** @type {string[]} */ const lines = [];
+    const io = /** @type {any} */ ({
+      git: () => ({ ok: true, out: "" }),
+      gh: (/** @type {string[]} */ args) => {
+        if (args[1] === "view") return { ok: false, out: "" };
+        const flaky = {
+          version: 1,
+          commit: TESTED,
+          tier: "unit",
+          kind: "flake",
+          flaky: [{ job: "unit", file: TEST, name }],
+        };
+        writeFileSync(join(args[args.indexOf("--dir") + 1] ?? "", "verdict.json"), JSON.stringify(flaky));
+        return { ok: true, out: "" };
+      },
+      log: (/** @type {string} */ line) => lines.push(line),
+      flakeTopic: () => "fixes-test",
+      fileFindings: () => {
+        out = applyFindings({ items }, LIST, [finding], write);
+        return { ...out, pushed: null };
+      },
+    });
+    fileFlakes({ branch: "main", sha: TESTED, base: "b".repeat(40), runId: "9", noPush: true }, io);
+    return { out, items, lines };
+  }
+
+  it("lists nothing the check refuses, noting the item and the run", () => {
+    const { out, items, lines } = fileOne("b mends", project(true));
+    expect(out.quarantine).toBe(LIST);
+    expect(out.refused).toEqual([{ id: "X-1", file: TEST, name: "b mends" }]);
+    expect(items[0]?.notes).toContain(refusedNote({ file: TEST, name: "b mends" }));
+    expect(lines.some((l) => l.includes("not quarantined") && l.includes("b mends"))).toBe(true);
+    expect(lines).not.toContain(UNCHECKED_LINE);
+  });
+
+  it("lists an entry the check accepts", () => {
+    const { out, items, lines } = fileOne("b works", project(true));
+    expect(out.quarantine).toBe(`${LIST}${TEST}\tb works\tX-1\n`);
+    expect(out.refused).toEqual([]);
+    expect(items[0]?.notes).not.toContain("Not quarantined");
+    expect(lines).not.toContain(UNCHECKED_LINE);
+  });
+
+  it("lists the entry with no check configured, and says none ran", () => {
+    const { out, lines } = fileOne("b mends", project(false));
+    expect(out.quarantine).toBe(`${LIST}${TEST}\tb mends\tX-1\n`);
+    expect(out.unchecked).toBe(true);
+    expect(lines.filter((l) => l === UNCHECKED_LINE)).toHaveLength(1);
   });
 });

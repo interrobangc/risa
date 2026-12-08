@@ -215,6 +215,7 @@ import { mergeInbox } from "./inbox-merge.mjs";
 import { isBacklogOnly, pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
 import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config.mjs";
+import { quarantineCheckHook } from "../loops/hooks.mjs";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
@@ -2979,6 +2980,20 @@ function main() {
     case "ci-file": {
       const { findings = [] } = JSON.parse(readFileSync(0, "utf8") || "{}");
       let pushed = null;
+      // The project's own stale-entry check on a would-be list, once per list (RISA-2702):
+      // the hub's second pass asks again for the same text.
+      /** @type {Map<string, boolean | null>} */ const checked = new Map();
+      const check = (/** @type {string} */ text) => {
+        if (!checked.has(text)) {
+          const r = quarantineCheckHook(text, {
+            repo: mainCheckout,
+            rel: /** @type {string} */ (QUARANTINE_REL),
+          });
+          if (r && !r.ok) process.stderr.write(`quarantine check refused the list:\n${r.out}\n${r.err}\n`);
+          checked.set(text, r ? r.ok : null);
+        }
+        return /** @type {boolean | null} */ (checked.get(text));
+      };
       /** The findings applied to B and the trunk HEAD's quarantine list. @param {import("./format.mjs").Backlog} b */
       const applyCi = (b) =>
         /** @type {NonNullable<typeof filing>} */ (filing).applyFindings(
@@ -3004,6 +3019,7 @@ function main() {
                 `${it.commit}^{commit}`,
                 `${commit}^{commit}`,
               ) !== null,
+            check,
           },
         );
       const out = write(
@@ -3038,7 +3054,14 @@ function main() {
         },
       );
       return console.log(
-        JSON.stringify({ filed: out.filed, removed: out.removed, pushed, missed: out.missed }),
+        JSON.stringify({
+          filed: out.filed,
+          removed: out.removed,
+          pushed,
+          missed: out.missed,
+          refused: out.refused,
+          unchecked: out.unchecked,
+        }),
       );
     }
     case "doctor":
