@@ -253,6 +253,18 @@ describe.each(Object.entries(PROMPTS))("the %s prompt, trimmed", (kind, { ceilin
   });
 });
 
+// An item a fixes orchestrator leaves unsliced never stays triaged (RISA-2759): the rule keeps the
+// declared wait for one a watch would release and the exact dropped spelling (RISA-2856).
+it("the fixes orchestrator's left-unsliced rule names the declared wait and status=dropped", () => {
+  for (const args of [["fixes-x"], ["fixes-x", "--auto"]]) {
+    const text = renderPrompts(SAMPLE_CONFIG, { cases: [["orchestrator", ...args]] });
+    const rule = text.match(/left unsliced never stays triaged[^.]*\./)?.[0] ?? "";
+    expect(rule).toContain("declared wait");
+    expect(rule).toContain("`risa job watch`");
+    expect(rule).toContain("`status=dropped");
+  }
+});
+
 // Briefs name the address (direct-messaging, slice 10): mail (a question, a note, a relay) is
 // `risa message <project> --to <name>`, and an addressed session watches for it. A wake of a live
 // session on this machine is not mail: SendMessage first, the address only when that fails.
