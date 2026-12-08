@@ -1102,6 +1102,66 @@ describe("ci gate and ci file", () => {
     }
   });
 
+  // RISA-2729: two slices each fit the build ceiling, their merge doesn't. The project's
+  // build budget runs in CI's build job, so the wave gate must run it on the merged tip
+  // itself: a green on the wave with only the first slice merged never carries past the
+  // second slice's merge (its app files), and the slices' own heads are off the walk.
+  it("ci gate on a merged wave requests a whole run on the merged tip, never carrying an earlier merge's green", async () => {
+    const FIRST = "c".repeat(40);
+    const SLICE_B = "e".repeat(40);
+    const firstGreen = { ...green, commit: FIRST, runId: "6", ranTier: "full", tier: "full" };
+    const fresh = { ...green, runId: "8", ranTier: "full", tier: "full" };
+    const w = world({
+      verdict: fresh,
+      afterPush: [{ ...running, databaseId: 8, headBranch: "ci/full/prd-t" }],
+    });
+    const { git, gh } = w.io;
+    w.io.git = (/** @type {string[]} */ args) => {
+      const line = `git ${args.join(" ")}`;
+      if (args[0] === "rev-list") return (w.calls.push(line), { ok: true, out: `${SHA}\n${FIRST}` });
+      if (args[0] === "diff") return (w.calls.push(line), { ok: true, out: "web/b.ts" });
+      if (args[0] === "rev-parse" && args.at(-1) === `${SHA}^2`) return { ok: true, out: SLICE_B };
+      if (args[0] === "merge-base") return (w.calls.push(line), { ok: false, out: "" });
+      return git(args);
+    };
+    w.io.gh = (/** @type {string[]} */ args) => {
+      if (args[1] === "list" && args.includes(FIRST))
+        return {
+          ok: true,
+          out: JSON.stringify([
+            {
+              ...running,
+              databaseId: 6,
+              headSha: FIRST,
+              headBranch: "ci/full/prd-t",
+              status: "completed",
+              conclusion: "success",
+            },
+          ]),
+        };
+      if (args[1] === "download" && args[2] === "6") {
+        writeFileSync(join(args[args.indexOf("--dir") + 1], "verdict.json"), JSON.stringify(firstGreen));
+        return { ok: true, out: "" };
+      }
+      return gh(args);
+    };
+    const dir = tempDir("ci-gate-");
+    try {
+      const out = join(dir, "decision");
+      expect(await main(["gate", "prd/t", "--tier", "full", "--base", OTHER, "--out", out], w.io)).toBe(
+        EXIT.green,
+      );
+      // One run, whole (not a -narrowed ref), on the merged tip; the other push deletes its ref.
+      expect(w.pushes().filter((p) => !p.includes(" :refs/"))).toEqual([
+        expect.stringContaining(`${SHA}:refs/heads/ci/full/prd-t`),
+      ]);
+      expect(w.calls.some((c) => c.startsWith("gh run download 6"))).toBe(false);
+      expect(readFileSync(out, "utf8")).toContain(`commit=${SHA}\nrun=8\n`);
+    } finally {
+      removeTemp(dir);
+    }
+  });
+
   describe("a trunk sync the trunk vouches for", () => {
     const WAVE = "c".repeat(40);
     const DEV = "d".repeat(40);

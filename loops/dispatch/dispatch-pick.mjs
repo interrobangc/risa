@@ -110,6 +110,7 @@
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
 import { branchKinds, toolCmd } from "../config.mjs";
 import { WORK_VAR } from "../machine.mjs";
+import { hotCollision, liveHot } from "../hot-files.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 
@@ -220,20 +221,8 @@ export function planRestartsKept(counts = {}, rows = []) {
   );
 }
 
-/**
- * The first pair of hot-file prefixes that collide (one starts with the other,
- * as plain text), the longer one first; null when none does.
- * @param {string[]} a @param {string[]} b @returns {string | null}
- */
-export function hotCollision(a = [], b = []) {
-  for (const x of a)
-    for (const y of b) {
-      if (!x || !y) continue;
-      if (x.startsWith(y)) return x;
-      if (y.startsWith(x)) return y;
-    }
-  return null;
-}
+// The overlap check lives with the paths no topic holds (hot-files.ts, RISA-2806).
+export { hotCollision };
 
 /**
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
@@ -324,7 +313,7 @@ export function standingRun(facts, topic) {
   const row = rows.find((r) => r.topic === topic);
   if (!row?.flags?.includes("standing") || !row.waitingIds) return null;
   const running = runningTopics(facts);
-  const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && (r.hot ?? []).some(Boolean));
+  const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hot).some(Boolean));
   return {
     items: [...row.waitingIds],
     by: by.map((r) => r.topic),

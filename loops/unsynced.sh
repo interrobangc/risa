@@ -187,10 +187,12 @@ unsynced_dev_brake() {
 }
 
 # unsynced_brake_fixed SHA IDS → true when every item in IDS (one a line) has its
-# commit (the backlog's `commit`) on SHA. An unreadable backlog, an item with no
-# commit or one off SHA is false: the brake stands.
+# commit (the backlog's `commit`) on SHA. A field naming several SHAs (space- or
+# comma-separated, set by hand for a fix in more than one commit) is on SHA when
+# any one of them is (RISA-2790). An unreadable backlog, an item with no commit or
+# none of its SHAs on SHA is false: the brake stands.
 unsynced_brake_fixed() {
-  local items id commit config
+  local items id commit config one fixed shas
   config="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/config.mjs"
   items=$(cd "$main" && backlog_run list --all --json 2>/dev/null) || return 1
   while IFS= read -r id; do
@@ -205,7 +207,12 @@ unsynced_brake_fixed() {
       }).catch(() => process.exit(3));
     ' "$id" "$config" <<< "$items" 2>/dev/null) || return 1
     [[ -n $commit ]] || return 1
-    git -C "$main" merge-base --is-ancestor "$commit^{commit}" "$1^{commit}" 2>/dev/null || return 1
+    fixed=0
+    read -ra shas <<< "${commit//,/ }"
+    for one in "${shas[@]}"; do
+      git -C "$main" merge-base --is-ancestor "$one^{commit}" "$1^{commit}" 2>/dev/null && fixed=1 && break
+    done
+    ((fixed)) || return 1
   done <<< "$2"
   return 0
 }
