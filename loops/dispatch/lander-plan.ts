@@ -433,7 +433,7 @@ function landingSteps(wave: Wave, facts: Facts) {
     if (g.steps) return g.steps;
     const exit = g.ended.exit;
     if (exit === 0) return [{ ...step, key: "codex", record: true, ended: { exit } }];
-    // The head Codex reviewed: a pass stands only on it (RISA-2234, loops/lander-wake.mjs resolveCmd).
+    // The head Codex reviewed: a pass stands only on it (RISA-2234, dispatch/lander-wake.ts resolveCmd).
     if (exit === 1)
       return [
         raise(
