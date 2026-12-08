@@ -162,19 +162,25 @@ export const storeIdOf = (repo) => {
 
 /**
  * The store for a git URL. HUB is the store-moved wake-up's hub call (default: hubCall
- * with this machine's hub URL and a 2 s timeout, none with no URL).
+ * with this machine's hub URL and a 2 s timeout, none with no URL). EXEC runs each git
+ * command in the clone (default execFileSync; a test's seam, counting them).
  * @param {string} repo the store repo's URL (a config's `inbox.repo`)
- * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any }} [opts]
+ * @param {{ env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
+ *   exec?: typeof execFileSync }} [opts]
  */
-export function storeFor(repo, { env = process.env, hub } = {}) {
+export function storeFor(repo, { env = process.env, hub, exec = execFileSync } = {}) {
   const dir = join(storeRoot(env), cloneName(repo));
-  /** git in the clone, its output untouched. */
+  /** git in the clone, its output untouched (a Buffer with `raw`). */
   const run = (
     args,
-    { input, extraEnv } = /** @type {{ input?: string, extraEnv?: Record<string, string> }} */ ({}),
+    {
+      input,
+      extraEnv,
+      raw = false,
+    } = /** @type {{ input?: string, extraEnv?: Record<string, string>, raw?: boolean }} */ ({}),
   ) =>
-    execFileSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
+    exec("git", ["-C", dir, ...args], {
+      encoding: raw ? undefined : "utf8",
       input,
       env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
       maxBuffer: 64 * 1024 * 1024,
@@ -272,6 +278,36 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
     } catch {
       return null;
     }
+  };
+  /**
+   * FILES at a commit in one `git cat-file --batch`: `{ [file]: text | null }`, null
+   * for a file that isn't there (or isn't a file).
+   * @param {string | null} rev @param {string[]} files @returns {Record<string, string | null>}
+   */
+  const showMany = (rev, files) => {
+    /** @type {Record<string, string | null>} */
+    const texts = Object.fromEntries(files.map((f) => [f, null]));
+    if (!rev || !files.length) return texts;
+    const out = /** @type {Buffer} */ (
+      /** @type {unknown} */ (
+        run(["cat-file", "--batch"], {
+          input: files.map((f) => `${rev}:${f}\n`).join(""),
+          raw: true,
+        })
+      )
+    );
+    let at = 0;
+    for (const file of files) {
+      const eol = out.indexOf(10, at);
+      if (eol < 0) break;
+      const header = out.toString("utf8", at, eol).split(" ");
+      at = eol + 1;
+      if (header.length !== 3) continue; // `<name> missing` (or ambiguous)
+      const end = at + Number(header[2]);
+      if (header[1] === "blob") texts[file] = out.toString("utf8", at, end);
+      at = end + 1;
+    }
+    return texts;
   };
 
   /**
@@ -425,6 +461,22 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
       return show(tip(), file);
     },
     /**
+     * `read` for many files in one git call: `{ [file]: text | null }`, each as `read`
+     * gives it, from one fetch (as `read`'s) and one tip.
+     * @param {string[]} files store files
+     * @param {{ fetch?: boolean, strict?: boolean }} [opts]
+     * @returns {Record<string, string | null>}
+     */
+    readMany(files, { fetch: doFetch = true, strict = false } = {}) {
+      files.forEach(checkFile);
+      if (!existsSync(join(dir, "HEAD"))) {
+        if (!doFetch) return showMany(null, files);
+        ensure();
+      }
+      refresh(doFetch, strict);
+      return showMany(tip(), files);
+    },
+    /**
      * The store's files at its tip (a project's inbox each: `<project>.md`), sorted; none
      * when there is no clone or branch. Fetches as `read` does; `fetch: false` lists
      * the last fetched copy with no network.
@@ -448,7 +500,7 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
      * with the date (YYYY-MM-DD) of the last commit that changed it; none when there is
      * no clone, branch or folder. Fetches as `files` does; `fetch: false` lists the last
      * fetched copy with no network; `strict` throws as `read`'s does; `dates: false`
-     * leaves each date "" (one git call in all, not one per file).
+     * leaves each date "" (the dates take one git walk for the folder, not one per file).
      * @param {string} folder a folder at the store's root (research)
      * @param {{ fetch?: boolean, strict?: boolean, dates?: boolean }} [opts]
      * @returns {{ name: string, changed: string }[]}
@@ -462,15 +514,24 @@ export function storeFor(repo, { env = process.env, hub } = {}) {
       refresh(doFetch, strict);
       const at = tip();
       const paths = at ? tryRun(["ls-tree", "--name-only", at, "--", `${folder}/`]) : null;
-      return (paths ? paths.split("\n") : [])
-        .filter((p) => /\.md$/.test(p))
-        .sort()
-        .map((path) => ({
-          name: path.slice(folder.length + 1),
-          changed: dates
-            ? (tryRun(["log", "-1", "--format=%cs", /** @type {string} */ (at), "--", path]) ?? "")
-            : "",
-        }));
+      const notes = (paths ? paths.split("\n") : []).filter((p) => /\.md$/.test(p)).sort();
+      /** Each path's last change: the first commit naming it in one newest-first walk. */
+      const changed = new Map();
+      if (dates && notes.length)
+        for (const entry of (
+          tryRun([
+            "log",
+            "--format=%x00%cs",
+            "--name-only",
+            /** @type {string} */ (at),
+            "--",
+            `${folder}/`,
+          ]) ?? ""
+        ).split("\0")) {
+          const [day, ...files] = entry.split("\n");
+          for (const f of files) if (f && !changed.has(f)) changed.set(f, day);
+        }
+      return notes.map((path) => ({ name: path.slice(folder.length + 1), changed: changed.get(path) ?? "" }));
     },
     /**
      * Every file name at the store's tip (the inbox files and every other store file,
