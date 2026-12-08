@@ -812,7 +812,7 @@ Which PRDs exist.
     expect(status.stdout.trim(), status.stderr).toBe("saved");
     const show = inWt(main, "backlog/backlog.mjs", "plans", "show", "fixes-n", "plan");
     expect(show.stdout, show.stderr).toBe(plan);
-    const next = inWt(wt, "loops/status-trim.mjs", "fixes-n", "--next");
+    const next = inWt(wt, "loops/store/status-trim.ts", "fixes-n", "--next");
     expect(next.status, `${next.stdout}${next.stderr}`).toBe(0);
     expect(next.stdout.trim()).toBe("1");
   });

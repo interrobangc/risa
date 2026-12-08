@@ -118,7 +118,7 @@ const watch = topical("watch", (topic, rest, h, env, start) => {
 });
 
 const statusTrim = topical("status-trim", (topic, rest, _h, env, start) =>
-  startNode(start, "status-trim.mjs", [topic, ...rest], env),
+  startNode(start, "store/status-trim.ts", [topic, ...rest], env),
 );
 
 const anchors = topical("anchors", (topic, rest, h, env, start) => {
