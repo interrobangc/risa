@@ -321,9 +321,10 @@ const TO_FORMS = "backlog, coordinator, a live session's name, orchestrator:<top
  * topic (TOPICS) is its orchestrator, `prd-<topic>`; a `prd-`/`plan-` name of a registry
  * topic stays (its mailbox is read once it starts); a name ELSEWHERE holds live on another
  * machine of the project stays (RISA-2727). Anything else is refused (a MessageError naming
- * the forms), never filed where no session reads; a registry that can't be read is named as
- * such, never "no topic". Pure over LIVE (live record names here), TOPICS (a thunk: the
- * registry is read only when asked; it throws when it can't be) and ELSEWHERE (asked last).
+ * the forms), never filed where no session reads; a registry or fleet claims that can't be
+ * read are named as such, never "no live session" or "no topic". Pure over LIVE (live record
+ * names here), TOPICS (a thunk: the registry is read only when asked; it throws when it
+ * can't be) and ELSEWHERE (asked last; it throws when the claims can't be read).
  * @param {string} to
  * @param {{ live: Set<string>, topics: () => Set<string>, elsewhere?: (name: string) => boolean }} facts
  */
@@ -342,10 +343,21 @@ export function resolveTo(to, { live, topics, elsewhere = () => false }) {
   if (to === name && registered.has(name)) return `prd-${name}`;
   const topic = /^(?:prd|plan)-(.+)$/.exec(name)?.[1];
   if (topic && registered.has(topic)) return name;
-  if (elsewhere(name)) return name;
+  /** @type {unknown} */
+  let noClaims = null;
+  try {
+    if (elsewhere(name)) return name;
+  } catch (e) {
+    noClaims = e;
+  }
+  const why = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+  if (noClaims)
+    throw new MessageError(
+      `not sent: no live session here is named ${to}, and the fleet claims can't be read to look for one on another machine: ${why(noClaims)}`,
+    );
   if (unread)
     throw new MessageError(
-      `not sent: no live session is named ${to}, and the registry can't be read to look for a topic: ${unread instanceof Error ? unread.message : unread}`,
+      `not sent: no live session is named ${to}, and the registry can't be read to look for a topic: ${why(unread)}`,
     );
   throw new MessageError(
     `not sent: no live session or registry topic is named ${to}; --to takes ${TO_FORMS}`,
@@ -376,25 +388,18 @@ function addressFacts(main, own, env) {
 }
 
 /**
- * Whether the fleet claims (the store's or the hub's: claimsNow) show another machine than
- * FACTS.machine running, not stale, PROJECT's topic of the session NAME (topicOf: `prd-x`,
- * `plan-x`, `slice-x-2`), so the session is live there and the pickup files its mail
- * (RISA-2727). No store, no topic or claims that can't be read: false.
- * @param {string} name @param {string} project @param {{ store: any, machine: string }} facts
+ * Whether the fleet claims (the store's or the hub's: claimsNow) show a machine other than
+ * FACTS.machine running TOPIC of PROJECT, its claim not stale: the one reader of "another
+ * machine runs this topic" for `--to` (liveElsewhere) and the console's route (consoleTo).
+ * No store: false. Claims that can't be read throw (ClaimsError): each caller names it.
+ * @param {string} topic @param {string} project @param {{ store: any, machine: string }} facts
  * @param {{ env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, now: number }} opts
  */
-function liveElsewhere(name, project, facts, { env, hub, log, now }) {
-  const topic = topicOf(name, null);
-  if (!topic || !facts.store) return false;
-  let claims;
-  try {
-    claims = claimsNow({ store: facts.store, env, machine: facts.machine, hub, log });
-  } catch (e) {
-    if (e instanceof ClaimsError) return false;
-    throw e;
-  }
-  return claims.claims.some(
+function claimedElsewhere(topic, project, facts, { env, hub, log, now }) {
+  if (!facts.store) return false;
+  const { claims } = claimsNow({ store: facts.store, env, machine: facts.machine, hub, log });
+  return claims.some(
     (c) =>
       c.project === project &&
       c.topic === topic &&
@@ -402,6 +407,20 @@ function liveElsewhere(name, project, facts, { env, hub, log, now }) {
       c.state === "running" &&
       !stale(c, now),
   );
+}
+
+/**
+ * Whether the session NAME is live on another machine of PROJECT (RISA-2727): its topic
+ * (topicOf: `prd-x`, `plan-x`, `slice-x-2`) claimed there (claimedElsewhere), so the pickup
+ * files its mail. A name with no topic is never found: a hotfix's claim is `fixes-urgent`'s,
+ * not its own name's, so a `hotfix-<name>` live only on another machine can't be told here
+ * without session presence on the hub. Claims that can't be read throw.
+ * @param {string} name @param {string} project @param {{ store: any, machine: string }} facts
+ * @param {Parameters<typeof claimedElsewhere>[3]} opts
+ */
+function liveElsewhere(name, project, facts, opts) {
+  const topic = topicOf(name, null);
+  return !!topic && claimedElsewhere(topic, project, facts, opts);
 }
 
 /**
@@ -979,24 +998,18 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   const factsNow = () => (facts ??= gather(main, env));
   const claimed = (/** @type {string} */ topic) => {
     const f = factsNow();
-    if (!f.store) return false;
-    let claims;
-    try {
-      claims = claimsNow({ store: f.store, env, machine: f.machine, hub: hubOpts.hub, log: hubOpts.log });
-    } catch (e) {
-      if (e instanceof ClaimsError) return false;
-      throw e;
-    }
-    return claims.claims.some(
-      (c) =>
-        c.project === f.self &&
-        c.topic === topic &&
-        c.machine !== f.machine &&
-        c.state === "running" &&
-        !stale(c, now),
-    );
+    return claimedElsewhere(topic, f.self, f, { env, hub: hubOpts.hub, log: hubOpts.log, now });
   };
-  const target = consoleTarget(signed.to, { records, claimed });
+  /** @type {ConsoleTarget} */
+  let target;
+  try {
+    target = consoleTarget(signed.to, { records, claimed });
+  } catch (e) {
+    if (!(e instanceof ClaimsError)) throw e;
+    throw new MessageError(
+      `not filed: ${signed.to} has ended on this machine, and the fleet claims can't be read to look for it on another: ${e.message}`,
+    );
+  }
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
   if (target.kind !== "queue") {
     const { config } = loadConfig({ env });

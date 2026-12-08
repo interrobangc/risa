@@ -930,6 +930,20 @@ describe("message --to (direct-messaging)", () => {
     expect(texts(sessionMailbox(sample, "slice-gamma-3", {}))).toEqual(["for the far slice"]);
   });
 
+  it("names a fleet claims read error, never 'no live session' (RISA-2727)", () => {
+    const store = storeFor(remote, { env });
+    const kept = store.read(CLAIMS_FILE);
+    store.write(CLAIMS_FILE, () => "not json\n", "fleet: a broken claims file", { log: () => {} });
+    try {
+      const r = run(["message", "sample", "while claims are broken", "--to", "slice-delta-2"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("fleet claims can't be read");
+      expect(texts(sessionMailbox(sample, "slice-delta-2", {}))).toEqual([]);
+    } finally {
+      store.write(CLAIMS_FILE, () => kept ?? "", "fleet: claims back", { log: () => {} });
+    }
+  });
+
   it("names a registry read error, never 'no topic' (RISA-2727)", () => {
     const registry = join(sample, "plans", "backlog.md");
     const text = readFileSync(registry, "utf8");
