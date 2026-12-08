@@ -53,7 +53,7 @@ import { readReadings, stallHolds, usageDirOf } from "./usage.mjs";
 import * as landSeam from "./dispatch/lander-land.ts";
 import * as reviewSeam from "./dispatch/lander-review.ts";
 import * as startSeam from "./dispatch/lander-start.ts";
-import * as stateSeam from "./lander-state.mjs";
+import * as stateSeam from "./dispatch/lander-state.ts";
 import * as wakeSeam from "./dispatch/lander-wake.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
