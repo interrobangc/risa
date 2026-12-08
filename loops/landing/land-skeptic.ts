@@ -102,7 +102,7 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
  * A topic wave's code review on TIP: the topic's code records, newest first, give the
  * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
  * TRUNK merges and commits changing only docs or ci/test-times.json since, the code diff
- * the reviewed one), so an older go
+ * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606), so an older go
  * never carries past a newer blockers. A go or override passes; blockers or no record
  * refuses, naming the
  * review to run and its round (codeRound). `repo` is a checkout holding the tip and
@@ -132,7 +132,7 @@ export function codeGo(
     }
     // Any verdict carries: a newer blockers on an older tip stops the walk before an
     // older go could carry past it.
-    if (!carryRefusal(repo, trunk, r.tip, tip, carries)) {
+    if (!carryRefusal(repo, trunk, r.tip, tip, carries, { overlap: true })) {
       [found, carried] = [r, r.tip];
       break;
     }

@@ -24,11 +24,11 @@
 // cause (`cause: "card"`, exit CARD_EXIT).
 //
 // CLI:
-//   node plan-finish.mjs <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check]
+//   node landing/plan-finish.ts <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check]
 //       finish TOPIC's plan; --check judges only, clearing nothing. Exit 1 with the
 //       reason on stderr on a refusal, 3 (CARD_EXIT) on a card refusal, 2 on a usage or
 //       read failure.
-//   node plan-finish.mjs --start <topic> [--skeptic-dir D]   stamp the draft's start
+//   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
 //       (skeptics.mjs markPlanStart).
 // The skeptic dir is --skeptic-dir, else RISA_SKEPTIC_DIR, else the main checkout's
 // .loops/.skeptic; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
@@ -36,23 +36,23 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { asksDir as mainAsksDir, stampCard, verifyCard } from "./card-gate.mjs";
-import { NO_CARD_WAIT, sectionOf } from "./card-section.mjs";
-import { loadConfig, planningStore, toolCmd } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
-import { planHome, planText as savedPlanText } from "../backlog/plan-home.mjs";
-import { SkepticError, markPlanStart, planVerdict } from "./skeptics.mjs";
+import { asksDir as mainAsksDir, stampCard, verifyCard } from "../card-gate.mjs";
+import { NO_CARD_WAIT, sectionOf } from "../card-section.mjs";
+import { loadConfig, planningStore, toolCmd } from "../config.mjs";
+import { isMain } from "../is-main.mjs";
+import { planHome, planText as savedPlanText } from "../../backlog/plan-home.mjs";
+import { SkepticError, markPlanStart, planVerdict } from "../skeptics.mjs";
 
-const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
 /** The CLI's exit code for a card refusal (land.sh records it under the cause `card`). */
 export const CARD_EXIT = 3;
 
 /** A thrown hub failure (hub-db.mjs's HubDown or HubOld), by name: the card couldn't be read. */
-const hubFailed = (e) => e instanceof Error && (e.name === "HubDown" || e.name === "HubOld");
+const hubFailed = (e: unknown) => e instanceof Error && (e.name === "HubDown" || e.name === "HubOld");
 
 /** Run the backlog in REPO; its stdout, or throws with its stderr. */
-const backlog = (repo, args) => {
+const backlog = (repo: string, args: string[]) => {
   const r = spawnSync(process.execPath, [BACKLOG, ...args], {
     cwd: repo,
     encoding: "utf8",
@@ -66,7 +66,7 @@ const backlog = (repo, args) => {
 };
 
 /** The files BRANCH changes against TRUNK (three dots) under PLANS. */
-export function plansLeak(repo, trunk, branch, plans) {
+export function plansLeak(repo: string, trunk: string, branch: string, plans: string) {
   const out = execFileSync("git", ["-C", repo, "diff", "--name-only", `${trunk}...${branch}`], {
     encoding: "utf8",
   });
@@ -74,18 +74,39 @@ export function plansLeak(repo, trunk, branch, plans) {
   return out.split("\n").filter((f) => f.startsWith(folder));
 }
 
+/** finishPlan's input. */
+export type FinishInput = {
+  topic: string;
+  branch?: string | null;
+  config: Record<string, any>;
+  repo?: string;
+  trunk?: string;
+  skepticDir: string;
+  check?: boolean;
+  rows?: () => { topic: string; flags?: string[] }[];
+  prdSet?: (topic: string, change: string) => void;
+  home?: () => string;
+  planText?: () => string | null;
+  asksDir?: () => string;
+  now?: number;
+};
+
+/** finishPlan's result: ok with cleared, verdict and card, or a refusal with its reason and cause. */
+export type FinishResult = {
+  ok: boolean;
+  cleared?: boolean;
+  verdict?: Record<string, any> | null;
+  card?: Record<string, any> | null;
+  reason?: string;
+  cause?: "card";
+};
+
 /**
  * Judge, and unless CHECK finish, TOPIC's plan.
- * @param {{ topic: string, branch?: string | null, config: Record<string, any>, repo?: string,
- *   trunk?: string, skepticDir: string, check?: boolean,
- *   rows?: () => { topic: string, flags?: string[] }[], prdSet?: (topic: string, change: string) => void,
- *   home?: () => string, planText?: () => string | null, asksDir?: () => string, now?: number }} input
- *   rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
- *   to plan-home.mjs's planHome (the leak check is only a store topic's); planText to the
- *   PRD as saved (plan-home.mjs's planText: the store's copy, or BRANCH's for a repo topic);
- *   asksDir to card-gate.mjs's.
- * @returns {{ ok: true, cleared: boolean, verdict: object | null, card?: object | null }
- *   | { ok: false, reason: string, cause?: "card" }}
+ * rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
+ * to plan-home.mjs's planHome (the leak check is only a store topic's); planText to the
+ * PRD as saved (plan-home.mjs's planText: the store's copy, or BRANCH's for a repo topic);
+ * asksDir to card-gate.mjs's.
  */
 export function finishPlan({
   topic,
@@ -101,7 +122,7 @@ export function finishPlan({
   planText = () => savedPlanText(config, repo, topic, "prd", branch ? { ref: branch } : {}),
   asksDir = () => mainAsksDir(process.env, repo),
   now = Date.now(),
-}) {
+}: FinishInput): FinishResult {
   const row = rows().find((r) => r.topic === topic) ?? null;
   if (!row && !branch) return { ok: false, reason: `${topic} has no registry row and no plan branch` };
   if (branch && planningStore(config) && home() === "store") {
@@ -114,7 +135,7 @@ export function finishPlan({
   }
   const flags = row?.flags ?? [];
   const draft = flags.includes("draft");
-  const verdict = draft ? planVerdict(skepticDir, topic) : null;
+  const verdict: Record<string, any> | null = draft ? planVerdict(skepticDir, topic) : null;
   const pass = verdict ? (verdict.pass ?? 1) : null;
   const passes =
     pass === 2 ||
@@ -137,13 +158,12 @@ export function finishPlan({
   }
   const gate = row && config.planning?.card !== false && (draft || flags.includes("replan"));
   const required = gate && draft && !flags.includes("standing") && !flags.includes("replan");
-  /** @param {string} reason */
-  const refuse = (reason) => ({
-    ok: /** @type {const} */ (false),
+  const refuse = (reason: string) => ({
+    ok: false as const,
     reason,
-    cause: /** @type {const} */ ("card"),
+    cause: "card" as const,
   });
-  const unread = (/** @type {Error} */ e) =>
+  const unread = (e: Error) =>
     refuse(
       `${topic}'s card could not be read (${e.message}): the hub must be reachable to finish a plan, so rerun once it is`,
     );
@@ -153,22 +173,26 @@ export function finishPlan({
       const text = planText();
       if (required || (text != null && sectionOf(text))) {
         const dir = asksDir();
-        const v = verifyCard(text, { dir, topic, unwaitedOk: () => flags.includes(NO_CARD_WAIT) });
+        const v: { ok: boolean; reason?: string; ask?: any } = verifyCard(text, {
+          dir,
+          topic,
+          unwaitedOk: () => flags.includes(NO_CARD_WAIT),
+        });
         if (!v.ok) return refuse(v.reason);
         card = { dir, ask: v.ask };
       }
     } catch (e) {
-      if (hubFailed(e)) return unread(/** @type {Error} */ (e));
+      if (hubFailed(e)) return unread(e as Error);
       throw e;
     }
   }
   if (check) return { ok: true, cleared: false, verdict, card: card?.ask ?? null };
   if (card) {
     try {
-      const stamped = stampCard(card.dir, card.ask, { topic, now });
+      const stamped: { ok: boolean; reason?: string } = stampCard(card.dir, card.ask, { topic, now });
       if (!stamped.ok) return refuse(stamped.reason);
     } catch (e) {
-      if (hubFailed(e)) return unread(/** @type {Error} */ (e));
+      if (hubFailed(e)) return unread(e as Error);
       throw e;
     }
   }
@@ -183,7 +207,7 @@ const mainSkepticDir = () => {
   return join(out.split("\n")[0].replace(/^worktree /, ""), ".loops", ".skeptic");
 };
 
-function main(argv) {
+function main(argv: string[]) {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -204,7 +228,7 @@ function main(argv) {
   const [topic] = positionals;
   if (!topic || positionals.length > 1) {
     console.error(
-      "usage: plan-finish.mjs <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check] | --start <topic>",
+      "usage: landing/plan-finish.ts <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check] | --start <topic>",
     );
     return 2;
   }

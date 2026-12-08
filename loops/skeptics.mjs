@@ -26,7 +26,7 @@
 // approach is wrong), on pass 1, or pass 2 only after a pass-1 redesign since the draft's
 // start; `send-back` stays valid (records written before). The design kind is retired
 // (DESIGN_RETIRED): old design records stay, unread, and a new one is refused.
-// A plan finish (plan-finish.mjs) reads planVerdict: the topic's newest plan record
+// A plan finish (landing/plan-finish.ts) reads planVerdict: the topic's newest plan record
 // since its draft's start stamp (markPlanStart), used or not, of any age.
 // A code record is a fresh reviewer's verdict on a topic wave's merged tip (skeptic-placement):
 // `go`, `blockers` or the coordinator's `override`, bound to its 40-hex tip and its round
@@ -473,7 +473,7 @@ export function planStartOf(dir, topic) {
 
 /**
  * The topic's newest plan record made after its start stamp (every one with no stamp),
- * used or not and of any age: a plan finish's verdict (plan-finish.mjs). Null when none.
+ * used or not and of any age: a plan finish's verdict (landing/plan-finish.ts). Null when none.
  * @param {string} dir @param {string} topic @returns {object | null}
  */
 export function planVerdict(dir, topic) {
