@@ -52,6 +52,7 @@ import {
   tabsHost,
 } from "./host.mjs";
 import { remove } from "./service.mjs";
+import { stampAccount } from "./slice-session.mjs";
 
 const HOST = new URL("./host.mjs", import.meta.url).pathname;
 
@@ -582,6 +583,56 @@ describe("Claude Code's files", () => {
     expect(accountKey("~/.claude-work", { HOME: home })).toBe(join(home, ".claude-work"));
     expect(accountKey(null)).toBeNull();
     expect(claudeAccount({ HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude") })).toBeNull();
+  });
+
+  it("opens a headless slice on its orchestrator's account, not the current one (RISA-2733)", () => {
+    const home = join(root, "home-slice");
+    const personal = join(root, "claude-personal");
+    const sessions = join(root, "sessions-slice");
+    for (const d of [home, personal, sessions]) mkdirSync(d, { recursive: true });
+    const config = join(root, "machine-slice.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        repos: [{ path: join(root, "per-role") }],
+        accounts: [
+          { name: "work", dir: "~/.claude" },
+          { name: "personal", dir: personal },
+        ],
+      }),
+    );
+    const state = join(root, "account-slice.json");
+    writeFileSync(state, JSON.stringify({ account: "work" }));
+    /** @type {Record<string, string | undefined>} */
+    const e = {
+      ...env,
+      HOME: home,
+      RISA_MACHINE_CONFIG: config,
+      RISA_ACCOUNT_STATE: state,
+      RISA_SESSIONS_DIR: sessions,
+    };
+    for (const k of ["CLAUDE_CONFIG_DIR", CONFIG_DIR_VAR]) delete e[k];
+    const launch = (/** @type {string} */ name) =>
+      HOST_CLI(["claude-session", "slice", join(root, "per-role"), name], e).stdout.split("\n")[0];
+    const record = (/** @type {string} */ name) => join(sessions, `${name}.json`);
+    // The orchestrator runs on personal: its slice's record and launch carry that folder.
+    const orchestrator = { ...e, CLAUDE_CONFIG_DIR: personal };
+    expect(stampAccount(sessions, "t", 1, { continuing: false, env: orchestrator })).toEqual({
+      dir: personal,
+      made: true,
+    });
+    expect(JSON.parse(readFileSync(record("slice-t-1"), "utf8")).account).toBe("personal");
+    expect(launch("slice-t-1")).toBe(`CLAUDE_CONFIG_DIR=${personal}`);
+    // A --continue from a caller naming none keeps it.
+    expect(stampAccount(sessions, "t", 1, { continuing: true, env: e }).dir).toBeUndefined();
+    expect(launch("slice-t-1")).toBe(`CLAUDE_CONFIG_DIR=${personal}`);
+    // No account on the caller: today's default, the current account (work, the variable unset).
+    expect(stampAccount(sessions, "t", 2, { continuing: false, env: e })).toEqual({
+      dir: undefined,
+      made: false,
+    });
+    expect(existsSync(record("slice-t-2"))).toBe(false);
+    expect(launch("slice-t-2")).toBe("CLAUDE_CONFIG_DIR");
   });
 
   it("takes a repo pin of Claude Code's default folder as the default: the variable unset", () => {

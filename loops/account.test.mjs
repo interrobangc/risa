@@ -15,6 +15,7 @@ import {
   currentAccount,
   handOffLine,
   readAccountState,
+  sliceAccount,
   statusText,
   swapPercent,
   swapTarget,
@@ -62,6 +63,21 @@ describe("the current account", () => {
     expect(readAccountState(file)).toEqual(state);
     writeFileSync(file, "{");
     expect(readAccountState(file)).toBeNull();
+  });
+});
+
+describe("a headless slice's account (RISA-2733)", () => {
+  it("is its orchestrator's: the record's account, else the chosen folder's; none unlisted", () => {
+    const env = { HOME: "/h" };
+    const at = (/** @type {any} */ prd, /** @type {string | undefined} */ dir) =>
+      sliceAccount({ accounts: ACCOUNTS, prd, dir, env })?.name ?? null;
+    expect(at({ account: "work", configDir: "/h/.claude" }, "/h/.claude")).toBe("work");
+    expect(at({ account: "gone" }, "/h/.claude")).toBe("main");
+    expect(at(null, "/acct/work/")).toBe("work");
+    // The folder given decides: a record's configDir is configDirFor's to read, not this one's.
+    expect(at({ configDir: "/acct/work" }, "/h/.claude")).toBe("main");
+    expect([at(null, undefined), at(null, "/acct/other")]).toEqual([null, null]);
+    expect(sliceAccount({ accounts: [], prd: { account: "work" }, env })).toBeNull();
   });
 });
 
