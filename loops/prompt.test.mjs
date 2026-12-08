@@ -859,6 +859,20 @@ describe("waiting on a check", () => {
       expect(out).not.toContain("job list --mine");
   });
 
+  it("a restarted slice reads its mailbox before the don't-rebuild rule; a send-back to an ended headless slice restarts it (RISA-2823)", () => {
+    const cont = ok("slice", "T", "1", "--continue");
+    const mailbox = cont.indexOf("`pnpm prd messages`", cont.indexOf(CONTINUE));
+    expect(mailbox).toBeGreaterThan(-1);
+    expect(mailbox).toBeLessThan(cont.indexOf("don't rebuild"));
+    const fresh = ok("slice", "T", "1");
+    expect(fresh).not.toContain("`pnpm prd messages`");
+    expect(fresh).not.toContain("--restart");
+    const gate = ok("orchestrator", "T")
+      .split("\n")
+      .find((l) => l.startsWith("- **The wave gate is a requested CI run:**"));
+    expect(gate).toContain("`pnpm prd slice T <n> --restart`");
+  });
+
   it("the orchestrator prompt spawns no agent for a headless slice and restarts it through risa slice (RISA-913)", () => {
     const out = ok("orchestrator", "T");
     expect(out).toContain(
