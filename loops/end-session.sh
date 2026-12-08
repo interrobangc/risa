@@ -49,9 +49,15 @@ headless() {
   node -e 'const r = JSON.parse(process.argv[1] || "{}"); process.exit(r.headless === true || r.headless === "true" ? 0 : 1)' \
     "$(node "$bin/sessions.mjs" get "$1" 2>/dev/null || true)"
 }
-# drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726; never fails the end).
+# drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
+# fails the end: a failure is one warning on stderr. A partial copy of loops/ without the
+# pickup module (a test fixture's) has nothing to run it with and skips it.
 drop_mailbox() {
-  node "$bin/message-pickup.mjs" drop-mailbox --main "$main" "$1" > /dev/null 2>&1 || true
+  [[ -f $bin/message-pickup.mjs ]] || return 0
+  local out
+  out=$(node "$bin/message-pickup.mjs" drop-mailbox --main "$main" "$1" 2>&1) ||
+    echo "warning: couldn't remove $1's empty mailbox folder: $(grep -m1 -E 'Error|usage' <<< "$out" || head -n1 <<< "$out")" >&2
+  return 0
 }
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
