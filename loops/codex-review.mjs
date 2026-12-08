@@ -57,7 +57,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { CI_LIST_KEYS, getValue, loadConfig } from "./config.mjs";
-import { MAP_PATH } from "./context-map.mjs";
 import { isMain } from "./is-main.mjs";
 import { rebuildChangelog } from "./sync-changelog.mjs";
 
@@ -289,12 +288,13 @@ export function verdict(json) {
 export const TEST_TIMES = "ci/test-times.json";
 
 /**
- * Risa's map of its contexts (context-map.mjs's MAP_PATH, the one the context check reads):
+ * Risa's map of its contexts (context-map.mjs's MAP_PATH, the one the context check reads; not
+ * imported: land's tests stub context-map.mjs as the check):
  * never a hot file (the user, p202: `pnpm check` catches a bad merge), so a commit or sync
  * merge changing it carries a review like docs, a conflict in it resolved included
  * (RISA-2711), in a project whose trunk has one (mapOn, RISA-2763).
  */
-export const CONTEXT_MAP = MAP_PATH;
+export const CONTEXT_MAP = "docs/context-map.json";
 
 /** The files beside docs that carry a review: the durations table and the context map. */
 export const CARRIED_FILES = Object.freeze([TEST_TIMES, CONTEXT_MAP]);
