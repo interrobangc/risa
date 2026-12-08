@@ -18,12 +18,20 @@
 // finished, not live: it holds no slot. One handed off and at work again (a fix after
 // review) is live.
 //
+// RISA-2722: a slot is held only by a slice that is still to land. A slice whose branch tip is
+// merged into its PRD branch (a second parent of a merge on prd/<topic>'s first-parent line)
+// holds none, whatever its session does, and is named as stale. A subagent's heartbeat that never
+// stopped (the subagent killed, its session alive) holds none once quiet: nothing running or in
+// the background and no event for RISA_SLICE_QUIET_MIN minutes (30). Each holder carries its
+// age (since its session or subagent started), so the wait line names how long each has held.
+//
 // new.sh waits, before a new slice's worktree, while the live slices reach the
 // budget (a restart takes no new slot), re-counting on each poll. RISA_LOAD_GATE=off or RISA_LEASES=off is
 // off (never full), as for the load gate; a reading that fails is never full.
 //
-//   node slice-budget.ts [--main M]           "<full|ok|off> <count> <budget> <stale>"
-//                                             (<stale>: the stale worktrees, comma-joined, or -)
+//   node slice-budget.ts [--main M]           "<full|ok|off> <count> <budget> <stale> <holders>"
+//                                             (<stale>: the stale worktrees, comma-joined, or -;
+//                                             <holders>: each live slice as name(age), or -)
 //   node slice-budget.ts [--main M] --say     one line for people (status)
 //   node slice-budget.ts [--main M] --json    the whole reading
 import { execFileSync } from "node:child_process";
@@ -65,10 +73,35 @@ type Beat = {
   session: string;
   agent?: string | null;
   worktree?: string | null;
+  firstAt?: string | null;
+  lastStart?: string | null;
+  lastEnd?: string | null;
   stoppedAt?: string | null;
   busyAt?: string | null;
   running?: Record<string, unknown> | null;
   background?: Record<string, unknown> | null;
+};
+
+/** How long an unstopped subagent with nothing out may go without an event and still hold a slot. */
+export const QUIET_MS = 30 * 60_000;
+
+/** A heartbeat's last event (ms), or null with none recorded. */
+function lastEvent(h: Beat) {
+  const times = [h.busyAt, h.lastStart, h.lastEnd, h.stoppedAt, h.firstAt]
+    .concat(Object.values(h.running ?? {}).map((r) => (r as { at?: string } | null)?.at))
+    .map((t) => (typeof t === "string" ? Date.parse(t) : NaN))
+    .filter((t) => !Number.isNaN(t));
+  return times.length ? Math.max(...times) : null;
+}
+
+/**
+ * Whether a subagent's heartbeat that never stopped has gone quiet (RISA-2722): nothing in the
+ * background and no event within QUIET (a subagent killed mid-turn never writes its stop).
+ */
+const quiet = (h: Beat, now: number, quietMs: number) => {
+  if (Object.values(h.background ?? {}).some((e) => !isDevServer(e) && !isMailWait(e))) return false;
+  const last = lastEvent(h);
+  return last !== null && now - last > quietMs;
 };
 
 /** A step of a command that only sets up: a cd, or an env assignment's export. */
@@ -128,47 +161,89 @@ const idle = (h: Beat) =>
   Object.values(h.background ?? {}).every((e) => isDevServer(e) || isMailWait(e)) &&
   !(h.busyAt && Date.parse(h.busyAt) > Date.parse(h.stoppedAt as string));
 
-/**
- * The live slices of one repo, by worktree name. Pure.
- * `slices`: the repo's slice worktrees; `records`: its session records, each with whether it
- * is live; `heartbeats`: the live sessions' heartbeat records; `handedOff`: the slices whose
- * final hand-off is in (a headless one among them whose session is idle is finished).
- */
-export function liveSlices({
-  slices,
-  records,
-  heartbeats,
-  handedOff = [],
-}: {
+type SliceArgs = {
   slices: string[];
   records: { name: string; record: Record<string, any>; live: boolean }[];
   heartbeats: Beat[];
   handedOff?: string[];
-}): string[] {
+  merged?: string[];
+  now?: number;
+  quietMs?: number;
+};
+
+/**
+ * The live slices of one repo, each with when its holder started (ms, or null), by worktree
+ * name. Pure; arguments as liveSlices.
+ */
+export function sliceHolders({
+  slices,
+  records,
+  heartbeats,
+  handedOff = [],
+  merged = [],
+  now = Date.now(),
+  quietMs = QUIET_MS,
+}: SliceArgs): { name: string; since: number | null }[] {
   const byName = new Map(records.map((r) => [r.name, r]));
   const done = new Set(handedOff);
-  return slices.filter((name) => {
+  const landed = new Set(merged);
+  const out: { name: string; since: number | null }[] = [];
+  for (const name of slices) {
+    if (landed.has(name)) continue;
     const rec = byName.get(`slice-${name}`);
     if (rec && isHeadless(rec.record) && rec.live && !rec.record.ended) {
       const own = heartbeats.find((h) => h.session === rec.name && !h.agent);
-      return !(done.has(name) && own && idle(own));
+      if (!(done.has(name) && own && idle(own))) out.push({ name, since: at(rec.record.started) });
+      continue;
     }
-    return heartbeats.some((h) => h.agent && h.worktree === name && working(h));
-  });
+    const agents = heartbeats.filter(
+      (h) => h.agent && h.worktree === name && working(h) && !quiet(h, now, quietMs),
+    );
+    if (agents.length) {
+      const starts = agents.map((h) => at(h.firstAt)).filter((t): t is number => t !== null);
+      out.push({ name, since: starts.length ? Math.min(...starts) : null });
+    }
+  }
+  return out;
+}
+
+const at = (t: unknown) => {
+  const ms = typeof t === "string" ? Date.parse(t) : NaN;
+  return Number.isNaN(ms) ? null : ms;
+};
+
+/**
+ * The live slices of one repo, by worktree name. Pure.
+ * `slices`: the repo's slice worktrees; `records`: its session records, each with whether it
+ * is live; `heartbeats`: the live sessions' heartbeat records; `handedOff`: the slices whose
+ * final hand-off is in (a headless one among them whose session is idle is finished);
+ * `merged`: the slices whose branch has landed on its PRD branch (none holds a slot).
+ */
+export function liveSlices(args: SliceArgs): string[] {
+  return sliceHolders(args).map((h) => h.name);
 }
 
 /**
- * The stale slices of one repo, by worktree name: a slice worktree with a session record that
- * outlived its session (ended or dead), and no working subagent (a finished slice isn't stale). Pure; arguments as liveSlices.
+ * The stale slices of one repo, by worktree name: a merged slice, or a slice worktree with a
+ * session record that outlived its session (ended or dead), and no working subagent (a finished
+ * slice isn't stale). Pure; arguments as liveSlices.
  */
-export function staleSlices(args: Parameters<typeof liveSlices>[0]): string[] {
+export function staleSlices(args: SliceArgs): string[] {
   const live = new Set(liveSlices(args));
   const byName = new Map(args.records.map((r) => [r.name, r]));
+  const landed = new Set(args.merged ?? []);
   return args.slices.filter((name) => {
+    if (landed.has(name)) return true;
     const rec = byName.get(`slice-${name}`);
     // A finished slice (handed off, its session idle and up) isn't stale: it waits for its merge.
     return !live.has(name) && rec !== undefined && !(isHeadless(rec.record) && rec.live && !rec.record.ended);
   });
+}
+
+/** An age for people: 45s, 14m, 3h. Pure. */
+export function sayAge(ms: number) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
 }
 
 /** The full reading. Pure. */
@@ -212,7 +287,12 @@ function branchOf(dir: string) {
 
 /** A repo's slice worktrees: .loops/<topic>-<n> on a branch ending <topic>/<n>. */
 export function sliceWorktrees(loops: string) {
-  const out: string[] = [];
+  return sliceBranches(loops).map((s) => s.name);
+}
+
+/** A repo's slice worktrees, each with its branch. */
+function sliceBranches(loops: string) {
+  const out: { name: string; branch: string }[] = [];
   let entries;
   try {
     entries = readdirSync(loops, { withFileTypes: true });
@@ -223,7 +303,57 @@ export function sliceWorktrees(loops: string) {
     const m = /^(.+)-(\d+)$/.exec(d.name);
     if (!m || !d.isDirectory() || d.name.startsWith(".")) continue;
     const branch = branchOf(join(loops, d.name));
-    if (branch?.endsWith(`/${m[1]}/${m[2]}`)) out.push(d.name);
+    if (branch?.endsWith(`/${m[1]}/${m[2]}`)) out.push({ name: d.name, branch });
+  }
+  return out;
+}
+
+const gitOut = (repo: string, args: string[]) =>
+  execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+
+/**
+ * The slices of REPO (worktree names, each on its branch) whose branch tip is merged into its PRD
+ * branch: a second parent of one of prd/<topic>'s last 500 first-parent merges. A slice cut from
+ * the PRD branch with no commits of its own sits on the first-parent line, so it isn't merged.
+ */
+export function mergedSlices(repo: string, slices: { name: string; branch: string }[]) {
+  if (!slices.length) return [];
+  const tips: Map<string, string> = new Map();
+  try {
+    const refs = gitOut(repo, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/"]);
+    for (const line of refs.split("\n")) {
+      const [ref, sha] = line.trim().split(" ");
+      if (ref && sha) tips.set(ref, sha);
+    }
+  } catch {
+    return [];
+  }
+  const landedOn: Map<string, Set<string>> = new Map();
+  const out: string[] = [];
+  for (const { name, branch } of slices) {
+    const topic = /^(.+)-\d+$/.exec(name)?.[1];
+    const tip = tips.get(branch);
+    if (!topic || !tip || !tips.has(`prd/${topic}`)) continue;
+    let landed = landedOn.get(topic);
+    if (!landed) {
+      landed = new Set();
+      try {
+        const log = gitOut(repo, [
+          "log",
+          "--first-parent",
+          "--merges",
+          "-n",
+          "500",
+          "--format=%P",
+          `prd/${topic}`,
+        ]);
+        for (const line of log.split("\n")) for (const p of line.trim().split(" ").slice(1)) landed.add(p);
+      } catch {
+        /* unread: none merged */
+      }
+      landedOn.set(topic, landed);
+    }
+    if (landed.has(tip)) out.push(name);
   }
   return out;
 }
@@ -267,15 +397,30 @@ export function countLiveSlices(repos: string[], opts: { now?: number } = {}) {
   return readSlices(repos, opts).live;
 }
 
-/** The live and the stale slices across REPOS, each "<repo>/.loops/<name>". */
-export function readSlices(repos: string[], { now = Date.now() }: { now?: number } = {}) {
+/** RISA_SLICE_QUIET_MIN as ms, else QUIET_MS. */
+const quietOf = (env: Record<string, string | undefined>) => {
+  const m = whole(env.RISA_SLICE_QUIET_MIN);
+  return m === null ? QUIET_MS : m * 60_000;
+};
+
+/**
+ * The live and the stale slices across REPOS, each "<repo>/.loops/<name>", and the live ones'
+ * holders with their start (ms, or null).
+ */
+export function readSlices(
+  repos: string[],
+  { now = Date.now(), env = process.env }: { now?: number; env?: Record<string, string | undefined> } = {},
+) {
   const procs = startTimes(now);
   const out: string[] = [];
   const stale: string[] = [];
+  const holders: { path: string; since: number | null }[] = [];
   for (const main of repos) {
     const loops = join(main, ".loops");
-    const slices = sliceWorktrees(loops);
+    const branches = sliceBranches(loops);
+    const slices = branches.map((s) => s.name);
     if (!slices.length) continue;
+    const merged = mergedSlices(main, branches);
     const sessionsDir = join(loops, ".sessions");
     const records = readRecords(sessionsDir).map(({ name, record }) => {
       const started = record?.pid ? procs.get(Number(record.pid)) : undefined;
@@ -292,25 +437,32 @@ export function readSlices(repos: string[], { now = Date.now() }: { now?: number
     const live: Map<number, string> = new Map();
     for (const r of records) if (r.live) live.set(Number(r.record.pid), r.name);
     const heartbeats = readHeartbeats(heartbeatDirOf(sessionsDir), (s, pid) => live.get(pid) === s);
-    const args = { slices, records, heartbeats, handedOff };
-    for (const name of liveSlices(args)) out.push(join(loops, name));
+    const args = { slices, records, heartbeats, handedOff, merged, now, quietMs: quietOf(env) };
+    for (const h of sliceHolders(args)) {
+      out.push(join(loops, h.name));
+      holders.push({ path: join(loops, h.name), since: h.since });
+    }
     for (const name of staleSlices(args)) stale.push(join(loops, name));
   }
-  return { live: out, stale };
+  return { live: out, stale, holders };
 }
 
 /** The reading on this machine for the repo at MAIN. */
-export function readSliceBudget(main: string | null, env = process.env) {
+export function readSliceBudget(main: string | null, env = process.env, now = Date.now()) {
   let count = null;
   let slices: string[] = [];
   let stale: string[] = [];
+  let holders: { path: string; since: number | null }[] = [];
   try {
-    ({ live: slices, stale } = readSlices(reposOf(main, env)));
+    ({ live: slices, stale, holders } = readSlices(reposOf(main, env), { now, env }));
     count = slices.length;
   } catch {
     /* unread: never full */
   }
-  return { ...budgetState(count, env), slices, stale };
+  const held = holders.map(
+    (h) => `${basename(h.path)}${h.since === null ? "" : `(${sayAge(now - h.since)})`}`,
+  );
+  return { ...budgetState(count, env), slices, stale, held };
 }
 
 if (isMain(import.meta.url)) {
@@ -341,11 +493,9 @@ if (isMain(import.meta.url)) {
   if (mode === "--json") console.log(JSON.stringify(s));
   else if (mode === "--say") console.log([sayBudget(s), sayStale(s.stale)].filter(Boolean).join("\n"));
   // The plain line new.sh reads: state, count, budget, the stale records, then the live
-  // slices by worktree name (its repeated wait line names the slices holding the slots).
+  // slices by worktree name with their ages (its wait lines name the slices holding the slots).
   else
     console.log(
-      `${s.state} ${s.count ?? "-"} ${s.budget} ${s.stale.join(",") || "-"} ${
-        s.slices.map((p) => basename(p)).join(",") || "-"
-      }`,
+      `${s.state} ${s.count ?? "-"} ${s.budget} ${s.stale.join(",") || "-"} ${s.held.join(",") || "-"}`,
     );
 }
