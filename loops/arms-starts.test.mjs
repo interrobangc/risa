@@ -23,8 +23,9 @@ import { runGroup, testTempDir } from "./test-temp.mjs";
 const RECORD = fileURLToPath(new URL("./sample-project/arm-starts-golden.txt", import.meta.url));
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 const NODE_STUBS = [
-  ...["ask", "skeptic", "notice", "watch", "metrics", "status-trim", "anchors"].map((n) => `loops/${n}.mjs`),
+  ...["ask", "skeptic", "notice", "watch", "metrics", "anchors"].map((n) => `loops/${n}.mjs`),
   "loops/dispatch/queue.ts",
+  "loops/store/status-trim.ts",
 ];
 const SCRIPT_STUBS = ["loops/lease.sh", "loops/new.sh"];
 const RELEASE = ".risa/releases/v9.9.9";

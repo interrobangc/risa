@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "../status-trim.mjs";
+import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.ts";
 import { loadConfig } from "../config.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-temp.mjs";
