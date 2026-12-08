@@ -16,9 +16,11 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CI_LIST_KEYS } from "./config.mjs";
+import { MAP_PATH } from "./context-map.mjs";
 import { codeGo } from "./landing/land-skeptic.ts";
 import { recordVerdict } from "./skeptics.mjs";
 import {
+  CONTEXT_MAP,
   carried,
   ciListPaths,
   carryRefusal,
@@ -607,6 +609,8 @@ describe("a clean verdict carried over dev merges", () => {
     // RISA-2763 (s697): the map carried in every project, not only one whose trunk has one.
     it("carries a commit changing only the context map only once the trunk has a map", () => {
       const MAP = "docs/context-map.json";
+      // The path is spelled, not imported: land's tests stub context-map.mjs as the check.
+      expect(CONTEXT_MAP).toBe(MAP_PATH);
       mkdirSync(join(repo, "docs"), { recursive: true });
       const head = commit({ [MAP]: lines(1) }, "a map of its own");
       const json = pr(head, [reviewed, "completed"]);
