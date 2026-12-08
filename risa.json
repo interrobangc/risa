@@ -25,6 +25,9 @@
     "principles": {
       "additions": "docs/principles.md"
     },
+    "slice-rules": {
+      "additions": "docs/slice-rules.md"
+    },
     "backlog": {
       "additions": "docs/backlog.md",
       "context": {
