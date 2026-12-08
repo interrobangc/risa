@@ -22,7 +22,7 @@
 # (emptied) once it is; a store that fails or takes over 20 s warns once and the
 # hand-off goes on with the local file. Nothing here reads a brief from the store.
 # A slice's --brief is put the same way before its start and dropped once the start
-# succeeded; a failed start keeps both copies for --restart (slice-session.mjs reads
+# succeeded; a failed start keeps both copies for --restart (sessions/slice-session.ts reads
 # the local draft, else the store's copy, on any machine).
 # A backlog-<name> whose record has role researcher (session-roles, RISA-2082) reopens
 # the same way with --role researcher and the researcher prompt (prompt.sh researcher
@@ -64,7 +64,7 @@
 # that fails clears rotating and exits 1, naming it. Any other kind is refused.
 # A headless slice (RISA-912: rotate --self from its own session, run detached)
 # needs its live headless record of kind slice at that pid. Step 2 is the
-# headless stop as above; step 3 is `slice-session.mjs start <topic> <n>
+# headless stop as above; step 3 is `sessions/slice-session.ts start <topic> <n>
 # --continue [--brief <file>]` in its worktree: a fresh headless session, the
 # brief leading its prompt (deleted once it started). A start that fails clears
 # rotating and leaves its reason in the refusal file, as a refusal before step 1
@@ -243,7 +243,7 @@ if [[ $kind == slice ]]; then
   stored=""
   [[ -z $brief ]] || ! (cd "$main" && put_brief) || stored=1
   code=0
-  out=$(node "$bin/slice-session.mjs" start "$topic" "$slice_n" --continue ${brief:+--brief "$brief"} 2>&1) || code=$?
+  out=$(node "$bin/sessions/slice-session.ts" start "$topic" "$slice_n" --continue ${brief:+--brief "$brief"} 2>&1) || code=$?
   [[ -z $out ]] || echo "$out"
   if ((code == 0)); then
     [[ -z $brief ]] || rm -f "$brief"

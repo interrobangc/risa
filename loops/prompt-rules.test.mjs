@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { headlessPrompt } from "./slice-session.mjs";
+import { headlessPrompt } from "./sessions/slice-session.ts";
 
 // The orchestrator's rules, in every variant the prompt record renders: two from shared.sh, rendered into it.
 const ORCHESTRATOR_KEPT = [

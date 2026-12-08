@@ -42,7 +42,7 @@ import { isMain } from "../is-main.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { loadMachineConfig } from "../machine.mjs";
 import { isLive, parseEtime, readRecords } from "../sessions.mjs";
-import { isHeadless } from "../slice-session.mjs";
+import { isHeadless } from "../sessions/slice-session.ts";
 import { readHandoff } from "../slice-handoff.mjs";
 import { readBranchMerged } from "../sessions/slice-merged.ts";
 

@@ -13,7 +13,7 @@
 #   prompt.sh slice <topic> <n>        the prompt an orchestrator gives a slice agent
 #   prompt.sh slice <topic> <n> --continue   the same, for an agent picking up an interrupted slice
 #     (either refuses, exit 1, while slice-<topic>-<n>'s record is live and headless:
-#     slice-session.mjs live; that slice is its own session, RISA-912)
+#     sessions/slice-session.ts live; that slice is its own session, RISA-912)
 #   prompt.sh hotfix <name> ["<the fix>"]   a hotfix session in .loops/hotfix-<name> (prd hotfix prints it)
 #   prompt.sh backlog [--brief <file> | --no-brief | --guide [<task>]]   a backlog and inbox planning session in the main checkout (prd plan);
 #     it reads whether the dispatcher runs: then deciding what runs next is moving and holding rows.
@@ -33,13 +33,15 @@
 #   prompt.sh coordinator              the coordinator, in the main checkout: the mailbox, reports,
 #     self-healing, releases and row moves, every act reported; it never talks to the user
 #   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (skeptic.mjs; hard: Fable)
-#   prompt.sh skeptic design --topic <t> --evidence <file>   a design topic's plan review (a fresh Opus, never its planner)
+#   prompt.sh skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design row, else Opus)
+#   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
 # Where each part lives: this file only picks the kind's part and sources it,
 # so open just the one you change.
-#   prompts/shared.sh        default_rule, skeptic_rule, bye_line (every kind), report_rule
+#   prompts/shared.sh        default_rule (orchestrator, plan, coordinator), skeptic_rule (those
+#                            and tender), bye_line (orchestrator, plan, hotfix, backlog, recover), report_rule
 #                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
-#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender: RISA-1457),
+#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender, hotfix: RISA-1457),
 #                            watches_line (the exit path's waits, RISA-1708), tmp_rule
 #                            (report_rule's second line, and the backlog's: RISA-2522),
 #                            override_rule and role_brief (researcher, task),
@@ -77,7 +79,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, inbox, recover, tidy, tender, coordinator or skeptic}
+kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic}
 flavor_role="" flavor_name=""
 case $kind in
   backlog) [[ ${2:-} == --guide ]] || flavor_role=backlog flavor_name=${RISA_CAPTAIN:-} ;;
@@ -120,7 +122,7 @@ esac
 topic=${2:?topic}
 items=${*:3}
 # A headless slice is its own session: a second agent on its worktree would fight it (RISA-912).
-if [[ $kind == slice && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/slice-session.mjs" live "$topic" "$3" 2>/dev/null; then
+if [[ $kind == slice && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/sessions/slice-session.ts" live "$topic" "$3" 2>/dev/null; then
   echo "slice $3 runs headless as slice-$topic-$3: spawn no agent; its hand-off comes through risa watch" >&2
   exit 1
 fi
@@ -135,5 +137,5 @@ case $kind in
     # shellcheck disable=SC1090
     source "$prompts/$kind.sh"
     ;;
-  *) echo "kind must be orchestrator, plan, slice, hotfix, backlog or recover" >&2; exit 1 ;;
+  *) echo "kind must be orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic" >&2; exit 1 ;;
 esac
