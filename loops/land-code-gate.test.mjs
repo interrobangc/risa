@@ -249,9 +249,12 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
 
   // RISA-2804: a crash (exit 2 or more) was read as a refusal, and at the queue entry its
   // stderr was folded into the no-go line. A stub land-skeptic.ts answers `check` and
-  // `code`: a go on GO_TIP, else STUB_RC with a line on each stream.
+  // `code`: a go on GO_TIP, else STUB_RC with a line on each stream (a crash's or, on a
+  // no-go, a warning, which passes through).
   describe("a land-skeptic.ts that crashes or refuses", () => {
     const CRASH = "Error: the stub's stack line";
+    // A no-go's stderr (codex-review's unloaded-config warning, say) passes through as is.
+    const WARNING = "warning: the stub's config didn't load";
     const stub = (goTip = "") =>
       writeFileSync(
         join(repo, "loops", "landing", "land-skeptic.ts"),
@@ -260,7 +263,7 @@ const tip = rest[rest.indexOf("--tip") + 1];
 if (cmd === "code" && tip === ${JSON.stringify(goTip)}) { console.log("code review: go on the stub's tip"); process.exit(0); }
 if (cmd !== "code" && cmd !== "check") process.exit(0);
 console.log("the stub's no-go");
-console.error(${JSON.stringify(CRASH)});
+console.error(process.env.STUB_RC === "1" ? ${JSON.stringify(WARNING)} : ${JSON.stringify(CRASH)});
 process.exit(Number(process.env.STUB_RC));
 `,
       );
@@ -278,7 +281,8 @@ process.exit(Number(process.env.STUB_RC));
         expect(r.stderr).not.toContain("refused");
       } else {
         expect(r.stderr).toContain("--force refused: the stub's no-go");
-        expect(r.stderr).not.toContain(CRASH);
+        expect(r.stderr).toContain(WARNING);
+        expect(r.stderr).not.toContain("stderr: ");
       }
     });
 
@@ -300,7 +304,8 @@ process.exit(Number(process.env.STUB_RC));
         expect(r.stderr).toContain(
           "its code review won't carry to the synced tip: the stub's no-go once synced",
         );
-        expect(r.stderr).not.toContain(CRASH);
+        expect(r.stderr).toContain(WARNING);
+        expect(r.stderr).not.toContain("stderr: ");
       }
     });
   });
