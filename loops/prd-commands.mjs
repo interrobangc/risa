@@ -29,6 +29,9 @@ export const ROUTE_FILES = [
   // the glue's shared base and the checkout commands' module (ddd-command-router-1-3-2)
   "loops/arms-base.ts",
   "loops/arms-checkout.ts",
+  // the session-start commands' modules (ddd-command-router-1-3-3)
+  "loops/sessions/start-arms.ts",
+  "loops/sessions/hotfix-arm.ts",
 ];
 /**
  * The help-text module (ddd-command-router-1-2): prd.sh's usage text, word for word, as
