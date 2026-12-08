@@ -32,7 +32,7 @@ import { dispatcherRunning } from "./lander.ts";
 import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../machine.mjs";
 import { runLogPath } from "../run-log.mjs";
 import { readHandoff } from "../slice-handoff.mjs";
-import { isHeadless } from "../slice-session.mjs";
+import { isHeadless } from "../sessions/slice-session.ts";
 import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";
 
 export const steps = {};

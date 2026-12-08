@@ -17,15 +17,15 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { stubHookConfig } from "./config-fixture.mjs";
-import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { stubHookConfig } from "../config-fixture.mjs";
+import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
+import { BASE, scaledWait } from "../test-limits.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 
 describe("the pure parts", () => {
   it("headlessPrompt puts the brief first, the slice prompt, then the addendum with the marker for n", () => {
@@ -106,7 +106,7 @@ if (a[0] === "--bg") {
 }
 `;
 
-describe("new.sh slice and slice-session.mjs", () => {
+describe("new.sh slice and slice-session.ts", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let loops;
@@ -129,7 +129,7 @@ describe("new.sh slice and slice-session.mjs", () => {
   const newSh = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ extra = {}) =>
     run("bash", [join(main, "loops/new.sh"), ...args], extra);
   const launcher = (/** @type {string[]} */ args) =>
-    run("node", [join(main, "loops/slice-session.mjs"), ...args]);
+    run("node", [join(main, "loops/sessions/slice-session.ts"), ...args]);
   const calls = () =>
     existsSync(join(state, "calls"))
       ? readFileSync(join(state, "calls"), "utf8")
