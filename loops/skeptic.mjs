@@ -13,7 +13,10 @@
 //          [--tip <full sha> --round 1|2 --findings <file>] code (go, blockers: --findings, the
 //                                                          skeptic's answer, every finding line kept;
 //                                                          override: --tip, its why naming the urgent
-//                                                          item's backlog id)
+//                                                          item's backlog id; each blocker names its
+//                                                          slice when the brief listed slices, and a
+//                                                          blockers record prints each one's slice and
+//                                                          model, then a --redo line per Sonnet slice)
 //          [--topic <t>] [--session <s>]                    prints the id
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
@@ -47,6 +50,8 @@ import {
   SkepticError,
   codeBriefRefusal,
   codeRoundRefusal,
+  codeSlices,
+  blockerLines,
   formatRecords,
   listRecords,
   parseFindings,
@@ -143,6 +148,8 @@ function record(argv) {
   if (opts.kind === "code" && (opts.verdict === "go" || opts.verdict === "blockers") && opts.findings == null)
     fail("a code go or blockers records the skeptic's whole answer: --findings <its file>; nothing recorded");
   const findings = opts.findings == null ? null : parseFindings(readAnswer(opts.findings));
+  // The slices the code brief listed, each with its model: a blocker names one (RISA-2117).
+  const listed = findings && topic && opts.tip ? briefSlices(topic, opts.tip).shown : [];
   const r = recordVerdict(dirOf(), {
     kind: opts.kind,
     verdict: opts.verdict,
@@ -161,8 +168,11 @@ function record(argv) {
     round,
     pass: opts.pass != null ? Number(opts.pass) : null,
     findings,
+    slices: listed.length ? listed.map((sl) => sl.n) : null,
   });
   console.log(r.id);
+  if (r.kind === "code" && r.verdict === "blockers")
+    for (const line of blockerLines(r.findings, listed, r.topic)) console.log(line);
 }
 
 /** The skeptic's answer file, or a failure naming it. @param {string} file */
@@ -202,6 +212,26 @@ const gitOut = (repo, ...args) => {
   return r.status === 0 ? r.stdout : null;
 };
 
+/** The trunk's ref in REPO: the local branch, else its origin copy, else undefined. */
+const trunkRef = (repo, trunk) =>
+  [trunk, `origin/${trunk}`].find((ref) => gitOut(repo, "rev-parse", "--verify", "-q", ref) != null);
+
+/**
+ * The merges' subjects in base..tip, which pick the slices a code brief inlines (RISA-2808);
+ * null when git can't read them, and the brief says so.
+ */
+const mergeSubjectsOf = (repo, base, tip) => {
+  const merges = base == null ? null : gitOut(repo, "log", "--merges", "--format=%s", `${base}..${tip}`);
+  return merges == null ? null : merges.split("\n").filter(Boolean);
+};
+
+/** The slices TOPIC's code brief at TIP lists, each with its model (codeSlices). */
+const briefSlices = (topic, tip) => {
+  const repo = repoHere();
+  const base = trunkRef(repo, loadConfig().config.branches.trunk);
+  return codeSlices(planOf(topic, "plan", tip), topic, mergeSubjectsOf(repo, base, tip));
+};
+
 /**
  * A code brief's own part: the round checked against the tip's, a third round-2 refused,
  * and the diff's --stat from the trunk (the local trunk branch, else its origin copy).
@@ -219,15 +249,10 @@ function codePart(opts, config) {
     if (third) fail(third);
   }
   const trunk = config.branches.trunk;
-  const base = [trunk, `origin/${trunk}`].find(
-    (ref) => gitOut(repo, "rev-parse", "--verify", "-q", ref) != null,
-  );
+  const base = trunkRef(repo, trunk);
   const diffStat = base == null ? null : gitOut(repo, "diff", "--stat", `${base}...${opts.tip}`);
   if (diffStat == null) fail(`can't read git diff --stat ${trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
-  // The merges' subjects pick the slices the brief inlines (RISA-2808); null when git
-  // can't read them, and the brief says so.
-  const merges = gitOut(repo, "log", "--merges", "--format=%s", `${base}..${opts.tip}`);
-  const mergeSubjects = merges == null ? null : merges.split("\n").filter(Boolean);
+  const mergeSubjects = mergeSubjectsOf(repo, base, opts.tip);
   // The running topics' hot files, for the slice rules' code checks (RISA-2117).
   const hot = runningTopics(repo, opts.topic);
   return { tip: opts.tip, round: Number(opts.round), diffStat, mergeSubjects, hot };
