@@ -353,16 +353,25 @@ quarantined() {
 }
 # all_tests: the repo's tracked test files, one per line.
 all_tests() { git -C "$top" ls-files -- '*.test.*' '*.spec.*'; }
-# unit_tier: the project's unit tier, the test files its ci/test-times.json times
-# that exist here, browser tests left out, one per line (RISA-2799); false with
-# no readable table.
+# unit_tier: the project's unit tier, the test files its durations table
+# (TABLE_FILE, read by readTableFiles in dispatch/load-gate.mjs) times that exist
+# here, browser tests left out, one per line (RISA-2799); with no readable table,
+# one line on stderr saying why, and false.
 unit_tier() {
-  (cd "$top" && node -e '
-    const { existsSync, readFileSync } = require("node:fs");
-    const files = JSON.parse(readFileSync("ci/test-times.json", "utf8")).files;
-    if (!files || typeof files !== "object") process.exit(1);
+  local gate
+  gate="$(cd "$here" && pwd)/dispatch/load-gate.mjs"
+  (cd "$top" && LOAD_GATE_MJS=$gate node --input-type=module -e '
+    import { existsSync } from "node:fs";
+    const { TABLE_FILE, readTableFiles } = await import(process.env.LOAD_GATE_MJS);
+    let files;
+    try {
+      files = readTableFiles(".");
+    } catch (e) {
+      console.error(`The durations table (${TABLE_FILE}) could not be read (${e.message}): the hook picks its own tests, so the check has no count of them.`);
+      process.exit(1);
+    }
     for (const f of Object.keys(files)) if (!/\.browser\./.test(f) && existsSync(f)) console.log(f);
-  ' 2> /dev/null)
+  ')
 }
 # related_tests FILE…: the test files commands.affectedTests would run, when it
 # runs `vitest related`: Vitest's list of those the changes since the merge base
