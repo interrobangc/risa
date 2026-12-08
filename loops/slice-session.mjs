@@ -15,9 +15,9 @@
 //       prd-<topic> record's configDir (one folder keeps SendMessage working
 //       between the orchestrator and the slice), else CLAUDE_CONFIG_DIR (or
 //       undefined: Claude Code's default)
-//   stampAccount(sessions, topic, n, { continuing, env })  the slice's record stamped
-//       with its orchestrator's account (account.mjs sliceAccount: the prd-<topic>
-//       record's, else the caller's CLAUDE_CONFIG_DIR's; RISA-2733), so session.sh's
+//   stampAccount(sessions, topic, n, { continuing, configDir, env })  the slice's record
+//       stamped with its orchestrator's account (account.mjs sliceAccount: the prd-<topic>
+//       record's account, else the one whose folder is configDirFor's; RISA-2733), so session.sh's
 //       claude-session opens it, and each --continue and --restart of it, on that folder
 //   handoffPath(main, topic, n)  <main>/.loops/.handoffs/<topic>/<n>.json
 //   isHeadless(record)         a record session.sh --headless wrote
@@ -119,8 +119,8 @@ export function configDirFor(records, topic, env) {
 
 /**
  * Stamps slice N of TOPIC's record in SESSIONS with its orchestrator's account (RISA-2733:
- * sliceAccount over the machine config's `accounts`, the prd-<topic> record and ENV's
- * CLAUDE_CONFIG_DIR), so session.sh's claude-session (host.mjs claudeChoiceFor, the
+ * sliceAccount over the machine config's `accounts`, the prd-<topic> record and CONFIGDIR,
+ * the folder configDirFor chose, by default over SESSIONS' records and ENV), so session.sh's claude-session (host.mjs claudeChoiceFor, the
  * record's `account`) opens it, and every --continue and --restart of it, on that account,
  * not the current one. A fresh start (not CONTINUING) whose orchestrator names none drops
  * an old stamp; a --continue keeps it. A machine config that doesn't load stamps nothing.
@@ -128,10 +128,15 @@ export function configDirFor(records, topic, env) {
  * Code's default; undefined: none stamped) and whether it made the record (a failed start
  * removes it).
  * @param {string} sessions @param {string} topic @param {number | string} n
- * @param {{ continuing: boolean, env?: Record<string, string | undefined> }} opts
+ * @param {{ continuing: boolean, configDir?: string, env?: Record<string, string | undefined> }} opts
  * @returns {{ dir: string | null | undefined, made: boolean }}
  */
-export function stampAccount(sessions, topic, n, { continuing, env = process.env }) {
+export function stampAccount(
+  sessions,
+  topic,
+  n,
+  { continuing, env = process.env, configDir = configDirFor(readRecords(sessions), topic, env) },
+) {
   let accounts = [];
   try {
     accounts = accountsOf(loadMachineConfig({ env }));
@@ -140,7 +145,7 @@ export function stampAccount(sessions, topic, n, { continuing, env = process.env
   }
   const name = recordName(topic, n);
   const made = !readRecord(sessions, name);
-  const account = sliceAccount({ accounts, prd: readRecord(sessions, `prd-${topic}`), env });
+  const account = sliceAccount({ accounts, prd: readRecord(sessions, `prd-${topic}`), dir: configDir, env });
   if (account) {
     writeRecord(sessions, name, {
       kind: "slice",
@@ -335,7 +340,7 @@ function start(
   const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
   delete env.RISA_SLICE_WAITED;
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
-  const stamp = stampAccount(w.sessions, topic, n, { continuing: opts.continuing });
+  const stamp = stampAccount(w.sessions, topic, n, { continuing: opts.continuing, configDir });
   if (stamp.dir) env.CLAUDE_CONFIG_DIR = stamp.dir;
   else if (stamp.dir === null) delete env.CLAUDE_CONFIG_DIR;
   const r = spawnSync(
