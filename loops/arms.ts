@@ -171,7 +171,7 @@ const slice: Command = (_word, args, h, start) => {
 };
 
 /** The model the hint's orchestrator runs on (prd.sh's `agent_model`). */
-const AGENT_MODEL = "opus";
+export const AGENT_MODEL = "opus";
 
 /**
  * start: the topic as typed first, `--by-user` taken out, the work switch; the topic's
