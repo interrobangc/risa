@@ -5,7 +5,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { markLanded } from "./landing/land-skeptic.ts";
-import { codeBriefRefusal, codeRound, formatRecords, listRecords, recordVerdict } from "./skeptics.mjs";
+import {
+  codeBriefRefusal,
+  codeRound,
+  formatRecords,
+  listRecords,
+  parseFindings,
+  recordVerdict,
+} from "./skeptics.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic.mjs");
@@ -36,6 +43,25 @@ describe("the code record", () => {
     expect(code()).toMatchObject({ kind: "code", verdict: "go", tip: TIP, round: 1 });
     expect(code({ verdict: "blockers", round: 2 })).toMatchObject({ verdict: "blockers", round: 2 });
     expect(formatRecords(listRecords(dir))).toContain("code round 2 @aaaaaaa: blockers");
+  });
+
+  it("keeps every finding of the answer and counts them, a go with no blocker (RISA-2748)", () => {
+    const answer = [
+      "go",
+      "holds up",
+      "follow-up loops/a.mjs:3 FIRST",
+      "- **follow-up:** `loops/b.mjs:9` SECOND",
+      "test-pruning loops/a.test.mjs:1 shrink it",
+    ].join("\n");
+    const findings = parseFindings(answer);
+    expect(findings.map((f) => f.what)).toEqual(["FIRST", "SECOND", "shrink it"]);
+    expect(findings[1].where).toBe("loops/b.mjs:9");
+    expect(code({ findings }).findings).toHaveLength(3);
+    expect(formatRecords(listRecords(dir))).toContain("@aaaaaaa (2 follow-ups, 1 test-pruning): go");
+    const blocker = parseFindings("blocker loops/c.mjs:4 swallowed failure");
+    expect(() => code({ findings: blocker })).toThrow(/record blockers/);
+    expect(() => code({ verdict: "blockers", findings: findings })).toThrow(/at least one blocker/);
+    expect(code({ verdict: "blockers", findings: blocker }).findings).toEqual(blocker);
   });
 
   it.each([
@@ -96,7 +122,7 @@ describe("rounds and the brief, in a repo", () => {
       evidence("diff: /tmp/w.diff\n"),
       ...more,
     );
-  const record = (tip, round, verdict = "go") =>
+  const record = (tip, round, verdict = "go", answer = evidence(`${verdict}\nw\n`)) =>
     run(
       "record",
       "--kind",
@@ -111,6 +137,7 @@ describe("rounds and the brief, in a repo", () => {
       tip,
       "--round",
       String(round),
+      ...(answer ? ["--findings", answer] : []),
     );
 
   let repo, wave1, fix, wave2;
@@ -131,7 +158,7 @@ describe("rounds and the brief, in a repo", () => {
     );
     writeFileSync(
       join(repo, "plans/t-plan.md"),
-      "# Plan: t\n\n## Slice 1: SLICE-ONE-HEADING\n\nbody\n\n## Slice 2: SLICE-TWO-HEADING\n",
+      "# Plan: t\n\nPLAN-INTRO\n\n## Slice 1: SLICE-ONE-HEADING\n\nAcceptance: SLICE-ONE-ACCEPTANCE\n\n## Notes\n\nPLAN-NOTES\n\n## Slice 2: SLICE-TWO-HEADING\n",
     );
     writeFileSync(
       join(repo, "plans/t-prd.md"),
@@ -158,6 +185,15 @@ describe("rounds and the brief, in a repo", () => {
     expect(brief(fix, 2).code).toBe(0);
   });
 
+  it("record --findings keeps every finding line; a code go without it records nothing (RISA-2748)", () => {
+    const missing = record(wave1, 1, "go", null);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toMatch(/--findings/);
+    const answer = evidence("blockers\nwhy\nblocker loops/x.mjs:1 ONE\nfollow-up loops/y.mjs:2 TWO\n");
+    expect(record(wave1, 1, "blockers", answer).code).toBe(0);
+    expect(listRecords(dir)[0].findings.map((f) => f.level)).toEqual(["blocker", "follow-up"]);
+  });
+
   it("the next wave's tip after the topic lands is round 1", () => {
     code({ tip: wave1, round: 1 });
     expect(codeRound(dir, "t", wave2, repo)).toBe(2);
@@ -178,7 +214,7 @@ describe("rounds and the brief, in a repo", () => {
     expect(brief(wave2, 1).code).toBe(0);
   });
 
-  it("the brief carries the card, the slice headings, the diff stat, the closed list and at most 10 hints", () => {
+  it("the brief carries the card, the slice sections whole, the diff stat, the closed list and at most 10 hints", () => {
     const hints = Array.from({ length: 11 }, (_, i) => `hint: loops/f${i + 1}.mjs:${i + 1} a reason`).join(
       "\n",
     );
@@ -190,6 +226,10 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).toContain("CARD-PROMISE");
     expect(r.out).toContain("## Slice 1: SLICE-ONE-HEADING");
     expect(r.out).toContain("## Slice 2: SLICE-TWO-HEADING");
+    expect(r.out).toContain("SLICE-ONE-ACCEPTANCE");
+    expect(r.out).not.toContain("PLAN-NOTES");
+    expect(r.out).not.toContain("PLAN-INTRO");
+    expect(r.out).toContain("rule 7 (fail loudly");
     expect(r.out).toContain("wave1.txt");
     expect(r.out).toContain("Over-testing minutiae");
     expect(r.out).toContain("loops/f10.mjs:10");
