@@ -515,6 +515,32 @@ describe("a clean verdict carried over dev merges", () => {
       expect(go(code)).toMatch(/changes a\.mjs, not only docs$/);
     });
 
+    // RISA-2686 (m1652): sync took only main's CI lists, and land asked a round-2 code review.
+    it("carries the code skeptic's go over sync taking dev's CI lists, not over a list edit with a .mjs file", () => {
+      const LIST = "ci/quarantine.txt";
+      const go = (head) =>
+        carryRefusal(repo, "dev", reviewed, head, withTestTimes(docs), { overlap: true, lists: [LIST] });
+      mkdirSync(join(repo, "ci"), { recursive: true });
+      const devList = (text) => {
+        git("checkout", "-q", "dev");
+        commit({ [LIST]: text }, "quarantine");
+        git("checkout", "-q", "prd/x");
+      };
+      // sync's "take dev's CI lists": a commit of the branch's own, dev's copy of the list.
+      devList("a.test.mjs\tflaky\tRISA-1\n");
+      git("checkout", "dev", "--", LIST);
+      const take = commit({}, "take dev's CI lists");
+      expect(go(take)).toBeNull();
+      // Dev moves the list again; sync's merge takes dev's side where merge-tree conflicts.
+      devList("b.test.mjs\tflaky\tRISA-2\n");
+      expect(() => git("merge", "-q", "--no-ff", "--no-commit", "dev")).toThrow();
+      git("checkout", "dev", "--", LIST);
+      const merge = commit({}, "merge dev (CI lists)");
+      expect(go(merge)).toBeNull();
+      const mixed = commit({ [LIST]: "c.test.mjs\tflaky\tRISA-3\n", "a.mjs": "x\n" }, "list and code");
+      expect(go(mixed)).toMatch(/changes a\.mjs and 1 more, not only docs$/);
+    });
+
     it("isn't clean when a code file changed since too", () => {
       planCommit();
       const head = commit({ "mine.txt": lines(1, 5) }, "more work");

@@ -4,7 +4,9 @@
 // worktree's own; the tool lives outside the project, B-846, RISA-972), ARGs after it. A hook prints facts as key=value lines and exits non-zero on failure.
 //
 //   runHook(name, args, { env })   { status, ok, out, err }: status 127 when the
-//                                  config sets no such hook
+//                                  config sets no such hook; a hook killed by a signal
+//                                  is 128 + its number, as bash reports it, and one that
+//                                  couldn't start 125 (never 1, a docBudget breach: RISA-2683)
 //   startHook(name, args, { env, onStart })   the same, as a promise, the hook in a child
 //                                  whose pid onStart gets before the hook's command runs
 //                                  (it waits for a line on stdin first: a caller that dies
@@ -15,6 +17,7 @@
 //   fact(key, out)                 a key's value, the last when there are several
 //   factList(key, out)             every value of a repeated key (volume=, orphan=)
 import { spawn, spawnSync } from "node:child_process";
+import { constants } from "node:os";
 import { loadConfig } from "./config.mjs";
 
 /**
@@ -56,8 +59,14 @@ export function runHook(name, args = [], { env = process.env } = {}) {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const status = r.status ?? 1;
-  return { status, ok: status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+  // A signal (or a spawn that failed) is a hook that didn't run, never a hook's own 1 (RISA-2683).
+  const status = r.status ?? (r.signal ? 128 + (constants.signals[r.signal] ?? 0) : 125);
+  return {
+    status,
+    ok: status === 0,
+    out: (r.stdout ?? "").trim(),
+    err: (r.stderr ?? r.error?.message ?? "").trim(),
+  };
 }
 
 /**

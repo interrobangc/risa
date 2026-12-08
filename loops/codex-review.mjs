@@ -53,6 +53,7 @@
 //     clean verdict may carry over dev merges.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { getValue, loadConfig } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 import { rebuildChangelog } from "./sync-changelog.mjs";
 
@@ -288,6 +289,27 @@ export const withTestTimes = (docs) => `(?:${docs})|^${TEST_TIMES.replace(/[.]/g
 
 const short = (sha) => (sha ? sha.slice(0, 7) : "none");
 
+/** The config keys naming CI's lists, the trunk's to own (sync takes them: arms-checkout's sync). */
+export const CI_LIST_KEYS = Object.freeze(["paths.brakeList", "paths.quarantine"]);
+
+/**
+ * CI's lists in CONFIG (the loaded one by default): the files a sync takes from the
+ * trunk. A commit or merge taking only these (the trunk's copy), docs and the
+ * durations table carries a review (RISA-2686). None when no config loads.
+ * @returns {string[]}
+ */
+export function ciListPaths(config) {
+  try {
+    const c = config ?? loadConfig().config;
+    return CI_LIST_KEYS.flatMap((key) => {
+      const v = getValue(c, key).value;
+      return typeof v === "string" && v ? [v] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Why a clean verdict on reviewedSha does not carry to headSha, or null when
  * it does (the three rules in the header). repo is a checkout that has both
@@ -300,16 +322,17 @@ const short = (sha) => (sha ? sha.slice(0, 7) : "none");
  * code skeptic's go carries so across land's sync at the queue head (RISA-2606);
  * Codex's verdict keeps rule 3.
  */
-export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap = false } = {}) {
-  return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap).why;
+export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap = false, lists } = {}) {
+  return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap, lists).why;
 }
 
 /**
  * A merge's tree as sync-changelog.mjs leaves it: merge-tree's, with
  * CHANGELOG.md rebuilt (rebuildChangelog) when that is the only file that
- * differs. True when the merge commit's tree is merge-tree's, or is that.
+ * differs. True when the merge commit's tree is merge-tree's, or is that; a CI
+ * list (takenFrom) may differ from merge-tree's where the merge took theirs' copy.
  */
-function plainMerge(git, run, sha, ours, theirs) {
+function plainMerge(git, run, sha, ours, theirs, lists = new Set()) {
   let tree;
   try {
     tree = git("merge-tree", "--write-tree", ours, theirs).split("\n")[0];
@@ -320,7 +343,17 @@ function plainMerge(git, run, sha, ours, theirs) {
   }
   const mine = git("rev-parse", `${sha}^{tree}`);
   if (tree === mine) return true;
-  const differ = run(["diff", "--name-only", "--no-renames", "-z", tree, mine]).split("\0").filter(Boolean);
+  const blob = (rev, file) => {
+    try {
+      return git("rev-parse", "-q", "--verify", `${rev}:${file}`);
+    } catch {
+      return "";
+    }
+  };
+  const differ = run(["diff", "--name-only", "--no-renames", "-z", tree, mine])
+    .split("\0")
+    .filter((file) => file && !(lists.has(file) && blob(sha, file) === blob(theirs, file)));
+  if (!differ.length) return true;
   if (differ.length !== 1 || differ[0] !== CHANGELOG) return false;
   const show = (rev) => {
     try {
@@ -339,10 +372,14 @@ function plainMerge(git, run, sha, ours, theirs) {
 const CHANGELOG = "CHANGELOG.md";
 
 /**
- * carryRefusal's answer, { why, merges, docs }: why is the refusal or null;
- * merges and docs count the plain trunk merges and docs-only commits since.
+ * carryRefusal's answer, { why, merges, docs, lists }: why is the refusal or null;
+ * merges and docs count the plain trunk merges and docs-only commits since; lists
+ * names the CI lists (LISTS: ciListPaths) taken from the trunk since. A commit's
+ * list counts as taken when its copy is one the trunk had since the commit's
+ * merge base with it (lib.sh's trunk_list_taken); a list the branch edited itself
+ * is code.
  */
-function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false) {
+function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false, lists = ciListPaths()) {
   const run = (args, input) =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
@@ -359,12 +396,28 @@ function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false) {
       return false;
     }
   };
-  const counts = { merges: 0, docs: 0 };
-  const refuse = (why) => ({ why, ...counts });
+  const counts = { merges: 0, docs: 0, lists: /** @type {string[]} */ ([]) };
+  const refuse = (why) => ({ why, ...counts, lists: [...new Set(counts.lists)] });
+  const listSet = new Set(lists);
+  const blob = (rev, file) =>
+    ok("cat-file", "-e", `${rev}:${file}`) ? git("rev-parse", `${rev}:${file}`) : "";
+  /** FILE at SHA is a CI list in a copy the trunk had since their merge base. */
+  const taken = (sha, file) => {
+    if (!listSet.has(file)) return false;
+    const mine = blob(sha, file);
+    const base = git("merge-base", sha, trunk);
+    if (mine === blob(base, file)) return true;
+    return git("rev-list", `${base}..${trunk}`, "--", file)
+      .split("\n")
+      .filter(Boolean)
+      .some((c) => blob(c, file) === mine);
+  };
   const some = (files) => `${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
   try {
     const rule = docs ? new RegExp(docs) : null;
     const code = (file) => !rule?.test(file);
+    // A file of the PR's own diff at TIP that is code: not docs, nor a CI list taken from the trunk.
+    const ownCode = (tip) => (file) => code(file) && !taken(tip, file);
     for (const rev of [reviewedSha, headSha, trunk])
       if (!ok("cat-file", "-e", `${rev}^{commit}`))
         return refuse(`${rev === trunk ? rev : short(rev)} isn't in this checkout`);
@@ -380,27 +433,32 @@ function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false) {
       .map((line) => line.split(" "));
     if (!since.length) return refuse("no commits of the branch's own since the review");
     for (const [sha, ...parents] of since) {
-      if (rule && parents.length === 1) {
-        const other = names(parents[0], sha).filter(code);
+      if ((rule || listSet.size) && parents.length === 1) {
+        const changed = names(parents[0], sha);
+        const other = changed.filter(code).filter((file) => !taken(sha, file));
         if (other.length)
-          return refuse(`${short(sha)} isn't a merge of ${trunk}, and changes ${some(other)}, not only docs`);
+          return refuse(
+            `${short(sha)} isn't a merge of ${trunk}${rule ? `, and changes ${some(other)}, not only docs` : ""}`,
+          );
+        counts.lists.push(...changed.filter((file) => listSet.has(file)));
         counts.docs++;
         continue;
       }
       if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", parents[1], trunk))
         return refuse(`${short(sha)} isn't a merge of ${trunk}`);
-      if (!plainMerge(git, run, sha, parents[0], parents[1]))
+      if (!plainMerge(git, run, sha, parents[0], parents[1], listSet))
         return refuse(
           `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`,
         );
+      counts.lists.push(...names(parents[0], sha).filter((file) => listSet.has(file)));
       counts.merges++;
     }
 
     // 2. The PR's own diff (with docs, its code files') is the reviewed one.
     const baseWas = git("merge-base", trunk, reviewedSha);
     const baseNow = git("merge-base", trunk, headSha);
-    const ownWas = names(baseWas, reviewedSha).filter(code);
-    const ownNow = names(baseNow, headSha).filter(code);
+    const ownWas = names(baseWas, reviewedSha).filter(ownCode(reviewedSha));
+    const ownNow = names(baseNow, headSha).filter(ownCode(headSha));
     const own = new Set([...ownWas, ...ownNow]);
     const paths = rule ? ["--", ...[...own].map((f) => `:(literal)${f}`)] : [];
     const patchId = (base, tip) =>
@@ -481,6 +539,8 @@ export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   }
   if (why) return { ...v, notCarried: why };
   const clean = { ...v, state: "clean", findings: [], carriedFrom: v.reviewedSha, carriedOver: over };
+  // The CI lists the carry took from the trunk, named in the line (RISA-2686).
+  if (!why && seen.lists.length && !seen.why) clean.carriedLists = seen.lists;
   delete clean.outOfCreditsAt;
   return clean;
 }
@@ -490,6 +550,8 @@ export function verdictLine(v) {
   switch (v.state) {
     case "clean":
       if (!v.carriedFrom) return `codex: clean on ${short(v.headSha)}`;
+      if (v.carriedLists?.length)
+        return `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges, docs and the trunk's CI lists (${v.carriedLists.join(", ")}) since, the PR's code diff unchanged)`;
       if (v.carriedOver === "mixed")
         return `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges and docs commits since, the PR's code diff unchanged)`;
       return v.carriedOver === "docs"

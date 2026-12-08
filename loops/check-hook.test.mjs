@@ -591,11 +591,16 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     try {
       const list = { STUB_LIST: "src/y.test.mjs,src/z.test.mjs" };
       // Vitest's list of the tests the changes reach
-      expect(on("part/t/4", ["--files", "slice", base, "0"], list)).toMatchObject({
-        status: 0,
-        out: "2\n",
-        ran: [],
-      });
+      // and, given RISA_CHECK_FILES_LIST, the paths counted, for check-run.sh to print (RISA-2688)
+      const listed = join(root, "files-list");
+      expect(
+        on("part/t/4", ["--files", "slice", base, "0"], { ...list, RISA_CHECK_FILES_LIST: listed }),
+      ).toMatchObject({ status: 0, out: "2\n", ran: [] });
+      expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual([
+        "src/y.test.mjs",
+        "src/z.test.mjs",
+      ]);
+      rmSync(listed);
       // and the test naming the changed script, once
       expect(on("part/t/5", ["--files", "slice", base, "0"], list).out).toBe("3\n");
       // and the Check file
@@ -1210,6 +1215,18 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     expect(r.status).toBe(3);
     expect(r.err).toContain("the config's docBudget hook) failed to run (exit 3)");
     expect(r.err).not.toContain("past its budget");
+  });
+
+  it("fails on a hook killed by a signal as a failed run, not a breach (RISA-2683)", () => {
+    setHook("kill -TERM $$;:");
+    try {
+      const r = on(1);
+      expect(r.step).toBe("budget");
+      expect(r.err).toContain("the config's docBudget hook) failed to run (exit 143)");
+      expect(r.err).not.toContain("past its budget");
+    } finally {
+      setHook("sh budget.sh");
+    }
   });
 
   it("runs no budget in a quick or full check, nor with no docBudget hook", () => {

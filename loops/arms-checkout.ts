@@ -151,6 +151,9 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
         .stdout ?? ""
     ).replace(/\n+$/, "");
   const steps = quiet(hook, ["--steps", ...hookArgs]);
+  // The counted test files' paths, for check-run.sh to print after the count (RISA-2688).
+  const listDir = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-check-files.`);
+  sub.RISA_CHECK_FILES_LIST = join(listDir, "list");
   const files = quiet(hook, ["--files", ...hookArgs]);
   const branch = run("git", ["branch", "--show-current"], dir, sub).out;
   const expect = quiet("node", [
@@ -184,6 +187,7 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
     },
     stdio: "inherit",
   });
+  rmSync(listDir, { recursive: true, force: true });
   return codeOf(r);
 }
 
