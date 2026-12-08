@@ -10,9 +10,11 @@ import { gitInit, withOldGit } from "./git-init.mjs";
 import {
   branchMergedInto,
   decide,
+  formatReading,
   nextState,
   parseUntil,
   planStates,
+  readBranchesMerged,
   readMarks,
   readingClock,
   settingsFrom,
@@ -327,6 +329,41 @@ describe("a slice's branch merged (RISA-2262)", () => {
     git("merge", "-q", "--no-ff", "-m", "merge slice 5", "slice/topic/5");
     git("checkout", "-q", "slice/topic/6");
     expect(branchMergedInto(dir, "topic")).toBe(false);
+  });
+});
+
+describe("a slice whose merge git couldn't read (RISA-2796)", () => {
+  it("names the slice and git's error, counted not merged; a clean read says nothing", () => {
+    const clean = realpathSync(testTempDir("watch-merge-read-"));
+    gitInit(["-q", "-b", "prd/topic", clean]);
+    const git = (...args) =>
+      runGroup("git", [
+        "-C",
+        clean,
+        "-c",
+        "user.email=loop@example.test",
+        "-c",
+        "user.name=Fixture",
+        ...args,
+      ]);
+    git("commit", "-q", "--allow-empty", "-m", "chore: start");
+    git("checkout", "-q", "-b", "slice/topic/4");
+    // No prd branch at all: git can't read the merge.
+    const broken = realpathSync(testTempDir("watch-merge-unread-"));
+    gitInit(["-q", "-b", "slice/topic/5", broken]);
+    const r = readBranchesMerged(
+      [
+        { n: "4", name: "topic-4", dir: clean },
+        { n: "5", name: "topic-5", dir: broken },
+      ],
+      "topic",
+    );
+    expect(r.merged).toEqual({ 4: false, 5: false });
+    expect(r.unread.map((u) => u.slice)).toEqual(["topic-5"]);
+    const text = formatReading({ topic: "topic", gapSeconds: null, workers: [], unread: r.unread });
+    const line = text.split("\n").find((l) => l.includes("topic-5"));
+    expect(line).toContain(r.unread[0].error);
+    expect(r.unread[0].error).not.toBe("");
   });
 });
 
