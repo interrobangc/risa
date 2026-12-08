@@ -11,6 +11,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { brakeNotice } from "../ci/blame.mjs";
+import { createNotice } from "./notices.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
 import { root, repo, config, queueFile, GH_CI, useLandRepo } from "./land-fixture.mjs";
@@ -223,5 +225,61 @@ describe("land.sh's tooling gate at tier none", () => {
     expect(ran()).toEqual([]);
     expect(runLog("land-tooling")).toEqual([]);
     expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+});
+
+// RISA-2842: with the queue live, a merge with the trunk that conflicts refuses at entry
+// (entry_conflicts); a live, unfixed dev-brake notice names the refusal first, as the
+// `sync --force` the conflict line asks for would hit it next. --fixes skips the brake.
+describe("land.sh's entry conflict on a live dev brake", () => {
+  const CONFLICT = "web/conflict.ts";
+  const conflicting = () => {
+    prdBranch({ [CONFLICT]: "mine\n" });
+    writeFileSync(join(repo, CONFLICT), "theirs\n");
+    git("add", "-A");
+    git("commit", "-qm", "a conflicting change");
+    git("push", "-q", "origin", "dev");
+  };
+  const braked = () =>
+    createNotice(join(root, "notices"), {
+      text: brakeNotice("B-9", { key: "k1", job: "unit", file: "web/x.test.ts", name: "fails" }),
+      session: "ci",
+      minutes: 60,
+    });
+  const refusedBy = (r, cause) => {
+    expect(r.status, out(r)).not.toBe(0);
+    expect(merges()).toEqual([]);
+    expect(entries()).toEqual([]);
+    expect(runLog("land-end").at(-1)).toMatchObject({ landed: false, cause });
+  };
+
+  it("refuses naming the brake", () => {
+    conflicting();
+    braked();
+    const r = land();
+    refusedBy(r, "brake");
+    expect(r.stderr).toContain("dev brake B-9");
+  });
+
+  it("with no brake, refuses on the conflict", () => {
+    conflicting();
+    const r = land();
+    refusedBy(r, "drift");
+    expect(r.stderr).toContain(CONFLICT);
+    expect(r.stderr).not.toContain("dev brake");
+  });
+
+  it("with --fixes the brake's item, the brake doesn't block: the conflict refuses", () => {
+    conflicting();
+    braked();
+    const r = runGroup("bash", ["loops/land.sh", ...ARGS, "--fixes", "B-9"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: env(),
+      limit: 90,
+    });
+    refusedBy(r, "drift");
+    expect(r.stderr).toContain(CONFLICT);
+    expect(r.stderr).not.toContain("dev brake");
   });
 });
