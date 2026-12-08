@@ -13,7 +13,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 - **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a newer release changed.
 - **Asks waits:** hub notices (60 s); files poll.
 - **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to coordinator (hub).
-- **Fixes lanes:** 3 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (lone item: `hotfix-urgent-<n>`; `--wave-go` forces a wave); idle end.
+- **Fixes lanes:** 3 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (lone: `hotfix-urgent-<n>`; `--wave-go --by --why`: a wave); idle end.
 - **Stuck watch:** one ask per stuck orchestrator: quiet 30m, unhandled action, notice unread 10 min.
 - **Fleet,** home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed lanes rotate/reopen/resume; offers.
 - **A start's account:** most headroom; dry: moves. **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); a gone unmarked pid: crashed.
