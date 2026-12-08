@@ -58,7 +58,12 @@ describe("the code record", () => {
     expect(findings[1].where).toBe("loops/b.mjs:9");
     expect(code({ findings }).findings).toHaveLength(3);
     expect(formatRecords(listRecords(dir))).toContain("@aaaaaaa (2 follow-ups, 1 test-pruning): go");
-    const blocker = parseFindings("blocker loops/c.mjs:4 swallowed failure");
+    const blocker = parseFindings(
+      "blockers\nblocker in the why line is not a finding\nblocker loops/c.mjs:4 swallowed failure",
+    );
+    expect(blocker).toHaveLength(1);
+    expect(parseFindings("go\nwhy\n1. follow-up loops/a.mjs:3 numbered")).toHaveLength(1);
+    expect(() => parseFindings("go\nwhy\nfollow-up loops/a.mjs:3")).toThrow(/don't read as/);
     expect(() => code({ findings: blocker })).toThrow(/record blockers/);
     expect(() => code({ verdict: "blockers", findings: findings })).toThrow(/at least one blocker/);
     expect(code({ verdict: "blockers", findings: blocker }).findings).toEqual(blocker);
@@ -158,7 +163,7 @@ describe("rounds and the brief, in a repo", () => {
     );
     writeFileSync(
       join(repo, "plans/t-plan.md"),
-      "# Plan: t\n\nPLAN-INTRO\n\n## Slice 1: SLICE-ONE-HEADING\n\nAcceptance: SLICE-ONE-ACCEPTANCE\n\n## Notes\n\nPLAN-NOTES\n\n## Slice 2: SLICE-TWO-HEADING\n",
+      "# Plan: t\n\nPLAN-INTRO\n\n## Slice 1: SLICE-ONE-HEADING\n\n```bash\n# a comment in a fence\n```\n\nAcceptance: SLICE-ONE-ACCEPTANCE\n\n## Notes\n\nPLAN-NOTES\n\n## Slice 2: SLICE-TWO-HEADING\n",
     );
     writeFileSync(
       join(repo, "plans/t-prd.md"),

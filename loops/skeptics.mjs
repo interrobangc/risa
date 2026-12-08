@@ -188,19 +188,34 @@ export const FINDING_LEVELS = ["blocker", "follow-up", "test-pruning"];
 
 /** @typedef {{ level: string, where: string, what: string }} Finding */
 
+/** A finding line's shape, as the brief asks for it. */
+const FINDING_LINE = `${FINDING_LEVELS.join("|")} <file:line> <what>`;
+
 /**
- * Every finding line of a code skeptic's answer (`blocker|follow-up|test-pruning <file:line> <what>`,
- * a list marker or bold allowed), in order. Pure. @param {string} answer @returns {Finding[]}
+ * Every finding line of a code skeptic's answer (FINDING_LINE, a list marker, a number or bold
+ * allowed), in order, after its verdict and why lines (the first two non-blank ones). Pure.
+ * @param {string} answer @returns {Finding[]}
  */
 export function parseFindings(answer) {
   const line = new RegExp(
-    `^\\s*(?:[-*]\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S+)\\s+(.*\\S)\\s*$`,
+    `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S+)\\s+(.*\\S)\\s*$`,
     "i",
   );
-  return answer.split("\n").flatMap((l) => {
+  const named = new RegExp(`^\\W*(?:\\d+[.)])?\\W*(?:${FINDING_LEVELS.join("|")})\\b`, "i");
+  const lines = answer
+    .split("\n")
+    .filter((l) => l.trim())
+    .slice(2)
+    .filter((l) => named.test(l));
+  const findings = lines.flatMap((l) => {
     const m = line.exec(l);
     return m ? [{ level: m[1].toLowerCase(), where: m[2].replace(/^`|`$/g, ""), what: m[3] }] : [];
   });
+  if (findings.length < lines.length)
+    throw new SkepticError(
+      `${lines.length - findings.length} finding line(s) don't read as \`${FINDING_LINE}\`: ${lines.find((l) => !line.test(l))?.trim()}`,
+    );
+  return findings;
 }
 
 /** Findings ride only on a code go or blockers, and agree with it: blockers lists one, a go none. */
@@ -930,13 +945,16 @@ The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second 
 
 /**
  * The plan's slice sections whole: each \`## Slice\` heading with its body (fields, stories,
- * what to build, acceptance criteria) up to the next level-1 or level-2 heading (RISA-2749).
+ * what to build, acceptance criteria) up to the next level-1 or level-2 heading outside a fence
+ * (RISA-2749).
  * @param {string} text
  */
 export function sliceSections(text) {
   let inSlice = false;
+  let fenced = false;
   const kept = text.split("\n").filter((l) => {
-    if (/^#{1,2} /.test(l)) inSlice = /^## Slice\b/.test(l);
+    if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
+    else if (!fenced && /^#{1,2} /.test(l)) inSlice = /^## Slice\b/.test(l);
     return inSlice;
   });
   return kept.join("\n").trim();
@@ -982,6 +1000,6 @@ ${capHints(evidence)}
 ${lastRound}
 ## Your answer
 
-The first line is the verdict and nothing else: \`${ANSWER.code}\`. Then one line per finding, every one you found: \`blocker|follow-up|test-pruning <file:line> <what>\`. The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
+The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`. The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
 `;
 }

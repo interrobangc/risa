@@ -139,7 +139,7 @@ function record(argv) {
   }
   const round = opts.kind === "code" && opts.round != null ? Number(opts.round) : null;
   if (opts.findings != null && opts.kind !== "code") fail("--findings is a code verdict's");
-  if (opts.kind === "code" && opts.verdict !== "override" && opts.findings == null)
+  if (opts.kind === "code" && (opts.verdict === "go" || opts.verdict === "blockers") && opts.findings == null)
     fail("a code go or blockers records the skeptic's whole answer: --findings <its file>; nothing recorded");
   const findings = opts.findings == null ? null : parseFindings(readAnswer(opts.findings));
   const r = recordVerdict(dirOf(), {
