@@ -94,7 +94,7 @@ function shellDir(): string {
   } catch {
     return pwd ?? "/";
   }
-  let real: string | null = null;
+  let real: string | null;
   try {
     real = pwd ? fs.realpathSync(pwd) : null;
   } catch {
@@ -183,7 +183,7 @@ if (gone.dir !== pwd) process.chdir(gone.dir);
 // any); nothing started. The configured names when the config loads, else the defaults.
 if (route.name === "help" || helpAsked(route, rest)) {
   const { BARE_WORD, DEFAULT_NAMES, commandUsage, namesOf, shortList } = await helpText();
-  let names = DEFAULT_NAMES;
+  let names: typeof DEFAULT_NAMES;
   try {
     names = namesOf(here(pwd, process.env));
   } catch {

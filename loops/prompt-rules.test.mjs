@@ -28,15 +28,16 @@ const ORCHESTRATOR_KEPT = [
 /**
  * The orchestrator variants the record renders: each one's arguments and its ceiling, the length
  * before the trim; direct-messaging's addresses and mail watch put it at the render's length.
- * Every ceiling here rose by 250 for the temp-files rule (shared.sh tmp_rule, RISA-2522).
+ * Every ceiling here rose by 250 for the temp-files rule (shared.sh tmp_rule, RISA-2522), and
+ * by 50 for the code review's general-purpose agent and its --findings record (RISA-2751).
  */
 const ORCHESTRATORS = [
-  [["T"], 21357],
-  [["T", "--auto"], 22020],
-  [["T", "--resume"], 23607],
-  [["T", "--resume", "--auto"], 24478],
-  [["fixes-x"], 22353],
-  [["fixes-x", "--auto"], 23028],
+  [["T"], 21407],
+  [["T", "--auto"], 22070],
+  [["T", "--resume"], 23657],
+  [["T", "--resume", "--auto"], 24528],
+  [["fixes-x"], 22403],
+  [["fixes-x", "--auto"], 23078],
 ];
 
 // The slice prompt's rules, in every variant the prompt record renders (ddd-command-router-1-5-2, slice 2).

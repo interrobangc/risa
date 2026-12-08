@@ -1,10 +1,29 @@
 import js from "@eslint/js";
 import globals from "globals";
+import { createRequire, stripTypeScriptTypes } from "node:module";
 import { KNOWN_EXCEPTIONS, plugin as risa } from "./loops/lint-rules.mjs";
 
-// No *.test.ts: the config has no TypeScript parser, so a .test.ts with type
-// syntax would fail lint with a parse error.
+// No *.test.ts: tests stay .mjs (AGENTS.md).
 const TEST_FILES = ["**/*.test.mjs"];
+
+// The .ts parser, with no new dependency: Node strips the types to whitespace
+// (tsconfig's erasableSyntaxOnly keeps every .ts strippable), so every position
+// holds, and ESLint's own espree parses what is left. A value import used only
+// as a type reads as unused, as verbatimModuleSyntax wants it (`import type`).
+const espree = createRequire(createRequire(import.meta.url).resolve("eslint"))("espree");
+const tsParser = {
+  meta: { name: "risa-strip-types" },
+  parse: (code, options) =>
+    espree.parse(stripTypeScriptTypes(code, { mode: "strip" }), {
+      ...options,
+      ecmaVersion: "latest",
+      sourceType: "module",
+      range: true,
+      loc: true,
+      comment: true,
+      tokens: true,
+    }),
+};
 
 export default [
   {
@@ -17,6 +36,7 @@ export default [
     ],
   },
   js.configs.recommended,
+  { files: ["**/*.ts"], languageOptions: { parser: tsParser } },
   {
     languageOptions: { globals: globals.node },
     rules: {

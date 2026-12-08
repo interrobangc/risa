@@ -25,15 +25,16 @@
 # RISA_CHECK_POLL (tests): the seconds between two readings of the command's
 # output and the clock, and between two looks at the tees after it (25 of them),
 # 0.2.
-# RISA_CHECK_STEPS: the steps COMMAND will run, comma-separated (prd.sh sets it
-# from check-hook.sh --steps); the budget learns only from runs of those steps.
-# Unset or empty: from runs of any steps.
-# RISA_CHECK_FILES: the count of test files COMMAND will run (prd.sh sets it
-# from check-hook.sh --files; RISA-1462): the budget grows to twice that many
-# at the past runs' seconds a test file, and the log's test files run take it
-# when the command reports none. Unset, empty or not a count: no --files.
-# RISA_CHECK_FILES_LIST: a file of those test files' paths, one per line (prd.sh
-# has check-hook.sh --files write it; RISA-2688): printed after the budget's line,
+# RISA_CHECK_STEPS: the steps COMMAND will run, comma-separated (arms-checkout.ts
+# sets it from check-hook.sh --steps); the budget learns only from runs of those
+# steps. Unset or empty: from runs of any steps.
+# RISA_CHECK_FILES: the count of test files COMMAND will run (arms-checkout.ts
+# sets it from check-hook.sh --files; RISA-1462): the budget grows to twice that
+# many at the past runs' seconds a test file, and the log's test files run take
+# it when the command reports none. Unset, empty or not a count: no --files.
+# RISA_CHECK_FILES_LIST: a file of those test files' paths, one per line
+# (arms-checkout.ts sets it and has check-hook.sh --files write it; RISA-2688;
+# unset when its temp folder can't be made): printed after the budget's line,
 # indented, the first RISA_CHECK_FILES_SHOWN (40) and "… and <n> more", so a
 # passing check says which tests it ran. Unset, missing or no count: none.
 # If check-budget.mjs fails, the hard limit and the default silence apply.
@@ -119,7 +120,11 @@ stop_tree() {
 }
 
 # Quick and slice checks are short: they wait only above the light limit (30).
+# A check whose test files' ci/test-times.json seconds are small doesn't wait
+# at all (load-gate.mjs, RISA_LOAD_CHECK_LIST; RISA-2714).
+if [[ -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then export RISA_LOAD_CHECK_LIST=$RISA_CHECK_FILES_LIST; fi
 if [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=light load_gate_wait "the check"; fi
+unset RISA_LOAD_CHECK_LIST
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
 budget=$hard silence=${RISA_CHECK_SILENCE:-480}

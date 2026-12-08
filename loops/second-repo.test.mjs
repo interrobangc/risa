@@ -202,6 +202,7 @@ describe("a second repo, from risa init to a landing", () => {
 
       // The landing: an open PR whose head is the tip, the wave's code review a go on it
       // (a topic wave lands on that, not on Codex), CI green at its tier.
+      writeFileSync(join(root, "answer.md"), "go\nthe wave's diff holds up\n");
       risa([
         "skeptic",
         "record",
@@ -217,6 +218,8 @@ describe("a second repo, from risa init to a landing", () => {
         tip,
         "--round",
         "1",
+        "--findings",
+        join(root, "answer.md"),
       ]);
       writeFileSync(
         join(root, "verdict.json"),

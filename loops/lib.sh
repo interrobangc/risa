@@ -362,9 +362,10 @@ plan_prefix=$(config_get branches.prefixes.plan)
 hotfix_prefix=$(config_get branches.prefixes.hotfix)
 backlog_files=("$(config_get paths.backlog)" "$(config_get paths.inbox)" "$(config_get paths.archive)")
 ci_lists=()
-for _k in paths.brakeList paths.quarantine; do
+# The keys are config.mjs's CI_LIST_KEYS, from dump's _ciListKeys lines (RISA-2717).
+while IFS= read -r _k; do
   _b=$(config_get "$_k" 2>/dev/null) && ci_lists+=("$_b")
-done
+done < <(config_get _ciListKeys)
 unset _b _k
 # Backlog ids are <idPrefix>-<n> (config.mjs's backlogIds builds the rest from the
 # same value): backlog_id_prefix is "B-" here.
@@ -454,9 +455,8 @@ doc_budget_hook() {
 # the main checkout untouched: git merge-tree --write-tree and commit-tree on git
 # 2.38 or newer, else a merge in a temporary worktree, removed after. Fails (no
 # sha) when the merge conflicts or can't be built: the tip is read then, and the
-# landing's own merge judges the conflict. land.sh still defines its own copy
-# (same name, same build), which shadows this one there; `risa pr` reads this one
-# (doc_budget_note --merge, RISA-2684).
+# landing's own merge judges the conflict. land.sh's doc budget and `risa pr`
+# (doc_budget_note --merge, RISA-2684) both read this one (RISA-2706).
 budget_merge() {
   local b=${1:-$branch} d=${2:-$drift_ref} v major minor tree tmp sha rc=0
   local -x GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa GIT_COMMITTER_EMAIL=risa@localhost

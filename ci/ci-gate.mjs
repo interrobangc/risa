@@ -10,6 +10,7 @@ import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs"
 import { DEFAULT_WAIT_MIN, EXIT, exitFor } from "./ci-io.mjs";
 import { findTrunkVerdict, findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
 import { carries, decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
+import { TABLE_FILE } from "./test-times.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
@@ -22,15 +23,24 @@ const GATE_WALK = 20;
 const TRUNK_WALK = 10;
 
 /**
+ * Whether a commit's own files keep the verdict before it: keepsVerdict's docs, tooling
+ * and CI's lists, and a refresh of the durations table alone (it shards and times the
+ * run, it changes no test; RISA-2709). The table beside any other file is that file's.
+ * @param {string[]} files
+ */
+const tableOnly = (files) => files.length > 0 && files.every((f) => f === TABLE_FILE);
+
+/**
  * The verdicts that still vouch for the tip at this tier (walkVerdicts): on the tip,
- * behind only docs, tooling or CI's lists, behind trunk syncs the trunk vouches for,
+ * behind only docs, tooling, CI's lists or a durations-table refresh, behind trunk syncs the trunk vouches for,
  * or behind trunk syncs with a recheck of what they brought and the pre-sync verdict
  * carried. `RISA_SYNC_CARRY=off` vouches for no sync.
- * @param {{ sha: string, base: string, tier: string, touched: string[] }} request
+ * The table-only commits walked go into REFRESHES, for the report.
+ * @param {{ sha: string, base: string, tier: string, touched: string[], refreshes: string[] }} request
  * @param {Io} io
  * @returns {import("./gate.mjs").Walked | null} null when git or GitHub can't be read
  */
-function findGateVerdict({ sha, base, tier, touched }, io) {
+function findGateVerdict({ sha, base, tier, touched, refreshes }, io) {
   const log = io.git(["rev-list", "--first-parent", `--max-count=${GATE_WALK}`, `${base}..${sha}`]);
   if (!log.ok) return null;
   /** A commit's own files against its first parent; null when git can't say. */
@@ -53,6 +63,10 @@ function findGateVerdict({ sha, base, tier, touched }, io) {
       if (second.ok && second.out && io.git(["merge-base", "--is-ancestor", second.out, base]).ok) {
         seconds.set(commit, second.out);
         return { tier: syncTier(files, touched).tier, sync: true };
+      }
+      if (tableOnly(files)) {
+        refreshes.push(commit);
+        return "none";
       }
       return keepsVerdict(files) ? "none" : null;
     },
@@ -98,12 +112,20 @@ export async function gate(
   const diff = io.git(["diff", "--name-only", "--no-renames", `${base}...${sha}`]);
   if (!diff.ok) return unknown(io, "could not read what the branch changed");
   const touched = diff.out ? diff.out.split("\n") : [];
-  const found = findGateVerdict({ sha, base, tier, touched }, io);
+  /** @type {string[]} */ const refreshes = [];
+  const found = findGateVerdict({ sha, base, tier, touched, refreshes }, io);
   if (found === null) return unknown(io, "GitHub can't be reached");
   const trunk = trunkBranch();
   let { verdict, run } = found;
   const { carried, need, vouched } = found;
   if (found.why) io.log(found.why);
+  // The walk stops at the verdict's commit, so each refresh it passed is newer.
+  const crossed = verdict && !carried ? refreshes : [];
+  if (crossed.length)
+    io.log(
+      `carried past ${TABLE_FILE} (${crossed.map((c) => c.slice(0, 8)).join(", ")}): ` +
+        `the ${verdict.kind} verdict on ${String(verdict.commit).slice(0, 8)}, run ${verdict.runId}, no new run`,
+    );
   for (const v of vouched)
     io.log(
       `carried past the sync ${v.sync.slice(0, 8)}: ${trunk} ${v.tip.slice(0, 8)} was ${v.kind} at ${v.ranTier}`,
