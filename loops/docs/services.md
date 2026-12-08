@@ -15,7 +15,7 @@ Long-lived processes under launchd or systemd: a project declares, each machine 
 
 ## The command
 
-`risa service restart|stop|status [<name>] [--json] [--user]`. `restart` clears `starts`, refuses on a failing precheck. **Only the user stops:** `stop` needs `--user` under Claude Code. `status`: problems, then per service up, down, backing off or waiting, health, current or `behind`, the first origin; exit 1 if any isn't up and healthy (also `risa status`).
+`risa service restart|stop <name>`, `status [<name>] [--json]`. `restart` clears `starts`, refuses on a failing precheck. **Only the user stops:** `stop` needs `--user` under Claude Code. `status`: problems, then per service up, down, backing off or waiting, health, current or `behind`, the first origin; exit 1 if any isn't up and healthy (also `risa status`).
 
 **Copies** (`worktreePorts`): in a worktree, `restart <name>` runs `<name>@<wt>` on its code, lowest free port recorded in `<main>/.loops/.services/ports.json`, `RISA_WORKTREE` set, no serve or `atLogin`; `stop` needs no `--user`. Main `status` lists copies (or `worktree gone`, reaped at the next allocation), never in its exit; `risa rm` removes them.
 
