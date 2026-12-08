@@ -14,40 +14,43 @@
 // A check run's topic is its branch's (slice/<topic>/<n>, prd/<topic>); a run on
 // no topic branch is dropped, never counted under its worktree's name. An
 // event's topic is its topic field; an event with none is dropped.
-import { failureKind, parseLog } from "./check-times.mjs";
-import { parseRunLog } from "./metrics.mjs";
-import { topicOfBranch } from "./run-log.mjs";
+import { failureKind, parseLog } from "../check-times.mjs";
+import { parseRunLog } from "../metrics.mjs";
+import { topicOfBranch } from "../run-log.mjs";
 
-/** @typedef {{ checks: { runs: number, test: number, budget: number, silence: number, time: number, flaky: number },
- *   landings: { runs: number, refused: number, flakeReruns: number },
- *   ci: { runs: number, red: number, reruns: number } }} Churn */
+export type Churn = {
+  checks: { runs: number; test: number; budget: number; silence: number; time: number; flaky: number };
+  landings: { runs: number; refused: number; flakeReruns: number };
+  ci: { runs: number; red: number; reruns: number };
+};
 
-/** @returns {Churn} */
-const blank = () => ({
+const blank = (): Churn => ({
   checks: { runs: 0, test: 0, budget: 0, silence: 0, time: 0, flaky: 0 },
   landings: { runs: 0, refused: 0, flakeReruns: 0 },
   ci: { runs: 0, red: 0, reruns: 0 },
 });
 
-/** A time's UTC day, or null when it can't be read. @param {string} t */
-const dayOf = (t) => {
+/** A time's UTC day, or null when it can't be read. */
+const dayOf = (t: string) => {
   const ms = Date.parse(t);
   return Number.isNaN(ms) ? null : new Date(ms).toISOString().slice(0, 10);
 };
 
 /**
- * @param {{ runLog?: string, checkLog?: string, since?: string, until?: string }} opts
- *   the two logs' text (missing reads as empty) and the UTC days (YYYY-MM-DD, inclusive)
- * @returns {Record<string, Churn>}
+ * `opts`: the two logs' text (missing reads as empty) and the UTC days (YYYY-MM-DD, inclusive).
  */
-export function churnByTopic({ runLog = "", checkLog = "", since, until } = {}) {
-  /** @type {Record<string, Churn>} */
-  const out = {};
-  const inRange = (/** @type {string} */ t) => {
+export function churnByTopic({
+  runLog = "",
+  checkLog = "",
+  since,
+  until,
+}: { runLog?: string; checkLog?: string; since?: string; until?: string } = {}): Record<string, Churn> {
+  const out: Record<string, Churn> = {};
+  const inRange = (t: string) => {
     const day = dayOf(t);
     return day !== null && !(since && day < since) && !(until && day > until);
   };
-  const row = (/** @type {string} */ topic) => (out[topic] ??= blank());
+  const row = (topic: string) => (out[topic] ??= blank());
 
   for (const run of parseLog(checkLog ?? "").runs) {
     const topic = topicOfBranch(run.branch);
@@ -59,7 +62,7 @@ export function churnByTopic({ runLog = "", checkLog = "", since, until } = {}) 
     else if (run.flakyFiles.length) c.flaky++;
   }
 
-  for (const e of /** @type {Record<string, any>[]} */ (parseRunLog(runLog ?? "").events)) {
+  for (const e of parseRunLog(runLog ?? "").events as Record<string, any>[]) {
     const topic = typeof e.topic === "string" ? e.topic : "";
     if (!topic || !inRange(e.time)) continue;
     if (e.kind === "land-end") {

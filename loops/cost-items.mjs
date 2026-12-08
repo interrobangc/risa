@@ -28,7 +28,7 @@
 //   - formatItems(result): the text report, a line per day and kind, the review, then the
 //     total.
 //   - topicChurn({ rows, churn, prices }): pure. Each topic's weighted spend (every row of
-//     it, dated or not: ROWS are the collected range's) beside its churn (cost-churn.mjs's
+//     it, dated or not: ROWS are the collected range's) beside its churn (cost/cost-churn.ts's
 //     churnByTopic, this machine's logs), the topics with either, highest spend first.
 //   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
@@ -37,7 +37,7 @@ import { fableRow, parseRegistry } from "../backlog/registry.mjs";
 import { backlogIds } from "./config.mjs";
 import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.mjs";
 
-/** @typedef {import("./cost-churn.mjs").Churn} Churn */
+/** @typedef {import("./cost/cost-churn.ts").Churn} Churn */
 
 export { BASE_MODEL };
 /** The kinds, in report order. */
