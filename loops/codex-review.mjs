@@ -341,6 +341,12 @@ export function ciListPaths(
  * long as rules 1 and 2 hold (plain merges, the PR's diff the same patch). The
  * code skeptic's go carries so across land's sync at the queue head (RISA-2606);
  * Codex's verdict keeps rule 3.
+ * @param {string} repo
+ * @param {string} trunk
+ * @param {string} reviewedSha
+ * @param {string} headSha
+ * @param {string} docs
+ * @param {{ overlap?: boolean, lists?: string[] }} [opts]
  */
 export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap = false, lists } = {}) {
   return carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap, lists }).why;
@@ -349,6 +355,12 @@ export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap 
 /**
  * carryRefusal's whole answer, { why, merges, docs, lists, map } (carryCheck), for a
  * caller naming what the carry took (land-skeptic.ts's codeGo).
+ * @param {string} repo
+ * @param {string} trunk
+ * @param {string} reviewedSha
+ * @param {string} headSha
+ * @param {string} docs
+ * @param {{ overlap?: boolean, lists?: string[] }} [opts]
  */
 export function carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap = false, lists } = {}) {
   return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap, lists);
