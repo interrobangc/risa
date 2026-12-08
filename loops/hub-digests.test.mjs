@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { dbMain, storePins } from "./db-cli.mjs";
+import { dbMain, storePins } from "./store/db-cli.ts";
 import { digestsNow } from "./fleet-budget.mjs";
 import { digestOf, digestStep, digestText, statusFileFor } from "./fleet-digest.mjs";
 import { FleetError, fleetOf } from "./fleet.mjs";
