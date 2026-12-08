@@ -45,7 +45,7 @@ export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
  * @param {string} log
  */
 export function lastResume(log) {
-  let text = "";
+  let text;
   try {
     text = readFileSync(log, "utf8");
   } catch {
