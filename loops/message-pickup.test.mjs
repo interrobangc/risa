@@ -46,6 +46,23 @@ import {
 import { scaledWait } from "./test-limits.mjs";
 import { tempDir } from "./test-temp.mjs";
 
+// The seam between createMessage's mkdir and its write (RISA-2800): a test sets beforeTmp to
+// run once just before the next temp-file write, the rest of node:fs left as it is.
+const seam = vi.hoisted(() => ({ /** @type {null | ((file: string) => void)} */ beforeTmp: null }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = /** @type {typeof import("node:fs")} */ (await importOriginal());
+  /** @type {typeof fs.writeFileSync} */
+  const writeFileSync = (file, ...rest) => {
+    const hook = seam.beforeTmp;
+    if (hook && /[\\/]\.tmp-[^\\/]*$/.test(String(file))) {
+      seam.beforeTmp = null;
+      hook(String(file));
+    }
+    return fs.writeFileSync(file, ...rest);
+  };
+  return { ...fs, default: { ...fs, writeFileSync }, writeFileSync };
+});
+
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
@@ -487,6 +504,18 @@ describe("ended sessions' mailbox folders (RISA-2726)", () => {
     expect(pushReads({ main, env: env(), via })).toEqual([]);
     expect([existsSync(ended), existsSync(full), existsSync(live)]).toEqual([false, true, true]);
     expect(listMessages(full).map((m) => m.text)).toEqual(["still unread"]);
+  });
+
+  it("a message sent to an ended session as the sweep removes its empty folder is still delivered (RISA-2800)", () => {
+    const dir = folder("prd-gone");
+    /** @type {boolean[]} */ const swept = [];
+    seam.beforeTmp = () => {
+      pushReads({ main, env: env(), via: vi.fn() });
+      swept.push(existsSync(dir));
+    };
+    createMessage(dir, { from: { project: "other", machine: "mac-b" }, to: PROJECT, text: "late word" });
+    expect(swept).toEqual([false]);
+    expect(listMessages(dir).map((m) => m.text)).toEqual(["late word"]);
   });
 
   it("ending a session (end-session.sh's drop-mailbox) removes its folder only when empty", () => {
