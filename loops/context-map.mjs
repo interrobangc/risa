@@ -18,11 +18,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { MAP_PATH } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 import { relativeImports } from "./test-backlog-files.mjs";
 
-/** The map's path from a checkout's root. */
-export const MAP_PATH = "docs/context-map.json";
+/** The map's path from a checkout's root: config.mjs's, re-exported for this module's importers. */
+export { MAP_PATH };
 
 /** The folders mapped whole, by folder entry. */
 export const FOLDERS = ["backlog/", "ci/", "release/", "types/"];
