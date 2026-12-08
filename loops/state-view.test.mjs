@@ -1,4 +1,4 @@
-// `risa db state` (loops/state-view.mjs stateView, renderState, and loops/db-cli.mjs state):
+// `risa db state` (loops/state-view.mjs stateView, renderState, and loops/store/db-cli.ts state):
 // made-up facts rows, and the command as a child process on a PGlite hub.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -164,9 +164,9 @@ describe("stateView", () => {
   });
 });
 
-const DB_CLI = fileURLToPath(new URL("./db-cli.mjs", import.meta.url));
+const DB_CLI = fileURLToPath(new URL("./store/db-cli.ts", import.meta.url));
 
-/** `db-cli.mjs ARGS` in a child with HUB as its hub URL (none when undefined). */
+/** `db-cli.ts ARGS` in a child with HUB as its hub URL (none when undefined). */
 function db(/** @type {string[]} */ args, /** @type {string | undefined} */ hub) {
   /** @type {Record<string, string | undefined>} */
   const env = {

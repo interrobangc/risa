@@ -1,4 +1,4 @@
-// `risa db clear <kind>` (loops/store/db-cutover.ts clear, and its verb in db-cli.mjs;
+// `risa db clear <kind>` (loops/store/db-cutover.ts clear, and its verb in db-cli.ts;
 // fleet-state-3-5, RISA-1407): a temp bare repo standing in for the inbox store, a
 // `pglite:` hub folder shared by the tests (each test resets the rows it reads), and a hub
 // that doesn't answer. All projects, machines and messages are fictional.
@@ -17,7 +17,7 @@ import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-temp.mjs";
 
-const DB_CLI = fileURLToPath(new URL("../db-cli.mjs", import.meta.url));
+const DB_CLI = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
 const FLEET = fileURLToPath(new URL("../fleet.mjs", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
