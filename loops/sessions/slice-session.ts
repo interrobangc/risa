@@ -55,6 +55,16 @@
 //       exit 0 when the slice's record is live and headless, else 1; prints nothing
 //   node slice-session.ts enabled
 //       exit 0 when the machine config's `headless` lists `slice`, else 1
+//   node slice-session.ts redo <topic> <n> <why>
+//       clears the way for a fresh Opus start of a slice whose plan model is sonnet
+//       (RISA-2117; WHY: check-failed-twice or code-blocker, slice-redo.ts): stops its
+//       headless session if live, commits the worktree's uncommitted work to the slice
+//       branch, tags its tip sonnet-attempt/<topic>/<n> (nothing removes it), reverts the
+//       slice's merges on the prd branch (found by their subjects, skeptics.mjs
+//       mergedSlices) in one commit `revert(<topic>): slice <n> reruns on opus`, removes
+//       the worktree and deletes the branch, then records the rerun; modelOf answers opus
+//       from then on. An Opus slice, or one already rerun: prints that there is nothing
+//       to rerun, exits 3 and changes nothing. A failure exits 1.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -71,9 +81,12 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
 import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
+import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
 import { isLive, processOf, readRecord, readRecords, writeRecord } from "../sessions.mjs";
 import { handoffPath } from "../slice-handoff.mjs";
+import { mergedSlices } from "../skeptics.mjs";
+import { REDO_WHYS, recordRedo, redoModel } from "./slice-redo.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -218,21 +231,37 @@ const lastLine = (out: string) =>
       .at(-1) ?? ""
   ).replace(/^(?:headless|session\.sh):\s*/, "");
 
-/** The slice's model from the worktree's plan: opus with no plan; a bad Model fails. */
-function modelOf(worktree: string, topic: string, n: string) {
+/** The plans folder, relative to a checkout (`paths.plans`, read from DIR). */
+function plansFolder(dir: string) {
   const got = spawnSync("node", [join(HERE, "..", "config.mjs"), "get", "paths.plans"], {
-    cwd: worktree,
+    cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
-  const plans = (got.status === 0 && got.stdout.trim()) || "plans";
-  const plan = join(worktree, plans, `${topic}-plan.md`);
+  return (got.status === 0 && got.stdout.trim()) || "plans";
+}
+
+/** The slice's model from DIR's plan: opus with no plan; a bad Model fails. */
+function planModel(worktree: string, topic: string, n: string) {
+  return planFileModel(join(worktree, plansFolder(worktree), `${topic}-plan.md`), n);
+}
+
+/** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
+function planFileModel(plan: string, n: string) {
   if (!existsSync(plan)) return "opus";
   const r = spawnSync("node", [join(HERE, "..", "slice-fields.mjs"), n, plan, "--get", "model"], {
     encoding: "utf8",
   });
   if (r.status !== 0) throw new Failure(`the plan's Model field: ${lastLine(r.stderr) || "unreadable"}`);
   return r.stdout.trim() || "opus";
+}
+
+/**
+ * The slice's model: opus once its rerun is recorded (slice-redo.ts redoModel), else the
+ * worktree's plan's (opus with no plan; a bad Model fails).
+ */
+export function modelOf(main: string, worktree: string, topic: string, n: string) {
+  return redoModel(main, topic, n) ?? planModel(worktree, topic, n);
 }
 
 /** The brief home's cap on each store call, in seconds (the whole call: clone, fetch, push). */
@@ -329,7 +358,7 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
   );
   if (p.status !== 0 || !p.stdout.trim())
     throw new Failure(`prompt.sh slice ${topic} ${n}: ${lastLine(p.stderr) || `exit ${p.status}`}`);
-  const model = modelOf(w.worktree, topic, n);
+  const model = modelOf(w.main, w.worktree, topic, n);
   const prompt = headlessPrompt({ prompt: p.stdout, brief, n });
   const configDir = configDirFor(readRecords(w.sessions), topic, process.env);
   const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
@@ -373,26 +402,188 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
   return `started headless: ${w.name} (${w.name}); spawn no agent for this slice`;
 }
 
+/** The headless stop of W's session, when its record is headless; a stop that fails on a live one throws. */
+function stopHeadless(w: ReturnType<typeof where>) {
+  const record = readRecord(w.sessions, w.name) as Record<string, any> | null;
+  if (!isHeadless(record)) return;
+  const s = spawnSync("node", [join(HERE, "..", "headless.mjs"), "stop", w.name], {
+    env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (s.status !== 0 && liveHeadless(w.sessions, w.name))
+    throw new Failure(lastLine(s.stderr) || `headless stop exited ${s.status}`);
+}
+
 /** `restart`: the headless stop, then `start --continue`. */
 function restart(topic: string, n: string) {
-  const w = where(topic, n);
-  const record = readRecord(w.sessions, w.name) as Record<string, any> | null;
-  if (isHeadless(record)) {
-    const s = spawnSync("node", [join(HERE, "..", "headless.mjs"), "stop", w.name], {
-      env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    if (s.status !== 0 && liveHeadless(w.sessions, w.name))
-      throw new Failure(lastLine(s.stderr) || `headless stop exited ${s.status}`);
-  }
+  stopHeadless(where(topic, n));
   return start(topic, n, { continuing: true, brief: null });
+}
+
+/**
+ * Slice N's plan model as PRD holds it: the slice worktree's plan, else PRD's checkout's,
+ * else the plan file on the branch itself (the main checkout, on the trunk, has none).
+ */
+function prdPlanModel(w: ReturnType<typeof where>, prd: string, topic: string, n: string) {
+  const dir = existsSync(w.worktree) ? w.worktree : checkedOutAt(w.main, prd);
+  if (dir) return planModel(dir, topic, n);
+  const text = gitOr(w.main, "show", `${prd}:${plansFolder(w.main)}/${topic}-plan.md`);
+  if (text === null) return "opus";
+  const tmp = mkdtempSync(join(tmpdir(), "risa-redo-plan-"));
+  try {
+    const plan = join(tmp, "plan.md");
+    writeFileSync(plan, `${text}\n`);
+    return planFileModel(plan, n);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** A rerun with nothing to do: an Opus slice, or one already rerun (exit 3). */
+class NothingToRerun extends Error {}
+
+/** git in DIR: its trimmed stdout, or a Failure naming git's error. */
+function git(dir: string, ...args: string[]) {
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (r.status !== 0)
+    throw new Failure(`git ${args.join(" ")}: ${lastLine(`${r.stderr ?? ""}`) || `exit ${r.status}`}`);
+  return (r.stdout ?? "").trim();
+}
+
+/** git in DIR, or null when it fails. */
+function gitOr(dir: string, ...args: string[]) {
+  try {
+    return git(dir, ...args);
+  } catch {
+    return null;
+  }
+}
+
+/** The worktree BRANCH is checked out in, from MAIN's worktree list, else null. */
+function checkedOutAt(main: string, branch: string) {
+  let dir: string | null = null;
+  for (const line of git(main, "worktree", "list", "--porcelain").split("\n")) {
+    if (line.startsWith("worktree ")) dir = line.slice("worktree ".length);
+    else if (line === `branch refs/heads/${branch}`) return dir;
+  }
+  return null;
+}
+
+/**
+ * The merges on PRD's first-parent chain (past the trunk) whose subjects merged slice N of
+ * TOPIC (skeptics.mjs mergedSlices), newest first, reverted in one commit
+ * `revert(<topic>): slice <n> reruns on opus` where PRD is checked out (else in a
+ * throwaway worktree). Returns that commit, or null when none merged it.
+ */
+function revertMerges(main: string, topic: string, n: string, prd: string, trunk: string) {
+  const base = [trunk, `origin/${trunk}`].find((ref) => gitOr(main, "rev-parse", "--verify", "-q", ref));
+  const log = git(
+    main,
+    "log",
+    "--first-parent",
+    "--merges",
+    "--format=%H %s",
+    base ? `${base}..${prd}` : prd,
+  );
+  const shas = log
+    .split("\n")
+    .filter(Boolean)
+    .filter((l) => mergedSlices([l.slice(41)], topic).has(Number(n)))
+    .map((l) => l.slice(0, 40));
+  if (!shas.length) return null;
+  // A rerun cut short after its revert commit: that commit already covers every merge.
+  const subject = `revert(${topic}): slice ${n} reruns on opus`;
+  const done = git(main, "log", "--first-parent", "--format=%H %s", base ? `${base}..${prd}` : prd)
+    .split("\n")
+    .find((l) => l.slice(41) === subject)
+    ?.slice(0, 40);
+  if (done && shas.every((sha) => gitOr(main, "merge-base", "--is-ancestor", sha, done) !== null))
+    return done;
+  let dir = checkedOutAt(main, prd);
+  let made: string | null = null;
+  if (dir) {
+    if (git(dir, "status", "--porcelain", "--untracked-files=no"))
+      throw new Failure(`${prd} has uncommitted changes in ${dir}: commit or set them aside, then rerun`);
+  } else {
+    made = mkdtempSync(join(tmpdir(), "risa-redo-"));
+    dir = join(made, "prd");
+    git(main, "worktree", "add", "-q", dir, prd);
+  }
+  try {
+    try {
+      for (const sha of shas) git(dir, "revert", "--no-edit", "--no-commit", "-m", "1", sha);
+    } catch (e) {
+      const reset = gitOr(dir, "reset", "-q", "--merge", "HEAD") === null;
+      throw new Failure(
+        `reverting slice ${n}'s merges on ${prd}: ${(e as Error).message}${reset ? `; the reset after it failed too: ${dir} holds a half-done revert` : ""}`,
+      );
+    }
+    git(dir, "commit", "-q", "--no-verify", "-m", subject);
+    return git(dir, "rev-parse", "HEAD");
+  } finally {
+    if (made) {
+      if (gitOr(main, "worktree", "remove", "--force", dir) === null)
+        warn(`couldn't remove the throwaway worktree ${dir}: git worktree prune drops it`);
+      rmSync(made, { recursive: true, force: true });
+    }
+  }
+}
+
+/**
+ * `redo`: clears the way for slice N's fresh start on Opus (see the header); returns its
+ * line. Throws NothingToRerun for an Opus slice or one already rerun, before any change.
+ */
+export function redo(topic: string, n: string, why: string) {
+  const w = where(topic, n);
+  if (!(REDO_WHYS as readonly string[]).includes(why))
+    throw new Failure(`rerun reason "${why ?? ""}": one of ${REDO_WHYS.join(", ")}`);
+  if (redoModel(w.main, topic, n))
+    throw new NothingToRerun(`slice ${n} of ${topic} has already rerun on opus: nothing to rerun`);
+  const branches = branchKinds();
+  const slice = branches.branch("slice", topic, n);
+  const prd = branches.branch("prd", topic);
+  const planned = prdPlanModel(w, prd, topic, n);
+  if (!/sonnet/i.test(planned))
+    throw new NothingToRerun(`slice ${n} of ${topic} runs on ${planned}: nothing to rerun`);
+  const tag = `sonnet-attempt/${topic}/${n}`;
+  stopHeadless(w);
+  // The Sonnet attempt, uncommitted work included, kept under the tag.
+  if (existsSync(w.worktree) && git(w.worktree, "status", "--porcelain")) {
+    git(w.worktree, "add", "-A");
+    git(
+      w.worktree,
+      "commit",
+      "-q",
+      "--no-verify",
+      "-m",
+      `chore(${topic}): the sonnet attempt's uncommitted work (slice ${n})`,
+    );
+  }
+  const tip = gitOr(w.main, "rev-parse", "--verify", "-q", `refs/heads/${slice}`);
+  if (tip) {
+    const had = gitOr(w.main, "rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`);
+    if (had && had !== tip) throw new Failure(`tag ${tag} already names another commit (${had.slice(0, 7)})`);
+    if (!had) git(w.main, "tag", tag, tip);
+  }
+  const reverted = revertMerges(w.main, topic, n, prd, branches.trunk);
+  if (existsSync(w.worktree)) git(w.main, "worktree", "remove", "--force", w.worktree);
+  if (gitOr(w.main, "worktree", "prune") === null) warn("git worktree prune failed: run it by hand");
+  if (tip) git(w.main, "branch", "-D", slice);
+  const kept = tip ?? gitOr(w.main, "rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`);
+  recordRedo(w.main, topic, n, why);
+  return [
+    `slice ${n} of ${topic} reruns on opus (${why})`,
+    kept ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
+    ...(reverted ? [`its merges are reverted on ${prd} (${reverted.slice(0, 7)})`] : []),
+    `start it fresh: ${toolCommands().prd} slice ${topic} ${n}`,
+  ].join("; ");
 }
 
 if (isMain(import.meta.url)) {
   const [cmd, topic, n, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: slice-session.ts start <topic> <n> [--continue] [--brief <file>] | restart <topic> <n> | live <topic> <n> | enabled";
+    "usage: slice-session.ts start <topic> <n> [--continue] [--brief <file>] | restart <topic> <n> | live <topic> <n> | redo <topic> <n> <why> | enabled";
   if (cmd === "enabled") {
     let kinds = [];
     try {
@@ -407,6 +598,17 @@ if (isMain(import.meta.url)) {
       process.exitCode = liveHeadless(w.sessions, w.name) ? 0 : 1;
     } catch {
       process.exitCode = 1;
+    }
+  } else if (cmd === "redo") {
+    try {
+      if (rest.length !== 1) throw new Failure(usage);
+      console.log(redo(topic as string, n as string, rest[0] as string));
+    } catch (e) {
+      const nothing = e instanceof NothingToRerun;
+      (nothing ? console.log : console.error)(
+        nothing ? e.message : `redo failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      process.exitCode = nothing ? 3 : 1;
     }
   } else if (cmd === "start" || cmd === "restart") {
     try {

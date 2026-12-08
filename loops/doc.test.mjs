@@ -394,3 +394,44 @@ describe("a denied command in the loop and orchestrator docs (RISA-1702)", () =>
       );
   });
 });
+
+describe("the slice rules doc, append-only (RISA-2117)", () => {
+  const generic = readFileSync(join(GENERIC_DIR, "slice-rules.md"), "utf8");
+  const additionsFile = (/** @type {string} */ name, /** @type {string} */ text) => {
+    writeFileSync(join(repo, name), text);
+    return { roles: { "slice-rules": { additions: name } } };
+  };
+
+  it("a project's line under ## No-go areas follows the generic lines, in that section", () => {
+    const config = additionsFile(
+      "rules-nogo.md",
+      "# The sample's slice rules\n\n## No-go areas\n\n- the ledger.\n",
+    );
+    const part = roleDoc("slice-rules", { config, root: repo, section: "No-go areas" });
+    const genericPart = /** @type {string} */ (sectionOf(generic, "No-go areas"));
+    expect(part).toBe(`${genericPart.replace(/\n*$/, "")}\n\n- the ledger.\n`);
+    expect(roleDoc("slice-rules", { config, root: repo, section: "Done referees" })).toBe(
+      sectionOf(generic, "Done referees"),
+    );
+  });
+
+  it("refuses a replacement as additions only; another role's replacement still prints", () => {
+    writeFileSync(join(repo, "rules-whole.md"), "# Mine\n\nNo rules.\n");
+    const config = { roles: { "slice-rules": { replacement: "rules-whole.md" } } };
+    expect(() => roleDoc("slice-rules", { config, root: repo })).toThrow(DocError);
+    expect(() => roleDoc("slice-rules", { config, root: repo })).toThrow(/slice-rules.*additions only/);
+    const other = { roles: { machinery: { replacement: "rules-whole.md" } } };
+    expect(roleDoc("machinery", { config: other, root: repo })).toBe("# Mine\n\nNo rules.\n");
+  });
+
+  it("a section under a new heading follows the generic doc under the project's title", () => {
+    const config = additionsFile(
+      "rules-new.md",
+      "# The sample's slice rules\n\n## No-go areas\n\n- the ledger.\n\n## Pilot areas\n\n- i18n sweeps.\n",
+    );
+    const text = roleDoc("slice-rules", { config, root: repo });
+    expect(text).toMatch(/\n# The sample's slice rules\n\n## Pilot areas\n\n- i18n sweeps\.\n$/);
+    for (const heading of ["Sonnet's four tests", "Done referees", "Code checks"])
+      expect(sectionOf(text, heading), heading).toBe(sectionOf(generic, heading));
+  });
+});
