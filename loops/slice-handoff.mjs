@@ -33,7 +33,9 @@
 // `Hand-off: slice <n>` (isFinal), with a commit past prd/<topic> or a check result (the
 // worktree's `*-checked` marker). A non-final report never overwrites a final hand-off
 // newer than the slice's last commit, as for a headless slice.
-// `head` is the slice worktree's (<main>/.loops/<topic>-<n>), `sessionId` the agent's id.
+// `head` is the slice worktree's (<main>/.loops/<topic>-<n>), `sessionId` the agent's id,
+// `firstFinalAt` the `at` of the slice's first final hand-off, kept by later writes
+// (RISA-2666: the watch counts a mark after it as an act on a hand-off).
 //
 //   node slice-handoff.mjs     the hook (stdin: the Stop hook's input)
 import { execFileSync } from "node:child_process";
@@ -324,13 +326,22 @@ export function runSubagentHandoff(
   const file = handoffPath(mainDir, topic, n);
   const final = report.via === "handback" || textFinal(text, report.text, tree, topic, n);
   if (!final && !staleFinal(mainDir, topic, n, tree)) return null;
+  const at = new Date(now).toISOString();
+  const old = readHandoff(mainDir, topic, n);
+  // When the slice first handed off, kept across later stops: a watch mark after it is an
+  // act on a hand-off, one before it isn't (RISA-2666).
+  const firstFinalAt =
+    (typeof old?.firstFinalAt === "string" && old.firstFinalAt) ||
+    (old?.final === true && typeof old.at === "string" ? old.at : null) ||
+    (final ? at : null);
   writeAtomic(file, {
-    at: new Date(now).toISOString(),
+    at,
     head: git(tree, ["rev-parse", "HEAD"]),
     sessionId: agent,
     text: report.text,
     final,
     via: report.via,
+    ...(firstFinalAt ? { firstFinalAt } : {}),
   });
   return file;
 }
