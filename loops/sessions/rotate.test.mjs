@@ -1,4 +1,4 @@
-// Rotation's pure part (rotate.mjs) and `pnpm prd rotate` (rotate.sh), against
+// Rotation's pure part (sessions/rotate.ts) and `pnpm prd rotate` (rotate.sh), against
 // rotate-fixture.mjs's throwaway repo and stub claude. The rest of rotation's
 // tests: rotate-standing (a standing topic's run), rotate-into (rotate-into.sh),
 // rotate-self (--self and the inbox session) and rm-done (`pnpm prd rm`'s done
@@ -17,11 +17,11 @@ import {
   belowWave,
   handOverGo,
   standingClose,
-} from "./rotate.mjs";
-import { readGoes, spendGo, writeGo } from "./dispatch/wave-min.mjs";
-import { pick } from "./dispatch/dispatch-pick.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { BRANCH } from "../backlog/inbox-store.mjs";
+} from "./rotate.ts";
+import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.mjs";
+import { pick } from "../dispatch/dispatch-pick.mjs";
+import { BASE, scaledWait } from "../test-limits.mjs";
+import { BRANCH } from "../../backlog/inbox-store.mjs";
 import {
   git,
   plan,
@@ -45,7 +45,7 @@ import {
   printedLine,
   tabEnv,
   useRotateRepo,
-} from "./rotate-fixture.mjs";
+} from "../rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

@@ -42,7 +42,7 @@
 //                         write posts once, and a later proposal's yes for the same version
 //                         posts afresh) asking it to run
 //                         `risa session request task ship-v<x-y-z> --brief <file> --model sonnet`;
-//                         with none, that `task` request filed here (session-requests.mjs
+//                         with none, that `task` request filed here (sessions/session-requests.ts
 //                         createRequest). It keeps `ship: { version, proposal, via, brief,
 //                         request, at, refiles }` (`proposal`: the proposal's ask id) (`via`: coordinator or request) until a `v*` tag at or above
 //                         <x> exists; while none does and the task isn't in hand (its session
@@ -81,7 +81,7 @@ import {
   createRequest as createRequestDefault,
   readRequests as readRequestsDefault,
   sessionNameOf,
-} from "./session-requests.mjs";
+} from "./sessions/session-requests.ts";
 import { sessionsDirOf } from "./sessions.mjs";
 import { signalReport } from "./signal.mjs";
 
