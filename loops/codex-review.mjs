@@ -55,7 +55,7 @@
 //     clean verdict may carry over dev merges.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { getValue, loadConfig } from "./config.mjs";
+import { CI_LIST_KEYS, getValue, loadConfig } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 import { rebuildChangelog } from "./sync-changelog.mjs";
 
@@ -303,25 +303,31 @@ export const withTestTimes = (docs) => `(?:${docs})|${CARRIED_FILES.map(exact).j
 
 const short = (sha) => (sha ? sha.slice(0, 7) : "none");
 
-/** The config keys naming CI's lists, the trunk's to own (sync takes them: arms-checkout's sync). */
-export const CI_LIST_KEYS = Object.freeze(["paths.brakeList", "paths.quarantine"]);
-
 /**
  * CI's lists in CONFIG (the loaded one by default): the files a sync takes from the
  * trunk. A commit or merge taking only these (the trunk's copy), docs and the
- * durations table carries a review (RISA-2686). None when no config loads.
+ * durations table carries a review (RISA-2686). None when no config loads, saying
+ * so on stderr (RISA-2717): no list then carries a go.
  * @returns {string[]}
  */
-export function ciListPaths(config) {
-  try {
-    const c = config ?? loadConfig().config;
-    return CI_LIST_KEYS.flatMap((key) => {
-      const v = getValue(c, key).value;
-      return typeof v === "string" && v ? [v] : [];
-    });
-  } catch {
-    return [];
-  }
+export function ciListPaths(
+  config,
+  warn = (/** @type {string} */ line) => process.stderr.write(`${line}\n`),
+) {
+  let c = config;
+  if (!c)
+    try {
+      c = loadConfig().config;
+    } catch (e) {
+      warn(
+        `codex-review: no CI lists carry a review: the config didn't load (${e instanceof Error ? e.message : e})`,
+      );
+      return [];
+    }
+  return CI_LIST_KEYS.flatMap((key) => {
+    const v = getValue(c, key).value;
+    return typeof v === "string" && v ? [v] : [];
+  });
 }
 
 /**
@@ -335,6 +341,12 @@ export function ciListPaths(config) {
  * long as rules 1 and 2 hold (plain merges, the PR's diff the same patch). The
  * code skeptic's go carries so across land's sync at the queue head (RISA-2606);
  * Codex's verdict keeps rule 3.
+ * @param {string} repo
+ * @param {string} trunk
+ * @param {string} reviewedSha
+ * @param {string} headSha
+ * @param {string} docs
+ * @param {{ overlap?: boolean, lists?: string[] }} [opts]
  */
 export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap = false, lists } = {}) {
   return carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap, lists }).why;
@@ -343,6 +355,12 @@ export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap 
 /**
  * carryRefusal's whole answer, { why, merges, docs, lists, map } (carryCheck), for a
  * caller naming what the carry took (land-skeptic.ts's codeGo).
+ * @param {string} repo
+ * @param {string} trunk
+ * @param {string} reviewedSha
+ * @param {string} headSha
+ * @param {string} docs
+ * @param {{ overlap?: boolean, lists?: string[] }} [opts]
  */
 export function carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap = false, lists } = {}) {
   return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap, lists);
