@@ -3,7 +3,7 @@
 // on `risa rm`_): nothing outlives its worktree.
 //
 // - releaseWorktree(worktree, { main, env, host }): drops the worktree's records from
-//   the allocation file (service-ports.mjs release), then for each copy it held builds
+//   the allocation file (config/service-ports.ts release), then for each copy it held builds
 //   the copy (service-config.mjs copyOf, from this machine's joined record for MAIN)
 //   and removes its unit (service.mjs remove). A copy whose service no longer joins (no
 //   longer opted in, or the services file is broken) is removed by its label all the
@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, loadConfig, sharedNames } from "./config.mjs";
 import { mainOf } from "./machine.mjs";
 import { copyOf, loadServicesFile, servicesFor, worktreeName } from "./service-config.mjs";
-import { release } from "./service-ports.mjs";
+import { release } from "./config/service-ports.ts";
 import { remove } from "./service.mjs";
 
 const message = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));

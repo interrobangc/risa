@@ -25,7 +25,7 @@
 //                                        release), `unit stale: <reason>: risa service
 //                                        restart <name>`, and exit 1 (--json: `drift`,
 //                                        the reason or null; RISA-2321). Then each worktree
-//                                        copy (service-ports.mjs copies):
+//                                        copy (config/service-ports.ts copies):
 //                                        `<name>@<wt>  port <n>  <worktree path>` and
 //                                        its state, or `worktree gone`, and under a live
 //                                        one its serve warning (funnel to its port); a
@@ -36,7 +36,7 @@
 // worktree's copies (the services-3 PRD, _The command_), only of a service with a
 // `worktreePorts` range (else it refuses, naming the key):
 //
-//   risa service restart <name>          the copy's port (service-ports.mjs portFor,
+//   risa service restart <name>          the copy's port (config/service-ports.ts portFor,
 //                                        reaping gone worktrees' copies through
 //                                        service.mjs remove), its record
 //                                        (service-config.mjs copyOf), its unit restarted
@@ -58,7 +58,7 @@ import { serviceHost } from "./host.mjs";
 import { isMain } from "./is-main.mjs";
 import { mainOf } from "./machine.mjs";
 import { copyOf, loadServicesFile, servicesFor } from "./service-config.mjs";
-import { copies, portFor } from "./service-ports.mjs";
+import { copies, portFor } from "./config/service-ports.ts";
 import { SERVE_UNKNOWN, serveCheck } from "./service-serve.mjs";
 import { isFailing, serviceLine, stateOf } from "./service-state.mjs";
 import { remove, restart, stop, unitDrift } from "./service.mjs";
