@@ -240,6 +240,8 @@ export function useRotateRepo() {
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 export const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
+/** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
+export const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
 
 export const briefs = () => join(loops, ".briefs");
 export const briefFile = (name = "backlog") => join(briefs(), `${name}.md`);

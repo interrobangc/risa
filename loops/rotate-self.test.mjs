@@ -8,6 +8,7 @@ import { BASE, scaledWait } from "./test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
 import {
   ADMIRALS,
+  BACKLOG_ALLOWED,
   SETTINGS,
   briefFile,
   briefs,
@@ -69,7 +70,8 @@ describe("pnpm prd rotate --self", () => {
       expect(atStart.pid).not.toBe(old.pid);
       expect(atStart).not.toHaveProperty("rotating");
       const args = newArgs();
-      expect(args.slice(0, 8)).toEqual([
+      expect(args.slice(0, 9)).toEqual([
+        BACKLOG_ALLOWED,
         "--settings",
         SETTINGS,
         "--permission-mode",
@@ -98,7 +100,8 @@ describe("pnpm prd rotate --self", () => {
     await s.done;
     expect(stubPid()).not.toBe(pid);
     const args = newArgs();
-    expect(args.slice(2, 6)).toEqual([
+    expect(args[0]).toEqual(BACKLOG_ALLOWED);
+    expect(args.slice(3, 7)).toEqual([
       "--permission-mode",
       "auto",
       "--remote-control",
@@ -168,8 +171,9 @@ describe("pnpm prd rotate --self", () => {
       expect((await old.s.done).code).toBe(143);
       expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ kind: "backlog", role: "researcher" });
       const args = newArgs();
-      expect(args.slice(4, 7)).toEqual(["--model", "opus", "--remote-control"]);
-      expect(args[7]).toContain("backlog - lab");
+      expect(args[0]).toEqual(BACKLOG_ALLOWED);
+      expect(args.slice(5, 8)).toEqual(["--model", "opus", "--remote-control"]);
+      expect(args[8]).toContain("backlog - lab");
       const prompt = promptOf(args);
       expect(prompt.indexOf(text)).toBeGreaterThan(-1);
       expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the researcher "lab"'));

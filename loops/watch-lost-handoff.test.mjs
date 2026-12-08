@@ -15,8 +15,8 @@ import { decide, settingsFrom, watchFacts } from "./watch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** A .loops with slice T-3 on slice/T/3, one commit past prd/T, and its ended headless record. */
-function fixture() {
+/** A .loops with slice T-3 on slice/T/3, one commit past prd/T (none with COMMIT false), and its ended headless record. */
+function fixture({ commit = true } = {}) {
   const root = realpathSync(testTempDir("watch-lost-"));
   const main = join(root, "main");
   const sessions = join(main, ".loops", ".sessions");
@@ -34,7 +34,7 @@ function fixture() {
   };
   git("commit", "-q", "--allow-empty", "-m", "chore(T): base");
   git("checkout", "-q", "-b", "slice/T/3");
-  git("commit", "-q", "--allow-empty", "-m", "fix(T): the slice's change");
+  if (commit) git("commit", "-q", "--allow-empty", "-m", "fix(T): the slice's change");
   const head = git("rev-parse", "HEAD");
   const gitDir = git("rev-parse", "--absolute-git-dir");
   const checked = (/** @type {string} */ sha) =>
@@ -69,13 +69,22 @@ function fixture() {
     RISA_CHECK_LOG: join(root, "none.log"),
     RISA_JOBS_DIR: join(root, "jobs"),
     RISA_WATCH_WAKE: "off",
+    RISA_WATCH_POLL: "1",
   };
   const watch = () => {
     const r = runGroup("node", [join(HERE, "watch.mjs"), "T", "--json"], { encoding: "utf8", env });
     if (r.status !== 0) throw new Error(`watch: ${r.stderr}`);
     return JSON.parse(String(r.stdout)).workers;
   };
-  return { git, head, checked, handOff, watch };
+  /** `watch --wait`: its exit status and, on 0, its workers. */
+  const wait = () => {
+    const r = runGroup("node", [join(HERE, "watch.mjs"), "T", "--wait", "--json", "--timeout", "3"], {
+      encoding: "utf8",
+      env,
+    });
+    return { status: r.status, workers: r.status === 0 ? JSON.parse(String(r.stdout)).workers : null };
+  };
+  return { git, head, checked, handOff, watch, wait };
 }
 
 describe("a lost hand-off (RISA-2557)", () => {
@@ -88,10 +97,23 @@ describe("a lost hand-off (RISA-2557)", () => {
     expect(w.reason).toContain("slice T 3 --restart");
   });
 
-  it("a check of an older commit is no lost hand-off", () => {
-    const { git, checked, watch } = fixture();
-    checked(git("rev-parse", "HEAD~1"));
-    expect(watch()[0].state).not.toBe("handoff-missing");
+  // RISA-2752, RISA-2417: an ended headless slice with no hand-off read stopped, action none,
+  // and --wait sat out its whole timeout.
+  it("an ended headless slice with no hand-off and no check wakes --wait with a restart, with or without a commit", () => {
+    for (const commit of [false, true]) {
+      const r = fixture({ commit }).wait();
+      expect(r.status).toBe(0);
+      expect(r.workers[0]).toMatchObject({ name: "T-3", state: "handoff-missing", action: "restart" });
+    }
+  });
+
+  it("an ended headless slice that handed off reads as before: its hand-off once, then nothing", () => {
+    const { handOff, wait } = fixture();
+    handOff(true);
+    const r = wait();
+    expect(r.status).toBe(0);
+    expect(r.workers[0]).toMatchObject({ name: "T-3", action: "handoff" });
+    expect(wait().status).toBe(75);
   });
 
   it("with its session live it reads as before", () => {

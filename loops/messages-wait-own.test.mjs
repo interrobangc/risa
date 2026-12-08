@@ -15,7 +15,9 @@ import { runGroup, testTempDir } from "./test-temp.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
 const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
-// The backlog session's pid: past any pid the OS hands out, so it is never live.
+// The backlog session's pid: past any pid the OS hands out, so it is never live. A test
+// that waits as the backlog session gives it a live one: an ended session's wait stops
+// (RISA-2744).
 const PID = 99_999_999;
 const from = { project: "harbor", machine: "test-machine", session: null };
 
@@ -69,8 +71,10 @@ describe("the backlog session's wait on its own folder", () => {
   it("with a coordinator live, keeps waiting past the project's mail and prints one filed --to backlog", () => {
     const s = setup();
     const live = liveProcess();
+    const backlog = liveProcess();
     try {
       s.write("coordinator", "coordinator", live.pid);
+      s.write("backlog", "backlog", backlog.pid);
       s.send(s.box, "for the coordinator");
       // Files the own message on the turn after the own folder's watch is set: the wait has
       // read both folders once by then and is waiting.
@@ -99,20 +103,27 @@ syncBuiltinESMExports();
       expect(listMessages(s.own)).toEqual([]);
     } finally {
       live.stop();
+      backlog.stop();
     }
   });
 
   it("with no coordinator, reads both: its own folder first, then the project's", () => {
     const s = setup();
-    s.send(s.box, "for the project");
-    s.send(s.own, "for the backlog");
-    const first = s.run(["--wait"]);
-    expect(first.status).toBe(0);
-    expect(first.stdout).toMatch(/for the backlog$/m);
-    const second = s.run(["--wait"]);
-    expect(second.status).toBe(0);
-    expect(second.stdout).toMatch(/for the project$/m);
-    expect(listMessages(s.box)[0].deliveredAt).toBeTruthy();
+    const backlog = liveProcess();
+    try {
+      s.write("backlog", "backlog", backlog.pid);
+      s.send(s.box, "for the project");
+      s.send(s.own, "for the backlog");
+      const first = s.run(["--wait"]);
+      expect(first.status).toBe(0);
+      expect(first.stdout).toMatch(/for the backlog$/m);
+      const second = s.run(["--wait"]);
+      expect(second.status).toBe(0);
+      expect(second.stdout).toMatch(/for the project$/m);
+      expect(listMessages(s.box)[0].deliveredAt).toBeTruthy();
+    } finally {
+      backlog.stop();
+    }
   });
 
   it("the listing shows its own folder's undone message and --done marks it there", () => {

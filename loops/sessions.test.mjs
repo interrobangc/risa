@@ -44,6 +44,8 @@ import "./config-fixture.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
+/** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
+const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
 /** The inbox's: its own settings file's low effort too. */
 const INBOX_SETTINGS = expect.stringMatching(
   /^\{.*"effortLevel":"low".*"disableClaudeAiConnectors":true.*\}$/,
@@ -693,6 +695,7 @@ describe("liveness", () => {
     for (const name of ["backlog", "backlog-tax"]) {
       expect(run("session.sh", [name, "--", "--model", "opus", "go"]).status).toBe(0);
       expect(argsOf()).toEqual([
+        BACKLOG_ALLOWED,
         "--settings",
         SETTINGS,
         "--permission-mode",
@@ -875,11 +878,12 @@ describe("sessions start through the wrapper", () => {
     expect(run("prd.sh", ["plan", "--model", "sonnet"]).status).toBe(0);
     expect(record("backlog")).toMatchObject({ pid: stubPid(), kind: "backlog", model: "sonnet", exit: 0 });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
-    expect(args.slice(2, 7)).toEqual(["--permission-mode", "auto", "--model", "sonnet", "--remote-control"]);
+    expect(args[0]).toEqual(BACKLOG_ALLOWED);
+    expect(args.slice(3, 8)).toEqual(["--permission-mode", "auto", "--model", "sonnet", "--remote-control"]);
     // Its display name carries an admiral; the record stays backlog and remembers it.
     const { remote } = record("backlog");
     expect(ADMIRALS).toContain(remote);
-    expect(args[7]).toBe(shown("backlog", "backlog", remote));
+    expect(args[8]).toBe(shown("backlog", "backlog", remote));
   });
 
   it("each start of the main backlog session is a new captain, its tab titled the same", () => {
