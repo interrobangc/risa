@@ -395,6 +395,28 @@ describe("a clean verdict carried over dev merges", () => {
     expect(carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true })).toBeNull();
   });
 
+  // RISA-2725: v0.16.0's land (before RISA-2606) refused a go over a clean sync bringing a
+  // file the topic touched (68b58ab0..00e82ef1, loops/cost-items.mjs); land's codeGo carries it.
+  it("carries land's code go over a clean sync from dev, not over a merge that changes the topic's diff", () => {
+    const store = testTempDir("code-go-");
+    recordVerdict(store, {
+      kind: "code",
+      verdict: "go",
+      why: "holds up",
+      topic: "x",
+      tip: reviewed,
+      round: 1,
+    });
+    const synced = mergeDev({ "mine.txt": lines(7) });
+    expect(codeGo(store, "x", synced, "dev", repo).ok).toBe(true);
+    git("checkout", "-q", "dev");
+    commit({ "other.txt": "dev again\n" }, "dev work");
+    git("checkout", "-q", "prd/x");
+    git("merge", "-q", "--no-ff", "--no-commit", "dev");
+    const bent = commit({ "mine.txt": lines(1, 7).replace("line 1 changed", "line 1 bent") }, "merge dev");
+    expect(codeGo(store, "x", bent, "dev", repo).ok).toBe(false);
+  });
+
   it("doesn't carry the code skeptic's go when dev's change in a shared file reaches the PR's hunk", () => {
     const head = mergeDev({ "mine.txt": lines(3) });
     expect(carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true })).toBe(
@@ -580,6 +602,23 @@ describe("a clean verdict carried over dev merges", () => {
       expect(verdictLine(v)).toContain(`only plain dev merges, docs and ${MAP} since`);
       const mixed = commit({ [MAP]: lines(2), "a.mjs": "x\n" }, "map and code");
       expect(go(mixed, reviewedMap)).toMatch(/changes a\.mjs, not only docs$/);
+    });
+
+    // RISA-2763 (s697): the map carried in every project, not only one whose trunk has one.
+    it("carries a commit changing only the context map only once the trunk has a map", () => {
+      const MAP = "docs/context-map.json";
+      mkdirSync(join(repo, "docs"), { recursive: true });
+      const head = commit({ [MAP]: lines(1) }, "a map of its own");
+      const json = pr(head, [reviewed, "completed"]);
+      expect(checkDocs(json)).toMatchObject({ state: "stale" });
+      expect(carryRefusal(repo, "dev", reviewed, head, withTestTimes(docs), { overlap: true })).toMatch(
+        /changes docs\/context-map\.json, not only docs$/,
+      );
+      git("checkout", "-q", "dev");
+      mkdirSync(join(repo, "docs"), { recursive: true });
+      commit({ [MAP]: lines() }, "the map");
+      git("checkout", "-q", "prd/x");
+      expect(checkDocs(json)).toMatchObject({ state: "clean", carriedFrom: reviewed, carriedMap: true });
     });
 
     it("isn't clean when a code file changed since too", () => {
