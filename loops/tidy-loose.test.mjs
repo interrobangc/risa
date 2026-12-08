@@ -1,7 +1,6 @@
 // `risa tidy` and loose files at the top of .loops/ (RISA-2112): the pure sorter,
 // then tidy-cli.mjs against a throwaway repo (stub hooks, a stub lsof; no session,
 // stack or GitHub is touched).
-import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -9,15 +8,14 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { tidy } from "./tidy.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
 const DAY = 86400;
@@ -71,7 +69,7 @@ describe("tidy-cli.mjs and loose .loops/ files", () => {
   /** @type {Record<string, string | undefined>} */ let env;
 
   const tidyCli = (/** @type {string[]} */ args) => {
-    const r = spawnSync(process.execPath, [CLI, ...args], { cwd: main, encoding: "utf8", env });
+    const r = runGroup(process.execPath, [CLI, ...args], { cwd: main, encoding: "utf8", env });
     if (r.status !== 0) throw new Error(`tidy ${args.join(" ")} failed:\n${r.stdout}\n${r.stderr}`);
     return r.stdout;
   };
@@ -81,7 +79,7 @@ describe("tidy-cli.mjs and loose .loops/ files", () => {
   };
 
   beforeEach(() => {
-    root = realpathSync(tempDir("tidy-loose-"));
+    root = realpathSync(testTempDir("tidy-loose-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
     asks = join(root, "asks");
@@ -92,8 +90,11 @@ describe("tidy-cli.mjs and loose .loops/ files", () => {
     writeFileSync(join(bin, "lsof"), "#!/bin/sh\nexit 1\n");
     writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
     for (const f of ["lsof", "osascript"]) chmodSync(join(bin, f), 0o755);
-    execFileSync("git", ["init", "-q", "-b", "dev", main]);
-    const git = (/** @type {string[]} */ a) => execFileSync("git", ["-C", main, ...a], { stdio: "pipe" });
+    runGroup("git", ["init", "-q", "-b", "dev", main]);
+    const git = (/** @type {string[]} */ a) => {
+      const r = runGroup("git", ["-C", main, ...a], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${a.join(" ")} failed: ${r.stderr}`);
+    };
     git(["config", "user.email", "test@example.com"]);
     git(["config", "user.name", "Test"]);
     git(["config", "commit.gpgsign", "false"]);
@@ -134,7 +135,6 @@ describe("tidy-cli.mjs and loose .loops/ files", () => {
     git(["worktree", "add", "-q", "-b", "slice/t/1", join(loops, "t-1")]);
     aged(join(loops, "t-1"), 30);
   });
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   it("--yes removes only the old loose file, and the report asks about the stray folder", () => {
     const out = tidyCli(["--yes"]);

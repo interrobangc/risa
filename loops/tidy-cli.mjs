@@ -895,6 +895,15 @@ export function collectTidyFacts({
   };
 }
 
+/** PATH's own modification time (a symlink's, not its target's); null when unreadable. */
+const mtimeOf = (/** @type {string} */ path) => {
+  try {
+    return lstatSync(path).mtimeMs;
+  } catch {
+    return null;
+  }
+};
+
 /**
  * The top level of LOOPS (the main checkout's .loops/), dot-named entries left
  * out: each file (a symlink counts as one) with its age, each folder with whether
@@ -934,13 +943,15 @@ export function collectLooseFiles(
     if (e.isDirectory())
       return [{ name: e.name, path, dir: true, worktree: registered && registered.has(real(path)) }];
     if (!e.isFile() && !e.isSymbolicLink()) return [];
-    let ageSecs = null;
-    try {
-      ageSecs = Math.max(0, Math.round((now - lstatSync(path).mtimeMs) / 1000));
-    } catch {
-      ageSecs = null;
-    }
-    return [{ name: e.name, path, dir: false, ageSecs }];
+    const mtime = mtimeOf(path);
+    return [
+      {
+        name: e.name,
+        path,
+        dir: false,
+        ageSecs: mtime === null ? null : Math.max(0, Math.round((now - mtime) / 1000)),
+      },
+    ];
   });
 }
 
@@ -1198,12 +1209,7 @@ export function act(
         break;
       case "loose": {
         // Written to since it was read: in use again, it stays; gone already is done.
-        /** @type {number | null} */ let mtime = null;
-        try {
-          mtime = lstatSync(f.path ?? f.target).mtimeMs;
-        } catch {
-          mtime = null;
-        }
+        const mtime = mtimeOf(f.path ?? f.target);
         if (mtime === null) console.log(`removed ${label} (already gone)`);
         else if (mtime > Date.now() - LOOSE_FILE_DAYS * 86400_000)
           console.log(`kept ${label}: written to since it was read`);
