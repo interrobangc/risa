@@ -579,6 +579,42 @@ judge_drift() {
   taken=$(taken_lists_moved)
   [[ -z $taken ]] || resync_why="$drift_ref changed CI lists $branch took from it ($taken)"
 }
+# code_row_read → code_row, once: standing (the registry row's flag), topic (no flag,
+# no registry or no row, as skeptic.mjs's gate reads them) or unread (code_row_why).
+code_row="" code_row_why=""
+code_row_read() {
+  [[ -z $code_row ]] || return 0
+  local out errf err rc=0
+  errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-row.XXXXXX")
+  out=$(cd "$main" && backlog_run prd show "$topic" --json 2> "$errf") || rc=$?
+  err=$(cat "$errf")
+  rm -f "$errf"
+  if ((rc)); then
+    if grep -qE " doesn't exist \(is .* checked out there\?\)$|has no \".+\" table$" <<< "$err" ||
+      grep -qF "no PRD row \"$topic\"" <<< "$err"; then
+      code_row=topic
+    else
+      code_row=unread code_row_why=$(head -1 <<< "${err:-exit $rc}")
+    fi
+    return 0
+  fi
+  rc=0
+  node -e 'let r; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(2); }
+    process.exit(Array.isArray(r?.flags) && r.flags.includes("standing") ? 0 : 1)' <<< "$out" || rc=$?
+  case $rc in
+    0) code_row=standing ;;
+    1) code_row=topic ;;
+    *) code_row=unread code_row_why="its JSON didn't parse" ;;
+  esac
+}
+# code_gated → succeeds for a topic wave: a prd/ branch whose row isn't standing and
+# whose diff against the trunk isn't Markdown only.
+code_gated() {
+  [[ $branch == "$prd_prefix"* ]] || return 1
+  code_row_read
+  [[ $code_row != standing ]] || return 1
+  ! docs_only "$drift_ref" "$branch"
+}
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
   [[ ! -e $journal ]] || {
@@ -765,14 +801,38 @@ if [[ -z $resume ]]; then
   }
   # A merge a killed landing left would read as uncommitted changes.
   if [[ -d $dir ]]; then unsynced_clear "$dir"; fi
-  # With the queue live the drift check and its sync wait for the head (queue_head).
-  # Before the queue's wait, only a drift it can't fix: a merge that conflicts where
-  # no sync of land's would run (the verdict goes ahead), as judge_unsynced refuses it.
+  # entry_conflicts → before the landing joins the queue, a trial merge with the trunk
+  # as its head will see it: the local one, and origin's (fetched; the head's dev-sync
+  # brings it in). A merge that stops on a conflict no sync of land's settles refuses at
+  # once, naming the files and the sync to run, and, for a topic wave, the code review
+  # round the synced tip will need: a merge that resolves a conflict carries no go
+  # (codex-review.mjs's carry). Not after the queue's wait and a sync that stops (RISA-2723).
+  entry_conflicts() {
+    local ref refs=("$drift_ref") files round review=""
+    if [[ $drift_ref != origin/* ]] && git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null &&
+      git -C "$main" rev-parse --verify --quiet "refs/remotes/origin/$trunk" >/dev/null; then
+      refs+=("origin/$trunk")
+    fi
+    for ref in "${refs[@]}"; do
+      ! git -C "$main" merge-base --is-ancestor "$ref" "$branch" || continue
+      merge_conflicts_outside "$ref" "$branch" changelog || continue
+      files=$({ git -C "$main" merge-tree --write-tree --no-messages --name-only "$ref" "$branch" 2>/dev/null || true; } |
+        tail -n +2 | { grep . || true; } | paste -sd , - | sed 's/,/, /g')
+      if [[ -z $byuser ]] && code_gated && [[ $code_row != unread ]]; then
+        round=$(node "$land_here/landing/land-skeptic.ts" round --dir "$skeptic_dir" --topic "$topic" \
+          --tip "$(git -C "$main" rev-parse "$branch")" --repo "$main" 2>/dev/null) || round=""
+        [[ -z $round ]] ||
+          review="; a merge that resolves a conflict carries no code review, so the synced tip needs $topic's round $round (\`${prd_cmd} prompt skeptic code --topic $topic --tip <the synced tip> --round $round --evidence <diff file>\`, then record the verdict) before it lands"
+      fi
+      drift_refusal "the merge with $ref conflicts${files:+ in $files}$review"
+    done
+  }
+  # With the queue live the drift check and its sync wait for the head (queue_head);
+  # before the queue's wait, only a merge that conflicts (entry_conflicts).
   if [[ -z $queue_live ]]; then
     judge_drift
-  elif [[ -n $(trunk_drift "$branch" "$drift_ref") && -z $fixes &&
-    $(unsynced_verdict "$drift_ref" "$branch") == go$'\t'* ]] && merge_conflicts; then
-    drift_refusal "the merge with $drift_ref conflicts"
+  else
+    entry_conflicts
   fi
   if [[ -d $dir ]]; then
     [[ -z $(git -C "$dir" status --porcelain) ]] || { refuse_cause=precondition; die "uncommitted changes in $dir"; }
@@ -1719,42 +1779,6 @@ skeptic_report() {
     echo "The skeptic's verdicts, for the landing and run-through reports:"
     printf '%s' "$verdict_lines"
   fi
-}
-# code_row_read → code_row, once: standing (the registry row's flag), topic (no flag,
-# no registry or no row, as skeptic.mjs's gate reads them) or unread (code_row_why).
-code_row="" code_row_why=""
-code_row_read() {
-  [[ -z $code_row ]] || return 0
-  local out errf err rc=0
-  errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-row.XXXXXX")
-  out=$(cd "$main" && backlog_run prd show "$topic" --json 2> "$errf") || rc=$?
-  err=$(cat "$errf")
-  rm -f "$errf"
-  if ((rc)); then
-    if grep -qE " doesn't exist \(is .* checked out there\?\)$|has no \".+\" table$" <<< "$err" ||
-      grep -qF "no PRD row \"$topic\"" <<< "$err"; then
-      code_row=topic
-    else
-      code_row=unread code_row_why=$(head -1 <<< "${err:-exit $rc}")
-    fi
-    return 0
-  fi
-  rc=0
-  node -e 'let r; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(2); }
-    process.exit(Array.isArray(r?.flags) && r.flags.includes("standing") ? 0 : 1)' <<< "$out" || rc=$?
-  case $rc in
-    0) code_row=standing ;;
-    1) code_row=topic ;;
-    *) code_row=unread code_row_why="its JSON didn't parse" ;;
-  esac
-}
-# code_gated → succeeds for a topic wave: a prd/ branch whose row isn't standing and
-# whose diff against the trunk isn't Markdown only.
-code_gated() {
-  [[ $branch == "$prd_prefix"* ]] || return 1
-  code_row_read
-  [[ $code_row != standing ]] || return 1
-  ! docs_only "$drift_ref" "$branch"
 }
 # code_gate → a topic wave lands only on its code review for the tip (landing/land-skeptic.ts
 # code): a go or override passes (an override's line joins the report's verdicts);
