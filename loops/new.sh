@@ -122,8 +122,10 @@ progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
 # set empty the folder is .loops/.slice-queue), one whose pid is gone not counted.
 slice_slot_wait() {
   slice_budget() {
-    local out
-    out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue" 2>/dev/null || true)
+    local out rc=0
+    # Its stderr reaches the caller: a claim that failed says so (RISA-2779).
+    out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue") || rc=$?
+    ((rc == 0)) || echo "couldn't read the slice budget or claim a slot for $topic-$n (dispatch/slice-budget.ts exited $rc): starting without a claim" >&2
     echo "${out:-unread - - - -}"
   }
   sb_max=${RISA_SLICE_WAIT:-1800}
@@ -134,7 +136,8 @@ slice_slot_wait() {
   [[ -n $sb_queue ]] || sb_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
   sb_qfile=""
   # The claim (if any) goes back when this start ends, up or failed: the session holds the slot then.
-  trap 'node "$(dirname "$0")/dispatch/slice-budget.ts" --release "$loops/$topic-$n" --state "$sb_queue" 2>/dev/null || true' EXIT
+  trap 'node "$(dirname "$0")/dispatch/slice-budget.ts" --release "$loops/$topic-$n" --state "$sb_queue" ||
+    echo "couldn'"'"'t release slice $topic-$n'"'"'s slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2' EXIT
   # This start's place among the waiting starts, or "" with no queue.
   slice_queue_place() {
     [[ -n $sb_qfile && -f $sb_qfile ]] || return 0

@@ -126,6 +126,19 @@ if [[ $kind == slice && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/sessions/
   echo "slice $3 runs headless as slice-$topic-$3: spawn no agent; its hand-off comes through risa watch" >&2
   exit 1
 fi
+# A --continue prompt re-spawns a slice agent, so it takes a slice slot as new.sh's starts do
+# (dispatch/slice-budget.ts --wait, RISA-2779): a slice holding its slot keeps it at once; one
+# holding none waits (RISA_SLICE_WAIT, every RISA_LOAD_POLL), its lines on stderr, then its
+# claim holds the slot two minutes, until the agent's heartbeat does. A headless start's own
+# prompt (slice-session.ts sets RISA_SLICE_SLOT=held) skips it: its start took the slot.
+if [[ $kind == slice && ${3:-} =~ ^[0-9]+$ && " ${*:4} " == *" --continue "* && ${RISA_SLICE_SLOT:-} != held ]]; then
+  sp_wait=${RISA_SLICE_WAIT:-1800}
+  [[ $sp_wait =~ ^[0-9]+$ ]] || sp_wait=1800
+  node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$3" \
+    --state "${RISA_SLICE_QUEUE:-$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue}" \
+    --hold 120 --wait "$sp_wait" >/dev/null ||
+    echo "couldn't claim a slice slot for $topic-$3 (dispatch/slice-budget.ts exited $?): continuing without one" >&2
+fi
 if [[ $kind == hotfix ]]; then
   # shellcheck source=prompts/hotfix.sh
   source "$prompts/hotfix.sh"
