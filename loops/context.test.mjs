@@ -1164,7 +1164,7 @@ describe("pnpm prd context", () => {
       );
       writeFileSync(
         join(sessions, "prd-live.json"),
-        JSON.stringify({ pid: child.pid, kind: "prd", started }),
+        JSON.stringify({ pid: child.pid, kind: "prd", started, model: "sonnet" }),
       );
       writeFileSync(join(sessions, "prd-stale.json"), JSON.stringify({ pid: child.pid, started }));
       writeFileSync(
@@ -1187,6 +1187,7 @@ describe("pnpm prd context", () => {
       // In name order, whatever the files' times; prd-t (the fixed PID) and prd-reused never.
       expect(rows.map((r) => r.name)).toEqual(["backlog", "prd-big", "prd-live", "prd-stale"]);
       expect(byName["prd-live"]).toMatchObject({
+        model: "sonnet",
         size: 165_000,
         limit: 120_000,
         hard: 225_000,
@@ -1196,6 +1197,7 @@ describe("pnpm prd context", () => {
         userAt: null,
       });
       expect(byName["prd-stale"]).toMatchObject({ size: null, over: false, note: "no size yet" });
+      expect(byName["prd-stale"].model).toBeNull();
       expect(byName["prd-big"]).toMatchObject({ over: true, overHard: true, note: "260k OVER hard" });
       expect(byName.backlog).toMatchObject({
         limit: 90_000,
