@@ -342,7 +342,7 @@ export function usage(n: Names): string {
                               row, else Opus); --earlier on pass 2, only after a pass-1 redesign (pass 1's
                               redesign and its answer); prompt skeptic design refuses, naming the plan pass
     prompt skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]   a topic
-                              wave's code review: the card, the plan's slice headings, git diff --stat
+                              wave's code review: the card, the plan's slice sections whole, git diff --stat
                               <trunk>...<tip>, at most 10 path hints (evidence lines "hint: file:line why");
                               a --round that isn't the tip's is refused, and a round 2 after two round-2 blockers
     skeptic record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>" [--option <a>]
@@ -351,7 +351,8 @@ export function usage(n: Names): string {
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               [--pass 1|2]   (plan; 1 by default, 2 only after a pass-1 redesign, no third)
-                              [--topic <t> --tip <full sha> --round 1|2]   (code; the round must be the tip's)
+                              [--topic <t> --tip <full sha> --round 1|2 --findings <file>]   (code; the round
+                              must be the tip's; a go or blockers keeps every finding line of the answer file)
                               record its answer (ask: decide, ask; land: go, no; plan: go, findings,
                               redesign (send-back: records from before); stall: restart, leave, ask; hard: decide, user;
                               code: go, blockers, override: only after a round-2 blockers for the tip, its why
