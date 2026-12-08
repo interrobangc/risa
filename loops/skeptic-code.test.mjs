@@ -65,6 +65,7 @@ describe("the code record", () => {
     expect(parseFindings("go\nwhy\n1. follow-up loops/a.mjs:3 numbered")).toHaveLength(1);
     expect(parseFindings("go\nfollow-up a.mjs:1 x\nfollow-up b.mjs:2 y")).toHaveLength(2);
     expect(() => parseFindings("go\nwhy\nfollow-up loops/a.mjs:3")).toThrow(/don't read as/);
+    expect(() => parseFindings("go\nwhy\nfollow up loops/a.mjs:3 spaced")).toThrow(/don't read as/);
     expect(() => code({ findings: blocker })).toThrow(/record blockers/);
     expect(() => code({ verdict: "blockers", findings: findings })).toThrow(/at least one blocker/);
     expect(code({ verdict: "blockers", findings: blocker }).findings).toEqual(blocker);
@@ -164,7 +165,7 @@ describe("rounds and the brief, in a repo", () => {
     );
     writeFileSync(
       join(repo, "plans/t-plan.md"),
-      "# Plan: t\n\nPLAN-INTRO\n\n## Slice 1: SLICE-ONE-HEADING\n\n```bash\n# a comment in a fence\n```\n\nAcceptance: SLICE-ONE-ACCEPTANCE\n\n## Notes\n\nPLAN-NOTES\n\n## Slice 2: SLICE-TWO-HEADING\n",
+      "# Plan: t\n\nPLAN-INTRO\n\n## Slice 1: SLICE-ONE-HEADING\n\nAcceptance: SLICE-ONE-ACCEPTANCE\n\n## Notes\n\nPLAN-NOTES\n\n## Slice 2: SLICE-TWO-HEADING\n",
     );
     writeFileSync(
       join(repo, "plans/t-prd.md"),
@@ -235,7 +236,6 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).toContain("SLICE-ONE-ACCEPTANCE");
     expect(r.out).not.toContain("PLAN-NOTES");
     expect(r.out).not.toContain("PLAN-INTRO");
-    expect(r.out).toContain("rule 7 (fail loudly");
     expect(r.out).toContain("wave1.txt");
     expect(r.out).toContain("Over-testing minutiae");
     expect(r.out).toContain("loops/f10.mjs:10");

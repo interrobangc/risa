@@ -51,6 +51,7 @@ import { join } from "node:path";
 import { configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
 import { cardSection, readCard } from "./card-section.mjs";
+import { sliceSections } from "./slice-fields.mjs";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
 export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -202,7 +203,9 @@ export function parseFindings(answer) {
     `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S*[.:/]\\S*)\\s+(.*\\S)\\s*$`,
     "i",
   );
-  const named = new RegExp(`^\\W*(?:\\d+[.)])?\\W*(?:${FINDING_LEVELS.join("|")})\\b`, "i");
+  // A level word spelled near enough (blockers, follow up, test pruning) is a finding line too,
+  // so a misspelt one fails below instead of dropping out.
+  const named = /^\W*(?:\d+[.)])?\W*(?:blockers?|follow[- ]?ups?|test[- ]?prun\w*)\b/i;
   const rest = answer
     .split("\n")
     .filter((l) => l.trim())
@@ -944,30 +947,16 @@ The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second 
 `;
 }
 
-/**
- * The plan's slice sections whole: each \`## Slice\` heading with its body (fields, stories,
- * what to build, acceptance criteria) up to the next level-1 or level-2 heading outside a fence
- * (RISA-2749).
- * @param {string} text
- */
-export function sliceSections(text) {
-  let inSlice = false;
-  let fenced = false;
-  const kept = text.split("\n").filter((l) => {
-    if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
-    else if (!fenced && /^#{1,2} /.test(l)) inSlice = /^## Slice\b/.test(l);
-    return inSlice;
-  });
-  return kept.join("\n").trim();
-}
-
 /** A code review's brief (skeptic-placement): the card, What to ask, the never list and the commandments. */
 function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   if (!plan?.topic) throw new SkepticError("a code brief names its topic: --topic <t>");
   if (!FULL_SHA.test(code?.tip ?? "")) throw new SkepticError("a code brief needs the full tip: --tip <sha>");
   if (code.round !== 1 && code.round !== 2)
     throw new SkepticError("a code brief names its round: --round 1 or 2");
-  const slices = sliceSections(plan.text ?? "");
+  // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749.
+  const slices = sliceSections(plan.text ?? "")
+    .map((sl) => `${sl.heading}\n${sl.body}`.trim())
+    .join("\n\n");
   const lastRound = earlier?.trim()
     ? `
 ## The last round
