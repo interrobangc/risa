@@ -18,9 +18,13 @@
 //       rows) stand in for transcriptRows (tests).
 //   redoModel(main, topic, n, env)      "opus" once recorded, else null
 //   redoCount(main, topic, env)         the number of reruns
+//
+// CLI: node slice-redo.ts model <main> <topic> <n>   prints slice N's rerun model
+//     (redoModel), or nothing (new.sh's model line takes it first).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { transcriptRows } from "../cost.mjs";
+import { isMain } from "../is-main.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 
 /** The reasons a rerun is recorded for. */
@@ -96,3 +100,14 @@ export const redoModel = (main: string, topic: string, n: number | string, env: 
 /** How many of the topic's slices have rerun. */
 export const redoCount = (main: string, topic: string, env: Env = process.env) =>
   readRedos(main, topic, env).length;
+
+if (isMain(import.meta.url)) {
+  const [cmd, main, topic, n] = process.argv.slice(2);
+  if (cmd !== "model" || !main || !topic || !n) {
+    console.error("usage: slice-redo.ts model <main> <topic> <n>");
+    process.exitCode = 1;
+  } else {
+    const model = redoModel(main, topic, n);
+    if (model) console.log(model);
+  }
+}
