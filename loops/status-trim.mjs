@@ -50,10 +50,9 @@
 import { branchKinds, toolCmd } from "./config.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { isMain } from "./is-main.mjs";
+import { loadPrettier } from "./check-plan-format.mjs";
 
 /** Past this many bytes, a plan's _Status_ draws a warning. */
 export const STATUS_WARN_BYTES = 6 * 1024;
@@ -407,30 +406,6 @@ function landedIn(/** @type {string} */ repo, /** @type {string[]} */ refs) {
     }
     return cache.get(sha);
   };
-}
-
-/**
- * Prettier, from the project's checkout or else Risa's own install; null when
- * neither has it (a release folder has no node_modules, RISA-1023).
- * @param {string} repo
- * @param {() => Promise<any>} own
- */
-export async function loadPrettier(repo, own = () => import("prettier")) {
-  /** @type {(() => Promise<any>)[]} */
-  const tries = [
-    () => import(pathToFileURL(createRequire(join(repo, "package.json")).resolve("prettier")).href),
-    own,
-  ];
-  for (const load of tries) {
-    try {
-      const mod = await load();
-      const prettier = typeof mod?.format === "function" ? mod : mod?.default;
-      if (typeof prettier?.format === "function") return prettier;
-    } catch {
-      /* not there: try the next */
-    }
-  }
-  return null;
 }
 
 /** The text through Prettier, or as it is when there's none. */
