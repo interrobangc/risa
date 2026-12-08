@@ -118,6 +118,8 @@ export function usage(n: Names): string {
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
     slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
                               with the --continue prompt (a dead one after a limit too); nothing else
+    slice <topic> <n> --redo <why>   a Sonnet slice's rerun on Opus (why: check-failed-twice or code-blocker):
+                              its attempt tagged, its merges reverted, then a fresh worktree on opus; an Opus slice: nothing
     hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] ["<the fix>"]   a stackless worktree on ${n.hotfixPrefix}<name> from
                               the trunk (main), for a fix outside any PRD (reused if it exists); --open starts its session here
                               (with no terminal, as from a tool call, in a new background tab)
