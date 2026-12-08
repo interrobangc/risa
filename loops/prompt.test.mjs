@@ -1947,22 +1947,30 @@ describe("hotfix", () => {
       expect(text).not.toContain("PR or local?");
     });
 
-    // RISA-2167: a run-through hotfix ends itself on its starter's go; the user ends theirs.
+    // RISA-2167, RISA-2841: a run-through hotfix ends itself; once its own rm removed it
+    // (record and mailbox gone), at once with no go awaited; with no removal, on its
+    // starter's go. The user ends theirs.
     for (const [by, told] of [
       ["coordinator", "the coordinator"],
       ["agent", "the coordinator"],
       ["orchestrator", "that orchestrator"],
     ])
-      it(`one the ${by} started checks in with ${told} when done and runs bye on its go`, () => {
-        const line = started(by)
-          .split("\n")
-          .find((l) => l.startsWith("- **When you are done**"));
-        expect(line).toContain(`check in with ${told}, and on its go run \`pnpm prd bye\``);
+      it(`one the ${by} started runs bye once removed, and checks in with ${told} only without a removal`, () => {
+        const lines = started(by).split("\n");
+        const removed = lines.find((l) =>
+          l.startsWith("- **Once your `pnpm prd rm` has removed this hotfix**"),
+        );
+        expect(removed).toContain("`pnpm prd bye`");
+        expect(removed).not.toContain(told);
+        const kept = lines.find((l) => l.startsWith("- **Done without a removal**"));
+        expect(kept).toContain(`check in with ${told}, and on its go run \`pnpm prd bye\``);
+        expect(lines.findIndex((l) => l === removed)).toBeLessThan(lines.findIndex((l) => l === kept));
       });
 
     it("one the user started, or with no record, still asks", () => {
       for (const text of [started("user"), ok("hotfix", "trim", "Trim the day summary")]) {
-        expect(text).not.toContain("**When you are done**");
+        expect(text).not.toContain("has removed this hotfix**");
+        expect(text).not.toContain("**Done without a removal**");
         expect(text).toContain('**"PR or local?"**');
         expect(text).toContain("**Ask the user before every step that takes time or changes shared state**");
         expect(text).not.toContain("**Run it through: the");
