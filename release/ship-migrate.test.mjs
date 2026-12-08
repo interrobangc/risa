@@ -9,7 +9,7 @@ import { runGroup, testTempDir } from "../loops/test-temp.mjs";
 import { Refusal, migrateHub, readHubSchema } from "./ship.mjs";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
-const DB_CLI = join(HERE, "loops", "db-cli.mjs");
+const DB_CLI = join(HERE, "loops", "store", "db-cli.ts");
 const VERSION = "9.9.9";
 const TOP = migrationFiles().at(-1)?.n ?? 0;
 // Nothing listens on port 1.
@@ -90,7 +90,7 @@ describe("the ship's migrate step", () => {
       /** @type {{ env: Record<string, string | undefined> }} */ opts,
     ) => {
       ran.push(`${cmd} ${args.join(" ")}`);
-      // The install's bin/risa db migrate is db-cli.mjs migrate, its store an empty folder.
+      // The install's bin/risa db migrate is loops/store/db-cli.ts migrate, its store an empty folder.
       const env = { ...process.env, ...opts.env, RISA_INBOX_STORE: testTempDir("ship-migrate-store-") };
       return runGroup(process.execPath, [DB_CLI, ...args.slice(1)], { encoding: "utf8", env, limit: 60 });
     };
