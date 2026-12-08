@@ -23,14 +23,39 @@
 //   → a line per copy it formatted; exit 0 (1 only on a fault it couldn't get past)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { PLAN_KINDS } from "../backlog/plan-home.mjs";
 import { reformat } from "../backlog/plan-copy.mjs";
 import { isMain } from "./is-main.mjs";
-import { loadPrettier } from "./status-trim.mjs";
 
 const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+
+/**
+ * Prettier, from the project's checkout or else Risa's own install; null when
+ * neither has it (a release folder has no node_modules, RISA-1023).
+ * @param {string} repo
+ * @param {() => Promise<any>} own
+ */
+export async function loadPrettier(repo, own = () => import("prettier")) {
+  /** @type {(() => Promise<any>)[]} */
+  const tries = [
+    () => import(pathToFileURL(createRequire(join(repo, "package.json")).resolve("prettier")).href),
+    own,
+  ];
+  for (const load of tries) {
+    try {
+      const mod = await load();
+      const prettier = typeof mod?.format === "function" ? mod : mod?.default;
+      if (typeof prettier?.format === "function") return prettier;
+    } catch {
+      /* not there: try the next */
+    }
+  }
+  return null;
+}
 
 /**
  * The files under PLANS (relative to DIR) that the common git dir's info/exclude keeps

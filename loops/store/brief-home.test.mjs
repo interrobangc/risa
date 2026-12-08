@@ -1,17 +1,17 @@
-// The brief home: a temp bare repo stands in for the private store, each clone's folder
-// is the test's own (RISA_INBOX_STORE), the configs are temp files (RISA_CONFIG for the
-// CLI), so nothing reads ~/.risa.
+// The brief home (loops/store/brief-home.test.mjs): a temp bare repo stands in for the
+// private store, each clone's folder is the test's own (RISA_INBOX_STORE), the configs are
+// temp files (RISA_CONFIG for the CLI), so nothing reads ~/.risa.
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BRANCH, StoreError, storeFor } from "../backlog/inbox-store.mjs";
-import { MAX_AGE_MS, briefKey, dropBrief, getBrief, putBrief } from "./brief-home.mjs";
-import { loadConfig } from "./config.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { BRANCH, StoreError, storeFor } from "../../backlog/inbox-store.mjs";
+import { MAX_AGE_MS, briefKey, dropBrief, getBrief, putBrief } from "../brief-home.mjs";
+import { loadConfig } from "../config.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-temp.mjs";
 
-const CLI = fileURLToPath(new URL("./brief-home.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("../brief-home.mjs", import.meta.url));
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
