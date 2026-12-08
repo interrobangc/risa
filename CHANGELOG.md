@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.18.1
+
 ### Changes a project may need to act on
 
 - **Opus slices must justify their model:** every Opus slice now carries `Opus because: <test number>: <evidence>` under its fields line, and `check-plan --plan` refuses an unmarked slice or an Opus slice without that line. A project marks every slice in its draft plans and adds the line to each Opus one; running plans are left alone. The plan skeptic judges whether the evidence holds, and any doubt is still Opus, written down. The plan prompt is also kept under its ceiling. (RISA-2894)
