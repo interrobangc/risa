@@ -1,12 +1,12 @@
-// The start watch (session-requests.mjs watchDecision, applyWatch), `session wait` on
+// The start watch (session-requests.ts watchDecision, applyWatch), `session wait` on
 // its confirmation, and the dispatcher's step that runs it (dispatch/steps.ts
 // watchStep), against temporary folders. All names are fictional.
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { listMessages } from "./messages.mjs";
-import { listNotices } from "./notices.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { listMessages } from "../messages.mjs";
+import { listNotices } from "../notices.mjs";
 import {
   START_CONFIRM_MS,
   applyWatch,
@@ -15,9 +15,9 @@ import {
   settleRequest,
   stampRequest,
   watchDecision,
-} from "./session-requests.mjs";
-import { watchStep } from "./dispatch/steps.ts";
-import { alive, spawnGroup, tempDir } from "./test-temp.mjs";
+} from "./session-requests.ts";
+import { watchStep } from "../dispatch/steps.ts";
+import { alive, spawnGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T = Date.parse("2026-11-22T12:00:00Z");
@@ -162,7 +162,7 @@ describe("applyWatch and session wait", () => {
   it("session wait waits through a retry and exits on the retried session's confirmation", async () => {
     const now = Date.now();
     const r = openNow("tides", now);
-    const w = spawnGroup("node", [join(HERE, "session-requests.mjs"), "wait", r.id, "--timeout", "30"], {
+    const w = spawnGroup("node", [join(HERE, "session-requests.ts"), "wait", r.id, "--timeout", "30"], {
       env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions },
       limit: 40,
     });
