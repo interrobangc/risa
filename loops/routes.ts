@@ -173,7 +173,7 @@ export const routes: Route[] = [
   ts("status-trim", "store", "loops/arms.ts"),
   ts("anchors", "checks", "loops/arms.ts"),
   node("dispatch", "dispatch", "loops/dispatch.mjs", { help: "self" }),
-  node("lander", "dispatch", "loops/lander.mjs"),
+  node("lander", "dispatch", "loops/dispatch/lander.ts"),
   script("recover", "commands", "loops/recover.sh", { help: "self" }),
   script("down", "commands", "loops/down.sh", { help: "self" }),
   node("autostart", "dispatch", "loops/dispatch/autostart.ts", { main: "after" }),

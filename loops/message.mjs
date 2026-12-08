@@ -110,7 +110,10 @@
 // what is addressed to it (RISA-2703, RISA-2699): its mailbox above (a role holder's, the
 // project's; any other session's, its own folder), never a message it sent itself (sentBySelf:
 // `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
-// hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728).
+// hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728). A
+// wait by a session with a record stops once that session has ended (waitedSessionLive: its
+// record gone, ended, replaced or its pid gone), printing a line and exiting WAIT_ENDED_EXIT,
+// so an ended session's background wait never polls on nor takes mail (RISA-2744).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -155,6 +158,9 @@ import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
 import { SESSION_NAME_RULE, isLive, isSessionName, processOf, readRecord, readRecords } from "./sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./coordinator.mjs";
+
+/** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
+export const WAIT_ENDED_EXIT = 3;
 
 /** --wait's poll, in ms, when the mailbox folder can't be watched. */
 export const POLL_MS = 1000;
@@ -1085,8 +1091,9 @@ function real(path) {
 }
 
 /**
- * The caller's session (RISA-2624): RISA_SESSION_NAME, else RISA_SESSION, else the one live
- * record (MAIN's records folder, sessionsDirOf) whose `dir` is CWD's checkout top, when
+ * The caller's session (RISA-2624): RISA_SESSION_NAME, else RISA_SESSION, else the one record
+ * (MAIN's records folder, sessionsDirOf) whose pid is RISA_SESSION_PID, else the one live
+ * record whose `dir` is CWD's checkout top, when
  * exactly one is and it isn't `backlog`, `coordinator` or `tender`; else null. A hotfix
  * session runs without RISA_SESSION_NAME (session.sh sets it only for kinds with hooks), so
  * its sends name it and its reads take its own folder by its worktree.
@@ -1096,9 +1103,17 @@ function real(path) {
 export function callerSession(main, env, cwd = process.cwd()) {
   const named = env.RISA_SESSION_NAME || env.RISA_SESSION || "";
   if (named) return named;
-  const withDir = readRecords(sessionsDirOf(main, /** @type {NodeJS.ProcessEnv} */ (env))).filter(
-    (r) => typeof r.record?.dir === "string" && r.record.dir,
-  );
+  const records = readRecords(sessionsDirOf(main, /** @type {NodeJS.ProcessEnv} */ (env)));
+  // A tab session's own pid (session.sh's RISA_SESSION_PID) names its record exactly, even
+  // once its worktree is gone: a hotfix messages its landing after removing it (RISA-2624).
+  const pid = Number(env.RISA_SESSION_PID);
+  if (env.RISA_SESSION_PID && Number.isInteger(pid) && pid > 0) {
+    const mine = records.filter(
+      ({ name, record }) => Number(record?.pid) === pid && !MAIN_SESSIONS.has(name),
+    );
+    if (mine.length === 1) return mine[0].name;
+  }
+  const withDir = records.filter((r) => typeof r.record?.dir === "string" && r.record.dir);
   if (!withDir.length) return null;
   let top;
   try {
@@ -1228,6 +1243,33 @@ export function namelessTest(name) {
 }
 
 /**
+ * The live test of the session a wait is for (RISA-2744): null without WHO (no session
+ * record to watch); else a check, run on each pass, that WHO's record in MAIN's records folder
+ * is still the one it started as (`started` WHO's) and live by the reading `risa status` uses
+ * (sessions.mjs isLive: not ended, its pid running since its start). A record gone, ended,
+ * replaced or with its pid gone is an ended session. Reads the pid only for a record not
+ * marked ended; never acts on any process.
+ * @param {string} main @param {NodeJS.ProcessEnv} env
+ * @param {{ session: string, started: string } | null} who
+ * @returns {(() => boolean) | null}
+ */
+export function waitedSessionLive(main, env, who) {
+  if (!who) return null;
+  const sessions = sessionsDirOf(main, env);
+  return () => {
+    let record;
+    try {
+      record = readRecord(sessions, who.session);
+    } catch {
+      return false;
+    }
+    if (!record || record.ended || !record.pid || record.started !== who.started) return false;
+    const now = Date.now();
+    return isLive(record, processOf(record.pid, now), now);
+  };
+}
+
+/**
  * Blocks until DIR holds an undone message not yet shown to WHO (isShownTo; WHO null: an
  * undelivered one), then prints them and stamps them shown (markShown);
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
@@ -1245,6 +1287,10 @@ export function namelessTest(name) {
  *   PICKUP_SEC from the wait's start (the caller ran one just before it)
  * @param {string | null} [self] the caller's session name: its own sends (sentBySelf) are
  *   never taken, left for their addressee (RISA-2699)
+ * @param {(() => boolean) | null} [live] whether the session the wait is for is still live
+ *   (waitedSessionLive), checked on each pass: once it isn't, the wait returns "ended", taking
+ *   nothing (RISA-2744: waits of sessions ended days ago kept polling, and could take mail)
+ * @returns {Promise<"taken" | "ended">}
  */
 export async function waitForMessages(
   dir,
@@ -1255,6 +1301,7 @@ export async function waitForMessages(
   who = null,
   pass = null,
   self = null,
+  live = null,
 ) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
@@ -1296,7 +1343,8 @@ export async function waitForMessages(
         await pass();
         passAt = Date.now() + PICKUP_SEC * 1000;
       }
-      if (own && takeOwn(own)) return;
+      if (live && !live()) return "ended";
+      if (own && takeOwn(own)) return "taken";
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
         listMessages(dir, { now }).filter((m) => !isShownTo(m, who) && !sentBySelf(m, self)),
@@ -1313,7 +1361,7 @@ export async function waitForMessages(
         );
         if (stamped.length) {
           console.log(formatMessages(stamped, Date.now(), readConsoleKey()));
-          return;
+          return "taken";
         }
         continue;
       }
@@ -1394,7 +1442,13 @@ async function messages(argv, main) {
       ? () => !coordinatorLiveIn(sessions)
       : (readerTest(main, process.env) ?? namelessTest(name));
     if (own && takeOwn(own)) return;
-    await waitForMessages(dir, process.env, main, reads, own, who, pass, name || null);
+    // A wait whose session has ended stops with a line and its own exit code (RISA-2744).
+    const live = waitedSessionLive(main, process.env, who);
+    const how = await waitForMessages(dir, process.env, main, reads, own, who, pass, name || null, live);
+    if (how === "ended") {
+      console.log(`messages: session ${name} has ended: its wait stops`);
+      process.exit(WAIT_ENDED_EXIT);
+    }
     return;
   }
   const now = Date.now();

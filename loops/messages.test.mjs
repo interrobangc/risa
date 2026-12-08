@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -38,7 +39,7 @@ import {
   verifyConsole,
 } from "./messages.mjs";
 import { age } from "./asks.mjs";
-import { fileConsole, formatMessages } from "./message.mjs";
+import { fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -381,5 +382,52 @@ describe("console messages", () => {
       expect(r.stderr).toContain("not filed");
     }
     expect(existsSync(mail)).toBe(false);
+  });
+});
+
+// ---- a wait stops with its session (RISA-2744) ----
+describe("a wait whose session has ended", () => {
+  const STARTED = new Date(Date.now() - Math.round(process.uptime() * 1000)).toISOString();
+  const who = { session: "slice-sample-7", started: STARTED };
+  const setup = (record) => {
+    const main = fresh();
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, `${who.session}.json`), JSON.stringify(record));
+    const env = { RISA_MESSAGES_POLL_MS: "20", RISA_SESSIONS_DIR: sessions };
+    return { main, env, sessions, box: join(main, "box") };
+  };
+  const wait = ({ main, env, box }) =>
+    waitForMessages(box, env, main, null, null, who, null, null, waitedSessionLive(main, env, who));
+
+  it("exits within one poll when its record is marked ended", async () => {
+    const t = setup({ pid: process.pid, started: STARTED, ended: new Date().toISOString() });
+    const begun = Date.now();
+    expect(await wait(t)).toBe("ended");
+    expect(Date.now() - begun).toBeLessThan(1000);
+  });
+
+  it("exits when its pid is gone or its record is gone or replaced", async () => {
+    expect(await wait(setup({ pid: 999999, started: STARTED }))).toBe("ended");
+    const t = setup({ pid: process.pid, started: new Date(Date.now() + 1000).toISOString() });
+    expect(await wait(t)).toBe("ended");
+    expect(waitedSessionLive(fresh(), {}, null)).toBeNull();
+  });
+
+  it("a live one keeps waiting, then takes a message and ends its wait once its record ends", async () => {
+    const t = setup({ pid: process.pid, started: STARTED });
+    let settled = null;
+    const first = wait(t).then((how) => (settled = how));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(settled).toBeNull();
+    createMessage(t.box, { ...local("for the slice"), now: Date.now() });
+    expect(await first).toBe("taken");
+    const second = wait(t);
+    writeFileSync(
+      join(t.sessions, `${who.session}.json`),
+      JSON.stringify({ pid: process.pid, started: STARTED, ended: new Date().toISOString() }),
+    );
+    expect(await second).toBe("ended");
+    expect(listMessages(t.box).filter((m) => !isShownTo(m, who))).toEqual([]);
   });
 });

@@ -47,7 +47,7 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ id: string, commit?: string }} BacklogRow an item as `backlog list --json` prints it
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, flakeTopic?: () => string, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[] } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
+ * @typedef {{ git: (args: string[], input?: string) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, flakeTopic?: () => string, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[], refused?: { id: string, file: string, name: string }[], unchecked?: boolean } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
  *   record: appends one event to the run log (a CI verdict); fakes may leave it out
  *   docBudget: the project's doc budget on HEAD as land checks it (docBudgetHook); null with
  *   no docBudget hook; fakes may leave it out (no budget)
@@ -120,7 +120,8 @@ function fileFindings(/** @type {any[]} */ findings, /** @type {boolean} */ push
   const r = spawnSync(process.execPath, [cli, "ci-file", ...(push ? ["--push"] : [])], {
     encoding: "utf8",
     input: JSON.stringify({ findings }),
-    timeout: 120_000,
+    // A new quarantine entry runs the project's stale-entry check on a scratch tree first.
+    timeout: 300_000,
   });
   if (r.status !== 0) return null;
   try {
