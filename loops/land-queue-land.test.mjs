@@ -544,6 +544,33 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     expect(r.stdout.trim()).toBe("the landing queue is empty (this project lands through it)");
   });
 
+  // RISA-2720: a doc over its budget refuses at the landing's entry, naming the doc, its
+  // size and its budget, before the landing joins the queue (another's entry keeps it live).
+  it("refuses an over-budget doc before joining the queue", () => {
+    prdBranch("throwaway-x", { "docs/x.md": "far too long for ten bytes\n" });
+    const hook = join(root, "budget.sh");
+    writeFileSync(
+      hook,
+      [
+        's=$(git -C "$6" cat-file -s "$4:docs/x.md" 2>/dev/null || echo 0)',
+        '[ "$s" -le 10 ] || { echo "docs/x.md: $s B, over its 10 B"; exit 1; }',
+        "",
+      ].join("\n"),
+    );
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    raw.hooks = { ...raw.hooks, docBudget: `sh ${hook}` };
+    writeFileSync(config, JSON.stringify(raw));
+    const other = joinAs("prd/throwaway-a");
+    const before = git("rev-parse", "dev");
+    const r = land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"]);
+    expect(r.status, out(r)).not.toBe(0);
+    expect(out(r)).toContain("docs/x.md: 27 B, over its 10 B");
+    expect(r.stderr).toContain("prd/throwaway-x grows a doc that is over its budget");
+    expect(out(r)).not.toMatch(/at place \d/);
+    expect(entries().map((e) => e.id)).toEqual([other.id]);
+    expect(git("rev-parse", "dev")).toBe(before);
+  });
+
   describe("a hub that can't answer", () => {
     const DOWN = (p) =>
       `land: ${p}'s landing queue is on the hub, and the hub can't be asked (HubDown: no answer): the landing waits for the hub; land again once it answers`;
