@@ -286,8 +286,17 @@ describe("orchestrator", () => {
     }
   });
 
-  it("a topic row reviews the wave's code before its tests, its PR for CI, in every variant (RISA-2207, RISA-2674)", () => {
-    for (const row of [undefined, "", "design", "design-fable"]) {
+  it("a topic row reviews the wave's code before its tests, its PR for CI, in every variant (RISA-2207, RISA-2674, RISA-2677)", () => {
+    const fable = ["design-fable", "code-skeptic-fable", "skeptic-fable"];
+    for (const row of [
+      undefined,
+      "",
+      "design",
+      "design-fable",
+      "plan-skeptic-fable",
+      "code-skeptic-fable",
+      "skeptic-fable",
+    ]) {
       for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
         const out = row === undefined ? ok("orchestrator", "T", ...flags) : orchestratorRow(row, ...flags);
         const review = out.indexOf("**Review the wave's code before its tests**");
@@ -296,7 +305,7 @@ describe("orchestrator", () => {
         expect(out).toContain(
           "`pnpm prd prompt skeptic code --topic T --tip <the full tip> --round <n> --evidence <file>`",
         );
-        expect(out).toContain(`model: "${row === "design-fable" ? "fable" : "opus"}"`);
+        expect(out).toContain(`model: "${fable.includes(row ?? "") ? "fable" : "opus"}"`);
         expect(out).toContain(
           "`pnpm prd skeptic record --kind code --topic T --tip <the tip> --round <n> --verdict go|blockers",
         );
@@ -1184,15 +1193,24 @@ describe("plan and backlog", () => {
       );
   });
 
-  it("both planner prompts run one plan pass, a second only after redesign, your call as a card question (RISA-2207)", () => {
-    for (const row of [undefined, "", "design", "design-fable"]) {
+  it("both planner prompts run one plan pass, a second only after redesign, your call as a card question (RISA-2207, RISA-2677)", () => {
+    const fable = ["design-fable", "plan-skeptic-fable", "skeptic-fable"];
+    for (const row of [
+      undefined,
+      "",
+      "design",
+      "design-fable",
+      "plan-skeptic-fable",
+      "code-skeptic-fable",
+      "skeptic-fable",
+    ]) {
       for (const flags of [[], ["--auto"]]) {
         const plan = row === undefined ? ok("plan", "T", ...flags) : planRow(row, ...flags);
         const bullet =
           plan.split("\n").find((l) => l.startsWith("- Then run the handbook's _The skeptic pass_")) ?? "";
         expect(bullet).toContain("**one pass**");
         expect(bullet).toContain("`pnpm prd prompt skeptic plan --topic T --evidence <file>`");
-        expect(bullet).toContain(`model: "${row?.startsWith("design") ? "fable" : "opus"}"`);
+        expect(bullet).toContain(`model: "${fable.includes(row ?? "") ? "fable" : "opus"}"`);
         expect(bullet).toContain(
           "`pnpm prd skeptic record --kind plan --pass 1 --verdict go|findings|redesign",
         );

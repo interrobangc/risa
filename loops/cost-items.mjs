@@ -9,7 +9,8 @@
 //     of the last such commit naming it, with that commit's type (feat or fix); the range
 //     (UTC days, inclusive) keeps the days in it. [{ day, ids, types }] by day.
 //   - topicKinds(...texts): each registry row's kind, from the backlog's and the archive's
-//     registries (parseRegistry): `standing` → fix, `design` → design, else feature.
+//     registries (parseRegistry): `standing` → fix, a Fable flag (fableRow; an archived row's
+//     retired `design` too) → design, else feature.
 //   - itemTopics(items): each backlog item's topic (its `prd`), by id.
 //   - costPerItem({ rows, landed, itemTopic, kinds, hours, prices }): pure. Per UTC day
 //     and kind (a row's by its topic, a landed item's by its item's topic; a topic the
@@ -32,7 +33,7 @@
 //   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
 
-import { parseRegistry } from "../backlog/registry.mjs";
+import { fableRow, parseRegistry } from "../backlog/registry.mjs";
 import { backlogIds } from "./config.mjs";
 import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.mjs";
 
@@ -125,7 +126,7 @@ export function topicKinds(...texts) {
     for (const r of reg.rows)
       kinds[r.topic] = r.flags.includes("standing")
         ? "fix"
-        : r.flags.includes("design")
+        : fableRow(r) || r.flags.includes("design")
           ? "design"
           : "feature";
   }

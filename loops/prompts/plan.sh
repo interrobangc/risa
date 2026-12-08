@@ -27,11 +27,11 @@ fi
 # Both variants explore through helpers, so the planner's context holds conclusions.
 explore_line="- **Research through helpers, not by reading yourself:** code, docs, the preferences file and past PRDs and plans alike; only a quick lookup (one known file and line) stays inline. Brief at most two read-only helper agents, one narrow question each (where a thing lives, what calls it, what a test covers, what a doc or past plan settled): on Sonnet (\`model: \"sonnet\"\`; the Explore type where you have it) for lookups and surveys; Opus (\`model: \"opus\"\`) is allowed for research whose answer rests on a long chain of reasoning you must trust. Each hands back a survey of at most about 40 lines citing \`path\` and function names; save each yourself with \`$prd_cmd research append plan-$topic --from <file>\` (or the text; skip it when it fails: no store), never asking a helper to. Read only the files the surveys cite. Decisions, asks, the skeptic pass and the writing stay yours; never run yourself as a subagent."
 # The plan's one review pass (skeptic-placement, PRD _The planner's flow_): on Fable for a
-# `design` row (`design-fable` too), else Opus, the row read as the orchestrator prompt
+# row flagged plan-skeptic-fable, skeptic-fable or design-fable (RISA-2677), else Opus, the row read as the orchestrator prompt
 # reads it; a read that fails counts as no flag.
 plan_row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) || plan_row=""
 plan_model=opus plan_model_name=Opus
-[[ ! $plan_row =~ \"flags\":\[[^]]*\"design(-fable)?\" ]] || { plan_model=fable plan_model_name=Fable; }
+[[ ! $plan_row =~ \"flags\":\[[^]]*\"(plan-skeptic-fable|skeptic-fable|design-fable)\" ]] || { plan_model=fable plan_model_name=Fable; }
 # A store topic's planner (topic.sh): a checkout detached at the trunk, its plan saved
 # to the store, and land finishing it; a repo topic's commits on its plan branch.
 on_what="on branch $plan_prefix$topic (from $trunk)"

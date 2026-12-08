@@ -17,7 +17,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 **The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix or a replan of unchanged scope; a topic talked through gets one too, or the `no-card-wait` flag. A planner reopened after a rotation or a crash plans to its answered card, never a second. A waiting card holds its planner, counted in the planner cap: two unanswered cards can stop automatic planning. A project's planner additions may change the card or turn it off.
 
-**A `design` topic** (`design-fable` too) runs its plan pass on Fable, with no separate review: it starts on its landed plan.
+**A topic's models:** its planner, plan pass and wave code reviews run on Opus; `plan-skeptic-fable` puts its plan pass on Fable, `code-skeptic-fable` its code reviews, `skeptic-fable` both, and `design-fable` all three. The plan pass is its one review: it starts on its landed plan.
 
 ## What to ask
 
@@ -58,7 +58,7 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file> --topic <topic>` briefs one fresh agent (`model: "opus"`, `"fable"` for a `design` row). It reads the PRD, plan and items cold against a closed list and returns **go**, **findings** or **redesign**, each finding `fix before build` or `your call`. Check your draft against the list its brief prints before handing it over.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file> --topic <topic>` briefs one fresh agent (`model: "opus"`, `"fable"` for a `plan-skeptic-fable`, `skeptic-fable` or `design-fable` row). It reads the PRD, plan and items cold against a closed list and returns **go**, **findings** or **redesign**, each finding `fix before build` or `your call`. Check your draft against the list its brief prints before handing it over.
 
 **After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, and its `## Card` section carries both; the card's **Won't do** is the PRD's **Out of scope** word for word. Building past the card (a part it doesn't name, an added part not kept) is a finding.
 
