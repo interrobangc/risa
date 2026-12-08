@@ -48,7 +48,7 @@
 // tick (usageLinesOf), so an edit counts at the next one; RISA_USAGE_DRAIN and
 // RISA_USAGE_STOP override them for both windows. `usage.notice` (RISA-1503), the same shape
 // and checks but no default: the watchdog's usage notice, told once per account and window
-// at or over its line (usage-notice.mjs); a window left out, or no `notice`, is off
+// at or over its line (usage-notice.ts); a window left out, or no `notice`, is off
 // (noticeLinesOf). The same caveat as hub's.
 // `sessions` (optional, top level; RISA-1391): `{ "permissionMode": "<mode>" }`, the
 // Claude Code permission mode every session Risa starts or reopens is given
