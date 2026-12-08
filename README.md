@@ -197,8 +197,8 @@ in `CHANGELOG.md`.
 ## The role docs
 
 Each session reads its role's doc: `risa doc <role> [section]` prints it (the roles:
-`backlog`, `hotfix`, `hub`, `inbox`, `loop`, `machinery`, `orchestration`, `orchestrator`,
-`planner`, `project-config`, `recovery`, `ship`; `risa doc` with no role lists them).
+`backlog`, `coordinator`, `hotfix`, `hub`, `inbox`, `loop`, `machinery`, `orchestration`,
+`orchestrator`, `planner`, `principles`, `project-config`, `recovery`, `services`, `ship`; `risa doc` with no role lists them).
 They live in `loops/docs/`; a project extends one with its config's
 `roles.<role>.additions`. `risa doc project-config` covers the config itself.
 
@@ -235,7 +235,7 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 
 ## Layout
 
-- `loops/`: the orchestration: `prd.sh` (every command but the backlog), the
+- `loops/`: the orchestration: `prd.sh` (every command but the front ones, below), the
   sessions, worktrees, leases, landing and the dispatcher; `loops/docs/` holds the
   generic role docs, which a project's own additions extend
 - `backlog/`: the backlog and the PRD registry (`backlog.mjs`)
@@ -253,7 +253,8 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 ## Develop
 
 Node 24 and pnpm 12.21.0. `pnpm install`, then `pnpm check` (prettier, eslint, the
-docs budget and the tests). `pnpm test:browser-harness` runs the browser gate's test.
+docs budget and headings, the line limit, the new-modules check, the type check, the
+context check and the tests). `pnpm test:browser-harness` runs the browser gate's test.
 There are no runtime dependencies.
 
 Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/routes.ts`, `loops/route.ts`, `loops/cli.ts`):
