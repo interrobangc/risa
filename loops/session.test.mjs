@@ -479,3 +479,95 @@ describe("session.sh's conversation id when its step times out (RISA-1974)", () 
     expect(rec().session).toBe(old);
   });
 });
+
+describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
+  const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
+  /** A machine config pinning the project to ACCT, a caller on its own account, and a fresh worktree. */
+  function setup(/** @type {string} */ tag) {
+    const acct = join(root, `acct-${tag}`);
+    const caller = join(root, `caller-${tag}`);
+    const home = join(root, `home-${tag}`);
+    for (const d of [acct, caller, home]) mkdirSync(d, { recursive: true });
+    writeFileSync(
+      join(acct, ".claude.json"),
+      JSON.stringify({ userID: "u-1", projects: { "/elsewhere": { x: 1 } } }),
+    );
+    writeFileSync(join(caller, ".claude.json"), JSON.stringify({ userID: "u-2" }));
+    const machine = join(root, `machine-${tag}.json`);
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: acct }] }));
+    const wt = join(project, ".loops", `quay-${tag}`);
+    mkdirSync(wt, { recursive: true });
+    const e = { ...env, HOME: home, RISA_MACHINE_CONFIG: machine, CLAUDE_CONFIG_DIR: caller };
+    delete e.RISA_CLAUDE_CONFIG;
+    return { acct, caller, wt, e };
+  }
+  const start = (
+    /** @type {string} */ name,
+    /** @type {string} */ cwd,
+    /** @type {Record<string, string | undefined>} */ e,
+  ) =>
+    runGroup("bash", [join(tool, "loops/session.sh"), name, "--", "a prompt"], {
+      cwd,
+      encoding: "utf8",
+      env: e,
+    });
+
+  it("records a fresh worktree trusted in the session's account's .claude.json, not the caller's, other keys kept", () => {
+    const { acct, caller, wt, e } = setup("trust");
+    const r = start("prd-quay", wt, e);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(state, "config-dir"), "utf8").trim()).toBe(acct);
+    const data = JSON.parse(readFileSync(join(acct, ".claude.json"), "utf8"));
+    expect(data).toEqual({
+      userID: "u-1",
+      projects: { "/elsewhere": { x: 1 }, [wt]: { hasTrustDialogAccepted: true } },
+    });
+    expect(JSON.parse(readFileSync(join(caller, ".claude.json"), "utf8"))).toEqual({ userID: "u-2" });
+  });
+
+  it("an unwritable .claude.json is one stderr line naming it and the cause, and the session still starts", () => {
+    const { acct, wt, e } = setup("locked");
+    chmodSync(acct, 0o555);
+    try {
+      const r = start("prd-quay", wt, e);
+      expect(r.status).toBe(0);
+      expect(r.stderr).toContain(`couldn't record ${wt} trusted in ${join(acct, ".claude.json")}: `);
+      expect(r.stderr).toMatch(/EACCES|permission denied/i);
+      expect(args()).toContain("a prompt");
+    } finally {
+      chmodSync(acct, 0o755);
+    }
+  });
+
+  it("a backlog launch carries the allow flag for Risa's and read-only git's commands; an orchestrator's doesn't", () => {
+    expect(start("backlog-quay", project, env).status).toBe(0);
+    const flag = args().find((a) => a.startsWith("--allowedTools="));
+    expect(flag?.split("=").slice(1).join("=").split(",")).toEqual(
+      expect.arrayContaining(["Bash(risa *)", "Bash(git status *)", "Bash(git log *)"]),
+    );
+    // The prompt is still claude's own argument, not swallowed by the list.
+    expect(args()).toContain("a prompt");
+    expect(start("prd-quay", project, env).status).toBe(0);
+    expect(args().some((a) => a.startsWith("--allowedTools"))).toBe(false);
+  });
+
+  it("every launcher reaches session.sh, whose claude-session step gets the session's folder", () => {
+    const read = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
+    // open-session.mjs's lines (and so the dispatcher's reopens through open-session.sh).
+    expect(read("open-session.mjs")).toMatch(/new URL\("\.\/session\.sh"/);
+    // The dispatcher's fresh starts: tick.ts's line is base.ts's sessionLine on session.sh.
+    expect(read("dispatch/tick.ts")).toMatch(/wrapper: join\(bin, "session\.sh"\)/);
+    expect(read("dispatch/base.ts")).toMatch(/export function sessionLine/);
+    // prd.sh: the backlog session, plan --open and hotfix --open.
+    const prd = read("prd.sh");
+    expect(prd).toMatch(/exec "\$wrapper" backlog --kind backlog/);
+    expect(prd).toMatch(/session\.sh"\) plan-\$topic/);
+    expect(prd).toMatch(/\$\(printf %q "\$wrapper"\) hotfix-\$name/);
+    // rotate-into.sh: every rotation execs session.sh.
+    expect(read("rotate-into.sh").match(/"\$bin\/session\.sh" "\$name"/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(read("session.sh")).toMatch(
+      /host\.mjs" claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
+    );
+  });
+});
