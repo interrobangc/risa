@@ -1124,19 +1124,20 @@ run_gate() {
 # came free); a tip that moved meanwhile refuses as the CI gate's does. Each run is a
 # land-tooling run-log line. Docs only, or not live: nothing.
 # A passing check already recorded for the tip (RISA-1980): the worktree's check record
-# (checked_file, which `check` writes) names the tip, the tip holds the trunk it lands
-# on (so the merge's tree is the tip's), and it was a full check or a quick one whose
-# diff began at that trunk on a tip with no merge since it (check-hook.sh moves a prd
-# branch's quick base to its last slice or sync merge, so the record's base doesn't
-# say what it tested): the gate reads it, says so and runs nothing (its run-log line's
-# record names the mode). A changed tip, a trunk the tip lacks, a quick base elsewhere
-# or a quick record on a tip with a merge since the trunk runs them. So does a capped
+# (checked_file, which `check` writes) names the tip, and it was a full check or a
+# quick one whose diff began at the trunk it lands on, on a tip holding that trunk with
+# no merge since it (check-hook.sh moves a prd branch's quick base to its last slice or
+# sync merge, so the record's base doesn't say what it tested): the gate reads it, says
+# so and runs nothing (its run-log line's record names the mode). A full record needs no
+# trunk (RISA-2739): the rerun it saves tests the tip alone too. A changed tip, a quick
+# base elsewhere or a quick record on a tip lacking the trunk or with a merge since it
+# runs them. So does a capped
 # record (`--capped`, RISA-2174): its unit step narrowed past the cap, leaving tests
 # to CI that tier none never runs; the gate says so.
 # A passing tooling run recorded on the tip's tree (RISA-2374, RISA-2426): a job that ran
 # the same command in the worktree (tooling-record.mjs; lib.sh's tooling_record_file)
-# on content the tip's tree equals, dirty files then committed unchanged included, on a
-# tip holding the trunk: read as a full check's record is. A failed, capped or stale
+# on content the tip's tree equals, dirty files then committed unchanged included: read
+# as a full check's record is, trunk or not (RISA-2739). A failed, capped or stale
 # run, another tree or another command runs them; a capped one on the tree says so.
 tooling_tested=""
 tooling_gate() {
@@ -1169,13 +1170,14 @@ tooling_gate() {
   [[ $rec_base == --capped || ($rec_mode == quick && $rec_rest == --capped*) ]] && rec_capped=1
   if [[ $rec_tip == "$tip" && -n $rec_capped ]]; then
     echo "the $rec_mode check recorded on ${tip:0:7} was capped (its unit step narrowed past RISA_AFFECTED_CAP, leaving tests to CI): not reading it"
-  elif [[ $rec_tip == "$tip" ]] && git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null &&
-    [[ $rec_mode == full || ($rec_mode == quick && -n $rec_base &&
-      $(git -C "$main" rev-parse -q --verify "$rec_base^{commit}" 2> /dev/null) == $(git -C "$main" rev-parse "$drift_ref^{commit}") &&
-      -z $(git -C "$main" rev-list --first-parent --merges -n 1 "$tip" --not "$drift_ref" 2> /dev/null)) ]]; then
+  elif [[ $rec_tip == "$tip" ]] && { [[ $rec_mode == full ]] ||
+    { git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null &&
+      [[ $rec_mode == quick && -n $rec_base &&
+        $(git -C "$main" rev-parse -q --verify "$rec_base^{commit}" 2> /dev/null) == $(git -C "$main" rev-parse "$drift_ref^{commit}") &&
+        -z $(git -C "$main" rev-list --first-parent --merges -n 1 "$tip" --not "$drift_ref" 2> /dev/null) ]]; }; }; then
     run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=$rec_mode"
     tooling_tested=$tip
-    checkline="tooling tests not run again: read the passing $rec_mode check recorded on ${tip:0:7}, which holds $drift_ref"
+    checkline="tooling tests not run again: read the passing $rec_mode check recorded on ${tip:0:7}"
     echo "check: $checkline"
     return 0
   fi
@@ -1184,11 +1186,10 @@ tooling_gate() {
   tip_tree=$(git -C "$main" rev-parse "$tip^{tree}")
   if [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == capped ]]; then
     echo "the tooling run (\`$cmd\`) recorded on ${tip:0:7}'s tree was capped (a step narrowed past its cap, leaving tests to CI): not reading it"
-  elif [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == pass ]] &&
-    git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null; then
+  elif [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == pass ]]; then
     run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=tooling-run"
     tooling_tested=$tip
-    checkline="tooling tests not run again: read the passing \`$cmd\` run recorded on ${tip:0:7}'s tree, which holds $drift_ref"
+    checkline="tooling tests not run again: read the passing \`$cmd\` run recorded on ${tip:0:7}'s tree"
     echo "check: $checkline"
     return 0
   fi

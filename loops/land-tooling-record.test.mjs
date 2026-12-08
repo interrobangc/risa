@@ -1,8 +1,7 @@
 // land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
 // none, with the landing queue live, a tooling change whose worktree's check record
-// (checked_file, `check`'s) names the same tip, on a tip holding the trunk, runs no
-// tooling tests and says it read the record; a changed tip or a trunk the tip lacks
-// runs them. On land-fixture.mjs's throwaway repo with the queue on a file, as
+// (checked_file, `check`'s) names the same tip runs no tooling tests and says it read
+// the record; a changed tip, or a quick record on a tip lacking the trunk, runs them. On land-fixture.mjs's throwaway repo with the queue on a file, as
 // land-queue-tooling.test.mjs; every child the test starts runs through runGroup.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -133,6 +132,14 @@ const commitWt = () => {
   return git("rev-parse", "prd/throwaway-x");
 };
 
+/** The trunk moves past the branch, on a file the branch doesn't touch, and is pushed. */
+const trunkMoves = () => {
+  writeFileSync(join(repo, "web/b.ts"), "2");
+  git("add", "-A");
+  git("commit", "-qm", "the trunk moves");
+  git("push", "-q", "origin", "dev");
+};
+
 beforeEach(() => {
   writeFileSync(join(root, "bin", "gh"), GH);
   writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
@@ -199,13 +206,19 @@ describe("land.sh's tooling gate reads a passing check record", () => {
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
-  it("a trunk moved past the recorded tip runs them", () => {
+  it("a full pass on the tip, the trunk moved past it, isn't run again (RISA-2739)", () => {
     const tip = prdBranch();
     record(`${tip} full`);
-    writeFileSync(join(repo, "web/b.ts"), "2");
-    git("add", "-A");
-    git("commit", "-qm", "the trunk moves");
-    git("push", "-q", "origin", "dev");
+    trunkMoves();
+    const r = land();
+    expect(ran(), out(r)).toEqual([]);
+    expect(out(r)).toContain(`read the passing full check recorded on ${tip.slice(0, 7)}`);
+  });
+
+  it("a quick pass on a tip the trunk moved past runs them: its diff began at the old trunk", () => {
+    const tip = prdBranch();
+    record(`${tip} quick ${git("rev-parse", "dev")} hand-off`);
+    trunkMoves();
     const r = land();
     expect(ran(), out(r)).toHaveLength(1);
     expect(out(r)).not.toContain("read the passing");
@@ -234,6 +247,17 @@ describe("land.sh's tooling gate reads a passing tooling run by its tree (RISA-2
     const r = land();
     expect(r.status, out(r)).toBe(0);
     expect(ran()).toEqual([tip]);
+  });
+
+  it("a pass on the tip's tree, the trunk moved past it, isn't run again: a rerun tests the tip alone (RISA-2739)", () => {
+    prdBranch();
+    change("throwaway-more.sh");
+    expect(toolingJob().status).toBe(0);
+    const tip = commitWt();
+    trunkMoves();
+    const r = land();
+    expect(ran(), out(r)).toEqual([]);
+    expect(out(r)).toContain(`run recorded on ${tip.slice(0, 7)}'s tree`);
   });
 
   it.each([
