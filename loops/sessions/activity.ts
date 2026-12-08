@@ -16,8 +16,11 @@
 //   - activityRows(sessions, { heartbeatDir, jobsDir, now, … }): one row per live
 //     session (isLive), in name order: name, pid, label (sessionLabel, or null),
 //     state, since, userAt (the heartbeat's promptAt), commands, subagents, jobs
-//     (its owner's waiting or running jobs: { id, name, state, startedAt }). A
-//     heartbeat record under another pid is an earlier session's: none.
+//     (its owner's waiting or running jobs: { id, name, state, startedAt }), context
+//     ({ size, limit, hard, over, note } as context.mjs liveSizes reads it: limit and
+//     hard its kind's under the project's config; size, over and note null with no
+//     size record of its pid's). A heartbeat record under another pid is an earlier
+//     session's: none.
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_JOBS_DIR as
 // job.mjs):
@@ -26,6 +29,7 @@
 //     it isn't live); without it, one line a session: `<name> <state> <since>`
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { isMain } from "../is-main.mjs";
+import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "../context.mjs";
 import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../job.mjs";
 import { machineFlavor } from "../captain.mjs";
 import { sessionLabel } from "../session-names.mjs";
@@ -103,13 +107,38 @@ export function activityOf(
 }
 
 /**
+ * A live session's context use: its size record (one of its own pid's, else none) and its
+ * kind's limits. No size: size, over and note null, never a guess.
+ */
+function contextOf(
+  dir: string,
+  name: string,
+  record: any,
+  { config, now }: { config: Record<string, any> | null | undefined; now: number },
+): { size: number | null; limit: number; hard: number | null; over: boolean | null; note: string | null } {
+  const { soft: limit, hard } = limitsFor(record.kind, config === undefined ? {} : { config });
+  const size = sizeRecord(dir, name, record.pid ?? 0);
+  if (typeof size?.size !== "number") return { size: null, limit, hard, over: null, note: null };
+  return {
+    size: size.size,
+    limit,
+    hard,
+    over: size.size > limit,
+    note: sizeNote(size, { limit, hard, now }),
+  };
+}
+
+/**
  * One row per live session in SESSIONS (the records' folder), in name order.
- * @param opts session: that one session alone; proc, jobAlive: the process and job-runner checks (tests fake them)
+ * @param opts session: that one session alone; config: the project's, for the context limits
+ *   (unset: limitsFor reads the cwd's); proc, jobAlive: the process and job-runner checks (tests fake them)
  */
 export function activityRows(
   sessions: string,
   {
     heartbeatDir = heartbeatDirOf(sessions),
+    contextDir = contextDirOf(sessions),
+    config = undefined,
     jobsDir = null,
     now = Date.now(),
     flavor = machineFlavor(),
@@ -118,6 +147,8 @@ export function activityRows(
     jobAlive = runnerAlive,
   }: {
     heartbeatDir?: string;
+    contextDir?: string;
+    config?: Record<string, any> | null;
     jobsDir?: string | null;
     now?: number;
     flavor?: string;
@@ -160,6 +191,7 @@ export function activityRows(
       commands,
       subagents,
       jobs: jobs.filter((j) => j.owner === name).map(({ owner: _owner, ...j }) => j),
+      context: contextOf(contextDir, name, record, { config, now }),
     };
   });
 }

@@ -37,6 +37,13 @@ export interface ActivityRow {
     state: "waiting" | "running";
     startedAt: string | null;
   }[];
+  context: {
+    size: number | null;
+    limit: number;
+    hard: number | null;
+    over: boolean | null;
+    note: string | null;
+  };
 }
 
 /** How blocking a question is. */

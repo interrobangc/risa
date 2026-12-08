@@ -13,8 +13,10 @@
 //   and current hub passwords' fingerprints, each left out when null), the sessions (fleet/state-scan.ts scanSessions) and the
 //   accounts (state-accounts.mjs scanAccounts, its login cache CACHE kept by the caller),
 //   then one `activity` fact per live recorded session in each configured repo, keyed
-//   `<project>/<name>`: { project, session, state, since, commands, subagents, jobs }
-//   (sessions/activity.ts activityRows over the repo's .loops/.sessions and .loops/.jobs).
+//   `<project>/<name>`: { project, session, label, state, since, userAt, commands, subagents,
+//   jobs, context: { size, limit, hard, over, note } } (sessions/activity.ts activityRows over
+//   the repo's .loops/.sessions, .loops/.jobs and .loops/.context, its limits under the repo's
+//   own config); a missing reading is null. fleet_read.console_activity carries `fact` whole.
 //   One repo's scan failing drops only that repo's rows and logs it (LOG, stderr by default).
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
@@ -198,7 +200,31 @@ export function withHubFacts(facts, { hubNext = null, hubNow = null } = {}) {
  * @param {{ project: string, path: string, now: number }} repo
  */
 const repoActivity = ({ path, now }) =>
-  activityRows(sessionsDirOf(path), { jobsDir: join(path, ".loops", ".jobs"), now });
+  activityRows(sessionsDirOf(path), {
+    jobsDir: join(path, ".loops", ".jobs"),
+    now,
+    config: repoConfig(path),
+  });
+
+/** The repo at PATH's own config (its context limits), or null when it has none or it doesn't load. @param {string} path */
+function repoConfig(path) {
+  try {
+    const file = configIn(path);
+    return file ? loadConfig({ path: file }).config : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A row's context use as published: { size, limit, hard, over, note }, each missing
+ * reading null, never a guess.
+ * @param {any} c
+ */
+const contextFact = (c) => {
+  const of = (/** @type {string} */ k) => (c && typeof c === "object" && c[k] !== undefined ? c[k] : null);
+  return { size: of("size"), limit: of("limit"), hard: of("hard"), over: of("over"), note: of("note") };
+};
 
 /**
  * One `activity` fact per row of each repo's ACTIVITY scan, keyed `<project>/<name>`; a
@@ -220,11 +246,22 @@ function activityFacts(repos, now, activity, log) {
       continue;
     }
     for (const r of rows) {
-      const { name, state, since, commands, subagents, jobs } = r;
+      const { name, label, state, since, userAt, commands, subagents, jobs, context } = r;
       facts.push({
         kind: "activity",
         key: `${project}/${name}`,
-        fact: { project, session: name, state, since, commands, subagents, jobs },
+        fact: {
+          project,
+          session: name,
+          label: label ?? null,
+          state,
+          since,
+          userAt: userAt ?? null,
+          commands,
+          subagents,
+          jobs,
+          context: contextFact(context),
+        },
       });
     }
   }

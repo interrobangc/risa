@@ -57,11 +57,41 @@ describe("tenderFacts activity", () => {
     expect(got[0].fact).toEqual({
       project: "sample",
       session: "backlog",
+      label: null,
       state: row.state,
       since: row.since,
+      userAt: null,
       commands: row.commands,
       subagents: row.subagents,
       jobs: row.jobs,
+      context: { size: null, limit: null, hard: null, over: null, note: null },
+    });
+  });
+
+  it("publishes a session's context use, label and last user turn; nulls without them", () => {
+    const { home, machine } = machineWithTwoRepos();
+    const context = { size: 130_000, limit: 120_000, hard: 225_000, over: true, note: "130k over soft" };
+    const got = facts(home, machine, ({ project }) =>
+      project === "sample"
+        ? [
+            {
+              ...ROW("prd-alpha", "working"),
+              label: "Captain Sisko",
+              userAt: "2026-12-01T08:55:00.000Z",
+              context,
+            },
+          ]
+        : [ROW("coordinator", "idle")],
+    );
+    expect(got[0].fact).toMatchObject({
+      label: "Captain Sisko",
+      userAt: "2026-12-01T08:55:00.000Z",
+      context,
+    });
+    expect(got[1].fact).toMatchObject({
+      label: null,
+      userAt: null,
+      context: { size: null, limit: null, hard: null, over: null, note: null },
     });
   });
 
