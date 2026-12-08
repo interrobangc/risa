@@ -40,6 +40,11 @@
 //       are in it once the PR is merged.
 //       Waves come from the plan's "## Wave <n>" headings over its "### Slice
 //       <n>" ones (or a Wave column). --dry-run prints what would move.
+//       Then it reads the doc budget on the tip (HEAD) as land does (hooks.mjs
+//       docBudgetHook, the config's docBudget hook, against the trunk or --base):
+//       its lines name each doc, its size and its budget, and a breach or a hook
+//       that didn't run adds a warning, so a doc over its budget shows before the
+//       landing queue (RISA-2720). Within budget, or with no hook: no line.
 //   node loops/store/status-trim.ts <topic> --next [--repo <dir>]
 //       Prints the next slice number: one past the highest in the plan and
 //       its history (headings and table rows), so a trim never reuses one.
@@ -52,6 +57,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
+import { docBudgetHook } from "../hooks.mjs";
 import { loadPrettier } from "../check-plan-format.mjs";
 
 /** Past this many bytes, a plan's _Status_ draws a warning. */
@@ -430,6 +436,30 @@ async function format(prettier: any, text: string, file: string) {
 
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 
+/**
+ * The doc budget on REPO's tip against TRUNK, as land reads it (docBudgetHook): the
+ * hook's lines, then a warning on a breach (exit 1) or a hook that didn't run. Nothing
+ * within budget or with no hook (RISA-2720).
+ */
+function budgetNote(repo: string, trunk: string, env: NodeJS.ProcessEnv, out: (line: string) => void) {
+  let head;
+  try {
+    head = git(repo, "rev-parse", "--verify", "HEAD");
+  } catch {
+    out(`warning: the doc budget wasn't read: ${repo} has no commit at HEAD`);
+    return;
+  }
+  const r = docBudgetHook(head, { trunk, repo, env });
+  if (!r) return;
+  for (const text of [r.out, r.err]) if (text.trim()) out(text.trimEnd());
+  if (r.status === 1)
+    out("warning: the tip grows a doc past its budget (the config's docBudget hook): trim it before land");
+  else if (r.status)
+    out(
+      `warning: the doc budget (the config's docBudget hook) failed to run (exit ${r.status}): fix it before land`,
+    );
+}
+
 /** Runs the CLI; resolves to the exit code. */
 export async function main(
   argv: string[],
@@ -439,11 +469,14 @@ export async function main(
     prettier: findPrettier = loadPrettier,
     /** The project's config (default: this repo's), for its trunk. */
     config = undefined,
+    /** The environment the docBudget hook's config is read from (RISA_CONFIG). */
+    env = process.env,
   }: {
     out?: (line: string) => void;
     err?: (line: string) => void;
     prettier?: (repo: string) => Promise<any>;
     config?: Record<string, any> | undefined;
+    env?: NodeJS.ProcessEnv;
   } = {},
 ) {
   const args = [...argv];
@@ -490,6 +523,49 @@ export async function main(
   }
   const trunk = base ? "" : branchKinds(config).trunk;
   const refs = base ? [base] : [trunk, `origin/${trunk}`];
+  const code = await trim(topic, {
+    repo,
+    planFile,
+    historyFile,
+    planText,
+    historyText,
+    refs,
+    date,
+    dry,
+    out,
+    findPrettier,
+  });
+  budgetNote(repo, base ?? trunk, env, out);
+  return code;
+}
+
+/** The trim itself, with the plan read: writes (unless DRY) and reports; resolves to the exit code. */
+async function trim(
+  topic: string,
+  {
+    repo,
+    planFile,
+    historyFile,
+    planText,
+    historyText,
+    refs,
+    date,
+    dry,
+    out,
+    findPrettier,
+  }: {
+    repo: string;
+    planFile: string;
+    historyFile: string;
+    planText: string;
+    historyText: string;
+    refs: string[];
+    date: string;
+    dry: boolean;
+    out: (line: string) => void;
+    findPrettier: (repo: string) => Promise<any>;
+  },
+) {
   const r = trimStatus(planText, { topic, historyText, isLanded: landedIn(repo, refs), date });
   const before = statusBytes(planText);
   if (!r.paragraphs && !r.rows && !r.slices && !r.restored) {

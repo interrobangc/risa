@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.ts";
 import { loadConfig } from "../config.mjs";
+import { sampleFoldersConfig } from "../config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-temp.mjs";
 
@@ -435,6 +436,8 @@ describe("the CLI", () => {
     const opts = typeof argv.at(-1) === "object" ? argv.pop() : {};
     const code = await main([...argv, "--repo", repo], {
       config: SAMPLE,
+      // The sample project's config sets no docBudget hook: no budget lines.
+      env: { ...process.env, RISA_CONFIG: SAMPLE_CONFIG },
       out: (s) => out.push(s),
       err: (s) => out.push(s),
       ...opts,
@@ -585,5 +588,74 @@ describe("the CLI", () => {
   it("refuses a missing plan or a bad topic", async () => {
     expect((await cli("nope")).code).toBe(1);
     expect((await cli("Bad Topic")).code).toBe(2);
+  });
+});
+
+// RISA-2720: a doc over its budget shows at the trim, before the landing queue. The hook
+// here, as land runs it (`land TRUNK --head HEAD --repo REPO`), budgets docs/x.md at 10 B.
+describe("the CLI reads the doc budget on the tip", () => {
+  let dir;
+  let repo;
+  let env;
+  const g = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" }).trim();
+  const cli = async (...argv) => {
+    const out = [];
+    const code = await main([...argv, "--repo", repo, "--base", "main"], {
+      config: SAMPLE,
+      env,
+      prettier: async () => null,
+      out: (s) => out.push(s),
+      err: (s) => out.push(s),
+    });
+    return { code, out: out.join("\n") };
+  };
+  const docAt = (text) => {
+    writeFileSync(join(repo, "docs", "x.md"), text);
+    g("commit", "-qam", "docs");
+  };
+
+  beforeAll(() => {
+    dir = tempDir("status-trim-budget-");
+    repo = join(dir, "repo");
+    const hook = join(dir, "budget.sh");
+    writeFileSync(
+      hook,
+      [
+        's=$(git -C "$6" cat-file -s "$4:docs/x.md")',
+        '[ "$s" -le 10 ] || { echo "docs/x.md: $s B, over its 10 B"; exit 1; }',
+        "",
+      ].join("\n"),
+    );
+    const config = sampleFoldersConfig(join(dir, "config"));
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    raw.hooks = { ...raw.hooks, docBudget: `sh ${hook}` };
+    writeFileSync(config, JSON.stringify(raw));
+    env = { ...process.env, RISA_CONFIG: config };
+    mkdirSync(join(repo, "docs"), { recursive: true });
+    mkdirSync(join(repo, "plans"));
+    g("init", "-q", "-b", "main");
+    g("config", "user.email", "t@example.com");
+    g("config", "user.name", "t");
+    writeFileSync(join(repo, "docs", "x.md"), "short\n");
+    g("add", "-A");
+    g("commit", "-q", "-m", "one");
+    g("checkout", "-q", "-b", "prd/fixes-x");
+    writeFileSync(join(repo, "plans", "fixes-x-plan.md"), plan(ROWS));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("prints no budget line within the budget", async () => {
+    const r = await cli("fixes-x", "--dry-run");
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/budget/);
+  });
+
+  it("warns, naming the doc, its size and its budget, when the tip's doc is over it", async () => {
+    docAt("far too long for ten bytes\n");
+    const r = await cli("fixes-x", "--dry-run");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("docs/x.md: 27 B, over its 10 B");
+    expect(r.out).toContain("warning: the tip grows a doc past its budget");
+    docAt("short\n");
   });
 });

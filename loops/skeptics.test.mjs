@@ -553,7 +553,9 @@ describe("the brief", () => {
     expect(ask).not.toContain("## Commandments");
     expect(ask).not.toContain("RULE-ONE-TEXT");
     // The code brief's closed list names the breach, at the follow-up level.
-    expect(brief("code", "r")).toMatch(/^7\. A commandment breach in new code: a follow-up/m);
+    expect(brief("code", "r")).toMatch(
+      /^7\. A commandment breach in new code\. A new breach of _Global code_ rule 2 .* is a blocker\./m,
+    );
   });
 
   it("the plan brief caps the evidence's path hints at 10", () => {

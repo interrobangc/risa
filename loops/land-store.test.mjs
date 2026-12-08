@@ -6,11 +6,11 @@
 // landing report goes into the store's to-test-<folder>/ (landing/landings.ts), else, the
 // store unreachable, into the checkout's to-test/.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { storeFor } from "../backlog/inbox-store.mjs";
+import { cloneName, storeFor } from "../backlog/inbox-store.mjs";
 import { root, repo, config, git, commit, useLandRepo } from "./land-fixture.mjs";
 
 useLandRepo();
@@ -104,6 +104,22 @@ describe("land.sh on a store topic", () => {
     expect(toTest()).toEqual([]);
     expect(r.stdout).toContain(`landing report: ${name} (inbox store) · open: `);
     expect(r.stdout).toContain(`landings show ${name}`);
+  });
+
+  // ~/.risa/inbox-store once held a clone per land test, named after its temp dir (RISA-2184):
+  // with HOME a stub, a landing's store clones stay in the test's RISA_INBOX_STORE.
+  it("keeps the store's clones under its temp dir, never the home's inbox-store", () => {
+    const home = join(root, "home");
+    mkdirSync(join(home, ".risa"), { recursive: true });
+    env = { ...env, HOME: home };
+    storeTopic(PLAN(DONE));
+    const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
+    expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
+    const r = run(...LAND);
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(reports()).toHaveLength(1);
+    expect(readdirSync(join(home, ".risa"))).toEqual([]);
+    expect(readdirSync(join(root, "clones"))).toContain(cloneName(join(root, "store.git")));
   });
 
   it("a resume after the store write says it's written and writes no second report", () => {

@@ -26,7 +26,7 @@ import { basename, join } from "node:path";
 import type { Command, Start } from "./commands.ts";
 import { LOOPS_DIR, hereName } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { getValue } from "./config.mjs";
+import { CI_LIST_KEYS, getValue } from "./config.mjs";
 import { onPath } from "./host.mjs";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 
@@ -135,6 +135,29 @@ function cappedMark(env: Env): string {
 }
 
 /**
+ * RUN with a temp folder for the check's file list (RISA_CHECK_FILES_LIST in SUB, RISA-2688), the
+ * folder removed however RUN ends; a folder that can't be made (an unwritable TMPDIR) runs RUN
+ * without the list, saying so on stderr (RISA-2718).
+ */
+export function withFilesList<T>(env: Env, sub: Env, run: () => T): T {
+  let listDir = "";
+  try {
+    listDir = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-check-files.`);
+  } catch (e) {
+    process.stderr.write(
+      `risa check: no test-file list (${(e as Error).message}); the check runs without it\n`,
+    );
+  }
+  if (listDir) sub.RISA_CHECK_FILES_LIST = join(listDir, "list");
+  else delete sub.RISA_CHECK_FILES_LIST;
+  try {
+    return run();
+  } finally {
+    if (listDir) rmSync(listDir, { recursive: true, force: true });
+  }
+}
+
+/**
  * The check's run in the worktree DIR, as the bash arm's subshell: `use_node` there, then the
  * check hook's steps and test files and the budget's expected time as quiet children, then the
  * lease script's `run check` with stdio inherited; its exit code.
@@ -152,43 +175,42 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
     ).replace(/\n+$/, "");
   const steps = quiet(hook, ["--steps", ...hookArgs]);
   // The counted test files' paths, for check-run.sh to print after the count (RISA-2688).
-  const listDir = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-check-files.`);
-  sub.RISA_CHECK_FILES_LIST = join(listDir, "list");
-  const files = quiet(hook, ["--files", ...hookArgs]);
-  const branch = run("git", ["branch", "--show-current"], dir, sub).out;
-  const expect = quiet("node", [
-    join(LOOPS_DIR, "check-budget.mjs"),
-    "--expect",
-    "1",
-    "--mode",
-    p.mode,
-    "--branch",
-    branch,
-    "--worktree",
-    basename(dir),
-    "--log",
-    folder(sub, "RISA_CHECK_LOG", ".check-times.log", h),
-    "--steps",
-    steps,
-    "--files",
-    files,
-  ]);
-  const lease = join(LOOPS_DIR, "lease.sh");
-  const label = `pnpm check${p.mode ? ` (${p.mode})` : ""}`;
-  const runner = [join(LOOPS_DIR, "check-run.sh"), p.mode, p.why, "--", hook, ...hookArgs];
-  const r = spawnSync(lease, ["run", "check", "--label", label, "--", ...runner], {
-    cwd: dir,
-    env: {
-      ...sub,
-      RISA_CHECK_STEPS: steps,
-      RISA_CHECK_FILES: files,
-      RISA_LEASE_EXPECT: expect,
-      RISA_LEASE_PRIORITY: p.priority,
-    },
-    stdio: "inherit",
+  return withFilesList(env, sub, () => {
+    const files = quiet(hook, ["--files", ...hookArgs]);
+    const branch = run("git", ["branch", "--show-current"], dir, sub).out;
+    const expect = quiet("node", [
+      join(LOOPS_DIR, "check-budget.mjs"),
+      "--expect",
+      "1",
+      "--mode",
+      p.mode,
+      "--branch",
+      branch,
+      "--worktree",
+      basename(dir),
+      "--log",
+      folder(sub, "RISA_CHECK_LOG", ".check-times.log", h),
+      "--steps",
+      steps,
+      "--files",
+      files,
+    ]);
+    const lease = join(LOOPS_DIR, "lease.sh");
+    const label = `pnpm check${p.mode ? ` (${p.mode})` : ""}`;
+    const runner = [join(LOOPS_DIR, "check-run.sh"), p.mode, p.why, "--", hook, ...hookArgs];
+    const r = spawnSync(lease, ["run", "check", "--label", label, "--", ...runner], {
+      cwd: dir,
+      env: {
+        ...sub,
+        RISA_CHECK_STEPS: steps,
+        RISA_CHECK_FILES: files,
+        RISA_LEASE_EXPECT: expect,
+        RISA_LEASE_PRIORITY: p.priority,
+      },
+      stdio: "inherit",
+    });
+    return codeOf(r);
   });
-  rmSync(listDir, { recursive: true, force: true });
-  return codeOf(r);
 }
 
 /** What the check runs on: the plan's mode, tooling flag and own-tests words, the base, the why, the lease priority, the capped mark. */
@@ -381,7 +403,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
   if (isFile(stored.out)) node(PLAN_SYNC, ["retry", topic, dir]);
   const lists = read(lib("trunk_lists", [branch]));
   const unquarantined = read(lib("trunk_unquarantined", [branch]));
-  const ciLists = ["paths.brakeList", "paths.quarantine"].flatMap((key) => {
+  const ciLists = CI_LIST_KEYS.flatMap((key) => {
     const v = getValue(h.config, key).value;
     return v === undefined ? [] : [Array.isArray(v) ? v.join("\n") : String(v)];
   });

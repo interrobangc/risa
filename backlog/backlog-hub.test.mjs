@@ -584,6 +584,10 @@ describe("a moved project's trunk and reads", () => {
   it("ci-file works the quarantine list out on the trunk HEAD it commits onto (RISA-1887)", () => {
     expect(backlog(hubSide, ["list"]).status).toBe(0); // the clone holds the switch
     const hand = "beds.test.mjs\told flake\tB-1";
+    // The flake's test, which ci-file's stale-entry check reads on the trunk (RISA-2702).
+    writeFileSync(join(hubSide.dir, "hose.test.mjs"), 'it("reel spins", () => {});\n');
+    git(hubSide.dir, "add", "hose.test.mjs");
+    git(hubSide.dir, "commit", "-qm", "the hose test");
     // Between the hub's write and the trunk commit, a landing adds a line to the list.
     const landing = `cd ${JSON.stringify(hubSide.dir)} && printf '%s\\n' '${hand}' >> quarantine.txt && git commit -qam landing`;
     const findings = {

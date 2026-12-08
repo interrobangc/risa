@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { backlogIds, loadConfig } from "../loops/config.mjs";
-import { isQuarantined, parseQuarantine } from "./ci-lists.mjs";
+import { isQuarantined, namesTest, parseQuarantine, staleQuarantine } from "./ci-lists.mjs";
 
 const FIXTURE_PROJECT = fileURLToPath(new URL("../loops/fixture-project/risa.json", import.meta.url));
 const id = backlogIds().id(1);
@@ -41,5 +41,35 @@ describe("the quarantine", () => {
     const { root, config } = loadConfig({ path: FIXTURE_PROJECT });
     const text = readFileSync(join(root, config.paths.quarantine), "utf8");
     expect(() => parseQuarantine(text)).not.toThrow();
+  });
+});
+
+// RISA-2702: the stale-entry check, which CI's filing runs on an entry before listing it.
+describe("the stale-entry check", () => {
+  const source = `describe("suite", () => {
+  it("breaks", () => {});
+  it.each([["a", 1]])("counts %s to $n", () => {});
+  test(\`waits \${"long"}\`, () => {});
+});
+describe.each(["a"] as const)("table %s", () => {
+  it("holds", () => {});
+});
+`;
+
+  it("builds a name from the file's titles, placeholders and an as-const table's title matching any text", () => {
+    expect(namesTest("suite breaks", source)).toBe(true);
+    expect(namesTest("suite counts a to 1", source)).toBe(true);
+    expect(namesTest("suite waits a while", source)).toBe(true);
+    expect(namesTest("table b holds", source)).toBe(true);
+    expect(namesTest("suite mends", source)).toBe(false);
+    expect(namesTest("suite", "no tests here")).toBe(false);
+  });
+
+  it("flags an entry whose file is gone or names no such test, and not a good one", () => {
+    const read = (/** @type {string} */ f) => (f === "a/b.test.ts" ? source : null);
+    const good = { file: "a/b.test.ts", name: "suite breaks" };
+    const renamed = { file: "a/b.test.ts", name: "suite renamed" };
+    const gone = { file: "a/gone.test.ts", name: "suite breaks" };
+    expect(staleQuarantine([good, renamed, gone], read)).toEqual([renamed, gone]);
   });
 });

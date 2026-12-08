@@ -1270,6 +1270,66 @@ describe("ci gate and ci file", () => {
     expect(log).toContain("requesting one");
   });
 
+  describe("a durations-table refresh after the verdict (RISA-2709)", () => {
+    const OLD = "c".repeat(40);
+    /** The tip is a child of OLD changing FILES; OLD's run 6 has VERDICT. */
+    const refreshWorld = (/** @type {string} */ files, /** @type {any} */ verdict) => {
+      const w = world({ verdict: ranUnit });
+      const { git, gh } = w.io;
+      w.io.git = (/** @type {string[]} */ args) => {
+        const line = `git ${args.join(" ")}`;
+        if (args[0] === "rev-list") return (w.calls.push(line), { ok: true, out: `${SHA}\n${OLD}` });
+        if (args[0] === "diff") return (w.calls.push(line), { ok: true, out: files });
+        if (args[0] === "rev-parse" && args.at(-1) === `${SHA}^2`) return { ok: false, out: "" };
+        return git(args);
+      };
+      w.io.gh = (/** @type {string[]} */ args) => {
+        if (args[1] === "list" && args.includes(OLD))
+          return {
+            ok: true,
+            out: JSON.stringify([
+              {
+                ...finished,
+                databaseId: 6,
+                headSha: OLD,
+                conclusion: verdict.kind === "green" ? "success" : "failure",
+              },
+            ]),
+          };
+        if (args[1] === "download" && args[2] === "6") {
+          writeFileSync(join(args[args.indexOf("--dir") + 1], "verdict.json"), JSON.stringify(verdict));
+          return { ok: true, out: "" };
+        }
+        return gh(args);
+      };
+      return w;
+    };
+
+    it("lands on the parent's green verdict with no new run, naming the carried run", async () => {
+      const w = refreshWorld("ci/test-times.json", { ...ranUnit, commit: OLD, runId: "6" });
+      const dir = tempDir("ci-gate-");
+      try {
+        const out = join(dir, "decision");
+        expect(await main([...gateArgs, "--out", out], w.io)).toBe(EXIT.green);
+        expect(w.pushes()).toEqual([]);
+        expect(w.lines.join("\n")).toContain(`on ${OLD.slice(0, 8)}, run 6, no new run`);
+        expect(readFileSync(out, "utf8")).toContain(`commit=${OLD}\nrun=6\n`);
+      } finally {
+        removeTemp(dir);
+      }
+    });
+
+    it.each([
+      ["the table and a code file", "ci/test-times.json\nci/ci.mjs", "green"],
+      ["the table alone, after a red verdict", "ci/test-times.json", "file"],
+    ])("requests a run on the tip for %s", async (_, files, kind) => {
+      const w = refreshWorld(files, { ...ranUnit, kind, commit: OLD, runId: "6" });
+      expect(await main(gateArgs, w.io)).toBe(EXIT.green);
+      expect(w.pushes()[0]).toContain(`${SHA}:refs/heads/${REF}`);
+      expect(w.lines.join("\n")).not.toContain("no new run");
+    });
+  });
+
   it("ci file --run takes a list and files each run's flakes", async () => {
     const w = filingWorld(flaky);
     expect(await main(["file", "slice/t/2", "--base", OTHER, "--run", "7,8"], w.io)).toBe(EXIT.green);
