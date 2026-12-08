@@ -326,6 +326,7 @@
         "loops/sessions/slice-merged.ts",
         "loops/sessions/slice-redo.ts",
         "loops/sessions/slice-session.ts",
+        "loops/sessions/start-arms.ts",
         "loops/sessions/tend-inbox.ts",
         "loops/sessions/tend-waiting.ts",
         "loops/sessions/tend.ts",
