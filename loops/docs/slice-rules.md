@@ -4,7 +4,7 @@ Which model a slice runs on, and what the code review checks in every slice: rea
 
 ## Sonnet's four tests
 
-A slice is planned on Sonnet when all four hold; any doubt is Opus. An Opus slice that passes all four says why in an `Opus because:` line under its fields line.
+A slice is planned on Sonnet when all four hold; any doubt is Opus, written down. Every Opus slice proves it in an `Opus because: <test number>: <evidence>` line under its fields line: the test it fails and the evidence (the no-go area it touches, the hot file by path, the missing done referee, or the edit the plan can't spell out). `check-plan --plan` refuses an unmarked slice and an Opus one without the line; the plan review judges whether the evidence holds.
 
 1. **Spelled out:** the plan spells out each edit, or the slice repeats a pattern an earlier slice set.
 2. **No judgment about meaning:** the slice touches no no-go area (below).

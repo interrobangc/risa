@@ -6,6 +6,7 @@ import {
   formatFields,
   lineAnchors,
   mergedSlices,
+  opusReason,
   parseFieldsLine,
   sliceFields,
   sliceSections,
@@ -207,6 +208,21 @@ describe("sliceFields", () => {
     const f = sliceFields(plan, 14);
     expect(f).toMatchObject({ model: "opus", warnings: [] });
     expect(f.errors).toEqual(['Model must be opus or sonnet, not "haiku"']);
+  });
+
+  it("reads the Opus because line under the fields line, and its test numbers and evidence (RISA-2894)", () => {
+    const text =
+      "## Slice 1: x\n\nStack: no · Reads: a · Tests: unit\nModel: opus\n\n**Opus because:** 4: `loops/land.mjs` is hot\n\n**Build:** y\n";
+    expect(sliceFields(text, 1)).toMatchObject({ model: "opus", opusBecause: "4: `loops/land.mjs` is hot" });
+    expect(sliceFields("## Slice 1: x\n\nStack: no · Model: opus\n\n**Build:** y\n", 1).opusBecause).toBe(
+      null,
+    );
+    expect(opusReason("2, 3: a sync change with no referee")).toEqual({
+      tests: [2, 3],
+      evidence: "a sync change with no referee",
+    });
+    for (const bad of ["it feels big", "5: no such test", "2:", ": evidence"])
+      expect(opusReason(bad)).toBe(null);
   });
 
   it("only reads fields directly under the heading", () => {

@@ -28,8 +28,9 @@
 //   node check-plan.mjs --plan <plan-file>
 //   → a draft plan's mechanical rules, run before its skeptic: a line on stderr per
 //     slice over its budget (planBudget, below; `anchors` runs it too), with no
-//     `Blocked by` field, or naming a file under a running topic's hot files (not
-//     one its row is After) (planRules), and per fields error (an unknown Model, from slice-fields.mjs);
+//     `Blocked by` field, naming a file under a running topic's hot files (not
+//     one its row is After), with no Model, or Opus with no `Opus because: <test
+//     number>: <evidence>` line (planRules: drafts only, RISA-2894), and per fields error (an unknown Model, from slice-fields.mjs);
 //     then how its waves were read; exits 1 on any line, else 0
 // The three modes (the project's check hook runs them, through check-hook.sh):
 //   slice  a slice's hand-off: typecheck, lint, format, every unit test, and only
@@ -78,6 +79,7 @@ import {
   NO_CHECK,
   isFieldsLine,
   mergedSlices,
+  opusReason,
   parseFieldsLine,
   sliceFields,
   sliceRows,
@@ -1205,7 +1207,10 @@ function openSlices(planText, merged) {
  * open slice with no `Blocked by` field, and one whose Build names a file under a
  * running topic's hot files as work (workFiles: not in a sentence keeping out of it) (`running`: `backlog prd list --json` rows, read by
  * runningTopics: not the plan's own topic, nor one its row is After, which is done
- * before the plan starts; the line names that After fix, RISA-1376). Pure.
+ * before the plan starts; the line names that After fix, RISA-1376). Each open slice
+ * also names its model, and an Opus one proves it: an `Opus because: <test number>:
+ * <evidence>` line under its fields line (opusMark, RISA-2894). Only `--plan` runs
+ * these, so plans that landed before a rule keep running. Pure.
  * @param {string} planText
  * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[] }} [opts]
  * @returns {{ slice: number, text: string }[]}
@@ -1213,8 +1218,11 @@ function openSlices(planText, merged) {
 export function planRules(planText, { merged = mergedSlices([planText]), running = [] } = {}) {
   const out = [];
   for (const { n, body } of openSlices(planText, merged)) {
-    if (!sliceFields(planText, n).given.includes("blocked by"))
+    const f = sliceFields(planText, n);
+    if (!f.given.includes("blocked by"))
       out.push({ slice: n, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" });
+    const mark = opusMark(f);
+    if (mark) out.push({ slice: n, text: mark });
     for (const file of workFiles(body))
       for (const r of running) {
         const hot = liveHot(r.hot).find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
@@ -1226,6 +1234,28 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
       }
   }
   return out;
+}
+
+/** What the slice rules' `Opus because:` line looks like (RISA-2894). */
+const OPUS_SHAPE =
+  "`Opus because: <test number>: <evidence>` (the slice rules' test it fails, 1-4: the no-go area it touches, the hot file by path, the missing done referee, or the edit the plan can't spell out)";
+
+/**
+ * A slice's model mark, wrong (planRules): no Model field, or Opus with no
+ * well-formed `Opus because:` line; undefined when it holds or the Model is
+ * already a fields error (planBudget's). Any doubt is still Opus, written down.
+ * @param {ReturnType<typeof sliceFields>} f
+ * @returns {string | undefined}
+ */
+function opusMark(f) {
+  if (f.errors.some((e) => e.startsWith("Model"))) return undefined;
+  if (!f.given.includes("model"))
+    return `no Model field (\`Model: sonnet\` when it passes all four of the slice rules' tests, else \`Model: opus\` with ${OPUS_SHAPE})`;
+  if (f.model !== "opus") return undefined;
+  if (f.opusBecause === null) return `Model: opus with no ${OPUS_SHAPE} line under its fields line`;
+  if (!opusReason(f.opusBecause))
+    return `its \`Opus because:\` line names no test number and evidence: write ${OPUS_SHAPE}`;
+  return undefined;
 }
 
 /**

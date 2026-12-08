@@ -1027,7 +1027,7 @@ describe("plan and backlog", () => {
     expect(text).toContain(
       `passes all four of the slice rules' tests (\`pnpm prd doc slice-rules "Sonnet's four tests"\``,
     );
-    expect(text).toContain("`Opus because: <reason>` line under its fields line");
+    expect(text).toContain("`Opus because: <test number>: <evidence>` line under its fields line");
   });
 
   it("plan: past the hard context limit the planner rotates itself with a brief (RISA-1405)", () => {
