@@ -41,12 +41,14 @@ const EXCEPTIONS = [
   { word: "db", args: "migrate --db <url>", why: "a project CI's test hub database, no machine config" },
 ];
 
-/** prd.sh's command case (the last `case $cmd in`): its top-level labels. */
+const PRD_LINES = PRD.split("\n");
+/** Where prd.sh's command case opens (the last `case $cmd in`); -1 if no line is that. */
+const CASE_START = PRD_LINES.findLastIndex((l) => l === "case $cmd in");
+
+/** prd.sh's command case: its top-level labels. */
 function caseLabels() {
-  const lines = PRD.split("\n");
-  const start = lines.findLastIndex((l) => l === "case $cmd in");
   const labels = [];
-  for (const line of lines.slice(start + 1)) {
+  for (const line of PRD_LINES.slice(CASE_START + 1)) {
     if (line === "esac") break;
     const m = /^ {2}([^\s#*(][^)]*)\)/.exec(line);
     if (m) labels.push(...m[1].split("|").map((w) => w.trim()));
@@ -79,7 +81,8 @@ describe("the route table", () => {
     const problems = [];
     const labels = caseLabels();
     const chain = chainWords();
-    expect(labels).toContain("plan");
+    // Not found, caseLabels would read the whole file.
+    expect(CASE_START).not.toBe(-1);
     expect(chain.map((c) => c.word)).toContain("install");
     for (const w of labels)
       if (!findRoute(w)) problems.push(`routes: no entry for prd.sh's "${w}" (add it to loops/routes.ts)`);

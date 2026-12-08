@@ -109,6 +109,21 @@ function onPath(/** @type {string} */ name) {
   throw new Error(`${name}: not on PATH`);
 }
 
+/**
+ * Makes `plan` and `hotfix` bash entries in ROUTES (the fixture's copy of the route table),
+ * whatever kind the real table gives them: the front door's bash start stays tested until
+ * ddd-command-router-1-4 removes it.
+ */
+function keepBashEntries(/** @type {string} */ routesFile) {
+  let text = readFileSync(routesFile, "utf8");
+  for (const name of ["plan", "hotfix"]) {
+    const line = new RegExp(`^([ \\t]*)\\w+\\("${name}", .*\\),$`, "m");
+    if (!line.test(text)) throw new Error(`routes.ts: no entry line for ${name}`);
+    text = text.replace(line, `$1bash("${name}", "sessions", { gone: true }),`);
+  }
+  writeFileSync(routesFile, text);
+}
+
 /** A temp root: `repo` (the fixture repo), `home`, `outside` (no repo), `stubs` (an empty bin folder). */
 function fixture({ warn = false } = {}) {
   const root = realpathSync(testTempDir("cli-"));
@@ -122,6 +137,7 @@ function fixture({ warn = false } = {}) {
   ])
     git(repo, "config", k, v);
   copyLoops(repo, { roots: ["loops/cli.ts"], extra: ["cli.ts", "prd.sh"] });
+  keepBashEntries(join(repo, "loops", "routes.ts"));
   writeFileSync(join(repo, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {

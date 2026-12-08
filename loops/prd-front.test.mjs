@@ -68,8 +68,17 @@ const ARM = `  hotfix)
     exit 0 ;;
 `;
 
-/** Puts the stub arm into LOOPS's prd.sh and a logged source into its lib.sh. */
+/**
+ * Puts the stub arm into LOOPS's prd.sh and a logged source into its lib.sh, and makes
+ * `hotfix` a bash entry in its copy of the route table, whatever kind the real table gives
+ * it, so the front door still hands it to prd.sh (until ddd-command-router-1-4).
+ */
 function stubLoops(/** @type {string} */ loops) {
+  const table = join(loops, "routes.ts");
+  const entries = readFileSync(table, "utf8");
+  const line = /^([ \t]*)\w+\("hotfix", .*\),$/m;
+  if (!line.test(entries)) throw new Error("routes.ts: no entry line for hotfix");
+  writeFileSync(table, entries.replace(line, '$1bash("hotfix", "sessions", { gone: true }),'));
   const prd = join(loops, "prd.sh");
   const text = readFileSync(prd, "utf8");
   const at = text.lastIndexOf("\ncase $cmd in\n") + "\ncase $cmd in\n".length;
