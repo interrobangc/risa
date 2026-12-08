@@ -8,15 +8,14 @@
 // The record (loops/arms-plan.test.mjs, sample-project/arm-plan-golden.txt) holds what each
 // starts and prints to what the bash arm did.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { constants } from "node:os";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Command, Start } from "../commands.ts";
 import { LOOPS_DIR } from "../here.ts";
 import type { Env, Here } from "../here.ts";
 import { getValue } from "../config.mjs";
 import { child, handedOn, nodeChild, put, refuse } from "../arms-base.ts";
-import { libChild } from "../arms-checkout.ts";
+import { codeOf, libChild } from "../arms-checkout.ts";
 import { AGENT_MODEL } from "../arms.ts";
 
 /** TEXT as one word, as bash's `printf %q` writes it. */
@@ -37,13 +36,6 @@ function shellWord(text: string): string {
   const quoted = text.replace(/[^A-Za-z0-9_./:@%+,=^-]/g, (c) => `\\${c}`);
   // A leading ~ or # would be read as a home folder or a comment.
   return /^[~#]/.test(text) ? `\\${quoted}` : quoted;
-}
-
-/** A child's exit code as bash gives it: its own, 128 + a signal's number, or 127 when it didn't run. */
-function codeOf(r: { error?: Error; status: number | null; signal: NodeJS.Signals | null }): number {
-  if (r.error) return 127;
-  if (r.status !== null) return r.status;
-  return 128 + (r.signal ? (constants.signals[r.signal] ?? 0) : 0);
 }
 
 /** FILE ARGS run in DIR with ENV, every stream passed on; its exit code. */
@@ -134,7 +126,7 @@ const plan: Command = (_word, args, h, start) => {
     else return refuse(`plan: unknown argument ${a}`);
   }
   const dir = `${h.loops}/plan-${topic}`;
-  if (!existsSync(dir)) {
+  if (!isDir(dir)) {
     const made = shown(join(LOOPS_DIR, "new.sh"), ["plan", topic], h.dir, env);
     if (made !== 0) return made;
   }
@@ -177,6 +169,15 @@ const plan: Command = (_word, args, h, start) => {
   put(1, `\nStart its planning session in a new terminal (or rerun with --open):\n  ${cmdLine}\n`);
   return 0;
 };
+
+/** Whether PATH is a folder (`[[ -d PATH ]]`). */
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 /** A folder's real path (`cd D && pwd -P`), or "" when it can't be entered. */
 function realDir(dir: string): string {
@@ -236,7 +237,7 @@ const inbox: Command = (_word, args, h, start) => {
   }
   let fresh = false;
   const at = resolve(h.dir, dir);
-  if (!existsSync(at)) {
+  if (!isDir(at)) {
     try {
       mkdirSync(at, { recursive: true });
     } catch {
@@ -264,7 +265,10 @@ const inbox: Command = (_word, args, h, start) => {
       2,
       `Made ${dir} for the inbox session. Its first open asks whether you trust this folder: choose Yes, once.\n`,
     );
-  const prompt = child(join(LOOPS_DIR, "prompt.sh"), ["inbox"], h.dir, env).out;
+  // prompt_text=$(prompt.sh inbox) under errexit: its failure ends the command with its code.
+  const prompted = child(join(LOOPS_DIR, "prompt.sh"), ["inbox"], h.dir, env);
+  if (prompted.status !== 0) return prompted.status ?? 127;
+  const prompt = prompted.out;
   const sessionArgs = ["inbox", "--kind", "inbox", ...managed, "--", "--model", model];
   return startIn(start, dir, "session.sh", [...sessionArgs, "--remote-control", "inbox", prompt], {
     ...env,
