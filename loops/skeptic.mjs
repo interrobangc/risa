@@ -41,7 +41,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
-import { runningTopics } from "./check-plan.mjs";
+import { runningTopics } from "./running-hot.ts";
 import {
   DESIGN_RETIRED,
   SkepticError,

@@ -94,6 +94,7 @@ import {
   repoUsageChange,
 } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
+import { runningTopics } from "./running-hot.ts";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -1225,48 +1226,6 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
       }
   }
   return out;
-}
-
-/**
- * The rows whose hot files a plan for `own` can clash with: running, with hot
- * files, other than `own` and the topics `own`'s row lists in `after` (it starts
- * only once they are done; no own row: none skipped). Pure.
- * @param {{ topic: string, state: string, hot: string[], after?: string[] }[]} rows `backlog prd list --json`
- * @param {string} own the plan's own topic
- */
-export function hotTopics(rows, own) {
-  const after = new Set(rows.find((x) => x.topic === own)?.after ?? []);
-  return rows.filter(
-    (x) => x.state === "running" && x.topic !== own && !after.has(x.topic) && liveHot(x.hot).length,
-  );
-}
-
-/**
- * The running topics a plan for `own` can clash with and their hot files (hotTopics),
- * as `backlog prd list --json` works them out (its reader, run in `cwd`'s checkout),
- * or why they can't be read.
- * @param {string} cwd @param {string} own the plan's own topic
- * @returns {{ ok: true, running: { topic: string, hot: string[] }[] } | { ok: false, error: string }}
- */
-export function runningTopics(cwd, own) {
-  const r = spawnSync(
-    process.execPath,
-    [join(import.meta.dirname, "../backlog/backlog.mjs"), "prd", "list", "--json"],
-    { cwd, encoding: "utf8" },
-  );
-  if (r.status !== 0)
-    return {
-      ok: false,
-      error: (r.stderr || r.error?.message || "").trim().split("\n")[0] || `exit ${r.status}`,
-    };
-  try {
-    const rows = /** @type {{ topic: string, state: string, hot: string[], after?: string[] }[]} */ (
-      JSON.parse(r.stdout)
-    );
-    return { ok: true, running: hotTopics(rows, own) };
-  } catch {
-    return { ok: false, error: "prd list --json printed no JSON" };
-  }
 }
 
 /**
