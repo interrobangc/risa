@@ -449,7 +449,14 @@ function budgetNote(repo: string, trunk: string, env: NodeJS.ProcessEnv, out: (l
     out(`warning: the doc budget wasn't read: ${repo} has no commit at HEAD`);
     return;
   }
-  const r = docBudgetHook(head, { trunk, repo, env });
+  let r;
+  try {
+    r = docBudgetHook(head, { trunk, repo, env });
+  } catch (e) {
+    // A config that won't load warns; the trim has written and keeps its exit code (RISA-2764).
+    out(`warning: the doc budget wasn't read: ${(e as Error)?.message ?? e}`);
+    return;
+  }
   if (!r) return;
   for (const text of [r.out, r.err]) if (text.trim()) out(text.trimEnd());
   if (r.status === 1)

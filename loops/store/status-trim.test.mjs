@@ -658,4 +658,20 @@ describe("the CLI reads the doc budget on the tip", () => {
     expect(r.out).toContain("warning: the tip grows a doc past its budget");
     docAt("short\n");
   });
+
+  // RISA-2764: a config that fails to load warns after the trim, never throws past it.
+  it("warns and keeps the trim's exit code when the budget hook's config won't load", async () => {
+    const bad = join(dir, "bad.json");
+    writeFileSync(bad, "{ not json");
+    const saved = env;
+    env = { ...process.env, RISA_CONFIG: bad };
+    try {
+      const r = await cli("fixes-x");
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("warning: the doc budget wasn't read");
+      expect(existsSync(join(repo, "plans", "fixes-x-history.md"))).toBe(true);
+    } finally {
+      env = saved;
+    }
+  });
 });

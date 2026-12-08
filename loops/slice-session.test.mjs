@@ -75,6 +75,14 @@ Stack: no · Reads: none · Tests: unit
 ## Slice 6: Sixth
 
 Stack: no · Reads: none · Tests: unit
+
+## Slice 7: Seventh
+
+Stack: no · Reads: none · Tests: unit
+
+## Slice 8: Eighth
+
+Stack: no · Reads: none · Tests: unit
 `;
 
 // The stub claude: `--bg` lists a background row with STUB_PID (or fails with
@@ -345,5 +353,44 @@ describe("new.sh slice and slice-session.mjs", () => {
     expect(repeat, r.out).toMatch(/after \d+s \(\d+ of 1 live, held by .*t-2.*\)/);
     // The same line reaches stderr through progress, for a caller whose stdout is held.
     expect(r.out).toMatch(/slice t-6: still waiting for a slice slot after \d+s/);
+  });
+
+  // RISA-2722: dead and merged slices' records held slots ("8 of 6 live"), so starts sat for minutes.
+  it("a dead slice's record and a merged slice hold no slot; live ones do, and a full wait names them", () => {
+    // t-5's session is gone; t-6 has landed on prd/t by a --no-ff merge; t-2 is live.
+    const dead = spawnSync("true").pid;
+    const rec5 = join(loops, ".sessions/slice-t-5.json");
+    writeFileSync(rec5, JSON.stringify({ ...record("slice-t-5"), pid: dead }));
+    const t6 = join(loops, "t-6");
+    writeFileSync(join(t6, "six.txt"), "six\n");
+    git(t6, "add", "six.txt");
+    git(t6, "commit", "-q", "-m", "feat(t): six");
+    git(main, "merge", "-q", "--no-ff", "-m", "feat(t): merge six", git(t6, "branch", "--show-current"));
+    expect(launcher(["live", "t", "2"]).status).toBe(0);
+    expect(launcher(["live", "t", "6"]).status).toBe(0);
+    const gate = { RISA_LOAD_GATE: "", RISA_LEASES: "", RISA_LOAD_BUSY: "100000", RISA_LOAD_POLL: "1" };
+    // A budget of one: t-2 alone fills it, and the wait names it as the holder, not t-5 or t-6.
+    const full = newSh(["slice", "t", "7"], { ...gate, RISA_MAX_SLICES: "1", RISA_SLICE_WAIT: "1" });
+    expect(full.status, full.out).toBe(0);
+    const waitLine = full.stdout.split("\n").find((l) => /waiting up to 1s/.test(l));
+    expect(waitLine, full.out).toMatch(/\b1 live slices, held by t-2\b/);
+    expect(waitLine).not.toMatch(/t-5|t-6/);
+    expect(waitLine).toMatch(/number 1 in the queue/);
+    expect(full.stdout).toMatch(/Not counted.*t-5.*t-6/);
+    // t-7, cut from prd/t after the merge with no commits of its own, isn't merged: it holds one.
+    const holders = run("node", [join(main, "loops/dispatch/slice-budget.ts"), "--main", main], gate).stdout;
+    expect(
+      holders
+        .trim()
+        .split(" ")[4]
+        .replace(/\(\w+\)/g, "")
+        .split(",")
+        .sort(),
+    ).toEqual(["t-2", "t-7"]);
+    // A budget of three: t-2 and t-7 are live, so t-8 starts at once.
+    const free = newSh(["slice", "t", "8"], { ...gate, RISA_MAX_SLICES: "3", RISA_SLICE_WAIT: "1" });
+    expect(free.status, free.out).toBe(0);
+    expect(free.out).not.toMatch(/slice slot/);
+    expect(free.stdout).toContain("started headless: slice-t-8");
   });
 });

@@ -9,11 +9,12 @@
 //
 // A small check never waits (RISA-2714): with RISA_LOAD_CHECK_LIST naming the
 // check's test files (check-run.sh passes check-hook.sh's list), their seconds
-// in the checkout's ci/test-times.json summed at most RISA_LOAD_SMALL_SECS
+// in the checkout's ci/test-times.json (TABLE_FILE) summed at most RISA_LOAD_SMALL_SECS
 // (SMALL_CHECK_SECS) leave the gate open whatever the load: a one-file check
 // runs in seconds, so waiting minutes for a load built for long runs costs more
-// than it spares. A file the table lacks, or no table, gives no estimate: the
-// gate as before.
+// than it spares. A file the table lacks, no table, or an empty list (a check
+// with no test files still runs eslint and the type check, RISA-2762) gives no
+// estimate: the gate as before.
 //
 //   node load-gate.mjs          one line for scripts: "<busy|ok|off|unread> <load or -> <threshold> <cores>"
 //   node load-gate.mjs --say    one line for people (status)
@@ -28,6 +29,14 @@ import { isMain } from "../is-main.mjs";
 
 /** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
  *   setting: boolean, estimate: number | null, small: boolean }} Gate */
+
+/**
+ * The durations table, relative to the checkout: ci/test-times.mjs's TABLE_FILE (RISA-2765),
+ * kept here, not imported: that module loads the CI tooling (ci-io.mjs, the config, hooks), and
+ * this one, started from shell (lib.sh) and copied into fixtures with loops/ alone, stays a
+ * light .mjs reaching no .ts file. The tests pin the two equal.
+ */
+export const TABLE_FILE = "ci/test-times.json";
 
 /** The load quick and slice checks and slice starts wait above: they are short. */
 export const LIGHT_BUSY = 30;
@@ -66,12 +75,14 @@ export function loadGate({ load, cores, env = {}, estimate = null }) {
 
 /**
  * The seconds PATHS (test files, relative to the checkout) take by TABLE (ci/test-times.json's
- * files), summed; null when one is missing from it.
+ * files), summed; null when one is missing from it, and null for no paths: a check with no
+ * test files still runs its static steps (eslint, the type check), which the table doesn't
+ * time, so it is unknown, never small (RISA-2762).
  * @param {string[]} paths @param {Record<string, unknown> | null | undefined} table
  * @returns {number | null}
  */
 export function estimateSeconds(paths, table) {
-  if (!table || typeof table !== "object") return null;
+  if (!table || typeof table !== "object" || paths.length === 0) return null;
   let sum = 0;
   for (const raw of paths) {
     const s = table[raw.replace(/^\.\//, "")];
@@ -89,7 +100,7 @@ function checkEstimate(env, dir) {
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean);
-    const table = JSON.parse(readFileSync(join(dir, "ci/test-times.json"), "utf8")).files;
+    const table = JSON.parse(readFileSync(join(dir, TABLE_FILE), "utf8")).files;
     return estimateSeconds(paths, table);
   } catch {
     return null;
