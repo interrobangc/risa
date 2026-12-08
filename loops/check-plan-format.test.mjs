@@ -20,7 +20,7 @@ import { status } from "../backlog/plan-copy.mjs";
 import { formatPlanCopies, loadPrettier } from "./check-plan-format.mjs";
 import { loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { main } from "./status-trim.mjs";
+import { main } from "./store/status-trim.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HOOK = fileURLToPath(new URL("./check-hook.sh", import.meta.url));

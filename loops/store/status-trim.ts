@@ -3,7 +3,7 @@
 // history into plans/<topic>-history.md (B-598). An orchestrator runs it after
 // each landing, once the docs are folded, and commits both files.
 //
-//   node status-trim.mjs <topic> [--dry-run] [--base <ref>] [--repo <dir>] [--date YYYY-MM-DD]
+//   node loops/store/status-trim.ts <topic> [--dry-run] [--base <ref>] [--repo <dir>] [--date YYYY-MM-DD]
 //       Moves out of plans/<topic>-plan.md's _Status_:
 //         - every hand-off paragraph (its bold lead says hand-off or hand-over)
 //           and, for a fixes-<cat> plan, every paragraph led by "Wave <n>" of
@@ -40,19 +40,19 @@
 //       are in it once the PR is merged.
 //       Waves come from the plan's "## Wave <n>" headings over its "### Slice
 //       <n>" ones (or a Wave column). --dry-run prints what would move.
-//   node status-trim.mjs <topic> --next [--repo <dir>]
+//   node loops/store/status-trim.ts <topic> --next [--repo <dir>]
 //       Prints the next slice number: one past the highest in the plan and
 //       its history (headings and table rows), so a trim never reuses one.
 //
 // Pure parts (trimStatus, nextSlice, statusBytes) take text; the CLI reads and
 // writes the files and asks git. `pnpm docs:budget` (doc-budget.mjs) warns
 // when a running topic's _Status_ passes STATUS_WARN_BYTES.
-import { branchKinds, toolCmd } from "./config.mjs";
+import { branchKinds, toolCmd } from "../config.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isMain } from "./is-main.mjs";
-import { loadPrettier } from "./check-plan-format.mjs";
+import { isMain } from "../is-main.mjs";
+import { loadPrettier } from "../check-plan-format.mjs";
 
 /** Past this many bytes, a plan's _Status_ draws a warning. */
 export const STATUS_WARN_BYTES = 6 * 1024;
@@ -69,14 +69,15 @@ const SLICE_SECTION = /^##[ \t]+Slice[ \t]+(\d+)\b/i;
 /**
  * Cut a plan's "## Slice <n>" sections whose number `goes` names out of the text.
  * A section runs to the next "## " heading outside a fence, or the end.
- * @param {string} text @param {(n: number) => boolean} goes
- * @returns {{ text: string, sections: { n: number, text: string }[] }}
  */
-export function cutSliceSections(text, goes) {
+export function cutSliceSections(
+  text: string,
+  goes: (n: number) => boolean,
+): { text: string; sections: { n: number; text: string }[] } {
   const lines = text.split("\n");
-  /** @type {{ n: number, text: string }[]} */ const sections = [];
+  const sections: { n: number; text: string }[] = [];
   const kept = [];
-  let cur = /** @type {{ n: number, lines: string[] } | null} */ (null);
+  let cur: { n: number; lines: string[] } | null = null;
   let fence = false;
   const close = () => {
     if (cur) sections.push({ n: cur.n, text: cur.lines.join("\n").trimEnd() });
@@ -100,7 +101,7 @@ export function cutSliceSections(text, goes) {
 }
 
 /** A moved section a level deeper, so it sits under the history's "## Trimmed" heading. */
-const deeper = (/** @type {string} */ section) => {
+const deeper = (section: string) => {
   let fence = false;
   return section
     .split("\n")
@@ -112,7 +113,7 @@ const deeper = (/** @type {string} */ section) => {
 };
 
 /** Where the _Status_ body sits in the text, or null. */
-function statusAt(/** @type {string} */ text) {
+function statusAt(text: string) {
   const m = STATUS.exec(text);
   if (!m) return null;
   const start = m.index + m[0].length - m[1].length;
@@ -120,13 +121,13 @@ function statusAt(/** @type {string} */ text) {
 }
 
 /** The _Status_ section's size in bytes (0 when it has none). */
-export function statusBytes(/** @type {string} */ text) {
+export function statusBytes(text: string) {
   const at = statusAt(text);
   return at ? Buffer.byteLength(at.body) : 0;
 }
 
 /** Blank-line separated blocks; a fenced block stays whole. */
-export function splitBlocks(/** @type {string} */ body) {
+export function splitBlocks(body: string) {
   const blocks = [];
   let cur = [];
   let fence = false;
@@ -142,24 +143,23 @@ export function splitBlocks(/** @type {string} */ body) {
 }
 
 /** "| a | b |" → ["a", "b"]. */
-const cells = (/** @type {string} */ line) =>
+const cells = (line: string) =>
   line
     .trim()
     .replace(/^\||\|$/g, "")
     .split("|")
     .map((c) => c.trim());
-const isTable = (/** @type {string} */ b) => b.split("\n").every((l) => l.trim().startsWith("|"));
-const isList = (/** @type {string} */ b) => /^\s*([-*+]|\d+\.)\s/.test(b);
-const isSliceTable = (/** @type {string} */ b) =>
-  isTable(b) && /^slice$/i.test(cells(b.split("\n")[0])[0] ?? "");
+const isTable = (b: string) => b.split("\n").every((l) => l.trim().startsWith("|"));
+const isList = (b: string) => /^\s*([-*+]|\d+\.)\s/.test(b);
+const isSliceTable = (b: string) => isTable(b) && /^slice$/i.test(cells(b.split("\n")[0])[0] ?? "");
 /** A paragraph's bold lead ("**Hand-off (…).**" → "Hand-off (…)."), or "". */
-const leadOf = (/** @type {string} */ b) => /^\*\*(.+?)\*\*/.exec(b)?.[1] ?? "";
-const isHandOff = (/** @type {string} */ lead) => /\bhand-?(off|over)\b/i.test(lead);
-const isLandingMode = (/** @type {string} */ lead) => /landing mode/i.test(lead);
-const firstSha = (/** @type {string} */ cell) => /\b[0-9a-f]{4,40}\b/.exec(cell)?.[0] ?? null;
+const leadOf = (b: string) => /^\*\*(.+?)\*\*/.exec(b)?.[1] ?? "";
+const isHandOff = (lead: string) => /\bhand-?(off|over)\b/i.test(lead);
+const isLandingMode = (lead: string) => /landing mode/i.test(lead);
+const firstSha = (cell: string) => /\b[0-9a-f]{4,40}\b/.exec(cell)?.[0] ?? null;
 
 /** Every slice number the text names: slice headings (unless rowsOnly) and rows of slice tables. */
-function sliceNumbers(/** @type {string} */ text, rowsOnly = false) {
+function sliceNumbers(text: string, rowsOnly = false) {
   const out = [];
   let inTable = false;
   for (const line of text.split("\n")) {
@@ -177,13 +177,13 @@ function sliceNumbers(/** @type {string} */ text, rowsOnly = false) {
 }
 
 /** The next slice number: one past the highest in the plan and its history. */
-export function nextSlice(/** @type {string} */ planText, historyText = "") {
+export function nextSlice(planText: string, historyText = "") {
   return Math.max(0, ...sliceNumbers(planText), ...sliceNumbers(historyText)) + 1;
 }
 
 /** slice → wave, from "## Wave <n>" headings over slice headings. */
-function wavesOf(/** @type {string} */ planText) {
-  const map = new Map();
+function wavesOf(planText: string) {
+  const map = new Map<number | null, number>();
   let wave = null;
   for (const line of planText.split("\n")) {
     const w = WAVE_HEADING.exec(line);
@@ -199,40 +199,52 @@ function wavesOf(/** @type {string} */ planText) {
  * The newest-first key of a hand-off or a wave's paragraph: [date, wave, position].
  * A "Wave <n>" lead's wave is its own <n>, not a later one it names ("wave 84 next",
  * RISA-1454); another lead's is the highest it names.
- * @param {string} lead @param {number} pos
  */
-function rankOf(lead, pos) {
+function rankOf(lead: string, pos: number) {
   const date = /\d{4}-\d{2}-\d{2}/.exec(lead)?.[0] ?? "";
   const own = /^Wave\s+(\d+)\b/i.exec(lead);
   const waves = [...lead.matchAll(/\bwaves?\s+(\d+)/gi)].map((m) => Number(m[1]));
   return [date, own ? Number(own[1]) : waves.length ? Math.max(...waves) : -1, pos];
 }
-const newer = (/** @type {any[]} */ a, /** @type {any[]} */ b) => {
+const newer = (a: any[], b: any[]) => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
   return false;
 };
 
 /**
  * Trim a plan's _Status_.
- * @param {string} planText
- * @param {{ topic: string, historyText?: string, isLanded?: (sha: string) => boolean, date?: string }} opts
- * @returns {{ plan: string, history: string, paragraphs: number, rows: number, slices: number, landedWaves: number[], restored: boolean }}
  */
-export function trimStatus(planText, { topic, historyText = "", isLanded = () => false, date = "" }) {
+export function trimStatus(
+  planText: string,
+  {
+    topic,
+    historyText = "",
+    isLanded = () => false,
+    date = "",
+  }: { topic: string; historyText?: string; isLanded?: (sha: string) => boolean; date?: string },
+): {
+  plan: string;
+  history: string;
+  paragraphs: number;
+  rows: number;
+  slices: number;
+  landedWaves: number[];
+  restored: boolean;
+} {
   const unchanged = {
     plan: planText,
     history: historyText,
     paragraphs: 0,
     rows: 0,
     slices: 0,
-    landedWaves: /** @type {number[]} */ ([]),
+    landedWaves: [] as number[],
     restored: false,
   };
   const at = statusAt(planText);
   if (!at) return unchanged;
   const fixes = topic.startsWith("fixes-");
   const blocks = splitBlocks(at.body);
-  const moved = new Set();
+  const moved = new Set<number>();
 
   // Hand-offs and, in a fixes plan, landed waves' paragraphs: all but the latest.
   const leads = blocks
@@ -252,12 +264,12 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     ];
     tableIdx = blocks.push(cols.join("\n")) - 1;
   }
-  /** @type {string[]} */ let movedRows = [];
+  let movedRows: string[] = [];
   /** Slice numbers of the rows that stay in the table, and of those this trim moves. */
-  /** @type {number[]} */ let stayRows = [];
-  /** @type {number[]} */ let goneRows = [];
-  let header = /** @type {string[]} */ ([]);
-  /** @type {number[]} */ let landedWaves = [];
+  let stayRows: number[] = [];
+  let goneRows: number[] = [];
+  let header: string[] = [];
+  let landedWaves: number[] = [];
   if (tableIdx >= 0) {
     const lines = blocks[tableIdx].split("\n");
     header = lines.slice(0, 2);
@@ -274,9 +286,11 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
       const state = stateCol >= 0 ? (c[stateCol] ?? "").replace(/[*_`]/g, "").trim() : "";
       return { line, slice, wave: wave ?? null, sha, state, landed: sha ? isLanded(sha) : false };
     });
-    const waves = [...new Set(rows.map((r) => r.wave).filter((w) => w !== null))].sort((a, b) => b - a);
+    const waves = [...new Set<number>(rows.map((r) => r.wave).filter((w) => w !== null))].sort(
+      (a, b) => b - a,
+    );
     let later = false;
-    const landed = new Set();
+    const landed = new Set<number>();
     for (const w of waves) {
       const withSha = rows.filter((r) => r.wave === w && r.sha);
       const own = withSha.length > 0 && withSha.every((r) => r.landed);
@@ -284,11 +298,11 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
       later ||= own;
     }
     landedWaves = [...landed].sort((a, b) => a - b);
-    const goes = (/** @type {(typeof rows)[number]} */ r) =>
+    const goes = (r: (typeof rows)[number]) =>
       r.slice !== null && landed.has(r.wave) && (r.sha ? r.landed : DONE.test(r.state));
     movedRows = rows.filter(goes).map((r) => r.line);
-    goneRows = rows.filter(goes).map((r) => /** @type {number} */ (r.slice));
-    stayRows = rows.filter((r) => r.slice !== null && !goes(r)).map((r) => /** @type {number} */ (r.slice));
+    goneRows = rows.filter(goes).map((r) => r.slice as number);
+    stayRows = rows.filter((r) => r.slice !== null && !goes(r)).map((r) => r.slice as number);
     if (movedRows.length)
       blocks[tableIdx] = [...header, ...rows.filter((r) => !goes(r)).map((r) => r.line)].join("\n");
   }
@@ -333,8 +347,7 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
     .sort((a, b) => a - b)
     .map((i) => ({ i, text: blocks[i], r: rankOf(leadOf(blocks[i]), i) }));
   // Newest first, a list staying after its paragraph: rank each run of lists by its owner.
-  /** @type {{ r: any[], texts: string[] }[]} */
-  const groups = [];
+  const groups: { r: any[]; texts: string[] }[] = [];
   for (const p of paras) {
     const last = groups.at(-1);
     if (isList(p.text) && last) last.texts.push(p.text);
@@ -352,7 +365,7 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
 
   const section = [`## Trimmed${date ? ` ${date}` : ""}`, ...groups.flatMap((g) => g.texts)];
   if (movedRows.length) {
-    const bySlice = (/** @type {string} */ l) => Number(cells(l)[0]);
+    const bySlice = (l: string) => Number(cells(l)[0]);
     section.push([...header, ...[...movedRows].sort((a, b) => bySlice(b) - bySlice(a))].join("\n"));
   }
   for (const s of cut.sections) section.push(deeper(s.text));
@@ -377,16 +390,16 @@ export function trimStatus(planText, { topic, historyText = "", isLanded = () =>
 
 // ---- CLI -------------------------------------------------------------------------
 
-const git = (/** @type {string} */ repo, /** @type {string[]} */ ...args) =>
+const git = (repo: string, ...args: string[]) =>
   execFileSync("git", ["-C", repo, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   }).trim();
 
 /** sha → whether it's in any of the refs (an unknown or ambiguous sha isn't). */
-function landedIn(/** @type {string} */ repo, /** @type {string[]} */ refs) {
+function landedIn(repo: string, refs: string[]) {
   const cache = new Map();
-  return (/** @type {string} */ sha) => {
+  return (sha: string) => {
     if (!cache.has(sha)) {
       let yes = false;
       try {
@@ -409,31 +422,36 @@ function landedIn(/** @type {string} */ repo, /** @type {string[]} */ refs) {
 }
 
 /** The text through Prettier, or as it is when there's none. */
-async function format(/** @type {any} */ prettier, /** @type {string} */ text, /** @type {string} */ file) {
+async function format(prettier: any, text: string, file: string) {
   if (!prettier) return text;
   const config = (await prettier.resolveConfig(file)) ?? {};
   return prettier.format(text, { ...config, filepath: file });
 }
 
-const kb = (/** @type {number} */ n) => `${(n / 1024).toFixed(1)} KB`;
+const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 
 /** Runs the CLI; resolves to the exit code. */
 export async function main(
-  /** @type {string[]} */ argv,
+  argv: string[],
   {
     out = console.log,
     err = console.error,
     prettier: findPrettier = loadPrettier,
-    /** The project's config (default: this repo's), for its trunk. @type {Record<string, any> | undefined} */
+    /** The project's config (default: this repo's), for its trunk. */
     config = undefined,
+  }: {
+    out?: (line: string) => void;
+    err?: (line: string) => void;
+    prettier?: (repo: string) => Promise<any>;
+    config?: Record<string, any> | undefined;
   } = {},
 ) {
   const args = [...argv];
-  const opt = (/** @type {string} */ name) => {
+  const opt = (name: string) => {
     const i = args.indexOf(name);
     return i < 0 ? null : (args.splice(i, 2)[1] ?? "");
   };
-  const flag = (/** @type {string} */ name) => {
+  const flag = (name: string) => {
     const i = args.indexOf(name);
     return i >= 0 && args.splice(i, 1).length > 0;
   };
