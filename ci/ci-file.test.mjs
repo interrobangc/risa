@@ -1,13 +1,12 @@
 // `ci zone-file` against a finished item: a landed or dropped item whose fix the
 // tested commit lacks takes the run as a note; one whose fix is in it is a new failure.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { quarantineCheckHook } from "../loops/hooks.mjs";
-import { testTempDir } from "../loops/test-temp.mjs";
+import { runGroup, testTempDir } from "../loops/test-temp.mjs";
 
 import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
@@ -268,8 +267,7 @@ grep -v '^#' quarantine.txt | while IFS=$'\\t' read -r f n _; do grep -qF "\\"\$
     raw.hooks = checked ? { quarantineCheck: "bash check.sh" } : {};
     writeFileSync(join(repo, "check.sh"), CHECK);
     writeFileSync(join(repo, "risa.json"), JSON.stringify(raw));
-    const git = (/** @type {string[]} */ ...a) =>
-      execFileSync("git", ["-C", repo, ...a], { stdio: "ignore" });
+    const git = (/** @type {string[]} */ ...a) => runGroup("git", ["-C", repo, ...a]);
     git("init", "-q");
     git("add", ".");
     git("-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-q", "--no-verify", "-m", "init");
