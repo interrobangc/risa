@@ -1163,22 +1163,38 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     writeFileSync(join(dir, "docs/x.md"), "# X, a\n");
     git("commit", "-qam", "slice 2");
   });
-  const on = (n, mode = "slice", extra = {}) => {
-    git("checkout", "-q", `part/t/${n}`);
+  const on = (n, mode = "slice", extra = {}, ref = `part/t/${n}`) => {
+    git("checkout", "-q", ref);
     rmSync(join(dir, "budget-calls"), { force: true });
     return hook([mode, base, "0"], extra, dir, dir);
   };
   const calls = () =>
     existsSync(join(dir, "budget-calls")) ? readFileSync(join(dir, "budget-calls"), "utf8").trim() : "";
 
-  it("fails a slice that grows a doc past its budget, naming the doc, its size and budget, before any step", () => {
+  it("fails a slice that grows a doc past its budget, naming the doc, its size and budget, as its first step", () => {
     const r = on(1);
     expect(r.status).toBe(1);
-    expect(r.err).toContain("The slice grows a doc past its budget");
+    expect(r.step).toBe("budget");
+    expect(r.err).toContain("grows a doc past its budget");
     expect(r.err).toContain("docs/x.md: 33 B, over its 20 B (was 4 B)\n");
     expect(r.out).not.toContain("sample check:");
     expect(r.times).toEqual([]);
-    expect(calls()).toBe(`land ${base} --head HEAD --repo ${dir}`);
+    expect(calls()).toBe(`land ${base} --head ${git("rev-parse", "part/t/1").stdout.trim()} --repo ${dir}`);
+  });
+
+  // RISA-2657: the wave's merged slices can grow a doc past it that no slice did alone.
+  it("fails a quick check on a prd branch that grows a doc past its budget, measured from the check's base", () => {
+    git("branch", "-f", "topic/t", "part/t/1");
+    const r = on(1, "quick", {}, "topic/t");
+    expect(r.status).toBe(1);
+    expect(r.step).toBe("budget");
+    expect(r.err).toContain("docs/x.md: 33 B, over its 20 B (was 4 B)\n");
+    expect(r.out).not.toContain("sample check:");
+    git("checkout", "-q", "part/t/2");
+    git("branch", "-f", "topic/t", "part/t/2");
+    const ok = on(2, "quick", {}, "topic/t");
+    expect(ok.status, ok.err).toBe(0);
+    expect(ok.out).toContain("sample check: quick ");
   });
 
   it("only warns for a doc already over that the slice didn't grow, and runs the check", () => {
