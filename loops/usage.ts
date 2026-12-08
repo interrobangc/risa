@@ -342,7 +342,7 @@ export function usage(n: Names): string {
                               row, else Opus); --earlier on pass 2, only after a pass-1 redesign (pass 1's
                               redesign and its answer); prompt skeptic design refuses, naming the plan pass
     prompt skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]   a topic
-                              wave's code review: the card, the plan's slice headings, git diff --stat
+                              wave's code review: the card, the plan's slice sections whole, git diff --stat
                               <trunk>...<tip>, at most 10 path hints (evidence lines "hint: file:line why");
                               a --round that isn't the tip's is refused, and a round 2 after two round-2 blockers
     skeptic record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>" [--option <a>]
@@ -351,7 +351,8 @@ export function usage(n: Names): string {
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               [--pass 1|2]   (plan; 1 by default, 2 only after a pass-1 redesign, no third)
-                              [--topic <t> --tip <full sha> --round 1|2]   (code; the round must be the tip's)
+                              [--topic <t> --tip <full sha> --round 1|2 --findings <file>]   (code; the round
+                              must be the tip's; a go or blockers keeps every finding line of the answer file)
                               record its answer (ask: decide, ask; land: go, no; plan: go, findings,
                               redesign (send-back: records from before); stall: restart, leave, ask; hard: decide, user;
                               code: go, blockers, override: only after a round-2 blockers for the tip, its why
@@ -380,7 +381,9 @@ export function usage(n: Names): string {
                               this machine (its main checkout's .loops/.messages), or through the inbox store for
                               its home machine; prints where it went; a project nothing knows (nor this one) is
                               refused with the reason; <project> is its store name (this one's config name too);
-                              --to addresses backlog, coordinator or a session by name (console and risa refused)
+                              --to addresses backlog, coordinator or a session by name (console and risa refused);
+                              orchestrator:<topic> or a bare registry topic reaches prd-<topic>; a name nothing
+                              live or registered here answers is refused
     message --reply <id> "<text>"   answer a message of this session's mailbox (done ones too): to its sender's
                               address, linked to it; marked done only once the reply is sent (a console message's
                               reply goes to the console, once the messages cutover has run)

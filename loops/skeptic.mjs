@@ -10,8 +10,10 @@
 //          [--slice <n> --defaults|--waits]                 stall (--waits: a never-list step, only ask)
 //          [--pass 1|2]                                     plan (1 by default; 2 only after a
 //                                                          pass-1 redesign since the draft began)
-//          [--tip <full sha> --round 1|2]                   code (go, blockers; override: --tip, its
-//                                                          why naming the urgent item's backlog id)
+//          [--tip <full sha> --round 1|2 --findings <file>] code (go, blockers: --findings, the
+//                                                          skeptic's answer, every finding line kept;
+//                                                          override: --tip, its why naming the urgent
+//                                                          item's backlog id)
 //          [--topic <t>] [--session <s>]                    prints the id
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
@@ -19,7 +21,7 @@
 //                                                          PRD, else plans show's)
 //   brief code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]
 //                                                          a topic wave's code review: the card, the plan's
-//                                                          slice headings, git diff --stat <trunk>...<tip>
+//                                                          slice sections whole, git diff --stat <trunk>...<tip>
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   checklist plan                                         the plan skeptic's checklist (the brief's
 //                                                          What to look for), for the planner's prompt
@@ -46,6 +48,7 @@ import {
   codeRoundRefusal,
   formatRecords,
   listRecords,
+  parseFindings,
   planChecklist,
   readRules,
   recordVerdict,
@@ -118,6 +121,7 @@ function record(argv) {
       "here-session",
       "round",
       "pass",
+      "findings",
     ],
     ["defaults", "waits"],
   );
@@ -134,6 +138,10 @@ function record(argv) {
     if (refused) fail(`${refused}; nothing recorded`);
   }
   const round = opts.kind === "code" && opts.round != null ? Number(opts.round) : null;
+  if (opts.findings != null && opts.kind !== "code") fail("--findings is a code verdict's");
+  if (opts.kind === "code" && (opts.verdict === "go" || opts.verdict === "blockers") && opts.findings == null)
+    fail("a code go or blockers records the skeptic's whole answer: --findings <its file>; nothing recorded");
+  const findings = opts.findings == null ? null : parseFindings(readAnswer(opts.findings));
   const r = recordVerdict(dirOf(), {
     kind: opts.kind,
     verdict: opts.verdict,
@@ -151,9 +159,16 @@ function record(argv) {
     trigger: opts.trigger ?? null,
     round,
     pass: opts.pass != null ? Number(opts.pass) : null,
+    findings,
   });
   console.log(r.id);
 }
+
+/** The skeptic's answer file, or a failure naming it. @param {string} file */
+const readAnswer = (file) => {
+  if (!existsSync(file)) fail(`--findings ${file}: no such file; nothing recorded`);
+  return readFileSync(file, "utf8");
+};
 
 function list(argv) {
   const { opts, rest } = parse(argv, ["topic"], ["json"]);
@@ -253,7 +268,7 @@ function brief(argv) {
     (rest[0] === "plan" || rest[0] === "code") && opts.topic
       ? {
           topic: opts.topic,
-          // A code review's slice headings are the reviewed tip's (a repo topic's plan amended on its branch).
+          // A code review's slice sections are the reviewed tip's (a repo topic's plan amended on its branch).
           text: rest[0] === "code" ? planOf(opts.topic, "plan", opts.tip) : null,
           prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
         }

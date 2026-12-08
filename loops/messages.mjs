@@ -11,7 +11,7 @@
 // created exclusively as the notice board creates its files (link(2) of a fully
 // written temp file; the high-water folder, so an id is never reused after its
 // file is pruned). Each mailbox file keeps `storeId` (null for a local send),
-// `deliveredAt` and `doneAt`; done files are pruned a day after `doneAt`. A hub-borne one
+// `deliveredAt` and `doneAt`; done files are pruned 5 days after `doneAt`. A hub-borne one
 // (direct-messaging) also keeps `hubId` and `verified`, and `readSent` once its done mark is
 // on the hub as read (unsentReads, markReadSent: the pickup pushes them). A watch
 // (message.mjs waitForMessages) also stamps `shownTo`, the sessions (record name and
@@ -66,7 +66,7 @@ import { raiseSeq, readSeq } from "./notices.mjs";
 export const MAX_TEXT = 2000;
 export const MAX_QUEUED = 200;
 /** How long a done message's file is kept. */
-export const DONE_KEEP_MS = 24 * 60 * 60_000;
+export const DONE_KEEP_MS = 5 * 24 * 60 * 60_000;
 
 const ID_FILE = /^m(\d+)\.json$/;
 
@@ -272,7 +272,7 @@ const readOne = (dir, n) => {
 
 const idOf = (m) => Number(String(m.id).slice(1));
 
-/** Every message file in dir (done ones too), after deleting those done over a day ago. */
+/** Every message file in dir (done ones too), after deleting those done over 5 days ago. */
 function readAll(dir, now) {
   const kept = [];
   for (const n of idNumbers(dir).sort((a, b) => a - b)) {
@@ -349,7 +349,7 @@ export function createMessage(
 }
 
 /**
- * The undone messages, oldest first; deletes the files done over a day ago. With `done`,
+ * The undone messages, oldest first; deletes the files done over 5 days ago. With `done`,
  * the done ones still kept too (a wake's look across both backlog folders: job-watch.ts tell).
  * @param {string} dir @param {{ now?: number, done?: boolean }} [opts]
  */

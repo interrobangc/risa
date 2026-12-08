@@ -165,15 +165,15 @@ describe("the caller check", () => {
   it("fails the lander's call of prd.sh job, as it stood before f8f3fa70", () => {
     const text = [
       "const HERE = dirname(fileURLToPath(import.meta.url));",
-      'const PRD_SH = join(HERE, "prd.sh");',
-      'export const BIN = join(HERE, "..", "bin");',
+      'const PRD_SH = join(HERE, "..", "prd.sh");',
+      'export const BIN = join(HERE, "..", "..", "bin");',
       'const r = spawnSync(PRD_SH, ["job", "agent", "--label", a.label, "--model", a.model, "--", a.prompt], {',
       "  encoding: 'utf8',",
       "});",
     ].join("\n");
-    const problems = scanFile("loops/lander-wake.mjs", text);
+    const problems = scanFile("loops/dispatch/lander-wake.ts", text);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^loops\/lander-wake\.mjs: .*prd\.sh job, a front command/);
+    expect(problems[0]).toMatch(/^loops\/dispatch\/lander-wake\.ts: .*prd\.sh job, a front command/);
   });
 
   it("fails a prd.sh call of a word with no route, in code and in a shell line", () => {

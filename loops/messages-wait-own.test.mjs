@@ -125,3 +125,81 @@ syncBuiltinESMExports();
     expect(listMessages(s.own)).toEqual([]);
   });
 });
+
+// RISA-2703, RISA-2699: a wait takes only mail addressed to it. The project mailbox holds a
+// peer's message for the coordinator, a hotfix's own send to the coordinator and the
+// coordinator's own send to its project; the coordinator is live.
+describe("a wait takes only what is addressed to it", () => {
+  const project = "lighthouse";
+  /** The setup with the coordinator live and its mailbox filled; `wait` runs messages --wait as ENV says. */
+  function coordinatorLive() {
+    const s = setup();
+    const live = liveProcess();
+    s.write("coordinator", "coordinator", live.pid);
+    const file = (session, text) =>
+      createMessage(s.box, { from: { project, machine: "test-machine", session }, to: project, text });
+    s.send(s.box, "a peer's word for the coordinator");
+    file("hotfix-fictional", "the hotfix's own send to the coordinator");
+    file("coordinator", "the coordinator's own send");
+    const wait = (name, pre = []) =>
+      runGroup("node", [...pre, CLI, "messages", "--wait", "--main", s.root], {
+        encoding: "utf8",
+        limit: 30,
+        env: { ...setupEnv(s), RISA_SESSION_NAME: name },
+      });
+    return { ...s, live, wait };
+  }
+  const setupEnv = (s) => ({
+    PATH: process.env.PATH,
+    RISA_CONFIG: process.env.RISA_CONFIG,
+    RISA_SESSIONS_DIR: join(s.root, ".loops", ".sessions"),
+    RISA_MESSAGES_DIR: s.box,
+    RISA_CONSOLE_DIR: join(s.root, "console"),
+    RISA_MACHINE_NAME: "test-machine",
+    RISA_MESSAGES_POLL_MS: "60000",
+  });
+
+  it("a hotfix's wait with no session name prints and marks none of the project mailbox", () => {
+    const s = coordinatorLive();
+    try {
+      // Ends the wait once it has watched the mailbox and made its first pass: a wait that
+      // took the mail printed it and returned before this runs.
+      const preload = join(s.root, "end-after-pass.mjs");
+      writeFileSync(
+        preload,
+        `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.watch;
+fs.watch = (...args) => {
+  const w = real(...args);
+  setTimeout(() => process.stdout.write("", () => process.exit(0)), 0);
+  return w;
+};
+syncBuiltinESMExports();
+`,
+      );
+      const r = s.wait("", [`--import=${pathToFileURL(preload).href}`]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe("");
+      expect(listMessages(s.box).map((m) => m.deliveredAt)).toEqual([null, null, null]);
+    } finally {
+      s.live.stop();
+    }
+  });
+
+  it("the coordinator's wait takes both messages for it and never its own send", () => {
+    const s = coordinatorLive();
+    try {
+      const r = s.wait("coordinator");
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/a peer's word for the coordinator$/m);
+      expect(r.stdout).toMatch(/the hotfix's own send to the coordinator$/m);
+      expect(r.stdout).not.toMatch(/the coordinator's own send/);
+      const own = listMessages(s.box).find((m) => m.from.session === "coordinator");
+      expect(own?.deliveredAt).toBeNull();
+    } finally {
+      s.live.stop();
+    }
+  });
+});

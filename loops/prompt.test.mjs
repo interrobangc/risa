@@ -309,6 +309,7 @@ describe("orchestrator", () => {
         expect(out).toContain(
           "`pnpm prd skeptic record --kind code --topic T --tip <the tip> --round <n> --verdict go|blockers",
         );
+        expect(out).not.toContain('`subagent_type: "Explore"`'); // RISA-2749
         expect(out).toContain("the fix reruns only that slice's `Check:` file, never the full tests");
         expect(out).toContain("`--round 2` for any later review of a tip descending from a reviewed one");
         expect(out).toContain("with the round-1 answer as `--earlier <file>`");

@@ -796,6 +796,22 @@ describe("message --to (direct-messaging)", () => {
       join(sample, "risa.json"),
       JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, file: "sample-store.md" } }),
     );
+    // Its registry names the topics alpha and t1 (no session of either runs).
+    mkdirSync(join(sample, "plans"), { recursive: true });
+    writeFileSync(
+      join(sample, "plans", "backlog.md"),
+      [
+        "# Backlog",
+        "",
+        "## PRDs",
+        "",
+        "| PRD | Flags | After | Hot files | Doc and notes |",
+        "| --- | --- | --- | --- | --- |",
+        "| `alpha` | — | — | — | — |",
+        "| `t1` | — | — | — | — |",
+        "",
+      ].join("\n"),
+    );
     // Its backlog runs here: a backlog session record (ended), no homes entry.
     writeFileSync(
       join(sample, ".loops", ".sessions", "backlog.json"),
@@ -864,6 +880,24 @@ describe("message --to (direct-messaging)", () => {
     expect(parseQueue(storeFor(remote, { env: probe }).read(file), file)).toMatchObject([
       { to: "other", text: "is the fixture ready", session: "prd-beta" },
     ]);
+  });
+
+  it("orchestrator:<topic> and a bare registry topic reach prd-<topic>; an unknown name is refused (RISA-2662, RISA-2667)", () => {
+    for (const to of ["orchestrator:t1", "t1"]) {
+      const r = run(["message", "sample", `asked via ${to}`, "--to", to]);
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+    }
+    expect(texts(sessionMailbox(sample, "prd-t1", {}))).toEqual([
+      "asked via orchestrator:t1",
+      "asked via t1",
+    ]);
+    const r = run(["message", "sample", "for nobody", "--to", "nobody"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("orchestrator:<topic>");
+    expect(r.stdout).not.toContain("sent");
+    expect(texts(sessionMailbox(sample, "nobody", {}))).toEqual([]);
+    expect([...texts(mailboxDir(sample)), ...texts(backlogMailbox(sample))]).not.toContain("for nobody");
   });
 
   it("refuses console and risa as --to, sending nothing", () => {

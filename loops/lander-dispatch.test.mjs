@@ -30,7 +30,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { newWave } from "./dispatch/lander-plan.ts";
-import { commands as startCommands } from "./lander-start.mjs";
+import { commands as startCommands } from "./dispatch/lander-start.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./dispatch/lander-store.ts";
 import { tickAll } from "./lander.mjs";
 import { chooseCommand } from "./open-session.mjs";
