@@ -214,9 +214,15 @@ import { withLock as withLockAt } from "./lock.mjs";
 import { mergeInbox } from "./inbox-merge.mjs";
 import { isBacklogOnly, pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
-import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config.mjs";
+import {
+  inboxStore,
+  liveHot,
+  loadConfigOrExit,
+  planningStore,
+  storeNameOf,
+  toolCmd,
+} from "../loops/config.mjs";
 import { quarantineCheckHook } from "../loops/hooks.mjs";
-import { liveHot } from "../loops/context-map.mjs";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;

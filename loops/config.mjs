@@ -46,6 +46,18 @@ export const CONFIG_NAME = "risa.json";
 export const CONFIG_DIR = ".risa";
 export const CONFIG_FILE = "config.json";
 
+/**
+ * The paths a row's hot files never hold (RISA-2806): the context map, context-map.mjs's
+ * MAP_PATH (the user, ledger p202, 2026-12-07: easy to resolve, and `pnpm check` catches a
+ * bad merge). `prd set … hot=` drops them on write; every reader of a row's hot files
+ * (liveHot: `prd list`, the dispatcher's overlap check, check-plan's) skips them, so a row
+ * written before conflicts on them with nothing.
+ */
+export const NEVER_HOT = ["docs/context-map.json"];
+
+/** A row's hot files without NEVER_HOT. @param {readonly string[]} [hot] @returns {string[]} */
+export const liveHot = (hot = []) => hot.filter((h) => !NEVER_HOT.includes(h));
+
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
 const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
 
