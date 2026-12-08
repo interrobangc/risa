@@ -1085,8 +1085,9 @@ function real(path) {
 }
 
 /**
- * The caller's session (RISA-2624): RISA_SESSION_NAME, else RISA_SESSION, else the one live
- * record (MAIN's records folder, sessionsDirOf) whose `dir` is CWD's checkout top, when
+ * The caller's session (RISA-2624): RISA_SESSION_NAME, else RISA_SESSION, else the one record
+ * (MAIN's records folder, sessionsDirOf) whose pid is RISA_SESSION_PID, else the one live
+ * record whose `dir` is CWD's checkout top, when
  * exactly one is and it isn't `backlog`, `coordinator` or `tender`; else null. A hotfix
  * session runs without RISA_SESSION_NAME (session.sh sets it only for kinds with hooks), so
  * its sends name it and its reads take its own folder by its worktree.
@@ -1096,9 +1097,17 @@ function real(path) {
 export function callerSession(main, env, cwd = process.cwd()) {
   const named = env.RISA_SESSION_NAME || env.RISA_SESSION || "";
   if (named) return named;
-  const withDir = readRecords(sessionsDirOf(main, /** @type {NodeJS.ProcessEnv} */ (env))).filter(
-    (r) => typeof r.record?.dir === "string" && r.record.dir,
-  );
+  const records = readRecords(sessionsDirOf(main, /** @type {NodeJS.ProcessEnv} */ (env)));
+  // A tab session's own pid (session.sh's RISA_SESSION_PID) names its record exactly, even
+  // once its worktree is gone: a hotfix messages its landing after removing it (RISA-2624).
+  const pid = Number(env.RISA_SESSION_PID);
+  if (env.RISA_SESSION_PID && Number.isInteger(pid) && pid > 0) {
+    const mine = records.filter(
+      ({ name, record }) => Number(record?.pid) === pid && !MAIN_SESSIONS.has(name),
+    );
+    if (mine.length === 1) return mine[0].name;
+  }
+  const withDir = records.filter((r) => typeof r.record?.dir === "string" && r.record.dir);
   if (!withDir.length) return null;
   let top;
   try {
