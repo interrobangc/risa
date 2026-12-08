@@ -21,7 +21,10 @@
 // of them out is fine here (check-plan.mjs's planBudget warns on a missing
 // Check). An optional `Repo: <project name>` names the configured project
 // whose code the slice changes (cross.mjs; left out, the topic's own repo): a
-// lowercase slug, else an error as a bad Model. (`doc planner`.)
+// lowercase slug, else an error as a bad Model. (`doc planner`.) The first line
+// after the fields line(s) may be `Opus because: <test number>: <evidence>`, the
+// slice rules' test an Opus slice fails and the proof (opusReason; check-plan.mjs
+// planRules refuses an Opus slice without it, RISA-2894).
 //
 //   node slice-fields.mjs <n> [plan-file]   (the plan on stdin when no file)
 //     prints "Stack: …", "Reads: …", "Tests: …" and "Model: …" (and "Repo: …"
@@ -48,6 +51,21 @@ const KNOWN = [...FIELDS, ...OPTIONAL_FIELDS];
 const HEADING = /^#{2,4}\s+Slice\s+(\d+)\b/i;
 const FIELD = /^([A-Za-z]+(?:\s+[A-Za-z]+)*)\s*:\s*(.*)$/;
 const fieldName = (raw) => raw.toLowerCase().replace(/\s+/g, " ");
+/** The line under the fields line(s) giving an Opus slice's reason (RISA-2894). */
+const OPUS_BECAUSE = /^\**Opus because:\**\s*(.*)$/i;
+
+/**
+ * An `Opus because:` value read as the slice rules' tests it fails (1-4, one or a
+ * comma list) and its evidence: "4: touches `loops/land.mjs`, a hot file" →
+ * { tests: [4], evidence: "touches …" }; null when it isn't in that shape.
+ * @param {string} value
+ * @returns {{ tests: number[], evidence: string } | null}
+ */
+export function opusReason(value) {
+  const m = /^((?:[1-4]\s*,\s*)*[1-4])\s*:\s*(\S.*)$/s.exec(value.trim());
+  if (!m) return null;
+  return { tests: m[1].split(",").map((t) => Number(t.trim())), evidence: m[2].trim() };
+}
 /** A Check of `none`, alone or with a parenthesised note: no check (RISA-1176). */
 export const NO_CHECK = /^none(?:\s*\(.*\))?$/is;
 
@@ -141,8 +159,10 @@ export function parseFieldsLine(line) {
 /**
  * The fields of slice `n` in a plan's text.
  * → { found, stack: boolean, reads: string[], readsText, tests: string[], blockedBy: number[],
- *     check: string[], model: "opus"|"sonnet", repo: string | null, given: string[], missing: string[],
- *     warnings: string[], errors: string[] }
+ *     check: string[], model: "opus"|"sonnet", repo: string | null, opusBecause: string | null,
+ *     given: string[], missing: string[], warnings: string[], errors: string[] }
+ * `opusBecause` is the `Opus because:` line's value (the first line after the fields
+ * line(s)), null when there is none.
  * `given` names the fields the slice's fields line gives (lowercased).
  * `found` is false when the plan has no such slice heading. Defaults apply to
  * anything missing or malformed, and each such case adds a warning; an
@@ -161,6 +181,7 @@ export function sliceFields(planText, n) {
     check: [],
     model: MODELS[0],
     repo: /** @type {string | null} */ (null),
+    opusBecause: /** @type {string | null} */ (null),
     given: [],
     missing: [],
     warnings: [],
@@ -183,7 +204,11 @@ export function sliceFields(planText, n) {
   for (let i = at + 1; i < lines.length; i++) {
     const line = lines[i];
     if (!line.trim()) continue;
-    if (!isFieldsLine(line)) break;
+    if (!isFieldsLine(line)) {
+      const because = OPUS_BECAUSE.exec(line.trim());
+      if (because) result.opusBecause = because[1].trim();
+      break;
+    }
     const parsed = parseFieldsLine(line);
     result.warnings.push(...parsed.warnings);
     for (const [k, v] of Object.entries(parsed.values)) if (!(k in values)) values[k] = v;

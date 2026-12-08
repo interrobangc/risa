@@ -954,8 +954,14 @@ describe("checkPlanFor's repo", () => {
 /** A fictional plan: `slices` are the slice sections, `status` its Status table's rows. */
 const budgetPlan = (/** @type {string} */ slices, status = "") =>
   `# Plan: sample\n\n## Status\n\n${status ? `| Slice | Wave | State | Merge |\n| --- | --- | --- | --- |\n${status}\n` : ""}\n${slices}`;
-const slice = (/** @type {number} */ n, /** @type {string} */ fields, files = ["`web/a.js`"]) =>
-  `## Slice ${n}: sample\n\nStack: no · Reads: none · Tests: unit${fields}\n\n**Build:** change ${files.join(", ")}.\n\n**Acceptance criteria:**\n\n- Unit test (\`web/z.test.js\`, \`web/y.js\`).\n`;
+/** A sample slice; its model mark `model` (a Sonnet slice by default, RISA-2894). */
+const slice = (
+  /** @type {number} */ n,
+  /** @type {string} */ fields,
+  files = ["`web/a.js`"],
+  model = " · Model: sonnet",
+) =>
+  `## Slice ${n}: sample\n\nStack: no · Reads: none · Tests: unit${fields}${model}\n\n**Build:** change ${files.join(", ")}.\n\n**Acceptance criteria:**\n\n- Unit test (\`web/z.test.js\`, \`web/y.js\`).\n`;
 
 describe("planBudget", () => {
   const over = slice(
@@ -1254,6 +1260,34 @@ describe("planRules and --plan before the skeptic", () => {
       },
     ]);
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
+  });
+
+  it("refuses an unmarked slice and an Opus one without its proof, and keeps a proved one (RISA-2894)", () => {
+    const marked = (/** @type {number} */ n, /** @type {string} */ model) =>
+      slice(n, " · Blocked by: none · Check: web/" + n + ".test.js", ["`web/a.js`"], model);
+    const plan = budgetPlan(
+      [
+        marked(1, ""),
+        marked(2, " · Model: opus"),
+        marked(3, " · Model: opus").replace("Model: opus\n", "Model: opus\nOpus because: it feels big\n"),
+        marked(4, " · Model: opus").replace(
+          "Model: opus\n",
+          "Model: opus\nOpus because: 2, 4: touches `loops/land.mjs`, landing and merges\n",
+        ),
+        marked(5, " · Model: sonnet"),
+        marked(6, " · Model: haiku"),
+      ].join("\n"),
+    );
+    const texts = planRules(plan).map((r) => `${r.slice}: ${r.text.split(" (")[0]}`);
+    expect(texts).toEqual([
+      "1: no Model field",
+      "2: Model: opus with no `Opus because: <test number>: <evidence>`",
+      "3: its `Opus because:` line names no test number and evidence: write `Opus because: <test number>: <evidence>`",
+    ]);
+    // Only --plan's rules carry it: planBudget (anchors, on running plans) doesn't.
+    expect(planBudget(plan).errors).toEqual([
+      { slice: 6, text: 'Model must be opus or sonnet, not "haiku"' },
+    ]);
   });
 
   it("skips a running topic the plan's own row is After (RISA-1376)", () => {
