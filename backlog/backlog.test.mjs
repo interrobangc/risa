@@ -661,9 +661,6 @@ describe("backlog ci-file", () => {
     execFileSync("mkdir", ["-p", join(repo, "plans"), join(repo, "scripts/ci")]);
     writeFileSync(join(repo, "plans/backlog.md"), "# Backlog\n\n## Items\n");
     writeFileSync(join(repo, LIST), "# the quarantine\n");
-    // The flakes' tests, which ci-file's stale-entry check reads on the trunk (RISA-2702).
-    execFileSync("mkdir", ["-p", join(repo, "loops")]);
-    writeFileSync(join(repo, FILE), 'it("one", () => {});\nit("three", () => {});\n');
     git(repo, "add", ".");
     git(repo, "commit", "-q", "-m", "init");
     git(repo, "push", "-q", "origin", "dev");

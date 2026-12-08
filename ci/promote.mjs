@@ -24,7 +24,6 @@ import {
   short,
 } from "./candidate.mjs";
 import { sortFlakes } from "./blame.mjs";
-import { unmatchedLine } from "./filing.mjs";
 import { releasePasses } from "./gate.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
@@ -98,7 +97,6 @@ function fileFlakes(io, branch, verdict, run) {
   }
   for (const f of out.filed) io.log(`  ${f.created ? "filed" : "noted on"} ${f.id}`);
   for (const line of out.removed) io.log(`  left the quarantine: ${line.replaceAll("\t", " ")}`);
-  for (const u of out.unmatched ?? []) io.log(unmatchedLine(u));
 }
 
 /**

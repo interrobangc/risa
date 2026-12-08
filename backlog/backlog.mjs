@@ -3004,8 +3004,6 @@ function main() {
                 `${it.commit}^{commit}`,
                 `${commit}^{commit}`,
               ) !== null,
-            // The stale-entry check reads the test tree the list is committed onto (RISA-2702).
-            read: headText,
           },
         );
       const out = write(
@@ -3040,13 +3038,7 @@ function main() {
         },
       );
       return console.log(
-        JSON.stringify({
-          filed: out.filed,
-          removed: out.removed,
-          pushed,
-          missed: out.missed,
-          unmatched: out.unmatched,
-        }),
+        JSON.stringify({ filed: out.filed, removed: out.removed, pushed, missed: out.missed }),
       );
     }
     case "doctor":

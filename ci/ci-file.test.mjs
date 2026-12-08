@@ -8,7 +8,7 @@ import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
 import { fileFlakes, fileZoneVerdict } from "./ci-file.mjs";
 import { EXIT } from "./ci-io.mjs";
-import { applyFindings, findingKey, keyMark, unmatchedNote } from "./filing.mjs";
+import { applyFindings, findingKey, keyMark } from "./filing.mjs";
 import { buildVerdict } from "./write-verdict.mjs";
 
 const TESTED = "c".repeat(40);
@@ -234,68 +234,5 @@ describe("a flake's note", () => {
     const note = noteFor("- 1\n+ 2");
     expect(note).toContain(`First failure: ${MESSAGE} Diff: - 1 + 2`);
     expect(note).not.toContain("(cut ");
-  });
-});
-
-// RISA-2702: an entry the stale-entry check can't match failed every run once listed.
-describe("a quarantine entry the stale-entry check can't match", () => {
-  const LIST = "# flakes\n";
-  const TEST = "src/b.test.ts";
-  const read = (/** @type {string} */ f) =>
-    f === TEST ? `describe("b", () => { it("works", () => {}); });` : null;
-  /** File one flake whose entry names NAME, through `ci file`'s log. */
-  function fileOne(/** @type {string} */ name) {
-    /** @type {any[]} */ const items = [];
-    const write = {
-      add: (/** @type {any} */ f) => {
-        const item = { id: `X-${items.length + 1}`, title: f.title, status: "triaged", notes: f.note };
-        items.push(item);
-        return item;
-      },
-      note: (/** @type {any} */ item, /** @type {string} */ text) => {
-        item.notes += `\n${text}`;
-      },
-      read,
-    };
-    const finding = {
-      key: findingKey({ file: TEST, name }),
-      title: "flaky",
-      prd: "fixes-test",
-      note: "flaky on main",
-      quarantine: { file: TEST, name },
-    };
-    const out = applyFindings({ items }, LIST, [finding], write);
-    /** @type {string[]} */ const lines = [];
-    const io = /** @type {any} */ ({
-      git: () => ({ ok: true, out: "" }),
-      gh: (/** @type {string[]} */ args) => {
-        if (args[1] === "view") return { ok: false, out: "" };
-        const flaky = [{ job: "unit", file: TEST, name }];
-        writeFileSync(
-          join(args[args.indexOf("--dir") + 1] ?? "", "verdict.json"),
-          JSON.stringify({ version: 1, commit: TESTED, tier: "unit", kind: "flake", flaky }),
-        );
-        return { ok: true, out: "" };
-      },
-      log: (/** @type {string} */ line) => lines.push(line),
-      fileFindings: () => ({ ...out, pushed: true }),
-    });
-    fileFlakes({ branch: "slice/t/5", sha: TESTED, base: "b".repeat(40), runId: "9", noPush: true }, io);
-    return { out, items, lines };
-  }
-
-  it("commits nothing and reports it on the item and in the run", () => {
-    const { out, items, lines } = fileOne("b renamed");
-    expect(out.quarantine).toBe(LIST);
-    expect(out.unmatched).toEqual([{ id: "X-1", file: TEST, name: "b renamed" }]);
-    expect(items[0]?.notes).toContain(unmatchedNote({ file: TEST, name: "b renamed" }));
-    expect(lines.some((l) => l.includes("not quarantined") && l.includes("X-1"))).toBe(true);
-  });
-
-  it("lists a matchable one as before", () => {
-    const { out, items } = fileOne("b works");
-    expect(out.quarantine).toBe(`${LIST}${TEST}\tb works\tX-1\n`);
-    expect(out.unmatched).toEqual([]);
-    expect(items[0]?.notes).not.toContain("Not quarantined");
   });
 });

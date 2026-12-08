@@ -4,7 +4,7 @@
 // repos stand in for the private store and the project's origin; the clones, the
 // machine config and the project are the test's own, never ~/.risa or this checkout's.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -101,9 +101,6 @@ beforeEach(() => {
     JSON.stringify({ ...fixture, name: "sample", inbox: { repo: storeRemote, planning: true } }, null, 2),
   );
   writeFileSync(join(dir, "quarantine.txt"), "# the quarantine\n");
-  // The test ci-file's flake names: its stale-entry check finds it on the trunk (RISA-2702).
-  mkdirSync(join(dir, "loops"));
-  writeFileSync(join(dir, "loops/a.test.mjs"), 'it("one", () => {});\n');
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "init");
   git(dir, "push", "-q", "origin", "dev");

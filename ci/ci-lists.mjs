@@ -2,8 +2,7 @@
 // paths.quarantine), as filing and blame read it. The project keeps its own copy
 // (lists.mjs, for its jobs and its Vitest setup); a small pure module is copied,
 // not shared, so neither side imports the other. Its item ids are the project's
-// backlog ids (backlog.idPrefix). Its stale-entry check (staleQuarantine) is the one
-// filing runs before it lists a test (RISA-2702).
+// backlog ids (backlog.idPrefix).
 import { backlogIds } from "../loops/config.mjs";
 
 const COMMENT = /^\s*(#|$)/;
@@ -71,49 +70,4 @@ export function dropQuarantine(text, drop) {
     return false;
   });
   return { text: kept.join("\n"), removed };
-}
-
-/**
- * The test titles a file declares (`describe`, `it`, `test`, with any modifiers), each
- * as a pattern (an `.each` table's title too, `as const` or not): a placeholder (`%s`,
- * `$name`) or a template's `${…}` matches any text. A plain text search, not a parse.
- * @param {string} source
- */
-export function testTitles(source) {
-  const call =
-    /(?:\b(?:describe|it|test)(?:\.\w+)*\(|\](?:\s+as\s+const)?\s*\)\()\s*(["'`])((?:\\.|(?!\1).)*?)\1/gs;
-  const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return [...source.matchAll(call)].map(([, , title = ""]) =>
-    title
-      .split(/(\$\{[^}]*\}|%[sdifjoO#%]|\$[\w.]+)/)
-      .map((part, i) => (i % 2 ? ".+?" : escape(part.replace(/\\(.)/g, "$1"))))
-      .join(""),
-  );
-}
-
-/**
- * Whether a test's full name (its suites' titles and its own, space-joined) can be
- * built from the titles a file declares.
- * @param {string} name
- * @param {string} source the test file's text
- */
-export function namesTest(name, source) {
-  const titles = testTitles(source).filter(Boolean);
-  if (!titles.length) return false;
-  const one = `(?:${titles.join("|")})`;
-  return new RegExp(`^${one}(?: ${one})*$`, "s").test(name);
-}
-
-/**
- * The stale-entry check: the entries that name no test, their file gone (READ gives
- * null) or declaring no such name. The project check runs it on the list, and CI's
- * filing on an entry before it commits one (RISA-2702).
- * @param {{ file: string, name: string }[]} entries
- * @param {(file: string) => string | null} read a test file's text, repo-relative
- */
-export function staleQuarantine(entries, read) {
-  return entries.filter((e) => {
-    const source = read(e.file);
-    return source === null || !namesTest(e.name, source);
-  });
 }
