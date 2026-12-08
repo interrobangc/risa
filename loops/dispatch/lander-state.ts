@@ -12,10 +12,10 @@
 // (no dispatcher here, another machine's wave, a hand-back asked for), made by the command.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { digest as checkDigest } from "./check-digest.mjs";
-import { configPath, loadConfig } from "./config.mjs";
-import { readBack, readWave } from "./dispatch/lander-store.ts";
-import { dispatcherRunning, gatherFacts } from "./lander.mjs";
+import { digest as checkDigest } from "../check-digest.mjs";
+import { configPath, loadConfig } from "../config.mjs";
+import { readBack, readWave } from "./lander-store.ts";
+import { dispatcherRunning, gatherFacts } from "../lander.mjs";
 
 /** The most lines the state prints. */
 export const STATE_LINES = 60;
@@ -26,7 +26,7 @@ const WIDTH = 240;
 const FINAL = ["landed", "back"];
 
 /** The five endings a wake may run, TOPIC and EX filled in. */
-export function endings(/** @type {string} */ topic, /** @type {string} */ ex = "<exception>") {
+export function endings(topic: string, ex: string = "<exception>") {
   const r = `risa lander resolve ${topic} ${ex}`;
   return [
     `${r} --by pass`,
@@ -37,23 +37,23 @@ export function endings(/** @type {string} */ topic, /** @type {string} */ ex = 
   ];
 }
 
-const clip = (/** @type {string} */ s) => (s.length > WIDTH ? `${s.slice(0, WIDTH - 1)}…` : s);
-const short = (/** @type {any} */ sha) => (sha ? String(sha).slice(0, 7) : "—");
-const text = (/** @type {any} */ v) =>
+const clip = (s: string) => (s.length > WIDTH ? `${s.slice(0, WIDTH - 1)}…` : s);
+const short = (sha: any) => (sha ? String(sha).slice(0, 7) : "—");
+const text = (v: any) =>
   v == null ? "" : typeof v === "string" ? v : Array.isArray(v) ? v.map(text).join("; ") : JSON.stringify(v);
 
 /** Whether job or agent ID reads live in FACTS (an id not there is live, as nextSteps reads it). */
-const live = (/** @type {any} */ facts, /** @type {string | null | undefined} */ id) =>
+const live = (facts: any, id: string | null | undefined) =>
   id != null && (facts.jobs?.[id]?.state ?? facts.agents?.[id]?.state ?? "live") === "live";
 
 // ---- the parts ------------------------------------------------------------------------
 
 /** What slice S waits on, in a few words. */
-function waitsOn(/** @type {any} */ wave, /** @type {any} */ s, /** @type {any} */ facts) {
+function waitsOn(wave: any, s: any, facts: any) {
   if (s.state === "dropped") return "nothing (dropped)";
   if (s.state === "done") return "nothing (done)";
   if (s.state === "merged") return "its item marked done";
-  const ex = wave.exceptions.find((/** @type {any} */ e) => e.state === "open" && e.slice === s.n);
+  const ex = wave.exceptions.find((e: any) => e.state === "open" && e.slice === s.n);
   if (ex) return `exception ${ex.id} (${ex.case})`;
   if (s.limited) return "the usage limit's reset, then a restart";
   const check = wave.jobs?.[`check:${s.n}`];
@@ -67,7 +67,7 @@ function waitsOn(/** @type {any} */ wave, /** @type {any} */ s, /** @type {any} 
 }
 
 /** Slice S's line. */
-function sliceLine(/** @type {any} */ wave, /** @type {any} */ s, /** @type {any} */ facts) {
+function sliceLine(wave: any, s: any, facts: any) {
   const item = [s.id, s.title ? `"${s.title}"` : null].filter(Boolean).join(" ") || "no item";
   const head = s.head ?? facts.slices?.[s.n]?.handoff?.head ?? facts.slices?.[s.n]?.tip ?? null;
   const limited = s.limited ? ", limited" : "";
@@ -79,13 +79,13 @@ function sliceLine(/** @type {any} */ wave, /** @type {any} */ s, /** @type {any
 }
 
 /** Slice N's last verdict as data, or null. */
-function verdictOf(/** @type {any} */ wave, /** @type {number} */ n) {
+function verdictOf(wave: any, n: number) {
   const v = lastVerdict(wave, n);
   return v ? { verdict: v.verdict, head: v.head ?? null, why: v.why ?? null } : null;
 }
 
 /** Slice N's last diff review verdict, from the step lines (slice 5's `verdict` line), or null. */
-function lastVerdict(/** @type {any} */ wave, /** @type {number} */ n) {
+function lastVerdict(wave: any, n: number) {
   for (let i = (wave.lines?.length ?? 0) - 1; i >= 0; i--) {
     const l = wave.lines[i];
     if (l.step === "verdict" && l.slice === n && l.verdict) return l;
@@ -94,10 +94,9 @@ function lastVerdict(/** @type {any} */ wave, /** @type {number} */ n) {
 }
 
 /** An open exception's evidence, as lines (the first indented once). */
-function evidenceLines(/** @type {any} */ ex, /** @type {any} */ facts) {
+function evidenceLines(ex: any, facts: any) {
   const e = ex.evidence;
-  /** @type {string[]} */
-  const out = [];
+  const out: string[] = [];
   const o = e && typeof e === "object" && !Array.isArray(e) ? e : null;
   switch (ex.case) {
     case "red-check":
@@ -144,7 +143,7 @@ function evidenceLines(/** @type {any} */ ex, /** @type {any} */ facts) {
 }
 
 /** The exception's head line. */
-function exceptionLine(/** @type {any} */ ex) {
+function exceptionLine(ex: any) {
   const where = ex.slice == null ? "the wave" : `slice ${ex.slice}`;
   const tail =
     ex.state === "open"
@@ -154,7 +153,7 @@ function exceptionLine(/** @type {any} */ ex) {
 }
 
 /** The landing's progress line, or null before the PR. */
-function landingLine(/** @type {any} */ wave, /** @type {any} */ facts) {
+function landingLine(wave: any, facts: any) {
   const L = wave.landing ?? {};
   const more = facts.landing ?? {};
   if (!L.pr && !wave.jobs?.pr && wave.state === "running") return null;
@@ -172,11 +171,10 @@ function landingLine(/** @type {any} */ wave, /** @type {any} */ facts) {
  * What a hand-back asked for waits on: the landing job, the work to stop, the hand-back job,
  * or the next tick.
  */
-export function backWaits(/** @type {any} */ wave, /** @type {any} */ facts) {
+export function backWaits(wave: any, facts: any) {
   const land = wave.jobs?.land;
   if (land && live(facts, land.id)) return `the landing job ${land.id} (it is waited for, not stopped)`;
-  /** @type {string[]} */
-  const stop = [];
+  const stop: string[] = [];
   for (const ex of wave.exceptions) {
     const id = ex.wakes?.at(-1);
     if (id && live(facts, id) && !wave.stopped?.includes(id)) stop.push(`wake ${id}`);
@@ -203,11 +201,13 @@ export function backWaits(/** @type {any} */ wave, /** @type {any} */ facts) {
 /**
  * The state as data: the first lines, the wave, its slices, its exceptions (open with their
  * evidence lines, closed), the landing, the _From the user_ lines and the endings.
- * @param {Record<string, any>} wave @param {Record<string, any>} [facts]
- * @param {{ fromUser?: string[], head?: string[] }} [opts]
  */
-export function digestJson(wave, facts = {}, { fromUser = [], head = [] } = {}) {
-  const open = wave.exceptions.filter((/** @type {any} */ e) => e.state === "open");
+export function digestJson(
+  wave: Record<string, any>,
+  facts: Record<string, any> = {},
+  { fromUser = [], head = [] }: { fromUser?: string[]; head?: string[] } = {},
+) {
+  const open = wave.exceptions.filter((e: any) => e.state === "open");
   return {
     first: head,
     topic: wave.topic,
@@ -219,7 +219,7 @@ export function digestJson(wave, facts = {}, { fromUser = [], head = [] } = {}) 
     subject: wave.subject,
     wakes: wave.wakes ?? 0,
     backAsked: wave.backAsked ?? null,
-    slices: wave.slices.map((/** @type {any} */ s) => ({
+    slices: wave.slices.map((s: any) => ({
       n: s.n,
       id: s.id ?? null,
       title: s.title ?? null,
@@ -231,7 +231,7 @@ export function digestJson(wave, facts = {}, { fromUser = [], head = [] } = {}) 
       review: verdictOf(wave, s.n),
       waits: waitsOn(wave, s, facts),
     })),
-    exceptions: wave.exceptions.map((/** @type {any} */ e) => ({
+    exceptions: wave.exceptions.map((e: any) => ({
       id: e.id,
       case: e.case,
       slice: e.slice ?? null,
@@ -243,7 +243,7 @@ export function digestJson(wave, facts = {}, { fromUser = [], head = [] } = {}) 
       answer: e.ask && facts.asks?.[e.ask]?.open === false ? (facts.asks[e.ask].answer ?? null) : null,
       digest: e.state === "open" ? evidenceLines(e, facts).map((l) => l.trimStart()) : [],
     })),
-    open: open.map((/** @type {any} */ e) => e.id),
+    open: open.map((e: any) => e.id),
     landing: {
       ...(wave.landing ?? {}),
       queue: facts.landing?.queue ?? null,
@@ -258,25 +258,24 @@ export function digestJson(wave, facts = {}, { fromUser = [], head = [] } = {}) 
  * The state's lines, at most STATE_LINES: the first lines, the wave, a line per slice, each open
  * exception with its evidence, the closed ones (the oldest dropped first when over), the
  * landing, the _From the user_ lines and the endings.
- * @param {Record<string, any>} wave @param {Record<string, any>} [facts]
- * @param {{ fromUser?: string[], head?: string[] }} [opts] @returns {string[]}
  */
-export function digest(wave, facts = {}, { fromUser = [], head = [] } = {}) {
+export function digest(
+  wave: Record<string, any>,
+  facts: Record<string, any> = {},
+  { fromUser = [], head = [] }: { fromUser?: string[]; head?: string[] } = {},
+): string[] {
   const asked = wave.backAsked && !FINAL.includes(wave.state) ? ", asked back" : "";
   const top = [
     ...head.map(clip),
     clip(
       `${wave.topic} wave ${wave.wave}: ${wave.state}${asked}, on ${wave.machine}, started ${wave.startedAt}, wakes ${wave.wakes ?? 0}; subject ${wave.subject}`,
     ),
-    ...wave.slices.map((/** @type {any} */ s) => sliceLine(wave, s, facts)),
+    ...wave.slices.map((s: any) => sliceLine(wave, s, facts)),
   ];
-  const open = wave.exceptions.filter((/** @type {any} */ e) => e.state === "open");
-  const closed = wave.exceptions.filter((/** @type {any} */ e) => e.state !== "open");
+  const open = wave.exceptions.filter((e: any) => e.state === "open");
+  const closed = wave.exceptions.filter((e: any) => e.state !== "open");
   const openLines = open.length
-    ? [
-        "open exceptions:",
-        ...open.flatMap((/** @type {any} */ e) => [exceptionLine(e), ...evidenceLines(e, facts)]),
-      ]
+    ? ["open exceptions:", ...open.flatMap((e: any) => [exceptionLine(e), ...evidenceLines(e, facts)])]
     : ["open exceptions: none"];
   const landing = landingLine(wave, facts);
   const tail = [
@@ -287,8 +286,7 @@ export function digest(wave, facts = {}, { fromUser = [], head = [] } = {}) {
   ];
   const fixed = top.length + openLines.length + tail.length;
   let room = STATE_LINES - fixed;
-  /** @type {string[]} */
-  let closedLines = [];
+  let closedLines: string[] = [];
   if (closed.length && room > 0) {
     // The header line and, when some don't fit, a line saying how many were left out.
     const fits = closed.length + 1 <= room ? closed.length : Math.max(room - 2, 0);
@@ -308,7 +306,7 @@ export function digest(wave, facts = {}, { fromUser = [], head = [] } = {}) {
 }
 
 /** LINES less N of the deepest-indented evidence lines (a digest's), from the end. */
-function trimEvidence(/** @type {string[]} */ lines, /** @type {number} */ n) {
+function trimEvidence(lines: string[], n: number) {
   const out = [...lines];
   for (let i = out.length - 1; i >= 0 && n > 0; i--)
     if (out[i].startsWith("      ")) {
@@ -324,9 +322,8 @@ function trimEvidence(/** @type {string[]} */ lines, /** @type {number} */ n) {
  * The _From the user_ lines of PLANTEXT's _Status_, word for word: the paragraph that opens
  * with `**From the user:**` (or the part under a `From the user` heading) and the list items
  * that follow it. [] when there are none.
- * @param {string} planText @returns {string[]}
  */
-export function fromUserLines(planText) {
+export function fromUserLines(planText: string): string[] {
   const lines = String(planText ?? "").split("\n");
   const start = lines.findIndex((l) => /^##\s+Status\s*$/.test(l));
   if (start < 0) return [];
@@ -340,8 +337,7 @@ export function fromUserLines(planText) {
   );
   if (at < 0) return [];
   const heading = /^#{3,}/.test(lines[at]);
-  /** @type {string[]} */
-  const out = [lines[at]];
+  const out: string[] = [lines[at]];
   let blank = false;
   for (let i = at + 1; i < end; i++) {
     const l = lines[i];
@@ -364,7 +360,7 @@ export function fromUserLines(planText) {
 // ---- the command ----------------------------------------------------------------------
 
 /** The plan file of TOPIC in its worktree (the project config's paths.plans, else plans/). */
-function planFile(/** @type {any} */ deps, /** @type {string} */ topic) {
+function planFile(deps: any, topic: string) {
   let plans = "plans";
   try {
     const { config } = loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env });
@@ -376,9 +372,8 @@ function planFile(/** @type {any} */ deps, /** @type {string} */ topic) {
 }
 
 /** The digest of each open red check's kept log, by slice. */
-function checkDigests(/** @type {any} */ wave, /** @type {any} */ deps) {
-  /** @type {Record<number, string[]>} */
-  const out = {};
+function checkDigests(wave: any, deps: any) {
+  const out: Record<number, string[]> = {};
   for (const ex of wave.exceptions) {
     if (ex.state !== "open" || ex.case !== "red-check" || ex.slice == null) continue;
     const log = join(deps.sliceDir(wave.topic, ex.slice), ".loops", ".check-last.log");
@@ -401,15 +396,12 @@ function checkDigests(/** @type {any} */ wave, /** @type {any} */ deps) {
 }
 
 /** The answers of the open exceptions' asks that FACTS lack, from the asks store. */
-async function askAnswers(/** @type {any} */ wave, /** @type {any} */ facts, /** @type {any} */ deps) {
-  const want = wave.exceptions.filter(
-    (/** @type {any} */ e) => e.state === "open" && e.ask && !facts.asks?.[e.ask],
-  );
+async function askAnswers(wave: any, facts: any, deps: any) {
+  const want = wave.exceptions.filter((e: any) => e.state === "open" && e.ask && !facts.asks?.[e.ask]);
   if (!want.length) return {};
-  /** @type {Record<string, any>} */
-  const out = {};
+  const out: Record<string, any> = {};
   try {
-    const { getAsk } = await import("./asks.mjs");
+    const { getAsk } = await import("../asks.mjs");
     const dir = deps.env.RISA_ASKS_DIR || join(deps.mainDir, ".loops", ".asks");
     for (const e of want) {
       const a = getAsk(dir, e.ask);
@@ -423,8 +415,7 @@ async function askAnswers(/** @type {any} */ wave, /** @type {any} */ facts, /**
 
 const USAGE = "usage: risa lander state <topic> [--json]";
 
-/** @type {Record<string, (argv: string[], deps: any) => Promise<number>>} */
-export const commands = {
+export const commands: Record<string, (argv: string[], deps: any) => Promise<number>> = {
   async state(argv, deps) {
     const json = argv.includes("--json");
     const topic = argv.find((a) => !a.startsWith("-"));
@@ -437,12 +428,9 @@ export const commands = {
       deps.log(`lander ${topic}: no wave on the hub`);
       return 1;
     }
-    /** @type {string[]} */
-    const head = [];
-    /** @type {Record<string, any>} */
-    let facts = {};
-    /** @type {string[]} */
-    let fromUser = [];
+    const head: string[] = [];
+    let facts: Record<string, any> = {};
+    let fromUser: string[] = [];
     const final = FINAL.includes(wave.state);
     if (wave.machine !== deps.machine) {
       head.push(

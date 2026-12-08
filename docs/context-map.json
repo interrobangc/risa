@@ -186,7 +186,7 @@
         "loops/dispatch/lander-plan.ts",
         "loops/dispatch/lander-review.ts",
         "loops/dispatch/lander-start.ts",
-        "loops/lander-state.mjs",
+        "loops/dispatch/lander-state.ts",
         "loops/dispatch/lander-store.ts",
         "loops/dispatch/lander-wake.ts",
         "loops/lander.mjs",

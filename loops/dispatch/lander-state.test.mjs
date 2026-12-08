@@ -4,12 +4,12 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EXCEPTIONS } from "./dispatch/lander-exceptions.ts";
-import { newWave } from "./dispatch/lander-plan.ts";
-import { commands, digest, digestJson, endings, fromUserLines } from "./lander-state.mjs";
-import { writeWave } from "./dispatch/lander-store.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { EXCEPTIONS } from "./lander-exceptions.ts";
+import { newWave } from "./lander-plan.ts";
+import { commands, digest, digestJson, endings, fromUserLines } from "./lander-state.ts";
+import { writeWave } from "./lander-store.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
