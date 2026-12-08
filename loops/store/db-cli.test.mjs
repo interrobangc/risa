@@ -1,18 +1,18 @@
-// `risa db migrate` and `risa db status` (loops/db-cli.mjs) as child processes on a
+// `risa db migrate` and `risa db status` (loops/store/db-cli.ts) as child processes on a
 // PGlite hub, and the machine config's `hub` key (loops/machine.mjs).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PGLITE_MISSING, dbMain, maskUrl, pinsOf } from "./db-cli.mjs";
-import { URL_FILE } from "./store/db-setup.ts";
-import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
-import { hubUrlOf, loadMachineConfig, machineProblems } from "./machine.mjs";
-import { hermeticEnv } from "./test-env.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { PGLITE_MISSING, dbMain, maskUrl, pinsOf } from "./db-cli.ts";
+import { URL_FILE } from "./db-setup.ts";
+import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../hub-db.mjs";
+import { hubUrlOf, loadMachineConfig, machineProblems } from "../machine.mjs";
+import { hermeticEnv } from "../test-env.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
-const DB_CLI = fileURLToPath(new URL("./db-cli.mjs", import.meta.url));
-const RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
+const DB_CLI = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
+const RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:hunter2-secret@127.0.0.1:1/fleet";
 const FILES = migrationFiles().map((f) => `${String(f.n).padStart(3, "0")}-${f.name}`);
@@ -35,7 +35,7 @@ function envWith(/** @type {Record<string, string | undefined>} */ over) {
   return { ...env, ...over };
 }
 
-/** `db-cli.mjs ARGS` in a child; its status, stdout and stderr. */
+/** `db-cli.ts ARGS` in a child; its status, stdout and stderr. */
 function db(/** @type {string[]} */ args, /** @type {Record<string, string | undefined>} */ env) {
   const r = runGroup(process.execPath, [DB_CLI, ...args], { encoding: "utf8", env, limit: 60 });
   return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
