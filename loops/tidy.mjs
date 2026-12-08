@@ -42,6 +42,8 @@
 //           clone, a clone's folder is deleted. With the keep set unknown, none goes.
 //         - a local slice/ branch with no worktree whose tip is in the trunk
 //           (`git branch -d` in the main checkout; a refusal keeps it, as an ask).
+//         - PRD registry rows flagged done whose topic has no prd/ worktree, one
+//           finding for them all (`prd archive`, one backlog commit).
 //   ask   reported only (one `ask --report`):
 //         - a live session whose worktree is gone or whose branch landed in dev
 //           (it looks finished: ask it, then the user closes it);
@@ -63,7 +65,8 @@
 //   kept  a safe candidate held back, with why: a dirty worktree, one with
 //         something running, a plan worktree with a live session, a detached
 //         plan checkout whose plans aren't saved (or can't be read), a ticket
-//         just taken, finished items of a topic with a prd/ worktree, a release
+//         just taken, finished items or a done registry row of a topic with a
+//         prd/ worktree (or with the worktrees unreadable), a release
 //         in use or unclean, every release while the keep set is unknown.
 //
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
@@ -366,6 +369,31 @@ export function tidy(facts) {
         running === null
           ? `finished, but the worktrees can't be read (${someOf(ids)})`
           : `finished, but ${branchKinds().branch("prd", topic)} still has a worktree (${someOf(ids)})`,
+    });
+
+  // Done rows with no prd/ worktree: one `prd archive`, which moves every such row
+  // in one commit (and keeps archived topics in the others' stored After).
+  /** @type {string[]} */ const doneRows = [];
+  for (const r of facts.registry ?? []) {
+    if (!r.flags.includes("done")) continue;
+    if (running && !running.has(r.topic)) doneRows.push(r.topic);
+    else
+      kept.push({
+        kind: "registry-archive",
+        target: r.topic,
+        why:
+          running === null
+            ? "flagged done, but the worktrees can't be read"
+            : `flagged done, but ${branchKinds().branch("prd", r.topic)} still has a worktree`,
+      });
+  }
+  if (doneRows.length)
+    safe.push({
+      kind: "registry-archive",
+      target: `${doneRows.length} done row${doneRows.length === 1 ? "" : "s"}`,
+      why: `flagged done, still in the PRD registry (${doneRows.join(", ")})`,
+      how: `${toolCmd.backlog} prd archive`,
+      ids: doneRows,
     });
 
   for (const r of facts.registry ?? []) {
