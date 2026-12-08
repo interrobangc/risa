@@ -1035,6 +1035,8 @@ function deliverMessages(
 
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export function runHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
+  const denied = killDenial(raw);
+  if (denied) return denied;
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
   if (!name || !sessions) return "";
@@ -1077,6 +1079,34 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   const additionalContext = [reminder, deliverMessages(mail, now, who)].filter(Boolean).join("\n\n");
   if (!additionalContext) return "";
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
+}
+
+/**
+ * A PreToolUse Bash call that kills by pattern (kill-guard.ts): the hook's deny decision,
+ * or "" (RISA-2850). Loaded when first used: a module backlog.mjs reaches imports no .ts,
+ * and a copy of the scripts without it has none. Any error allows the call.
+ * @param {string} raw
+ */
+function killDenial(raw) {
+  try {
+    const input = JSON.parse(raw);
+    if (input?.hook_event_name !== "PreToolUse" || input?.tool_name !== "Bash") return "";
+    const command = input?.tool_input?.command;
+    if (typeof command !== "string") return "";
+    /** @type {typeof import("./kill-guard.ts")} */
+    const { killRefusal } = require("./kill-guard.ts");
+    const why = killRefusal(command);
+    if (!why) return "";
+    return JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: why,
+      },
+    });
+  } catch {
+    return "";
+  }
 }
 
 /** The size step: the reminder for this call, or null. */

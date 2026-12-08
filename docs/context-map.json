@@ -309,6 +309,7 @@
         "loops/end-session.sh",
         "loops/headless.mjs",
         "loops/heartbeat.mjs",
+        "loops/kill-guard.ts",
         "loops/open-session.mjs",
         "loops/open-session.sh",
         "loops/release-cycle.mjs",
