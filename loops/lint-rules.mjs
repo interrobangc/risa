@@ -562,7 +562,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/tidy-cli.test.mjs",
     "loops/tidy-jobs.test.mjs",
     "loops/tidy.test.mjs",
-    "loops/token-price.test.mjs",
+    "loops/cost/token-price.test.mjs",
     "loops/tooling-lint.test.mjs",
     "loops/usage.test.mjs",
     "loops/watch-handback.test.mjs",

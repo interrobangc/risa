@@ -5,8 +5,8 @@
 // its model and by kind (input, output, cache write, cache read), before and after a
 // cutoff date, with the totals and the change.
 //
-//   node loops/token-price.mjs --since <date> --cutoff <date> [--dir <projects folder>]
-//   node loops/token-price.mjs --weights [--json]
+//   node loops/cost/token-price.ts --since <date> --cutoff <date> [--dir <projects folder>]
+//   node loops/cost/token-price.ts --weights [--json]
 //
 // Replies from SINCE up to CUTOFF are "before", from CUTOFF on "after". A reply
 // Claude Code wrote over several lines (one per content block) counts once, by its
@@ -19,8 +19,27 @@
 // ratio of its own.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { claudeProjects } from "./host.mjs";
-import { isMain } from "./is-main.mjs";
+import { claudeProjects } from "../host.mjs";
+import { isMain } from "../is-main.mjs";
+
+/** One model's prices: US dollars per million tokens, by kind. */
+export type Price = { input: number; output: number; write5m: number; write1h: number; read: number };
+
+/** A price table: model id to its prices. */
+export type Prices = Record<string, Price>;
+
+/** A row to weigh: a model and its token counts (the 1-hour cache write a part of cacheWrite). */
+export type WeightRow = {
+  model: string;
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  cacheWrite1h?: number;
+};
+
+/** One assistant reply's use: when, its model and its tokens. */
+export type Use = { at: number; model: string; tokens: ReturnType<typeof tokensOf> };
 
 /** When PRICES was read: Anthropic's published pricing page (platform.claude.com/docs/en/about-claude/pricing). */
 export const PRICES_READ = "2026-12-05";
@@ -32,7 +51,7 @@ export const PRICES_READ = "2026-12-05";
  * its longest key prefix. The retired Opus 4 and Sonnet 4 are keyed by their dated ids,
  * so that an unknown claude-opus-4-n never prices as Opus 4 by prefix.
  */
-export const PRICES = {
+export const PRICES: Prices = {
   "claude-fable-5-2": { input: 8, output: 40, write5m: 10, write1h: 16, read: 0.2 },
   "claude-mythos-5-2": { input: 8, output: 40, write5m: 10, write1h: 16, read: 0.2 },
   "claude-fable-5-1": { input: 10, output: 50, write5m: 12.5, write1h: 20, read: 0.25 },
@@ -59,16 +78,14 @@ export const PRICES = {
 /** The model whose input price per token is a weighted token's. */
 export const BASE_MODEL = "claude-opus-5-5";
 
-const pos = (/** @type {unknown} */ v) => (typeof v === "number" && v > 0 ? v : 0);
+const pos = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
 
 /**
  * ROW's weighted tokens: its price at PRICES (the 1-hour part of its cache write at
  * write1h, the rest at write5m) over BASE_MODEL's input price, so one Opus 5.5 input
  * token weighs 1; a model PRICES doesn't know is a plain sum of its tokens.
- * @param {{ model: string, input?: number, output?: number, cacheRead?: number,
- *   cacheWrite?: number, cacheWrite1h?: number }} row
  */
-export function weightedTokens(row, prices = PRICES) {
+export function weightedTokens(row: WeightRow, prices: Prices = PRICES) {
   const p = priceOf(row.model, prices);
   const base = priceOf(BASE_MODEL, prices) ?? PRICES[BASE_MODEL];
   const write1h = Math.min(pos(row.cacheWrite1h), pos(row.cacheWrite));
@@ -85,21 +102,23 @@ export function weightedTokens(row, prices = PRICES) {
 }
 
 /** The weight kinds, in print order. */
-const WEIGHT_KINDS = /** @type {const} */ (["input", "output", "write5m", "write1h", "read"]);
+const WEIGHT_KINDS = ["input", "output", "write5m", "write1h", "read"] as const;
+
+/** One model's weights: each kind's price over BASE_MODEL's input price. */
+export type Weights = Record<(typeof WEIGHT_KINDS)[number], number>;
 
 /** Per model in PRICES: each kind's weight, its price over BASE_MODEL's input price. */
-export function weights(prices = PRICES) {
+export function weights(prices: Prices = PRICES) {
   const base = priceOf(BASE_MODEL, prices) ?? PRICES[BASE_MODEL];
-  /** @type {Record<string, Record<(typeof WEIGHT_KINDS)[number], number>>} */
-  const out = {};
+  const out: Record<string, Weights> = {};
   for (const [model, p] of Object.entries(prices))
-    out[model] = Object.fromEntries(WEIGHT_KINDS.map((k) => [k, p[k] / base.input]));
+    out[model] = Object.fromEntries(WEIGHT_KINDS.map((k) => [k, p[k] / base.input])) as Weights;
   return out;
 }
 
 /** The weights as text: a header, then one line per model. */
 export function formatWeights(w = weights()) {
-  const num = (/** @type {number} */ v) => String(Number(v.toFixed(4)));
+  const num = (v: number) => String(Number(v.toFixed(4)));
   const rows = [["model", ...WEIGHT_KINDS]];
   for (const [model, k] of Object.entries(w)) rows.push([model, ...WEIGHT_KINDS.map((x) => num(k[x]))]);
   return [
@@ -109,12 +128,12 @@ export function formatWeights(w = weights()) {
 }
 
 /** The kinds a reading reports, in order. */
-export const KINDS = /** @type {const} */ (["input", "output", "cacheWrite", "cacheRead"]);
+export const KINDS = ["input", "output", "cacheWrite", "cacheRead"] as const;
 const KIND_NAMES = { input: "input", output: "output", cacheWrite: "cache write", cacheRead: "cache read" };
 const DAY_MS = 86_400_000;
 
 /** MODEL's prices: its own row, else the longest key it starts with; null when none. */
-export function priceOf(/** @type {string} */ model, prices = PRICES) {
+export function priceOf(model: string, prices: Prices = PRICES): Price | null {
   if (prices[model]) return prices[model];
   const key = Object.keys(prices)
     .filter((k) => model.startsWith(`${k}-`))
@@ -125,10 +144,8 @@ export function priceOf(/** @type {string} */ model, prices = PRICES) {
 /**
  * The sorted model ids of ROWS that have tokens PRICES can't price (priceOf null). A row
  * with no tokens (Claude Code's own `<synthetic>`) never counts. `risa cost` fails on any.
- * @param {{ model: string, input?: number, output?: number, cacheRead?: number,
- *   cacheWrite?: number }[]} rows
  */
-export function unpricedModels(rows, prices = PRICES) {
+export function unpricedModels(rows: Omit<WeightRow, "cacheWrite1h">[], prices: Prices = PRICES) {
   const out = new Set();
   for (const r of rows) {
     const tokens = pos(r.input) + pos(r.output) + pos(r.cacheRead) + pos(r.cacheWrite);
@@ -141,8 +158,8 @@ export function unpricedModels(rows, prices = PRICES) {
  * One reply's usage as tokens: input, output, the two cache writes (an unsplit
  * cache_creation_input_tokens counts as 5-minute, Claude Code's default), cache read.
  */
-export function tokensOf(/** @type {any} */ usage) {
-  const n = (/** @type {unknown} */ v) => (typeof v === "number" && v > 0 ? v : 0);
+export function tokensOf(usage: any) {
+  const n = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
   const split = usage.cache_creation;
   const write1h = n(split?.ephemeral_1h_input_tokens);
   const write5m = split ? n(split.ephemeral_5m_input_tokens) : n(usage.cache_creation_input_tokens);
@@ -156,9 +173,8 @@ export function tokensOf(/** @type {any} */ usage) {
 }
 
 /** Every .jsonl file under DIR (a session's subagents folder too). */
-function transcripts(/** @type {string} */ dir, /** @type {number} */ sinceMs) {
-  /** @type {string[]} */
-  const out = [];
+function transcripts(dir: string, sinceMs: number) {
+  const out: string[] = [];
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -177,9 +193,8 @@ function transcripts(/** @type {string} */ dir, /** @type {number} */ sinceMs) {
  * The assistant replies in the transcripts under DIR from SINCE (ms) on: { at, model,
  * tokens }, one per message id.
  */
-export function readUses(/** @type {string} */ dir, { since = 0 } = {}) {
-  /** @type {Map<string, { at: number, model: string, tokens: ReturnType<typeof tokensOf> }>} */
-  const uses = new Map();
+export function readUses(dir: string, { since = 0 } = {}) {
+  const uses = new Map<string, Use>();
   let anon = 0;
   for (const file of transcripts(dir, since)) {
     for (const line of readFileSync(file, "utf8").split("\n")) {
@@ -208,10 +223,12 @@ const emptyKinds = () => ({ input: 0, output: 0, cacheWrite: 0, cacheRead: 0 });
  * USES split at CUTOFF (ms) and summed: for each period, per model and in total,
  * tokens and dollars by kind; unpriced models' tokens are kept, their dollars 0.
  */
-export function tally(uses, { cutoff, prices = PRICES }) {
+export function tally(uses: Use[], { cutoff, prices = PRICES }: { cutoff: number; prices?: Prices }) {
   const period = () => ({
-    /** @type {Record<string, { priced: boolean, tokens: Record<string, number>, cost: Record<string, number> }>} */
-    models: {},
+    models: {} as Record<
+      string,
+      { priced: boolean; tokens: Record<string, number>; cost: Record<string, number> }
+    >,
     tokens: emptyKinds(),
     cost: emptyKinds(),
     replies: 0,
@@ -242,16 +259,15 @@ export function tally(uses, { cutoff, prices = PRICES }) {
   return out;
 }
 
-const sum = (/** @type {Record<string, number>} */ kinds) => KINDS.reduce((s, k) => s + kinds[k], 0);
-const usd = (/** @type {number} */ v) => `$${v.toFixed(2)}`;
-const pct = (/** @type {number} */ part, /** @type {number} */ whole) =>
-  whole ? `${((100 * part) / whole).toFixed(1)}%` : "-";
-const change = (/** @type {number} */ a, /** @type {number} */ b) =>
+const sum = (kinds: Record<string, number>) => KINDS.reduce((s, k) => s + kinds[k], 0);
+const usd = (v: number) => `$${v.toFixed(2)}`;
+const pct = (part: number, whole: number) => (whole ? `${((100 * part) / whole).toFixed(1)}%` : "-");
+const change = (a: number, b: number) =>
   a ? `${b >= a ? "+" : ""}${((100 * (b - a)) / a).toFixed(1)}%` : "-";
-const mtok = (/** @type {number} */ v) => `${(v / 1e6).toFixed(2)}M`;
+const mtok = (v: number) => `${(v / 1e6).toFixed(2)}M`;
 
 /** Fixed-width rows, the first column left-aligned. */
-function table(/** @type {string[][]} */ rows) {
+function table(rows: string[][]) {
   const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   return rows
     .map((r) => r.map((c, i) => (i ? c.padStart(widths[i]) : c.padEnd(widths[i]))).join("  "))
@@ -259,11 +275,14 @@ function table(/** @type {string[][]} */ rows) {
 }
 
 /** The report: each period by model and by kind, then the change, totals and per day. */
-export function format(t, { since, cutoff, now }) {
+export function format(
+  t: ReturnType<typeof tally>,
+  { since, cutoff, now }: { since: number; cutoff: number; now: number },
+) {
   const days = { before: (cutoff - since) / DAY_MS, after: Math.max(now - cutoff, 0) / DAY_MS };
-  const day = (/** @type {number} */ ms) => new Date(ms).toISOString().slice(0, 10);
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const lines = [`Prices read ${PRICES_READ} (US$ per million tokens, first-party rates).`];
-  for (const name of /** @type {const} */ (["before", "after"])) {
+  for (const name of ["before", "after"] as const) {
     const p = t[name];
     const span = name === "before" ? `${day(since)} to ${day(cutoff)}` : `${day(cutoff)} on`;
     lines.push("", `${name} (${span}, ${days[name].toFixed(1)} days, ${p.replies} replies)`);
@@ -280,15 +299,15 @@ export function format(t, { since, cutoff, now }) {
     rows.push(["share of cost", ...KINDS.map((k) => pct(p.cost[k], sum(p.cost))), ""]);
     lines.push(table(rows));
   }
-  const perDay = (/** @type {number} */ v, /** @type {number} */ d) => (d > 0 ? v / d : 0);
+  const perDay = (v: number, d: number) => (d > 0 ? v / d : 0);
   const rows = [["change", ...KINDS.map((k) => KIND_NAMES[k]), "total"]];
   const b = t.before.cost;
   const a = t.after.cost;
   rows.push(["before", ...KINDS.map((k) => usd(b[k])), usd(sum(b))]);
   rows.push(["after", ...KINDS.map((k) => usd(a[k])), usd(sum(a))]);
   rows.push(["change", ...KINDS.map((k) => change(b[k], a[k])), change(sum(b), sum(a))]);
-  const bd = (/** @type {number} */ v) => perDay(v, days.before);
-  const ad = (/** @type {number} */ v) => perDay(v, days.after);
+  const bd = (v: number) => perDay(v, days.before);
+  const ad = (v: number) => perDay(v, days.after);
   rows.push(["before per day", ...KINDS.map((k) => usd(bd(b[k]))), usd(bd(sum(b)))]);
   rows.push(["after per day", ...KINDS.map((k) => usd(ad(a[k]))), usd(ad(sum(a)))]);
   rows.push([
@@ -303,20 +322,23 @@ export function format(t, { since, cutoff, now }) {
 /**
  * ARGS parsed: { since, cutoff, dir } (ms, ms, a folder), or { weights: true, json }
  * for `--weights [--json]`; throws with the usage.
- * @returns {{ weights: true, json: boolean } | { weights?: undefined, since: number, cutoff: number, dir: string }}
  */
-export function parseArgs(/** @type {string[]} */ args, env = process.env) {
+export function parseArgs(
+  args: string[],
+  env = process.env,
+):
+  | { weights: true; json: boolean; since?: never; cutoff?: never; dir?: never }
+  | { weights?: false; json?: never; since: number; cutoff: number; dir: string } {
   const usage =
-    "usage: node loops/token-price.mjs --since <date> --cutoff <date> [--dir <projects folder>]\n" +
-    "       node loops/token-price.mjs --weights [--json]";
+    "usage: node loops/cost/token-price.ts --since <date> --cutoff <date> [--dir <projects folder>]\n" +
+    "       node loops/cost/token-price.ts --weights [--json]";
   if (args[0] === "--weights") {
     const rest = args.slice(1);
     if (rest.some((a) => a !== "--json"))
       throw new Error(`token-price: unknown argument ${rest.find((a) => a !== "--json")}\n${usage}`);
     return { weights: true, json: rest.includes("--json") };
   }
-  /** @type {Record<string, string>} */
-  const got = {};
+  const got: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
     const flag = args[i].replace(/^--/, "");
     if (!["since", "cutoff", "dir"].includes(flag) || args[i + 1] === undefined)
@@ -342,7 +364,7 @@ if (isMain(import.meta.url)) {
     const now = Date.now();
     console.log(format(tally(readUses(dir, { since }), { cutoff }), { since, cutoff, now }));
   } catch (e) {
-    console.error(/** @type {Error} */ (e).message);
+    console.error((e as Error).message);
     process.exit(1);
   }
 }

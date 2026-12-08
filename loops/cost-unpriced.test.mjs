@@ -11,10 +11,10 @@ import { putCostRows } from "./hub-cost.mjs";
 import { connect, migrate } from "./hub-db.mjs";
 import { makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
-import { unpricedModels } from "./token-price.mjs";
+import { unpricedModels } from "./cost/token-price.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const UNPRICED = "unpriced model ids: claude-zephyr-9 (add them to loops/token-price.mjs)";
+const UNPRICED = "unpriced model ids: claude-zephyr-9 (add them to loops/cost/token-price.ts)";
 
 const row = (/** @type {string} */ id, /** @type {string} */ model, input = 10) => ({
   id,
