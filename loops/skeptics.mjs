@@ -965,7 +965,7 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
  *   code?: { tip: string, round: 1 | 2, diffStat: string, mergeSubjects?: string[] | null,
- *     hot?: import("./card-gate.mjs").RunningHot } }} input
+ *     rerun?: (n: number) => string | null, hot?: import("./card-gate.mjs").RunningHot } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
@@ -1053,21 +1053,23 @@ export function mergedSlices(subjects, topic) {
 }
 
 /**
- * The slices a code brief lists, each with its model (sliceFields; opus when unmarked): those
+ * The slices a code brief lists, each with its model: the rerun's first (RERUN, a slice's rerun
+ * model or null: slice-redo.ts), else the plan's (sliceFields; opus when unmarked): those
  * the tip merged (mergedSlices), else all of them, with a note saying so (RISA-2808). No subjects
  * given (undefined) lists all quietly; null means git couldn't read the merges (RISA-2815). Pure.
  * @param {string | null | undefined} text the plan @param {string} topic
  * @param {string[] | null | undefined} mergeSubjects
- * @returns {{ shown: { n: number, heading: string, body: string, model: string }[], allNote: string }}
+ * @param {(n: number) => string | null} [rerun]
+ * @returns {{ shown: { n: number, heading: string, body: string, model: string, rerun: boolean }[], allNote: string }}
  */
-export function codeSlices(text, topic, mergeSubjects) {
+export function codeSlices(text, topic, mergeSubjects, rerun = () => null) {
   const all = sliceSections(text ?? "");
   const merged = mergedSlices(mergeSubjects ?? [], topic);
   const picked = merged.size ? all.filter((sl) => merged.has(sl.n)) : [];
-  const shown = (picked.length ? picked : all).map((sl) => ({
-    ...sl,
-    model: sliceFields(text ?? "", sl.n).model,
-  }));
+  const shown = (picked.length ? picked : all).map((sl) => {
+    const again = rerun(sl.n);
+    return { ...sl, model: again ?? sliceFields(text ?? "", sl.n).model, rerun: again != null };
+  });
   const allNote =
     all.length && !picked.length && mergeSubjects !== undefined
       ? mergeSubjects === null
@@ -1080,16 +1082,18 @@ export function codeSlices(text, topic, mergeSubjects) {
 /**
  * What a code blockers record prints after its id: each blocker's slice and model, then the
  * rerun line for each Sonnet slice a blocker names (RISA-2117), which the orchestrator runs as
- * printed. SHOWN: codeSlices's. Pure.
- * @param {Finding[]} findings @param {{ n: number, model: string }[]} shown @param {string} topic
+ * printed; a slice already rerun is opus, and gets none. SHOWN: codeSlices's. Pure.
+ * @param {Finding[]} findings @param {{ n: number, model: string, rerun?: boolean }[]} shown
+ * @param {string} topic
  */
 export function blockerLines(findings, shown, topic) {
   const modelOf = new Map(shown.map((sl) => [sl.n, sl.model]));
+  const label = new Map(shown.map((sl) => [sl.n, sl.rerun ? `${sl.model}, already rerun` : sl.model]));
   const blockers = findings.filter((f) => f.level === "blocker");
   const lines = blockers.map((f) =>
     f.slice == null
       ? `blocker ${f.where}: no slice named`
-      : `blocker ${f.where}: slice ${f.slice}, ${modelOf.get(f.slice) ?? "model unknown"}`,
+      : `blocker ${f.where}: slice ${f.slice}, ${label.get(f.slice) ?? "model unknown"}`,
   );
   const sonnet = [...new Set(blockers.map((f) => f.slice))].filter(
     (n) => n != null && modelOf.get(n) === "sonnet",
@@ -1107,9 +1111,11 @@ function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749;
   // only the slices the tip merged, else all of them, said so (RISA-2808). No list given
   // (undefined) inlines all quietly; null means git couldn't read the merges (RISA-2815).
-  const { shown, allNote } = codeSlices(plan.text, plan.topic, code.mergeSubjects);
+  const { shown, allNote } = codeSlices(plan.text, plan.topic, code.mergeSubjects, code.rerun);
   // Each slice headed with its model, so a blocker can be traced to it (RISA-2117).
-  const slices = shown.map((sl) => `${sl.heading}\n\n**Model: ${sl.model}**\n${sl.body}`.trim()).join("\n\n");
+  const slices = shown
+    .map((sl) => `${sl.heading}\n\n**Model: ${sl.model}${sl.rerun ? " (rerun)" : ""}**\n${sl.body}`.trim())
+    .join("\n\n");
   const sliceNote = shown.length
     ? ` Every blocker names its slice (\`slice <n>:\` after its place, one of the slices above); \`${toolCmd.prd} skeptic record\` refuses a blocker with none.`
     : "";

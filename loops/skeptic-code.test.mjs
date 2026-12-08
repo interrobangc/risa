@@ -1,7 +1,7 @@
 // The code-review record and its brief (skeptic-placement): the store's `code` kind, its
 // rounds against a throwaway git repo, and `skeptic record` / `brief code` run in that
 // repo with RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { markLanded } from "./landing/land-skeptic.ts";
@@ -120,6 +120,7 @@ describe("rounds and the brief, in a repo", () => {
   const run = (...args) => {
     const env = { ...process.env, RISA_SKEPTIC_DIR: dir, BACKLOG_BY: "" };
     delete env.RISA_SESSION;
+    delete env.RISA_WATCH_DIR;
     const r = runGroup(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
@@ -230,6 +231,24 @@ describe("rounds and the brief, in a repo", () => {
     expect(lines.filter((l) => l.includes("--redo"))).toEqual([
       expect.stringMatching(/ slice t 2 --redo code-blocker$/),
     ]);
+  });
+
+  it("a slice already rerun heads the brief as opus, and its blocker prints no --redo line (RISA-2117)", () => {
+    const watch = join(repo, ".loops/.watch/t");
+    mkdirSync(watch, { recursive: true });
+    writeFileSync(
+      join(watch, "redo.jsonl"),
+      `${JSON.stringify({ slice: 2, from: "sonnet", to: "opus", why: "code-blocker", tokens: 1, at: "2026-01-01T00:00:00Z" })}\n`,
+    );
+    try {
+      expect(brief(wave1, 1).out).toContain("## Slice 2: SLICE-TWO-HEADING\n\n**Model: opus (rerun)**");
+      const r = record(wave1, 1, "blockers", evidence("blockers\nwhy\nblocker loops/y.mjs:2 slice 2: TWO\n"));
+      expect(r.err).toBe("");
+      expect(r.out).toContain("slice 2, opus, already rerun");
+      expect(r.out).not.toContain("--redo");
+    } finally {
+      rmSync(join(repo, ".loops"), { recursive: true, force: true });
+    }
   });
 
   it("the next wave's tip after the topic lands is round 1", () => {
