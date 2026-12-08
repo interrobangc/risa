@@ -50,10 +50,8 @@ headless() {
     "$(node "$bin/sessions.mjs" get "$1" 2>/dev/null || true)"
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
-# fails the end: a failure is one warning on stderr. A partial copy of loops/ without the
-# pickup module (a test fixture's) has nothing to run it with and skips it.
+# fails the end: a failure, a missing pickup module's too, is one warning on stderr (RISA-2804).
 drop_mailbox() {
-  [[ -f $bin/message-pickup.mjs ]] || return 0
   local out
   out=$(node "$bin/message-pickup.mjs" drop-mailbox --main "$main" "$1" 2>&1) ||
     echo "warning: couldn't remove $1's empty mailbox folder: $(grep -m1 -E 'Error|usage' <<< "$out" || head -n1 <<< "$out")" >&2

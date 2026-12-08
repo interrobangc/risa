@@ -184,6 +184,7 @@ const FINISH_LOOPS = {
     "ask.mjs",
     "sessions.mjs",
     "headless.mjs",
+    "message-pickup.mjs",
     "landed.mjs",
     "cost.mjs",
     "sessions/rotate.ts",

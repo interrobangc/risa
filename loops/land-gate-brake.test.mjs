@@ -5,6 +5,8 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync }
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { brakeNotice } from "../ci/blame.mjs";
+import { createNotice } from "./notices.mjs";
 import { root, repo, config, git, commit, usePreparedLandRepo } from "./land-fixture.mjs";
 import {
   TEST,
@@ -116,6 +118,23 @@ describe("land.sh's CI gate", () => {
       );
       expect(asked()).toBe("");
       expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
+      expect(merged()).toBe(false);
+    });
+
+    // RISA-2804: the conflict's line hid a live brake, which the `sync --force` it asked
+    // for then hit. The brake's line wins, read from its notice: still no GitHub call.
+    it("a moved trunk whose merge conflicts, with a live dev brake: the brake's line, CI never asked", () => {
+      onBranch();
+      devMoves();
+      const failure = { key: "k1", job: "unit", file: "web/x.test.ts", name: "fails" };
+      createNotice(join(root, "notices"), { text: brakeNotice("B-9", failure), session: "ci", minutes: 60 });
+      const r = land({ requested: verdict("green") }, [], logged());
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(
+        /has moved since prd\/throwaway-x last synced \(a dev-brake notice is live: dev brake B-9/,
+      );
+      expect(r.stderr).not.toMatch(/the merge with (origin\/)?dev conflicts/);
+      expect(asked()).toBe("");
       expect(merged()).toBe(false);
     });
 

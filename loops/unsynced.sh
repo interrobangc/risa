@@ -138,21 +138,25 @@ merge_conflicts_outside() {
 # has its commit on SHA (unsynced_brake_fixed): the fix landed and no run on the
 # trunk has cleared the notice yet, so a sync, which CI then tests, lands it
 # (RISA-2757). A CI verdict's brake never sets it.
+# With a second argument `notices`, it reads only the dev-brake notices: no fetch
+# and no GitHub call (land.sh's conflict refusal, which names a live brake first).
 dev_brake="" dev_brake_unread="" dev_brake_warned="" dev_brake_fixed=""
 unsynced_dev_brake() {
   local sha=$1 here out rc=0 origin="" unread=() first
   dev_brake="" dev_brake_unread="" dev_brake_fixed=""
   here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-  if git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null; then
+  if [[ ${2:-} == notices ]]; then
+    :
+  elif git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null; then
     origin=$(git -C "$main" rev-parse --verify --quiet "refs/remotes/origin/$trunk") || origin=""
   fi
-  [[ -n $origin ]] || unread+=("couldn't fetch origin/$trunk")
+  [[ -n $origin || ${2:-} == notices ]] || unread+=("couldn't fetch origin/$trunk")
   # SHA first: its brake reads as dev's, as before.
-  if unsynced_tip_brake "$sha"; then
+  if [[ ${2:-} != notices ]] && unsynced_tip_brake "$sha"; then
     dev_brake="CI reads a brake on $trunk's tip ${sha:0:8}"
     return 0
   fi
-  ((tip_brake_rc != 2)) || unread+=("GitHub couldn't be read for ${sha:0:8}'s verdict")
+  [[ ${2:-} == notices ]] || ((tip_brake_rc != 2)) || unread+=("GitHub couldn't be read for ${sha:0:8}'s verdict")
   if [[ -n $origin && $origin != "$sha" ]]; then
     if unsynced_tip_brake "$origin"; then
       dev_brake="CI reads a brake on origin/$trunk's tip ${origin:0:8}, newer than the $trunk it measures against"

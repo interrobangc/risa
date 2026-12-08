@@ -247,6 +247,64 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(r.stderr).not.toContain("    at ");
   });
 
+  // RISA-2804: a crash (exit 2 or more) was read as a refusal, and at the queue entry its
+  // stderr was folded into the no-go line. A stub land-skeptic.ts answers `check` and
+  // `code`: a go on GO_TIP, else STUB_RC with a line on each stream.
+  describe("a land-skeptic.ts that crashes or refuses", () => {
+    const CRASH = "Error: the stub's stack line";
+    const stub = (goTip = "") =>
+      writeFileSync(
+        join(repo, "loops", "landing", "land-skeptic.ts"),
+        `const [cmd, ...rest] = process.argv.slice(2);
+const tip = rest[rest.indexOf("--tip") + 1];
+if (cmd === "code" && tip === ${JSON.stringify(goTip)}) { console.log("code review: go on the stub's tip"); process.exit(0); }
+if (cmd !== "code" && cmd !== "check") process.exit(0);
+console.log("the stub's no-go");
+console.error(${JSON.stringify(CRASH)});
+process.exit(Number(process.env.STUB_RC));
+`,
+      );
+
+    it.each([
+      [2, true],
+      [1, false],
+    ])("check mode, exit %i: a crash names its stderr, a refusal doesn't", (rc, crash) => {
+      stub();
+      const r = landOn(["--force", "--skeptic", "s1"], { STUB_RC: String(rc) });
+      expect(r.status, out(r)).not.toBe(0);
+      if (crash) {
+        expect(r.stderr).toContain("land-skeptic.ts check crashed, exit 2: the stub's no-go");
+        expect(r.stderr).toContain(CRASH);
+        expect(r.stderr).not.toContain("refused");
+      } else {
+        expect(r.stderr).toContain("--force refused: the stub's no-go");
+        expect(r.stderr).not.toContain(CRASH);
+      }
+    });
+
+    it.each([
+      [2, true],
+      [1, false],
+    ])("the queue entry's carry, exit %i: a crash names its stderr, a no-go doesn't", (rc, crash) => {
+      const { env } = hunkCase(3);
+      stub(tipOf());
+      const r = landOn([], { ...env, STUB_RC: String(rc) });
+      expect(r.status, out(r)).not.toBe(0);
+      if (crash) {
+        expect(r.stderr).toContain(
+          `the entry carry check couldn't run (landing/land-skeptic.ts code crashed, exit 2: the stub's no-go; stderr: ${CRASH})`,
+        );
+        expect(r.stderr).not.toContain("won't carry");
+        expect(r.stderr).not.toContain("refused");
+      } else {
+        expect(r.stderr).toContain(
+          "its code review won't carry to the synced tip: the stub's no-go once synced",
+        );
+        expect(r.stderr).not.toContain(CRASH);
+      }
+    });
+  });
+
   it("keeps Codex as a standing row's gate", () => {
     record("go", tipOf());
     const r = landOn([], { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }) });
