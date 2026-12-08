@@ -10,6 +10,13 @@
 //   itself (shell scripts, JSON, a module a command spawns). An extra naming prd.sh
 //   brings the front door (cli.ts) it starts and what that imports (RISA-1902). A file
 //   in a subfolder keeps its path (dispatch/base.ts); one under node_modules never counts.
+//   A shell script in the set is followed too (RISA-2875): a module it runs or a script it
+//   sources by a loops/ path (`node "$(dirname "$0")/sessions/slice-redo.ts"`,
+//   `source "$loops_lib_dir/lib.sh"`) joins, and that module's imports follow, so a new
+//   module new.sh spawns no longer breaks the fixtures that copy new.sh (stack.test.mjs:
+//   17 tests). A name in a comment, or one built from a variable alone, never counts.
+//   opts.shell false skips this, for a fixture that keeps a script's modules out on
+//   purpose (ls.test.mjs: the Node status parts print nothing when missing).
 // - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:
 //   a non-test module (JavaScript or TypeScript) or a shell script, never a test or a
 //   declaration file, so a .ts module prd.sh needs is never dropped.
@@ -18,7 +25,7 @@
 //   TypeScript, copied beside them into DEST (the loops folder the site copies into).
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing). A fixture
 //   that stubs a file (open-session.sh, prd.sh) writes its stub after.
-import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
@@ -61,20 +68,58 @@ export function loopsCopyFilter(name) {
 
 /**
  * The loops/ files (paths from loops/, sorted, a subfolder's kept) reachable from
- * opts.roots, with opts.extra (and, when it names prd.sh, the front door and its imports).
- * @param {{ roots?: string[], extra?: string[], root?: string }} [opts]
+ * opts.roots, with opts.extra (and, when it names prd.sh, the front door and its imports), and
+ * what the shell scripts among them run or source (unless opts.shell is false).
+ * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} [opts]
  * @returns {string[]}
  */
-export function loopsFiles({ roots = DISPATCH_ROOTS, extra = [], root = ROOT } = {}) {
-  const all = extra.includes("prd.sh") ? [...roots, ...PRD_SH_ROOTS] : roots;
+export function loopsFiles({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow = true } = {}) {
+  const shell = follow ? shellReach(extra, root) : [];
+  const spawned = shell.filter((f) => !f.endsWith(".sh")).map((f) => `loops/${f}`);
+  const all = [...roots, ...spawned, ...(extra.includes("prd.sh") ? PRD_SH_ROOTS : [])];
   const found = underDir(reachable(all, root), join(root, "loops"));
-  return [...new Set([...found, ...extra])].sort();
+  return [...new Set([...found, ...extra, ...shell])].sort();
+}
+
+/** A loops/ path a shell line names after a `$var/`, `${var}/` or `$(dirname …)/` prefix. */
+const SHELL_PATH = /\$(?:\{?\w+\}?|\(dirname "\$(?:0|\{BASH_SOURCE\[0\]\})"\))\/([\w./-]+\.(?:mjs|ts|sh))\b/g;
+
+/**
+ * The loops/ files (paths from loops/) the shell scripts among EXTRA run or source, and
+ * theirs in turn: each path a non-comment line names after a variable prefix, taken from
+ * loops/ or else the script's own folder, when the file is there.
+ * @param {string[]} extra
+ * @param {string} root
+ * @returns {string[]}
+ */
+function shellReach(extra, root) {
+  const loops = join(root, "loops");
+  const seen = new Set();
+  const todo = extra.filter((f) => f.endsWith(".sh"));
+  while (todo.length) {
+    const script = /** @type {string} */ (todo.pop());
+    const file = join(loops, script);
+    if (!existsSync(file)) continue;
+    const code = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((l) => !/^\s*#/.test(l))
+      .join("\n");
+    for (const [, name] of code.matchAll(SHELL_PATH)) {
+      const hit = [name, join(dirname(script), name)].find(
+        (f) => !f.startsWith("..") && existsSync(join(loops, f)),
+      );
+      if (!hit || seen.has(hit) || extra.includes(hit)) continue;
+      seen.add(hit);
+      if (hit.endsWith(".sh")) todo.push(hit);
+    }
+  }
+  return [...seen];
 }
 
 /**
  * Copies loopsFiles(opts) into REPO/loops/.
  * @param {string} repo
- * @param {{ roots?: string[], extra?: string[], root?: string }} [opts]
+ * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} [opts]
  * @returns {string[]} the paths (from loops/) copied
  */
 export function copyLoops(repo, opts = {}) {
