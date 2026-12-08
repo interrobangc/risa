@@ -881,12 +881,13 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  * @param {"ask" | "land" | "plan" | "stall" | "hard" | "code"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
- *   code?: { tip: string, round: 1 | 2, diffStat: string } }} input
+ *   code?: { tip: string, round: 1 | 2, diffStat: string, mergeSubjects?: string[] | null } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2: the round-1 blockers)
- *   code: a code brief's tip, round and the diff's --stat from the trunk
+ *   code: a code brief's tip, round, the diff's --stat from the trunk and the subjects of
+ *     the merges in trunk..tip (the slices the brief inlines, RISA-2808)
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
 export function skepticBrief(kind, { evidence, rules, plan, earlier, code, principles }) {
@@ -947,16 +948,42 @@ The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second 
 `;
 }
 
+/**
+ * The slice numbers a tip merged, from its merges' subjects (trunk..tip): a
+ * `slice/<topic>/<n>` branch merged (never one merged into), or a subject scoped to the
+ * topic naming `(slice <n>`. Pure. RISA-2808.
+ * @param {string[]} subjects @param {string} topic
+ */
+export function mergedSlices(subjects, topic) {
+  const esc = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const branch = new RegExp(`(?<!into ['"]?)\\bslice/${esc}/(\\d+)\\b`, "g");
+  const scoped = new RegExp(`^\\w+\\(${esc}\\)!?:.*\\(slice (\\d+)\\b`);
+  const out = new Set();
+  for (const s of subjects) {
+    for (const m of s.matchAll(branch)) out.add(Number(m[1]));
+    const m = scoped.exec(s);
+    if (m) out.add(Number(m[1]));
+  }
+  return out;
+}
+
 /** A code review's brief (skeptic-placement): the card, What to ask, the never list and the commandments. */
 function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   if (!plan?.topic) throw new SkepticError("a code brief names its topic: --topic <t>");
   if (!FULL_SHA.test(code?.tip ?? "")) throw new SkepticError("a code brief needs the full tip: --tip <sha>");
   if (code.round !== 1 && code.round !== 2)
     throw new SkepticError("a code brief names its round: --round 1 or 2");
-  // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749.
-  const slices = sliceSections(plan.text ?? "")
-    .map((sl) => `${sl.heading}\n${sl.body}`.trim())
-    .join("\n\n");
+  // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749;
+  // only the slices the tip merged, else all of them, said so (RISA-2808).
+  const all = sliceSections(plan.text ?? "");
+  const merged = mergedSlices(code.mergeSubjects ?? [], plan.topic);
+  const picked = merged.size ? all.filter((sl) => merged.has(sl.n)) : [];
+  const shown = picked.length ? picked : all;
+  const allNote =
+    all.length && !picked.length
+      ? `(No \`slice/${plan.topic}/<n>\` merge between the trunk and the tip names a slice of the plan, so every slice is here.)\n\n`
+      : "";
+  const slices = shown.map((sl) => `${sl.heading}\n${sl.body}`.trim()).join("\n\n");
   const lastRound = earlier?.trim()
     ? `
 ## The last round
@@ -974,7 +1001,7 @@ ${JOB.code(rules, { code })}
 ${cardBlock(plan.topic, plan.prd, "code")}
 ## The plan's slices
 
-${slices || `(\`${plan.topic}\`'s plan has no slice headings)`}
+${allNote}${slices || `(\`${plan.topic}\`'s plan has no slice headings)`}
 
 ## The diff
 

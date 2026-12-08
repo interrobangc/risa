@@ -254,6 +254,30 @@ describe("check-run.sh budget and silence limit", () => {
     expect(shown[40]).toMatch(/\b3 more\b/);
   });
 
+  it("says the hook picks its own tests in the list's place, and logs no estimate as run (RISA-2799)", () => {
+    const list = join(root, "files-list-hook");
+    const log = join(root, "hook-picks.log");
+    writeFileSync(list, "loops/a.test.mjs\nloops/b.test.mjs\n");
+    writeFileSync(`${list}.hook`, "");
+    try {
+      const r = run("slice", "hook", "exit 0", {
+        RISA_CHECK_LOG: log,
+        RISA_CHECK_FILES: "2",
+        RISA_CHECK_FILES_LIST: list,
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout.split("\n").filter((l) => l.startsWith("  "))).toEqual([
+        "  (the hook picks its own tests)",
+      ]);
+      expect(parseLog(readFileSync(log, "utf8")).runs.at(-1)).toMatchObject({
+        reason: "hook",
+        filesRun: null,
+      });
+    } finally {
+      rmSync(`${list}.hook`, { force: true });
+    }
+  });
+
   it("names the files done and the budget's basis when it stops past its budget (RISA-1462)", () => {
     const pidFile = join(root, "grandchild-files");
     const clock = fakeClock("clock-files");
