@@ -1,11 +1,11 @@
-// context-report.mjs: the imports that cross contexts (RISA-1901), read from the map
+// context-report.ts: the imports that cross contexts (RISA-1901), read from the map
 // in docs/context-map.json (loops/context-map.mjs). Each mapped .mjs or .ts module (and
 // each in a folder entry: backlog/, ci/, release/, types/) has its relative imports resolved
 // and both ends given their context; an import between two contexts is a crossing,
 // one into `shared` is not, and one leaving `shared` is listed on its own. Shell
 // calls (a .sh running a module) aren't read.
-//   node loops/context-report.mjs           pairs by count (ten), problems (fifteen)
-//   node loops/context-report.mjs --all     every pair with its imports, every problem
+//   node loops/checks/context-report.ts     pairs by count (ten), problems (fifteen)
+//   node loops/checks/context-report.ts --all  every pair with its imports, every problem
 // It exits 0 on crossings alone and 1 on a problem: a module the map leaves out, a
 // listed path with no file (each a `contexts:` line, last), a map that can't be read,
 // a path listed twice or a context the map doesn't define. A usage error exits 2.
@@ -21,32 +21,34 @@ import {
   loadMap,
   mapProblems,
   moduleFiles,
-} from "./context-map.mjs";
-import { isMain } from "./is-main.mjs";
-import { relativeImports } from "./test-backlog-files.mjs";
+} from "../context-map.mjs";
+import type { ContextMap } from "../context-map.mjs";
+import { isMain } from "../is-main.mjs";
+import { relativeImports } from "../test-backlog-files.mjs";
 
 /** Pair lines shown without --all. */
 const PAIR_CAP = 10;
 /** Problem lines shown without --all. */
 const PROBLEM_CAP = 15;
 
-/** True for a test file. @param {string} path */
-const isTest = (path) => /\.test\.(mjs|ts)$/.test(path);
+/** True for a test file. */
+const isTest = (path: string) => /\.test\.(mjs|ts)$/.test(path);
 
-/**
- * @typedef {{ from: string, to: string, fromContext: string, toContext: string }} Edge
- * @typedef {{ edges: Edge[], fromShared: Edge[], unmapped: string[], missing: string[],
- *   twice: string[], unknownContext: string[] }} CrossResult
- */
+export type Edge = { from: string; to: string; fromContext: string; toContext: string };
+export type CrossResult = {
+  edges: Edge[];
+  fromShared: Edge[];
+  unmapped: string[];
+  missing: string[];
+  twice: string[];
+  unknownContext: string[];
+};
 
 /**
  * The .mjs and .ts modules (isCodeModule) in ROOT's folder entries DIRS: tracked, or new and not
  * ignored, and present.
- * @param {string} root
- * @param {string[]} dirs
- * @returns {string[]}
  */
-function folderModules(root, dirs) {
+function folderModules(root: string, dirs: string[]): string[] {
   if (!dirs.length) return [];
   const out = execFileSync(
     "git",
@@ -63,11 +65,8 @@ function folderModules(root, dirs) {
  * unmapped module's imports aren't read); `twice` and `unknownContext` too. An import
  * of a test file, of a path no context holds or of a file that isn't there is skipped.
  * Each list sorted by from, then to.
- * @param {import("./context-map.mjs").ContextMap} map
- * @param {string} root
- * @returns {CrossResult}
  */
-export function crossImports(map, root) {
+export function crossImports(map: ContextMap, root: string): CrossResult {
   const folders = FOLDERS.filter((d) => existsSync(join(root, d)));
   const problems = mapProblems(map, moduleFiles(root), { folders });
   const entries = map.contexts.flatMap((c) => c.modules);
@@ -78,10 +77,8 @@ export function crossImports(map, root) {
       entries.filter((m) => m.endsWith("/") && folders.includes(m)),
     ),
   ]);
-  /** @type {Edge[]} */
-  const edges = [];
-  /** @type {Edge[]} */
-  const fromShared = [];
+  const edges: Edge[] = [];
+  const fromShared: Edge[] = [];
   for (const from of [...sources].sort()) {
     const fromContext = contextOf(map, from);
     if (fromContext === undefined) continue;
@@ -101,13 +98,9 @@ export function crossImports(map, root) {
  * The report's lines: a line per context pair with its count, largest first (at most
  * ten unless ALL, which lists each pair's imports under it); a `shared imports` block
  * when any; the total line; then the problem lines, last (at most fifteen unless ALL).
- * @param {CrossResult} result
- * @param {{ all?: boolean }} [opts]
- * @returns {string[]}
  */
-export function reportLines(result, { all = false } = {}) {
-  /** @type {Map<string, Edge[]>} */
-  const pairs = new Map();
+export function reportLines(result: CrossResult, { all = false }: { all?: boolean } = {}): string[] {
+  const pairs = new Map<string, Edge[]>();
   for (const e of result.edges) {
     const key = `${e.fromContext} -> ${e.toContext}`;
     pairs.set(key, [...(pairs.get(key) ?? []), e]);
@@ -140,18 +133,15 @@ export function reportLines(result, { all = false } = {}) {
 
 /**
  * The command in ROOT: its lines and exit code.
- * @param {string[]} argv
- * @param {string} root
- * @returns {{ lines: string[], code: number }}
  */
-export function main(argv, root) {
+export function main(argv: string[], root: string): { lines: string[]; code: number } {
   if (argv.some((a) => a !== "--all"))
-    return { lines: ["usage: node loops/context-report.mjs [--all]"], code: 2 };
+    return { lines: ["usage: node loops/checks/context-report.ts [--all]"], code: 2 };
   let map;
   try {
     map = loadMap(root);
   } catch (err) {
-    return { lines: [/** @type {Error} */ (err).message], code: 1 };
+    return { lines: [(err as Error).message], code: 1 };
   }
   const result = crossImports(map, root);
   const broken = [
