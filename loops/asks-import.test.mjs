@@ -591,4 +591,50 @@ describe("what still runs an older release", () => {
     },
     CASE_MS,
   );
+
+  /** A checkout NAME with this process as its live session; returns its asks folder. */
+  const liveCheckout = (/** @type {string} */ name) => {
+    const dir = checkout(name);
+    const sessions = join(dirname(dir), ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+    writeFileSync(
+      join(sessions, `prd-${name}.json`),
+      JSON.stringify({ pid: process.pid, kind: "prd", started }),
+    );
+    return dir;
+  };
+  /** restartList over DIR with one waiting command ARGS under the live session. */
+  const listed = (/** @type {string} */ dir, /** @type {string} */ args) =>
+    restartList(dir, {
+      env: process.env,
+      table: new Map([[900011, { ppid: process.pid, args }]]),
+      jobRelease: noJob,
+    });
+
+  it("a current release's sessions/tend.ts --watch is not listed for restart", () => {
+    const dir = liveCheckout("thyme");
+    expect(listed(dir, `node ${join(LOOPS, "sessions", "tend.ts")} --watch`)).toEqual([]);
+  });
+
+  it("an older release's sessions/tend.ts --watch is listed as tend --watch, naming its script", () => {
+    const dir = liveCheckout("basil");
+    const script = join(root, "release-0.7.0", "loops", "sessions", "tend.ts");
+    expect(listed(dir, `node ${script} --watch`)).toEqual([
+      expect.objectContaining({
+        pid: 900011,
+        what: "tend --watch",
+        script,
+        line: expect.stringContaining(`(${script})`),
+      }),
+    ]);
+  });
+
+  it("an older release's tend.mjs --watch is listed as before", () => {
+    const dir = liveCheckout("dill");
+    const script = join(root, "release-0.6.9", "loops", "tend.mjs");
+    expect(listed(dir, `node ${script} --watch`)).toEqual([
+      expect.objectContaining({ pid: 900011, what: "tend --watch", script }),
+    ]);
+  });
 });
