@@ -241,10 +241,10 @@ describe("a flake's note", () => {
 describe("a quarantine entry the stale-entry check can't match", () => {
   const LIST = "# flakes\n";
   const TEST = "src/b.test.ts";
-  const SOURCE = `describe("b", () => { it("works", () => {}); });`;
-  /** File one flake whose entry names NAME, its file reading SOURCE, through `ci file`'s log. */
-  function fileOne(/** @type {string} */ name, source = SOURCE) {
-    const read = (/** @type {string} */ f) => (f === TEST ? source : null);
+  const read = (/** @type {string} */ f) =>
+    f === TEST ? `describe("b", () => { it("works", () => {}); });` : null;
+  /** File one flake whose entry names NAME, through `ci file`'s log. */
+  function fileOne(/** @type {string} */ name) {
     /** @type {any[]} */ const items = [];
     const write = {
       add: (/** @type {any} */ f) => {
@@ -297,14 +297,5 @@ describe("a quarantine entry the stale-entry check can't match", () => {
     expect(out.quarantine).toBe(`${LIST}${TEST}\tb works\tX-1\n`);
     expect(out.unmatched).toEqual([]);
     expect(items[0]?.notes).not.toContain("Not quarantined");
-  });
-
-  it("lists one whose suite titles the search can't read: a variable, a skipIf", () => {
-    const source = `describe.skipIf(inCi)("hub", () => {
-  for (const flavor of FLAVORS) describe(flavor, () => { it("opens", () => {}); });
-});`;
-    const { out } = fileOne("hub starfleet opens", source);
-    expect(out.quarantine).toBe(`${LIST}${TEST}\thub starfleet opens\tX-1\n`);
-    expect(out.unmatched).toEqual([]);
   });
 });

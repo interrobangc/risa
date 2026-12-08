@@ -73,11 +73,6 @@ export function dropQuarantine(text, drop) {
   return { text: kept.join("\n"), removed };
 }
 
-// A test call's head (`describe`, `it`, `test`) and its modifiers, called ones too
-// (`.skipIf(inCi)`, `.each(rows)`, `.concurrent`), before the paren its title opens.
-const HEAD = String.raw`\b(?:describe|it|test)`;
-const MODS = String.raw`(?:\.\w+(?:\([^()]*\))?)*`;
-
 /**
  * The test titles a file declares (`describe`, `it`, `test`, with any modifiers), each
  * as a pattern (an `.each` table's title too, `as const` or not): a placeholder (`%s`,
@@ -85,10 +80,8 @@ const MODS = String.raw`(?:\.\w+(?:\([^()]*\))?)*`;
  * @param {string} source
  */
 export function testTitles(source) {
-  const call = new RegExp(
-    String.raw`(?:${HEAD}${MODS}\(|\](?:\s+as\s+const)?\s*\)\()\s*(["'\x60])((?:\\.|(?!\1).)*?)\1`,
-    "gs",
-  );
+  const call =
+    /(?:\b(?:describe|it|test)(?:\.\w+)*\(|\](?:\s+as\s+const)?\s*\)\()\s*(["'`])((?:\\.|(?!\1).)*?)\1/gs;
   const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return [...source.matchAll(call)].map(([, , title = ""]) =>
     title
@@ -99,23 +92,16 @@ export function testTitles(source) {
 }
 
 /**
- * Whether a test's full name (its suites' titles and its own, space-joined) may be one
- * the file declares. It is, unless the file provably has no such test: no title in it
- * ends the name (as the test's own title would), and every title it declares is a
- * string the search reads. A title it can't read (a variable, `describe(flavor, …)`)
- * could be any text, so a file with one matches any name: only a provably stale entry
- * is refused.
+ * Whether a test's full name (its suites' titles and its own, space-joined) can be
+ * built from the titles a file declares.
  * @param {string} name
  * @param {string} source the test file's text
  */
 export function namesTest(name, source) {
-  // The modifiers taken whole (a lookahead's capture, not backtracked into), so
-  // `.skipIf(inCi)(` is read to its title's paren, not taken as a title `inCi`.
-  const unread = new RegExp(String.raw`${HEAD}(?=(${MODS}))\1\(\s*(?![\s"'\x60\[{)])`);
-  if (unread.test(source)) return true;
   const titles = testTitles(source).filter(Boolean);
   if (!titles.length) return false;
-  return new RegExp(`(?:^| )(?:${titles.join("|")})$`, "s").test(name);
+  const one = `(?:${titles.join("|")})`;
+  return new RegExp(`^${one}(?: ${one})*$`, "s").test(name);
 }
 
 /**
