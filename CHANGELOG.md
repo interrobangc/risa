@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.17.1
+
 ### Changes a project may need to act on
 
 - **Code review findings are required:** `skeptic record --kind code` now takes `--findings <answer file>`, required for `go` and `blockers`. Every finding is kept on the record, checked against the verdict and counted in `skeptic list`; unreadable or near-miss finding lines fail, and a bad verdict is named before a missing `--findings`. A project passes `--findings <answer file>` when recording a code `go` or `blockers`. (RISA-2751)
