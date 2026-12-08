@@ -42,6 +42,8 @@
 //           clone, a clone's folder is deleted. With the keep set unknown, none goes.
 //         - a local slice/ branch with no worktree whose tip is in the trunk
 //           (`git branch -d` in the main checkout; a refusal keeps it, as an ask).
+//         - PRD registry rows flagged done whose topic has no prd/ worktree, one
+//           finding for them all (`prd archive`, one backlog commit).
 //   ask   reported only (one `ask --report`):
 //         - a live session whose worktree is gone or whose branch landed in dev
 //           (it looks finished: ask it, then the user closes it);
@@ -63,7 +65,8 @@
 //   kept  a safe candidate held back, with why: a dirty worktree, one with
 //         something running, a plan worktree with a live session, a detached
 //         plan checkout whose plans aren't saved (or can't be read), a ticket
-//         just taken, finished items of a topic with a prd/ worktree, a release
+//         just taken, finished items or a done registry row of a topic with a
+//         prd/ worktree (or with the worktrees unreadable), a release
 //         in use or unclean, every release while the keep set is unknown.
 //
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
@@ -75,6 +78,8 @@ import { branchKinds, toolCmd } from "./config.mjs";
 export const TICKET_GRACE_SECS = 60;
 /** Browser-hang logs older than this go. */
 export const HANG_LOG_DAYS = 7;
+/** A loose file at the top of .loops/ unmodified this many days or more is removed. */
+export const LOOSE_FILE_DAYS = 7;
 /** A ci/ ref with no run going may go once it's this old. */
 export const CI_REF_SECS = 86400;
 /** A session's temp folder may go once nothing in it changed for this long. */
@@ -141,6 +146,13 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {{ name: string, why: string }[]} keep   the folders in use, each with why
  * @property {string} [unknown]         why the keep set is unknown: every release stays
  *
+ * @typedef {object} TidyLoose
+ * @property {string} name              its name in .loops/
+ * @property {string} path
+ * @property {boolean} dir              a folder, else a file
+ * @property {number|null} [ageSecs]    a file's time since its last change; null when unreadable
+ * @property {boolean|null} [worktree]  a folder that is a registered worktree; null when unreadable
+ *
  * @typedef {object} TidyFacts
  * @property {TidyWorktree[]} [worktrees]
  * @property {TidySession[]} [sessions]
@@ -153,6 +165,7 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {{ name: string, why: string }[]} [volumes]   the stack's leftovers no worktree's stack uses (the stackLeftovers hook)
  * @property {string} [volumesSkipped]   why the leftovers weren't read (a stack hook failed)
  * @property {{ path: string, ageSecs: number }[]} [hangLogs]
+ * @property {TidyLoose[]} [looseFiles]   the top level of the main checkout's .loops/, dot-named entries left out
  * @property {{ id: string, state: string, age: string, paths: string[] }[]} [jobs]   ended jobs past the keep, each with its files
  * @property {{ id: string, title?: string, status: string, prd?: string }[] | null} [items]   backlog items, archived ones left out
  * @property {string[] | null} [prdWorktrees]   topics with a prd/ worktree; null when unreadable (a topic's finished items stay)
@@ -328,6 +341,30 @@ export function tidy(facts) {
         how: "delete it",
       });
 
+  // Dot-named entries are live state and worktree folders are checkouts: never listed.
+  for (const l of facts.looseFiles ?? []) {
+    if (l.name.startsWith(".")) continue;
+    if (l.dir) {
+      if (l.worktree === null)
+        kept.push({ kind: "loose-dir", target: l.path, why: "the registered worktrees can't be read" });
+      else if (!l.worktree)
+        ask.push({
+          kind: "loose-dir",
+          target: l.path,
+          why: "a folder in .loops/ that isn't a registered worktree: it may hold work",
+          how: "look inside, then delete it or move it",
+        });
+    } else if (l.ageSecs == null) kept.push({ kind: "loose", target: l.path, why: "its age can't be read" });
+    else if (l.ageSecs >= LOOSE_FILE_DAYS * 86400)
+      safe.push({
+        kind: "loose",
+        target: l.path,
+        why: `a loose file in .loops/, unchanged for ${Math.floor(l.ageSecs / 86400)} days`,
+        how: "delete it",
+        path: l.path,
+      });
+  }
+
   for (const j of facts.jobs ?? [])
     safe.push({
       kind: "job",
@@ -366,6 +403,31 @@ export function tidy(facts) {
         running === null
           ? `finished, but the worktrees can't be read (${someOf(ids)})`
           : `finished, but ${branchKinds().branch("prd", topic)} still has a worktree (${someOf(ids)})`,
+    });
+
+  // Done rows with no prd/ worktree: one `prd archive`, which moves every such row
+  // in one commit (and keeps archived topics in the others' stored After).
+  /** @type {string[]} */ const doneRows = [];
+  for (const r of facts.registry ?? []) {
+    if (!r.flags.includes("done")) continue;
+    if (running && !running.has(r.topic)) doneRows.push(r.topic);
+    else
+      kept.push({
+        kind: "registry-archive",
+        target: r.topic,
+        why:
+          running === null
+            ? "flagged done, but the worktrees can't be read"
+            : `flagged done, but ${branchKinds().branch("prd", r.topic)} still has a worktree`,
+      });
+  }
+  if (doneRows.length)
+    safe.push({
+      kind: "registry-archive",
+      target: `${doneRows.length} done row${doneRows.length === 1 ? "" : "s"}`,
+      why: `flagged done, still in the PRD registry (${doneRows.join(", ")})`,
+      how: `${toolCmd.backlog} prd archive`,
+      ids: doneRows,
     });
 
   for (const r of facts.registry ?? []) {

@@ -12,17 +12,20 @@
 //
 // OPTS inject the hub call, the logger, the cache folder (viaHub's state), the clock and the
 // env; callers pass none.
-import { HubDown } from "./hub-db.mjs";
-import { cacheDir, defaultHub, defaultLog, viaHub } from "./live-backend.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { cacheDir, defaultHub, defaultLog, viaHub } from "../live-backend.mjs";
 
-/**
- * @typedef {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
- *   dir?: string, now?: number, env?: NodeJS.ProcessEnv }} HubKindOpts
- */
+export type HubKindOpts = {
+  hub?: (op: string, args?: any) => any;
+  log?: (line: string) => void;
+  dir?: string;
+  now?: number;
+  env?: NodeJS.ProcessEnv;
+};
 
 /** CALL through viaHub, naming KIND in its lines; its down answer thrown as HubDown. */
-function onHub(/** @type {() => any} */ call, /** @type {string} */ kind, /** @type {HubKindOpts} */ opts) {
-  const r = viaHub(call, {
+function onHub(call: () => any, kind: string, opts: HubKindOpts) {
+  const r: { down: boolean; result?: any } = viaHub(call, {
     log: opts.log ?? defaultLog,
     dir: opts.dir ?? cacheDir(opts.env),
     now: opts.now ?? Date.now(),
@@ -32,23 +35,24 @@ function onHub(/** @type {() => any} */ call, /** @type {string} */ kind, /** @t
   return r.result;
 }
 
-/**
- * Write one record of KIND on the hub. Throws HubDown when the hub can't serve it.
- * @param {{ kind: string, key: string, record: any, at?: string } & HubKindOpts} args
- * @returns {{ written: true }}
- */
-export function putHubRecord({ kind, key, record, at, ...opts }) {
+/** Write one record of KIND on the hub. Throws HubDown when the hub can't serve it. */
+export function putHubRecord({
+  kind,
+  key,
+  record,
+  at,
+  ...opts
+}: { kind: string; key: string; record: any; at?: string } & HubKindOpts): { written: true } {
   const hub = opts.hub ?? defaultHub(opts.env);
   onHub(() => hub("records.put", { kind, key, record, at }), kind, opts);
   return { written: true };
 }
 
-/**
- * Every record of KIND on the hub, ordered by key. Throws HubDown when the hub can't serve it.
- * @param {{ kind: string } & HubKindOpts} args
- * @returns {{ key: string, record: any }[]}
- */
-export function listHubRecords({ kind, ...opts }) {
+/** Every record of KIND on the hub, ordered by key. Throws HubDown when the hub can't serve it. */
+export function listHubRecords({
+  kind,
+  ...opts
+}: { kind: string } & HubKindOpts): { key: string; record: any }[] {
   const hub = opts.hub ?? defaultHub(opts.env);
   return onHub(() => hub("records.list", { kind }), kind, opts);
 }

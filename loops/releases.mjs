@@ -9,7 +9,7 @@
 // (`risa release safe`) and kept by putRelease, so re-running the ship's record phase never
 // drops it.
 //
-// The records live only on the hub (loops/hub-kinds.mjs): a down hub throws HubDown.
+// The records live only on the hub (loops/store/hub-kinds.ts): a down hub throws HubDown.
 //
 //   itemsBetween(prevTag, tag, { git, ids })  the backlog ids in the commit subjects of
 //                         prevTag..tag (no prevTag: the whole history to TAG), oldest first,
@@ -27,7 +27,7 @@
 // releaseCarrying, newestRelease, safeReleases and notices are pure; `git` (args → stdout) and the hub call are injected in tests.
 import { execFileSync } from "node:child_process";
 import { backlogIds } from "./config.mjs";
-import { listHubRecords, putHubRecord } from "./hub-kinds.mjs";
+import { listHubRecords, putHubRecord } from "./store/hub-kinds.ts";
 import { compareVersions } from "./link-check.mjs";
 
 /** The hub record kind. */
@@ -37,7 +37,7 @@ export const RELEASES_KIND = "releases";
  * @typedef {{ at: string, by: string }} SafeMark
  * @typedef {{ project: string, version: string, commit: string, items: string[], at?: string,
  *   safe?: SafeMark }} Release
- * @typedef {import("./hub-kinds.mjs").HubKindOpts} HubKindOpts
+ * @typedef {import("./store/hub-kinds.ts").HubKindOpts} HubKindOpts
  */
 
 /** The default git: ARGS run in the current folder, stdout returned. @param {string[]} args */

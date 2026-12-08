@@ -8,7 +8,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck follow-ups, pickup, hourly `tidy`; asks tidy (watchdog's too) retires done topics', landed reports; `--pause --until RISA-n` lifts on release.
+- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck follow-ups, pickup, hourly `tidy`; asks tidy retires done topics', landed reports; `--pause --until RISA-n` lifts on release.
 - **Draft rows:** never start or get a finish ask; `plan` again.
 - **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a newer release changed.
 - **Asks waits:** hub notices (60 s); files poll.
@@ -42,7 +42,7 @@ A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` startin
 
 ## Worktrees and leases
 
-- **`{{prd}} tidy`**: `--yes` removes unused clean releases past newest 8, landed `slice/` branches, no checkout; unread: keep.
-- `rm.sh <name>`: worktree, stack, DB, slot, merged branch (dirty: `--force`).
+- **`{{prd}} tidy`** `--yes` drops idle clean releases bar newest 8, landed bare `slice/`s, 7-day `.loops/` files; archives done rows; unread kept
+- `rm.sh <name>`: worktree, stack, DB, slot, merged branch; dirty `--force`.
 - **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note home backlog; `rm` ends both.
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (`risa test-db`).

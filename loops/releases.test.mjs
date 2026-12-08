@@ -1,5 +1,5 @@
 // The release records (loops/releases.mjs): the ids between two tags on a throwaway repo,
-// the pure lookups, and the hub-only record helper (loops/hub-kinds.mjs) with the hub call
+// the pure lookups, and the hub-only record helper (loops/store/hub-kinds.ts) with the hub call
 // injected, plus the hub's records.put taking the new kinds on PGlite.
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "./config.mjs";

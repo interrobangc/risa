@@ -16,7 +16,7 @@ import {
 import { doneFlags, landedTopics } from "../landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../land-idle.mjs";
 import { workOffWhy } from "./keep-alive.mjs";
-import { listHubRecords, putHubRecord } from "../hub-kinds.mjs";
+import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import {
   PIN_BUMP_KIND,
   newestSafe,
@@ -53,7 +53,7 @@ export type PinMarks = {
   put: (args: { key: string; record: any; at: string; env: NodeJS.ProcessEnv }) => unknown;
 };
 
-/** The hub's `pin-bump` marks, through loops/hub-kinds.mjs. */
+/** The hub's `pin-bump` marks, through loops/store/hub-kinds.ts. */
 export const hubPinMarks: PinMarks = {
   list: ({ env }) => listHubRecords({ kind: PIN_BUMP_KIND, env }),
   put: ({ key, record, at, env }) => putHubRecord({ kind: PIN_BUMP_KIND, key, record, at, env }),

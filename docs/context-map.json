@@ -344,7 +344,6 @@
         "loops/brief-home.mjs",
         "loops/db-cli.mjs",
         "loops/hub-db.mjs",
-        "loops/hub-kinds.mjs",
         "loops/hub-ops.mjs",
         "loops/hub-records.mjs",
         "loops/hub-rotate.mjs",
@@ -360,6 +359,7 @@
         "loops/store/db-reader.ts",
         "loops/store/db-rotate.ts",
         "loops/store/db-setup.ts",
+        "loops/store/hub-kinds.ts",
         "loops/store/hub-outage.ts",
         "loops/store/hub-reader.ts",
         "types/"
