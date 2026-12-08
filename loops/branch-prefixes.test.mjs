@@ -125,7 +125,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
     };
     expect(r.status).toBe(0);
     expect(r.stderr).toBe("");
-    expect(r.stdout).toContain("a `design` row's planner");
+    expect(r.stdout).toContain("a `design-fable` row's planner");
     expect(r.stdout).toContain("never `pgrep -f`");
     expect(r.stdout).toMatch(/\(\$[A-Z]+_INBOX_DIR,/); // the variable printed, not expanded
     expect(r.stdout).not.toContain("${");

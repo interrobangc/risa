@@ -545,7 +545,7 @@ process.exit(code);
 });
 
 describe("risa db rotate's arguments", () => {
-  const CLI = join(HERE, "../db-cli.mjs");
+  const CLI = join(HERE, "db-cli.ts");
 
   it("refuses an unknown argument with the usage, exit 2", () => {
     const m = hubHome();

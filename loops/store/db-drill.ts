@@ -42,7 +42,7 @@
 //
 // It reads the live hub and the outbox and changes neither. Every command goes through RUN.
 //
-//   node loops/store/db-drill.ts   (as `risa db drill`: loops/db-cli.mjs)
+//   node loops/store/db-drill.ts   (as `risa db drill`: loops/store/db-cli.ts)
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
