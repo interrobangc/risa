@@ -318,7 +318,7 @@
     "loops/landing/pin-bump.test.mjs": 8.7,
     "loops/landing/release-cmd.test.mjs": 0,
     "loops/landing/ship-ci-wait.test.mjs": 0.1,
-    "loops/landings.test.mjs": 6.1,
+    "loops/landing/landings.test.mjs": 6.1,
     "loops/lane-account.test.mjs": 0.3,
     "loops/lane-hours.test.mjs": 0,
     "loops/lease-run.test.mjs": 1.6,

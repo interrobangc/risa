@@ -3,7 +3,7 @@
 // branch with its plan saved and nothing committed has nothing to land. A temp bare
 // repo stands in for the store, its clones in the test's folder (RISA_INBOX_STORE);
 // the stub backlog hands `plans` to the real one, so the plan's home answers. The
-// landing report goes into the store's to-test-<folder>/ (landings.mjs), else, the
+// landing report goes into the store's to-test-<folder>/ (landing/landings.ts), else, the
 // store unreachable, into the checkout's to-test/.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

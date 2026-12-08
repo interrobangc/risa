@@ -162,7 +162,7 @@
 # itself so it exists even if the session dies after merging; agents only add
 # files there. No file for a plan/ branch, a docs-only landing or a failed merge.
 # With inbox.planning the report goes into the inbox store instead (`landings
-# write`, landings.mjs: to-test-<folder>/<same name>.md), and land prints the
+# write`, landing/landings.ts: to-test-<folder>/<same name>.md), and land prints the
 # command that opens it; a store write that fails falls back to the checkout's
 # file and says why: the landing never fails over its report.
 # The same landings post a notice on the notice board (notice.mjs) for six
@@ -1318,7 +1318,7 @@ file_flakes() {
 # file), as file_flakes's retry is.
 report_bullet() {
   if [[ -n $to_test_name ]]; then
-    (cd "$main" && node "$land_here/landings.mjs" append "$to_test_name" --text "$1") ||
+    (cd "$main" && node "$land_here/landing/landings.ts" append "$to_test_name" --text "$1") ||
       echo "couldn't add a line to the landing report $to_test_name" >&2
   elif [[ -n $to_test_file ]]; then echo "$1" >> "$to_test_file"; fi
 }
@@ -1646,7 +1646,7 @@ place_to_test() {
   if [[ -z $to_test_file ]]; then
     with_sha="${journal_body%.md}.landed.md"
     if sed "s/@@LANDED_AS@@/$commit/" "$journal_body" > "$with_sha" &&
-      to_test_name=$( (cd "$main" && node "$land_here/landings.mjs" write --name "$to_test_stem" --from "$with_sha") 2> "$with_sha.err"); then
+      to_test_name=$( (cd "$main" && node "$land_here/landing/landings.ts" write --name "$to_test_stem" --from "$with_sha") 2> "$with_sha.err"); then
       rm -f "$with_sha" "$with_sha.err"
       journal_note "toTestName=$to_test_name"
       kill_seam to-test-written

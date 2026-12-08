@@ -386,7 +386,7 @@ describe("the short list", () => {
       queue: usageIn("loops/dispatch/queue.ts", /usage: \$\{toolCmd\.prd\} queue [^`]*/),
       init: usageIn("loops/setup.mjs"),
       config: usageIn("loops/setup.mjs"),
-      landings: usageIn("loops/landings.mjs"),
+      landings: usageIn("loops/landing/landings.ts"),
     };
     const problems = [];
     for (const [command, text] of Object.entries(sources)) {
