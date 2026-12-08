@@ -23,7 +23,7 @@ import {
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "../job.mjs";
 import { standingIdleWhy } from "../land-idle.mjs";
-import { briefProblem } from "../rotate.mjs";
+import { briefProblem } from "../sessions/rotate.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.mjs";
 import { createNotice } from "../notices.mjs";
 import { claudeName } from "../host.mjs";
@@ -40,7 +40,7 @@ import {
   settleRequest,
   stampRequest,
   watchDecision,
-} from "../session-requests.mjs";
+} from "../sessions/session-requests.ts";
 import { isLive, processOf, processTable, readPending } from "../sessions.mjs";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
 import { send } from "../message.mjs";
@@ -680,7 +680,7 @@ function tellCoordinator(
 }
 
 /**
- * The start watch (session-requests.mjs watchDecision) over the opened requests:
+ * The start watch (sessions/session-requests.ts watchDecision) over the opened requests:
  * confirms, reopens (back to pending, for the request step) or fails each, and
  * files a failure's notice for its requester. With retry false (usage limited,
  * or another machine's home) a due retry is left opened for a later tick; its
@@ -994,7 +994,7 @@ export function jobStep(
 export const LANDER_TIMEOUT_MS = 90_000;
 
 /**
- * The lander tick (fix-lander, PRD _The switch_): `lander.mjs tick --drain <DRAIN>` (and
+ * The lander tick (fix-lander, PRD _The switch_): `dispatch/lander.ts tick --drain <DRAIN>` (and
  * --dry-run on a dry tick) of this release, in the main checkout, with its own limit
  * (TIMEOUT, LANDER_TIMEOUT_MS), each line it prints logged as `lander: <line>`; one that fails
  * or runs past its limit is one line, never the tick's failure. With no marker and no session
@@ -1010,7 +1010,13 @@ export function landerStep(
     timeout = LANDER_TIMEOUT_MS,
   }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; timeout?: number },
 ) {
-  const args = [join(HERE, "lander.mjs"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
+  const args = [
+    join(HERE, "dispatch", "lander.ts"),
+    "tick",
+    "--drain",
+    drain,
+    ...(dryRun ? ["--dry-run"] : []),
+  ];
   const r = run("node", args, { cwd: p.main, env, timeout });
   for (const l of r.out.split("\n")) if (l.trim()) out(`lander: ${l}`);
   if (r.ok) return;

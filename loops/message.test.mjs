@@ -12,7 +12,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { CLAIMS_FILE } from "./fleet-claims.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
-import { consoleTarget, routeFor } from "./message.mjs";
+import { consoleTarget, namelessTest, routeFor } from "./message.mjs";
 import {
   MAX_TEXT,
   backlogMailbox,
@@ -900,6 +900,65 @@ describe("message --to (direct-messaging)", () => {
     expect([...texts(mailboxDir(sample)), ...texts(backlogMailbox(sample))]).not.toContain("for nobody");
   });
 
+  it("a slice live only on another machine (its topic claimed there) is accepted (RISA-2727)", () => {
+    const before = run(["message", "sample", "for the far slice", "--to", "slice-gamma-3"]);
+    expect(before.status).not.toBe(0);
+    const at = new Date().toISOString();
+    storeFor(remote, { env }).write(
+      CLAIMS_FILE,
+      () =>
+        JSON.stringify({
+          v: 1,
+          claims: [
+            {
+              project: "sample-store",
+              topic: "gamma",
+              machine: "beta",
+              account: null,
+              at,
+              renewedAt: at,
+              state: "running",
+            },
+          ],
+        }),
+      "fleet: claim sample-store/gamma",
+      { log: () => {} },
+    );
+    const r = run(["message", "sample", "for the far slice", "--to", "slice-gamma-3"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(texts(sessionMailbox(sample, "slice-gamma-3", {}))).toEqual(["for the far slice"]);
+  });
+
+  it("names a fleet claims read error, never 'no live session' (RISA-2727)", () => {
+    const store = storeFor(remote, { env });
+    const kept = store.read(CLAIMS_FILE);
+    store.write(CLAIMS_FILE, () => "not json\n", "fleet: a broken claims file", { log: () => {} });
+    try {
+      const r = run(["message", "sample", "while claims are broken", "--to", "slice-delta-2"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("fleet claims can't be read");
+      expect(texts(sessionMailbox(sample, "slice-delta-2", {}))).toEqual([]);
+    } finally {
+      store.write(CLAIMS_FILE, () => kept ?? "", "fleet: claims back", { log: () => {} });
+    }
+  });
+
+  it("names a registry read error, never 'no topic' (RISA-2727)", () => {
+    const registry = join(sample, "plans", "backlog.md");
+    const text = readFileSync(registry, "utf8");
+    rmSync(registry);
+    mkdirSync(registry);
+    try {
+      const r = run(["message", "sample", "while unreadable", "--to", "t1"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("EISDIR");
+    } finally {
+      rmSync(registry, { recursive: true });
+      writeFileSync(registry, text);
+    }
+  });
+
   it("refuses console and risa as --to, sending nothing", () => {
     for (const to of ["console", "risa"]) {
       const r = run(["message", "sample", "not for a project", "--to", to]);
@@ -915,5 +974,12 @@ describe("message --to (direct-messaging)", () => {
     const help = commandUsage(DEFAULT_NAMES, "message");
     expect(help).toContain("--to");
     expect(help).toContain(String(MAX_TEXT));
+  });
+});
+
+describe("namelessTest (RISA-2728)", () => {
+  it("a caller with no session never takes project mail, whoever is live", () => {
+    expect(namelessTest("")?.()).toBe(false);
+    expect(namelessTest("hotfix-x")).toBeNull();
   });
 });

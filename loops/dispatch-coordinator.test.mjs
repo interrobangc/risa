@@ -14,7 +14,7 @@ import {
   keepAliveDecision,
   keptKinds,
 } from "./dispatch/keep-alive.mjs";
-import { createRequest } from "./session-requests.mjs";
+import { createRequest } from "./sessions/session-requests.ts";
 import {
   env,
   loops,

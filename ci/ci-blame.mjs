@@ -23,6 +23,7 @@ import { keepsVerdict } from "../loops/check-plan.mjs";
 import { backlogIds, branchKinds } from "../loops/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
+import { checkLines } from "./filing.mjs";
 import { findTrunkVerdict, findVerdict, requestRun, unknown } from "./ci-runs.mjs";
 
 /**
@@ -104,6 +105,7 @@ function fileDevFailures(
     const out = findings && (io.fileFindings?.(findings, false) ?? null);
     if (findings && !out) io.log(`warning: could not file ${from.trunk}'s failures in the backlog`);
     for (const f of out?.filed ?? []) ids.set(f.key, f.id);
+    for (const line of checkLines(out)) io.log(line);
   }
   const board = io.board?.();
   if (!board) return ids;

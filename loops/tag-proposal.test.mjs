@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { answerAsk, getAsk } from "./asks.mjs";
 import { gitInit } from "./git-init.mjs";
 import { createMessage, listMessages, markDone } from "./messages.mjs";
-import { createRequest, readRequests, settleRequest } from "./session-requests.mjs";
+import { createRequest, readRequests, settleRequest } from "./sessions/session-requests.ts";
 import {
   answerStep,
   breakingSince,

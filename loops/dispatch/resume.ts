@@ -26,7 +26,7 @@ import {
   pinRequestName,
   refusalsToRecord,
 } from "../landing/pin-bump.ts";
-import { createRequest, readRequests } from "../session-requests.mjs";
+import { createRequest, readRequests } from "../sessions/session-requests.ts";
 import { processTable } from "../sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { clearStalled, readReadings } from "../usage.mjs";

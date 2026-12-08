@@ -14,10 +14,15 @@
 //   docBudgetHook(head, { trunk, repo, env })   the docBudget hook as land.sh runs it
 //                                  (`land TRUNK --head HEAD --repo REPO`): runHook's result,
 //                                  or null when the config sets none (RISA-2550)
+//   quarantineCheckHook(text, { repo, ref, rel, env })   the project's stale-entry check on a
+//                                  would-be quarantine list: runHook's result, or null when
+//                                  the config sets none (RISA-2702)
 //   fact(key, out)                 a key's value, the last when there are several
 //   factList(key, out)             every value of a repeated key (volume=, orphan=)
 import { spawn, spawnSync } from "node:child_process";
-import { constants } from "node:os";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { constants, tmpdir } from "node:os";
+import { join } from "node:path";
 import { loadConfig } from "./config.mjs";
 
 /**
@@ -125,6 +130,35 @@ export const docBudgetArgs = (
 export function docBudgetHook(head, { trunk, repo, env = process.env }) {
   if (!hookCommand("docBudget", env)) return null;
   return runHook("docBudget", docBudgetArgs(trunk, head, repo), { env });
+}
+
+/**
+ * The project's own stale-entry check (the config's quarantineCheck hook, the code its unit
+ * step runs on the list, never a copy) on TEXT: a scratch worktree of REPO's REF (the trunk)
+ * with TEXT as its list at REL, its path the hook's one argument. Exit 0 accepts the list and
+ * 1 refuses it; any other status is a check that didn't run (125: no scratch tree; 127: no
+ * such command; 128+n: a signal), never a refusal. Null when the config sets no
+ * quarantineCheck hook (RISA-2702).
+ * @param {string} text the would-be quarantine list
+ * @param {{ repo: string, ref?: string, rel: string, env?: NodeJS.ProcessEnv }} opts
+ */
+export function quarantineCheckHook(text, { repo, ref = "HEAD", rel, env = process.env }) {
+  if (!hookCommand("quarantineCheck", env)) return null;
+  const dir = mkdtempSync(join(tmpdir(), "risa-quarantine-check-"));
+  const tree = join(dir, "tree");
+  const git = (/** @type {string[]} */ ...args) =>
+    spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const add = git("worktree", "add", "--quiet", "--detach", tree, ref);
+    if (add.status !== 0)
+      return { status: 125, ok: false, out: "", err: `no scratch tree: ${(add.stderr ?? "").trim()}` };
+    writeFileSync(join(tree, rel), text);
+    return runHook("quarantineCheck", [tree], { env });
+  } finally {
+    git("worktree", "remove", "--force", tree);
+    rmSync(dir, { recursive: true, force: true });
+    git("worktree", "prune");
+  }
 }
 
 /** Every value of KEY in a hook's key=value lines, in order. */

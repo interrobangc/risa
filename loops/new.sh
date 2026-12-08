@@ -109,12 +109,12 @@ case $kind in
     fi
     # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
     # merge, the wave lands, and rotate's next hand-over closes it for the replan.
-    # The registry's rows answer it as they answer rotate's close (rotate.mjs
+    # The registry's rows answer it as they answer rotate's close (sessions/rotate.ts
     # replan-close); an unreadable registry never refuses, and resuming an existing
     # slice branch is never refused.
     if ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
       rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) &&
-      node "$(dirname "$0")/rotate.mjs" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
+      node "$(dirname "$0")/sessions/rotate.ts" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
       echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
       exit 1
     fi
@@ -240,7 +240,11 @@ progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
 # start goes ahead at the first poll below the budget. A long wait repeats its line
 # about once a minute (RISA_SLICE_WAIT_EVERY seconds, not every poll), with the
 # seconds waited, the live count and the slices holding the slots, so its caller
-# tells a wait from a hang (RISA-2487).
+# tells a wait from a hang (RISA-2487). Every wait line names the holders with their
+# ages, and the start's place among the machine's waiting starts (RISA-2722): each
+# waiter keeps a file <epoch>-<pid> in the folder beside the machine config
+# (RISA_SLICE_QUEUE overrides; none without a machine config), one whose pid is gone
+# not counted.
 if [[ $kind == slice ]] && ! ((restart || continuing)); then
   slice_budget() {
     local out
@@ -251,19 +255,36 @@ if [[ $kind == slice ]] && ! ((restart || continuing)); then
   [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
   sb_every=${RISA_SLICE_WAIT_EVERY:-60}
   [[ $sb_every =~ ^[1-9][0-9]*$ ]] || sb_every=60
+  sb_queue=${RISA_SLICE_QUEUE-}
+  [[ -n $sb_queue || -z $machine_file ]] || sb_queue="$(dirname "$machine_file")/.slice-queue"
+  sb_qfile=""
+  # This start's place among the waiting starts, or "" with no queue.
+  slice_queue_place() {
+    [[ -n $sb_qfile && -f $sb_qfile ]] || return 0
+    local f place=1 mine=${sb_qfile##*/}
+    for f in "$sb_queue"/*-*; do
+      [[ -f $f && ${f##*/} < $mine ]] || continue
+      if kill -0 "${f##*-}" 2> /dev/null; then place=$((place + 1)); else rm -f "$f"; fi
+    done
+    echo ", number $place in the queue"
+  }
   sb_t0=$(date +%s) sb_said="" sb_waited=0 sb_last=0
   while read -r sb_state sb_count sb_budget sb_stale sb_live <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
     sb_waited=$(($(date +%s) - sb_t0))
+    sb_holders=""
+    [[ -z $sb_live || $sb_live == - ]] || sb_holders=", held by ${sb_live//,/, }"
     if [[ -z $sb_said ]]; then
-      echo "The machine runs $sb_count live slices (budget $sb_budget; RISA_MAX_SLICES): waiting up to ${sb_max}s for a slot before slice $topic-$n (RISA_SLICE_WAIT)…"
+      if [[ -n $sb_queue ]] && mkdir -p "$sb_queue" 2> /dev/null; then
+        sb_qfile="$sb_queue/$(printf '%012d' "$sb_t0")-$$"
+        echo "$topic-$n" > "$sb_qfile" 2> /dev/null || sb_qfile=""
+      fi
+      echo "The machine runs $sb_count live slices$sb_holders (budget $sb_budget; RISA_MAX_SLICES): waiting up to ${sb_max}s for a slot before slice $topic-$n (RISA_SLICE_WAIT$(slice_queue_place))…"
       [[ -z $sb_stale || $sb_stale == - ]] ||
-        echo "Not counted, their session gone (stale records; risa rm removes them): ${sb_stale//,/, }"
+        echo "Not counted, their session gone or their branch merged (stale; risa rm removes them): ${sb_stale//,/, }"
       progress "waiting for a slice slot ($sb_count of $sb_budget live)"
       sb_said=1 sb_last=$sb_waited
     elif ((sb_waited - sb_last >= sb_every && sb_waited < sb_max)); then
-      sb_holders=""
-      [[ -z $sb_live || $sb_live == - ]] || sb_holders=", held by ${sb_live//,/, }"
-      echo "Still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live$sb_holders) before slice $topic-${n}…"
+      echo "Still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live$sb_holders$(slice_queue_place)) before slice $topic-${n}…"
       progress "still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live)"
       sb_last=$sb_waited
     fi
@@ -276,6 +297,7 @@ if [[ $kind == slice ]] && ! ((restart || continuing)); then
   if [[ -n $sb_said && $sb_state != full ]]; then
     echo "A slice slot came free ($sb_count of $sb_budget) after $(($(date +%s) - sb_t0))s: starting slice $topic-$n."
   fi
+  [[ -z $sb_qfile ]] || rm -f "$sb_qfile"
   [[ -z $sb_said ]] || slice_waits+=("$(($(date +%s) - sb_t0))s for a slice slot")
 fi
 

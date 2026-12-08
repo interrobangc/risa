@@ -18,7 +18,7 @@
 
 **Stale stacks:** `hooks.migrationsBehind <dir>` fails a trailing stack; `serve`, browser checks, `recover` refuse, naming `commands.datastoreReset`.
 
-**CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`.
+**CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`. A new quarantine entry first passes `hooks.quarantineCheck <tree>` (trunk plus it; non-zero: not listed).
 
 **Line limit:** `checks.lineLimit` (600). `lines:check` fails a new code file over it, warns on one a change pushes past, leaves files already over alone; `risa land` files the split. Both run only where package.json has `lines:check` (Risa's own; a project's pickup comes later).
 
