@@ -47,7 +47,7 @@
 //
 // Any message left undone past UNDONE_MIN minutes (staleUndone, RISA_UNDONE_MIN) while a
 // coordinator is live is one the coordinator isn't reading: the tender nudges it once
-// per message (tend.mjs).
+// per message (sessions/tend.ts).
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   linkSync,

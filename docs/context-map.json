@@ -324,10 +324,10 @@
         "loops/sessions/research.ts",
         "loops/sessions/tend-inbox.ts",
         "loops/sessions/tend-waiting.ts",
+        "loops/sessions/tend.ts",
         "loops/slice-context.mjs",
         "loops/slice-handoff.mjs",
         "loops/slice-session.mjs",
-        "loops/tend.mjs",
         "loops/watch.mjs"
       ]
     },
