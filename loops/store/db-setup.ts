@@ -89,6 +89,24 @@ export function hbaHas(file: string, line: string) {
 }
 
 /**
+ * The `fleet_read` lines in pg_hba.conf's TEXT that name another database than DATABASE (an
+ * older `risa db reader` wrote the role's line for `fleet`): each as written, comments and
+ * spacing aside. A line whose database list holds DATABASE or `all` admits the right one and
+ * isn't listed. Pure; nothing here edits or removes a line.
+ */
+export function staleReaderLines(text: string, database: string) {
+  return text
+    .split("\n")
+    .map((l) => l.replace(/#.*/, "").trim().split(/\s+/).join(" "))
+    .filter((l) => {
+      const [, dbs = "", users = ""] = l.split(" ");
+      if (!users.split(",").includes("fleet_read")) return false;
+      const names = dbs.split(",");
+      return !names.includes(database) && !names.includes("all");
+    });
+}
+
+/**
  * LINE appended to pg_hba.conf at FILE: an ok result, or the line saying why it couldn't be.
  */
 export function appendHba(file: string, line: string): RunResult | string {

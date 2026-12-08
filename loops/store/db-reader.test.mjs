@@ -4,8 +4,8 @@ import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from "no
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbMain } from "./db-cli.ts";
-import { READ_URL_FILE, reader, readerSteps } from "./db-reader.ts";
-import { HBA_LINE, readerHbaLine } from "./db-setup.ts";
+import { READ_URL_FILE, readFacts, reader, readerSteps } from "./db-reader.ts";
+import { HBA_LINE, readerHbaLine, staleReaderLines } from "./db-setup.ts";
 import { testTempDir } from "../test-temp.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";
@@ -21,6 +21,7 @@ const READY = {
   grants: true,
   hbaFile: "/x/pg_hba.conf",
   hba: true,
+  staleHba: [],
   urlFile: true,
 };
 
@@ -89,6 +90,12 @@ function hub(over = {}) {
 const writes = (/** @type {{ args: string[], input?: string }} */ c) =>
   c.input !== undefined || c.args.some((a) => /pg_reload_conf|^\s*(alter|create|grant|drop)\b/i.test(a));
 
+/** READFACTS's facts, or a throw with its refusal. @param {ReturnType<typeof readFacts>} got */
+const factsOf = (got) => {
+  if (!got.facts) throw new Error(got.refused);
+  return got.facts;
+};
+
 /** The password in the URL file. @param {string} file */
 const secretIn = (file) => decodeURIComponent(new URL(readFileSync(file, "utf8").trim()).password);
 
@@ -120,7 +127,52 @@ describe("readerSteps", () => {
   });
 });
 
+describe("staleReaderLines", () => {
+  it("lists fleet_read lines for another database; not one naming it or all, nor a comment", () => {
+    const text = [
+      "host fleet fleet_read 100.64.0.0/10 scram-sha-256",
+      "host   risa,other  fleet_read  100.64.0.0/10  md5 # spaced",
+      "host fleet,risa fleet_read 100.64.0.0/10 md5",
+      "host all fleet_read 100.64.0.0/10 md5",
+      "host fleet fleet,fleet_read 10.0.0.0/8 md5",
+      "# host fleet fleet_read 100.64.0.0/10 md5",
+      "host fleet fleet 100.64.0.0/10 scram-sha-256",
+      "local all all trust",
+    ].join("\n");
+    expect(staleReaderLines(text, "risa")).toEqual([
+      "host fleet fleet_read 100.64.0.0/10 scram-sha-256",
+      "host fleet fleet,fleet_read 10.0.0.0/8 md5",
+    ]);
+  });
+});
+
 describe("reader", () => {
+  it("names the fleet line for a risa hub as stale in the hba do step, appending only the right line", async () => {
+    const m = hub({
+      role: true,
+      grants: true,
+      hba: true,
+      urlFile: true,
+      url: HUB.replace(/\/fleet$/, "/risa"),
+    });
+    const got = readFacts({ ...m.opts, url: HUB.replace(/\/fleet$/, "/risa") });
+    const hba = readerSteps(factsOf(got)).find((s) => s.id === "hba");
+    expect(hba?.state).toBe("do");
+    expect(hba?.stale).toEqual([readerHbaLine("fleet")]);
+    const before = readFileSync(m.hbaFile, "utf8");
+    expect(await reader(m.opts)).toBe(0);
+    expect(readFileSync(m.hbaFile, "utf8")).toBe(`${before}${readerHbaLine("risa")}\n`);
+  });
+
+  it("gives ok and no stale lines for a file with only the right line", () => {
+    const m = hub({ role: true, grants: true, hba: true, urlFile: true });
+    const got = readFacts({ ...m.opts, url: HUB });
+    expect(factsOf(got).staleHba).toEqual([]);
+    const hba = readerSteps(factsOf(got)).find((s) => s.id === "hba");
+    expect(hba?.state).toBe("ok");
+    expect(hba?.stale).toBeUndefined();
+  });
+
   it("changes nothing on a reader fully set, running only reads, exit 0", async () => {
     const m = hub({ role: true, grants: true, hba: true, urlFile: true });
     const before = readFileSync(m.urlFile, "utf8");
@@ -185,7 +237,8 @@ describe("reader", () => {
     expect(m.calls.filter((c) => c.input?.includes("pg_reload_conf"))).toHaveLength(1);
     m.lines.length = 0;
     expect(await reader(m.opts)).toBe(0);
-    expect(m.lines.every((l) => l.startsWith("ok: "))).toBe(true);
+    // The fleet line stays (never removed), named on a note: line; every step ok.
+    expect(m.lines.filter((l) => !l.startsWith("note: ")).every((l) => l.startsWith("ok: "))).toBe(true);
     expect(m.calls.filter((c) => c.input?.includes("pg_reload_conf"))).toHaveLength(1);
   });
 
