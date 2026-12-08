@@ -91,14 +91,18 @@
 // whichever machine runs the session to pick up (no store: refused).
 //
 // The caller's mailbox (readerOf; direct-messaging): `messages`, `--wait` and `--done` read
-// the mailbox RISA_SESSION_NAME names: `backlog` the rules above (its own folder, then the
+// the mailbox the caller's session names (callerSession: RISA_SESSION_NAME, else RISA_SESSION,
+// else the one live record of its checkout, so a hotfix's worktree reads its own; RISA-2624),
+// and so does a send's `from.session`; a reply to an own-project message with no sending
+// session is refused, never filed for the backlog: `backlog` the rules above (its own folder, then the
 // project mailbox), `coordinator`, `tender` (the reports it files) or no name the project mailbox, any other name its own
 // (messages.mjs sessionMailbox), never the project's. A watch prints each undone message
 // once per session: those not yet shown to it (messages.mjs isShownTo, by the session's
 // record name and `started`), stamping them shown (markShown); one shown and still undone
 // is not printed again, so a re-armed watch waits, and a later session is shown it again.
 // With no session record a watch takes the undelivered ones, as before.
-import { mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
@@ -568,7 +572,7 @@ const beforeCutover = (what) =>
  */
 export function findForReply(main, id, env) {
   const { dir } = readerOf(main, /** @type {NodeJS.ProcessEnv} */ (env));
-  const name = env.RISA_SESSION_NAME || "";
+  const name = callerSession(main, env) || "";
   const own = isSessionName(name) ? sessionMailbox(main, name, env) : null;
   const dirs = own && resolve(own) !== resolve(dir) ? [dir, own] : [dir];
   const found = dirs.flatMap((d) => {
@@ -621,6 +625,13 @@ export function reply({ main, id, text, session = null, env = process.env, ...hu
     const project = m.from?.project;
     if (typeof project !== "string" || !project)
       throw new MessageError(`not sent: ${id} names no sending project to reply to`);
+    // One of the own project's with no sending session: send would file it as a note to the
+    // own project (the backlog's folder, from the coordinator: toBacklog), never to its sender
+    // (RISA-2624).
+    if (!m.from?.session && project === gather(main, env).self)
+      throw new MessageError(
+        `not sent: ${id} names no sending session; answer it with \`${toolCmd.prd} message ${project} --to <session> "<text>"\``,
+      );
     const addressed = m.from?.session;
     const to =
       typeof addressed === "string" && isSessionName(addressed) && !NOT_SESSIONS.has(addressed)
@@ -940,6 +951,55 @@ function parse(argv, valued, flags = []) {
 const sessionsDirOf = (/** @type {string} */ main, /** @type {NodeJS.ProcessEnv} */ env) =>
   env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
 
+/** The sessions a checkout's records never stand for by their `dir` alone: the main checkout's own. */
+const MAIN_SESSIONS = new Set(["backlog", "coordinator", "tender"]);
+
+/** PATH resolved through links, or null when it doesn't exist. @param {string} path */
+function real(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The caller's session (RISA-2624): RISA_SESSION_NAME, else RISA_SESSION, else the one live
+ * record (MAIN's records folder, sessionsDirOf) whose `dir` is CWD's checkout top, when
+ * exactly one is and it isn't `backlog`, `coordinator` or `tender`; else null. A hotfix
+ * session runs without RISA_SESSION_NAME (session.sh sets it only for kinds with hooks), so
+ * its sends name it and its reads take its own folder by its worktree.
+ * @param {string} main @param {Record<string, string | undefined>} env @param {string} [cwd]
+ * @returns {string | null}
+ */
+export function callerSession(main, env, cwd = process.cwd()) {
+  const named = env.RISA_SESSION_NAME || env.RISA_SESSION || "";
+  if (named) return named;
+  const withDir = readRecords(sessionsDirOf(main, /** @type {NodeJS.ProcessEnv} */ (env))).filter(
+    (r) => typeof r.record?.dir === "string" && r.record.dir,
+  );
+  if (!withDir.length) return null;
+  let top;
+  try {
+    top = execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+  const here = real(top);
+  if (!here) return null;
+  const now = Date.now();
+  const matches = withDir.filter(({ record }) => {
+    if (real(/** @type {string} */ (record.dir)) !== here) return false;
+    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
+    return isLive(record, proc, now);
+  });
+  if (matches.length !== 1 || MAIN_SESSIONS.has(matches[0].name)) return null;
+  return matches[0].name;
+}
+
 /**
  * Whether a tender is live in the records folder DIR: asks.mjs tenderLive over its
  * `tender` record alone (one process lookup); unreadable: none.
@@ -994,15 +1054,15 @@ export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live
 const PROJECT_READERS = new Set(["backlog", "coordinator", "tender"]);
 
 /**
- * The caller's mailbox, from RISA_SESSION_NAME: `dir` the one it reads and marks done in
+ * The caller's mailbox, from its session (callerSession): `dir` the one it reads and marks done in
  * (`backlog`, `coordinator`, `tender` or no name: the project mailbox; any other: its own,
  * sessionMailbox), `who` the session a watch stamps shown (its name and its record's
  * `started`; null with no name or no record).
- * @param {string} main @param {NodeJS.ProcessEnv} env
+ * @param {string} main @param {NodeJS.ProcessEnv} env @param {string} [cwd]
  * @returns {{ dir: string, who: { session: string, started: string } | null }}
  */
-export function readerOf(main, env) {
-  const name = env.RISA_SESSION_NAME || "";
+export function readerOf(main, env, cwd = process.cwd()) {
+  const name = callerSession(main, env, cwd) || "";
   const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
   const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
   return { dir, who: name && started ? { session: name, started } : null };
@@ -1206,10 +1266,10 @@ async function messages(argv, main) {
 
 function message(argv, main) {
   const { opts, rest } = parse(argv, ["session", "to", "main", "reply"], ["console", "sent", "json"]);
-  // The sender's session: --session, else the session's own name (RISA_SESSION_NAME, the
-  // launchers' and the reader's), else RISA_SESSION; a reply comes back to it.
-  const session =
-    String(opts.session || process.env.RISA_SESSION_NAME || process.env.RISA_SESSION || "") || null;
+  // The sender's session: --session, else callerSession's (RISA_SESSION_NAME, the launchers'
+  // and the reader's, else RISA_SESSION, else the live record of this checkout); a reply comes
+  // back to it.
+  const session = String(opts.session || callerSession(main, process.env) || "") || null;
   if (opts.sent) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --sent [--json]`);
     const { rows, hubDown } = sentList({ main, session });
