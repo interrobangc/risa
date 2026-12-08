@@ -75,6 +75,8 @@
 # Then its signals (check-times.mjs signals: a limit, a slow run, a flake) report
 # themselves (signal.mjs), its own line found by its start and checkout even when
 # another check's line follows it; they never change the exit.
+# A failed `slice hand-off` check then runs sessions/slice-failures.ts after-check: at a
+# Sonnet slice's second real failure its last line says to hand off with `rerun on opus`.
 # Env: RISA_CHECK_LOG (default: .loops/.check-times.log in the main checkout).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
@@ -283,4 +285,9 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n
 # line by its identity (start, checkout), not the log's last; the exit is unchanged.
 node "$here/check-times.mjs" signals --log "$log" --start "$start" --checkout "$(basename "$top")" \
   > /dev/null 2>&1 || true
+# A failed hand-off check of a Sonnet slice: at its second real failure, the last line
+# tells the slice to hand off for its Opus rerun (sessions/slice-failures.ts; RISA-2117).
+if [[ $why == "slice hand-off" ]] && ((code != 0)); then
+  node "$here/sessions/slice-failures.ts" after-check "$top" --log "$log" || true
+fi
 exit "$code"
