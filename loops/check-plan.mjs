@@ -70,7 +70,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, loadConfig } from "./config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config.mjs";
 import { landingsOf, slicesLeft } from "./landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
 import {
@@ -1216,7 +1216,7 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
       out.push({ slice: n, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" });
     for (const file of workFiles(body))
       for (const r of running) {
-        const hot = r.hot.find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
+        const hot = liveHot(r.hot).find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
         if (hot)
           out.push({
             slice: n,
@@ -1236,7 +1236,9 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
  */
 export function hotTopics(rows, own) {
   const after = new Set(rows.find((x) => x.topic === own)?.after ?? []);
-  return rows.filter((x) => x.state === "running" && x.topic !== own && !after.has(x.topic) && x.hot.length);
+  return rows.filter(
+    (x) => x.state === "running" && x.topic !== own && !after.has(x.topic) && liveHot(x.hot).length,
+  );
 }
 
 /**

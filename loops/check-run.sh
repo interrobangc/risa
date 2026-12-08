@@ -37,6 +37,9 @@
 # unset when its temp folder can't be made): printed after the budget's line,
 # indented, the first RISA_CHECK_FILES_SHOWN (40) and "… and <n> more", so a
 # passing check says which tests it ran. Unset, missing or no count: none.
+# Its sibling `<list>.hook` (check-hook.sh --files writes it when the project's
+# hook picks its own tests; RISA-2799): "(the hook picks its own tests)" in the
+# list's place, and the log's test files run only the command's own report.
 # If check-budget.mjs fails, the hard limit and the default silence apply.
 #
 # Fields: start (UTC), worktree, branch, mode, reason, seconds, 5-minute load
@@ -142,7 +145,11 @@ else
   basis="budget $budget s from the hard limit${to_run:+; $to_run files to run}"
   echo "Check budget ${budget}s (the hard limit; its usual time couldn't be read); silence limit ${silence}s."
 fi
-if [[ -n $to_run && -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then
+hook_picks=0
+[[ -z ${RISA_CHECK_FILES_LIST:-} || ! -f $RISA_CHECK_FILES_LIST.hook ]] || hook_picks=1
+if ((hook_picks)); then
+  echo "  (the hook picks its own tests)"
+elif [[ -n $to_run && -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then
   shown=${RISA_CHECK_FILES_SHOWN:-40}
   [[ $shown =~ ^[0-9]+$ ]] || shown=40
   awk -v cap="$shown" 'NF { n++; if (n <= cap) print "  " $0 } END { if (n > cap) printf "  … and %d more\n", n - cap }' "$RISA_CHECK_FILES_LIST"
@@ -235,7 +242,9 @@ failed="" flaky=""
 if [[ -n $breach ]]; then failed=""; elif ((code)); then failed=$(list "$state/failed"); else step=""; fi
 flaky=$(list "$state/flaky")
 read -r crun call < "$counts" 2>/dev/null || true; rm -f "$counts"
-files_run=${RISA_CHECK_FILES_RUN:-${crun:-$to_run}}; files_all=${RISA_CHECK_FILES_ALL:-${call:-}}
+estimate=$to_run
+((!hook_picks)) || estimate=""
+files_run=${RISA_CHECK_FILES_RUN:-${crun:-$estimate}}; files_all=${RISA_CHECK_FILES_ALL:-${call:-}}
 secs=$(($(now) - t0 - slept)); ((secs >= 0)) || secs=0; l1=$(load5)
 verdict=""
 if [[ -z $breach ]] && ((code == 0)); then

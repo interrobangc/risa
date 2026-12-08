@@ -125,9 +125,8 @@
 # count); an affectedTests that doesn't
 # run `vitest related`, or a Check field that is a command, gives no count (exit 1).
 # The hook, or a changed script no test names: the repo's tracked test files; but a
-# slice check's hook on a slice branch with no tooling step, its changed test files and
-# the tests naming its changed scripts (and, through `vitest related`, those within the
-# cap; RISA-2758).
+# slice check's hook on a slice branch with no tooling step picks its own tests, so
+# the project's unit tier by ci/test-times.json, else no count (RISA-2799).
 # RISA_CHECK_FILES_LIST (RISA-2688): a file --files writes the counted test files'
 # paths to, one per line, for check-run.sh to print after the count.
 set -uo pipefail
@@ -354,6 +353,26 @@ quarantined() {
 }
 # all_tests: the repo's tracked test files, one per line.
 all_tests() { git -C "$top" ls-files -- '*.test.*' '*.spec.*'; }
+# unit_tier: the project's unit tier, the test files its durations table
+# (TABLE_FILE, read by readTableFiles in dispatch/load-gate.mjs) times that exist
+# here, browser tests left out, one per line (RISA-2799); with no readable table,
+# one line on stderr saying why, and false.
+unit_tier() {
+  local gate
+  gate="$(cd "$here" && pwd)/dispatch/load-gate.mjs"
+  (cd "$top" && LOAD_GATE_MJS=$gate node --input-type=module -e '
+    import { existsSync } from "node:fs";
+    const { TABLE_FILE, readTableFiles } = await import(process.env.LOAD_GATE_MJS);
+    let files;
+    try {
+      files = readTableFiles(".");
+    } catch (e) {
+      console.error(`The durations table (${TABLE_FILE}) could not be read (${e.message}): the hook picks its own tests, so the check has no count of them.`);
+      process.exit(1);
+    }
+    for (const f of Object.keys(files)) if (!/\.browser\./.test(f) && existsSync(f)) console.log(f);
+  ')
+}
 # related_tests FILE…: the test files commands.affectedTests would run, when it
 # runs `vitest related`: Vitest's list of those the changes since the merge base
 # with BASE reach, and FILE…, each once, one per line. Any other command: false.
@@ -542,25 +561,17 @@ count_files() {
       if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
     fi
   elif [[ $mode == slice && $tooling == 0 && $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]]; then
-    # A quick check on a slice branch whose check is the hook (RISA-2758: no
-    # affectedTests, or a Check field with no testFile): the hook picks its own
-    # tests from the diff, so the count is the slice's changed test files and the
-    # tests naming its changed scripts, with Vitest's related tests within the cap
-    # when affectedTests runs `vitest related`, never every tracked test file
-    # (1150, browser tests too, for two changed tests). The tooling step's whole
-    # suite (TOOLING not 0) still counts every file, as above.
-    changed_files
-    # shellcheck disable=SC2046 # changed_tests: test paths, one a word
-    over_cap $(changed_tests)
-    code=$?
-    if ((code == 2)); then
-      # shellcheck disable=SC2046 # changed_tests: test paths, one a word
-      list=$(dedup $(changed_tests) ${named[@]+"${named[@]}"})
-    elif ((code)); then
-      list=$affected_list
-    else
-      list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"})
-    fi
+    # A quick check on a slice branch whose check is the hook (no affectedTests,
+    # or a Check field with no testFile): the hook picks and runs its own tests
+    # (Caretook's runs every unit test), so the diff's test files are no count of
+    # them (RISA-2799; RISA-2758 counted those), and every tracked test file
+    # (1150, browser tests too) is none either. The count is the project's unit
+    # tier, the test files ci/test-times.json times (browser tests left out);
+    # with no readable table, unknown. The list file's sibling `.hook` tells
+    # check-run.sh to say the hook picks its own tests in the list's place. The
+    # tooling step's whole suite (TOOLING not 0) still counts every file, as below.
+    [[ -z ${RISA_CHECK_FILES_LIST:-} ]] || : > "$RISA_CHECK_FILES_LIST.hook"
+    list=$(unit_tier) || return 1
   else
     list=$(all_tests)
   fi
