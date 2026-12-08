@@ -63,7 +63,6 @@ import {
   helperLine,
   launchBin,
   sessionLine,
-  sh,
   tidyDue,
 } from "./base.ts";
 import { countRestart, projectName, readState, undeliveredIds, updateState } from "./state.ts";
