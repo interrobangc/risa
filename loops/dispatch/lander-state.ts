@@ -183,7 +183,7 @@ export function backWaits(wave: any, facts: any) {
     const id = s.reviewAgent?.id;
     if (id && live(facts, id) && !wave.stopped?.includes(id)) stop.push(`review agent ${id}`);
   }
-  for (const [key, rec] of Object.entries(wave.jobs ?? {}))
+  for (const [key, rec] of Object.entries<any>(wave.jobs ?? {}))
     if (
       (key.startsWith("check:") || key === "codex") &&
       live(facts, rec.id) &&
