@@ -214,7 +214,14 @@ import { withLock as withLockAt } from "./lock.mjs";
 import { mergeInbox } from "./inbox-merge.mjs";
 import { isBacklogOnly, pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
-import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config.mjs";
+import {
+  inboxStore,
+  liveHot,
+  loadConfigOrExit,
+  planningStore,
+  storeNameOf,
+  toolCmd,
+} from "../loops/config.mjs";
 import { quarantineCheckHook } from "../loops/hooks.mjs";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
@@ -1902,6 +1909,8 @@ function prd(pos, opts) {
       // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
       const all = rows.map((r) => ({
         ...r,
+        // A row written before RISA-2806 may still hold a path no topic holds: left out.
+        hot: liveHot(r.hot),
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
         waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),

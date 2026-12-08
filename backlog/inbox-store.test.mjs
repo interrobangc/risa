@@ -493,6 +493,38 @@ describe("a folder of notes (research)", () => {
     );
   });
 
+  it("reads a batch whose missing path holds a space, keeping the files around it intact (RISA-2801)", () => {
+    store().writeFiles(
+      ["research/a.md", "research/b.md"],
+      () => ({ "research/a.md": "# A\n", "research/b.md": "# B\n" }),
+      "notes",
+      fast,
+    );
+    store().write(FILE, add("x"), "m");
+    // checkFile refuses a space, so the exec seam puts one into the batch's input: git
+    // answers `<rev>:research/no such.md missing`, three words like a found object's header.
+    const spaced = storeFor(remote, {
+      env: { RISA_INBOX_STORE: join(root, "clones-b") },
+      exec: /** @type {any} */ (
+        (cmd, args, opts) =>
+          execFileSync(
+            cmd,
+            args,
+            args.includes("--batch")
+              ? { ...opts, input: opts.input.replace("research/no_such.md", "research/no such.md") }
+              : opts,
+          )
+      ),
+    });
+    spaced.read(FILE);
+    const asked = ["research/a.md", "research/no_such.md", "research/b.md"];
+    expect(spaced.readMany(asked, { fetch: false })).toEqual({
+      "research/a.md": "# A\n",
+      "research/no_such.md": null,
+      "research/b.md": "# B\n",
+    });
+  });
+
   it("leaves the folder out of files(): a note is never an inbox", () => {
     const a = store();
     a.write("risa.md", add("x"), "m");

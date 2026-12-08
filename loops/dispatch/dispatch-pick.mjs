@@ -108,7 +108,7 @@
 // `loops/session.sh`); a topic with no hot files collides with nothing.
 
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
-import { branchKinds, toolCmd } from "../config.mjs";
+import { branchKinds, liveHot, toolCmd } from "../config.mjs";
 import { WORK_VAR } from "../machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
@@ -222,12 +222,13 @@ export function planRestartsKept(counts = {}, rows = []) {
 
 /**
  * The first pair of hot-file prefixes that collide (one starts with the other,
- * as plain text), the longer one first; null when none does.
+ * as plain text), the longer one first; null when none does. A path no topic
+ * holds (liveHot) collides with nothing (RISA-2806).
  * @param {string[]} a @param {string[]} b @returns {string | null}
  */
 export function hotCollision(a = [], b = []) {
-  for (const x of a)
-    for (const y of b) {
+  for (const x of liveHot(a))
+    for (const y of liveHot(b)) {
       if (!x || !y) continue;
       if (x.startsWith(y)) return x;
       if (y.startsWith(x)) return y;
@@ -324,7 +325,7 @@ export function standingRun(facts, topic) {
   const row = rows.find((r) => r.topic === topic);
   if (!row?.flags?.includes("standing") || !row.waitingIds) return null;
   const running = runningTopics(facts);
-  const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && (r.hot ?? []).some(Boolean));
+  const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hot).some(Boolean));
   return {
     items: [...row.waitingIds],
     by: by.map((r) => r.topic),
