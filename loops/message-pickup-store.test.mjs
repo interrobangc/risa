@@ -14,7 +14,16 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { HUB_STATE, MARKER_FILE, cacheDir, markerText } from "./live-backend.mjs";
-import { HEAD_SEC, PICKUP_SEC, QUIET_KINDS, WATCH_SEC, hubWatchStep, watch } from "./message-pickup.mjs";
+import {
+  HEAD_SEC,
+  PICKUP_SEC,
+  QUIET_KINDS,
+  WATCH_SEC,
+  hubWatchStep,
+  pickup,
+  watch,
+} from "./message-pickup.mjs";
+import { backlogMailbox, listMessages, mailboxDir } from "./messages.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
@@ -202,4 +211,35 @@ describe("the watcher on the hub, woken by the store", () => {
       for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
     }
   }, 30_000);
+});
+
+// RISA-2695: on the store route (no hub marker) a peer's send with no --to carries `session:
+// backlog` (message.mjs cliTo); the pickup files it in the backlog session's own folder, as the
+// local and hub routes do, never in the project mailbox the live coordinator reads.
+describe("the store route's pickup of a backlog-addressed entry", () => {
+  it("files it in the backlog's own folder, not the project mailbox", () => {
+    const main = testTempDir("message-pickup-backlog-");
+    let queue = JSON.stringify([
+      {
+        id: "mac-b-1-abcdef",
+        from: { project: "peer", machine: "mac-b", session: null },
+        to: PROJECT,
+        text: "a fictional item to file",
+        sentAt: new Date().toISOString(),
+        session: "backlog",
+      },
+    ]);
+    const store = {
+      read: (/** @type {string} */ file) => (file === `${PROJECT}.messages.json` ? queue : null),
+      write: (/** @type {string} */ _file, /** @type {(t: string) => string} */ change) => {
+        queue = change(queue);
+        return "fictional-commit";
+      },
+    };
+    const env = { ...process.env, RISA_MESSAGES_DIR: "" };
+    const r = pickup({ main, store: /** @type {any} */ (store), project: PROJECT, out: quiet, env });
+    expect(r.removed).toEqual(["mac-b-1-abcdef"]);
+    expect(listMessages(backlogMailbox(main))).toMatchObject([{ text: "a fictional item to file" }]);
+    expect(listMessages(mailboxDir(main))).toEqual([]);
+  });
 });
