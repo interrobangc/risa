@@ -83,6 +83,8 @@ describe("the code record", () => {
     for (const level of FINDING_LEVELS)
       for (const word of [level, `${level}s`, level.replaceAll("-", " ")])
         expect(() => parseFindings(`go\nwhy\n${word} nothing`)).toThrow(/don't read as/);
+    for (const near of ["test-prune loops/a.mjs:3 x", "test pruned loops/a.mjs:3 x", "followups a.mjs:1 x"])
+      expect(() => parseFindings(`go\nwhy\n${near}`)).toThrow(/don't read as/);
     const places = ["bin/risa", "`a.mjs`:3", "a.mjs:3-9", "`.gitignore`", "a.mjs:3:"];
     const read = parseFindings(["go", "why", ...places.map((p) => `follow-up ${p} x`)].join("\n"));
     expect(read.map((f) => f.where)).toEqual(["bin/risa", "a.mjs:3", "a.mjs:3-9", ".gitignore", "a.mjs:3"]);

@@ -202,7 +202,7 @@ const PLACE = "`?(?:[^\\s`:]*/[^\\s`:]*|[^\\s`:/]*\\.[a-z]\\w*)`?(?::\\d+(?:-\\d
 /**
  * Every finding line of a code skeptic's answer (FINDING_LINE, its place a path, PLACE; a list
  * marker, a number or bold allowed), in order, after its verdict line. Every later line opening
- * with a level word (FINDING_LEVELS, plural allowed, a hyphen read as a space or hyphen) is a
+ * with a level word (FINDING_LEVELS by stem, any ending allowed, a hyphen read as a space or hyphen) is a
  * finding line and reads whole or stops, the second non-blank one too: it is the why only when
  * it doesn't open with one, so an answer with no why loses none (RISA-2755). An optional
  * `slice <n>:` after the place is the finding's slice; an old answer with none still parses
@@ -214,10 +214,13 @@ export function parseFindings(answer) {
     `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(${PLACE})\\s+(?:slice\\s+(\\d+):\\s*)?(.*\\S)\\s*$`,
     "i",
   );
-  // A level word spelled near enough (blockers, follow up, test pruning) is a finding line too,
+  // A level word spelled near enough (blockers, follow up, test-prune, test pruned: its stem, the
+  // word less an -ing, -er or -e, then any ending) is a finding line too,
   // so a misspelt one fails below instead of dropping out.
-  const words = FINDING_LEVELS.map((level) => level.replaceAll("-", "[- ]?")).join("|");
-  const named = new RegExp(`^\\W*(?:\\d+[.)])?\\W*(?:${words})s?\\b`, "i");
+  const words = FINDING_LEVELS.map(
+    (level) => `${level.replace(/(?:ing|er|e)$/, "").replaceAll("-", "[- ]?")}\\w*`,
+  ).join("|");
+  const named = new RegExp(`^\\W*(?:\\d+[.)])?\\W*(?:${words})\\b`, "i");
   const rest = answer
     .split("\n")
     .filter((l) => l.trim())
