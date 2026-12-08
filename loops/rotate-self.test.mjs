@@ -283,12 +283,16 @@ describe("pnpm prd rotate --self", () => {
       const { storeEnv, log } = store();
       const left = join(root, "left.md");
       writeFileSync(left, "Fictional leftover from another machine.\n");
-      const put = runGroup(process.execPath, [scripts("brief-home.mjs"), "put", "backlog", "--file", left], {
-        cwd: main,
-        encoding: "utf8",
-        env: { ...env, ...storeEnv("clones-b") },
-        limit: 60,
-      });
+      const put = runGroup(
+        process.execPath,
+        [scripts("store/brief-home.ts"), "put", "backlog", "--file", left],
+        {
+          cwd: main,
+          encoding: "utf8",
+          env: { ...env, ...storeEnv("clones-b") },
+          limit: 60,
+        },
+      );
       expect(put.status).toBe(0);
       const before = log();
       const old = await backlogSession();
