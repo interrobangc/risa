@@ -40,7 +40,7 @@ import {
   settleRequest,
   stampRequest,
   watchDecision,
-} from "../session-requests.mjs";
+} from "../sessions/session-requests.ts";
 import { isLive, processOf, processTable, readPending } from "../sessions.mjs";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
 import { send } from "../message.mjs";
@@ -680,7 +680,7 @@ function tellCoordinator(
 }
 
 /**
- * The start watch (session-requests.mjs watchDecision) over the opened requests:
+ * The start watch (sessions/session-requests.ts watchDecision) over the opened requests:
  * confirms, reopens (back to pending, for the request step) or fails each, and
  * files a failure's notice for its requester. With retry false (usage limited,
  * or another machine's home) a due retry is left opened for a later tick; its
