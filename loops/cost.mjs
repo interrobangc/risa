@@ -20,7 +20,7 @@
 //     hotfix, side, standing-session), the velocity review (items per working lane-hour,
 //     cost/lane-hours.ts) and a total (cost-items.mjs): the same rows, the trunk's landings
 //     and the registry's kinds; then a line per topic, its weighted spend beside its test
-//     churn (cost-churn.mjs, from this machine's run log and check log: RISA_RUN_LOG,
+//     churn (cost/cost-churn.ts, from this machine's run log and check log: RISA_RUN_LOG,
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
 //     exits 1 when its rows have a model id loops/token-price.mjs doesn't price (RISA-1899)
@@ -82,7 +82,7 @@ import {
   topicChurn,
   topicKinds,
 } from "./cost-items.mjs";
-import { churnByTopic } from "./cost-churn.mjs";
+import { churnByTopic } from "./cost/cost-churn.ts";
 import { runLogPath } from "./run-log.mjs";
 import { laneHours } from "./cost/lane-hours.ts";
 import { claudeProjects, projectFolder } from "./host.mjs";

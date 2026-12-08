@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { churnByTopic } from "./cost-churn.mjs";
+import { churnByTopic } from "./cost-churn.ts";
 
 // A check log line: start, worktree, branch, mode, reason, seconds, load start,
 // load end, exit, files run, files all, load waited, failed step, failed files,
