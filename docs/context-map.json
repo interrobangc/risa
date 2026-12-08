@@ -349,7 +349,6 @@
         "loops/hub.mjs",
         "loops/live-backend.mjs",
         "loops/pg-tools.mjs",
-        "loops/status-trim.mjs",
         "loops/store/brief-home.ts",
         "loops/store/checkpoint-due.ts",
         "loops/store/db-cutover.ts",
@@ -361,6 +360,7 @@
         "loops/store/hub-kinds.ts",
         "loops/store/hub-outage.ts",
         "loops/store/hub-reader.ts",
+        "loops/store/status-trim.ts",
         "types/"
       ]
     },
