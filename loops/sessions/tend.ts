@@ -78,13 +78,13 @@
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "./asks.mjs";
-import { asksWaiter } from "./asks-listen.mjs";
-import { asksProjectOf, storeFor } from "./asks-store.mjs";
-import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
-import { loadConfig, toolCmd } from "./config.mjs";
-import { coordinatorLive } from "./coordinator-live.mjs";
-import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
+import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../asks.mjs";
+import { asksWaiter } from "../asks-listen.mjs";
+import { asksProjectOf, storeFor } from "../asks-store.mjs";
+import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
+import { loadConfig, toolCmd } from "../config.mjs";
+import { coordinatorLive } from "../coordinator-live.mjs";
+import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
   STALE_S,
   isStuck,
@@ -94,16 +94,24 @@ import {
   staleLimitS,
   stopPid,
   tickAgeS,
-} from "./dispatch/dispatch-tick.ts";
-import { isMain } from "./is-main.mjs";
-import { COORDINATOR } from "./coordinator-live.mjs";
-import { REPORT_MIN, leftToTender, listMessages, ownMailbox, staleUndone, undoneMinOf } from "./messages.mjs";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
-import { thisMachine } from "./live-backend.mjs";
-import { storeNameOf } from "./peers.mjs";
-import { lockPid } from "./status-extra.mjs";
-import { inboxPending } from "./sessions/tend-inbox.ts";
-import { WAIT_MIN, waitingItems, waitingSessions } from "./sessions/tend-waiting.ts";
+} from "../dispatch/dispatch-tick.ts";
+import { isMain } from "../is-main.mjs";
+import { COORDINATOR } from "../coordinator-live.mjs";
+import {
+  REPORT_MIN,
+  leftToTender,
+  listMessages,
+  ownMailbox,
+  staleUndone,
+  undoneMinOf,
+} from "../messages.mjs";
+import { isLive, processOf, readRecords } from "../sessions.mjs";
+import { thisMachine } from "../live-backend.mjs";
+import { storeNameOf } from "../peers.mjs";
+import { lockPid } from "../status-extra.mjs";
+import { inboxPending } from "./tend-inbox.ts";
+import { WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
+import type { Waiting } from "./tend-waiting.ts";
 
 /** Whether a tender is live: asks.mjs tenderLive, exported here for tend's readers. */
 export { tenderLive };
@@ -120,52 +128,64 @@ export const POLL_S = 30;
 /** `tend --watch` fetches the inbox store on one poll in this many (ten minutes at POLL_S). */
 export const INBOX_FETCH_POLLS = 20;
 
+export type Stall = { pid?: number; since: number; askId?: string; idle?: boolean; answer?: string };
 /**
- * @typedef {{ pid?: number, since: number, askId?: string, idle?: boolean, answer?: string }} Stall
- * @typedef {{ stuck?: Record<string, Stall>, asks?: any[], lock?: { pid: number | null, alive: boolean },
- *   stopped?: { pid?: number, why?: string, stoppedAt?: string } | null,
- *   tickAge?: number | null, staleS?: number, coordinator?: boolean, project?: string,
- *   reports?: { id: string, text: string }[], undone?: { id: string, sentAt: string }[],
- *   inboxNew?: number, waiting?: import("./sessions/tend-waiting.ts").Waiting[] }} TendFacts
- *   `asks`: the open asks of STUCK_SESSION; `tickAge`: the dispatcher's last tick's age in
- *   seconds (null: unknown); `staleS`: the stale limit; `coordinator`: whether one is live;
- *   `project`: the project's name as `message` takes it; `reports`: the report messages the
- *   tender owns; `undone`: the mailbox's messages left undone past the limit, oldest first;
- *   `inboxNew`: the inbox store's lines not filed yet; `waiting`: the live sessions waiting
- *   on the user (sessions/tend-waiting.ts, RISA-2524)
- * @typedef {{ marks?: Record<string, { mark: string, at: string }>, restarts?: string[] }} TendState
- * @typedef {{ key: string, step: "nudge" | "answer" | "to-user" | "to-coordinator" | "restart" | "file" | "ingest",
- *   session?: string, askId?: string, line: string, why: string, text?: string }} TendItem
- *   `text`: a file item's report
+ * `asks`: the open asks of STUCK_SESSION; `tickAge`: the dispatcher's last tick's age in
+ * seconds (null: unknown); `staleS`: the stale limit; `coordinator`: whether one is live;
+ * `project`: the project's name as `message` takes it; `reports`: the report messages the
+ * tender owns; `undone`: the mailbox's messages left undone past the limit, oldest first;
+ * `inboxNew`: the inbox store's lines not filed yet; `waiting`: the live sessions waiting
+ * on the user (sessions/tend-waiting.ts, RISA-2524)
  */
+export type TendFacts = {
+  stuck?: Record<string, Stall>;
+  asks?: any[];
+  lock?: { pid: number | null; alive: boolean };
+  stopped?: { pid?: number; why?: string; stoppedAt?: string } | null;
+  tickAge?: number | null;
+  staleS?: number;
+  coordinator?: boolean;
+  project?: string;
+  reports?: { id: string; text: string }[];
+  undone?: { id: string; sentAt: string }[];
+  inboxNew?: number;
+  waiting?: Waiting[];
+};
+export type TendState = { marks?: Record<string, { mark: string; at: string }>; restarts?: string[] };
+/** `text`: a file item's report */
+export type TendItem = {
+  key: string;
+  step: "nudge" | "answer" | "to-user" | "to-coordinator" | "restart" | "file" | "ingest";
+  session?: string;
+  askId?: string;
+  line: string;
+  why: string;
+  text?: string;
+};
 
 /** An ISO time as hh:mm UTC. */
-const hhmm = (/** @type {number} */ ms) => new Date(ms).toISOString().slice(11, 16) + " UTC";
+const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16) + " UTC";
 
 /**
  * The lane problems and the step for each. Pure.
- * @param {TendFacts} facts @param {TendState} state @param {number} now
- * @param {{ nudgeMin?: number, cmd?: string, backlogCmd?: string, reportMin?: number, waitMin?: number }} [opts]
- *   cmd: the command's name in the lines; backlogCmd: the backlog command's (default
+ * opts: cmd: the command's name in the lines; backlogCmd: the backlog command's (default
  *   `<cmd> backlog`); reportMin: the tender's report window, for the file items' why
- * @returns {TendItem[]}
  */
 export function tendPlan(
-  facts,
-  state,
-  now,
+  facts: TendFacts,
+  state: TendState,
+  now: number,
   {
     nudgeMin = NUDGE_MIN,
     cmd = "risa",
     backlogCmd = `${cmd} backlog`,
     reportMin = REPORT_MIN,
     waitMin = WAIT_MIN,
-  } = {},
-) {
+  }: { nudgeMin?: number; cmd?: string; backlogCmd?: string; reportMin?: number; waitMin?: number } = {},
+): TendItem[] {
   const marks = state?.marks ?? {};
   const open = new Map((facts.asks ?? []).filter(awaitsAnswer).map((a) => [a.id, a]));
-  /** @type {TendItem[]} */
-  const items = [];
+  const items: TendItem[] = [];
   for (const [session, e] of Object.entries(facts.stuck ?? {})) {
     const ask = e?.askId ? open.get(e.askId) : undefined;
     if (!ask || e.answer) continue; // no question, or answered or gone
@@ -223,7 +243,7 @@ export function tendPlan(
     const mark = marks[key]?.mark;
     if (mark !== "handed" && mark !== "restarted") {
       const recent = recentRestarts();
-      const ago = minutesOf(/** @type {number} */ (age));
+      const ago = minutesOf(age as number);
       const again = recent.length
         ? ` again, after ${recent.length} restart${recent.length > 1 ? "s" : ""} by the tender within a day`
         : "";
@@ -318,12 +338,8 @@ export function tendPlan(
   return items;
 }
 
-/**
- * The state with KEY marked MARK at NOW (restarted also counts a restart). Pure.
- * @param {TendState} state @param {string} key @param {string} mark @param {number} now
- * @returns {TendState}
- */
-export function markState(state, key, mark, now) {
+/** The state with KEY marked MARK at NOW (restarted also counts a restart). Pure. */
+export function markState(state: TendState, key: string, mark: string, now: number): TendState {
   if (!MARKS.includes(mark)) throw new Error(`a mark is one of ${MARKS.join(", ")}: not ${mark}`);
   if (!key) throw new Error("a mark needs a key");
   const at = new Date(now).toISOString();
@@ -338,11 +354,7 @@ export function markState(state, key, mark, now) {
  * The items as text: the tender and coordinator lines, then one block per item (a file
  * item's report text under its line, indented). Pure.
  */
-export function formatPlan(
-  /** @type {boolean} */ live,
-  /** @type {boolean} */ coordinator,
-  /** @type {TendItem[]} */ items,
-) {
+export function formatPlan(live: boolean, coordinator: boolean, items: TendItem[]) {
   const head = `tender: ${live ? "live" : "none"}\ncoordinator: ${coordinator ? "live" : "none"}`;
   if (!items.length) return `${head}\nnothing to do`;
   const blocks = items.map(
@@ -363,7 +375,7 @@ export function formatPlan(
 // ---- the CLI ----
 
 /** The files, from the asks folder: the main checkout's .loops is its parent. */
-export function tendPaths(/** @type {string} */ asksDir, env = process.env) {
+export function tendPaths(asksDir: string, env = process.env) {
   const loops = dirname(asksDir);
   return {
     main: dirname(loops),
@@ -375,7 +387,7 @@ export function tendPaths(/** @type {string} */ asksDir, env = process.env) {
   };
 }
 
-const readJson = (/** @type {string} */ file) => {
+const readJson = (file: string) => {
   try {
     const v = JSON.parse(readFileSync(file, "utf8"));
     return v && typeof v === "object" ? v : {};
@@ -387,9 +399,8 @@ const readJson = (/** @type {string} */ file) => {
 /**
  * The lock's facts: its pid and whether it is alive, read as the dispatcher reads its own
  * (dispatch-tick's pidAlive: a zombie or exiting pid is stopped, RISA-2512).
- * @param {string} lock @param {(pid: number) => boolean} [alive]
  */
-export function lockFacts(lock, alive = pidAlive) {
+export function lockFacts(lock: string, alive: (pid: number) => boolean = pidAlive) {
   const pid = lockPid(lock);
   return { pid, alive: pid !== null && alive(pid) };
 }
@@ -405,16 +416,11 @@ function reportMinOf(env = process.env) {
  * The facts and the tender's liveness, gathered from the files; `fetch` fetches the inbox
  * store before counting its lines.
  */
-async function gather(
-  /** @type {ReturnType<typeof tendPaths>} */ p,
-  env = process.env,
-  { fetch = false } = {},
-) {
+async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetch = false } = {}) {
   const now = Date.now();
   const ds = readJson(p.dispatchState);
   let sessions = [];
-  /** @type {{ name: string, record: any }[]} */
-  let liveRecords = [];
+  let liveRecords: { name: string; record: any }[] = [];
   try {
     const records = readRecords(p.sessions).map((r) => ({
       ...r,
@@ -441,12 +447,11 @@ async function gather(
   }
   const coordinator = coordinatorLive({ sessions });
   let reports = [];
-  /** @type {{ id: string, sentAt: string }[]} */
-  let undone = [];
+  let undone: { id: string; sentAt: string }[] = [];
   try {
     const reportMin = reportMinOf(env);
     const mailbox = listMessages(ownMailbox(p.main, env), { now });
-    const tenders = (/** @type {any} */ m) => leftToTender(m, { tender: true, coordinator }, now, reportMin);
+    const tenders = (m: any) => leftToTender(m, { tender: true, coordinator }, now, reportMin);
     reports = mailbox.filter(tenders).map((m) => ({ id: m.id, text: m.text }));
     if (coordinator)
       undone = staleUndone(
@@ -457,8 +462,7 @@ async function gather(
   } catch {
     // an unreadable mailbox: no reports
   }
-  /** @type {TendFacts} */
-  const facts = {
+  const facts: TendFacts = {
     stuck: ds.stuck?.sessions ?? {},
     asks,
     lock: lockFacts(p.lock),
@@ -475,10 +479,9 @@ async function gather(
   return { facts, live: tenderLive({ sessions }), coordinator: facts.coordinator === true };
 }
 
-const minutes = (/** @type {string | undefined} */ v, /** @type {number} */ d) =>
-  Number(v) > 0 ? Number(v) : d;
+const minutes = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d);
 
-async function plan(/** @type {ReturnType<typeof tendPaths>} */ p, { fetch = true } = {}) {
+async function plan(p: ReturnType<typeof tendPaths>, { fetch = true } = {}) {
   const { facts, live, coordinator } = await gather(p, process.env, { fetch });
   const items = tendPlan(facts, readJson(p.state), Date.now(), {
     nudgeMin: minutes(process.env.RISA_TENDER_NUDGE_MIN, NUDGE_MIN),
@@ -490,7 +493,7 @@ async function plan(/** @type {ReturnType<typeof tendPaths>} */ p, { fetch = tru
   return { live, coordinator, items };
 }
 
-async function main(/** @type {string[]} */ argv) {
+async function main(argv: string[]) {
   const asksDir = process.env.RISA_ASKS_DIR;
   if (!asksDir) {
     console.error(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd} tend)`);
@@ -509,7 +512,7 @@ async function main(/** @type {string[]} */ argv) {
       writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
       renameSync(tmp, p.state);
     } catch (e) {
-      console.error(`tend: ${/** @type {Error} */ (e).message}`);
+      console.error(`tend: ${(e as Error).message}`);
       return 2;
     }
     console.log(`${key} ${mark}`);
@@ -546,8 +549,7 @@ async function main(/** @type {string[]} */ argv) {
     const seen = new Set((await plan(p, { fetch: true })).items.map((i) => `${i.key} ${i.step}`));
     // The inbox fetch is by time (one in INBOX_FETCH_POLLS polls' worth), however often a notification wakes it.
     let fetchedAt = Date.now();
-    /** @type {ReturnType<typeof asksWaiter> | null} */
-    let waiter = null;
+    let waiter: ReturnType<typeof asksWaiter> | null = null;
     try {
       for (;;) {
         let hub = false;

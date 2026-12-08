@@ -1,7 +1,7 @@
-// tend.mjs: tendPlan's steps over stub facts. `tend` through prd.sh is tend.test.mjs.
+// sessions/tend.ts: tendPlan's steps over stub facts. `tend` through prd.sh is tend.test.mjs.
 import { describe, expect, it } from "vitest";
-import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { NUDGE_MIN, formatPlan, markState, tendPlan, tenderLive } from "./tend.mjs";
+import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { NUDGE_MIN, formatPlan, markState, tendPlan, tenderLive } from "./tend.ts";
 
 const NOW = Date.parse("2026-11-29T03:00:00Z");
 const MIN = 60_000;
