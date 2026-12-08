@@ -240,7 +240,13 @@ static_check() {
 # (script_tests_cap), past it the tests running changed scripts are dropped from
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
 # A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
-own_changed=0 script_cap="" script_capped=0 moved_to="" bound_off=0
+own_changed=0 script_cap="" script_capped=0 moved_to="" bound_off=0 moves_err=/dev/null
+# moves_why: importer-tests.mjs's first error line from `moves_err`, as ": <reason>", or nothing.
+moves_why() {
+  local why
+  [[ -s $moves_err ]] && why=$(head -n 1 "$moves_err") && [[ -n $why ]] || return 0
+  echo ": ${why#importer-tests: }"
+}
 changed_files() {
   local diff own f scripts script_tests importers
   diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
@@ -264,12 +270,14 @@ changed_files() {
   # The moved files' new paths, which over_cap's bound leaves whole (RISA-2597):
   # unreadable or none, the list as it is and no bound (`bound_off`), said on stderr
   # (RISA-2628: an empty list bounded a pure move unsaid).
+  # The module's own error line goes into the hook's, so one failure says so once (RISA-2640).
   if [[ -n $diff ]]; then
-    if ! own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff"); then
-      echo "The slice check couldn't read the slice's moves (importer-tests.mjs --moves failed), so it runs the tests of every changed file." >&2
+    moves_err=$(mktemp "${TMPDIR:-/tmp}/risa-moves.XXXXXX") || moves_err=/dev/null
+    if ! own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff" 2> "$moves_err"); then
+      echo "The slice check couldn't read the slice's moves (importer-tests.mjs --moves failed$(moves_why)), so it runs the tests of every changed file." >&2
     elif [[ $own != "$diff" ]]; then
-      if ! moved_to=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" --targets <<< "$diff") || [[ -z $moved_to ]]; then
-        echo "The slice check couldn't read the moved files' new paths (importer-tests.mjs --moves --targets failed or named none), so it runs the tests of every changed file, none left past the bound (RISA_IMPORTER_BOUND)." >&2
+      if ! moved_to=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" --targets <<< "$diff" 2> "$moves_err") || [[ -z $moved_to ]]; then
+        echo "The slice check couldn't read the moved files' new paths (importer-tests.mjs --moves --targets failed or named none$(moves_why)), so it runs the tests of every changed file, none left past the bound (RISA_IMPORTER_BOUND)." >&2
         moved_to="" bound_off=1
       else
         moved_to=$(paste -sd' ' - <<< "$moved_to")
@@ -278,6 +286,7 @@ changed_files() {
         diff=$own
       fi
     fi
+    [[ $moves_err == /dev/null ]] || rm -f "$moves_err"
   fi
   changed=() gone=() named=() script_mode="" unnamed=""
   while IFS= read -r f; do

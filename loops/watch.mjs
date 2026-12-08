@@ -24,6 +24,13 @@
 // branch tip is a parent of a merge commit on `prd/<topic>` is merged too (its branch
 // merged), idle by design: never nudged (RISA-2262).
 //
+// A fix round (RISA-2645): once a hand-off is acted on (raised or read with `--handoff`, or
+// the slice's branch merged into `prd/<topic>` at an earlier tip, sliceMergedAt), a newer
+// final one without a hand-off line of its own (a `Hand-off: slice <n>` line, isFinal, or a
+// SubagentHandback) is the resumed agent's interim stop, inferred final from the old check
+// record or commits: it isn't raised, and the slice reads as any active one. A new hand-off
+// line is raised as before.
+//
 // Headless slices (a live `slice-<topic>-<n>` record of session.sh --headless;
 // workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
 // and it is stopped only once its record has `ended`. A turn that ended without a
@@ -94,7 +101,7 @@ import { isMain } from "./is-main.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "./asks.mjs";
 import { readData, usualTime } from "./metrics.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
-import { readHandoff } from "./slice-handoff.mjs";
+import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "./workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { liveJobs } from "./dispatch/dispatch-stuck.ts";
@@ -180,6 +187,7 @@ const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
  *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
  *   `branchesMerged`: whether each slice's branch tip is merged into its PRD branch, by number;
+ *   `mergedAt`: when each slice's branch last merged into its PRD branch (ISO), by number;
  *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs);
  *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number
  */
@@ -192,6 +200,7 @@ export function watchFacts({
   handoffs = {},
   handoffsMerged = {},
   branchesMerged = {},
+  mergedAt = {},
   jobs = [],
   checks = {},
 }) {
@@ -263,6 +272,7 @@ export function watchFacts({
         : null,
       handoffMerged: handoffsMerged[n] === true,
       branchMerged: branchesMerged[n] === true,
+      mergedAt: mergedAt[n] ?? null,
       // The latest agent's first call: a restarted agent starts its own clocks.
       firstAt: firsts.length ? iso(Math.max(...firsts)) : null,
       startedAt: firsts.length ? iso(Math.min(...firsts)) : null,
@@ -393,7 +403,11 @@ export function decide({
       // branch merged. A fresh one is raised though its head is in: a no-op slice (RISA-2532).
       if (w.handoffMerged && (w.branchMerged || !fresh))
         return result("none", `hand-off of ${String(h.head ?? "?").slice(0, 7)} already merged`);
-      if (fresh)
+      // A fix round's interim stop (RISA-2645): newer than a hand-off acted on, no hand-off line.
+      const acted = Math.max(before ?? -Infinity, ms(w.mergedAt) ?? -Infinity);
+      const ownLine = h.via === "handback" || isFinal(h.text, w.n);
+      const interim = !ownLine && hAt !== null && hAt > acted && Number.isFinite(acted);
+      if (fresh && !interim)
         return {
           ...result("handoff", `its final hand-off is in (${h.at}): ${toolCmd.prd} watch --handoff ${w.n}`),
           handoffAt: h.at,
@@ -682,6 +696,38 @@ export function branchMergedInto(/** @type {string} */ dir, /** @type {string} *
 }
 
 /**
+ * When DIR's slice branch last merged into the topic's PRD branch (ms), or null: the newest
+ * merge commit on the PRD branch's first-parent chain naming, as a later parent, a commit
+ * on HEAD's first-parent chain (an earlier tip of the slice, before a fix round's merge and
+ * commits; RISA-2645). Reads the newest 200 of each. Null on any error.
+ */
+export function sliceMergedAt(/** @type {string} */ dir, /** @type {string} */ topic) {
+  try {
+    const git = (/** @type {string[]} */ args) =>
+      execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const chain = new Set(
+      git(["rev-list", "--first-parent", "-n", "200", "HEAD"]).split("\n").filter(Boolean),
+    );
+    const merges = git([
+      "log",
+      "--first-parent",
+      "--merges",
+      "-n",
+      "200",
+      "--format=%ct %P",
+      branchKinds().branch("prd", topic),
+    ]);
+    for (const l of merges.split("\n")) {
+      const [ct, , ...later] = l.trim().split(" ");
+      if (later.some((p) => chain.has(p))) return Number(ct) * 1000;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * DIR's HEAD and the commit its passing check record names (the first word of the
  * `*-checked` marker in its git dir, which `check` writes on a pass), each null when
  * unreadable (RISA-2557).
@@ -759,6 +805,8 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
   const handoffsMerged = {};
   /** @type {Record<string, boolean>} */
   const branchesMerged = {};
+  /** @type {Record<string, string>} */
+  const mergedAt = {};
   /** @type {Record<string, { head: string | null, checked: string | null }>} */
   const checks = {};
   for (const f of facts) {
@@ -769,6 +817,12 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     const head = n ? handoffs[n]?.head : null;
     if (n && handoffs[n]?.final === true && head) handoffsMerged[n] = mergedInto(f.dir, head, topic);
     if (n) branchesMerged[n] = branchMergedInto(f.dir, topic);
+    // Only read for a final hand-off with no line of its own (RISA-2645): a fix round's stop.
+    const h = n ? handoffs[n] : null;
+    if (n && h?.final === true && h.via !== "handback" && !isFinal(h.text, n)) {
+      const t = sliceMergedAt(f.dir, topic);
+      if (t !== null) mergedAt[n] = iso(t);
+    }
     if (n) checks[n] = checkedHeadOf(f.dir);
   }
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
@@ -788,6 +842,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     handoffs,
     handoffsMerged,
     branchesMerged,
+    mergedAt,
     jobs,
     checks,
   });
