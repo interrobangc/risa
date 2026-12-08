@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "./git-init.mjs";
 import {
-  branchMergedInto,
   decide,
   formatReading,
   nextState,
@@ -307,17 +306,17 @@ describe("a slice's branch merged (RISA-2262)", () => {
     gitInit(["-q", "-b", "prd/topic", dir]);
     git("commit", "-q", "--allow-empty", "-m", "chore: start");
     git("checkout", "-q", "-b", "slice/topic/4");
-    // Freshly cut: its tip is in the PRD branch, but nothing merged it.
-    expect(branchMergedInto(dir, "topic")).toBe(false);
+    // Freshly cut (not merged) is the RISA-2796 case below.
+    const merged = () => readBranchesMerged([{ n: "4", name: "topic-4", dir }], "topic").merged;
     git("commit", "-q", "--allow-empty", "-m", "feat: work");
-    expect(branchMergedInto(dir, "topic")).toBe(false);
+    expect(merged()).toEqual({ 4: false });
     git("checkout", "-q", "prd/topic");
     git("merge", "-q", "--no-ff", "-m", "merge slice 4", "slice/topic/4");
     git("checkout", "-q", "slice/topic/4");
-    expect(branchMergedInto(dir, "topic")).toBe(true);
+    expect(merged()).toEqual({ 4: true });
     // A fix's new commit is past the merge.
     git("commit", "-q", "--allow-empty", "-m", "fix: more");
-    expect(branchMergedInto(dir, "topic")).toBe(false);
+    expect(merged()).toEqual({ 4: false });
     // A slice cut at the PRD tip, that tip merged into another slice and that slice into
     // the PRD branch: the sync merge inside slice 5 isn't a merge of slice 6.
     git("checkout", "-q", "-b", "slice/topic/6", "prd/topic");
@@ -328,7 +327,7 @@ describe("a slice's branch merged (RISA-2262)", () => {
     git("commit", "-q", "--allow-empty", "-m", "chore: tip moves");
     git("merge", "-q", "--no-ff", "-m", "merge slice 5", "slice/topic/5");
     git("checkout", "-q", "slice/topic/6");
-    expect(branchMergedInto(dir, "topic")).toBe(false);
+    expect(merged()).toEqual({ 4: false });
   });
 });
 
