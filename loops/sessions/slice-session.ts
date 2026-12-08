@@ -231,15 +231,23 @@ const lastLine = (out: string) =>
       .at(-1) ?? ""
   ).replace(/^(?:headless|session\.sh):\s*/, "");
 
-/** The slice's model from DIR's plan: opus with no plan; a bad Model fails. */
-function planModel(worktree: string, topic: string, n: string) {
+/** The plans folder, relative to a checkout (`paths.plans`, read from DIR). */
+function plansFolder(dir: string) {
   const got = spawnSync("node", [join(HERE, "..", "config.mjs"), "get", "paths.plans"], {
-    cwd: worktree,
+    cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
-  const plans = (got.status === 0 && got.stdout.trim()) || "plans";
-  const plan = join(worktree, plans, `${topic}-plan.md`);
+  return (got.status === 0 && got.stdout.trim()) || "plans";
+}
+
+/** The slice's model from DIR's plan: opus with no plan; a bad Model fails. */
+function planModel(worktree: string, topic: string, n: string) {
+  return planFileModel(join(worktree, plansFolder(worktree), `${topic}-plan.md`), n);
+}
+
+/** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
+function planFileModel(plan: string, n: string) {
   if (!existsSync(plan)) return "opus";
   const r = spawnSync("node", [join(HERE, "..", "slice-fields.mjs"), n, plan, "--get", "model"], {
     encoding: "utf8",
@@ -413,6 +421,25 @@ function restart(topic: string, n: string) {
   return start(topic, n, { continuing: true, brief: null });
 }
 
+/**
+ * Slice N's plan model as PRD holds it: the slice worktree's plan, else PRD's checkout's,
+ * else the plan file on the branch itself (the main checkout, on the trunk, has none).
+ */
+function prdPlanModel(w: ReturnType<typeof where>, prd: string, topic: string, n: string) {
+  const dir = existsSync(w.worktree) ? w.worktree : checkedOutAt(w.main, prd);
+  if (dir) return planModel(dir, topic, n);
+  const text = gitOr(w.main, "show", `${prd}:${plansFolder(w.main)}/${topic}-plan.md`);
+  if (text === null) return "opus";
+  const tmp = mkdtempSync(join(tmpdir(), "risa-redo-plan-"));
+  try {
+    const plan = join(tmp, "plan.md");
+    writeFileSync(plan, `${text}\n`);
+    return planFileModel(plan, n);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 /** A rerun with nothing to do: an Opus slice, or one already rerun (exit 3). */
 class NothingToRerun extends Error {}
 
@@ -465,6 +492,14 @@ function revertMerges(main: string, topic: string, n: string, prd: string, trunk
     .filter((l) => mergedSlices([l.slice(41)], topic).has(Number(n)))
     .map((l) => l.slice(0, 40));
   if (!shas.length) return null;
+  // A rerun cut short after its revert commit: that commit already covers every merge.
+  const subject = `revert(${topic}): slice ${n} reruns on opus`;
+  const done = git(main, "log", "--first-parent", "--format=%H %s", base ? `${base}..${prd}` : prd)
+    .split("\n")
+    .find((l) => l.slice(41) === subject)
+    ?.slice(0, 40);
+  if (done && shas.every((sha) => gitOr(main, "merge-base", "--is-ancestor", sha, done) !== null))
+    return done;
   let dir = checkedOutAt(main, prd);
   let made: string | null = null;
   if (dir) {
@@ -479,14 +514,17 @@ function revertMerges(main: string, topic: string, n: string, prd: string, trunk
     try {
       for (const sha of shas) git(dir, "revert", "--no-edit", "--no-commit", "-m", "1", sha);
     } catch (e) {
-      gitOr(dir, "reset", "-q", "--merge", "HEAD");
-      throw new Failure(`reverting slice ${n}'s merges on ${prd}: ${(e as Error).message}`);
+      const reset = gitOr(dir, "reset", "-q", "--merge", "HEAD") === null;
+      throw new Failure(
+        `reverting slice ${n}'s merges on ${prd}: ${(e as Error).message}${reset ? `; the reset after it failed too: ${dir} holds a half-done revert` : ""}`,
+      );
     }
-    git(dir, "commit", "-q", "--no-verify", "-m", `revert(${topic}): slice ${n} reruns on opus`);
+    git(dir, "commit", "-q", "--no-verify", "-m", subject);
     return git(dir, "rev-parse", "HEAD");
   } finally {
     if (made) {
-      gitOr(main, "worktree", "remove", "--force", dir);
+      if (gitOr(main, "worktree", "remove", "--force", dir) === null)
+        warn(`couldn't remove the throwaway worktree ${dir}: git worktree prune drops it`);
       rmSync(made, { recursive: true, force: true });
     }
   }
@@ -502,12 +540,12 @@ export function redo(topic: string, n: string, why: string) {
     throw new Failure(`rerun reason "${why ?? ""}": one of ${REDO_WHYS.join(", ")}`);
   if (redoModel(w.main, topic, n))
     throw new NothingToRerun(`slice ${n} of ${topic} has already rerun on opus: nothing to rerun`);
-  const planned = planModel(existsSync(w.worktree) ? w.worktree : w.main, topic, n);
-  if (!/sonnet/i.test(planned))
-    throw new NothingToRerun(`slice ${n} of ${topic} runs on ${planned}: nothing to rerun`);
   const branches = branchKinds();
   const slice = branches.branch("slice", topic, n);
   const prd = branches.branch("prd", topic);
+  const planned = prdPlanModel(w, prd, topic, n);
+  if (!/sonnet/i.test(planned))
+    throw new NothingToRerun(`slice ${n} of ${topic} runs on ${planned}: nothing to rerun`);
   const tag = `sonnet-attempt/${topic}/${n}`;
   stopHeadless(w);
   // The Sonnet attempt, uncommitted work included, kept under the tag.
@@ -530,12 +568,13 @@ export function redo(topic: string, n: string, why: string) {
   }
   const reverted = revertMerges(w.main, topic, n, prd, branches.trunk);
   if (existsSync(w.worktree)) git(w.main, "worktree", "remove", "--force", w.worktree);
-  gitOr(w.main, "worktree", "prune");
+  if (gitOr(w.main, "worktree", "prune") === null) warn("git worktree prune failed: run it by hand");
   if (tip) git(w.main, "branch", "-D", slice);
+  const kept = tip ?? gitOr(w.main, "rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`);
   recordRedo(w.main, topic, n, why);
   return [
     `slice ${n} of ${topic} reruns on opus (${why})`,
-    tip ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
+    kept ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
     ...(reverted ? [`its merges are reverted on ${prd} (${reverted.slice(0, 7)})`] : []),
     `start it fresh: ${toolCommands().prd} slice ${topic} ${n}`,
   ].join("; ");

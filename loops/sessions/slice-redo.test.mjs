@@ -1,7 +1,15 @@
 // The rerun log (slice-redo.ts) and slice-session.ts redo in a throwaway repo: a plan with
 // Sonnet and Opus slices, slice worktrees cut from prd/t, and a stub claude standing in for
 // the headless session runner (it logs each call, so the stop shows).
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../config-fixture.mjs";
@@ -33,6 +41,15 @@ describe("the rerun log", () => {
     expect(lines[0]).toMatchObject({ slice: 2, from: "sonnet", to: "opus", why: "check-failed-twice" });
     expect(lines[0].tokens).toBe(Math.round(weightedTokens(rows[0])));
     expect(lines[1]).toMatchObject({ slice: 3, why: "code-blocker", tokens: 0 });
+    // A torn line is skipped and named on stderr.
+    appendFileSync(redoPath(main, "t", env), '{"slice": 4, "fro\n');
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(redoCount(main, "t", env)).toBe(2);
+      expect(String(err.mock.calls[0]?.[0])).toContain("redo.jsonl:3");
+    } finally {
+      err.mockRestore();
+    }
   });
 
   it("a line's tokens sum only the Sonnet rows assigned to that slice", () => {
@@ -68,6 +85,10 @@ Stack: no · Reads: none · Tests: unit
 ## Slice 4: Fourth
 
 Stack: no · Reads: none · Tests: unit · Model: sonnet
+
+## Slice 5: Fifth
+
+Stack: no · Reads: none · Tests: unit · Model: sonnet
 `;
 
 // The stub claude: logs its arguments; `stop` succeeds.
@@ -77,6 +98,7 @@ require("fs").appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv
 
 describe("slice-session.ts redo", () => {
   /** @type {string} */ let main;
+  /** @type {string} */ let prdDir;
   /** @type {string} */ let calls;
   /** @type {NodeJS.ProcessEnv} */ let env;
   const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => {
@@ -94,7 +116,7 @@ describe("slice-session.ts redo", () => {
       [
         "--input-type=module",
         "-e",
-        `import { modelOf } from ${JSON.stringify(LAUNCHER)}; console.log(modelOf(${JSON.stringify(main)}, ${JSON.stringify(main)}, "t", "${n}"));`,
+        `import { modelOf } from ${JSON.stringify(LAUNCHER)}; console.log(modelOf(${JSON.stringify(main)}, ${JSON.stringify(prdDir)}, "t", "${n}"));`,
       ],
       { cwd: main, env, encoding: "utf8" },
     ).stdout.trim();
@@ -135,11 +157,13 @@ describe("slice-session.ts redo", () => {
     writeFileSync(join(main, "base.txt"), "base\n");
     git(main, "add", ".");
     git(main, "commit", "-q", "-m", "chore: init");
-    git(main, "checkout", "-q", "-b", "prd/t");
-    mkdirSync(join(main, "plans"));
-    writeFileSync(join(main, "plans/t-plan.md"), PLAN);
-    git(main, "add", ".");
-    git(main, "commit", "-q", "-m", "docs(t): plan");
+    // The main checkout stays on the trunk; prd/t is the orchestrator's worktree's.
+    prdDir = join(main, ".loops", "t");
+    git(main, "worktree", "add", "-q", "-b", "prd/t", prdDir, "dev");
+    mkdirSync(join(prdDir, "plans"));
+    writeFileSync(join(prdDir, "plans/t-plan.md"), PLAN);
+    git(prdDir, "add", ".");
+    git(prdDir, "commit", "-q", "-m", "docs(t): plan");
   });
 
   it("on a sonnet slice keeps its work under the tag, removes worktree and branch, and modelOf turns opus", () => {
@@ -175,16 +199,16 @@ describe("slice-session.ts redo", () => {
     writeFileSync(join(wt, "four.txt"), "four\n");
     git(wt, "add", "four.txt");
     git(wt, "commit", "-q", "-m", "feat(t): four");
-    git(main, "merge", "-q", "--no-ff", "-m", "feat(t): adds four (slice 4, RISA-1)", "slice/t/4");
+    git(prdDir, "merge", "-q", "--no-ff", "-m", "feat(t): adds four (slice 4, RISA-1)", "slice/t/4");
     writeFileSync(join(wt, "four.txt"), "four, fixed\n");
     git(wt, "commit", "-q", "-am", "fix(t): four");
-    git(main, "merge", "-q", "--no-ff", "-m", "fix(t): four fixed (slice 4, RISA-1)", "slice/t/4");
-    const before = git(main, "rev-parse", "HEAD");
+    git(prdDir, "merge", "-q", "--no-ff", "-m", "fix(t): four fixed (slice 4, RISA-1)", "slice/t/4");
+    const before = git(prdDir, "rev-parse", "HEAD");
     const r = launcher(["redo", "t", "4", "code-blocker"]);
     expect(r.status, r.out).toBe(0);
     expect(git(main, "rev-list", `${before}..prd/t`).split("\n")).toHaveLength(1);
     expect(git(main, "log", "-1", "--format=%s", "prd/t")).toBe("revert(t): slice 4 reruns on opus");
-    expect(existsSync(join(main, "four.txt"))).toBe(false);
+    expect(existsSync(join(prdDir, "four.txt"))).toBe(false);
     expect(git(main, "diff", "--stat", "dev", "prd/t", "--", ".", ":!plans")).toBe("");
     expect(git(main, "show", "sonnet-attempt/t/4:four.txt")).toBe("four, fixed");
     expect(existsSync(wt)).toBe(false);
@@ -202,5 +226,28 @@ describe("slice-session.ts redo", () => {
     expect(git(main, "rev-parse", "prd/t")).toBe(before.head);
     expect(readFileSync(join(wt, "three.txt"), "utf8")).toBe("three\n");
     expect(modelOf("3")).toBe("opus");
+  });
+
+  // Run last: it removes prd/t's worktree.
+  it("a rerun cut short after its revert, worktree and branch gone, finishes on a retry with no second revert", () => {
+    const wt = cut("5");
+    writeFileSync(join(wt, "five.txt"), "five\n");
+    git(wt, "add", "five.txt");
+    git(wt, "commit", "-q", "-m", "feat(t): five");
+    git(prdDir, "merge", "-q", "--no-ff", "-m", "feat(t): adds five (slice 5, RISA-1)", "slice/t/5");
+    expect(launcher(["redo", "t", "5", "code-blocker"]).status).toBe(0);
+    // The crash: no record written; and prd/t is checked out nowhere, so the plan is the branch's.
+    const log = redoPath(main, "t", env);
+    const kept = readFileSync(log, "utf8")
+      .split("\n")
+      .filter((l) => l && JSON.parse(l).slice !== 5);
+    writeFileSync(log, `${kept.join("\n")}\n`);
+    git(main, "worktree", "remove", "--force", prdDir);
+    const head = git(main, "rev-parse", "prd/t");
+    const r = launcher(["redo", "t", "5", "code-blocker"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("sonnet-attempt/t/5");
+    expect(git(main, "rev-parse", "prd/t")).toBe(head);
+    expect(redoModel(main, "t", 5, env)).toBe("opus");
   });
 });
