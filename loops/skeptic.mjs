@@ -223,9 +223,10 @@ function codePart(opts, config) {
   );
   const diffStat = base == null ? null : gitOut(repo, "diff", "--stat", `${base}...${opts.tip}`);
   if (diffStat == null) fail(`can't read git diff --stat ${trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
-  // The merges' subjects pick the slices the brief inlines (RISA-2808); none read, all.
+  // The merges' subjects pick the slices the brief inlines (RISA-2808); null when git
+  // can't read them, and the brief says so.
   const merges = gitOut(repo, "log", "--merges", "--format=%s", `${base}..${opts.tip}`);
-  const mergeSubjects = merges == null ? [] : merges.split("\n").filter(Boolean);
+  const mergeSubjects = merges == null ? null : merges.split("\n").filter(Boolean);
   return { tip: opts.tip, round: Number(opts.round), diffStat, mergeSubjects };
 }
 
