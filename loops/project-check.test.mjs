@@ -11,11 +11,11 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { loadConfig } from "./config.mjs";
-import { projectProblems, sharedNameProblems } from "./project-check.mjs";
+import { pinGolden, projectProblems, sharedNameProblems } from "./project-check.mjs";
 import { renderPrompts } from "./prompt-render.mjs";
 import { readRules } from "./skeptics.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const tmp = realpathSync(tempDir("project-check-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -132,6 +132,38 @@ describe("the project-data check", () => {
         "(after a deliberate prompt change: project-check.mjs --write-golden, then review its diff)",
     ]);
   }, 60_000);
+});
+
+describe("the pin bump's golden (--pin-golden, RISA-2566)", () => {
+  it("rewrites a stale golden from this release's render and names it", () => {
+    const golden = "tools/prompt-golden.txt";
+    const main = repo({
+      "risa.json": withPaths({ promptGolden: golden }),
+      [golden]: "the old release's prompts\n",
+    });
+    const loaded = loadConfig({ path: join(main, "risa.json") });
+    const line = pinGolden({ ...loaded, render });
+    expect(readFileSync(join(main, golden), "utf8")).toBe(render(join(main, "risa.json")));
+    expect(line).toContain(golden);
+    expect(problems(main)).toEqual([]);
+  }, 60_000);
+
+  it("leaves a project with no golden untouched, silently, from the command too", () => {
+    const main = repo();
+    const before = execFileSync("git", ["status", "--porcelain"], { cwd: main, encoding: "utf8" });
+    expect(pinGolden({ ...loadConfig({ path: join(main, "risa.json") }), render })).toBeNull();
+    const r = runGroup(
+      process.execPath,
+      [fileURLToPath(new URL("./project-check.mjs", import.meta.url)), "--pin-golden"],
+      {
+        cwd: main,
+        env: { ...process.env, RISA_CONFIG: join(main, "risa.json") },
+        encoding: "utf8",
+      },
+    );
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: main, encoding: "utf8" })).toBe(before);
+  });
 });
 
 describe("the project-data check on a preferences doc the planning store holds", () => {

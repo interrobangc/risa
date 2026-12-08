@@ -62,6 +62,10 @@ const facts = (more = {}) => ({
   asks: {},
   ...more,
 });
+/** A slice whose session ended a minute before NOW while rotating: inside its grace, no step. */
+const rotatingNow = (/** @type {number} */ now) => ({
+  session: { live: false, started: at(0), rotating: new Date(now - MIN).toISOString() },
+});
 const kinds = (/** @type {any[]} */ steps) => steps.map((s) => s.kind);
 const apply = (/** @type {any} */ w, /** @type {any} */ step, result = {}, m = 10) =>
   applyResult(w, step, result, T0 + m * MIN);
@@ -235,8 +239,9 @@ describe("each case of the exception list is raised", () => {
   });
 
   it("unrecognised: a wave with nothing running and no step for two hours", () => {
-    expect(raised(nextSteps(wave([1]), facts({ now: T0 + STUCK_MS })))).toEqual(["unrecognised"]);
-    expect(nextSteps(wave([1]), facts({ now: T0 + STUCK_MS - MIN }))).toEqual([]);
+    const quiet = (/** @type {number} */ now) => facts({ now, slices: { 1: rotatingNow(now) } });
+    expect(raised(nextSteps(wave([1]), quiet(T0 + STUCK_MS)))).toEqual(["unrecognised"]);
+    expect(nextSteps(wave([1]), quiet(T0 + STUCK_MS - MIN))).toEqual([]);
   });
 
   it("EXCEPTIONS holds every case of the PRD's table, each with a brief", () => {
@@ -423,20 +428,20 @@ describe("stalled, once per watch action", () => {
     expect(only(w, restart)).toMatchObject({ kind: "raise", case: "stalled" });
   });
 
-  it("an ended session marked rotating five minutes ago is not stalled, twenty minutes ago is", () => {
+  it("an ended session marked rotating five minutes ago is left, twenty minutes ago is restarted", () => {
     const rotating = (/** @type {number} */ m) =>
       facts({
         now: T0 + 30 * MIN,
         slices: { 1: { session: { live: false, started: at(0), rotating: at(30 - m) } } },
       });
     expect(nextSteps(wave([1]), rotating(5))).toEqual([]);
-    expect(only(wave([1]), rotating(20))).toMatchObject({ kind: "raise", case: "stalled" });
+    expect(only(wave([1]), rotating(20))).toMatchObject({ kind: "restart", slice: 1, dead: true });
   });
 });
 
 describe("the stuck rule", () => {
   it("raises only with no session live, no job live, no ask open and no slice limited", () => {
-    const quiet = facts({ now: T0 + STUCK_MS });
+    const quiet = facts({ now: T0 + STUCK_MS, slices: { 1: rotatingNow(T0 + STUCK_MS) } });
     expect(only(wave([1]), quiet)).toMatchObject({ kind: "raise", case: "unrecognised" });
     expect(
       nextSteps(wave([1]), { ...quiet, slices: { 1: { session: { live: true, started: at(0) } } } }),
@@ -813,7 +818,7 @@ describe("Codex's fixes to wave 1", () => {
 
   it("dropping a slice already merged into the topic branch hands the wave back, never lands it (RISA-2070)", () => {
     let w = wave([1, 2]);
-    const f = facts({ slices: { 1: ready("a1") } });
+    const f = facts({ slices: { 1: ready("a1"), 2: { session: { live: true, started: at(0) } } } });
     w = apply(w, only(w, f), { sha: "m1" });
     expect(w.slices[0]).toMatchObject({ state: "merged", mergeSha: "m1" });
     w = structuredClone(w);
@@ -849,7 +854,7 @@ describe("Codex's fixes to wave 1", () => {
 
   it("dropping a slice never merged lets the wave go on without a hand-back", () => {
     let w = wave([1, 2]);
-    const f = facts({ slices: { 1: ready("a1") } });
+    const f = facts({ slices: { 1: ready("a1"), 2: { session: { live: true, started: at(0) } } } });
     w = structuredClone(apply(w, only(w, f), { sha: "m1" }));
     w.exceptions.push({ id: "e1", case: "stalled", slice: 2, state: "open", wakes: [], tries: 0 });
     w = apply(w, { kind: "resolve", exception: "e1", by: "drop" }, {}, 12);

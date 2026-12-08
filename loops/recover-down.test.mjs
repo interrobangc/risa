@@ -21,6 +21,7 @@ import {
   useRecoverRepo,
 } from "./recover-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 describe("down and recover", () => {
   useRecoverRepo();
@@ -281,6 +282,18 @@ describe("down and recover with the dispatcher", () => {
     writeFileSync(lock(), `${pid}\n`);
     return pid;
   };
+  /**
+   * The stale lock the reopen starts from: a dispatcher pid that is gone (a shell
+   * that has exited and been reaped). Laid by the reopen test itself, not left by the
+   * down test before it: a quarantine of that test (RISA-2539, RISA-2600) skipped it
+   * and took this one's lock away.
+   */
+  const staleLock = () => {
+    const r = runGroup("bash", ["-c", "echo $$"], { encoding: "utf8" });
+    const pid = Number(String(r.stdout).trim());
+    if (r.status !== 0 || !pid) throw new Error(`no pid for the stale lock: ${r.stderr}`);
+    writeFileSync(lock(), `${pid}\n`);
+  };
   const gone = (/** @type {number} */ pid) => {
     try {
       process.kill(pid, 0);
@@ -308,6 +321,7 @@ describe("down and recover with the dispatcher", () => {
   it(
     "recover clears the stale lock, reopens it in a background tab, waits for its lock, then opens the agent",
     () => {
+      staleLock();
       const out = okRecover([]);
       expect(out).toMatch(/• cleared stale lock \.loops\/\.dispatch\.lock/);
       expect(out).toMatch(

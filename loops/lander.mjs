@@ -480,7 +480,18 @@ export const HANDLERS = {
     }
     return {};
   },
-  raise: () => ({}),
+  // A held raise tells the coordinator loudly (RISA-2556, RISA-2230): no model is woken for it.
+  raise(step, { topic, deps, wave }) {
+    if (!step.tell) return {};
+    const id = `e${wave.nextException}`;
+    const text = `${step.tell}. Held: no model is woken for it until a person acts: \`risa lander resolve ${topic} ${id} --by drop\`${step.slice != null ? "" : " (on a slice's exception)"}, --by pass or --by retry, or \`risa lander back ${topic} --why "<text>"\`.`;
+    const r = deps.run(["message", deps.project, text, "--to", "coordinator"]);
+    if (r.status !== 0)
+      throw new Error(
+        `risa message --to coordinator exited ${r.status}: ${String(r.stderr).trim().split("\n")[0]}`,
+      );
+    return {};
+  },
   "force-back": () => ({}),
   stop(step, { deps }) {
     for (const id of step.ids ?? [])

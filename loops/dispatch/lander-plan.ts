@@ -105,6 +105,7 @@ export function newWave({
       head: null,
       mergeSha: null,
       restartAt: null,
+      deadRestartAt: null,
       limited: false,
       limitedRestarted: false,
       passed: {},
@@ -207,6 +208,41 @@ function raise(name: string, slice: number | null, evidence: any, more: Record<s
   return { kind: "raise", case: name, slice, evidence, ...more };
 }
 
+/**
+ * Whether the latest `unrecognised` exception of the wave was followed by no step: only raises,
+ * wakes, resolves and stops since it. A second `unrecognised` then is held (no wake) and told to
+ * the coordinator (RISA-2556): a model woken again would close it again with nothing moved.
+ */
+function unrecognisedAgain(wave: Wave) {
+  const prev = [...wave.exceptions].reverse().find((e: any) => e.case === "unrecognised");
+  if (!prev || prev.state !== "closed") return false;
+  const quiet = ["raise", "wake", "resolve", "stop"];
+  return !wave.lines.some((l: any) => l.at >= prev.at && !quiet.includes(l.step));
+}
+
+/** A held raise: no wake starts for it, and its raise tells the coordinator TELL. */
+const held = (wave: Wave, tell: string) => ({
+  held: true,
+  tell: `the ${wave.topic} lander, wave ${wave.wave}: ${tell}`,
+});
+
+/**
+ * Whether slice F's session is dead: no live session and not rotating inside the grace. A
+ * session not there yet (no record since the wave's start, or only one older than the slice's
+ * last restart) gets the grace to appear.
+ */
+function sessionDead(wave: Wave, slice: any, f: any, now: number) {
+  const s = f.session;
+  if (s?.live) return false;
+  const rotating = ms(s?.rotating);
+  if (rotating != null && now - rotating < ROTATING_GRACE_MS) return false;
+  const restart = ms(slice.restartAt);
+  const before = restart != null && (ms(s?.started) ?? -Infinity) < restart;
+  if (s && !before) return true;
+  const since = Math.max(ms(wave.startedAt) ?? 0, restart ?? 0);
+  return now - since >= ROTATING_GRACE_MS;
+}
+
 /** Whether the wave has an exception of NAME on SLICE with KEY, open (or, with any, closed too). */
 const raisedBefore = (wave: Wave, name: string, slice: number | null, key: string) =>
   wave.exceptions.some((e: any) => e.case === name && e.slice === slice && e.key === key);
@@ -266,24 +302,30 @@ function slicePath(wave: Wave, slice: any, facts: Facts): { steps?: Step[]; read
   const h = f.handoff;
   const fresh = h && h.final && later(h.at, slice.restartAt) && later(h.at, f.session?.started);
   if (!fresh) {
-    let key = null;
-    if (f.watch?.action) key = `${f.watch.action}@${f.watch.since ?? ""}`;
-    else if (f.session && !f.session.live) {
-      const rotating = ms(f.session.rotating);
-      if (rotating == null || facts.now - rotating >= ROTATING_GRACE_MS)
-        key = `ended@${f.session.started ?? ""}`;
+    const dead = sessionDead(wave, slice, f, facts.now);
+    // A watch restart on a slice with no live session (a lost hand-off, `handoff-missing`,
+    // included) takes the dead slice's way below: code restarts it once it reads dead (a
+    // restarted one gets its grace first), no model is woken for it (RISA-2556).
+    if (f.watch?.action && !(f.watch.action === "restart" && !f.session?.live)) {
+      const key = `${f.watch.action}@${f.watch.since ?? ""}`;
+      if (raisedBefore(wave, "stalled", n, key)) return none;
+      return { steps: [raise("stalled", n, `the watch: ${f.watch.action}`, { key })] };
     }
-    if (!key || raisedBefore(wave, "stalled", n, key)) return none;
-    return {
-      steps: [
-        raise(
-          "stalled",
-          n,
-          f.watch?.action ? `the watch: ${f.watch.action}` : "the session ended with no final hand-off",
-          { key },
-        ),
-      ],
-    };
+    if (!dead) return none;
+    // While the drain says draining or limited it ends headless slices on purpose and nothing
+    // opens a claude: no restart, and a slice it ended isn't counted dead (its code restart
+    // is given back); once the drain lifts the rule below applies.
+    if (drained(facts))
+      return slice.deadRestartAt
+        ? { steps: [{ kind: "restart", slice: n, record: true, drained: true }] }
+        : none;
+    // A dead slice (no live session, no final hand-off) is restarted once by code (RISA-2556);
+    // dead again after that, it is held and the coordinator told: no model is woken for it.
+    if (!slice.deadRestartAt) return { steps: [{ kind: "restart", slice: n, dead: true }] };
+    const key = `dead@${slice.deadRestartAt}`;
+    if (raisedBefore(wave, "stalled", n, key)) return none;
+    const why = `slice ${n} has no live session and no final hand-off again after the lander restarted it`;
+    return { steps: [raise("stalled", n, why, { key, ...held(wave, why) })] };
   }
   const head = h.head;
   if (f.tip != null && head !== f.tip) {
@@ -343,6 +385,8 @@ function exceptionSteps(wave: Wave, facts: Facts) {
       if (!ask || ask.open !== false) continue;
       answered = ex.ask;
     }
+    // A held exception wakes no model: a person resolves it (RISA-2556).
+    if (ex.held) continue;
     const last = lastWake(ex);
     if (!answered && last && agentLive(facts, last) && !wave.stopped.includes(last)) continue;
     if ((!answered && ex.tries >= WAKE_TRIES) || wakes >= WAKE_CAP) {
@@ -598,6 +642,19 @@ export function nextSteps(wave: Wave, facts: Facts): Step[] {
     if (!raisedBefore(wave, "unrecognised", null, key))
       steps.push(raise("unrecognised", null, "no step for two hours with nothing running", { key }));
   }
+  // An `unrecognised` raised again with no step since the last one is held, the coordinator told.
+  if (unrecognisedAgain(wave))
+    return steps.map((s) =>
+      s.kind === "raise" && s.case === "unrecognised" && !s.held
+        ? {
+            ...s,
+            ...held(
+              wave,
+              `unrecognised raised again with no step since the last one (${typeof s.evidence === "string" ? s.evidence : JSON.stringify(s.evidence)})`,
+            ),
+          }
+        : s,
+    );
   return steps;
 }
 
@@ -606,6 +663,8 @@ function stuck(wave: Wave, facts: Facts) {
   if (facts.now - (ms(wave.lastStepAt) ?? facts.now) < STUCK_MS) return false;
   // A wave waiting through a drain (no wake or review agent starts) isn't stuck.
   if (drained(facts)) return false;
+  // A held exception waits for a person: the wave isn't raised again meanwhile.
+  if (openOf(wave).some((e: any) => e.held)) return false;
   const working = wave.slices.filter((s: any) => !["done", "dropped"].includes(s.state));
   if (working.some((s: any) => sliceFacts(facts, s.n).session?.live)) return false;
   if (working.some((s: any) => s.limited || sliceFacts(facts, s.n).limitMark)) return false;
@@ -664,12 +723,16 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
       if (step.limited) {
         slice.limited = true;
         said = "limited: waits for the reset";
+      } else if (step.drained) {
+        slice.deadRestartAt = null;
+        said = "ended by the drain: not counted dead";
       } else {
         if (slice.limited) slice.limitedRestarted = true;
         slice.limited = false;
         slice.restartAt = at;
+        if (step.dead) slice.deadRestartAt = at;
         slice.passed = {};
-        said = "restarted";
+        said = step.dead ? "restarted: no live session and no final hand-off" : "restarted";
       }
       break;
     case "review":
@@ -710,10 +773,11 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
           evidence: step.evidence,
           key: step.key ?? null,
           head: step.head,
+          held: step.held === true,
         },
         at,
       );
-      said = `${step.case} ${ex.id}`;
+      said = `${step.case} ${ex.id}${ex.held ? "; held: the coordinator told" : ""}`;
       if (step.key === AFTER_LAND_BACK && w.backAsked) {
         w.backAsked = null;
         said += "; the wave landed: the hand-back asked for is dropped";
@@ -832,6 +896,7 @@ function open(w: Wave, e: Record<string, any>, at: string) {
     evidence: e.evidence ?? null,
     key: e.key ?? null,
     head: e.head ?? null,
+    ...(e.held ? { held: true } : {}),
     at,
     state: "open",
     wakes: [],
@@ -843,6 +908,14 @@ function open(w: Wave, e: Record<string, any>, at: string) {
   return ex;
 }
 
+/**
+ * A pass or retry on a dead slice's held stall: the slice may be restarted by code once more, so
+ * the plan reads a changed slice, never the wave as it was.
+ */
+function deadMovesOn(ex: any, slice: any) {
+  if (slice && ex.case === "stalled" && String(ex.key ?? "").startsWith("dead@")) slice.deadRestartAt = null;
+}
+
 /** A wake's resolve on W; returns the step line's result. */
 function resolve(w: Wave, step: Step, at: string) {
   if (FINAL.includes(w.state) || w.backAsked)
@@ -851,6 +924,8 @@ function resolve(w: Wave, step: Step, at: string) {
   if (!ex || ex.state !== "open") throw new Error(`no open exception ${step.exception}`);
   const slice = ex.slice == null ? null : w.slices.find((s: any) => s.n === ex.slice);
   const head = step.head ?? ex.evidence?.head ?? ex.head ?? null;
+  // A drop with no slice would close the exception and leave the wave as it was (RISA-2556).
+  if (step.by === "drop" && !slice) throw new Error(`${ex.id} names no slice: nothing to drop`);
   const close = () => {
     ex.state = "closed";
     ex.by = step.by;
@@ -859,6 +934,7 @@ function resolve(w: Wave, step: Step, at: string) {
   switch (step.by) {
     case "pass":
       close();
+      deadMovesOn(ex, slice);
       if (slice && head) {
         if (ex.case === "red-check" || ex.case === "time-gate") slice.passed.check = head;
         if (ex.case === "judgment-path") slice.passed.judgment = head;
@@ -868,6 +944,7 @@ function resolve(w: Wave, step: Step, at: string) {
       break;
     case "retry":
       close();
+      deadMovesOn(ex, slice);
       if (slice) {
         slice.reviewSince = at;
         slice.reviewEnds = 0;
