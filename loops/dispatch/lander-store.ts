@@ -10,8 +10,8 @@
 //   writeMarker, readMarker, listMarkers, clearMarker   <lander dir>/<topic>.json
 //   withLock(topic, fn, { waitMs })   FN under the topic's lock; LockBusy when a live process holds it
 //
-// The hub calls are hub-kinds.mjs's: a down hub throws HubDown, with no fallback. OPTS inject
-// the hub call, the logger, the cache folder, the clock and the env (hub-kinds.mjs's).
+// The hub calls are store/hub-kinds.ts's: a down hub throws HubDown, with no fallback. OPTS inject
+// the hub call, the logger, the cache folder, the clock and the env (store/hub-kinds.ts's).
 // The lander folder is RISA_LANDER_DIR, else the main checkout's .loops/.lander, found from
 // the git common dir whichever worktree the command runs in.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -25,7 +25,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { listHubRecords, putHubRecord } from "../hub-kinds.mjs";
+import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { thisMachine } from "../live-backend.mjs";
 import { lockHolder, releaseLock, takeLock } from "../state-tender.mjs";
 
@@ -51,7 +51,7 @@ export class LockBusy extends Error {
   }
 }
 
-export type HubOpts = import("../hub-kinds.mjs").HubKindOpts;
+export type HubOpts = import("../store/hub-kinds.ts").HubKindOpts;
 
 const waveKey = (project: string, topic: string) => `${project}/${topic}`;
 const backKey = (project: string, topic: string) => `${project}/${topic}/back`;

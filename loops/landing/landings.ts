@@ -26,10 +26,10 @@ import {
   landingsPath,
   listLandings,
   writeLanding,
-} from "../backlog/landing-home.mjs";
-import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
-import { ConfigError, checkoutRoot, configPath, loadConfig, storeNameOf } from "./config.mjs";
-import { MachineConfigError, configFor, mainOf } from "./machine.mjs";
+} from "../../backlog/landing-home.mjs";
+import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
+import { ConfigError, checkoutRoot, configPath, loadConfig, storeNameOf } from "../config.mjs";
+import { MachineConfigError, configFor, mainOf } from "../machine.mjs";
 
 const USAGE =
   "usage: risa landings list [--json] [--project <name>] [--limit <n>] [--no-fetch] | show <name> [--json] [--project <name>] | write --name <stem> --from <file> | append <name> --text <line>";
@@ -51,8 +51,8 @@ export const NO_STORE_WRITE = 3;
 
 /** A command this module refuses: exit CODE (1, or NO_STORE_WRITE). */
 export class LandingsExit extends Error {
-  /** @param {string} message @param {number} [code] */
-  constructor(message, code = 1) {
+  declare code: number;
+  constructor(message: string, code = 1) {
     super(message);
     this.name = "LandingsExit";
     this.code = code;
@@ -64,13 +64,13 @@ export class LandingsExit extends Error {
  * name or config name; one the store holds but this machine doesn't is read by its
  * store name), else RISA_CONFIG's, else CWD's checkout's. FETCH false reads the store's
  * file list from the last fetched copy (--no-fetch).
- * @param {string | undefined} project
- * @param {Record<string, string | undefined>} env
- * @param {string} cwd
- * @param {boolean} fetch
- * @returns {Record<string, any>}
  */
-function configOf(project, env, cwd, fetch) {
+function configOf(
+  project: string | undefined,
+  env: Record<string, string | undefined>,
+  cwd: string,
+  fetch: boolean,
+): Record<string, any> {
   if (project !== undefined) {
     const known = storeProjects({ env });
     const hit = known.find((p) => storeNameOf(p.config) === project) ?? known.find((p) => p.name === project);
@@ -88,33 +88,34 @@ function configOf(project, env, cwd, fetch) {
 
 /**
  * Runs one `risa landings` command. Throws a LandingsExit (its code), a LandingRefusal,
- * StoreError, ConfigError or MachineConfigError; the CLI exits 1 on the others.
- * @param {string[]} argv the arguments after `landings`
- * @param {{ env?: Record<string, string | undefined>, cwd?: string,
- *   out?: (text: string) => void, log?: (line: string) => void }} [io]
+ * StoreError, ConfigError or MachineConfigError; the CLI exits 1 on the others. ARGV is
+ * the arguments after `landings`.
  */
 export function landings(
-  argv,
+  argv: string[],
   {
     env = process.env,
     cwd = process.cwd(),
-    out = (text) => process.stdout.write(text),
-    log = (line) => console.error(line),
+    out = (text: string) => process.stdout.write(text),
+    log = (line: string) => console.error(line),
+  }: {
+    env?: Record<string, string | undefined>;
+    cwd?: string;
+    out?: (text: string) => void;
+    log?: (line: string) => void;
   } = {},
 ) {
   const [verb, ...rest] = argv;
   if (!VERBS.includes(verb)) throw new LandingsExit(USAGE);
-  /** @type {string[]} */
-  const pos = [];
-  /** @type {Record<string, string | true>} */
-  const opt = {};
+  const pos: string[] = [];
+  const opt: Record<string, string | true> = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (!a.startsWith("--")) {
       pos.push(a);
       continue;
     }
-    const spec = OPTIONS[/** @type {keyof typeof OPTIONS} */ (a)];
+    const spec = OPTIONS[a as keyof typeof OPTIONS];
     if (!spec || !spec.verbs.includes(verb)) throw new LandingsExit(`${a}: unknown option (${USAGE})`);
     if (!spec.value) opt[a] = true;
     else {
@@ -127,8 +128,7 @@ export function landings(
   if (verb === "write" && (opt["--name"] === undefined || opt["--from"] === undefined))
     throw new LandingsExit(`write needs --name <stem> and --from <file>`);
   if (verb === "append" && opt["--text"] === undefined) throw new LandingsExit(`append needs --text <line>`);
-  /** @type {number | undefined} */
-  let limit;
+  let limit: number | undefined;
   if (opt["--limit"] !== undefined) {
     limit = Number(opt["--limit"]);
     if (!Number.isInteger(limit) || limit < 1)
@@ -137,7 +137,7 @@ export function landings(
   const json = opt["--json"] === true;
   const fetch = opt["--no-fetch"] !== true;
 
-  const config = configOf(/** @type {string | undefined} */ (opt["--project"]), env, cwd, fetch);
+  const config = configOf(opt["--project"] as string | undefined, env, cwd, fetch);
   if (!landingsPath(config)) {
     const msg = `${config.name}: no landing reports in the inbox store (no inbox.planning)`;
     if (WRITES.includes(verb)) throw new LandingsExit(`${msg}; nothing was written`, NO_STORE_WRITE);
@@ -164,18 +164,18 @@ export function landings(
   }
 
   if (verb === "write") {
-    const from = /** @type {string} */ (opt["--from"]);
+    const from = opt["--from"] as string;
     let text;
     try {
       text = readFileSync(from, "utf8");
     } catch (e) {
       throw new LandingsExit(`${from}: can't read it (${e instanceof Error ? e.message : e})`);
     }
-    out(`${writeLanding(config, /** @type {string} */ (opt["--name"]), text, { env, log })}\n`);
+    out(`${writeLanding(config, opt["--name"] as string, text, { env, log })}\n`);
     return;
   }
 
-  appendLanding(config, pos[0], /** @type {string} */ (opt["--text"]), { env, log });
+  appendLanding(config, pos[0], opt["--text"] as string, { env, log });
 }
 
 // ---- CLI ---------------------------------------------------------------------

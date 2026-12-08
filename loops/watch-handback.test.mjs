@@ -233,33 +233,40 @@ describe("background work still out", () => {
 /**
  * A throwaway .loops: slice T-2's worktree with one commit on slice/T/2 (and prd/T at
  * its base when BASE), the orchestrator's record, its subagent's transcript file, the
- * orchestrator's SubagentStop on it and `watch T`.
+ * orchestrator's SubagentStop on it and `watch T`. SHAPE `remerged`: prd/T at the base,
+ * the slice's commit merged into it, then a fix commit; `stacked`: slice/T/2 cut from
+ * slice/T/1's tip after slice/T/1 merged into prd/T, with one commit of its own.
  */
-function fixture(base = false) {
+function fixture(base = false, /** @type {"" | "remerged" | "stacked"} */ shape = "") {
   const root = realpathSync(testTempDir("watch-handback-"));
   const main = join(root, "main");
   const loops = join(main, ".loops");
   const sessions = join(loops, ".sessions");
   mkdirSync(sessions, { recursive: true });
   const tree = join(loops, "T-2");
-  gitInit(["-q", "-b", "slice/T/2", tree]);
-  const commit = (/** @type {string} */ m) =>
-    spawnSync("git", [
-      "-C",
-      tree,
-      "-c",
-      "user.email=loop@example.test",
-      "-c",
-      "user.name=Fixture",
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      m,
-    ]);
+  gitInit(["-q", "-b", shape === "stacked" ? "slice/T/1" : "slice/T/2", tree]);
+  const git = (/** @type {string[]} */ ...args) =>
+    spawnSync("git", ["-C", tree, "-c", "user.email=loop@example.test", "-c", "user.name=Fixture", ...args], {
+      encoding: "utf8",
+    }).stdout.trim();
+  const commit = (/** @type {string} */ m) => git("commit", "-q", "--allow-empty", "-m", m);
+  /** HEAD merged into prd/T, as a landing's --no-ff merge commit. */
+  const land = () => {
+    const tip = git("commit-tree", "HEAD^{tree}", "-p", "prd/T", "-p", "HEAD", "-m", "feat(T): merge");
+    git("update-ref", "refs/heads/prd/T", tip);
+  };
   commit("chore(T): base");
-  if (base) spawnSync("git", ["-C", tree, "branch", "prd/T"]);
-  else commit("feat(T): sort the widget");
+  if (base || shape) git("branch", "prd/T");
+  if (shape === "stacked") {
+    commit("feat(T): slice 1");
+    land();
+    git("checkout", "-q", "-b", "slice/T/2");
+  }
+  if (!base) commit("feat(T): sort the widget");
+  if (shape === "remerged") {
+    land();
+    commit("fix(T): sort case-blind");
+  }
   const head = spawnSync("git", ["-C", tree, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   writeFileSync(join(sessions, "prd-T.json"), JSON.stringify({ kind: "prd", topic: "T", pid: 4242 }));
   const parent = join(root, "projects", "orch.jsonl");
@@ -399,6 +406,68 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     // A later interim stop never hides a final hand-off newer than the last commit.
     checked.stop(interimTranscript(), INTERIM);
     expect(readHandoff(checked.main, "T", 2)).toMatchObject({ final: true, text: "Done." });
+  });
+
+  it("a fix round's interim stops after a read hand-off don't wake; its own hand-off line does (RISA-2645)", () => {
+    const { main, stop, watch } = fixture();
+    stop(handbackTranscript());
+    expect(watch("--wait", "--json", "--timeout", "30").status).toBe(0);
+    expect(watch("--handoff", "2").status).toBe(0);
+    // Resumed for a fix: it works, and stops with nothing out and no hand-off line.
+    const resumed = [
+      handbackTranscript(),
+      user("Fix request: the widget sorts names case-blind."),
+      ...toolCall("f1", "Bash", { command: "git merge --no-ff prd/T" }, "Merge made."),
+      assistant([{ type: "text", text: "Merged; now the fix." }]),
+    ].join("\n");
+    stop(resumed);
+    expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: "Merged; now the fix." });
+    expect(watch("--wait", "--json", "--timeout", "1").status).toBe(75);
+    // Its new hand-off line wakes the orchestrator.
+    stop(resumed, "Hand-off: slice 2\n\nFixed: names sort case-blind.");
+    const woke = watch("--wait", "--json", "--timeout", "30");
+    expect(woke.status).toBe(0);
+    expect(JSON.parse(woke.stdout).workers).toEqual([
+      expect.objectContaining({ name: "T-2", action: "handoff" }),
+    ]);
+  });
+
+  /** A plain-text stop: final by its commits, with no hand-off line. */
+  const plain = (/** @type {string} */ text) =>
+    [user('You are the agent for slice 2 of the "T" PRD.'), assistant([{ type: "text", text }])].join("\n");
+  const actions = (/** @type {ReturnType<typeof fixture>} */ f) =>
+    JSON.parse(f.watch("--json").stdout).workers.map((/** @type {any} */ w) => w.action);
+
+  it("a slice merged once and then given a fix commit is merged earlier; its new hand-off line wakes (RISA-2666)", () => {
+    const f = fixture(false, "remerged");
+    f.stop(plain("Merged; now the fix."));
+    expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: true });
+    expect(actions(f)).not.toContain("handoff");
+    f.stop(plain("Hand-off: slice 2\n\nFixed: names sort case-blind."));
+    expect(actions(f)).toEqual(["handoff"]);
+  });
+
+  it("a slice cut from a merged slice's branch, never merged itself, reports its first plain hand-off (RISA-2666)", () => {
+    const f = fixture(false, "stacked");
+    f.stop(plain("Done: the widget sorts by name."));
+    expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: true });
+    expect(actions(f)).toEqual(["handoff"]);
+  });
+
+  it("a mark after a hand-off counts as acted on; one before it doesn't (RISA-2666)", () => {
+    const f = fixture();
+    // Nudged while it worked: its first plain hand-off still reports.
+    expect(f.watch("--mark", "2", "nudged").status).toBe(0);
+    f.stop(plain("Done: the widget sorts by name."));
+    expect(actions(f)).toEqual(["handoff"]);
+    // The orchestrator replies to it, and the agent works and stops again in plain text.
+    expect(f.watch("--mark", "2", "replied").status).toBe(0);
+    f.stop(plain("Looking at the reply."));
+    expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: true, text: "Looking at the reply." });
+    expect(actions(f)).not.toContain("handoff");
+    // A fresh hand-off line reports as now.
+    f.stop(plain("Hand-off: slice 2\n\nReplied: the widget sorts by name."));
+    expect(actions(f)).toEqual(["handoff"]);
   });
 
   it("a subagent that isn't a slice's agent, or another session's SubagentStop, writes nothing", () => {

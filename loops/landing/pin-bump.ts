@@ -21,7 +21,7 @@
 //   pinRequestName(version)     `pin-v0-2-0`: the request's name (dashes only)
 //   pinMarkKey(project, version)   the mark's hub key, <project>@<version>
 //
-// All pure; the marks are hub records of kind PIN_BUMP_KIND (loops/hub-kinds.mjs), kept:
+// All pure; the marks are hub records of kind PIN_BUMP_KIND (loops/store/hub-kinds.ts), kept:
 // session requests are deleted a day after they settle, so the retry reads only the mark.
 //
 //   mark: { project, version, from, machine, request, at, refusedAt? }

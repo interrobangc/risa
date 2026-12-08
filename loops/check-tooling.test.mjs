@@ -597,6 +597,7 @@ describe("the slice check's direct importers past its cap (RISA-2416)", () => {
         "loops/store/db-cutover-messages.test.mjs",
       ],
       dropped: 3,
+      skipped: [],
     });
   });
 });

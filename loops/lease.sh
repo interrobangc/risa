@@ -54,8 +54,11 @@
 # plus its expected time (none recorded: RISA_<KIND>_EXPECT, else 600 s), so a
 # short check goes ahead of a long one queued less than their difference before
 # it, and a long one is passed only by checks that queued within that much after
-# it, never starved. With no expect anywhere (every kind but check) that is the
-# plain queue order. A waiter prints what it waits behind (the holders, each
+# it, never starved. An expected time counts in the rank at most RISA_LEASE_PASS
+# seconds (default 300; RISA-2611), so no waiter is passed by one queued more
+# than that after it: a `lease run --expect 900` once waited 13m27s while every
+# ~2-minute slice check queued in the next 13 minutes went first. With no
+# expect anywhere (every kind but check) that is the plain queue order. A waiter prints what it waits behind (the holders, each
 # with its time left by its usual time, and the waiters ahead) and the expected
 # wait, counting usual times slowed by a load over the cores and a check's load
 # gate wait after its turn (RISA-1844). `run` drops the variable for its
@@ -734,11 +737,22 @@ lease_expect_default() {
   [[ $v =~ ^[0-9]+$ ]] || v=600
   echo "$((10#$v))"
 }
+# lease_pass_max → the most seconds of expected time a rank counts
+# (RISA_LEASE_PASS, else 300): the longest a later waiter can queue after
+# another and still pass it (RISA-2611).
+lease_pass_max() {
+  local v=${RISA_LEASE_PASS:-300}
+  [[ $v =~ ^[0-9]+$ ]] || v=300
+  echo "$((10#$v))"
+}
 # lease_rank KIND ORDER EXPECT → a waiter's place in its class: its queue key
-# plus its expected time (EXPECT, else the kind's default) in nanoseconds.
+# plus its expected time (EXPECT, else the kind's default; at most
+# lease_pass_max) in nanoseconds.
 lease_rank() {
-  local e=$3
+  local e=$3 m
   [[ $e =~ ^[0-9]+$ ]] || e=$(lease_expect_default "$1")
+  m=$(lease_pass_max)
+  ((10#$e <= m)) || e=$m
   echo $(($2 + 10#$e * 1000000000))
 }
 # lease_key DIR → a waiting mark's queue key (order; a mark from before keys:

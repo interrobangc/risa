@@ -45,10 +45,11 @@ lander_block="- **This is a lander topic: code runs its waves** ($(role_doc orch
 # A topic row (skeptic-placement, PRD _The wave step_): no flag `standing`, read as
 # lander_topic reads the row's flags; a read that fails counts as a topic, as land's
 # code gate does. Its wave's code is reviewed before its tests and its PR is for CI;
-# a `standing` row (a fix topic) keeps Codex's review. A `design` row's reviewer is Fable.
+# a `standing` row (a fix topic) keeps Codex's review. The reviewer is Opus; only a
+# `design-fable` row (the user's full-Fable marker) reviews on Fable (RISA-2674).
 standing_row="" code_model=opus
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"standing\" ]] || standing_row=1
-[[ ! $lander_row =~ \"flags\":\[[^]]*\"design(-fable)?\" ]] || code_model=fable
+[[ ! $lander_row =~ \"flags\":\[[^]]*\"design-fable\" ]] || code_model=fable
 code_review="- **Review the wave's code before its tests** (none when its diff is Markdown only). Once the wave's slices are merged: write \`git diff $trunk...$prd_prefix$topic\` to a file outside the worktree, and an evidence file naming that diff file, with at most 10 \`hint: <file:line> <why>\` lines where you'd look first. \`$prd_cmd prompt skeptic code --topic $topic --tip <the full tip> --round <n> --evidence <file>\` prints the brief: give it to one fresh Explore agent (\`subagent_type: \"Explore\"\`, \`model: \"$code_model\"\`) and record its answer with \`$prd_cmd skeptic record --kind code --topic $topic --tip <the tip> --round <n> --verdict go|blockers --why \"<its first finding, or go>\"\`. **Rounds:** \`--round 1\` for the first review since the topic's last landing; \`--round 2\` for any later review of a tip descending from a reviewed one (a blocker fix, a red-CI fix, the coordinator's one more fix).
   - **On blockers:** send each to the agent whose slice it names (a fix request; $to_slice), or to a fresh fix agent in that slice's worktree; the fix reruns only that slice's \`Check:\` file, never the full tests. Merge it, then run round 2 on the fix's diff (\`git diff <the reviewed tip>...<the new tip>\` as the diff file) with the round-1 answer as \`--earlier <file>\`: it raises nothing outside them.
   - **A blocker standing after round 2** goes to the coordinator (below), whose three moves are: one more fix with a named approach (then round 2 again; the brief refuses a third after two round-2 blockers); an override, recorded only after the finding is filed urgent (\`$backlog_cmd add bug … --prd fixes-urgent --status triaged\`): \`$prd_cmd skeptic record --kind code --topic $topic --tip <the tip> --verdict override --why \"<the urgent item's id>: <the blocker>\"\`, listed in the landing report in one line; or a replan close (the replan bar, below).

@@ -90,7 +90,7 @@ env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
 cdpath unset
 path same
 ===== risa status-trim x · the main checkout (exit 0)
-file <root>/repo/loops/status-trim.mjs
+file <root>/repo/loops/store/status-trim.ts
 arg x
 pwd <root>/repo
 env RISA_MACHINE_CONFIG=
@@ -263,7 +263,7 @@ env RISA_SESSIONS_DIR=<root>/repo/.loops/.sessions
 cdpath unset
 path same
 ===== risa status-trim x · a topic's worktree (topic/x) (exit 0)
-file <root>/repo/loops/status-trim.mjs
+file <root>/repo/loops/store/status-trim.ts
 arg x
 pwd <root>/repo/.loops/x
 env RISA_MACHINE_CONFIG=
@@ -924,7 +924,7 @@ status-trim: name a topic, or run it inside its worktree
 --- stderr
 status-trim: name a topic, or run it inside its worktree
 ===== risa status-trim --json · a topic's worktree (topic/x) (exit 0)
-file <root>/repo/loops/status-trim.mjs
+file <root>/repo/loops/store/status-trim.ts
 arg x
 arg --json
 pwd <root>/repo/.loops/x
@@ -934,7 +934,7 @@ env RISA_NO_PIN=1
 cdpath unset
 path same
 ===== risa status-trim · a topic's worktree (topic/x) (exit 0)
-file <root>/repo/loops/status-trim.mjs
+file <root>/repo/loops/store/status-trim.ts
 arg x
 pwd <root>/repo/.loops/x
 env RISA_MACHINE_CONFIG=

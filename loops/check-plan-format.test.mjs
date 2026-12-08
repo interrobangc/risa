@@ -3,14 +3,24 @@
 // and in the repo's info/exclude with its base recorded, passes the check, and the copy is
 // still saved after (RISA-1343, RISA-1348). Prettier is this checkout's, linked in.
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { status } from "../backlog/plan-copy.mjs";
-import { formatPlanCopies } from "./check-plan-format.mjs";
+import { formatPlanCopies, loadPrettier } from "./check-plan-format.mjs";
+import { loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
+import { main } from "./store/status-trim.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HOOK = fileURLToPath(new URL("./check-hook.sh", import.meta.url));
@@ -107,5 +117,107 @@ describe("the store's plan copies in a project's own format check", () => {
     writeFileSync(join(wt, ".prettierignore"), "/*\n!/work/\n/work/plans/\n");
     expect(await formatPlanCopies(wt, PLANS)).toEqual([]);
     expect(readFileSync(join(wt, PLANS, "t-plan.md"), "utf8")).toBe(UNFORMATTED);
+  });
+});
+
+/** The sample project's config, and a fixes plan for the trim that loadPrettier formats. */
+const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;
+
+const plan = (rows) => `# Plan: Fixes (x)
+
+Topic \`fixes-x\`.
+
+## Status
+
+**Landing mode: run everything through** (land each green wave).
+
+**Hand-off (2026-11-20, after the wave 1 landing).** Wave 1 landed as aaaa1111.
+
+**Wave 1 (2026-11-19, this session).** Slices 1-3 started.
+
+**Hand-off (2026-11-22, after the wave 2 landing).** The latest one.
+
+**Hand-over (2026-11-21, mid-wave).** Open things:
+
+- one open thing
+- another
+
+**Wave 3 (2026-11-22).** Slices 4 and 5 started.
+
+**Later waves:** keep this.
+
+- Gotchas: the table's columns stay.
+
+| Slice | Item | State | Merge |
+| ----- | ---- | ----- | ----- |
+${rows}
+
+## Wave 1
+
+### Slice 1: one (B-1)
+
+### Slice 2: two (B-2)
+
+### Slice 3: three (B-3)
+
+## Wave 2
+
+### Slice 6: six (B-6)
+
+## Wave 3
+
+### Slice 4: four (B-4)
+
+### Slice 5: five (B-5)
+`;
+
+const ROWS = [
+  "| 1 | B-1 | merged | aaaa1111 |",
+  "| 2 | B-2 | merged (note) | bbbb2222 (cafe0001) |",
+  "| 3 | B-3 | handed off (no commits) | — |",
+  "| 6 | B-6 | done (no commits) | — |",
+  "| 4 | B-4 | merged | cccc3333 |",
+  "| 5 | B-5 | started (opus) | — |",
+].join("\n");
+
+describe("loadPrettier (RISA-1023)", () => {
+  const none = async () => {
+    throw Object.assign(new Error("Cannot find package 'prettier'"), { code: "ERR_MODULE_NOT_FOUND" });
+  };
+  const real = dirname(createRequire(import.meta.url).resolve("prettier/package.json"));
+  let bare;
+  let project;
+  beforeAll(() => {
+    bare = tempDir("status-trim-bare-");
+    project = tempDir("status-trim-project-");
+    mkdirSync(join(project, "node_modules"));
+    symlinkSync(real, join(project, "node_modules", "prettier"), "dir");
+  });
+  afterAll(() => {
+    for (const d of [bare, project]) rmSync(d, { recursive: true, force: true });
+  });
+
+  it("is null with Prettier neither in the project nor in Risa's install", async () => {
+    expect(await loadPrettier(bare, none)).toBeNull();
+  });
+
+  it("finds the project's Prettier, which formats as before", async () => {
+    const prettier = await loadPrettier(project, none);
+    expect(typeof prettier?.format).toBe("function");
+    mkdirSync(join(project, "plans"));
+    const file = join(project, "plans", "fixes-x-plan.md");
+    writeFileSync(file, plan(ROWS));
+    const code = await main(["fixes-x", "--repo", project, "--date", "2026-11-24"], {
+      config: SAMPLE,
+      out: () => {},
+      err: () => {},
+      prettier: (dir) => loadPrettier(dir, none),
+    });
+    expect(code).toBe(0);
+    expect(readFileSync(file, "utf8")).toMatch(/^\| 5 {5}\| B-5 {2}\| started \(opus\) +\| — +\|$/m);
+  });
+
+  it("falls back to Risa's own Prettier", async () => {
+    expect(typeof (await loadPrettier(bare))?.format).toBe("function");
   });
 });

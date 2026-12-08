@@ -18,7 +18,7 @@
 # model and Remote Control name; --brief leads the prompt and is deleted once
 # read; --no-brief (the dispatcher, when none was written) says so at its top.
 # With an inbox store (the config's inbox group), --brief is also put to the store
-# (brief-home.mjs, <folder>/brief-<name>.md) before the prompt is built and dropped
+# (store/brief-home.ts, <folder>/brief-<name>.md) before the prompt is built and dropped
 # (emptied) once it is; a store that fails or takes over 20 s warns once and the
 # hand-off goes on with the local file. Nothing here reads a brief from the store.
 # A slice's --brief is put the same way before its start and dropped once the start
@@ -217,11 +217,11 @@ fi
 
 cd "$dir"
 # With an inbox store, a --brief is kept there too until the fresh session has it
-# (brief-home.mjs, from this checkout's config: exit 2 is no store, the brief stays
+# (store/brief-home.ts, from this checkout's config: exit 2 is no store, the brief stays
 # local); a store that fails or takes over 20 s costs its copy, never the hand-off.
 put_brief() {
   local code=0 out why
-  out=$(node "$bin/brief-home.mjs" put "$name" --file "$brief" --timeout 20 2>&1) || code=$?
+  out=$(node "$bin/store/brief-home.ts" put "$name" --file "$brief" --timeout 20 2>&1) || code=$?
   ((code != 0)) || return 0
   if ((code != 2)); then
     why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
@@ -231,7 +231,7 @@ put_brief() {
 }
 drop_brief() {
   local code=0 out why
-  out=$(node "$bin/brief-home.mjs" drop "$name" --timeout 20 2>&1) || code=$?
+  out=$(node "$bin/store/brief-home.ts" drop "$name" --timeout 20 2>&1) || code=$?
   ((code != 0)) || return 0
   why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
   echo "rotate-into: couldn't drop the brief's copy in the private store (${why:-exit $code}); left there, it never leads a prompt" >&2
@@ -270,7 +270,7 @@ if [[ $kind == backlog ]]; then
   # The prompt names the captain (prompts/backlog.sh); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote
   # With an inbox store, the brief is kept there too until the fresh session has it
-  # (brief-home.mjs: exit 2 is no store, the brief stays local); a store that fails or
+  # (store/brief-home.ts: exit 2 is no store, the brief stays local); a store that fails or
   # takes over 20 s costs its copy, never the hand-off.
   stored=""
   [[ -z $brief ]] || ! put_brief || stored=1

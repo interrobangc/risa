@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_AGE_MS, putBrief } from "./brief-home.mjs";
+import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
@@ -294,7 +294,7 @@ describe("rotate --self from a headless slice", () => {
     const putStored = (/** @type {string} */ text) => {
       const f = join(storeDir, "put.md");
       writeFileSync(f, text);
-      const r = runGroup(process.execPath, [scripts("brief-home.mjs"), "put", NAME, "--file", f], {
+      const r = runGroup(process.execPath, [scripts("store/brief-home.ts"), "put", NAME, "--file", f], {
         cwd: main,
         encoding: "utf8",
         env: { ...env, ...storeEnv("clones-b"), RISA_MACHINE_NAME: "m2" },
