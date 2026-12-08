@@ -33,6 +33,7 @@ import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
 import { goText, spendGo, writeGo } from "./wave-min.mjs";
 import {
   keepAliveDecision,
+  keepOpenStale,
   TENDER_KIND,
   COORDINATOR_KIND,
   keptKinds,
@@ -82,7 +83,7 @@ import {
   tellOnce,
 } from "./steps.ts";
 import type { Tell } from "./steps.ts";
-import { holdStep } from "./drain.ts";
+import { accountStateAt, holdStep } from "./drain.ts";
 import { finishStep, hubPinMarks, landIdleStep, pinRefusalStep, pinStep } from "./resume.ts";
 import {
   accountNameOf,
@@ -408,6 +409,8 @@ export function tick(
 
   // The usage limits: the drain decision and the account swap (limitsOf).
   const { acct, auto, drain, swap, swapError, limited } = limitsOf(p, g, env, out);
+  // The pause and the account state as this tick read them: a keep-alive open checks them again (RISA-2574).
+  const keepFacts = { paused: facts.paused, accountAt: accountStateAt(env) };
   // The home (home.mjs, a project with `inbox` only): another machine's stops this one.
   const { homeLines, homeBlocked, homeInbox, holds, homeMe, keepsInbox, away, homeRead } = homeStepOf(p, g, {
     home,
@@ -887,7 +890,8 @@ export function tick(
     // machine's home; only its retry (a reopen) waits behind them.
     let watched = false;
     try {
-      watched = watchStep(p, g, { dryRun: dry, env, out, retry: !limited && !homeBlocked });
+      // Paused: no retry either (a reopen opens a session, RISA-2574).
+      watched = watchStep(p, g, { dryRun: dry, env, out, retry: !limited && !homeBlocked && !facts.paused });
     } catch (e) {
       out(`session watch: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -967,6 +971,15 @@ export function tick(
       const current = readRecord(p.sessions, d.kind);
       if (current && isLive(current, processOf(current.pid ?? 0))) {
         out(`  ${d.kind}: came up meanwhile, nothing opened`);
+        continue;
+      }
+      // A pause or an account swap since the facts were read: nothing opens on stale facts.
+      const stale = keepOpenStale(keepFacts, {
+        paused: Boolean(readState(p.state).paused),
+        accountAt: accountStateAt(env),
+      });
+      if (stale) {
+        out(`  ${d.kind}: nothing opened (${stale})`);
         continue;
       }
       keptActed = true;
