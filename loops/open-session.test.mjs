@@ -27,7 +27,7 @@ import {
   runThrough,
 } from "./open-session.mjs";
 import { namesOf } from "./flavor.mjs";
-import { requestLine } from "./session-requests.mjs";
+import { requestLine } from "./sessions/session-requests.ts";
 import "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "./test-loops-files.mjs";

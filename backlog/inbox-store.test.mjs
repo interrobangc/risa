@@ -423,6 +423,35 @@ describe("a folder of notes (research)", () => {
     expect(dateOf(a1)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it("dates each note by its own last commit, in a bounded number of git calls (RISA-2786)", () => {
+    const a = store();
+    const on = (day, file, text) => {
+      process.env.GIT_COMMITTER_DATE = `${day}T12:00:00Z`;
+      a.write(file, note(text), "m");
+    };
+    try {
+      on("2026-01-01", "research/a.md", "# A\n");
+      on("2026-02-01", "research/b.md", "# B\n");
+      on("2026-03-01", "research/a.md", "# A2\n");
+      on("2026-04-01", "risa.md", "x\n");
+      on("2026-05-01", "research/c.txt", "x");
+    } finally {
+      delete process.env.GIT_COMMITTER_DATE;
+    }
+    store("b").notes("research");
+    /** @type {string[][]} */
+    const calls = [];
+    const counted = storeFor(remote, {
+      env: { RISA_INBOX_STORE: join(root, "clones-b") },
+      exec: /** @type {any} */ ((cmd, args, opts) => (calls.push(args), execFileSync(cmd, args, opts))),
+    });
+    expect(counted.notes("research", { fetch: false })).toEqual([
+      { name: "a.md", changed: "2026-03-01" },
+      { name: "b.md", changed: "2026-02-01" },
+    ]);
+    expect(calls.length).toBeLessThanOrEqual(3);
+  });
+
   it("lists none for an empty store, a store with no such folder, or no clone with fetch: false", () => {
     expect(store().notes("research")).toEqual([]);
     store().write(FILE, add("x"), "m");
@@ -430,6 +459,38 @@ describe("a folder of notes (research)", () => {
     store().write("research/a.md", note("# A\n"), "a");
     expect(store("c").notes("research", { fetch: false })).toEqual([]);
     expect(existsSync(store("c").dir)).toBe(false);
+  });
+
+  it("reads many notes in one batch as one read each gives them, in a bounded number of git calls (RISA-2786)", () => {
+    const files = Array.from({ length: 40 }, (_, i) => `research/n${String(i).padStart(2, "0")}.md`);
+    // Multibyte text and a note with no last newline: the batch splits git's output by
+    // byte sizes, so a character count would cut the next note short.
+    const textOf = (f, i) => (i % 3 ? `# Note ${i} · café ✓\n\nbody ${f}\n` : `no heading ${i} ✓`);
+    store().writeFiles(
+      files,
+      () => Object.fromEntries(files.map((f, i) => [f, textOf(f, i)])),
+      "notes",
+      fast,
+    );
+    store().write(FILE, add("x"), "m");
+    const asked = [...files, "research/missing.md", FILE];
+    const one = store("b");
+    one.read(FILE);
+    const each = Object.fromEntries(asked.map((f) => [f, one.read(f, { fetch: false })]));
+    /** @type {string[][]} */
+    const calls = [];
+    const counted = storeFor(remote, {
+      env: { RISA_INBOX_STORE: join(root, "clones-b") },
+      exec: /** @type {any} */ ((cmd, args, opts) => (calls.push(args), execFileSync(cmd, args, opts))),
+    });
+    const batch = counted.readMany(asked, { fetch: false });
+    expect(batch).toEqual(each);
+    expect(batch["research/n03.md"]).toBe(textOf("research/n03.md", 3));
+    expect(batch["research/missing.md"]).toBeNull();
+    expect(calls.length).toBeLessThanOrEqual(2);
+    expect(store("c").readMany(files, { fetch: false })).toEqual(
+      Object.fromEntries(files.map((f) => [f, null])),
+    );
   });
 
   it("leaves the folder out of files(): a note is never an inbox", () => {

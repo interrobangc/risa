@@ -1118,7 +1118,7 @@ export const heldLine = (n) => `${n} reports with the tender`;
 
 /**
  * The sessions whose mail is the project mailbox's: the backlog session and the coordinator
- * read it, and the tender marks done there the reports it files (tend.mjs).
+ * read it, and the tender marks done there the reports it files (sessions/tend.ts).
  */
 const PROJECT_READERS = new Set(["backlog", "coordinator", "tender"]);
 

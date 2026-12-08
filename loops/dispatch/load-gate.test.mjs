@@ -29,6 +29,7 @@ import {
 } from "./load-gate.mjs";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
+import { TEST_TIMES } from "../codex-review.mjs";
 import { stubHookConfig } from "../config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -108,9 +109,9 @@ describe("a small check (RISA-2714)", () => {
       estimate: null,
     });
   });
-  it("reads the table at ci/test-times.mjs's TABLE_FILE (RISA-2765)", () => {
-    expect(CI_TABLE_FILE).toBe(TABLE_FILE);
-    expect(TABLE_FILE).toBe("ci/test-times.json");
+  it("names the checkout's real table, the one ci/test-times.mjs and codex-review.mjs read (RISA-2781)", () => {
+    expect(existsSync(join(HERE, "../..", TABLE_FILE))).toBe(true);
+    expect([CI_TABLE_FILE, TEST_TIMES]).toEqual([TABLE_FILE, TABLE_FILE]);
   });
 });
 

@@ -36,7 +36,7 @@
 //     code (RISA-1197), else null: what landedTopics and rm both read (RISA-1205).
 //   - doneFlags(rows, topic): the flags rm and land write to mark TOPIC done
 //     (its flags plus done, less hold and replan: done wins), or why they write none: no row, a
-//     standing topic, or already done. (rotate.mjs re-exports both.)
+//     standing topic, or already done. (sessions/rotate.ts re-exports both.)
 //   - itemsLeft(items): the ids of a topic's items that aren't finished (landed,
 //     staging, live or dropped), from `backlog list --all --prd <t> --json`.
 //   - itemsOf(repo, topic): that list ({ id, status }), run as a child in REPO;

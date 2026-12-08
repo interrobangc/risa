@@ -28,7 +28,7 @@ import {
 } from "./dispatch-pick.mjs";
 import { drainSettings, stalledSessions } from "../drain.mjs";
 import { headlessKinds, laneCapOf, loadMachineConfig } from "../machine.mjs";
-import { belowWave } from "../rotate.mjs";
+import { belowWave } from "../sessions/rotate.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
 import { goText, spendGo, writeGo } from "./wave-min.mjs";
 import {

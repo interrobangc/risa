@@ -138,7 +138,7 @@ export const routes: Route[] = [
   front("backlog", "store", "backlog/backlog.mjs", { config: true }),
   front("init", "config", "loops/setup.mjs", { passWord: true, help: "lines" }),
   front("config", "config", "loops/setup.mjs", { passWord: true, help: "lines" }),
-  front("research", "sessions", "loops/research.mjs", { help: "lines" }),
+  front("research", "sessions", "loops/sessions/research.ts", { help: "lines" }),
   front("types", "config", "loops/types-link.mjs", { help: "lines" }),
   front("landings", "landing", "loops/landing/landings.ts", { help: "lines" }),
   front("job", "dispatch", "loops/job.mjs", { help: "lines" }),
@@ -187,7 +187,7 @@ export const routes: Route[] = [
   node("bye", "sessions", "loops/bye.mjs", { help: "self", gone: true }),
   script("rotate", "sessions", "loops/rotate.sh", { help: "self" }),
   node("context", "sessions", "loops/context.mjs"),
-  node("session", "sessions", "loops/session-requests.mjs", {
+  node("session", "sessions", "loops/sessions/session-requests.ts", {
     defaults: [def("RISA_REQUESTS_DIR", ".requests"), sessionsDir],
   }),
   script("review", "landing", "loops/review.sh"),
@@ -202,7 +202,7 @@ export const routes: Route[] = [
   ts("start", "commands", "loops/arms.ts", { gone: true }),
   ts("check", "checks", "loops/arms-checkout.ts", { notices: true }),
   ts("sync", "commands", "loops/arms-checkout.ts", { notices: true }),
-  node("tend", "sessions", "loops/tend.mjs", { defaults: [asksDir], gone: true }),
+  node("tend", "sessions", "loops/sessions/tend.ts", { defaults: [asksDir], gone: true }),
   node("coordinator", "sessions", "loops/coordinator.mjs", { main: "after" }),
   ts("ask", "asks", "loops/arms.ts", { gone: true }),
   ts("asks", "asks", "loops/arms.ts", { gone: true }),

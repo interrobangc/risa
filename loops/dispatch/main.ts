@@ -50,7 +50,7 @@
 //     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
 //     closed: keep-alive.mjs keptKinds), through the opener when none is live, or its
 //     own question after three quick deaths (an end after `risa bye` is none). RISA_KEEP_SESSIONS=off;
-//   - session requests (session-requests.mjs), after the keep-alive and before
+//   - session requests (sessions/session-requests.ts), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
 //   - ask: a reopen question filed with `ask` (session "dispatch"),

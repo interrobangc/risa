@@ -88,7 +88,7 @@ usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|sli
 name=${1:-} old=${2:-}
 [[ ($name == prd-?* || $name == plan-?* || $name == backlog || $name == backlog-?* || $name == inbox || $name =~ ^slice-[a-z0-9][a-z0-9-]*-[0-9]+$) && $old =~ ^[0-9]+$ ]] || die "$usage"
 shift 2
-# A refusal before step 1 is also left where `rotate --self` reads it (rotate.mjs refusalFile):
+# A refusal before step 1 is also left where `rotate --self` reads it (sessions/rotate.ts refusalFile):
 # its tab is in the background, so no one sees this shell's last line (RISA-1082).
 refused=$RISA_SESSIONS_DIR/$name.refused
 die() {
@@ -140,12 +140,12 @@ field() { node -e 'const r = JSON.parse(process.argv[1] || "{}"); const v = r[pr
 before=$(sessions get "$name" 2>/dev/null || true)
 auto=""
 [[ $(field "$before" auto) == true ]] && auto=1
-[[ $kind != prd ]] || ! node "$bin/rotate.mjs" run-through "$dir/plans/$topic-plan.md" || auto=1
+[[ $kind != prd ]] || ! node "$bin/sessions/rotate.ts" run-through "$dir/plans/$topic-plan.md" || auto=1
 if [[ $kind == backlog || $kind == inbox || $kind == slice || $kind == plan ]]; then
   [[ $(field "$before" kind) == "$kind" ]] || die "rotate-into: $name has no $kind record; nothing was ended"
   [[ $(sessions live "$name" 2>/dev/null || true) == "$old" ]] || die "rotate-into: pid $old isn't $name's live session; nothing was ended"
   if [[ -n $brief ]]; then
-    why=$(node "$bin/rotate.mjs" brief-check "$brief") || die "rotate-into: $why; nothing was ended"
+    why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || die "rotate-into: $why; nothing was ended"
   fi
 fi
 # A backlog session's role (session-roles, RISA-2082): a task never rotates (one short known

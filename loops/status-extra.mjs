@@ -55,7 +55,7 @@ import {
   staleCode,
 } from "./dispatch.mjs";
 import { branchKind, readData, usualTime } from "./metrics.mjs";
-import { pendingPart } from "./session-requests.mjs";
+import { pendingPart } from "./sessions/session-requests.ts";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { linkPart } from "./link-check.mjs";
 import { jobState, readRecords as readJobs, runnerAlive } from "./job.mjs";

@@ -23,13 +23,13 @@
 #
 # After a landing (not --mid-wave, no slice worktree, nothing but docs past
 # the branch's last landing, none of its items still claimed in-progress), a
-# standing (fixes) topic with nothing runnable waiting (rotate.mjs
+# standing (fixes) topic with nothing runnable waiting (sessions/rotate.ts
 # standing-close: the dispatcher's pick, as if the topic were closed) is
 # closed instead: its rm.sh, then its session ends, one line saying
 # why; the dispatcher starts it again once it has work (RISA-952).
 #
 # The replan close (RISA-998), after the same landing test and before the
-# standing close: a row flagged replan (rotate.mjs replan-close: not done or
+# standing close: a row flagged replan (sessions/rotate.ts replan-close: not done or
 # hold) closes so its planner rewrites the slices still to run from the trunk.
 # With the main checkout on the trunk and the branch merging cleanly into it
 # (git merge-tree), rm.sh --replan lands the Markdown tail past the last
@@ -170,7 +170,7 @@ tab_hung() {
 # handoff LINE TITLE NAME PID AS → --self's opening: the tab, then the truth of it (RISA-1082). The
 # opener's "Opened … tab" only says a tab opened; rotate-into.sh in it may still refuse. So wait
 # up to RISA_ROTATE_START_WAIT seconds (default 30) for it to start on this session (its first step
-# marks the record rotating, or the record is already replaced: rotate.mjs handoff-wait); none,
+# marks the record rotating, or the record is already replaced: sessions/rotate.ts handoff-wait); none,
 # and this says so, with rotate-into's reason when it left one, and exits 1. With no tab (neither iTerm2 nor tmux), the
 # printed command is the caller's to run: nothing to wait for. The run log's outcome follows:
 # opened once started (or printed), failed when the opener fails or no start is seen. AS is shown's
@@ -211,7 +211,7 @@ handoff() {
     fi
   fi
   rc=0
-  why=$(node "$bin/rotate.mjs" handoff-wait "$name" "$pid" "$secs") || rc=$?
+  why=$(node "$bin/sessions/rotate.ts" handoff-wait "$name" "$pid" "$secs") || rc=$?
   case $rc in
     0)
       # Logged at once: rotate-into is about to end this session, maybe taking this script with it.
@@ -309,7 +309,7 @@ if [[ -n $self ]]; then
       fi
       line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
       if [[ -n $brief ]]; then
-        why=$(node "$bin/rotate.mjs" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
+        why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
         brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
         line+=" --brief $(printf %q "$brief")"
       fi
@@ -331,7 +331,7 @@ if [[ -n $self ]]; then
       fi
       line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
       if [[ -n $brief ]]; then
-        why=$(node "$bin/rotate.mjs" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
+        why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
         brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
         line+=" --brief $(printf %q "$brief")"
       fi
@@ -378,7 +378,7 @@ if [[ -n $self ]]; then
         refuse "rotate --self: no plan worktree $self_name in $loops; nothing was ended"
       line="cd $(printf %q "$pdir") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
       if [[ -n $brief ]]; then
-        why=$(node "$bin/rotate.mjs" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
+        why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
         brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
         line+=" --brief $(printf %q "$brief")"
       fi
@@ -441,7 +441,7 @@ fi
 # kept: it stops nothing, and the output names it (RISA-1711).
 slices="" headless="" kept="" counted=()
 # Best effort: a plan that can't be read holds nothing.
-held_nums=" $({ node "$bin/rotate.mjs" held "$dir/$plan" 2>/dev/null || true; } | tr '\n' ' ')"
+held_nums=" $({ node "$bin/sessions/rotate.ts" held "$dir/$plan" 2>/dev/null || true; } | tr '\n' ' ')"
 for d in "$loops"/*/; do
   b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
   [[ $b == "$slice_prefix$topic/"* ]] || continue
@@ -487,7 +487,7 @@ fi
 # a fresh session would hold the lane idle. Its rm (from the main checkout, so no shell is left in
 # a removed directory) leaves the row standing, not done; then the session ends here.
 # Only after a landing: not mid-wave, and nothing but docs past the branch's last landing in the
-# trunk (landed.mjs's tail, as rm.sh reads it); its claimed items are checked in rotate.mjs. The
+# trunk (landed.mjs's tail, as rm.sh reads it); its claimed items are checked in sessions/rotate.ts. The
 # registry first: only a standing row loads the dispatcher's facts. No registry: rotate as now.
 landed=""
 if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
@@ -501,7 +501,7 @@ fi
 if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null); then
   # The replan close (RISA-998): only on the trunk, and only for a branch that merges cleanly, so
   # rm --replan lands its Markdown tail and the branch it deletes is merged.
-  if node "$bin/rotate.mjs" replan-close "$topic" <<<"$rows"; then
+  if node "$bin/sessions/rotate.ts" replan-close "$topic" <<<"$rows"; then
     waits=""
     on=$(git -C "$main" symbolic-ref --quiet --short HEAD 2>/dev/null) || on=""
     if [[ $on != "$trunk" ]]; then
@@ -529,7 +529,7 @@ if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/n
     fi
   fi
   rc=0
-  why=$(node "$bin/rotate.mjs" standing-close "$topic" "$main" <<<"$rows") || rc=$?
+  why=$(node "$bin/sessions/rotate.ts" standing-close "$topic" "$main" <<<"$rows") || rc=$?
   case $rc in
     0)
       echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
@@ -550,7 +550,7 @@ if [[ -n $mid_wave && $reason == context && -n $slices ]]; then
   nums=()
   for s in $slices; do nums+=("${s##*-}"); done
   rc=0
-  held=$(node "$bin/rotate.mjs" context-hold "$dir/$plan" "$name" "$pid" "${nums[@]}") || rc=$?
+  held=$(node "$bin/sessions/rotate.ts" context-hold "$dir/$plan" "$name" "$pid" "${nums[@]}") || rc=$?
   ((rc != 1)) || refuse "rotate: a context rotation under the hard limit waits for the slices still at work ($held): each would come back as a --continue agent that reloads its base and reruns its check. Drain first: merge their hand-offs, then plain rotate (past the hard limit it goes ahead; on the user's word, --reason user)"
 fi
 
@@ -559,7 +559,7 @@ line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
 # A run-through orchestrator (the record's auto, else the plan's _Status_, as rotate-into reads
 # them) asks no one: with no tab it may start headless (tab_hung).
 [[ $(node "$bin/sessions.mjs" get "$name" auto 2>/dev/null) != true ]] || unattended=1
-[[ -n $unattended ]] || ! node "$bin/rotate.mjs" run-through "$dir/$plan" > /dev/null 2>&1 || unattended=1
+[[ -n $unattended ]] || ! node "$bin/sessions/rotate.ts" run-through "$dir/$plan" > /dev/null 2>&1 || unattended=1
 # rotate-into.sh opens an orchestrator under its own name.
 as=$(shown "$name" prd "$name")
 echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${kept:+, leaving $kept held unmerged}${as:+: the fresh session opens$as}."
