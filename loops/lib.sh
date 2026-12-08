@@ -455,9 +455,8 @@ doc_budget_hook() {
 # the main checkout untouched: git merge-tree --write-tree and commit-tree on git
 # 2.38 or newer, else a merge in a temporary worktree, removed after. Fails (no
 # sha) when the merge conflicts or can't be built: the tip is read then, and the
-# landing's own merge judges the conflict. land.sh still defines its own copy
-# (same name, same build), which shadows this one there; `risa pr` reads this one
-# (doc_budget_note --merge, RISA-2684).
+# landing's own merge judges the conflict. land.sh's doc budget and `risa pr`
+# (doc_budget_note --merge, RISA-2684) both read this one (RISA-2706).
 budget_merge() {
   local b=${1:-$branch} d=${2:-$drift_ref} v major minor tree tmp sha rc=0
   local -x GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa GIT_COMMITTER_EMAIL=risa@localhost
