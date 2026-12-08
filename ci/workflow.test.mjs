@@ -933,7 +933,7 @@ describe("a verdict from the shards' reports", () => {
     expect(buildVerdict({ ...base, ...flaky, shards: 3 }).kind).toBe("file");
   });
 
-  it("is time when a passing run's tier total is over its ceiling, naming the files that grew; else green", () => {
+  it("stays green when a passing run's tier total is over its ceiling, its breaches naming the files that grew", () => {
     const C = "loops/c.test.mjs";
     const table = {
       ceiling: 120,
@@ -971,19 +971,18 @@ describe("a verdict from the shards' reports", () => {
       run({ [A]: 12, [B]: 30, [C]: 100 }),
       run({ [A]: 12, [B]: 45 }, false),
     ];
-    expect(verdicts.map((v) => v.kind)).toEqual(["time", "green", "green"]);
+    expect(verdicts.map((v) => v.kind)).toEqual(["green", "green", "green"]);
     expect(verdicts[0].time.jobs).toEqual(["test"]);
     expect(verdicts[0].time.breaches).toEqual([
       expect.objectContaining({
         job: "test",
         measure: "core:unit",
         seconds: 57,
-        verdict: "fail",
-        armed: true,
+        verdict: "warn",
+        armed: false,
       }),
     ]);
     expect(verdicts[0].time.breaches[0].detail.slice(1)).toEqual([`+25 s  45 s  ${B}`, `+2 s  12 s  ${A}`]);
-    expect(releasePasses(verdicts[0], "unit", SHA).pass).toBe(false);
   });
 
   it("names the failed job test or static from the static job's outcome, else the tier's first job", () => {

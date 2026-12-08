@@ -6,7 +6,24 @@ import { label } from "./blame.mjs";
 import { proposedTiers, tierRank } from "../loops/check-plan.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
-const CODE = { land: 0, brake: 1, branch: 2, infra: 4, unknown: 5, time: 6 };
+const CODE = { land: 0, brake: 1, branch: 2, infra: 4, unknown: 5 };
+
+/**
+ * A verdict's kind as the gates read it: a stored `time` verdict (a green run with a
+ * tier over its ceiling, from before RISA-2888) reads as green; its breaches only warn.
+ * @param {any} v
+ */
+export const kindOf = (v) => (v?.kind === "time" ? "green" : v?.kind);
+
+/**
+ * One warning line per time breach: a tier over its seconds ceiling reports, never refuses.
+ * @param {any} v
+ */
+export const timeWarnings = (v) =>
+  (Array.isArray(v?.time?.breaches) ? v.time.breaches : []).map(
+    (/** @type {{ measure?: string, job?: string, seconds?: number }} */ b) =>
+      `warning: tier ${b.measure ?? b.job ?? "?"} over its seconds ceiling at ${b.seconds ?? "?"} s; it lands, trim it soon`,
+  );
 
 /**
  * A whole-tier verdict that ran this tier or higher, and not a proof run's. `ranTier`,
@@ -24,24 +41,22 @@ export function verdictMeets(v, tier) {
 /**
  * Whether a verdict lets this exact commit through a release gate: a whole-tier run
  * of the tier or higher that is `green`, or a `flake` with nothing on the brake list.
- * A flake that can't show its list doesn't pass. `acceptTime` (promote's
- * `--accept-time`, on the user's word) lets a `time` verdict through too, its tests
- * all passed; its flaky list is held to the brake list the same way.
+ * A flake that can't show its list doesn't pass. A stored `time` verdict reads as
+ * green (kindOf).
  * @param {any} v
  * @param {string} tier
  * @param {string} sha
- * @param {{ acceptTime?: boolean }} [options]
  * @returns {{ pass: boolean, why: string }}
  */
-export function releasePasses(v, tier, sha, { acceptTime = false } = {}) {
+export function releasePasses(v, tier, sha) {
   const no = (/** @type {string} */ why) => ({ pass: false, why });
   if (!v) return no(`no ${tier} verdict`);
   if (v.commit !== sha) return no(`the verdict is for another commit (${String(v.commit).slice(0, 8)})`);
   if (v.narrowed) return no("the verdict is from a narrowed run");
   if (v.forcedFlake) return no("the verdict is from a proof run");
   if (!verdictMeets(v, tier)) return no(`the run reached ${v.ranTier ?? "no tier"}, below ${tier}`);
-  const kinds = acceptTime ? ["green", "flake", "time"] : ["green", "flake"];
-  if (!kinds.includes(v.kind)) return no(`the verdict is ${v.kind}`);
+  const kind = kindOf(v);
+  if (!["green", "flake"].includes(kind)) return no(`the verdict is ${v.kind}`);
   const flaky = v.flaky ?? [];
   if (!Array.isArray(flaky)) return no("the verdict's flaky list can't be read");
   const braked = flaky.filter((/** @type {{ brake?: unknown }} */ t) => t.brake !== false);
@@ -49,8 +64,8 @@ export function releasePasses(v, tier, sha, { acceptTime = false } = {}) {
     return no(
       `flaky on the brake list: ${braked.map((/** @type {{ file: string }} */ t) => t.file).join(", ")}`,
     );
-  if (v.kind === "flake" && !flaky.length) return no("a flake verdict that names no flaky test");
-  return { pass: true, why: v.kind };
+  if (kind === "flake" && !flaky.length) return no("a flake verdict that names no flaky test");
+  return { pass: true, why: kind };
 }
 
 /**
@@ -60,7 +75,7 @@ export function releasePasses(v, tier, sha, { acceptTime = false } = {}) {
  * @param {string[]} touched
  */
 export const carries = (v, touched) =>
-  v.kind === "green" || (v.kind === "flake" && !touchedFlakes(v, touched).length);
+  kindOf(v) === "green" || (v.kind === "flake" && !touchedFlakes(v, touched).length);
 
 /**
  * @typedef {{ verdict: any, run: any }} Found
@@ -181,19 +196,14 @@ export function decideGate({ verdict, tier, branch, touched, blamed = null, fixe
   const land = (/** @type {string[]} */ lines) => ({
     land: true,
     code: CODE.land,
-    lines,
+    lines: [...lines, ...timeWarnings(verdict)],
     fileFlakes: (verdict.flaky ?? []).length > 0,
   });
   const names = (/** @type {import("./blame.mjs").Failure[]} */ list) => list.map((f) => `  ${label(f)}`);
 
-  if (verdict.kind === "green") return land([`green at ${verdict.ranTier}`]);
+  if (kindOf(verdict) === "green") return land([`green at ${verdict.ranTier}`]);
   if (verdict.kind === "infra")
     return refuse(CODE.infra, [`infra: the run died before its tests. Retry: ${retry}`]);
-  // Never blamed, never a flake: the tests passed and a timed step ran past its armed cutoff.
-  if (verdict.kind === "time")
-    return refuse(CODE.time, [
-      `time: past an armed cutoff in ${(verdict.time?.jobs ?? []).join(", ") || "a timed step"}; its tests passed. Trim the step, then: ${retry}`,
-    ]);
   if (!["flake", "file", "brake"].includes(verdict.kind))
     return refuse(CODE.unknown, [`an unknown verdict (${verdict.kind}). Retry: ${retry}`]);
 
