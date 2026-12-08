@@ -9,11 +9,11 @@ A slice is planned on Sonnet when all four hold; any doubt is Opus, written down
 1. **Spelled out:** the plan spells out each edit, or the slice repeats a pattern an earlier slice set.
 2. **No judgment about meaning:** the slice touches no no-go area (below).
 3. **A referee:** a done referee (below) says when it is done.
-4. **Small surface:** it fits one context and stays out of hot shared code.
+4. **Small surface:** it fits one context, and no file it edits is another running topic's hot file (`{{backlog}} prd list`).
 
 ## No-go areas
 
-Work here takes judgment about meaning, so a slice touching it fails test 2:
+Work here takes judgment about meaning, so a slice that changes how one of these works fails test 2. A slice that moves, renames or calls such code, or reads what it returns, without changing what it does, passes.
 
 - data migrations;
 - auth and permissions;

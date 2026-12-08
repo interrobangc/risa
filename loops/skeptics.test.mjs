@@ -501,6 +501,10 @@ describe("the brief", () => {
     expect(SLICE_SIZE_RULE).toContain("`check-plan --plan`");
     // The counts and the hot files are check-plan.mjs's (RISA-1121); a missing Blocked by
     // still reaches it through the handbook's skeptic pass until loops/docs/planner.md follows.
+    // The slice rules doc it quotes names the hot file in test 4, the model test, so it is left out.
+    const quoted = plan.indexOf("### The slice rules: Sonnet's four tests");
+    expect(quoted).toBeGreaterThan(-1);
+    const own = plan.slice(0, quoted) + plan.slice(plan.indexOf("\n## Commandments", quoted));
     for (const rule of [
       "about 4 files",
       "`Check:` names the one",
@@ -508,7 +512,7 @@ describe("the brief", () => {
       "running topic's hot file",
       "prd list",
     ])
-      expect(plan).not.toContain(rule);
+      expect(own).not.toContain(rule);
     for (const kind of ["ask", "land"]) expect(brief(kind)).not.toContain(SLICE_SIZE_RULE);
   });
 

@@ -34,7 +34,7 @@ export const BUDGETS = {
   "recovery.md": 5 * KB + 690,
   "services.md": 2 * KB + 512,
   "ship.md": 2 * KB + 200,
-  "slice-rules.md": 2 * KB,
+  "slice-rules.md": 2.25 * KB,
 };
 
 /**
