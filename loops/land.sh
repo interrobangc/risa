@@ -832,6 +832,34 @@ if [[ -z $resume ]]; then
       fi
       drift_refusal "the merge with $ref conflicts${files:+ in $files}$review"
     done
+    for ref in "${refs[@]}"; do
+      ! git -C "$main" merge-base --is-ancestor "$ref" "$branch" || continue
+      entry_carry "$ref"
+    done
+  }
+  # entry_carry REF → for a topic wave whose tip's code review passes, the head's carry
+  # check (landing/land-skeptic.ts code, as code_gate) on the clean trial merge with REF:
+  # a go that won't carry to it (the trunk changed the topic's hunks) refuses now, with
+  # the head's line naming the review the synced tip needs; not after the queue's wait
+  # and the head's sync (RISA-2780). A merge that stops, or a check that can't run, is
+  # the head's to judge.
+  entry_carry() {
+    local ref=$1 tip tree trial out rc=0
+    [[ -z $byuser ]] && code_gated && [[ $code_row != unread ]] || return 0
+    tip=$(git -C "$main" rev-parse "$branch")
+    node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
+      --trunk "$drift_ref" --repo "$main" --docs "$docs_re" > /dev/null 2>&1 || return 0
+    tree=$(git -C "$main" merge-tree --write-tree --no-messages "$branch" "$ref" 2>/dev/null) || return 0
+    trial=$(GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa \
+      GIT_COMMITTER_EMAIL=risa@localhost git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$tip" -p "$ref" \
+      -m "land: trial merge of $ref" 2>/dev/null) || return 0
+    out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$trial" \
+      --trunk "$ref" --repo "$main" --docs "$docs_re" 2>/dev/null) || rc=$?
+    ((rc == 1)) || return 0
+    out=${out//$trial/<the synced tip>}
+    out=${out//${trial:0:7}/the synced tip}
+    refuse_cause=code-review
+    die "$branch merges $ref cleanly, but its code review won't carry to the synced tip: $out once synced (\`${prd_cmd} sync --force\` in $dir), then land"
   }
   # With the queue live the drift check and its sync wait for the head (queue_head);
   # before the queue's wait, only a merge that conflicts (entry_conflicts).
