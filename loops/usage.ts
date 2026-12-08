@@ -380,7 +380,9 @@ export function usage(n: Names): string {
                               this machine (its main checkout's .loops/.messages), or through the inbox store for
                               its home machine; prints where it went; a project nothing knows (nor this one) is
                               refused with the reason; <project> is its store name (this one's config name too);
-                              --to addresses backlog, coordinator or a session by name (console and risa refused)
+                              --to addresses backlog, coordinator or a session by name (console and risa refused);
+                              orchestrator:<topic> or a bare registry topic reaches prd-<topic>; a name nothing
+                              live or registered here answers is refused
     message --reply <id> "<text>"   answer a message of this session's mailbox (done ones too): to its sender's
                               address, linked to it; marked done only once the reply is sent (a console message's
                               reply goes to the console, once the messages cutover has run)
