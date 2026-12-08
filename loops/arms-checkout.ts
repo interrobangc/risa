@@ -64,7 +64,7 @@ export function startLib(start: Start, fn: string, args: string[], env: Env, lib
 }
 
 /** A child's exit code as bash gives it: its own, 128 + a signal's number, or 127 when it didn't run. */
-function codeOf(r: { error?: Error; status: number | null; signal: NodeJS.Signals | null }): number {
+export function codeOf(r: { error?: Error; status: number | null; signal: NodeJS.Signals | null }): number {
   if (r.error) return 127;
   if (r.status !== null) return r.status;
   return 128 + (r.signal ? (constants.signals[r.signal] ?? 0) : 0);
