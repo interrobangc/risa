@@ -159,7 +159,7 @@ describe("scaledWait", () => {
   // RISA-994: their waits failed under load on fixed clocks.
   it.each([
     "land-unsynced-fixture.mjs",
-    "rotate.test.mjs",
+    "sessions/rotate.test.mjs",
     "rotate-standing.test.mjs",
     "rotate-into.test.mjs",
     "rotate-fixture.mjs",
@@ -170,7 +170,7 @@ describe("scaledWait", () => {
     "bye.test.mjs",
   ])("scales %s's waits", (file) => {
     const src = readFileSync(new URL(file, import.meta.url), "utf8");
-    expect(src).toContain('import { BASE, scaledWait } from "./test-limits.mjs";');
+    expect(src).toMatch(/import \{ BASE, scaledWait \} from "\.\.?\/test-limits\.mjs";/);
     // A multiple of the base is still the scaled limit: land-unsynced's landings
     // take twice it, for the load a run builds after the file is collected (RISA-1219).
     expect(src).toMatch(/vi\.setConfig\(\{\s*testTimeout: scaledWait\((\d \* )?BASE\.testTimeout\)/);

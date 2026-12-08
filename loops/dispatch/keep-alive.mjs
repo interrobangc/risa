@@ -26,7 +26,7 @@
 //
 // The repo's work switch (machine.mjs's workSwitch, the dispatcher's
 // facts.work) off: no kind is opened, and the why says so. Session requests
-// (session-requests.mjs) read the same switch.
+// (sessions/session-requests.ts) read the same switch.
 //
 // Every checkout keeps its own backlog session standing: each project homed on this
 // machine has one, whatever the other repos in the machine config (the on-demand

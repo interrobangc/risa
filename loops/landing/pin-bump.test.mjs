@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../config-fixture.mjs";
 import { HubDown } from "../hub-db.mjs";
 import { newestSafe, pinBumpBrief, pinBumpDue, pinRequestName, refusalsToRecord } from "./pin-bump.ts";
-import { settleRequest } from "../session-requests.mjs";
+import { settleRequest } from "../sessions/session-requests.ts";
 import { T0, env, loops, main, root, scripts, setClock, useDispatchRepo } from "../dispatch-fixture.mjs";
 import { testTempDir } from "../test-temp.mjs";
 

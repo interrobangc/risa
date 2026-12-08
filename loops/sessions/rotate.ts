@@ -49,28 +49,28 @@
 //     for this pid). Else still waiting.
 //
 // CLI:
-//   node rotate.mjs clears-hot <topic>        stdin: the registry's `list
+//   node rotate.ts  clears-hot <topic>        stdin: the registry's `list
 //                                             --json`; exit 0 when
 //                                             rm.sh clears the row's hot files
-//   node rotate.mjs run-through <plan file>   exit 0 when _Status_ records the
+//   node rotate.ts  run-through <plan file>   exit 0 when _Status_ records the
 //                                             run-through landing mode
-//   node rotate.mjs brief-check <file>        exit 0 when the file can lead a new
+//   node rotate.ts  brief-check <file>        exit 0 when the file can lead a new
 //                                             prompt; else prints why (exit 1)
-//   node rotate.mjs held <plan file>          prints the held slices' numbers, one
+//   node rotate.ts  held <plan file>          prints the held slices' numbers, one
 //                                             per line (none: nothing)
-//   node rotate.mjs context-hold <plan file> <session name> <pid> <n>...
+//   node rotate.ts  context-hold <plan file> <session name> <pid> <n>...
 //                                             prints the slices at work and exits
 //                                             1 when a context rotation waits
-//   node rotate.mjs standing-close <topic> <main checkout>
+//   node rotate.ts  standing-close <topic> <main checkout>
 //                                             stdin: the registry's `list --json`;
 //                                             exit 0 and prints why when the
 //                                             hand-over closes the topic; exit 1
 //                                             to rotate; exit 2 when the facts
 //                                             can't be read (rotate as now)
-//   node rotate.mjs replan-close <topic>      stdin: the registry's `list --json`;
+//   node rotate.ts  replan-close <topic>      stdin: the registry's `list --json`;
 //                                             exit 0 when the hand-over closes
 //                                             the topic for a replan; exit 1 not
-//   node rotate.mjs handoff-wait <name> <pid> <secs>
+//   node rotate.ts  handoff-wait <name> <pid> <secs>
 //                                             waits up to SECS for the hand-off to
 //                                             start: exit 0 started; exit 1 refused,
 //                                             printing rotate-into's reason (the
@@ -80,24 +80,27 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { branchKinds } from "./config.mjs";
-import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
-import { runThrough } from "./open-session.mjs";
-import { defaultDir, readRecord } from "./sessions.mjs";
-import { sliceStates } from "./landed.mjs";
-import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "./dispatch/dispatch-pick.mjs";
-import { urgentWaiting } from "./dispatch/urgent-hotfix.mjs";
-import { goText, spendGo } from "./dispatch/wave-min.mjs";
+import { isMain } from "../is-main.mjs";
+import { branchKinds } from "../config.mjs";
+import { contextDirOf, limitsFor, sizeRecord } from "../context.mjs";
+import { runThrough } from "../open-session.mjs";
+import { defaultDir, readRecord } from "../sessions.mjs";
+import { sliceStates } from "../landed.mjs";
+import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.mjs";
+import { urgentWaiting } from "../dispatch/urgent-hotfix.mjs";
+import { goText, spendGo } from "../dispatch/wave-min.mjs";
+import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.mjs";
+import type { WaveGo } from "../dispatch/wave-min.mjs";
+import type { SessionRecord } from "../sessions.mjs";
 
 // The plan and registry reads rm.sh and land.sh share live in landed.mjs (B-431).
-export { doneFlags, sliceStates, slicesLeft } from "./landed.mjs";
+export { doneFlags, sliceStates, slicesLeft } from "../landed.mjs";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
 export const BRIEF_MAX_BYTES = 64 * 1024;
 
 /** Why this brief file can't lead a prompt, or null when it can. */
-export function briefProblem(/** @type {string} */ file) {
+export function briefProblem(file: string) {
   let text;
   try {
     text = readFileSync(file);
@@ -110,10 +113,9 @@ export function briefProblem(/** @type {string} */ file) {
 }
 
 /**
- * @param {{ topic: string, flags: string[], hot?: string[] }[]} rows the registry (`list --json`)
- * @param {string} topic
+ * @param rows the registry (`list --json`)
  */
-export function clearsHot(rows, topic) {
+export function clearsHot(rows: { topic: string; flags: string[]; hot?: string[] }[], topic: string) {
   const row = rows.find((r) => r.topic === topic);
   return Boolean(row?.flags.includes("standing") && row.hot?.length);
 }
@@ -123,12 +125,21 @@ const DONE_WITH = /^(handed off|held|merged|landed|done|dropped|moved|split out|
 
 /**
  * The slices a mid-wave rotation for context would cut off at work, or [] past the hard limit.
- * @param {{ planText: string, slices: (string | { slice: string, headless?: boolean })[], record?: { size?: number, hardOverAt?: string } | null, hard?: number }} input
+ * @param input
  *   `slices`: the topic's slice worktrees' numbers, or `{ slice, headless }` (a headless one is never held);
  *   `record`: the session's size record (context.mjs), when live
- * @returns {string[]}
  */
-export function contextHold({ planText, slices, record = null, hard = limitsFor("prd").hard ?? 225_000 }) {
+export function contextHold({
+  planText,
+  slices,
+  record = null,
+  hard = limitsFor("prd").hard ?? 225_000,
+}: {
+  planText: string;
+  slices: (string | { slice: string; headless?: boolean })[];
+  record?: { size?: number; hardOverAt?: string } | null;
+  hard?: number;
+}): string[] {
   if (record && (record.hardOverAt || (typeof record.size === "number" && record.size > hard))) return [];
   const states = new Map((sliceStates(planText) ?? []).map((r) => [r.slice, r.state]));
   return slices
@@ -138,19 +149,21 @@ export function contextHold({ planText, slices, record = null, hard = limitsFor(
 }
 
 /** The slices whose _Status_ row reads `held` (RISA-1711). */
-export const heldSlices = (/** @type {string} */ planText) =>
+export const heldSlices = (planText: string) =>
   (sliceStates(planText) ?? []).filter((r) => /^held\b/i.test(r.state)).map((r) => r.slice);
 
 /**
  * Why a standing topic's hand-over closes it rather than opening a fresh session, or null to rotate.
  * Call it only after a landing: no slice in flight, not mid-wave, nothing but docs past the
  * branch's last landing (rotate.sh checks those).
- * @param {import("./dispatch/dispatch-pick.mjs").PickFacts} facts the dispatcher's (dispatch.mjs's gather)
- * @param {string} topic
- * @param {{ claimed?: string[] }} [more] `claimed`: the ids of its items in-progress under its prd/ branch
- * @returns {string | null}
+ * @param facts the dispatcher's (dispatch.mjs's gather)
+ * @param more `claimed`: the ids of its items in-progress under its prd/ branch
  */
-export function standingClose(facts, topic, { claimed = [] } = {}) {
+export function standingClose(
+  facts: PickFacts,
+  topic: string,
+  { claimed = [] }: { claimed?: string[] } = {},
+): string | null {
   const rows = facts.rows ?? [];
   const row = rows.find((r) => r.topic === topic);
   if (!row?.flags?.includes("standing")) return null;
@@ -173,8 +186,7 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
   // The landed guard's facts (rule 8; gather's landedTopics): a landed-but-planned row starts in
   // neither pick, as in the dispatcher's own (RISA-1003: left out, the topic closed and restarted).
   const landed = facts.landed ?? {};
-  const whyOf = (/** @type {import("./dispatch/dispatch-pick.mjs").Pick} */ p) =>
-    p.reasons.find((r) => r.topic === topic)?.why ?? p.why ?? "not started";
+  const whyOf = (p: Pick) => p.reasons.find((r) => r.topic === topic)?.why ?? p.why ?? "not started";
   // Alone, with a lane free: what keeps the pick from starting it, whatever else waits. The
   // fixes minimum is left out here (a running lane is no start): the test below weighs it.
   const solo = pick({
@@ -221,17 +233,20 @@ export function standingClose(facts, topic, { claimed = [] } = {}) {
 /** standingClose's reason when the urgent topic has one item left. */
 export const LONE_URGENT_WHY = "one urgent item left: it goes to a hotfix";
 
-/** Whether TOPIC is the urgent topic with exactly one item waiting. @param {import("./dispatch/dispatch-pick.mjs").PickFacts} facts @param {string} topic */
-export const loneLeft = (facts, topic) => topic === URGENT_TOPIC && urgentWaiting(facts).length === 1;
+/** Whether TOPIC is the urgent topic with exactly one item waiting. */
+export const loneLeft = (facts: PickFacts, topic: string) =>
+  topic === URGENT_TOPIC && urgentWaiting(facts).length === 1;
 
 /**
  * The go a hand-over that rotates (standingClose said WHY: null) spends, and the log's words for
  * it, or null: one below the wave minimum (RISA-1658), or the urgent topic's one item, a wave and
  * not a hotfix (RISA-1659).
- * @param {import("./dispatch/dispatch-pick.mjs").PickFacts} facts @param {string} topic @param {string | null} why
- * @returns {{ go: import("./dispatch/wave-min.mjs").WaveGo, what: string } | null}
  */
-export function handOverGo(facts, topic, why) {
+export function handOverGo(
+  facts: PickFacts,
+  topic: string,
+  why: string | null,
+): { go: WaveGo; what: string } | null {
   const go = facts.waveGo?.[topic];
   if (why || !go) return null;
   if (belowWave(facts, topic)) return { go, what: "a wave below the wave minimum" };
@@ -241,9 +256,8 @@ export function handOverGo(facts, topic, why) {
 
 /**
  * Whether TOPIC, a fixes topic other than fixes-urgent, has fewer than the wave minimum waiting.
- * @param {import("./dispatch/dispatch-pick.mjs").PickFacts} facts @param {string} topic
  */
-export function belowWave(facts, topic) {
+export function belowWave(facts: PickFacts, topic: string) {
   if (topic === URGENT_TOPIC) return false;
   const row = (facts.rows ?? []).find((r) => r.topic === topic);
   return cuttableOf(row) < (facts.caps?.fixesMin ?? DEFAULT_CAPS.fixesMin);
@@ -252,31 +266,35 @@ export function belowWave(facts, topic) {
 /**
  * A row's waiting items that count toward the wave minimum: less its features, no fix a slice
  * cuts (RISA-2285).
- * @param {import("./dispatch/dispatch-pick.mjs").PickRow | undefined} row
  */
-const cuttableOf = (row) => (row?.waiting ?? 0) - (row?.featureIds?.length ?? 0);
+const cuttableOf = (row: PickRow | undefined) => (row?.waiting ?? 0) - (row?.featureIds?.length ?? 0);
 
 /**
  * Whether TOPIC's hand-over after a landing closes it for a replan: flagged `replan`, not `done` or `hold`.
- * @param {{ topic: string, flags?: string[] }[]} rows the registry (`list --json`)
- * @param {string} topic
+ * @param rows the registry (`list --json`)
  */
-export function replanClose(rows, topic) {
+export function replanClose(rows: { topic: string; flags?: string[] }[], topic: string) {
   const flags = rows.find((r) => r.topic === topic)?.flags ?? [];
   return flags.includes("replan") && !flags.includes("done") && !flags.includes("hold");
 }
 
 /** Where rotate-into.sh leaves why it refused NAME's hand-off, for `rotate --self` to read. */
-export const refusalFile = (/** @type {string} */ dir, /** @type {string} */ name) =>
-  join(dir, `${name}.refused`);
+export const refusalFile = (dir: string, name: string) => join(dir, `${name}.refused`);
 
 /**
  * Whether the hand-off of the session at PID has started, been refused, or not shown yet.
- * @param {{ record: import("./sessions.mjs").SessionRecord | null, pid: number, refusal?: string | null }} facts
+ * @param facts
  *   `refusal`: refusalFile's text, when there is one
- * @returns {{ state: "started" | "refused" | "waiting", why?: string }}
  */
-export function handoffOutcome({ record, pid, refusal = null }) {
+export function handoffOutcome({
+  record,
+  pid,
+  refusal = null,
+}: {
+  record: SessionRecord | null;
+  pid: number;
+  refusal?: string | null;
+}): { state: "started" | "refused" | "waiting"; why?: string } {
   if (record?.rotating === true) return { state: "started", why: "marked rotating" };
   if (record?.pid && record.pid !== pid) return { state: "started", why: `replaced by pid ${record.pid}` };
   const m = /^(\d+)\t(.*)$/s.exec(refusal ?? "");
@@ -285,13 +303,7 @@ export function handoffOutcome({ record, pid, refusal = null }) {
 }
 
 /** Polls the record and the refusal file every STEP ms for up to SECS: handoffOutcome's last answer. */
-export async function waitHandoff(
-  /** @type {string} */ dir,
-  /** @type {string} */ name,
-  /** @type {number} */ pid,
-  /** @type {number} */ secs,
-  step = 200,
-) {
+export async function waitHandoff(dir: string, name: string, pid: number, secs: number, step = 200) {
   const file = refusalFile(dir, name);
   const end = Date.now() + secs * 1000;
   for (;;) {
@@ -309,11 +321,11 @@ export async function waitHandoff(
 }
 
 /** The ids of TOPIC's items in-progress under its prd/ branch (`backlog list`); throws when unreadable. */
-export function claimedItems(/** @type {string} */ main, /** @type {string} */ topic) {
+export function claimedItems(main: string, topic: string) {
   const out = execFileSync(
     "node",
     [
-      join(dirname(fileURLToPath(import.meta.url)), "../backlog/backlog.mjs"),
+      join(dirname(fileURLToPath(import.meta.url)), "../../backlog/backlog.mjs"),
       "list",
       "--all",
       "--prd",
@@ -324,16 +336,13 @@ export function claimedItems(/** @type {string} */ main, /** @type {string} */ t
   );
   const owner = branchKinds().branch("prd", topic);
   return JSON.parse(out)
-    .filter(
-      (/** @type {{ status: string, owner?: string }} */ i) =>
-        i.status === "in-progress" && i.owner === owner,
-    )
-    .map((/** @type {{ id: string }} */ i) => i.id);
+    .filter((i: { status: string; owner?: string }) => i.status === "in-progress" && i.owner === owner)
+    .map((i: { id: string }) => i.id);
 }
 
 if (isMain(import.meta.url)) {
   const [cmd, arg, ...more] = process.argv.slice(2);
-  const read = (/** @type {string} */ f) => {
+  const read = (f: string) => {
     try {
       return readFileSync(f, "utf8");
     } catch {
@@ -378,19 +387,17 @@ if (isMain(import.meta.url)) {
       try {
         rows = JSON.parse(readFileSync(0, "utf8"));
       } catch (e) {
-        console.log(
-          `the registry didn't read: ${String(/** @type {Error} */ (e)?.message ?? e).split("\n")[0]}`,
-        );
+        console.log(`the registry didn't read: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
         process.exit(2);
       }
       // A rotation of any other topic stays as cheap as before: no dispatcher facts.
-      const row = rows.find((/** @type {{ topic: string }} */ r) => r.topic === arg);
+      const row = rows.find((r: { topic: string }) => r.topic === arg);
       if (!row?.flags?.includes("standing")) process.exit(1);
       // The dispatcher's own facts. dispatch.mjs imports this module, so it loads once this one has
       // (a top-level await here would wait on itself).
       const claimed = claimedItems(more[0] ?? "", arg ?? "");
       if (claimed.length) process.exit(1);
-      import("./dispatch.mjs")
+      import("../dispatch.mjs")
         .then(({ gather, pathsOf }) => {
           const p = pathsOf(more[0] ?? "");
           const { facts } = gather(p);
@@ -437,7 +444,7 @@ if (isMain(import.meta.url)) {
     }
     default:
       console.error(
-        "usage: rotate.mjs clears-hot <topic> | run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs>",
+        "usage: rotate.ts clears-hot <topic> | run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs>",
       );
       process.exit(2);
   }

@@ -14,7 +14,7 @@
 //     worktree of the topic, no open question for it (dispatch/dispatch-pick.mjs
 //     openQuestions, the pick's questionOf), idle by finish.mjs's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
-//     old) and nothing runnable (a standing row: rotate.mjs standingClose's
+//     old) and nothing runnable (a standing row: sessions/rotate.ts standingClose's
 //     reason; a `replan` row needs none):
 //       nudge           once per landing: one report
 //       rotate          once, after the nudge, idle for twice the window:
@@ -52,7 +52,7 @@ import { idleOf } from "./finish.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
 import { parseRunLog } from "./metrics.mjs";
 import { noRotation } from "./run-log.mjs";
-import { claimedItems, standingClose } from "./rotate.mjs";
+import { claimedItems, standingClose } from "./sessions/rotate.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */
 export const LAND_IDLE_MIN = 10;
