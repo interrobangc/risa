@@ -82,6 +82,7 @@ esac
 // files everything as B-77; \`prd show\` prints $PRD_ROW (a row's JSON; default a
 // standing row, so Codex gates as before), or fails as the backlog does with no row
 // (no-row), no registry (no-registry) or a hub that doesn't answer (unread).
+// $BACKLOG_EXTRA (a JSON list) adds items to \`list\`'s.
 const BACKLOG = (items) => `import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 if (process.argv[2] === "prd" && process.argv[3] === "show") {
@@ -97,7 +98,7 @@ if (process.argv[2] === "prd" && process.argv[3] === "show") {
     appendFileSync(process.env.CI_FILE_LOG, JSON.stringify({ merged, push: process.argv.includes("--push"), keys: findings.map((f) => f.key) }) + "\\n");
   console.log(JSON.stringify({ filed: findings.map((f) => ({ key: f.key, id: "B-77", created: true })), removed: [], pushed: !(process.env.CI_FILE_UNPUSHED && process.argv.includes("--push")) }));
 } else {
-  const items = ${JSON.stringify(items)};
+  const items = [...${JSON.stringify(items)}, ...JSON.parse(process.env.BACKLOG_EXTRA ?? "[]")];
   const inDev = (ref) => spawnSync("git", ["merge-base", "--is-ancestor", ref, "dev"]).status === 0;
   for (const it of items) if (it.commitRef && inDev(it.commitRef)) it.status = "landed";
   process.stdout.write(JSON.stringify(items));

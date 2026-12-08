@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { activityOf, activityRows } from "./activity.ts";
+import { limitsFor } from "../context.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const ACTIVITY = new URL("./activity.ts", import.meta.url).pathname;
@@ -264,8 +265,16 @@ describe("activityRows", () => {
       runnerPid: DEAD,
     });
     f.job({ ...base, id: "j-other", label: "theirs", owner: "prd-gone", started: at(10), state: "running" });
+    // Context size records: prd-busy's own; prd-quiet's is an earlier session's (another pid).
+    mkdirSync(join(f.loops, ".context"));
+    writeFileSync(join(f.loops, ".context", "prd-busy.json"), JSON.stringify({ pid: LIVE, size: 9_000_000 }));
+    writeFileSync(
+      join(f.loops, ".context", "prd-quiet.json"),
+      JSON.stringify({ pid: DEAD, size: 9_000_000 }),
+    );
+    const { soft, hard } = limitsFor("prd", { config: {} });
 
-    const got = rows();
+    const got = rows({ config: {} });
     expect(got.map((r) => r.name)).toEqual(["prd-busy", "prd-new", "prd-quiet"]);
     const by = Object.fromEntries(got.map((r) => [r.name, r]));
     expect(by["prd-busy"]).toEqual({
@@ -281,11 +290,13 @@ describe("activityRows", () => {
         { id: "j-run", name: "slice check", state: "running", startedAt: at(10) },
         { id: "j-wait", name: "later", state: "waiting", startedAt: at(9) },
       ],
+      context: { size: 9_000_000, limit: soft, hard, over: true, note: expect.any(String) },
     });
     expect(by["prd-quiet"]).toMatchObject({
       state: "unknown",
       since: null,
       userAt: null,
+      context: { size: null, limit: soft, hard, over: null, note: null },
       commands: [],
       jobs: [],
     });
@@ -372,6 +383,7 @@ describe("risa activity (the CLI)", () => {
           { label: "Find the readers", type: "Explore", model: "haiku", startedAt: at(2), background: true },
         ],
         jobs: [{ id: "prd-me-job", name: "slice check", state: "waiting", startedAt: at(5) }],
+        context: { size: null, limit: expect.any(Number), hard: expect.any(Number), over: null, note: null },
       },
     ]);
   });

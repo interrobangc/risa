@@ -210,6 +210,13 @@ function main([cmd, ...argv]: string[]): number {
     console.log(result.line);
     return result.ok ? 0 : 1;
   }
+  // The code review round a tip descending from TIP is on (codeRound): land names it
+  // before a sync it can't make itself (RISA-2723).
+  if (cmd === "round") {
+    if (!tip || !repo) throw new Error("land-skeptic: round needs --tip and --repo");
+    console.log(codeRound(dir, topic, tip, repo));
+    return 0;
+  }
   if (cmd === "declines") {
     for (const r of declinesSince(dir, topic))
       console.log(`${r.action.replace("decline ", "declining Codex thread ")}: ${verdictLine(r)}`);
