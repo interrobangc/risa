@@ -256,8 +256,8 @@ function useRepoFrom(source, { queue }) {
 // loops/ and ci/ without their tests, db/ (the hub's migrations, which the landing
 // queue's operations read on a live hub), and the backlog/ modules but the command (a stub).
 const TEMPLATE_DIRS = ["loops", "ci", "db"];
-// land.sh runs loops/landings.mjs too (a store topic's landing report).
-const TEMPLATE_ROOTS = [...ENTRY_POINTS, "loops/landings.mjs"];
+// land.sh runs loops/landing/landings.ts too (a store topic's landing report).
+const TEMPLATE_ROOTS = [...ENTRY_POINTS, "loops/landing/landings.ts"];
 const TEMPLATE_BACKLOG = backlogFiles({ roots: TEMPLATE_ROOTS }).filter((f) => f !== "backlog.mjs");
 const copied = (src) => !src.endsWith(".test.mjs");
 const TEMPLATE_NAME = /^land-template-[0-9a-f]{16}$/;

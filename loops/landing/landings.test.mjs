@@ -4,14 +4,14 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { storeFor, storeProjectList } from "../backlog/inbox-store.mjs";
-import { storeTopics } from "../backlog/plan-home.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { loadConfig } from "./config.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { storeFor, storeProjectList } from "../../backlog/inbox-store.mjs";
+import { storeTopics } from "../../backlog/plan-home.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { loadConfig } from "../config.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
-const CLI = new URL("./landings.mjs", import.meta.url).pathname;
-const RISA = new URL("../bin/risa", import.meta.url).pathname;
+const CLI = new URL("./landings.ts", import.meta.url).pathname;
+const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
