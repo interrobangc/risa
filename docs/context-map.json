@@ -322,6 +322,7 @@
         "loops/sessions/research.ts",
         "loops/sessions/rotate.ts",
         "loops/sessions/session-requests.ts",
+        "loops/sessions/slice-failures.ts",
         "loops/sessions/slice-merged.ts",
         "loops/sessions/slice-redo.ts",
         "loops/sessions/slice-session.ts",

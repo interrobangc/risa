@@ -31,15 +31,16 @@ const ORCHESTRATOR_KEPT = [
  * Every ceiling here rose by 250 for the temp-files rule (shared.sh tmp_rule, RISA-2522), and
  * by 50 for the code review's general-purpose agent and its --findings record (RISA-2751).
  * fixes-x's rose by 175 for the left-unsliced items' blocked-or-dropped rule (topic.sh fix_line, RISA-2759).
- * Every ceiling rose by 215 for the code review's `--redo` lines, run as printed (RISA-2117).
+ * Every ceiling rose by 215 for the code review's `--redo` lines, run as printed (RISA-2117),
+ * and by the rendered bytes (133 for T, 139 for fixes-x) for a `rerun on opus` hand-off's --redo (RISA-2117).
  */
 const ORCHESTRATORS = [
-  [["T"], 21622],
-  [["T", "--auto"], 22285],
-  [["T", "--resume"], 23872],
-  [["T", "--resume", "--auto"], 24743],
-  [["fixes-x"], 22793],
-  [["fixes-x", "--auto"], 23468],
+  [["T"], 21755],
+  [["T", "--auto"], 22418],
+  [["T", "--resume"], 24005],
+  [["T", "--resume", "--auto"], 24876],
+  [["fixes-x"], 22932],
+  [["fixes-x", "--auto"], 23607],
 ];
 
 // The slice prompt's rules, in every variant the prompt record renders (ddd-command-router-1-5-2, slice 2).
