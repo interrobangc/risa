@@ -1,22 +1,22 @@
-// tend.mjs: `tend` through prd.sh on a temp .loops (its own asks, sessions and dispatcher
+// sessions/tend.ts: `tend` through prd.sh on a temp .loops (its own asks, sessions and dispatcher
 // state; never the real .loops). tendPlan over stub facts is tend-plan.test.mjs.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { createMessage } from "./messages.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { alive, runGroup, tempDir } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { createMessage } from "../messages.mjs";
+import { BASE, scaledWait } from "../test-limits.mjs";
+import { alive, runGroup, tempDir } from "../test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const MIN = 60_000;
 
 describe("tend through prd.sh", () => {
-  const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+  const PRD_SH = new URL("../prd.sh", import.meta.url).pathname;
   const root = tempDir("tend-test-");
   /** @type {import("node:child_process").ChildProcess[]} */
   const children = [];

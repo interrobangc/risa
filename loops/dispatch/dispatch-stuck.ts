@@ -49,7 +49,7 @@
 // question says to tell it to run its plan skeptic again (SendMessage plan-<topic>) and
 // offers STUCK_PLAN_OPTIONS: leave it; no rotation (rotate.sh --mid-wave is an
 // orchestrator's), so any answer leaves it. The notified, reopened and watch-action
-// rules stay an orchestrator's. The tender (tend.mjs) nudges its open question as any.
+// rules stay an orchestrator's. The tender (sessions/tend.ts) nudges its open question as any.
 //
 // Never: a session opened by hand (not managed, or not run-through), one rotating,
 // or one with no heartbeat of its own ever (unknown: left alone; a reopened one

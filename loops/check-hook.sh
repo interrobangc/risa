@@ -124,7 +124,10 @@
 # Check files and the tests naming changed scripts (past the cap, the narrowed
 # count); an affectedTests that doesn't
 # run `vitest related`, or a Check field that is a command, gives no count (exit 1).
-# The hook, or a changed script no test names: the repo's tracked test files.
+# The hook, or a changed script no test names: the repo's tracked test files; but a
+# slice check's hook on a slice branch with no tooling step, its changed test files and
+# the tests naming its changed scripts (and, through `vitest related`, those within the
+# cap; RISA-2758).
 # RISA_CHECK_FILES_LIST (RISA-2688): a file --files writes the counted test files'
 # paths to, one per line, for check-run.sh to print after the count.
 set -uo pipefail
@@ -537,6 +540,26 @@ count_files() {
       code=$?
       ((code < 2)) || return 1
       if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
+    fi
+  elif [[ $mode == slice && $tooling == 0 && $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]]; then
+    # A quick check on a slice branch whose check is the hook (RISA-2758: no
+    # affectedTests, or a Check field with no testFile): the hook picks its own
+    # tests from the diff, so the count is the slice's changed test files and the
+    # tests naming its changed scripts, with Vitest's related tests within the cap
+    # when affectedTests runs `vitest related`, never every tracked test file
+    # (1150, browser tests too, for two changed tests). The tooling step's whole
+    # suite (TOOLING not 0) still counts every file, as above.
+    changed_files
+    # shellcheck disable=SC2046 # changed_tests: test paths, one a word
+    over_cap $(changed_tests)
+    code=$?
+    if ((code == 2)); then
+      # shellcheck disable=SC2046 # changed_tests: test paths, one a word
+      list=$(dedup $(changed_tests) ${named[@]+"${named[@]}"})
+    elif ((code)); then
+      list=$affected_list
+    else
+      list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"})
     fi
   else
     list=$(all_tests)

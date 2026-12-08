@@ -17,10 +17,10 @@
 // exits 1; for a write, saying nothing was written.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { StoreError, findStoreRepo, storeFor } from "../backlog/inbox-store.mjs";
-import { checkoutRoot, loadConfig } from "./config.mjs";
-import { machineName } from "./home.mjs";
-import { MachineConfigError, configFor, mainOf } from "./machine.mjs";
+import { StoreError, findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
+import { checkoutRoot, loadConfig } from "../config.mjs";
+import { machineName } from "../home.mjs";
+import { MachineConfigError, configFor, mainOf } from "../machine.mjs";
 
 /** The store folder holding the notes. */
 export const FOLDER = "research";
@@ -31,8 +31,7 @@ export const NO_PROJECT = "—";
 
 /** A command this module refuses (a bad topic or option, an unknown note, empty text). */
 export class ResearchRefusal extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "ResearchRefusal";
   }
@@ -42,19 +41,18 @@ const USAGE =
   'usage: risa research list [--no-fetch] | show <topic> [--no-fetch] | edit <topic> [--from <file>] | append <topic> [--from <file> | "<text>"]';
 const WRITES = ["edit", "append"];
 
-/** A date's local YYYY-MM-DD. @param {Date} d */
-export const dayOf = (d) =>
+/** A date's local YYYY-MM-DD. */
+export const dayOf = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** A note's first `# ` heading's text, "" with none. @param {string} text */
-export const headingOf = (text) => /^# +(.*)$/m.exec(text)?.[1]?.trim() ?? "";
+/** A note's first `# ` heading's text, "" with none. */
+export const headingOf = (text: string) => /^# +(.*)$/m.exec(text)?.[1]?.trim() ?? "";
 
 /**
  * The name of the project CWD is in: its checkout's config's name (a worktree with
  * none reads its main checkout's), else NO_PROJECT.
- * @param {string} cwd @param {Record<string, string | undefined>} env
  */
-export function projectName(cwd, env) {
+export function projectName(cwd: string, env: Record<string, string | undefined>) {
   const top = checkoutRoot(cwd);
   if (!top) return NO_PROJECT;
   try {
@@ -66,9 +64,9 @@ export function projectName(cwd, env) {
 
 /**
  * The text an append leaves: the tip's copy (null: none yet), then the dated section.
- * @param {string | null} base @param {string} heading the `## …` line @param {string} text
+ * HEADING is the `## …` line.
  */
-export const appended = (base, heading, text) => {
+export const appended = (base: string | null, heading: string, text: string) => {
   const section = `${heading}\n\n${text.replace(/\s+$/, "")}\n`;
   if (base === null || !base.trim()) return section;
   return `${base.replace(/\n*$/, "\n")}\n${section}`;
@@ -79,14 +77,11 @@ const processStdin = () => (process.stdin.isTTY ? null : readFileSync(0, "utf8")
 
 /**
  * Runs one `risa research` command. Throws a ResearchRefusal, StoreError or
- * MachineConfigError; the CLI exits 1 on each.
- * @param {string[]} argv the arguments after `research`
- * @param {{ env?: Record<string, string | undefined>, cwd?: string, now?: Date,
- *   stdin?: () => string | null, out?: (text: string) => void,
- *   log?: (line: string) => void }} [io] STDIN gives the piped text, null for a terminal
+ * MachineConfigError; the CLI exits 1 on each. ARGV is the arguments after `research`;
+ * STDIN gives the piped text, null for a terminal.
  */
 export function research(
-  argv,
+  argv: string[],
   {
     env = process.env,
     cwd = process.cwd(),
@@ -94,14 +89,19 @@ export function research(
     stdin = processStdin,
     out = (text) => process.stdout.write(text),
     log = (line) => console.error(line),
+  }: {
+    env?: Record<string, string | undefined>;
+    cwd?: string;
+    now?: Date;
+    stdin?: () => string | null;
+    out?: (text: string) => void;
+    log?: (line: string) => void;
   } = {},
 ) {
   const [verb, ...rest] = argv;
-  /** @type {string[]} */
-  const pos = [];
+  const pos: string[] = [];
   let fetch = true;
-  /** @type {string | undefined} */
-  let from;
+  let from: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--no-fetch" && (verb === "list" || verb === "show")) fetch = false;
@@ -119,8 +119,12 @@ export function research(
     const store = storeFor(findStoreRepo({ env }), { env });
     const notes = store.notes(FOLDER, { fetch });
     if (!notes.length) out("no research notes\n");
+    const texts = store.readMany(
+      notes.map(({ name }) => `${FOLDER}/${name}`),
+      { fetch: false },
+    );
     for (const { name, changed } of notes) {
-      const text = store.read(`${FOLDER}/${name}`, { fetch: false }) ?? "";
+      const text = texts[`${FOLDER}/${name}`] ?? "";
       out(`${[name.replace(/\.md$/, ""), changed, headingOf(text)].join("\t")}\n`);
     }
     return;
@@ -160,8 +164,7 @@ export function research(
   const machine = machineName(env);
   const store = storeFor(findStoreRepo({ env }), { env });
   const heading = `## ${dayOf(now)} · ${project} on ${machine}`;
-  const edit =
-    verb === "edit" ? () => text : (/** @type {string | null} */ base) => appended(base, heading, text);
+  const edit = verb === "edit" ? () => text : (base: string | null) => appended(base, heading, text);
   const commit = store.write(file, edit, `research(${topic}): ${verb} from ${project} on ${machine}`, {
     log,
   });

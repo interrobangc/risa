@@ -467,8 +467,28 @@ land_again() {
     echo "then land again"
   fi
 }
+# brake_refusal → the drift refusal on a live dev brake whose fix isn't on the trunk
+# (unsynced_dev_brake), on every path a drift takes: the unsynced go, a sync and a
+# conflict alike (RISA-2777); a fixed one passes, for the sync it makes (RISA-2757).
+# Read once per trunk tip (brake_seen): judge_unsynced reads it before the verdict
+# branches and land_sync after it, from the gate's watcher too. --force (the
+# user's word) and --fixes (a fix of the brake) skip it, as before.
+brake_seen=""
+brake_refusal() {
+  local sha
+  [[ -z $force && -z $fixes ]] || return 0
+  sha=$(git -C "$main" rev-parse "$drift_ref")
+  if [[ $sha != "$brake_seen" ]]; then
+    unsynced_dev_brake "$sha"
+    brake_seen=$sha
+  fi
+  [[ -n $dev_brake && -z $dev_brake_fixed ]] || return 0
+  refuse_cause=brake
+  drift_refusal "$dev_brake"
+}
 land_sync() {
   local why=$1 out
+  brake_refusal
   resync_why=""
   [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force && -n $tier && $tier != none ]] ||
     drift_refusal "$why"
@@ -771,6 +791,11 @@ if [[ -z $resume ]]; then
     [[ ${RISA_UNSYNCED:-} != off ]] || drift_refusal "RISA_UNSYNCED=off"
     [[ -z $force || -n $byuser ]] || drift_refusal "a skeptic's go doesn't cover an unsynced tip: sync, or --force --by-user on the user's word"
     if [[ -n $fixes ]]; then resync_why="a landing with --fixes lands only synced"; return 0; fi
+    # Refused now (RISA-1685), before the verdict branches (RISA-2777): a known dev
+    # brake whose fix isn't on the trunk refuses an unsynced landing, a sync and a
+    # conflict alike, not after a CI run asked first. land_unsynced reads it again,
+    # for a brake set during the wait. --force got here on the user's word.
+    brake_refusal
     IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
     if [[ $go != go ]]; then resync_why=$why; return 0; fi
     # Refused now, not after the CI wait: a merge that conflicts lands only synced.
@@ -782,19 +807,11 @@ if [[ -z $resume ]]; then
       resync_why="$(taken_why)"
       return 0
     fi
-    # Refused now too (RISA-1685): a known dev brake refuses an unsynced landing after
-    # the gate (land_unsynced), so a run asked first is wasted. land_unsynced reads it
-    # again, for a brake set during the wait. --force got here on the user's word.
     # A brake whose fix is on the trunk already (dev_brake_fixed: only a notice no
     # trunk run has cleared yet) is a sync, as with no brake (RISA-2757).
-    if [[ -z $force ]]; then
-      unsynced_dev_brake "$(git -C "$main" rev-parse "$drift_ref")"
-      if [[ -n $dev_brake && -n $dev_brake_fixed ]]; then
-        resync_why="$dev_brake, and its fix is on $trunk"
-        return 0
-      fi
-      [[ -z $dev_brake ]] || refuse_cause=brake
-      [[ -z $dev_brake ]] || drift_refusal "$dev_brake"
+    if [[ -z $force && -n $dev_brake && -n $dev_brake_fixed ]]; then
+      resync_why="$dev_brake, and its fix is on $trunk"
+      return 0
     fi
     if ! docs_only "$drift_ref" "$branch"; then
       unsynced_tc=1

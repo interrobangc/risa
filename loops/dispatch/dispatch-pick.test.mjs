@@ -720,6 +720,29 @@ describe("rule 6: the lookahead (lane cap + 1)", () => {
     );
   });
 
+  it("planned topics parked on a running topic's hot files don't fill it; runnable ones do (RISA-2735)", () => {
+    // Cap 2 with x running: one lane free, the lookahead 3.
+    const facts = (hots) => ({
+      rows: [
+        row("x", "running", { hot: ["loops/"] }),
+        ...hots.map((hot, i) => row(`p${i}`, "planned", { hot: [hot] })),
+        row("w", "to-write", { waiting: 2 }),
+      ],
+      ...runningFacts(["x"]),
+      caps: { prds: 2 },
+    });
+    const parked = go(facts(["loops/a/", "loops/b/", "loops/c/"]));
+    expect(parked).toMatchObject({ action: "plan", topic: "w" });
+    expect(parked.why).toBe(
+      "2 waiting, no plan yet (the lookahead leaves out 3 planned on a running topic's hot files)",
+    );
+    const runnable = go(facts(["web/", "docs/", "ci/", "loops/a/"]));
+    expect(runnable).toMatchObject({ action: "start", topic: "p0" });
+    expect(whyOf(runnable, "w")).toBe(
+      "the lookahead is full: 3 planned waiting (1 more left out: on a running topic's hot files), lane cap 2 + 1 (plan it by hand: pnpm prd plan)",
+    );
+  });
+
   it("standing and held topics don't fill it", () => {
     const facts = full(["a", "b"]);
     facts.rows.push(
@@ -803,7 +826,7 @@ describe("nothing to do, and the reasons", () => {
     expect(whyOf(busy, "d")).toBe("the machine is busy");
 
     expect(formatPick(p)).toEqual([
-      "plan d: 1 waiting, no plan yet",
+      "plan d: 1 waiting, no plan yet (the lookahead leaves out 1 planned on a running topic's hot files)",
       "  planner-2: running",
       "  check-speed: running",
       "  hand: opened by hand, its orchestrator isn't live (left alone)",
