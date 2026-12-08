@@ -1017,6 +1017,19 @@ describe("plan and backlog", () => {
     expect(text).not.toContain("doc backlog");
   });
 
+  it("plan: every slice names its model by the slice rules' tests, in the prompt and the handbook (RISA-2117)", () => {
+    for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
+      expect(plan).toMatch(/`[^`]+ doc slice-rules "Sonnet's four tests"`/);
+      expect(plan).toContain("`Opus because:`");
+      expect(plan).not.toContain("only if its Build spells out each edit");
+    }
+    const text = roleDoc("planner", { config: { tool: { prd: "pnpm prd" } }, root });
+    expect(text).toContain(
+      `passes all four of the slice rules' tests (\`pnpm prd doc slice-rules "Sonnet's four tests"\``,
+    );
+    expect(text).toContain("`Opus because: <reason>` line under its fields line");
+  });
+
   it("plan: past the hard context limit the planner rotates itself with a brief (RISA-1405)", () => {
     for (const plan of [ok("plan", "T", "B-1"), ok("plan", "T", "--auto", "B-1")]) {
       expect(plan).toMatch(
