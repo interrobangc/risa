@@ -1,15 +1,14 @@
 // The rerun log (slice-redo.ts) and slice-session.ts redo in a throwaway repo: a plan with
 // Sonnet and Opus slices, slice worktrees cut from prd/t, and a stub claude standing in for
 // the headless session runner (it logs each call, so the stop shows).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../config-fixture.mjs";
 import { recordRedo, redoCount, redoModel, redoPath, RedoRefusal, sonnetTokens } from "./slice-redo.ts";
 import { weightedTokens } from "../cost/token-price.ts";
 import { BASE, scaledWait } from "../test-limits.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { runGroup, tempDir } from "../test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -79,16 +78,18 @@ require("fs").appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv
 describe("slice-session.ts redo", () => {
   /** @type {string} */ let main;
   /** @type {string} */ let calls;
-  /** @type {import("node:child_process").ChildProcess} */ let sleeper;
   /** @type {NodeJS.ProcessEnv} */ let env;
-  const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
-    execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => {
+    const r = runGroup("git", ["-C", cwd, ...a], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
   const launcher = (/** @type {string[]} */ args) => {
-    const r = spawnSync("node", [LAUNCHER, ...args], { cwd: main, env, encoding: "utf8" });
+    const r = runGroup("node", [LAUNCHER, ...args], { cwd: main, env, encoding: "utf8" });
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
   const modelOf = (/** @type {string} */ n) =>
-    spawnSync(
+    runGroup(
       "node",
       [
         "--input-type=module",
@@ -112,7 +113,6 @@ describe("slice-session.ts redo", () => {
     writeFileSync(stub, STUB);
     chmodSync(stub, 0o755);
     mkdirSync(join(root, "projects"));
-    sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
     env = {
       ...process.env,
       RISA_MAIN: main,
@@ -123,7 +123,7 @@ describe("slice-session.ts redo", () => {
       STUB_CALLS: calls,
     };
     for (const k of ["RISA_CONFIG_FOUND", "CLAUDE_CONFIG_DIR"]) delete env[k];
-    execFileSync("git", ["init", "-q", "-b", "dev", main]);
+    git(root, "init", "-q", "-b", "dev", main);
     for (const [k, v] of [
       ["user.email", "test@example.com"],
       ["user.name", "Test"],
@@ -141,9 +141,6 @@ describe("slice-session.ts redo", () => {
     git(main, "add", ".");
     git(main, "commit", "-q", "-m", "docs(t): plan");
   });
-  afterAll(() => {
-    sleeper?.kill();
-  });
 
   it("on a sonnet slice keeps its work under the tag, removes worktree and branch, and modelOf turns opus", () => {
     const wt = cut("2");
@@ -151,11 +148,11 @@ describe("slice-session.ts redo", () => {
     git(wt, "add", "two.txt");
     git(wt, "commit", "-q", "-m", "feat(t): two");
     writeFileSync(join(wt, "two.txt"), "uncommitted\n");
-    // Its headless session, live: the redo stops it.
+    // Its headless session's record: the redo stops it.
     mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
     writeFileSync(
       join(main, ".loops/.sessions/slice-t-2.json"),
-      JSON.stringify({ kind: "slice", topic: "t", headless: "true", bgId: "abcd1234", pid: sleeper.pid }),
+      JSON.stringify({ kind: "slice", topic: "t", headless: "true", bgId: "abcd1234", pid: process.pid }),
     );
     expect(modelOf("2")).toBe("sonnet");
     const r = launcher(["redo", "t", "2", "check-failed-twice"]);
