@@ -1,6 +1,8 @@
 // context-map.mjs: the one reader of docs/context-map.json, the map of Risa's contexts
 // (RISA-1901). Each context has a name, a one-line purpose and its modules: a
 // repo-relative path, or a folder ending in `/` (backlog/, ci/, release/, types/) mapped whole.
+// A module in a context's own folder, `loops/<name>/`, needs no entry: only a module
+// outside one, or an exception another context lists exactly, is listed (RISA-2881).
 // Every loops/ module (a non-test .mjs, .ts or .sh, loops/prompts/ included, fixture
 // folders, role docs and declaration files not) sits in exactly one context; a test
 // file follows the module it is named after and is never mapped.
@@ -122,8 +124,15 @@ export function moduleFiles(root) {
 }
 
 /**
- * The context PATH belongs to: the context listing it exactly, else the one with the
- * longest folder entry it sits under, else undefined.
+ * A context's own folder, `loops/<name>/`: a module there belongs to it with no entry
+ * (RISA-2881). @param {string} name
+ */
+export const contextFolder = (name) => `loops/${name}/`;
+
+/**
+ * The context PATH belongs to: the context listing it exactly (an exception, even in
+ * another context's folder), else the one with the longest folder entry or own folder
+ * (contextFolder) it sits under, else undefined.
  * @param {ContextMap} map
  * @param {string} path
  * @returns {string | undefined}
@@ -132,7 +141,7 @@ export function contextOf(map, path) {
   let best;
   let bestLength = -1;
   for (const c of map.contexts)
-    for (const m of c.modules) {
+    for (const m of [...c.modules, contextFolder(c.name)]) {
       if (m === path) return c.name;
       if (m.endsWith("/") && path.startsWith(m) && m.length > bestLength) {
         best = c.name;
@@ -159,7 +168,7 @@ export function routeContextProblems(map, routes) {
 
 /**
  * The map's problems against FILES (the module files): `unmapped`, a module no
- * context lists; `twice`, a path listed more than once; `missing`, a listed path that
+ * context lists or holds in its own folder; `twice`, a path listed more than once; `missing`, a listed path that
  * is neither a module nor (a folder entry) present in FOLDERS; `unknownContext`, a
  * context holding modules that the map doesn't define: one with no purpose line (as
  * a draft leaves it), or a name given to two contexts. Each list sorted.
