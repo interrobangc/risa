@@ -119,8 +119,12 @@ export function research(
     const store = storeFor(findStoreRepo({ env }), { env });
     const notes = store.notes(FOLDER, { fetch });
     if (!notes.length) out("no research notes\n");
+    const texts = store.readMany(
+      notes.map(({ name }) => `${FOLDER}/${name}`),
+      { fetch: false },
+    );
     for (const { name, changed } of notes) {
-      const text = store.read(`${FOLDER}/${name}`, { fetch: false }) ?? "";
+      const text = texts[`${FOLDER}/${name}`] ?? "";
       out(`${[name.replace(/\.md$/, ""), changed, headingOf(text)].join("\t")}\n`);
     }
     return;
