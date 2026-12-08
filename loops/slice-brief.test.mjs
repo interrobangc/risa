@@ -11,6 +11,7 @@ import {
   citedParts,
   commitItems,
   commitTail,
+  topicItems,
   DECISIONS_WHOLE,
   sliceBrief,
   sliceItems,
@@ -98,7 +99,8 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
 
   it("reads the Build lead's ids, not those its text cites", () => {
     expect(sliceItems("**Build (RISA-12):** like RISA-7 did.", ids)).toEqual(["RISA-12"]);
-    expect(sliceItems("Stack: no\n\n**Build:** the fix (RISA-12).", ids)).toEqual(["RISA-12"]);
+    // An id elsewhere on the Build line is a mention, not the slice's (RISA-2644).
+    expect(sliceItems("Stack: no\n\n**Build:** the fix (RISA-12).", ids)).toEqual([]);
     expect(sliceItems("No build lead (RISA-12).", ids)).toEqual([]);
   });
 
@@ -147,6 +149,24 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     expect(commitItems(inline.replace(", 2 RISA-901", ""), 2, ids)).toEqual([]);
     const unread = `# P\n\n## Status\n\nCommit ids per slice: kept by the orchestrator.\n\n${state}${body}`;
     expect(commitItems(unread, 1, ids)).toEqual([]);
+  });
+
+  it("takes the Build label's id over one the body mentions, else the topic's one open item (RISA-2644)", () => {
+    const plan = `# P\n\n## Slice 1: A\n\n**Build (RISA-20):** as \`describe("RISA-10 …")\` says.\n\n## Slice 2: B\n\n**Build:** see RISA-10's test.\n`;
+    const topic = topicItems(
+      JSON.stringify([
+        { id: "RISA-30", status: "in-progress" },
+        { id: "RISA-31", status: "triaged" },
+        { id: "RISA-32", status: "landed" },
+      ]),
+    );
+    expect(commitTail(1, commitItems(plan, 1, ids, topic))).toBe(", ending `(slice 1, RISA-20)`");
+    expect(commitTail(2, commitItems(plan, 2, ids, topic))).toBe(", ending `(slice 2, RISA-30)`");
+    // Several open items, or none: ask, never one picked from the text.
+    const two = ["RISA-30", "RISA-33"];
+    expect(commitItems(plan, 2, ids, two)).toEqual([]);
+    expect(commitTail(2, [], two)).toMatch(/RISA-30, RISA-33\): ask your orchestrator/);
+    expect(commitItems(plan, 2, ids, topicItems("not json"))).toEqual([]);
   });
 
   it("prints the commit line's end from the command line", () => {

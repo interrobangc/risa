@@ -153,6 +153,34 @@ describe("the slice budget", () => {
     expect(staleSlices(args)).toEqual([]);
   });
 
+  // RISA-2722: a subagent killed mid-turn never writes its stop, so its heartbeat held a slot for
+  // as long as its orchestrator lived ("8 of 6 live").
+  it("counts an unstopped subagent quiet past the bound, with nothing in the background, as gone", () => {
+    const now = Date.parse("2026-12-08T12:00:00Z");
+    const ago = (min) => new Date(now - min * 60_000).toISOString();
+    const beat = (worktree, extra) => ({
+      session: "prd-f",
+      agent: worktree,
+      worktree,
+      stoppedAt: null,
+      ...extra,
+    });
+    const heartbeats = [
+      beat("f-1", { busyAt: ago(5), running: {} }),
+      beat("f-2", { busyAt: ago(90), lastEnd: ago(80), running: {} }),
+      beat("f-3", { busyAt: ago(90), running: { t: { tool: "Bash", at: ago(2) } } }),
+      beat("f-4", {
+        busyAt: ago(90),
+        running: {},
+        background: { t: { command: "risa job run -- pnpm test" } },
+      }),
+      beat("f-5", { busyAt: ago(90), running: {}, background: { t: { command: "risa messages --wait" } } }),
+    ];
+    const args = { slices: ["f-1", "f-2", "f-3", "f-4", "f-5"], records: [], heartbeats, now };
+    expect(liveSlices(args)).toEqual(["f-1", "f-3", "f-4"]);
+    expect(liveSlices({ ...args, quietMs: 120 * 60_000 })).toEqual(["f-1", "f-2", "f-3", "f-4", "f-5"]);
+  });
+
   it("reads a mail wait only bare, after set-up", () => {
     const wait = (command) => isMailWait({ command });
     expect(wait("risa messages --wait")).toBe(true);

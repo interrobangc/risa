@@ -5,10 +5,10 @@ import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, migrate } from "./hub-db.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { applyResult, newWave, openMerge } from "./dispatch/lander-plan.ts";
-import { askBack, readMarker, readWave, writeMarker, writeWave } from "./dispatch/lander-store.ts";
+import { connect, migrate } from "../hub-db.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { applyResult, newWave, openMerge } from "./lander-plan.ts";
+import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
 import {
   HANDLERS,
   PRD_SH,
@@ -18,8 +18,8 @@ import {
   gatherFacts,
   stepWave,
   tickAll,
-} from "./lander.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
+} from "../lander.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
@@ -445,7 +445,7 @@ describe("job steps", () => {
     await stepWave("crust", f.deps);
     await stepWave("crust", f.deps);
     expect(f.started).toHaveLength(1);
-    expect(f.started[0].cmd).toEqual([join(HERE, "prd.sh"), "lander", "do", "crust", "pr"]);
+    expect(f.started[0].cmd).toEqual([join(HERE, "..", "prd.sh"), "lander", "do", "crust", "pr"]);
     expect(await doJob("crust", "pr", f.deps)).toBe(0);
     expect(ran).toEqual(["push", "open"]);
     f.jobs.j1 = { id: "j1", state: "running" };
@@ -507,7 +507,7 @@ describe("defaultDeps", () => {
     const at = testTempDir("lander-run-bin-");
     const r = defaultDeps({ mainDir: at, env: { ...process.env, RISA_CONFIG: "" } }).run(["--root"]);
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe(join(HERE, ".."));
+    expect(r.stdout.trim()).toBe(join(HERE, "..", ".."));
   });
 
   it("job.list throws on a failed listing, never reading it as no jobs (RISA-2153)", () => {
@@ -763,8 +763,8 @@ describe("the review's fixes", () => {
 
 describe("the context map", () => {
   it("passes with the six modules in the tree", () => {
-    const r = runGroup("node", [join(HERE, "context-map.mjs"), "--check"], {
-      cwd: dirname(HERE),
+    const r = runGroup("node", [join(HERE, "..", "context-map.mjs"), "--check"], {
+      cwd: join(HERE, "..", ".."),
       encoding: "utf8",
     });
     expect(r.status).toBe(0);

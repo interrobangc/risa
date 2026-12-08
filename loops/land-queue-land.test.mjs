@@ -15,6 +15,7 @@ import { loadConfig } from "./config.mjs";
 import { fileCall } from "./land-queue-file.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
+import { recordVerdict } from "./skeptics.mjs";
 import { runGroup } from "./test-temp.mjs";
 import { root, repo, config, queueFile, git, commit, GH_CI, useLandRepo } from "./land-fixture.mjs";
 
@@ -189,8 +190,9 @@ const localBranch = (name, files) => {
   commit(files, `work on ${name}`);
   git("checkout", "-q", "dev");
 };
-/** Commit FILES to origin's dev from a clone of its own (the main checkout's dev stays). */
-const toOrigin = (files, msg = "elsewhere") => {
+/** Commit FILES to origin's dev from a clone of its own (the main checkout's dev stays);
+ * with push false, only commit it there (`git -C "$R/elsewhere" push -q origin HEAD:dev` later). */
+const toOrigin = (files, msg = "elsewhere", push = true) => {
   const clone = join(root, "elsewhere");
   if (!existsSync(clone)) {
     execFileSync("git", ["clone", "-q", join(root, "origin.git"), clone]);
@@ -201,7 +203,7 @@ const toOrigin = (files, msg = "elsewhere") => {
   for (const [path, text] of Object.entries(files)) writeFileSync(join(clone, path), text);
   execFileSync("git", ["-C", clone, "add", "-A"]);
   execFileSync("git", ["-C", clone, "commit", "-qm", msg]);
-  execFileSync("git", ["-C", clone, "push", "-q", "origin", "HEAD:dev"]);
+  if (push) execFileSync("git", ["-C", clone, "push", "-q", "origin", "HEAD:dev"]);
 };
 
 beforeEach(() => {
@@ -322,12 +324,24 @@ describe("land.sh in the landing queue: a conflict at the head keeps its place (
   ])("%s", (_, keep, want) => {
     const wt = join(repo, ".loops", "throwaway-x");
     prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
-    toOrigin({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change");
-    const first = land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"], {
-      ...(keep ? { RISA_LAND_QUEUE_KEEP: keep } : {}),
-    });
-    expect(first.status, out(first)).not.toBe(0);
-    expect(first.stderr).toContain("keeps its place in the landing queue until");
+    // The conflict reaches origin's dev while A waits behind Q, after its entry's trial
+    // merge (RISA-2723), so it stops at the head.
+    toOrigin({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change", false);
+    const q = joinAs("prd/throwaway-q");
+    const first = drive(
+      `(${prd("throwaway-x")}) &
+${until(`grep -q "throwaway-x joined" "$R/x.out" 2>/dev/null`)}
+git -C "$R/elsewhere" push -q origin HEAD:dev
+node --input-type=module -e '
+const { fileCall } = await import(process.cwd() + "/loops/land-queue-file.mjs");
+fileCall(process.env.RISA_LAND_QUEUE_FILE)("landing.edit", { project: process.env.P, edit: "leave", args: { id: Number(process.env.Q) } });
+'
+wait`,
+      { P: project(), Q: String(q.id), ...(keep ? { RISA_LAND_QUEUE_KEEP: keep } : {}) },
+    );
+    expect(first.status, out(first)).toBe(0);
+    expect(rc("x"), said("x")).not.toBe(0);
+    expect(said("x")).toContain("keeps its place in the landing queue until");
     expect(entries()).toEqual([]);
     // B goes to the head while A is away; C queues after it.
     expect(joinAs("prd/throwaway-b").place).toBe(0);
@@ -569,6 +583,66 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     expect(out(r)).not.toMatch(/at place \d/);
     expect(entries().map((e) => e.id)).toEqual([other.id]);
     expect(git("rev-parse", "dev")).toBe(before);
+  });
+
+  // RISA-2723: a merge with the trunk that conflicts, and a synced tip its code review's
+  // go doesn't carry to, refuse at the landing's entry, before it joins the queue.
+  describe("a topic wave's entry", () => {
+    const TOPIC = "throwaway-x";
+    const go = (tip) =>
+      recordVerdict(join(root, "skeptic"), {
+        kind: "code",
+        verdict: "go",
+        why: "read it",
+        topic: TOPIC,
+        tip,
+        round: 1,
+      });
+    const landX = () =>
+      land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review"], {
+        RISA_SKEPTIC_DIR: join(root, "skeptic"),
+        PRD_ROW: JSON.stringify({ name: TOPIC, flags: [] }),
+      });
+    /** Refused before joining: no place given, and only another's entry left. */
+    const notJoined = (r, other) => {
+      expect(r.status, out(r)).not.toBe(0);
+      expect(out(r)).not.toMatch(/at place \d/);
+      expect(entries().map((e) => e.id)).toEqual([other.id]);
+    };
+
+    it("refuses a merge with origin's trunk that conflicts, naming the files and the synced tip's round", () => {
+      go(prdBranch(TOPIC, { [SHARED]: LINES.replace("a\n", "x\n") }));
+      toOrigin({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change");
+      const other = joinAs("prd/throwaway-a");
+      const r = landX();
+      notJoined(r, other);
+      expect(r.stderr).toContain(`the merge with origin/dev conflicts in ${SHARED}`);
+      expect(r.stderr).toContain("sync --force");
+      expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 2`);
+    });
+
+    it("refuses a synced tip its go doesn't carry to, naming the round", () => {
+      const wt = join(repo, ".loops", TOPIC);
+      go(prdBranch(TOPIC, { [SHARED]: LINES.replace("a\n", "x\n") }));
+      commit({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change");
+      git("push", "-q", "origin", "dev");
+      spawnSync("git", ["-C", wt, "merge", "-q", "dev"]);
+      writeFileSync(join(wt, SHARED), LINES.replace("a\n", "x\n"));
+      execFileSync("git", ["-C", wt, "commit", "-qam", "merge dev"]);
+      execFileSync("git", ["-C", wt, "push", "-q", "origin", `prd/${TOPIC}`]);
+      const other = joinAs("prd/throwaway-a");
+      const r = landX();
+      notJoined(r, other);
+      expect(r.stderr).toContain(`--tip ${git("rev-parse", `prd/${TOPIC}`)} --round 2`);
+    });
+
+    it("lets a clean, reviewed tip join and land", () => {
+      go(prdBranch(TOPIC, { "web/b.ts": "2" }));
+      const r = landX();
+      expect(r.status, out(r)).toBe(0);
+      expect(out(r)).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
+      expect(merges()).toEqual(["prd/throwaway-x"]);
+    });
   });
 
   describe("a hub that can't answer", () => {

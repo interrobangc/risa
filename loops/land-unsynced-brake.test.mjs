@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { brakeNotice } from "../ci/blame.mjs";
 import { createNotice, withdrawNotice } from "./notices.mjs";
 import { root, git, commit } from "./land-fixture.mjs";
-import { steps, go, toDev, started, atTip, useUnsyncedRepo } from "./land-unsynced-fixture.mjs";
+import { OWN, steps, go, toDev, started, atTip, useUnsyncedRepo } from "./land-unsynced-fixture.mjs";
 
 useUnsyncedRepo();
 
@@ -192,6 +192,53 @@ describe("land.sh on an unsynced tip", () => {
       const { id } = createNotice(board(), { text: brakeNotice("B-9", failure), session: "ci" });
       withdrawNotice(board(), id);
       landed(go());
+    });
+
+    // RISA-2757: the brake's fix landed and dev moved again (a test-only commit)
+    // before any trunk run cleared the notice: land syncs, as with no brake.
+    describe("a live notice whose item has a commit", () => {
+      const green = {
+        ...ciVerdict("", "green"),
+        runId: "902",
+      };
+      const braked = (files, after) => {
+        started(files);
+        toDev({ "web/fix.ts": "f" });
+        const fix = git("rev-parse", "dev");
+        toDev(after);
+        createNotice(board(), { text: brakeNotice("B-9", failure), session: "ci", minutes: 60 });
+        writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
+        return fix;
+      };
+      const item = (commit) => ({
+        BACKLOG_EXTRA: JSON.stringify([{ id: "B-9", type: "bug", status: "landed", title: "t", commit }]),
+      });
+
+      it("on the trunk, with a clean drift, syncs and lands", () => {
+        const fix = braked({ "web/b.ts": "2", [OWN]: "own" }, { "web/x.test.ts": "t" });
+        const r = go({ PR_HEAD_REMOTE: "1", ...item(fix) });
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain("land syncs prd/throwaway-x");
+        expect(r.stdout).not.toContain("landed on an unsynced tip");
+        expect(steps()).toEqual([]);
+        expect(git("merge-base", "--is-ancestor", "dev", "prd/throwaway-x")).toBe("");
+      });
+
+      it("off the trunk still refuses", () => {
+        braked({ "web/b.ts": "2", [OWN]: "own" }, { "web/x.test.ts": "t" });
+        refused(go(item(git("rev-parse", "prd/throwaway-x"))), "a dev-brake notice is live: dev brake B-9");
+        expect(steps()).toEqual([]);
+        atTip();
+      });
+
+      it("on the trunk, with a drift that conflicts, still refuses", () => {
+        const fix = braked({ "docs/n.md": "mine", "web/b.ts": "2", [OWN]: "own" }, { "docs/n.md": "theirs" });
+        const r = go(item(fix));
+        expect(r.status, r.stdout + r.stderr).not.toBe(0);
+        expect(r.stderr).toContain("conflicts");
+        expect(r.stdout).not.toContain("land syncs");
+        atTip();
+      });
     });
 
     it("a notice that isn't a brake notice doesn't refuse", () => {

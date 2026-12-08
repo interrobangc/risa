@@ -80,9 +80,12 @@ if [[ -n $brief ]]; then
 else
   read_line="Then read ${prd_read}slice $n in $plans_dir/$topic-plan.md${no_prd:-}, then the docs its Reads field names."
 fi
-# How a commit subject ends: the slice's backlog ids from its Build lead, or, the
-# plan naming none, to ask the orchestrator (slice-brief.mjs --commit, RISA-2002).
-commit_tail=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" --commit <<<"$plan_text" 2>/dev/null || true)
+# How a commit subject ends: the slice's backlog ids from its Build label, else the
+# topic's one open item (the main checkout's backlog, a side's slice included), or,
+# naming none, to ask the orchestrator; never an id the slice's text only mentions
+# (slice-brief.mjs --commit, RISA-2002, RISA-2644).
+topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>/dev/null || true)
+commit_tail=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" 2>/dev/null || true)
 # Once the worktree exists, what it really has wins (new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
