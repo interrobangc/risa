@@ -4,7 +4,8 @@
 // Each role (loop, orchestrator, planner, …) has one generic doc, the core's, in
 // docs/<role>.md beside this file. A project changes it through its config's
 // roles group: `roles.<role>.additions` (a file merged into the generic doc) or
-// `roles.<role>.replacement` (a file printed instead of it). An additions section
+// `roles.<role>.replacement` (a file printed instead of it; refused for an
+// append-only role, APPEND_ONLY_ROLES). An additions section
 // whose ## heading is one of the generic doc's ## headings goes at the end of that
 // section; the rest follow the generic doc's last line (mergeAdditions). One
 // that opens with an HTML comment (`<!-- … -->`, a pointer for someone reading the
@@ -30,6 +31,12 @@ import { ConfigError, loadConfig, toolCommands } from "./config.mjs";
 export const GENERIC_DIR = fileURLToPath(new URL("./docs", import.meta.url));
 
 export class DocError extends Error {}
+
+/**
+ * The roles a project only appends to: a `replacement` for one is refused, never
+ * read (RISA-2117, the user: "no override, just append").
+ */
+export const APPEND_ONLY_ROLES = ["slice-rules"];
 
 /** An additions file's opening HTML comment, with the blank lines after it. */
 const LEADING_COMMENT = /^<!--[\s\S]*?-->[ \t]*\n(\s*\n)*/;
@@ -215,6 +222,10 @@ export function roleDoc(role, { config, root, section, genericDir = GENERIC_DIR 
   const entry = config.roles?.[role] ?? {};
   if (entry.replacement && entry.additions)
     throw new DocError(`the ${role} role names both a replacement and additions; keep one`);
+  if (entry.replacement && APPEND_ONLY_ROLES.includes(role))
+    throw new DocError(
+      `the ${role} role takes additions only (roles.${role}.additions), never a replacement (${entry.replacement})`,
+    );
   const roles = knownRoles(config, genericDir);
   if (!roles.includes(role))
     throw new DocError(`no role "${role}" (the roles: ${roles.join(", ") || "none"})`);
