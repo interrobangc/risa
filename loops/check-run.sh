@@ -119,7 +119,11 @@ stop_tree() {
 }
 
 # Quick and slice checks are short: they wait only above the light limit (30).
+# A check whose test files' ci/test-times.json seconds are small doesn't wait
+# at all (load-gate.mjs, RISA_LOAD_CHECK_LIST; RISA-2714).
+if [[ -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then export RISA_LOAD_CHECK_LIST=$RISA_CHECK_FILES_LIST; fi
 if [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=light load_gate_wait "the check"; fi
+unset RISA_LOAD_CHECK_LIST
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
 budget=$hard silence=${RISA_CHECK_SILENCE:-480}

@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
+import { estimateSeconds, loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { stubHookConfig } from "../config-fixture.mjs";
 
@@ -67,6 +67,33 @@ describe("loadGate", () => {
   });
 });
 
+describe("a small check (RISA-2714)", () => {
+  const env = { RISA_LOAD_LANE: "light" };
+  it("over the threshold, a check estimated under the bound passes at once; a large one waits", () => {
+    expect(loadGate({ load: 41.2, cores: 10, env, estimate: 3.5 })).toMatchObject({
+      busy: false,
+      small: true,
+    });
+    expect(loadGate({ load: 41.2, cores: 10, env, estimate: 60 }).busy).toBe(false);
+    expect(loadGate({ load: 41.2, cores: 10, env, estimate: 61 }).busy).toBe(true);
+    expect(loadGate({ load: 41.2, cores: 10, env, estimate: null }).busy).toBe(true);
+    expect(
+      loadGate({ load: 41.2, cores: 10, env: { ...env, RISA_LOAD_SMALL_SECS: "100" }, estimate: 61 }).busy,
+    ).toBe(false);
+  });
+  it("at a low load both pass", () => {
+    expect(loadGate({ load: 5, cores: 10, env, estimate: 3 }).busy).toBe(false);
+    expect(loadGate({ load: 5, cores: 10, env, estimate: 900 }).busy).toBe(false);
+  });
+  it("estimates from the table, and a file it lacks gives none", () => {
+    const table = { "a.test.mjs": 2, "b.test.mjs": 10.5 };
+    expect(estimateSeconds(["a.test.mjs", "./b.test.mjs"], table)).toBe(12.5);
+    expect(estimateSeconds([], table)).toBe(0);
+    expect(estimateSeconds(["a.test.mjs", "new.test.mjs"], table)).toBeNull();
+    expect(estimateSeconds(["a.test.mjs"], undefined)).toBeNull();
+  });
+});
+
 describe("parseLoad", () => {
   it("takes the 5-minute field, or a lone number", () => {
     expect(parseLoad("1.5 2.5 3.5\n")).toBe(2.5);
@@ -92,6 +119,28 @@ describe("readLoadGate and the words", () => {
       busy: false,
       load: null,
     });
+  });
+
+  it("reads RISA_LOAD_CHECK_LIST against the checkout's ci/test-times.json", () => {
+    const repo = join(dir, "repo");
+    mkdirSync(join(repo, "ci"), { recursive: true });
+    writeFileSync(
+      join(repo, "ci/test-times.json"),
+      JSON.stringify({ files: { "s.test.mjs": 4, "l.test.mjs": 400 } }),
+    );
+    writeFileSync(join(dir, "load"), "40 41.2 40\n");
+    writeFileSync(join(dir, "small"), "s.test.mjs\n");
+    writeFileSync(join(dir, "large"), "s.test.mjs\nl.test.mjs\n");
+    const env = { RISA_LOAD_FILE: join(dir, "load"), RISA_LOAD_LANE: "light" };
+    expect(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "small") }, repo)).toMatchObject({
+      busy: false,
+      estimate: 4,
+    });
+    expect(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "large") }, repo).busy).toBe(true);
+    expect(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "small") }, dir).busy).toBe(true);
+    expect(sayGate(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "small") }, repo))).toMatch(
+      /no wait/,
+    );
   });
 
   it("says the load against the threshold", () => {
