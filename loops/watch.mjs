@@ -41,6 +41,14 @@
 // RISA-1708; a lost one reads running, liveJobs) is kept apart: a known wait, ok with no
 // action ahead of the busy-stale and no-progress rules, its reason naming the wait.
 //
+// A lost hand-off (RISA-2557): a slice whose HEAD has a passing check record (the
+// `*-checked` marker in its worktree's git dir names HEAD) and no final hand-off of that
+// head, with its session gone (a headless record not live, or every agent stopped) and no
+// running job or wait of its own, is state `handoff-missing`, action restart with
+// `--continue` (whose brief verifies the committed work and writes the hand-off), ahead
+// of stopped and unknown; one already restarted goes to the skeptic. With its session
+// live it reads as before.
+//
 // Never acted on: a worker running a command or holding or queuing for a lease;
 // a slice _Status_ marks handed off or merged; a stopped or unknown agent (shown
 // only); a slice with an open ask (an `asked` mark, or a question of the topic
@@ -80,7 +88,7 @@
 // Pure: decide, watchFacts, planStates, readingClock, parseUntil. The rest
 // gathers, reads and writes; a failed state write never fails the watch.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "./asks.mjs";
@@ -93,7 +101,7 @@ import { liveJobs } from "./dispatch/dispatch-stuck.ts";
 import { branchKinds, toolCmd } from "./config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
-export const STATES = ["ok", "slow", "quiet", "no-progress", "stopped", "unknown"];
+export const STATES = ["ok", "slow", "quiet", "no-progress", "stopped", "unknown", "handoff-missing"];
 export const ACTIONS = ["none", "handoff", "nudge", "restart", "skeptic"];
 
 const MIN = 60_000;
@@ -168,11 +176,12 @@ const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.
  * @param {{ topic: string, facts: ReturnType<typeof workerFacts>, plan: Record<string, string>,
  *   asks: any[], merging?: Record<string, boolean>, handoffs?: Record<string, any>,
  *   handoffsMerged?: Record<string, boolean>, branchesMerged?: Record<string, boolean>, jobs?: { id: string, owner?: string, state: string,
- *   watch?: { condition: string, tell: string } }[] }} input
+ *   watch?: { condition: string, tell: string } }[], checks?: Record<string, { head: string | null, checked: string | null }> }} input
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
  *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
  *   `branchesMerged`: whether each slice's branch tip is merged into its PRD branch, by number;
- *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs)
+ *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs);
+ *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number
  */
 export function watchFacts({
   topic,
@@ -184,6 +193,7 @@ export function watchFacts({
   handoffsMerged = {},
   branchesMerged = {},
   jobs = [],
+  checks = {},
 }) {
   const re = new RegExp(`^${escapeRe(topic)}-(\\d+)$`);
   const workers = [];
@@ -218,6 +228,21 @@ export function watchFacts({
     // Its running wait (RISA-1708), apart: a known wait, not a busy command.
     const waitJob = jobs.find((j) => j.watch && ours(j));
     const wait = waitJob ? { id: waitJob.id, condition: waitJob.watch?.condition ?? "?" } : null;
+    // A lost hand-off (RISA-2557): a check passed on HEAD, no final hand-off of HEAD, the session gone.
+    const head = checks[n]?.head ?? null;
+    const h = handoffs[n] ?? null;
+    const gone = f.headless
+      ? !f.headless.live
+      : agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length);
+    const handoffMissing =
+      head !== null &&
+      checks[n]?.checked === head &&
+      !(h?.final === true && h.head === head) &&
+      gone &&
+      !job &&
+      !wait &&
+      !/handed off|merged/i.test(plan[n] ?? "") &&
+      branchesMerged[n] !== true;
     workers.push({
       n,
       name: f.name,
@@ -227,7 +252,15 @@ export function watchFacts({
         ? f.stopped
         : !job && !wait && agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
       headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
-      handoff: handoffs[n] ?? null,
+      handoff: h,
+      handoffMissing: handoffMissing
+        ? {
+            head,
+            restart: f.headless
+              ? `${toolCmd.prd} slice ${topic} ${n} --restart`
+              : `${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
+          }
+        : null,
       handoffMerged: handoffsMerged[n] === true,
       branchMerged: branchesMerged[n] === true,
       // The latest agent's first call: a restarted agent starts its own clocks.
@@ -292,7 +325,13 @@ export function decide({
     const progress = Math.max(eff(w.lastProgressAt) ?? 0, first ?? 0) || null;
     /** @type {{ state: string, since: number | null, reason: string }} */
     let s;
-    if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
+    if (w.handoffMissing)
+      s = {
+        state: "handoff-missing",
+        since: null,
+        reason: `handoff missing: its check passed on ${String(w.handoffMissing.head).slice(0, 7)}, no hand-off of it, and its session is gone`,
+      };
+    else if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
     else if (w.stopped) s = { state: "stopped", since: last, reason: "its stop is recorded" };
     else if (w.wait)
       // A wait it declared (RISA-1708): a known wait, ahead of the busy and no-progress rules.
@@ -363,6 +402,17 @@ export function decide({
 
     if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
     if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");
+    if (w.handoffMissing) {
+      const restarted = [...(marks[w.n] ?? [])].filter((m) => m.mark === "restarted").pop();
+      const markedFor = restarted ? now - (ms(restarted.at) ?? now) : null;
+      if (markedFor !== null && markedFor < restartMs) return result("none", "restart under way");
+      if (markedFor !== null)
+        return result("skeptic", `restarted ${ago(markedFor)} ago and its hand-off is still missing`);
+      return result(
+        "restart",
+        `restart with ${w.handoffMissing.restart}: its brief verifies the committed work and writes the hand-off`,
+      );
+    }
     if (s.state === "stopped") {
       const newest = [...(marks[w.n] ?? [])].sort((a, b) => (ms(a.at) ?? 0) - (ms(b.at) ?? 0)).pop();
       const restarted = newest?.mark === "restarted";
@@ -632,6 +682,34 @@ export function branchMergedInto(/** @type {string} */ dir, /** @type {string} *
 }
 
 /**
+ * DIR's HEAD and the commit its passing check record names (the first word of the
+ * `*-checked` marker in its git dir, which `check` writes on a pass), each null when
+ * unreadable (RISA-2557).
+ */
+export function checkedHeadOf(/** @type {string} */ dir) {
+  const git = (/** @type {string[]} */ args) => {
+    try {
+      return execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+    } catch {
+      return null;
+    }
+  };
+  const head = git(["rev-parse", "HEAD"]);
+  const gitDir = git(["rev-parse", "--absolute-git-dir"]);
+  let checked = null;
+  try {
+    const marker = gitDir ? readdirSync(gitDir).find((f) => f.endsWith("-checked")) : undefined;
+    if (gitDir && marker) checked = readFileSync(join(gitDir, marker), "utf8").trim().split(/\s+/)[0] || null;
+  } catch {
+    /* no record: none */
+  }
+  return { head: head || null, checked };
+}
+
+/**
  * One reading: gather, decide, write the state. Never throws on a failed write.
  * @param {{ topic: string, env: NodeJS.ProcessEnv, now?: number, raise?: boolean }} opts
  */
@@ -681,6 +759,8 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
   const handoffsMerged = {};
   /** @type {Record<string, boolean>} */
   const branchesMerged = {};
+  /** @type {Record<string, { head: string | null, checked: string | null }>} */
+  const checks = {};
   for (const f of facts) {
     const n = f.branch.startsWith(branchKinds().branch("slice", topic, ""))
       ? /-(\d+)$/.exec(f.name)?.[1]
@@ -689,6 +769,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     const head = n ? handoffs[n]?.head : null;
     if (n && handoffs[n]?.final === true && head) handoffsMerged[n] = mergedInto(f.dir, head, topic);
     if (n) branchesMerged[n] = branchMergedInto(f.dir, topic);
+    if (n) checks[n] = checkedHeadOf(f.dir);
   }
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
@@ -708,6 +789,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     handoffsMerged,
     branchesMerged,
     jobs,
+    checks,
   });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),

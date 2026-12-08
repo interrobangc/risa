@@ -295,9 +295,13 @@ const short = (sha) => (sha ? sha.slice(0, 7) : "none");
  * With docs (a RegExp source), commits of the branch's own that change only
  * files matching it pass rule 1 too, and rules 2 and 3 read only the files
  * that don't match it (carryCheck says which kinds of commit it saw).
+ * With overlap, rule 3 is waived: trunk may have changed the PR's own files, so
+ * long as rules 1 and 2 hold (plain merges, the PR's diff the same patch). The
+ * code skeptic's go carries so across land's sync at the queue head (RISA-2606);
+ * Codex's verdict keeps rule 3.
  */
-export function carryRefusal(repo, trunk, reviewedSha, headSha, docs) {
-  return carryCheck(repo, trunk, reviewedSha, headSha, docs).why;
+export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap = false } = {}) {
+  return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap).why;
 }
 
 /**
@@ -338,7 +342,7 @@ const CHANGELOG = "CHANGELOG.md";
  * carryRefusal's answer, { why, merges, docs }: why is the refusal or null;
  * merges and docs count the plain trunk merges and docs-only commits since.
  */
-function carryCheck(repo, trunk, reviewedSha, headSha, docs) {
+function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false) {
   const run = (args, input) =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
@@ -407,7 +411,8 @@ function carryCheck(repo, trunk, reviewedSha, headSha, docs) {
     if (!idWas) return refuse(`the PR has no ${rule ? "code " : ""}diff against ${trunk}`);
     if (idWas !== patchId(baseNow, headSha)) return refuse(`the PR's diff against ${trunk} changed`);
 
-    // 3. What came in from dev touches none of the PR's (code) files.
+    // 3. What came in from dev touches none of the PR's (code) files (waived by overlap).
+    if (overlap) return refuse(null);
     const shared = names(baseWas, baseNow).filter((file) => own.has(file));
     if (shared.length) return refuse(`${trunk} changed ${some(shared)}, which the PR touches`);
     return refuse(null);

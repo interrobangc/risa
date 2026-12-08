@@ -24,6 +24,9 @@
 //   node project-check.mjs                 the configured project (RISA_CONFIG, else risa.json)
 //   node project-check.mjs --write-golden  rewrite that golden from the prompts rendered
 //                                          now, after a deliberate prompt change (review its diff)
+//   node project-check.mjs --pin-golden    the pin bump's step (RISA-2566, landing/pin-bump.ts's
+//                                          brief, run from the new release): rewrite the golden
+//                                          the config names, with one line saying so; none: nothing
 //
 // Exit 0 with one `project-check: ok` line; 1 with the lines and a count; 2 for a
 // config that doesn't load or an unknown argument. `pnpm test:tooling` and the check's tooling step run it
@@ -286,6 +289,21 @@ export function projectProblems({
   return problems.map((p) => (p.startsWith("/") ? rel(p) : p));
 }
 
+/**
+ * The pin bump's golden (RISA-2566): when the config names a prompt golden
+ * (paths.promptGolden), it rewritten from RENDER (this release's prompts) and the line
+ * saying so for review with the pin; else null, nothing written.
+ * @param {{ config: Record<string, any>, root: string, path: string,
+ *   render?: (path: string) => string }} project
+ * @returns {string | null}
+ */
+export function pinGolden({ config, root, path, render = renderPrompts }) {
+  const golden = config.paths?.promptGolden;
+  if (!golden) return null;
+  writeFileSync(join(root, golden), render(path));
+  return `project-check: rewrote ${golden} from this release's prompts: review its diff and commit it with the pin`;
+}
+
 const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
@@ -296,11 +314,16 @@ const isMain = () => {
 
 if (isMain()) {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length && args[0] !== "--write-golden")) {
-    console.error("usage: project-check.mjs [--write-golden] (the configured project)");
+  if (args.length > 1 || (args.length && !["--write-golden", "--pin-golden"].includes(args[0]))) {
+    console.error("usage: project-check.mjs [--write-golden | --pin-golden] (the configured project)");
     process.exit(2);
   }
   const project = loadConfigOrExit("project-check");
+  if (args[0] === "--pin-golden") {
+    const line = pinGolden(project);
+    if (line) console.log(line);
+    process.exit(0);
+  }
   if (args.length) {
     const golden = project.config.paths?.promptGolden;
     if (!golden) {

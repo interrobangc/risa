@@ -126,7 +126,7 @@
 # (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
 # --force needs --by-user, and so does a brake state that couldn't be read
 # (GitHub, the fetch of origin/dev, the notice board). Codex out of credits takes
-# neither: --no-review then lands on the code skeptic's go for the tip, as a topic
+# no land skeptic: --no-review then lands on the code skeptic's go for the tip, as a topic
 # wave does, or --by-user (credits_gate, RISA-2329). The to-test file and land's output carry the
 # verdict, and every Codex decline verdict recorded for the topic since its last
 # landing.

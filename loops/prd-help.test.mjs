@@ -21,6 +21,18 @@ describe("the help text", () => {
     expect(out).toMatch(/^ {4}research list/m);
     expect(out).toMatch(/^ {4}research append <topic>/m);
   });
+  it("land's --no-review out of credits names the code skeptic, and no help or prompt text says it needs neither (RISA-1580)", () => {
+    const land = commandUsage(DEFAULT_NAMES, "land").replace(/\s+/g, " ");
+    expect(land).toContain("--no-review needs no land skeptic and no --by-user, only the code skeptic's go");
+    expect(land).toContain("prompt skeptic code, then skeptic record --kind code");
+    for (const file of [
+      "loops/usage.ts",
+      "loops/prompts/orchestrator.sh",
+      "loops/codex-review.mjs",
+      "loops/land.sh",
+    ])
+      expect(readFileSync(join(HERE, file), "utf8")).not.toMatch(/needs neither|takes neither/);
+  });
   it("the job agent line says its side session opens in a tab, not headless (RISA-1927)", () => {
     const line = commandUsage(DEFAULT_NAMES, "job", "agent");
     expect(line).toMatch(/in a tab/);
