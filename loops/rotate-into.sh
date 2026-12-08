@@ -335,6 +335,6 @@ if [[ -n $headless || -n $tabless ]]; then
     exit 1
   fi
   echo "rotate-into: the headless start failed (${why:-exit $code}): opening $name in this tab."
-  sessions set "$name" headless= sessionId= bgId= configDir= settingsFile= > /dev/null
+  sessions set "$name" headless= sessionId= launchId= bgId= configDir= settingsFile= > /dev/null
 fi
 exec "$bin/session.sh" "$name" "$@" ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"

@@ -62,9 +62,11 @@
 // Whose session a hook runs for (sessionPidFor; the heartbeat, the context watch and
 // the usage reading share it): RISA_SESSION_PID when set and equal to the record's
 // pid (a tab session); else, with the record marked headless (RISA-438: the daemon's
-// environment carries no pid of its own), the record's pid when the input's
-// session_id equals both RISA_SESSION_ID and the record's sessionId (a copy of the
-// conversation, or the daemon's other session, has another id); else none.
+// environment carries no pid of its own), the record's pid when RISA_SESSION_ID is the
+// record's launchId (the id the launcher chose; else its sessionId) and the input's
+// session_id is the record's sessionId or that launchId (a copy of the conversation, or
+// the daemon's other session, has another id); else none. Claude Code's --bg may not
+// keep the launcher's --session-id (RISA-2577: no headless heartbeat was written).
 //
 // Standing, hotfix, side and recovery sessions' Claude ids (tagClaude, on every hook call
 // of the live session, before its heartbeat): a backlog, inbox, coordinator, tender,
@@ -386,7 +388,10 @@ export function sessionPidFor(env, record, input) {
   if (env.RISA_SESSION_PID) return Number(env.RISA_SESSION_PID) === pid ? pid : null;
   if (record.headless !== true && record.headless !== "true") return null;
   const id = claudeInput(input)?.sessionId;
-  return id && id === env.RISA_SESSION_ID && id === record.sessionId ? pid : null;
+  // The launcher's id (launchId) is the env's; Claude Code's --bg may give the session
+  // another (the record's sessionId, RISA-2577). Either names it; the env must be its own.
+  const own = record.launchId || record.sessionId;
+  return id && env.RISA_SESSION_ID === own && (id === record.sessionId || id === own) ? pid : null;
 }
 
 /** The record kinds whose Claude ids are tagged: the standing sessions. */

@@ -93,7 +93,7 @@
 # On a slice branch only a headless slice rotates itself (RISA-912): the calling
 # session's record (RISA_SESSION_NAME, slice-<topic>-<n> of this branch) live and
 # headless (slice-session.mjs live), and its own by the hooks' rule for an empty
-# pid (heartbeat.mjs sessionPidFor: RISA_SESSION_ID is the record's sessionId).
+# pid (heartbeat.mjs sessionPidFor: RISA_SESSION_ID is the record's launchId, else sessionId).
 # Its rotate-into.sh runs detached, with no tab (no one watches a headless
 # slice's), and it reopens through slice-session.mjs start --continue; --brief
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
