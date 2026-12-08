@@ -757,7 +757,7 @@ export const SKEPTIC_CHECKLIST = `Look only for these (the closed list); check t
 3. **Missed neighbours:** a dependency, an integration point, or a hot file another topic holds.
 4. **A call that is the user's:** a decision _What to ask_ says to ask, assumed instead.
 5. **A forced commandment breach:** the plan forces a breach of a commandment (a fact stored twice, a wait or claim with no end, one job spread over modules, a slice that can't land alone); judge it as a plan, never as code the plan prescribes.
-6. **A wrong model mark:** a \`Model: sonnet\` slice in a no-go area or failing one of Sonnet's four tests; an Opus slice whose \`Opus because: <test number>: <evidence>\` line doesn't hold: read the evidence against the test it names (the no-go area is really touched, the hot file is really one by its path, the done referee is really missing, the edit really can't be spelled out); one that fails no test is a Sonnet slice (the slice rules, \`${toolCmd.prd} doc slice-rules\`; \`check-plan --plan\` already refused a missing line).`;
+6. **A wrong model mark:** a \`Model: sonnet\` slice in a no-go area or failing one of Sonnet's four tests; an Opus slice whose \`Opus because: <test number>: <evidence>\` line doesn't hold: read the evidence against the test it names (the slice really changes how the no-go area works, the hot file is really one by its path, the done referee is really missing, the edit really can't be spelled out); one that fails no test is a Sonnet slice (the slice rules, \`${toolCmd.prd} doc slice-rules\`; \`check-plan --plan\` already refused a missing line).`;
 
 /**
  * The plan skeptic's checklist: the closed list and the slice-size rule. The plan brief
