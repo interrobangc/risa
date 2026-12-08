@@ -674,6 +674,8 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       // no durations table: no count, and the list's sibling says the hook picks its own
       const none = on("part/t/8", ["--files", "slice", base, "0"], { RISA_CHECK_FILES_LIST: listed });
       expect(none).toMatchObject({ status: 1, out: "", ran: [] });
+      // and says on stderr the table couldn't be read, never a mute no-count
+      expect(none.err).toContain("ci/test-times.json");
       expect(existsSync(`${listed}.hook`)).toBe(true);
       rmSync(`${listed}.hook`);
       // the table's unit tier: its files here, a browser test and a gone file left out
