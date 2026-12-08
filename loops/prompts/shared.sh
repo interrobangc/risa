@@ -87,7 +87,7 @@ no_enter_worktree="Never call the EnterWorktree tool (headless it can hang, neve
 sendmessage_fallback="A message to a project session goes by \`$prd_cmd message $project_name --to <backlog|coordinator|session> \"<text>\"\` (a reply: \`$prd_cmd message --reply <id> \"<text>\"\`), which waits in its mailbox until that session reads it. SendMessage is only the faster path within one account, and one that fails, with any error (\`session is not active\` included), is never dropped: send the same text by that command."
 # The mail an addressed session gets (direct-messaging): the orchestrator's, the
 # hotfix's, the task's, the recovery's and the cleanup's briefs carry it. The backlog,
-# the coordinator and a headless slice (slice-session.mjs) word their own.
+# the coordinator and a headless slice (sessions/slice-session.ts) word their own.
 mail_line="- **Your mail:** from your start, keep one \`$prd_cmd messages --wait\` running in the background (\`run_in_background\`), restarted after each message; answer one with \`$prd_cmd message --reply <id> \"<text>\"\` (it marks it done), else run \`$prd_cmd messages --done <id>\`."
 # Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
 # session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,

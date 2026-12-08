@@ -430,4 +430,57 @@ describe("a wait whose session has ended", () => {
     expect(await second).toBe("ended");
     expect(listMessages(t.box).filter((m) => !isShownTo(m, who))).toEqual([]);
   });
+
+  // RISA-2788: a name with no `started` had no live check, so its wait never stopped.
+  it("a named caller whose record lacks started stops once that record is marked ended", async () => {
+    const t = setup({ pid: process.pid });
+    const named = { session: who.session };
+    let settled = null;
+    const w = waitForMessages(
+      t.box,
+      t.env,
+      t.main,
+      null,
+      null,
+      null,
+      null,
+      null,
+      waitedSessionLive(t.main, t.env, named),
+    );
+    w.then((how) => (settled = how));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(settled).toBeNull();
+    writeFileSync(
+      join(t.sessions, `${who.session}.json`),
+      JSON.stringify({ pid: process.pid, ended: new Date().toISOString() }),
+    );
+    expect(await w).toBe("ended");
+  });
+
+  // RISA-2803: a failed record read or ps call read as "ended" and stopped a live session's wait.
+  it("a record read that throws and a failed process read keep the wait going, each said once", async () => {
+    const t = setup({ pid: process.pid, started: STARTED });
+    /** @type {string[]} */
+    const lines = [];
+    let fault = "read";
+    const read = (dir, name) => {
+      if (fault === "read") throw new Error("EIO: the disk hiccupped");
+      return JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"));
+    };
+    const probe = () =>
+      fault === "ps" ? { state: "unknown", cause: "ps failed (EAGAIN)" } : { state: "gone" };
+    const live = waitedSessionLive(t.main, t.env, who, { read, probe, warn: (l) => lines.push(l) });
+    let settled = null;
+    const w = waitForMessages(t.box, t.env, t.main, null, null, who, null, null, live);
+    w.then((how) => (settled = how));
+    await new Promise((r) => setTimeout(r, 150));
+    fault = "ps";
+    await new Promise((r) => setTimeout(r, 150));
+    expect(settled).toBeNull();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("EIO");
+    expect(lines[1]).toContain("EAGAIN");
+    fault = "none";
+    expect(await w).toBe("ended");
+  });
 });

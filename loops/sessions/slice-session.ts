@@ -27,7 +27,7 @@
 // CLI (the main checkout: RISA_MAIN, else the current repo's first worktree; the
 // records: RISA_SESSIONS_DIR, else <main>/.loops/.sessions; the worktree is
 // <main>/.loops/<topic>-<n>):
-//   node slice-session.mjs start <topic> <n> [--continue] [--brief <file>]
+//   node slice-session.ts start <topic> <n> [--continue] [--brief <file>]
 //       the prompt from `prompt.sh slice <topic> <n>` (with --continue), the model
 //       from the worktree's plan (slice-fields.mjs; opus with no plan), then
 //       `session.sh slice-<topic>-<n> --kind slice --topic <topic> --headless --
@@ -48,12 +48,12 @@
 //       <RISA_SLICE_WAITED>)` when new.sh says what it waited on before the worktree
 //       (the slice budget, the load gate), so a caller keeping only the last line
 //       reads it (RISA-2275).
-//   node slice-session.mjs restart <topic> <n>
+//   node slice-session.ts restart <topic> <n>
 //       `headless.mjs stop <name>` (a stop that fails on a live session exits 1),
 //       then `start --continue`
-//   node slice-session.mjs live <topic> <n>
+//   node slice-session.ts live <topic> <n>
 //       exit 0 when the slice's record is live and headless, else 1; prints nothing
-//   node slice-session.mjs enabled
+//   node slice-session.ts enabled
 //       exit 0 when the machine config's `headless` lists `slice`, else 1
 import { spawnSync } from "node:child_process";
 import {
@@ -68,23 +68,30 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { sliceAccount } from "./account.mjs";
-import { accountKey } from "./host.mjs";
-import { accountsOf, headlessKinds, loadMachineConfig } from "./machine.mjs";
-import { isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
-import { handoffPath } from "./slice-handoff.mjs";
+import { isMain } from "../is-main.mjs";
+import { sliceAccount } from "../account.mjs";
+import { accountKey } from "../host.mjs";
+import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
+import { isLive, processOf, readRecord, readRecords, writeRecord } from "../sessions.mjs";
+import { handoffPath } from "../slice-handoff.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** The first line of a headless slice's final hand-off. */
-export const handoffMarker = (/** @type {number | string} */ n) => `Hand-off: slice ${n}`;
+export const handoffMarker = (n: number | string) => `Hand-off: slice ${n}`;
 
 /**
  * The headless slice's first prompt: the brief (when given), the slice prompt, the addendum. Pure.
- * @param {{ prompt: string, brief?: string | null, n: number | string }} parts
  */
-export function headlessPrompt({ prompt, brief, n }) {
+export function headlessPrompt({
+  prompt,
+  brief,
+  n,
+}: {
+  prompt: string;
+  brief?: string | null;
+  n: number | string;
+}) {
   const addendum = [
     "## Running headless",
     "",
@@ -101,17 +108,16 @@ export function headlessPrompt({ prompt, brief, n }) {
 }
 
 /** The slice's session record name. Pure. */
-export const recordName = (/** @type {string} */ topic, /** @type {number | string} */ n) =>
-  `slice-${topic}-${n}`;
+export const recordName = (topic: string, n: number | string) => `slice-${topic}-${n}`;
 
 /**
  * The Claude config folder the slice runs under: the orchestrator record's, else ENV's. Pure.
- * @param {{ name: string, record: Record<string, any> | null }[]} records
- * @param {string} topic
- * @param {Record<string, string | undefined>} env
- * @returns {string | undefined}
  */
-export function configDirFor(records, topic, env) {
+export function configDirFor(
+  records: { name: string; record: Record<string, any> | null }[],
+  topic: string,
+  env: Record<string, string | undefined>,
+): string | undefined {
   const prd = records.find((r) => r.name === `prd-${topic}`)?.record;
   if (prd && typeof prd.configDir === "string" && prd.configDir) return prd.configDir;
   return env.CLAUDE_CONFIG_DIR || undefined;
@@ -127,16 +133,17 @@ export function configDirFor(records, topic, env) {
  * Returns the stamped account's folder for the launch's CLAUDE_CONFIG_DIR (null: Claude
  * Code's default; undefined: none stamped) and whether it made the record (a failed start
  * removes it).
- * @param {string} sessions @param {string} topic @param {number | string} n
- * @param {{ continuing: boolean, configDir?: string, env?: Record<string, string | undefined> }} opts
- * @returns {{ dir: string | null | undefined, made: boolean }}
  */
 export function stampAccount(
-  sessions,
-  topic,
-  n,
-  { continuing, env = process.env, configDir = configDirFor(readRecords(sessions), topic, env) },
-) {
+  sessions: string,
+  topic: string,
+  n: number | string,
+  {
+    continuing,
+    env = process.env,
+    configDir = configDirFor(readRecords(sessions), topic, env),
+  }: { continuing: boolean; configDir?: string; env?: Record<string, string | undefined> },
+): { dir: string | null | undefined; made: boolean } {
   let accounts = [];
   try {
     accounts = accountsOf(loadMachineConfig({ env }));
@@ -163,15 +170,13 @@ export function stampAccount(
 export { handoffPath };
 
 /** Whether RECORD is a headless session's (session.sh writes the string "true"). Pure. */
-export const isHeadless = (/** @type {Record<string, any> | null | undefined} */ record) =>
+export const isHeadless = (record: Record<string, any> | null | undefined) =>
   record?.headless === true || record?.headless === "true";
 
 /**
  * LINE, naming what the start waited on before it (WAITED, as new.sh says it), when it waited. Pure.
- * @param {string} line
- * @param {string | undefined} waited
  */
-export const withWaits = (line, waited) =>
+export const withWaits = (line: string, waited: string | undefined) =>
   waited?.trim() ? `${line} (after waiting ${waited.trim()})` : line;
 
 /** The main checkout: RISA_MAIN, else the repo's first worktree from CWD. */
@@ -189,7 +194,7 @@ function mainCheckout(cwd = process.cwd()) {
 class Failure extends Error {}
 
 /** The facts every verb uses. */
-function where(/** @type {string} */ topic, /** @type {string} */ n) {
+function where(topic: string, n: string) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(topic ?? "")) throw new Failure(`topic "${topic ?? ""}": not a topic`);
   if (!/^[0-9]+$/.test(n ?? "")) throw new Failure(`slice number "${n ?? ""}": digits`);
   const main = mainCheckout();
@@ -198,13 +203,13 @@ function where(/** @type {string} */ topic, /** @type {string} */ n) {
 }
 
 /** Whether NAME's record in SESSIONS is live and headless. */
-function liveHeadless(/** @type {string} */ sessions, /** @type {string} */ name) {
-  const record = /** @type {Record<string, any> | null} */ (readRecord(sessions, name));
+function liveHeadless(sessions: string, name: string) {
+  const record = readRecord(sessions, name) as Record<string, any> | null;
   return !!record && isHeadless(record) && isLive(record, processOf(record.pid ?? 0));
 }
 
 /** The last line of OUT that says something, without a `headless: ` or `session.sh: ` lead. */
-const lastLine = (/** @type {string} */ out) =>
+const lastLine = (out: string) =>
   (
     out
       .split("\n")
@@ -214,8 +219,8 @@ const lastLine = (/** @type {string} */ out) =>
   ).replace(/^(?:headless|session\.sh):\s*/, "");
 
 /** The slice's model from the worktree's plan: opus with no plan; a bad Model fails. */
-function modelOf(/** @type {string} */ worktree, /** @type {string} */ topic, /** @type {string} */ n) {
-  const got = spawnSync("node", [join(HERE, "config.mjs"), "get", "paths.plans"], {
+function modelOf(worktree: string, topic: string, n: string) {
+  const got = spawnSync("node", [join(HERE, "..", "config.mjs"), "get", "paths.plans"], {
     cwd: worktree,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
@@ -223,7 +228,7 @@ function modelOf(/** @type {string} */ worktree, /** @type {string} */ topic, /*
   const plans = (got.status === 0 && got.stdout.trim()) || "plans";
   const plan = join(worktree, plans, `${topic}-plan.md`);
   if (!existsSync(plan)) return "opus";
-  const r = spawnSync("node", [join(HERE, "slice-fields.mjs"), n, plan, "--get", "model"], {
+  const r = spawnSync("node", [join(HERE, "..", "slice-fields.mjs"), n, plan, "--get", "model"], {
     encoding: "utf8",
   });
   if (r.status !== 0) throw new Failure(`the plan's Model field: ${lastLine(r.stderr) || "unreadable"}`);
@@ -234,19 +239,16 @@ function modelOf(/** @type {string} */ worktree, /** @type {string} */ topic, /*
 const STORE_TIMEOUT_S = 20;
 
 /** Where `rotate --self --brief-path` drafts NAME's brief. */
-const draftPath = (/** @type {string} */ main, /** @type {string} */ name) =>
-  join(main, ".loops", ".briefs", `${name}.md`);
+const draftPath = (main: string, name: string) => join(main, ".loops", ".briefs", `${name}.md`);
 
 /**
  * The brief home's CLI (store/brief-home.ts) from the main checkout, capped at
  * STORE_TIMEOUT_S: its exit code and its last line.
- * @param {string} main
- * @param {string[]} args
  */
-function briefHome(main, args) {
+function briefHome(main: string, args: string[]) {
   const r = spawnSync(
     "node",
-    [join(HERE, "store", "brief-home.ts"), ...args, "--timeout", String(STORE_TIMEOUT_S)],
+    [join(HERE, "..", "store", "brief-home.ts"), ...args, "--timeout", String(STORE_TIMEOUT_S)],
     {
       cwd: main,
       encoding: "utf8",
@@ -257,10 +259,10 @@ function briefHome(main, args) {
 }
 
 /** One warning line about the private store; the launch goes on. */
-const warn = (/** @type {string} */ line) => process.stderr.write(`slice-session: ${line}\n`);
+const warn = (line: string) => process.stderr.write(`slice-session: ${line}\n`);
 
 /** Drops NAME's brief in the private store; a failure warns (no store: nothing). */
-function dropStored(/** @type {string} */ main, /** @type {string} */ name, /** @type {string} */ why) {
+function dropStored(main: string, name: string, why: string) {
   const d = briefHome(main, ["drop", name]);
   if (d.code !== 0 && d.code !== 2)
     warn(`couldn't drop ${name}'s brief in the private store (${d.why}); ${why}`);
@@ -269,11 +271,8 @@ function dropStored(/** @type {string} */ main, /** @type {string} */ name, /** 
 /**
  * NAME's pending brief in the private store (under 24 hours), or null: none, no
  * store, or a store that failed (which warns).
- * @param {string} main
- * @param {string} name
- * @returns {string | null}
  */
-function storedBrief(main, name) {
+function storedBrief(main: string, name: string): string | null {
   const tmp = mkdtempSync(join(tmpdir(), "risa-brief-"));
   try {
     const out = join(tmp, "brief.md");
@@ -288,11 +287,7 @@ function storedBrief(main, name) {
 }
 
 /** `start`: the headless session; returns its line. */
-function start(
-  /** @type {string} */ topic,
-  /** @type {string} */ n,
-  /** @type {{ continuing: boolean, brief: string | null }} */ opts,
-) {
+function start(topic: string, n: string, opts: { continuing: boolean; brief: string | null }) {
   const w = where(topic, n);
   if (!existsSync(w.worktree)) throw new Failure(`no worktree ${w.worktree}`);
   if (liveHeadless(w.sessions, w.name)) throw new Failure(`${w.name} is already live: restart it`);
@@ -329,7 +324,7 @@ function start(
   }
   const p = spawnSync(
     "bash",
-    [join(HERE, "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
+    [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
     { cwd: w.worktree, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   if (p.status !== 0 || !p.stdout.trim())
@@ -346,7 +341,7 @@ function start(
   const r = spawnSync(
     "bash",
     [
-      join(HERE, "session.sh"),
+      join(HERE, "..", "session.sh"),
       w.name,
       "--kind",
       "slice",
@@ -379,11 +374,11 @@ function start(
 }
 
 /** `restart`: the headless stop, then `start --continue`. */
-function restart(/** @type {string} */ topic, /** @type {string} */ n) {
+function restart(topic: string, n: string) {
   const w = where(topic, n);
-  const record = /** @type {Record<string, any> | null} */ (readRecord(w.sessions, w.name));
+  const record = readRecord(w.sessions, w.name) as Record<string, any> | null;
   if (isHeadless(record)) {
-    const s = spawnSync("node", [join(HERE, "headless.mjs"), "stop", w.name], {
+    const s = spawnSync("node", [join(HERE, "..", "headless.mjs"), "stop", w.name], {
       env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -397,7 +392,7 @@ function restart(/** @type {string} */ topic, /** @type {string} */ n) {
 if (isMain(import.meta.url)) {
   const [cmd, topic, n, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: slice-session.mjs start <topic> <n> [--continue] [--brief <file>] | restart <topic> <n> | live <topic> <n> | enabled";
+    "usage: slice-session.ts start <topic> <n> [--continue] [--brief <file>] | restart <topic> <n> | live <topic> <n> | enabled";
   if (cmd === "enabled") {
     let kinds = [];
     try {
@@ -405,10 +400,10 @@ if (isMain(import.meta.url)) {
     } catch {
       /* a machine config that doesn't load lists nothing */
     }
-    process.exitCode = /** @type {string[]} */ (kinds).includes("slice") ? 0 : 1;
+    process.exitCode = (kinds as string[]).includes("slice") ? 0 : 1;
   } else if (cmd === "live") {
     try {
-      const w = where(/** @type {string} */ (topic), /** @type {string} */ (n));
+      const w = where(topic as string, n as string);
       process.exitCode = liveHeadless(w.sessions, w.name) ? 0 : 1;
     } catch {
       process.exitCode = 1;
@@ -418,15 +413,15 @@ if (isMain(import.meta.url)) {
       let line;
       if (cmd === "restart") {
         if (rest.length) throw new Failure(usage);
-        line = restart(/** @type {string} */ (topic), /** @type {string} */ (n));
+        line = restart(topic as string, n as string);
       } else {
-        const opts = { continuing: false, brief: /** @type {string | null} */ (null) };
+        const opts = { continuing: false, brief: null as string | null };
         for (let i = 0; i < rest.length; i++) {
           if (rest[i] === "--continue") opts.continuing = true;
-          else if (rest[i] === "--brief" && rest[i + 1]) opts.brief = /** @type {string} */ (rest[++i]);
+          else if (rest[i] === "--brief" && rest[i + 1]) opts.brief = rest[++i] as string;
           else throw new Failure(usage);
         }
-        line = start(/** @type {string} */ (topic), /** @type {string} */ (n), opts);
+        line = start(topic as string, n as string, opts);
       }
       console.log(withWaits(line, process.env.RISA_SLICE_WAITED));
     } catch (e) {
