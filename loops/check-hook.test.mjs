@@ -412,7 +412,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     };
     // the Check file through testFile
     expect(files(3)).toMatchObject({ status: 0, out: "1\n", ran: [], times: [] });
-    // the hook: every tracked test file (two staged here; an untracked one doesn't count)
+    // a full check, the hook: every tracked test file (two staged here; an untracked one doesn't count)
     for (const f of ["loops/b.test.mjs", "src/c.spec.mjs", "src/d.test.mjs"]) {
       mkdirSync(join(own, f, ".."), { recursive: true });
       writeFileSync(join(own, f), "// a test\n");
@@ -425,7 +425,11 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
         .stdout.split("\n")
         .filter(Boolean).length;
       expect(all).toBeGreaterThanOrEqual(2);
-      expect(files(4)).toMatchObject({ status: 0, out: `${all}\n`, ran: [] });
+      expect(hook(["--files", "full", "abc123", "1"], {}, own, own)).toMatchObject({
+        status: 0,
+        out: `${all}\n`,
+        ran: [],
+      });
     } finally {
       spawnSync("git", ["-C", own, "rm", "-q", "--cached", "loops/b.test.mjs", "src/c.spec.mjs"]);
       for (const f of ["loops/b.test.mjs", "src/c.spec.mjs", "src/d.test.mjs"]) rmSync(join(own, f));
@@ -466,6 +470,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
         "loops/land.test.mjs": "// drives land.sh\n",
         "src/old.mjs": "export const old = 1;\n",
         "src/old.test.mjs": 'import { old } from "./old.mjs";\n',
+        "src/w.browser.test.tsx": "// a component test\n",
       },
     });
     const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
@@ -600,6 +605,8 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
         "src/y.test.mjs",
         "src/z.test.mjs",
       ]);
+      // Risa's own selection: no word that the hook picks its own (RISA-2799)
+      expect(existsSync(`${listed}.hook`)).toBe(false);
       rmSync(listed);
       // and the test naming the changed script, once
       expect(on("part/t/5", ["--files", "slice", base, "0"], list).out).toBe("3\n");
@@ -646,6 +653,50 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(full.status, full.err).toBe(0);
     expect(full.out).toMatch(/^sample check: full /);
     expect(full.out).not.toContain("affected:");
+  });
+
+  it("--files counts the project's unit tier, never the diff's tests, when the hook picks its own (RISA-2799)", () => {
+    // part/t/8: a slice whose diff is two test files; the hook (affectedTests unset) runs its own
+    git("checkout", "-q", "-B", "part/t/8", base);
+    writeFileSync(join(aff, "src/old.test.mjs"), 'import { old } from "./old.mjs";\n// more\n');
+    writeFileSync(join(aff, "src/v.test.mjs"), "// a new test\n");
+    git("add", "src/old.test.mjs", "src/v.test.mjs");
+    git("commit", "-qm", "slice 8");
+    git("checkout", "-q", "-B", "topic/v", "part/t/8");
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    const { affectedTests: _a, ...commands } = cfg.commands;
+    writeFileSync(join(aff, "risa.json"), JSON.stringify({ ...cfg, commands }));
+    const listed = join(root, "files-list-8");
+    const table = join(aff, "ci/test-times.json");
+    try {
+      const all = git("ls-files", "--", "*.test.*", "*.spec.*").stdout.split("\n").filter(Boolean).length;
+      expect(all).toBeGreaterThan(2);
+      // no durations table: no count, and the list's sibling says the hook picks its own
+      const none = on("part/t/8", ["--files", "slice", base, "0"], { RISA_CHECK_FILES_LIST: listed });
+      expect(none).toMatchObject({ status: 1, out: "", ran: [] });
+      // and says on stderr the table couldn't be read, never a mute no-count
+      expect(none.err).toContain("ci/test-times.json");
+      expect(existsSync(`${listed}.hook`)).toBe(true);
+      rmSync(`${listed}.hook`);
+      // the table's unit tier: its files here, a browser test and a gone file left out
+      const unit = ["src/old.test.mjs", "loops/land.test.mjs", "src/old2.test.mjs"];
+      const timed = [...unit, "src/w.browser.test.tsx", "src/gone.test.mjs"];
+      for (const f of unit) if (!existsSync(join(aff, f))) writeFileSync(join(aff, f), "// a test\n");
+      writeFileSync(table, JSON.stringify({ files: Object.fromEntries(timed.map((f) => [f, 5])) }));
+      const r = on("part/t/8", ["--files", "slice", base, "0"], { RISA_CHECK_FILES_LIST: listed });
+      expect(r).toMatchObject({ status: 0, out: "3\n", ran: [] });
+      expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual([...unit].sort());
+      expect(existsSync(`${listed}.hook`)).toBe(true);
+      // a prd branch's quick check and a full check: every tracked test, as now
+      expect(on("topic/v", ["--files", "quick", base, "0"]).out).toBe(`${all}\n`);
+      expect(on("part/t/8", ["--files", "full", base, "0"]).out).toBe(`${all}\n`);
+    } finally {
+      writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+      rmSync(listed, { force: true });
+      rmSync(`${listed}.hook`, { force: true });
+      rmSync(table, { force: true });
+      rmSync(join(aff, "src/old2.test.mjs"), { force: true });
+    }
   });
 
   it("runs the hook as now with affectedTests unset", () => {

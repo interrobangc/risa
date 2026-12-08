@@ -31,10 +31,9 @@ import { isMain } from "../is-main.mjs";
  *   setting: boolean, estimate: number | null, small: boolean }} Gate */
 
 /**
- * The durations table, relative to the checkout: ci/test-times.mjs's TABLE_FILE (RISA-2765),
- * kept here, not imported: that module loads the CI tooling (ci-io.mjs, the config, hooks), and
- * this one, started from shell (lib.sh) and copied into fixtures with loops/ alone, stays a
- * light .mjs reaching no .ts file. The tests pin the two equal.
+ * The durations table, relative to the checkout: its one name (RISA-2781). ci/test-times.mjs and
+ * codex-review.mjs import it from here: this module, started from shell (lib.sh) and copied
+ * into fixtures with loops/ alone, stays a light .mjs reaching no .ts file and no CI tooling.
  */
 export const TABLE_FILE = "ci/test-times.json";
 
@@ -92,6 +91,17 @@ export function estimateSeconds(paths, table) {
   return sum;
 }
 
+/**
+ * DIR's durations table's files (TABLE_FILE's `files`: test file → seconds); throws when it
+ * can't be read or has no files map. check-hook.sh's unit tier reads it too (RISA-2799).
+ * @param {string} dir @returns {Record<string, unknown>}
+ */
+export function readTableFiles(dir) {
+  const files = JSON.parse(readFileSync(join(dir, TABLE_FILE), "utf8")).files;
+  if (!files || typeof files !== "object") throw new Error(`${TABLE_FILE} has no files map`);
+  return files;
+}
+
 /** The check's estimate: RISA_LOAD_CHECK_LIST's files against DIR's ci/test-times.json, or null. */
 function checkEstimate(env, dir) {
   if (!env.RISA_LOAD_CHECK_LIST) return null;
@@ -100,8 +110,7 @@ function checkEstimate(env, dir) {
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean);
-    const table = JSON.parse(readFileSync(join(dir, TABLE_FILE), "utf8")).files;
-    return estimateSeconds(paths, table);
+    return estimateSeconds(paths, readTableFiles(dir));
   } catch {
     return null;
   }

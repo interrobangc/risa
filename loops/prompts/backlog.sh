@@ -36,7 +36,7 @@ if dpid=$(dispatch_pid); then
 else
   dispatch_read="the dispatcher: none is running, so nothing starts a topic unless the user does"
   run_what="start, queue or wait for each ready PRD"
-  plan_line="- To plan a topic, first ask with AskUserQuestion: a planner in a new terminal (the user runs \`! $prd_cmd plan <topic> --open [B-n …]\` themselves) or planning inline here (\`$prd_cmd plan <topic> [B-n …]\`, no \`--open\`, then work in its worktree), never on $trunk."
+  plan_line="- To plan a topic, first ask with AskUserQuestion: a planner in a tab of its own (\`$prd_cmd plan <topic> --open [B-n …]\`: run from your shell, it opens in a background tab) or planning inline here (\`$prd_cmd plan <topic> [B-n …]\`, no \`--open\`, then work in its worktree), never on $trunk."
   run_line="- No dispatcher is running. To run a planned one, never run \`$prd_cmd start\` or \`$prd_cmd queue\` from your own shell: print the commands as options for the user to run themselves (\`$prd_cmd start <topic>\`, then its orchestrator; or \`$prd_cmd queue <topic>\`, which puts it first in the registry, and \`$prd_cmd dispatch\` in a tab of its own to have it started)."
 fi
 # The tender (queue-tender): one owner for each lane move. Live or not is read at run time
@@ -66,7 +66,7 @@ if ((guide)); then
 # Backlog session guide: write a PRD
 
 - **Collect:** ingest, the registry and the waiting items. The next question: which topic (your recommendation first), then terminal or inline (below).
-$plan_line Never run \`--open\` from your own shell: it runs the planner inside your command instead of opening a tab.
+$plan_line
 EOF
       ;;
     run) cat <<EOF
@@ -162,7 +162,7 @@ else
   report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): the coordinator's while one is live; with none, file each, and mark it done. **A fault in Risa itself** (a Risa command, the dispatcher, the sync, a check, CI or landing step Risa runs, not this project's own code) is forwarded with \`$prd_cmd report \"<what>\" --risa\` and filed nothing here; your own Risa faults go up the same way. Any other: $report_how the fix topic its kind names (the \`fixes-<cat>\` list in \`$prd_cmd prompt backlog --guide\`). $signal_keep, and in the what of a \`--risa\` forward. An \`--upstream\` report is already in the user's digest: file it the same."
 fi
 # Long work as jobs (RISA-913): a watch carries its follow-up, so a hand-off re-arms nothing.
-jobs_line="- **Long work runs as a job** (while a coordinator is live, a CI, deploy or Codex wait is its: pass it on): a CI wait or a deploy watch (staging included), or any command likely past about two minutes, runs as \`$prd_cmd job start\` (the job outlives this session). A wait on a commit reaching the trunk, a CI result, a PR review or a time is declared, never hand-written: \`$prd_cmd job watch --tell backlog\`; a wait you declare wakes you; one the coordinator declares wakes the coordinator. Then run the \`$prd_cmd job wait <id>\` line it prints in the background (\`run_in_background\`), so its end wakes you. When you must hear of the result, the follow-up (\`--then\`) is \`$prd_cmd message $project_name \"<line>\"\`: it wakes this session, or the next one, so a hand-off never needs its brief to re-arm a watch. **A fresh session** (with a brief or none) runs \`$prd_cmd job list --mine\` first: re-attach to each \`running\` one with \`$prd_cmd job wait <id>\` in the background, or read an ended one's result with \`$prd_cmd job show <id>\`, instead of starting it again. **Side work at the user's request** (a task for an agent beside you) runs as \`$prd_cmd job agent\`, then its \`job wait\` in the background, so your hand-off doesn't cut it off; where \`job agent\` refuses, a subagent."
+jobs_line="- **Long work runs as a job** (while a coordinator is live, a CI, deploy or Codex wait is its: pass it on): a CI wait or a deploy watch (staging included), or any command likely past about two minutes, runs as \`$prd_cmd job start\` (the job outlives this session). A wait on a commit reaching the trunk, a CI result, a PR review or a time is declared, never hand-written: \`$prd_cmd job watch --for <condition> --tell backlog\`; a wait you declare wakes you; one the coordinator declares wakes the coordinator. Then run the \`$prd_cmd job wait <id>\` line it prints in the background (\`run_in_background\`), so its end wakes you. When you must hear of the result, the follow-up (\`--then\`) is \`$prd_cmd message $project_name \"<line>\"\`: it wakes this session, or the next one, so a hand-off never needs its brief to re-arm a watch. **A fresh session** runs \`$prd_cmd job list --mine\` first: re-attach to each \`running\` one with \`$prd_cmd job wait <id>\` in the background, or read an ended one's result with \`$prd_cmd job show <id>\`, instead of starting it again. **Side work at the user's request** (a task for an agent beside you) runs as \`$prd_cmd job agent\`, then its \`job wait\` in the background, so your hand-off doesn't cut it off; where \`job agent\` refuses, a subagent."
 # The go-between (asks-relay): every other session's question reaches the user through the
 # main backlog session, which relays it here (ask.mjs: --relay, --watch, --relayed).
 prefs_src="the preferences"

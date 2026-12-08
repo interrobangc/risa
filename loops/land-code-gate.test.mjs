@@ -133,11 +133,12 @@ describe("land's code-review gate on a topic wave", () => {
     refused(r);
   });
 
-  // RISA-2707, RISA-2711: the go passed on the pre-sync tip, the queue head's sync staled
-  // it, and land refused only after a green CI run on the synced tip.
-  it("refuses before requesting a CI run when the go won't carry to the synced tip", () => {
+  // RISA-2707, RISA-2711, RISA-2780: the go passed on the pre-sync tip, and a clean sync
+  // that changes the topic's hunks stales it: land refuses at queue entry, before the
+  // queue's wait and the head's sync; a sync the go carries over joins and lands.
+  const hunkCase = (devLine) => {
     const lines = (...changed) =>
-      Array.from({ length: 9 }, (_, i) => (changed.includes(i) ? `line ${i} changed` : `line ${i}`)).join(
+      Array.from({ length: 12 }, (_, i) => (changed.includes(i) ? `line ${i} changed` : `line ${i}`)).join(
         "\n",
       ) + "\n";
     commit({ "web/m.ts": lines() }, "m");
@@ -150,22 +151,36 @@ describe("land's code-review gate on a topic wave", () => {
     git("worktree", "add", "-q", join(repo, ".loops", TOPIC), BRANCH);
     const reviewed = tipOf();
     record("go", reviewed);
-    // Dev's change lands within the PR's hunk context: it merges cleanly, but the diff changes.
-    commit({ "web/m.ts": lines(3) }, "dev work in m");
+    commit({ "web/m.ts": lines(devLine) }, "dev work in m");
     git("push", "-q", "origin", "dev");
-    const r = landOn([], {
+    const env = {
       PR_HEAD_REMOTE: "1",
       RISA_LAND_QUEUE_FILE: join(root, "land-queue.json"),
       RISA_LEASE_ROOT: join(root, "leases"),
       RISA_LOAD_GATE: "off",
       RISA_LAND_WATCH: "off",
-    });
-    expect(r.stdout, out(r)).toContain("land syncs prd/throwaway-x");
-    expect(tipOf()).not.toBe(reviewed);
-    refused(r);
-    expect(r.stderr).toContain("--round 2");
+    };
+    return { reviewed, env };
+  };
+
+  it("refuses at queue entry when a clean sync won't carry the go", () => {
+    // Dev's change lands within the PR's hunk context: it merges cleanly, but the diff changes.
+    const { reviewed, env } = hunkCase(3);
+    const r = landOn([], env);
+    expect(r.status, out(r)).not.toBe(0);
+    expect(r.stdout).not.toContain("land syncs");
+    expect(tipOf()).toBe(reviewed);
+    expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 2`);
+    expect(existsSync(join(root, "land-queue.json"))).toBe(false);
     expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
-    expect(existsSync(join(root, "fixture.json.902"))).toBe(false);
+  });
+
+  it("joins the queue and lands when the sync carries the go", () => {
+    // Dev's change is outside the PR's hunk context: the go carries to the synced tip.
+    const { reviewed, env } = hunkCase(10);
+    const r = landOn([], env);
+    expect(r.stdout, out(r)).toContain("land syncs prd/throwaway-x");
+    expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
   });
 
   it("never carries an older go past a newer blockers verdict", () => {
@@ -219,6 +234,17 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(r.stdout).toContain(`code review: go on ${tip.slice(0, 7)}`);
     refused(r);
     expect(r.stderr).toContain("found blockers");
+  });
+
+  // RISA-2802: a crash used to exit 1, read as a no-go (and passed under --by-user).
+  it("refuses on a crash in land-skeptic.ts, naming it, even with --by-user", () => {
+    const broken = join(root, "skeptic-file");
+    writeFileSync(broken, "a file where the store's folder should be");
+    const r = landOn(["--by-user"], { RISA_SKEPTIC_DIR: broken });
+    expect(r.status, out(r)).not.toBe(0);
+    expect(r.stderr).toContain("the code gate couldn't be read (landing/land-skeptic.ts code exited 2:");
+    expect(r.stderr).toContain("crashed: ENOTDIR");
+    expect(r.stderr).not.toContain("    at ");
   });
 
   it("keeps Codex as a standing row's gate", () => {

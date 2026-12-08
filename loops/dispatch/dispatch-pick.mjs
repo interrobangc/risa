@@ -85,7 +85,8 @@
 //      `After` topic is `done` and no planner runs, other than ones whose
 //      topic has an open question (at most caps.planners + 1 planners), and
 //      the lookahead has room: the planned topics waiting to start (state
-//      `planned`, not `standing`, not `hold`, not running, not spent, not parked) plus the
+//      `planned`, not `standing`, not `hold`, not running, not spent, not parked, not on a
+//      running topic's hot files: RISA-2735) plus the
 //      planners running (a plan worktree, branch or detached, whose row is `to-write`,
 //      `replan` or `draft`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
@@ -107,7 +108,7 @@
 // `loops/session.sh`); a topic with no hot files collides with nothing.
 
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
-import { branchKinds, toolCmd } from "../config.mjs";
+import { branchKinds, liveHot, toolCmd } from "../config.mjs";
 import { WORK_VAR } from "../machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
@@ -221,12 +222,13 @@ export function planRestartsKept(counts = {}, rows = []) {
 
 /**
  * The first pair of hot-file prefixes that collide (one starts with the other,
- * as plain text), the longer one first; null when none does.
+ * as plain text), the longer one first; null when none does. A path no topic
+ * holds (liveHot) collides with nothing (RISA-2806).
  * @param {string[]} a @param {string[]} b @returns {string | null}
  */
 export function hotCollision(a = [], b = []) {
-  for (const x of a)
-    for (const y of b) {
+  for (const x of liveHot(a))
+    for (const y of liveHot(b)) {
       if (!x || !y) continue;
       if (x.startsWith(y)) return x;
       if (y.startsWith(x)) return y;
@@ -323,7 +325,7 @@ export function standingRun(facts, topic) {
   const row = rows.find((r) => r.topic === topic);
   if (!row?.flags?.includes("standing") || !row.waitingIds) return null;
   const running = runningTopics(facts);
-  const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && (r.hot ?? []).some(Boolean));
+  const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hot).some(Boolean));
   return {
     items: [...row.waitingIds],
     by: by.map((r) => r.topic),
@@ -743,7 +745,14 @@ export function pick(facts) {
   const activePlanners = planners.filter((w) => !questionOf(w.topic));
   const plannerFree = activePlanners.length < caps.planners && planners.length < caps.planners + 1;
   // The lookahead: plans written ahead of the lanes, so none goes stale on a topic held meanwhile.
-  const waitingPlans = planned.filter((r) => !flags(r).includes("standing") && !flags(r).includes("hold"));
+  // A planned row parked on a running topic's hot files can't start until that topic ends, so it
+  // doesn't fill the lookahead (RISA-2735): left out, it would hold every plan behind a lane it
+  // can't take.
+  const onHot = (/** @type {PickRow} */ r) => runningRows.some((o) => hotCollision(r.hot, o.hot));
+  const lookaheadRows = planned.filter((r) => !flags(r).includes("standing") && !flags(r).includes("hold"));
+  const waitingPlans = lookaheadRows.filter((r) => !onHot(r));
+  const leftOut = lookaheadRows.length - waitingPlans.length;
+  const leftOutNote = leftOut ? ` (${leftOut} more left out: on a running topic's hot files)` : "";
   const ahead = waitingPlans.length + planners.length;
   const lookahead = caps.prds + 1;
   /** Why `r` may not be planned, or null when it may. @param {PickRow} r */
@@ -758,7 +767,7 @@ export function pick(facts) {
     if (!plannerFree)
       return `a planner is running (${activePlanners.map((w) => w.session).join(", ") || planners.map((w) => w.session).join(", ")})`;
     if (ahead >= lookahead)
-      return `the lookahead is full: ${waitingPlans.length} planned waiting${planners.length ? ` and ${planners.length} being planned` : ""}, lane cap ${caps.prds} + 1 (plan it by hand: ${toolCmd.prd} plan)`;
+      return `the lookahead is full: ${waitingPlans.length} planned waiting${leftOutNote}${planners.length ? ` and ${planners.length} being planned` : ""}, lane cap ${caps.prds} + 1 (plan it by hand: ${toolCmd.prd} plan)`;
     return null;
   };
   const toWrite = rows.filter((r) => planning(r.state));
@@ -856,7 +865,7 @@ export function pick(facts) {
           ? "flagged replan"
           : r.state === "draft"
             ? `a draft with no live planner (restart ${(planRestarts[r.topic] ?? 0) + 1} of ${MAX_REOPENS})`
-            : `${r.waiting} waiting, no plan yet`
+            : `${r.waiting} waiting, no plan yet${leftOut ? ` (the lookahead leaves out ${leftOut} planned on a running topic's hot files)` : ""}`
         : flags(r).includes("standing")
           ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}${
               urgent(r) && strandedExtra.length

@@ -214,7 +214,15 @@ import { withLock as withLockAt } from "./lock.mjs";
 import { mergeInbox } from "./inbox-merge.mjs";
 import { isBacklogOnly, pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
-import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config.mjs";
+import {
+  inboxStore,
+  liveHot,
+  loadConfigOrExit,
+  planningStore,
+  storeNameOf,
+  toolCmd,
+} from "../loops/config.mjs";
+import { quarantineCheckHook } from "../loops/hooks.mjs";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
@@ -1901,6 +1909,8 @@ function prd(pos, opts) {
       // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
       const all = rows.map((r) => ({
         ...r,
+        // A row written before RISA-2806 may still hold a path no topic holds: left out.
+        hot: liveHot(r.hot),
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
         waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
@@ -2979,6 +2989,21 @@ function main() {
     case "ci-file": {
       const { findings = [] } = JSON.parse(readFileSync(0, "utf8") || "{}");
       let pushed = null;
+      // The project's own stale-entry check on a would-be list, on the trunk, once per list
+      // (RISA-2702): the hub's second pass asks again for the same text. Its output's tail is
+      // the cause the run prints (the result's refused, failed and stale).
+      /** @type {Map<string, { status: number, detail: string } | null>} */ const checked = new Map();
+      const check = (/** @type {string} */ text) => {
+        if (!checked.has(text)) {
+          const r = quarantineCheckHook(text, {
+            repo: mainCheckout,
+            ref: `refs/heads/${TRUNK}`,
+            rel: /** @type {string} */ (QUARANTINE_REL),
+          });
+          checked.set(text, /** @type {NonNullable<typeof filing>} */ (filing).checkResult(r));
+        }
+        return checked.get(text) ?? null;
+      };
       /** The findings applied to B and the trunk HEAD's quarantine list. @param {import("./format.mjs").Backlog} b */
       const applyCi = (b) =>
         /** @type {NonNullable<typeof filing>} */ (filing).applyFindings(
@@ -3004,6 +3029,7 @@ function main() {
                 `${it.commit}^{commit}`,
                 `${commit}^{commit}`,
               ) !== null,
+            check,
           },
         );
       const out = write(
@@ -3038,7 +3064,16 @@ function main() {
         },
       );
       return console.log(
-        JSON.stringify({ filed: out.filed, removed: out.removed, pushed, missed: out.missed }),
+        JSON.stringify({
+          filed: out.filed,
+          removed: out.removed,
+          pushed,
+          missed: out.missed,
+          refused: out.refused,
+          failed: out.failed,
+          stale: out.stale,
+          unchecked: out.unchecked,
+        }),
       );
     }
     case "doctor":

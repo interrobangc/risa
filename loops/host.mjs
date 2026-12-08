@@ -51,7 +51,7 @@
 //       this process's stdin, stdout and stderr; exits with its exit (127: not found).
 //   node host.mjs node-dir <version>        prints the bin folder of nvm's newest
 //       Node <version> (24, 24.22 or 24.22.3); exit 1 when nvm has none.
-//   node host.mjs claude-session <kind> <main> [<session>]   for session.sh: three lines, the
+//   node host.mjs claude-session <kind> <main> [<session> [<dir>]]   for session.sh: three lines, the
 //       variable that gives the session's claude its config folder (`NAME=<dir>`:
 //       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
 //       nothing names one, leave it as it is), then the settings its kind runs with
@@ -59,7 +59,9 @@
 //       the context settings' hooks and status line;
 //       empty: none), then `hooks` when they
 //       carry Risa's hooks (settingsFor; empty: not). SESSION: the session's name, whose record's `account`
-//       (a listed one) comes before the current account. Exit 2 on a machine config
+//       (a listed one) comes before the current account. DIR: where the session runs, which
+//       it first records trusted in that account's .claude.json (trustFolder, RISA-2675), a
+//       failure one stderr line and the lines still printed. Exit 2 on a machine config
 //       that doesn't load or a bad RISA_CLAUDE_CONFIG_DIR.
 //
 // Env: RISA_CLAUDE_BIN (the claude to run; default claude: tests give a
@@ -71,7 +73,8 @@
 // the variables' (a test's stubs), never one on the PATH; RISA_CLAUDE_CONFIG_DIR (the Claude config folder every claude
 // started here gets, above the machine config's and risa.json's);
 // RISA_CLAUDE_PROJECTS and RISA_CLAUDE_CONFIG (tests: in place of the
-// folder's projects and its .claude.json, only ever read); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
+// folder's projects and its .claude.json; trustFolder its one writer, and never to a file
+// that isn't there); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
 // RISA_LAUNCHCTL (launchctl), both required under Vitest, so no test
 // reaches the real folder or launchd; RISA_HOST_AUTOSTART (launchd or systemd;
 // default by the platform: darwin launchd, linux systemd; required under Vitest);
@@ -80,7 +83,18 @@
 // RISA_SERVICES_DIR (default ~/.risa/services: a launchd service's plist when it
 // doesn't start at login; required under Vitest on launchd).
 import { spawn, spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { constants as osConstants, homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
@@ -795,6 +809,50 @@ export function folderTrusted(/** @type {string} */ dir, state = claudeState()) 
   }
 }
 
+/**
+ * Records DIR trusted in STATE (the .claude.json of the account the session runs under,
+ * RISA-2675) before a launch there: Claude Code asks whether to trust a folder it hasn't
+ * seen, and a git worktree isn't covered by a folder above it, so a session opened in a new
+ * worktree sat on that dialog for hours. Only for a Risa checkout of a configured project:
+ * MAIN itself or a folder in MAIN's .loops, MAIN holding a project config. Sets
+ * projects[<dir>].hasTrustDialogAccepted, every other key kept; writes beside STATE and
+ * renames it over (atomic, its mode kept); never makes STATE (no file: no account logged in
+ * there, nothing to trust in). Returns null when it wrote or had nothing to do, else the
+ * failure in words (the file and the cause), for the caller to say aloud.
+ * @param {string} dir @param {{ main: string | null | undefined, state: string }} at
+ * @returns {string | null}
+ */
+export function trustFolder(dir, { main, state }) {
+  if (!main) return null;
+  let real, root;
+  try {
+    real = realpathSync(dir);
+    root = realpathSync(main);
+    if (!sibling("./config.mjs")?.configIn(root)) return null;
+  } catch (e) {
+    // configIn answers null for an unconfigured repo: only a real fault lands here (two project
+    // configs, a folder that can't be resolved), said aloud as a failed write is.
+    return `couldn't record ${real ?? dir} trusted in ${state}: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  if (real !== root && dirname(real) !== join(root, ".loops")) return null;
+  if (!existsSync(state)) return null;
+  const tmp = `${state}.risa-${process.pid}.tmp`;
+  try {
+    const mode = statSync(state).mode & 0o777;
+    const data = JSON.parse(readFileSync(state, "utf8"));
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("not a JSON object");
+    const projects = data.projects && typeof data.projects === "object" ? data.projects : {};
+    if (projects[real]?.hasTrustDialogAccepted === true) return null;
+    data.projects = { ...projects, [real]: { ...projects[real], hasTrustDialogAccepted: true } };
+    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
+    renameSync(tmp, state);
+    return null;
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    return `couldn't record ${real} trusted in ${state}: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 /**
  * The settings file a session of KIND runs with (claude --settings), or null: the
@@ -1154,14 +1212,22 @@ export const JOB_RESULT_HOOK = Object.freeze({
   ],
 });
 
-/** session.sh's three lines for a session of KIND in MAIN's repo, named SESSION (the CLI's claude-session). */
+/**
+ * session.sh's three lines for a session of KIND in MAIN's repo, named SESSION (the CLI's
+ * claude-session); DIR, where it runs, recorded trusted first (trustFolder).
+ */
 export function sessionLines(
   /** @type {string} */ kind,
   /** @type {string} */ main,
   env = process.env,
   /** @type {string | null} */ session = null,
+  /** @type {string | null} */ dir = null,
 ) {
   const choice = claudeChoiceFor({ main, role: roleOfKind(kind), session, env });
+  // Trusted under the account the session runs under (the choice), not the caller's (RISA-2675).
+  const failed = dir ? trustFolder(dir, { main, state: claudeState(claudeEnv(env, choice)) }) : null;
+  if (failed)
+    console.error(`host: ${failed}; the session starts, and may stop on Claude Code's trust dialog`);
   const set = !choice ? "" : choice.dir ? `${CLAUDE_DIR}=${choice.dir}` : CLAUDE_DIR;
   const settings = sessionSettings(kind, claudeEnv(env, choice), session);
   return `${set}\n${settings}\n${settingsFor(kind) ? "hooks" : ""}\n`;
@@ -1171,7 +1237,7 @@ if (isMain(import.meta.url)) {
   const [cmd, line, title, background, ...rest] = process.argv.slice(2);
   const usage = () => {
     console.error(
-      "usage: host.mjs tab <line> <title> <0|1> | claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main> [<session>]",
+      "usage: host.mjs tab <line> <title> <0|1> | claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main> [<session> [<dir>]]",
     );
     process.exit(2);
   };
@@ -1181,7 +1247,7 @@ if (isMain(import.meta.url)) {
     if (typeof code === "number") process.exit(code);
     code.then((c) => (process.exitCode = c));
   } else if (cmd === "claude-session") {
-    if (!line || !title || rest.length) usage();
+    if (!line || !title || rest.length > 1) usage();
     try {
       // exitCode, not exit: the lines reach a pipe before the process ends.
       process.stdout.write(
@@ -1190,6 +1256,7 @@ if (isMain(import.meta.url)) {
           /** @type {string} */ (title),
           process.env,
           background || null,
+          rest[0] || null,
         ),
       );
     } catch (e) {

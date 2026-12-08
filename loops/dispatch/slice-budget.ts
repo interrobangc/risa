@@ -19,8 +19,9 @@
 // review) is live.
 //
 // RISA-2722: a slot is held only by a slice that is still to land. A slice whose branch tip is
-// merged into its PRD branch (a second parent of a merge on prd/<topic>'s first-parent line)
-// holds none, whatever its session does, and is named as stale. A subagent's heartbeat that never
+// merged into its PRD branch (a second parent of a merge on prd/<topic>'s first-parent line;
+// isMergedSlice, the reader the watch shares, RISA-2577) holds none, whatever its session does,
+// and is named as stale; a merge git couldn't read is named too, never swallowed. A subagent's heartbeat that never
 // stopped (the subagent killed, its session alive) holds none once quiet: nothing running or in
 // the background and no event for RISA_SLICE_QUIET_MIN minutes (30). Each holder carries its
 // age (since its session or subagent started), so the wait line names how long each has held.
@@ -43,6 +44,7 @@ import { loadMachineConfig } from "../machine.mjs";
 import { isLive, parseEtime, readRecords } from "../sessions.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
 import { readHandoff } from "../slice-handoff.mjs";
+import { readBranchMerged } from "../sessions/slice-merged.ts";
 
 /** Slices per check slot. */
 export const SLICES_PER_CHECK = 3;
@@ -272,6 +274,13 @@ export function sayStale(stale: string[]) {
     : "";
 }
 
+/** The slices whose merge git couldn't read (each counted not merged), for people, or "". Pure. */
+export function sayUnread(unread: { slice: string; error: string }[]) {
+  return unread
+    .map((u) => `couldn't read whether ${basename(u.slice)} is merged (counted not merged): ${u.error}`)
+    .join("\n");
+}
+
 /** The slice branch a worktree has checked out, from its .git file, or null. */
 function branchOf(dir: string) {
   try {
@@ -287,12 +296,7 @@ function branchOf(dir: string) {
 
 /** A repo's slice worktrees: .loops/<topic>-<n> on a branch ending <topic>/<n>. */
 export function sliceWorktrees(loops: string) {
-  return sliceBranches(loops).map((s) => s.name);
-}
-
-/** A repo's slice worktrees, each with its branch. */
-function sliceBranches(loops: string) {
-  const out: { name: string; branch: string }[] = [];
+  const out: string[] = [];
   let entries;
   try {
     entries = readdirSync(loops, { withFileTypes: true });
@@ -302,60 +306,22 @@ function sliceBranches(loops: string) {
   for (const d of entries) {
     const m = /^(.+)-(\d+)$/.exec(d.name);
     if (!m || !d.isDirectory() || d.name.startsWith(".")) continue;
-    const branch = branchOf(join(loops, d.name));
-    if (branch?.endsWith(`/${m[1]}/${m[2]}`)) out.push({ name: d.name, branch });
+    if (branchOf(join(loops, d.name))?.endsWith(`/${m[1]}/${m[2]}`)) out.push(d.name);
   }
   return out;
 }
 
-const gitOut = (repo: string, args: string[]) =>
-  execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-
 /**
- * The slices of REPO (worktree names, each on its branch) whose branch tip is merged into its PRD
- * branch: a second parent of one of prd/<topic>'s last 500 first-parent merges. A slice cut from
- * the PRD branch with no commits of its own sits on the first-parent line, so it isn't merged.
+ * Whether a slice's branch is merged into its topic's prd branch (RISA-2577), by the reading
+ * the watch shares (sessions/slice-merged.ts). The prd branch is the one `.loops/<topic>`
+ * checks out, else `prd/<topic>`. `error`: git's failure, when it couldn't be read (then not
+ * merged, so the slice may count live, and the reading names it).
  */
-export function mergedSlices(repo: string, slices: { name: string; branch: string }[]) {
-  if (!slices.length) return [];
-  const tips: Map<string, string> = new Map();
-  try {
-    const refs = gitOut(repo, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/"]);
-    for (const line of refs.split("\n")) {
-      const [ref, sha] = line.trim().split(" ");
-      if (ref && sha) tips.set(ref, sha);
-    }
-  } catch {
-    return [];
-  }
-  const landedOn: Map<string, Set<string>> = new Map();
-  const out: string[] = [];
-  for (const { name, branch } of slices) {
-    const topic = /^(.+)-\d+$/.exec(name)?.[1];
-    const tip = tips.get(branch);
-    if (!topic || !tip || !tips.has(`prd/${topic}`)) continue;
-    let landed = landedOn.get(topic);
-    if (!landed) {
-      landed = new Set();
-      try {
-        const log = gitOut(repo, [
-          "log",
-          "--first-parent",
-          "--merges",
-          "-n",
-          "500",
-          "--format=%P",
-          `prd/${topic}`,
-        ]);
-        for (const line of log.split("\n")) for (const p of line.trim().split(" ").slice(1)) landed.add(p);
-      } catch {
-        /* unread: none merged */
-      }
-      landedOn.set(topic, landed);
-    }
-    if (landed.has(tip)) out.push(name);
-  }
-  return out;
+export function isMergedSlice(loops: string, name: string): { merged: boolean; error: string | null } {
+  const m = /^(.+)-(\d+)$/.exec(name);
+  if (!m) return { merged: false, error: null };
+  const prd = branchOf(join(loops, m[1])) ?? `prd/${m[1]}`;
+  return readBranchMerged(join(loops, name), prd);
 }
 
 /** Every process's start time (ms), by pid, from one ps. */
@@ -414,13 +380,17 @@ export function readSlices(
   const procs = startTimes(now);
   const out: string[] = [];
   const stale: string[] = [];
+  const unread: { slice: string; error: string }[] = [];
   const holders: { path: string; since: number | null }[] = [];
   for (const main of repos) {
     const loops = join(main, ".loops");
-    const branches = sliceBranches(loops);
-    const slices = branches.map((s) => s.name);
+    const slices = sliceWorktrees(loops);
     if (!slices.length) continue;
-    const merged = mergedSlices(main, branches);
+    const merged = slices.filter((name) => {
+      const r = isMergedSlice(loops, name);
+      if (r.error) unread.push({ slice: join(loops, name), error: r.error });
+      return r.merged;
+    });
     const sessionsDir = join(loops, ".sessions");
     const records = readRecords(sessionsDir).map(({ name, record }) => {
       const started = record?.pid ? procs.get(Number(record.pid)) : undefined;
@@ -444,7 +414,7 @@ export function readSlices(
     }
     for (const name of staleSlices(args)) stale.push(join(loops, name));
   }
-  return { live: out, stale, holders };
+  return { live: out, stale, holders, unread };
 }
 
 /** The reading on this machine for the repo at MAIN. */
@@ -452,9 +422,10 @@ export function readSliceBudget(main: string | null, env = process.env, now = Da
   let count = null;
   let slices: string[] = [];
   let stale: string[] = [];
+  let unread: { slice: string; error: string }[] = [];
   let holders: { path: string; since: number | null }[] = [];
   try {
-    ({ live: slices, stale, holders } = readSlices(reposOf(main, env), { now, env }));
+    ({ live: slices, stale, holders, unread } = readSlices(reposOf(main, env), { now, env }));
     count = slices.length;
   } catch {
     /* unread: never full */
@@ -462,7 +433,7 @@ export function readSliceBudget(main: string | null, env = process.env, now = Da
   const held = holders.map(
     (h) => `${basename(h.path)}${h.since === null ? "" : `(${sayAge(now - h.since)})`}`,
   );
-  return { ...budgetState(count, env), slices, stale, held };
+  return { ...budgetState(count, env), slices, stale, held, unread };
 }
 
 if (isMain(import.meta.url)) {
@@ -491,11 +462,15 @@ if (isMain(import.meta.url)) {
   }
   const s = readSliceBudget(main);
   if (mode === "--json") console.log(JSON.stringify(s));
-  else if (mode === "--say") console.log([sayBudget(s), sayStale(s.stale)].filter(Boolean).join("\n"));
+  else if (mode === "--say")
+    console.log([sayBudget(s), sayStale(s.stale), sayUnread(s.unread)].filter(Boolean).join("\n"));
   // The plain line new.sh reads: state, count, budget, the stale records, then the live
-  // slices by worktree name with their ages (its wait lines name the slices holding the slots).
-  else
+  // slices by worktree name with their ages (its wait lines name the slices holding the slots). A
+  // merge git couldn't read goes to stderr, never into the line.
+  else {
+    if (s.unread.length) console.error(sayUnread(s.unread));
     console.log(
       `${s.state} ${s.count ?? "-"} ${s.budget} ${s.stale.join(",") || "-"} ${s.held.join(",") || "-"}`,
     );
+  }
 }

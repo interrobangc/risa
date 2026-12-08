@@ -467,8 +467,29 @@ land_again() {
     echo "then land again"
   fi
 }
+# brake_refusal → the drift refusal on a live dev brake whose fix isn't on the trunk
+# (unsynced_dev_brake), on every path a drift takes: the unsynced go, a sync and a
+# conflict alike (RISA-2777); a fixed one passes, for the sync it makes (RISA-2757).
+# Read once per trunk tip (brake_seen): judge_unsynced reads it on the go path
+# once a conflict hasn't refused, and land_sync before any sync, the gate's
+# watcher's too. --force (the user's word) and --fixes (a fix of the brake) skip
+# it, as before.
+brake_seen=""
+brake_refusal() {
+  local sha
+  [[ -z $force && -z $fixes ]] || return 0
+  sha=$(git -C "$main" rev-parse "$drift_ref")
+  if [[ $sha != "$brake_seen" ]]; then
+    unsynced_dev_brake "$sha"
+    brake_seen=$sha
+  fi
+  [[ -n $dev_brake && -z $dev_brake_fixed ]] || return 0
+  refuse_cause=brake
+  drift_refusal "$dev_brake"
+}
 land_sync() {
   local why=$1 out
+  brake_refusal
   resync_why=""
   [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force && -n $tier && $tier != none ]] ||
     drift_refusal "$why"
@@ -771,30 +792,29 @@ if [[ -z $resume ]]; then
     [[ ${RISA_UNSYNCED:-} != off ]] || drift_refusal "RISA_UNSYNCED=off"
     [[ -z $force || -n $byuser ]] || drift_refusal "a skeptic's go doesn't cover an unsynced tip: sync, or --force --by-user on the user's word"
     if [[ -n $fixes ]]; then resync_why="a landing with --fixes lands only synced"; return 0; fi
+    # A sync verdict: land_sync reads the brake before it syncs (RISA-2777).
     IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
     if [[ $go != go ]]; then resync_why=$why; return 0; fi
     # Refused now, not after the CI wait: a merge that conflicts lands only synced.
+    # It refuses with no brake read (no GitHub call): it refuses either way.
     if merge_conflicts; then
       queue_keep
       drift_refusal "the merge with $drift_ref conflicts"
     fi
+    # Refused now too (RISA-1685): a known dev brake whose fix isn't on the trunk
+    # refuses an unsynced landing and its sync alike (RISA-2777), not after a CI
+    # run asked first. land_unsynced reads it again, for a brake set during the
+    # wait. --force got here on the user's word.
+    brake_refusal
     if [[ -n $merge_taken ]]; then
       resync_why="$(taken_why)"
       return 0
     fi
-    # Refused now too (RISA-1685): a known dev brake refuses an unsynced landing after
-    # the gate (land_unsynced), so a run asked first is wasted. land_unsynced reads it
-    # again, for a brake set during the wait. --force got here on the user's word.
     # A brake whose fix is on the trunk already (dev_brake_fixed: only a notice no
     # trunk run has cleared yet) is a sync, as with no brake (RISA-2757).
-    if [[ -z $force ]]; then
-      unsynced_dev_brake "$(git -C "$main" rev-parse "$drift_ref")"
-      if [[ -n $dev_brake && -n $dev_brake_fixed ]]; then
-        resync_why="$dev_brake, and its fix is on $trunk"
-        return 0
-      fi
-      [[ -z $dev_brake ]] || refuse_cause=brake
-      [[ -z $dev_brake ]] || drift_refusal "$dev_brake"
+    if [[ -z $force && -n $dev_brake && -n $dev_brake_fixed ]]; then
+      resync_why="$dev_brake, and its fix is on $trunk"
+      return 0
     fi
     if ! docs_only "$drift_ref" "$branch"; then
       unsynced_tc=1
@@ -832,6 +852,42 @@ if [[ -z $resume ]]; then
       fi
       drift_refusal "the merge with $ref conflicts${files:+ in $files}$review"
     done
+    for ref in "${refs[@]}"; do
+      ! git -C "$main" merge-base --is-ancestor "$ref" "$branch" || continue
+      entry_carry "$ref"
+    done
+  }
+  # entry_carry REF → for a topic wave whose tip's code review passes, the head's carry
+  # check (landing/land-skeptic.ts code, as code_gate) on the clean trial merge with REF:
+  # a go that won't carry to it (the trunk changed the topic's hunks) refuses now, with
+  # the head's line naming the review the synced tip needs; not after the queue's wait
+  # and the head's sync (RISA-2780). A merge that stops, or a check that can't run, is
+  # the head's to judge.
+  # entry_carry_unread RC OUT → land-skeptic.ts code failed at entry (exit RC >= 2): one
+  # stderr line naming it; the queue head's code_gate judges it (and dies on it).
+  entry_carry_unread() {
+    echo "the entry carry check couldn't run (landing/land-skeptic.ts code exited $1: $(head -1 <<< "${2:-no output}")); the queue head's code review gate judges it" >&2
+  }
+  entry_carry() {
+    local ref=$1 tip tree trial out rc=0
+    [[ -z $byuser ]] && code_gated && [[ $code_row != unread ]] || return 0
+    tip=$(git -C "$main" rev-parse "$branch")
+    out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
+      --trunk "$drift_ref" --repo "$main" --docs "$docs_re" 2>&1) || rc=$?
+    ((rc != 1)) || return 0
+    ((rc == 0)) || { entry_carry_unread "$rc" "$out"; return 0; }
+    tree=$(git -C "$main" merge-tree --write-tree --no-messages "$branch" "$ref" 2>/dev/null) || return 0
+    trial=$(GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa \
+      GIT_COMMITTER_EMAIL=risa@localhost git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$tip" -p "$ref" \
+      -m "land: trial merge of $ref" 2>/dev/null) || return 0
+    out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$trial" \
+      --trunk "$ref" --repo "$main" --docs "$docs_re" 2>&1) || rc=$?
+    ((rc != 0)) || return 0
+    ((rc == 1)) || { entry_carry_unread "$rc" "$out"; return 0; }
+    out=${out//$trial/<the synced tip>}
+    out=${out//${trial:0:7}/the synced tip}
+    refuse_cause=code-review
+    die "$branch merges $ref cleanly, but its code review won't carry to the synced tip: $out once synced (\`${prd_cmd} sync --force\` in $dir), then land"
   }
   # With the queue live the drift check and its sync wait for the head (queue_head);
   # before the queue's wait, only a merge that conflicts (entry_conflicts).
@@ -1068,19 +1124,20 @@ run_gate() {
 # came free); a tip that moved meanwhile refuses as the CI gate's does. Each run is a
 # land-tooling run-log line. Docs only, or not live: nothing.
 # A passing check already recorded for the tip (RISA-1980): the worktree's check record
-# (checked_file, which `check` writes) names the tip, the tip holds the trunk it lands
-# on (so the merge's tree is the tip's), and it was a full check or a quick one whose
-# diff began at that trunk on a tip with no merge since it (check-hook.sh moves a prd
-# branch's quick base to its last slice or sync merge, so the record's base doesn't
-# say what it tested): the gate reads it, says so and runs nothing (its run-log line's
-# record names the mode). A changed tip, a trunk the tip lacks, a quick base elsewhere
-# or a quick record on a tip with a merge since the trunk runs them. So does a capped
+# (checked_file, which `check` writes) names the tip, and it was a full check or a
+# quick one whose diff began at the trunk it lands on, on a tip holding that trunk with
+# no merge since it (check-hook.sh moves a prd branch's quick base to its last slice or
+# sync merge, so the record's base doesn't say what it tested): the gate reads it, says
+# so and runs nothing (its run-log line's record names the mode). A full record needs no
+# trunk (RISA-2739): the rerun it saves tests the tip alone too. A changed tip, a quick
+# base elsewhere or a quick record on a tip lacking the trunk or with a merge since it
+# runs them. So does a capped
 # record (`--capped`, RISA-2174): its unit step narrowed past the cap, leaving tests
 # to CI that tier none never runs; the gate says so.
 # A passing tooling run recorded on the tip's tree (RISA-2374, RISA-2426): a job that ran
 # the same command in the worktree (tooling-record.mjs; lib.sh's tooling_record_file)
-# on content the tip's tree equals, dirty files then committed unchanged included, on a
-# tip holding the trunk: read as a full check's record is. A failed, capped or stale
+# on content the tip's tree equals, dirty files then committed unchanged included: read
+# as a full check's record is, trunk or not (RISA-2739). A failed, capped or stale
 # run, another tree or another command runs them; a capped one on the tree says so.
 tooling_tested=""
 tooling_gate() {
@@ -1113,13 +1170,14 @@ tooling_gate() {
   [[ $rec_base == --capped || ($rec_mode == quick && $rec_rest == --capped*) ]] && rec_capped=1
   if [[ $rec_tip == "$tip" && -n $rec_capped ]]; then
     echo "the $rec_mode check recorded on ${tip:0:7} was capped (its unit step narrowed past RISA_AFFECTED_CAP, leaving tests to CI): not reading it"
-  elif [[ $rec_tip == "$tip" ]] && git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null &&
-    [[ $rec_mode == full || ($rec_mode == quick && -n $rec_base &&
-      $(git -C "$main" rev-parse -q --verify "$rec_base^{commit}" 2> /dev/null) == $(git -C "$main" rev-parse "$drift_ref^{commit}") &&
-      -z $(git -C "$main" rev-list --first-parent --merges -n 1 "$tip" --not "$drift_ref" 2> /dev/null)) ]]; then
+  elif [[ $rec_tip == "$tip" ]] && { [[ $rec_mode == full ]] ||
+    { git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null &&
+      [[ $rec_mode == quick && -n $rec_base &&
+        $(git -C "$main" rev-parse -q --verify "$rec_base^{commit}" 2> /dev/null) == $(git -C "$main" rev-parse "$drift_ref^{commit}") &&
+        -z $(git -C "$main" rev-list --first-parent --merges -n 1 "$tip" --not "$drift_ref" 2> /dev/null) ]]; }; }; then
     run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=$rec_mode"
     tooling_tested=$tip
-    checkline="tooling tests not run again: read the passing $rec_mode check recorded on ${tip:0:7}, which holds $drift_ref"
+    checkline="tooling tests not run again: read the passing $rec_mode check recorded on ${tip:0:7}"
     echo "check: $checkline"
     return 0
   fi
@@ -1128,11 +1186,10 @@ tooling_gate() {
   tip_tree=$(git -C "$main" rev-parse "$tip^{tree}")
   if [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == capped ]]; then
     echo "the tooling run (\`$cmd\`) recorded on ${tip:0:7}'s tree was capped (a step narrowed past its cap, leaving tests to CI): not reading it"
-  elif [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == pass ]] &&
-    git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null; then
+  elif [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == pass ]]; then
     run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=tooling-run"
     tooling_tested=$tip
-    checkline="tooling tests not run again: read the passing \`$cmd\` run recorded on ${tip:0:7}'s tree, which holds $drift_ref"
+    checkline="tooling tests not run again: read the passing \`$cmd\` run recorded on ${tip:0:7}'s tree"
     echo "check: $checkline"
     return 0
   fi
@@ -1816,7 +1873,7 @@ code_gate() {
     [[ $out != "code review: override "* || $verdict_lines == *"- $out"$'\n'* ]] || verdict_lines+="- $out"$'\n'
     return 0
   fi
-  ((rc == 1)) || { refuse_cause=code-review; die "landing/land-skeptic.ts code failed (exit $rc): ${out:-no output}"; }
+  ((rc == 1)) || { refuse_cause=code-review; die "the code gate couldn't be read (landing/land-skeptic.ts code exited $rc: ${out:-no output}); not a no-go: rerun once it reads"; }
   if [[ -n $unread && ${state:-} == clean && ${head:-} == "$tip" ]]; then
     echo "code review: none for ${tip:0:7}; landing on Codex's clean verdict: $unread"
     return 0
@@ -2286,7 +2343,7 @@ credits_gate() {
     echo "$out"
     return 0
   fi
-  ((rc == 1)) || { refuse_cause=code-review; die "landing/land-skeptic.ts code failed (exit $rc): ${out:-no output}"; }
+  ((rc == 1)) || { refuse_cause=code-review; die "the code gate couldn't be read (landing/land-skeptic.ts code exited $rc: ${out:-no output}); not a no-go: rerun once it reads"; }
   if [[ -n $byuser ]]; then
     noted="- \`--no-review\`: Codex is out of credits and no code review is recorded for ${tip:0:7}: landed on the user's word (--by-user)"$'\n'
     [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted

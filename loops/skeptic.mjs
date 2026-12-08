@@ -20,8 +20,8 @@
 //   brief plan --topic <t> --evidence <file>               adds the PRD's card (the worktree's
 //                                                          PRD, else plans show's)
 //   brief code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]
-//                                                          a topic wave's code review: the card, the plan's
-//                                                          slice sections whole, git diff --stat <trunk>...<tip>
+//                                                          a topic wave's code review: the card, the
+//                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   checklist plan                                         the plan skeptic's checklist (the brief's
 //                                                          What to look for), for the planner's prompt
@@ -223,7 +223,11 @@ function codePart(opts, config) {
   );
   const diffStat = base == null ? null : gitOut(repo, "diff", "--stat", `${base}...${opts.tip}`);
   if (diffStat == null) fail(`can't read git diff --stat ${trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
-  return { tip: opts.tip, round: Number(opts.round), diffStat };
+  // The merges' subjects pick the slices the brief inlines (RISA-2808); null when git
+  // can't read them, and the brief says so.
+  const merges = gitOut(repo, "log", "--merges", "--format=%s", `${base}..${opts.tip}`);
+  const mergeSubjects = merges == null ? null : merges.split("\n").filter(Boolean);
+  return { tip: opts.tip, round: Number(opts.round), diffStat, mergeSubjects };
 }
 
 /** The merged commandments (`risa doc principles`), or a one-line note naming what was missing. */

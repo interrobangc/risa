@@ -30,6 +30,7 @@ import {
   pickedStep,
   pickup,
   pickupFromHub,
+  pushReads,
   watchSec,
   watchStep,
 } from "./message-pickup.mjs";
@@ -465,6 +466,37 @@ describe("the pickup of session-addressed messages", () => {
     expect(lines.filter((l) => /dropped/.test(l))).toEqual([
       "pickup: r-old from console on mac-b for prd-beta is dropped: no machine took it within 24 hours",
     ]);
+  });
+});
+
+describe("ended sessions' mailbox folders (RISA-2726)", () => {
+  /** Session NAME's folder, made empty, or holding one message with TEXT. */
+  const folder = (/** @type {string} */ name, /** @type {string} */ text = "") => {
+    const dir = sessionMailbox(main, name);
+    mkdirSync(dir, { recursive: true });
+    if (text) createMessage(dir, { from: { project: "other", machine: "mac-b" }, to: PROJECT, text });
+    return dir;
+  };
+
+  it("the read marks' sweep removes only an ended session's empty folder", () => {
+    liveRecord("prd-live");
+    const ended = folder("prd-gone");
+    const full = folder("prd-held", "still unread");
+    const live = folder("prd-live");
+    const via = vi.fn();
+    expect(pushReads({ main, env: env(), via })).toEqual([]);
+    expect([existsSync(ended), existsSync(full), existsSync(live)]).toEqual([false, true, true]);
+    expect(listMessages(full).map((m) => m.text)).toEqual(["still unread"]);
+  });
+
+  it("ending a session (end-session.sh's drop-mailbox) removes its folder only when empty", () => {
+    const ended = folder("prd-gone");
+    const full = folder("prd-held", "still unread");
+    for (const name of ["prd-gone", "prd-held", "coordinator"]) {
+      const r = spawnSync("node", [SCRIPT, "drop-mailbox", "--main", main, name], { encoding: "utf8" });
+      expect(r.status).toBe(0);
+    }
+    expect([existsSync(ended), existsSync(full)]).toEqual([false, true]);
   });
 });
 
