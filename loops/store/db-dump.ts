@@ -61,7 +61,7 @@ export const RETRY_MS = 3_600_000;
 /** The script `risa report` runs, beside this module: run under node, never looked up. */
 export const REPORT_SCRIPT = fileURLToPath(new URL("../report.mjs", import.meta.url));
 /** The `risa db` command, whose `drill` the nightly run runs in a child. */
-export const DB_CLI_SCRIPT = fileURLToPath(new URL("../db-cli.mjs", import.meta.url));
+export const DB_CLI_SCRIPT = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
 /** This module, for the tender's detached start. */
 export const DUMP_SCRIPT = fileURLToPath(import.meta.url);
 
@@ -408,7 +408,7 @@ export const pidAlive = (pid: number) => {
 export type Drill = () => { ok: boolean; line: string; output: string };
 
 /**
- * The drill in a child: `node db-cli.mjs drill` under this node, its last line the
+ * The drill in a child: `node db-cli.ts drill` under this node, its last line the
  * failure's (the drill's summary). Sync, as the nightly run is.
  */
 export const drillChild =
