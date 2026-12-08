@@ -29,7 +29,8 @@
 # doc_budget_note, through the seam `ci run` reads): a breach prints the hook's
 # lines (the doc, its size, its budget) and refuses before any push or gh call,
 # as land would refuse it after its gate (RISA-2657); a hook that didn't run is a
-# warning. It prints the PR's URL.
+# warning. On a tip the trunk (drift_ref) has moved past it reads the branch's merge
+# with the trunk (lib.sh, budget_merge), as land does (RISA-2684). It prints the PR's URL.
 # A new push needs a Codex review only on a hotfix/ branch or a fix topic's (a prd/
 # branch whose registry row is `standing`, `backlog prd show <topic> --json`): there
 # it first reads whether the PR's verdict carries to the head (lib.sh, pr_verdict):
@@ -101,8 +102,9 @@ tier=${tier:-$proposal}
 tierline="$tier (proposed $proposal: $proposal_why)"
 [[ $tier_status == ok ]] || tierline+="; below the proposal because: $why"
 # The doc budget land will hold it to (RISA-1575): a breach refuses here, before
-# any push or gh call, not late at land (RISA-2657).
-doc_budget_note "$branch" --refuse ||
+# any push or gh call, not late at land (RISA-2657). On a tip the trunk has moved
+# past, it reads the merge with the trunk, as land does (RISA-2684).
+doc_budget_note "$branch" --refuse --merge "$drift_ref" ||
   die "$branch grows a doc past its budget (the config's docBudget hook), which land refuses: trim it, commit, then \`${prd_cmd} pr\` again; no PR was opened or updated"
 
 repo=$(gh_repo) || die "gh couldn't name origin's repository (gh auth status?)"
