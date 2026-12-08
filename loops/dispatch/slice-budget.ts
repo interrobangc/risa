@@ -22,12 +22,19 @@
 // merged into its PRD branch (a second parent of a merge on prd/<topic>'s first-parent line;
 // isMergedSlice, the reader the watch shares, RISA-2577) holds none, whatever its session does,
 // and is named as stale; a merge git couldn't read is named too, never swallowed. A subagent's heartbeat that never
-// stopped (the subagent killed, its session alive) holds none once quiet: nothing running or in
-// the background and no event for RISA_SLICE_QUIET_MIN minutes (30). Each holder carries its
+// stopped (the subagent killed, its session alive) holds none once quiet: nothing in the background
+// but its dev server or mail wait, and no event for RISA_SLICE_QUIET_MIN minutes (30). A call's start
+// is its last event, so one foreground call running past the bound frees the slot too (RISA-2781).
+// Each holder carries its
 // age (since its session or subagent started), so the wait line names how long each has held.
 //
-// new.sh waits, before a new slice's worktree, while the live slices reach the
-// budget (a restart takes no new slot), re-counting on each poll. RISA_LOAD_GATE=off or RISA_LEASES=off is
+// new.sh waits, before a new slice's worktree, a restart or a --continue start, while the live
+// slices reach the budget, re-counting on each poll; so does `prompt slice --continue` (a subagent
+// re-spawn). Each poll is a claim (--claim, RISA-2779): under a lock in the slot-queue folder it
+// reads the budget and, with a slot free, writes a claim file that holds the slot until the
+// start is up (new.sh releases it on exit) or its bound passes, so of the waiters racing for
+// one freed slot exactly one takes it. A slice already holding a slot (live, or claimed) keeps
+// it and never counts twice. RISA_LOAD_GATE=off or RISA_LEASES=off is
 // off (never full), as for the load gate; a reading that fails is never full.
 //
 //   node slice-budget.ts [--main M]           "<full|ok|off> <count> <budget> <stale> <holders>"
@@ -35,8 +42,24 @@
 //                                             <holders>: each live slice as name(age), or -)
 //   node slice-budget.ts [--main M] --say     one line for people (status)
 //   node slice-budget.ts [--main M] --json    the whole reading
+//   node slice-budget.ts [--main M] --claim S --state D [--hold SECS]
+//                                             the plain line, its state the claim's (held, ok, full)
+//   node slice-budget.ts --release S --state D   S's claim given back
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isMain } from "../is-main.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
@@ -436,17 +459,175 @@ export function readSliceBudget(main: string | null, env = process.env, now = Da
   return { ...budgetState(count, env), slices, stale, held, unread };
 }
 
+/** How long a claim holds a slot when its taker names no other bound (RISA-2779). */
+export const CLAIM_MS = 15 * 60_000;
+
+/** A start's claim on a slot: its slice worktree's path, when it was taken and for how long (ms). */
+export type Claim = { path: string; at: number; ms: number };
+
+/** A slice worktree's path with its folder resolved, as the holders name it (it may not exist yet). */
+export const slicePath = (p: string) => join(real(dirname(p)), basename(p));
+
+/**
+ * Whether SLICE may take a slot (RISA-2779): "held" when it is a holder or has a claim in force
+ * (a restart keeps its slot and never counts twice), else "ok" below the budget and "full" at
+ * it. `count`: the slots taken, holders and claims in force together, each slice once. Pure.
+ */
+export function claimState({
+  held,
+  claims,
+  slice,
+  budget,
+  now = Date.now(),
+}: {
+  held: string[];
+  claims: Claim[];
+  slice: string;
+  budget: number;
+  now?: number;
+}): { state: "held" | "ok" | "full"; count: number } {
+  const taken = new Set([...held, ...claims.filter((c) => now - c.at < c.ms).map((c) => c.path)]);
+  if (taken.has(slice)) return { state: "held", count: taken.size };
+  return { state: taken.size >= budget ? "full" : "ok", count: taken.size };
+}
+
+const claimsDir = (dir: string) => join(dir, ".claims");
+const claimFile = (dir: string, slice: string) =>
+  join(
+    claimsDir(dir),
+    `${basename(slice)}-${createHash("sha1").update(slice).digest("hex").slice(0, 12)}.json`,
+  );
+
+/** The claims under DIR, an expired or unreadable one removed. */
+export function readClaims(dir: string, now = Date.now()): Claim[] {
+  const out: Claim[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(claimsDir(dir));
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    const file = join(claimsDir(dir), name);
+    try {
+      const c = JSON.parse(readFileSync(file, "utf8"));
+      if (typeof c.path === "string" && Number.isFinite(c.at) && Number.isFinite(c.ms) && now - c.at < c.ms) {
+        out.push({ path: c.path, at: c.at, ms: c.ms });
+        continue;
+      }
+    } catch {
+      /* unreadable: removed below */
+    }
+    rmSync(file, { force: true });
+  }
+  return out;
+}
+
+/** SLICE's claim under DIR given back (its session is up, or its start ended). */
+export function releaseClaim(dir: string, slice: string) {
+  rmSync(claimFile(dir, slicePath(slice)), { force: true });
+}
+
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** Whether a lock file's taker is gone (its pid dead) or it is older than STALE ms. */
+function staleLock(lock: string, staleMs: number) {
+  try {
+    const pid = Number(readFileSync(lock, "utf8").trim());
+    if (Date.now() - statSync(lock).mtimeMs > staleMs) return true;
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
+/**
+ * FN run under DIR's slot lock (`.claim.lock`, made with O_EXCL, so of racing takers exactly
+ * one has it; RISA-2779). A lock whose taker died, or older than two minutes, is taken over.
+ * Throws when the lock stays taken past WAIT ms.
+ */
+export function withSlotLock<T>(dir: string, fn: () => T, { waitMs = 60_000, staleMs = 120_000 } = {}): T {
+  mkdirSync(dir, { recursive: true });
+  const lock = join(dir, ".claim.lock");
+  const t0 = Date.now();
+  for (;;) {
+    try {
+      const fd = openSync(lock, "wx");
+      writeSync(fd, `${process.pid}\n`);
+      closeSync(fd);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    if (staleLock(lock, staleMs)) rmSync(lock, { force: true });
+    else if (Date.now() - t0 > waitMs) throw new Error(`the slot lock ${lock} stayed taken past ${waitMs}ms`);
+    else pause(25 + Math.floor((process.pid % 7) * 5));
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+/**
+ * SLICE's claim on a slot, atomic among racing starts (RISA-2779): under DIR's lock, READ the
+ * budget (state and holders' paths), then take a claim when the slice holds one already or a
+ * slot is free. A full budget takes none: the start keeps waiting. An off or unread budget
+ * (never full) takes none either. `holdMs`: how long the claim holds without a release.
+ */
+export function claimSlot(
+  dir: string,
+  slice: string,
+  read: () => { state: string; budget: number; held: string[] },
+  { now = () => Date.now(), holdMs = CLAIM_MS }: { now?: () => number; holdMs?: number } = {},
+) {
+  const path = slicePath(slice);
+  return withSlotLock(dir, () => {
+    const r = read();
+    const claims = readClaims(dir, now());
+    if (r.state !== "ok" && r.state !== "full")
+      return { state: r.state, count: null, budget: r.budget, claims };
+    const c = claimState({ held: r.held.map(slicePath), claims, slice: path, budget: r.budget, now: now() });
+    if (c.state !== "full") {
+      mkdirSync(claimsDir(dir), { recursive: true });
+      writeFileSync(claimFile(dir, path), JSON.stringify({ path, at: now(), ms: holdMs }));
+    }
+    return { ...c, budget: r.budget, claims };
+  });
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   let main = null;
   let mode = "";
+  let claim: string | null = null;
+  let release: string | null = null;
+  let state: string | null = null;
+  let hold = CLAIM_MS;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--main") main = args[++i] ?? null;
     else if (args[i] === "--say" || args[i] === "--json") mode = args[i];
+    else if (args[i] === "--claim") claim = args[++i] ?? null;
+    else if (args[i] === "--release") release = args[++i] ?? null;
+    else if (args[i] === "--state") state = args[++i] ?? null;
+    else if (args[i] === "--hold" && whole(args[i + 1])) hold = Number(args[++i]) * 1000;
     else {
-      console.error(`slice-budget.ts: unknown argument ${args[i]} (--main M, --say, --json)`);
+      console.error(
+        `slice-budget.ts: unknown argument ${args[i]} (--main M, --say, --json, --claim S --state D [--hold SECS], --release S --state D)`,
+      );
       process.exit(2);
     }
+  }
+  if ((claim || release) && !state) {
+    console.error("slice-budget.ts: --claim and --release need --state <folder>");
+    process.exit(2);
+  }
+  if (release && state) {
+    releaseClaim(state, release);
+    process.exit(0);
   }
   if (!main) {
     try {
@@ -460,7 +641,32 @@ if (isMain(import.meta.url)) {
       main = null;
     }
   }
-  const s = readSliceBudget(main);
+  let s = readSliceBudget(main);
+  // A claim (RISA-2779): the line below with the claim's state ("held" or "ok" took a slot,
+  // "full" took none) and count, the claims in force (their starts not up yet) named after the
+  // holders as <name>(starting). A lock that stays taken says so on stderr; the line is then
+  // the plain reading's, so a start never waits on the lock alone.
+  if (claim && state) {
+    const slice = claim;
+    try {
+      const c = claimSlot(
+        state,
+        slice,
+        () => {
+          s = readSliceBudget(main);
+          return { state: s.state, budget: s.budget, held: s.slices };
+        },
+        { holdMs: hold },
+      );
+      const live = new Set(s.slices.map(slicePath));
+      const starting = c.claims
+        .filter((x) => !live.has(x.path) && x.path !== slicePath(slice))
+        .map((x) => `${basename(x.path)}(starting)`);
+      s = { ...s, state: c.state, count: c.count ?? s.count, held: [...s.held, ...starting] };
+    } catch (e) {
+      console.error(`slice-budget.ts: no claim for ${basename(slice)}: ${(e as Error).message}`);
+    }
+  }
   if (mode === "--json") console.log(JSON.stringify(s));
   else if (mode === "--say")
     console.log([sayBudget(s), sayStale(s.stale), sayUnread(s.unread)].filter(Boolean).join("\n"));
