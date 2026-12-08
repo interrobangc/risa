@@ -324,6 +324,36 @@ export function processTable() {
   return table;
 }
 
+/**
+ * PID's state by one `ps` read, telling a gone process from a read that failed (RISA-2803):
+ * `running` with its start time; `gone` when ps finds no such pid (its exit 1 with no output)
+ * or a zombie; `unknown` with the CAUSE when ps itself failed (not spawned, killed, timed out,
+ * another exit) or its output can't be read. processOf's callers see none of this.
+ * @param {number} pid @param {number} [now]
+ * @returns {{ state: "running", proc: { startedMs: number } } | { state: "gone" } | { state: "unknown", cause: string }}
+ */
+export function processProbe(pid, now = Date.now()) {
+  if (!pid) return { state: "gone" };
+  let out;
+  try {
+    out = execFileSync("ps", ["-o", "stat=", "-o", "etime=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.status === 1 && !String(err.stdout ?? "").trim()) return { state: "gone" };
+    const how = err?.code ?? (err?.signal ? `signal ${err.signal}` : `exit ${err?.status}`);
+    return { state: "unknown", cause: `ps failed (${how})` };
+  }
+  const [stat, etime] = out.split(/\s+/);
+  if (!stat) return { state: "gone" };
+  if (stat.startsWith("Z")) return { state: "gone" };
+  const secs = parseEtime(etime);
+  if (secs === null) return { state: "unknown", cause: `ps gave an unreadable elapsed time (${etime})` };
+  return { state: "running", proc: { startedMs: now - secs * 1000 } };
+}
+
 /** The process PID, with its start time, or null when it doesn't exist (or is a zombie). */
 export function processOf(/** @type {number} */ pid, now = Date.now()) {
   if (!pid) return null;
@@ -366,6 +396,17 @@ const fileOf = (/** @type {string} */ dir, /** @type {string} */ name) => {
   if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, `${name}.json`);
 };
+
+/**
+ * NAME's record, null only when its file is absent; a read or parse that fails throws, so a
+ * caller can tell a gone record from one it couldn't read (RISA-2788). readRecord reads both as null.
+ * @returns {SessionRecord | null}
+ */
+export function readRecordStrict(/** @type {string} */ dir, /** @type {string} */ name) {
+  const f = fileOf(dir, name);
+  if (!existsSync(f)) return null;
+  return JSON.parse(readFileSync(f, "utf8"));
+}
 
 /** @returns {SessionRecord | null} */
 export function readRecord(/** @type {string} */ dir, /** @type {string} */ name) {
