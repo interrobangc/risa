@@ -157,6 +157,18 @@ describe("pr.sh", () => {
     expect(read()).toBe("pr create\n");
   });
 
+  it("warns of a docBudget hook killed by a signal and opens the PR, never reading it as a breach (RISA-2683)", () => {
+    branch({ "docs/x.md": "d" });
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    raw.hooks.docBudget = "kill -TERM $$;:";
+    writeFileSync(config, JSON.stringify(raw));
+    const r = pr({}, "throwaway-x");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("the config's docBudget hook) failed to run (exit 143)");
+    expect(r.stdout + r.stderr).not.toContain("past its budget");
+    expect(r.stdout).toContain("opened https://example.test/pr/8");
+  });
+
   it("prints nothing of a budget with no docBudget hook", () => {
     branch({ "docs/x.md": "d" });
     const raw = JSON.parse(readFileSync(config, "utf8"));
