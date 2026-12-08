@@ -104,7 +104,12 @@
 // once per session: those not yet shown to it (messages.mjs isShownTo, by the session's
 // record name and `started`), stamping them shown (markShown); one shown and still undone
 // is not printed again, so a re-armed watch waits, and a later session is shown it again.
-// With no session record a watch takes the undelivered ones, as before.
+// With no session record a watch takes the undelivered ones, as before. What a wait takes is
+// what is addressed to it (RISA-2703, RISA-2699): its mailbox above (a role holder's, the
+// project's; any other session's, its own folder), never a message it sent itself (sentBySelf:
+// `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
+// hotfix callerSession can't place) takes project mail only while neither the coordinator nor
+// the main backlog session is live (namelessTest).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -1066,8 +1071,15 @@ export function readerOf(main, env, cwd = process.cwd()) {
   const name = callerSession(main, env, cwd) || "";
   const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
   const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
-  return { dir, who: name && started ? { session: name, started } : null };
+  return { dir, name, who: name && started ? { session: name, started } : null };
 }
+
+/**
+ * Whether M is SELF's own send to its own project (`from.session` SELF, `from.project` its
+ * `to`): never SELF's wait's to take, or its addressee's wait may never wake (RISA-2699). Pure.
+ * @param {any} m @param {string | null | undefined} self the caller's session name
+ */
+export const sentBySelf = (m, self) => !!self && m?.from?.session === self && m?.from?.project === m?.to;
 
 /**
  * Whether the caller is the main backlog session: RISA_SESSION_NAME `backlog` and its
@@ -1092,6 +1104,19 @@ export function readerTest(main, env) {
 }
 
 /**
+ * The reader test of a wait by a caller with no session (NAME empty: callerSession found
+ * none, as for a hotfix it couldn't place; RISA-2703): the project mailbox is the role
+ * holders', so it takes a batch only while neither the coordinator nor the main backlog
+ * session is live (coordinatorLiveIn, backlogLiveIn), checked before each; else null.
+ * @param {string} main @param {NodeJS.ProcessEnv} env @param {string} name
+ */
+export function namelessTest(main, env, name) {
+  if (name) return null;
+  const sessions = sessionsDirOf(main, env);
+  return () => !coordinatorLiveIn(sessions) && !backlogLiveIn(sessions);
+}
+
+/**
  * Blocks until DIR holds an undone message not yet shown to WHO (isShownTo; WHO null: an
  * undelivered one), then prints them and stamps them shown (markShown);
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
@@ -1107,6 +1132,8 @@ export function readerTest(main, env) {
  * @param {{ session: string, started: string } | null} [who]
  * @param {(() => Promise<unknown>) | null} [pass] the reader's pickup pass (pickupPass), run every
  *   PICKUP_SEC from the wait's start (the caller ran one just before it)
+ * @param {string | null} [self] the caller's session name: its own sends (sentBySelf) are
+ *   never taken, left for their addressee (RISA-2699)
  */
 export async function waitForMessages(
   dir,
@@ -1116,6 +1143,7 @@ export async function waitForMessages(
   own = null,
   who = null,
   pass = null,
+  self = null,
 ) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
@@ -1160,7 +1188,7 @@ export async function waitForMessages(
       if (own && takeOwn(own)) return;
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
-        listMessages(dir, { now }).filter((m) => !isShownTo(m, who)),
+        listMessages(dir, { now }).filter((m) => !isShownTo(m, who) && !sentBySelf(m, self)),
         main,
         env,
         now,
@@ -1228,7 +1256,7 @@ export function takeOwn(own, now = Date.now()) {
 async function messages(argv, main) {
   const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
-  const { dir, who } = readerOf(main, process.env);
+  const { dir, name, who } = readerOf(main, process.env);
   // The main backlog session's own folder (backlogMailbox) is its alone: read beside the project's.
   const own = isMainBacklog(main, process.env) ? backlogMailbox(main) : null;
   if (opts.done != null) {
@@ -1248,11 +1276,14 @@ async function messages(argv, main) {
   await pass();
   if (opts.wait) {
     // The main backlog session waits on its own folder always, on the project's only while
-    // no coordinator is live (RISA-2616); the coordinator only while it is.
+    // no coordinator is live (RISA-2616); the coordinator only while it is; a caller with no
+    // session only while neither is (RISA-2703). None takes its own sends (RISA-2699).
     const sessions = sessionsDirOf(main, process.env);
-    const reads = own ? () => !coordinatorLiveIn(sessions) : readerTest(main, process.env);
+    const reads = own
+      ? () => !coordinatorLiveIn(sessions)
+      : (readerTest(main, process.env) ?? namelessTest(main, process.env, name));
     if (own && takeOwn(own)) return;
-    await waitForMessages(dir, process.env, main, reads, own, who, pass);
+    await waitForMessages(dir, process.env, main, reads, own, who, pass, name || null);
     return;
   }
   const now = Date.now();
