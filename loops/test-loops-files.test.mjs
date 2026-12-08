@@ -164,6 +164,10 @@ describe("the modules a shell script runs (RISA-2875)", () => {
     ]);
   });
 
+  it("follows no script with shell: false", () => {
+    expect(loopsFiles({ roots: [], extra: ["new.sh"], shell: false })).toEqual(["new.sh"]);
+  });
+
   it("brings this checkout's sessions/slice-redo.ts with new.sh, which runs it on every slice start", () => {
     expect(loopsFiles({ roots: [], extra: ["new.sh"] })).toEqual(
       expect.arrayContaining(["new.sh", "lib.sh", "sessions/slice-redo.ts", "drain.mjs"]),

@@ -15,6 +15,8 @@
 //   `source "$loops_lib_dir/lib.sh"`) joins, and that module's imports follow, so a new
 //   module new.sh spawns no longer breaks the fixtures that copy new.sh (stack.test.mjs:
 //   17 tests). A name in a comment, or one built from a variable alone, never counts.
+//   opts.shell false skips this, for a fixture that keeps a script's modules out on
+//   purpose (ls.test.mjs: the Node status parts print nothing when missing).
 // - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:
 //   a non-test module (JavaScript or TypeScript) or a shell script, never a test or a
 //   declaration file, so a .ts module prd.sh needs is never dropped.
@@ -66,12 +68,13 @@ export function loopsCopyFilter(name) {
 
 /**
  * The loops/ files (paths from loops/, sorted, a subfolder's kept) reachable from
- * opts.roots, with opts.extra (and, when it names prd.sh, the front door and its imports).
- * @param {{ roots?: string[], extra?: string[], root?: string }} [opts]
+ * opts.roots, with opts.extra (and, when it names prd.sh, the front door and its imports), and
+ * what the shell scripts among them run or source (unless opts.shell is false).
+ * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} [opts]
  * @returns {string[]}
  */
-export function loopsFiles({ roots = DISPATCH_ROOTS, extra = [], root = ROOT } = {}) {
-  const shell = shellReach(extra, root);
+export function loopsFiles({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow = true } = {}) {
+  const shell = follow ? shellReach(extra, root) : [];
   const spawned = shell.filter((f) => !f.endsWith(".sh")).map((f) => `loops/${f}`);
   const all = [...roots, ...spawned, ...(extra.includes("prd.sh") ? PRD_SH_ROOTS : [])];
   const found = underDir(reachable(all, root), join(root, "loops"));
@@ -116,7 +119,7 @@ function shellReach(extra, root) {
 /**
  * Copies loopsFiles(opts) into REPO/loops/.
  * @param {string} repo
- * @param {{ roots?: string[], extra?: string[], root?: string }} [opts]
+ * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} [opts]
  * @returns {string[]} the paths (from loops/) copied
  */
 export function copyLoops(repo, opts = {}) {
