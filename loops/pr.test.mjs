@@ -172,6 +172,52 @@ describe("pr.sh", () => {
     ]);
   });
 
+  // RISA-2684: on a tip the trunk has moved past, the budget reads the merge with the
+  // trunk, as land does. The hook measures docs/x.md at the head it is given: 12 bytes at most.
+  describe("on a tip the trunk has moved past", () => {
+    const sizeHook = () => {
+      const raw = JSON.parse(readFileSync(config, "utf8"));
+      raw.hooks.docBudget = `sh -c 'n=$(git -C "$6" show "$4:docs/x.md" | wc -c | tr -d " "); echo "docs/x.md: $n bytes, budget 12 ($2)"; [ "$n" -le 12 ] || exit 1' budget`;
+      writeFileSync(config, JSON.stringify(raw));
+      commit({ "docs/x.md": "a\nb\nc\nd\ne\nf\n" }, "doc");
+      git("push", "-q", "origin", "dev");
+    };
+    // The trunk trims (or doesn't) the doc's head; the branch grows its tail; the queue
+    // is live, so pr goes on unsynced.
+    const diverge = (trunkText) => {
+      sizeHook();
+      branch({ "docs/x.md": "a\nb\nc\nd\ne\nf\ng\nh\ni\n" });
+      commit({ "docs/x.md": trunkText }, "trim");
+      git("push", "-q", "origin", "dev");
+      return pr({ RISA_LAND_QUEUE_FILE: join(root, "queue.json") }, "throwaway-x");
+    };
+
+    it("goes on when the merge is within the budget, though the tip alone is over it", () => {
+      const r = diverge("d\ne\nf\n");
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("read on the merge of prd/throwaway-x with origin/dev");
+      expect(r.stdout).toContain("docs/x.md: 12 bytes, budget 12 (origin/dev)");
+      expect(r.stdout).toContain("opened https://example.test/pr/8");
+    });
+
+    it("refuses when the merge is still over the budget", () => {
+      const r = diverge("b\nc\nd\ne\nf\n");
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toContain("docs/x.md: 16 bytes, budget 12 (origin/dev)");
+      expect(r.stderr).toContain("prd/throwaway-x grows a doc past its budget");
+      expect(onOrigin("prd/throwaway-x")).toBe("");
+    });
+
+    it("reads the tip itself once it is synced", () => {
+      sizeHook();
+      branch({ "docs/x.md": "a\nb\nc\nd\ne\nf\ng\nh\ni\n" });
+      const r = pr({}, "throwaway-x");
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).not.toContain("read on the merge");
+      expect(r.stdout).toContain("docs/x.md: 18 bytes, budget 12 (dev)");
+    });
+  });
+
   // RISA-1451: gh's own preview warning never reaches pr.sh's stderr; its errors still do.
   it("drops gh's event-subscriptions warning and still shows a gh failure's own line", () => {
     branch({ "web/b.ts": "2" });

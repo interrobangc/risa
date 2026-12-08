@@ -441,20 +441,69 @@ doc_budget_hook() {
     process.exit(r.status);' "$1" "$2" "$3"
 }
 
-# doc_budget_note BRANCH [--refuse] → the doc budget land would hold BRANCH to,
-# ahead of the landing (RISA-1575: `risa pr` and `risa ready`): with
+# budget_merge [BRANCH TRUNK] → the sha of a commit merging TRUNK (drift_ref by
+# default) into BRANCH (branch by default), for the doc budget to read (RISA-1838),
+# the main checkout untouched: git merge-tree --write-tree and commit-tree on git
+# 2.38 or newer, else a merge in a temporary worktree, removed after. Fails (no
+# sha) when the merge conflicts or can't be built: the tip is read then, and the
+# landing's own merge judges the conflict. land.sh still defines its own copy
+# (same name, same build), which shadows this one there; `risa pr` reads this one
+# (doc_budget_note --merge, RISA-2684).
+budget_merge() {
+  local b=${1:-$branch} d=${2:-$drift_ref} v major minor tree tmp sha rc=0
+  local -x GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa GIT_COMMITTER_EMAIL=risa@localhost
+  v=$(git version) || return 1
+  v=${v#git version }
+  IFS=. read -r major minor _ <<< "$v"
+  if ((major > 2 || (major == 2 && ${minor%%[!0-9]*} >= 38))); then
+    tree=$(git -C "$main" merge-tree --write-tree --no-messages "$b" "$d" 2>/dev/null) || return 1
+    git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$b" -p "$d" -m "doc budget: merge $d into $b"
+    return
+  fi
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/risa-land-budget.XXXXXX") || return 1
+  if git -C "$main" -c core.hooksPath=/dev/null worktree add -q --detach "$tmp/merge" "$b" 2>/dev/null &&
+    git -C "$tmp/merge" -c core.hooksPath=/dev/null merge -q --no-ff --no-verify \
+      -m "doc budget: merge $d into $b" "$d" >/dev/null 2>&1; then
+    sha=$(git -C "$tmp/merge" rev-parse HEAD) || rc=1
+  else
+    rc=1
+  fi
+  git -C "$main" worktree remove --force "$tmp/merge" 2>/dev/null || git -C "$main" worktree prune 2>/dev/null || true
+  rm -rf "$tmp"
+  ((rc == 0)) && echo "$sha"
+}
+
+# doc_budget_note BRANCH [--refuse] [--merge REF] → the doc budget land would hold
+# BRANCH to, ahead of the landing (RISA-1575: `risa pr` and `risa ready`): with
 # hooks.docBudget set, runs it as land.sh does (doc_budget_hook, TRUNK BRANCH
 # MAIN) and prints its lines (the doc, its bytes, its budget), then a one-line
 # warning on a breach (exit 1) or a hook that didn't run. Never fails, land is
 # where it refuses; with --refuse (`risa pr`, RISA-2657) a breach prints the
-# hook's lines and returns 1, for the caller to refuse on. No hook: nothing.
+# hook's lines and returns 1, for the caller to refuse on. With --merge REF (the
+# ref land measures the sync against, its drift_ref) and REF not in BRANCH, it
+# reads BRANCH's merge with REF (budget_merge) against REF, as land does on an
+# unsynced tip (RISA-2684), naming the merge in a line first; a merge that can't
+# be built reads the tip. No hook: nothing.
 doc_budget_note() {
   has_hook docBudget || return 0
-  local out rc=0
-  out=$(doc_budget_hook "$trunk" "$1" "$main" 2>&1) || rc=$?
+  local out rc=0 refuse="" with="" head=$1 base=$trunk m
+  shift
+  while (($#)); do
+    case $1 in
+      --refuse) refuse=1; shift ;;
+      --merge) with=${2:?--merge REF}; shift 2 ;;
+      *) die "doc_budget_note: unknown argument $1" ;;
+    esac
+  done
+  if [[ -n $with ]] && ! git -C "$main" merge-base --is-ancestor "$with" "$head" 2>/dev/null &&
+    m=$(budget_merge "$head" "$with") && [[ -n $m ]]; then
+    echo "doc budget: read on the merge of $head with $with (${m:0:8}, built only to measure), as land reads an unsynced tip"
+    base=$with head=$m
+  fi
+  out=$(doc_budget_hook "$base" "$head" "$main" 2>&1) || rc=$?
   [[ -z $out ]] || printf '%s\n' "$out"
   if ((rc == 1)); then
-    [[ ${2:-} != --refuse ]] || return 1
+    [[ -z $refuse ]] || return 1
     echo "warning: $1 grows a doc past its budget (the config's docBudget hook): trim it before land"
   elif ((rc)); then
     echo "warning: the doc budget (the config's docBudget hook) failed to run (exit $rc): fix it before land"
