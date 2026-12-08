@@ -907,12 +907,13 @@ export function collectLooseFiles(
   /** @type {{ ok: boolean, out: string }} */ listed,
   /** @type {number} */ now,
 ) {
-  /** @type {import("node:fs").Dirent[]} */ let entries;
-  try {
-    entries = readdirSync(loops, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+  const entries = (() => {
+    try {
+      return readdirSync(loops, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  })();
   const real = (/** @type {string} */ p) => {
     try {
       return realpathSync(p);
