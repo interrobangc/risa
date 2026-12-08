@@ -86,7 +86,7 @@
 // - landing.list({ project, now? }): PROJECT's entries in queue order after a sweep at NOW
 //   that writes nothing.
 //   Both answer HubOld on a hub below the landing-queue migration, as the notes do.
-// - cost.put, cost.rows, cost.topics: the cost ledger (loops/hub-cost.mjs COST_OPS), each
+// - cost.put, cost.rows, cost.topics: the cost ledger (loops/cost/hub-cost.ts COST_OPS), each
 //   answering HubOld on a hub below the cost-rows migration.
 // - asks.create({ project, machine, ask, key? }): in one transaction raises PROJECT's ask_seq row
 //   (which locks it) and stores ASK (an ask's document) under the new id a<n>, its id set to
@@ -155,7 +155,7 @@
 import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "./fleet-claims.mjs";
-import { COST_OPS } from "./hub-cost.mjs";
+import { COST_OPS } from "./cost/hub-cost.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
 import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "./land-queue.mjs";
 import { listFacts, publishFacts } from "./state-facts.mjs";

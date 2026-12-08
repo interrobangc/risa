@@ -1,15 +1,15 @@
-// The cost ledger on the hub (loops/hub-cost.mjs, the cost.* operations in hub-ops.mjs):
+// The cost ledger on the hub (loops/cost/hub-cost.ts, the cost.* operations in hub-ops.mjs):
 // the operations on one migrated in-memory PGlite, hubs below the cost-rows and cost-kinds migrations,
 // and the module through hubCall against one `pglite:` folder (each call a child opening it,
 // about 2 s) and a dead port. Projects, topics and message ids are fictional.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { costKindsSchema, costRows, costSchema, costTopics, putCostRows } from "./hub-cost.mjs";
-import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { hubCall } from "./hub.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { costKindsSchema, costRows, costSchema, costTopics, putCostRows } from "./hub-cost.ts";
+import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
+import { hubCall } from "../hub.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

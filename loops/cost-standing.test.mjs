@@ -30,7 +30,7 @@ import {
 import { writeLedger } from "./cost.mjs";
 import { claudeTag } from "./heartbeat.mjs";
 import { projectFolder } from "./host.mjs";
-import { costKindsSchema, costRows } from "./hub-cost.mjs";
+import { costKindsSchema, costRows } from "./cost/hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { ROOT, copyBacklog } from "./test-backlog-files.mjs";

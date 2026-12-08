@@ -7,7 +7,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
-import { putCostRows } from "./hub-cost.mjs";
+import { putCostRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./hub-db.mjs";
 import { makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
