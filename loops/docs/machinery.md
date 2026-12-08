@@ -42,7 +42,7 @@ A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` startin
 
 ## Worktrees and leases
 
-- **`{{prd}} tidy --yes`**: idle clean releases past newest 8, landed unchecked-out `slice/`s go; done rows archive; unread: keep.
+- **`{{prd}} tidy`** `--yes`: idle clean releases bar newest 8, landed unchecked-out `slice/`s go; done rows archive; unread: kept
 - `rm.sh <name>`: worktree, stack, DB, slot, merged branch (dirty: `--force`).
 - **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note home backlog; `rm` ends both.
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (`risa test-db`).
