@@ -137,23 +137,29 @@ const realOr = (/** @type {string} */ p) => {
   }
 };
 
-const SCRIPT = /(?:^|\s)(\S*\/)?(ask|tend)\.mjs(?=\s|$)/;
+// ask.mjs, tend.mjs, or the tender at its new path (sessions/tend.ts), after an optional folder.
+const SCRIPT = /(?:^|\s)(\S*\/)?(ask\.mjs|tend\.mjs|sessions\/tend\.ts)(?=\s|$)/;
 const word = (/** @type {string} */ w) => new RegExp(`(?:^|\\s)${w}(?=\\s|$)`);
 
-/** The waiting command ARGS runs (its script, what and the ask it waits on), or null. */
+/**
+ * The waiting command ARGS runs (its script as matched, what, the ask it waits on, and its
+ * release's loops/ folder: the folder before sessions/ for sessions/tend.ts, the script's own
+ * otherwise; null when the script names no folder), or null.
+ */
 function waitOf(/** @type {string} */ args) {
   const m = SCRIPT.exec(args);
   if (!m) return null;
-  const script = `${m[1] ?? ""}${m[2]}.mjs`;
+  const script = `${m[1] ?? ""}${m[2]}`;
+  const loops = m[1] ? dirname(`${m[1]}x`) : null;
   const rest = args.slice(m.index + m[0].length);
-  if (m[2] === "ask") {
+  if (m[2] === "ask.mjs") {
     const w = /(?:^|\s)--wait\s+(a\d+)(?=\s|$)/.exec(rest);
-    if (w) return { script, what: `ask --wait ${w[1]}`, ask: w[1] };
+    if (w) return { script, loops, what: `ask --wait ${w[1]}`, ask: w[1] };
     if (word("asks").test(rest) && word("--watch").test(rest))
-      return { script, what: "asks --watch", ask: null };
+      return { script, loops, what: "asks --watch", ask: null };
     return null;
   }
-  return word("--watch").test(rest) ? { script, what: "tend --watch", ask: null } : null;
+  return word("--watch").test(rest) ? { script, loops, what: "tend --watch", ask: null } : null;
 }
 
 /** The pids of the live sessions recorded for DIR's checkout (factsPaths' sessions folder). */
@@ -171,7 +177,7 @@ function liveSessionPids(/** @type {string} */ dir, /** @type {NodeJS.ProcessEnv
 
 /**
  * What still runs an older release after a move of DIR: each waiting command under the
- * checkout's live sessions whose script is another release's (TABLE: the process table,
+ * checkout's live sessions whose release's loops/ folder is another's (TABLE: the process table,
  * read when a session is live), and the watchdog job when JOBRELEASE (the prd.sh it runs,
  * null for none) is another release's.
  * @param {string} dir
@@ -201,8 +207,10 @@ export function restartList(dir, { env, table, jobRelease }) {
       if (seen.has(p)) continue;
       seen.add(p);
       todo.push(...(children.get(p) ?? []));
-      const w = waitOf(t.get(p)?.args ?? "");
-      if (!w || !w.script.includes("/") || realOr(dirname(w.script)) === own) continue;
+      const found = waitOf(t.get(p)?.args ?? "");
+      // Another release: the release's loops/ folder (not the script's own) is not ours.
+      if (!found?.loops || realOr(found.loops) === own) continue;
+      const { loops: _, ...w } = found;
       out.push({
         pid: p,
         ...w,

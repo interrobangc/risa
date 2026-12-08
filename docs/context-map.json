@@ -312,7 +312,6 @@
         "loops/open-session.mjs",
         "loops/open-session.sh",
         "loops/release-cycle.mjs",
-        "loops/research.mjs",
         "loops/rotate-into.sh",
         "loops/rotate.mjs",
         "loops/rotate.sh",
@@ -322,12 +321,13 @@
         "loops/sessions.mjs",
         "loops/sessions/activity.ts",
         "loops/sessions/planner-model.ts",
+        "loops/sessions/research.ts",
         "loops/sessions/tend-inbox.ts",
         "loops/sessions/tend-waiting.ts",
+        "loops/sessions/tend.ts",
         "loops/slice-context.mjs",
         "loops/slice-handoff.mjs",
         "loops/slice-session.mjs",
-        "loops/tend.mjs",
         "loops/watch.mjs"
       ]
     },
