@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { attribute, mergeRows, parseTranscript } from "./cost.mjs";
 import { projectFolder } from "./host.mjs";
-import { costRows } from "./hub-cost.mjs";
+import { costRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./hub-db.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 

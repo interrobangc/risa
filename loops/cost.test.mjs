@@ -19,7 +19,7 @@ import {
 } from "./cost.mjs";
 import { loadConfig } from "./config.mjs";
 import { projectFolder } from "./host.mjs";
-import { costKindsSchema, costRows, putCostRows } from "./hub-cost.mjs";
+import { costKindsSchema, costRows, putCostRows } from "./cost/hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 

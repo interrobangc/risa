@@ -47,7 +47,7 @@
 // set, else the machine config's accounts', its repos' claudeConfigDir's and the current
 // one's (host.mjs's claudeProjects), each read once. The ledger keeps the rows (by message id: model, the
 // four counts, the line) after the transcripts are gone: the hub's cost rows
-// (hub-cost.mjs, written by `ledger`, which rm runs) under the project's name. The
+// (cost/hub-cost.ts, written by `ledger`, which rm runs) under the project's name. The
 // old ledger files, .loops/.cost/<topic>.json, are read only by `report import` (which
 // puts them on the hub) and the report's not-imported line; nothing writes them any more.
 // Each assistant message counts once, by its id, across every file and the ledger:
@@ -87,7 +87,7 @@ import { runLogPath } from "./run-log.mjs";
 import { laneHours } from "./cost/lane-hours.ts";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
-import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.mjs";
+import { costProjects, costRows, costTopics, putCostRows } from "./cost/hub-cost.ts";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
 import { tokensOf, unpricedModels } from "./cost/token-price.ts";

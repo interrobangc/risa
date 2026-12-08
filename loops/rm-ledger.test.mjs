@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { projectFolder } from "./host.mjs";
-import { costRows } from "./hub-cost.mjs";
+import { costRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./hub-db.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
