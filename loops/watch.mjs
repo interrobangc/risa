@@ -25,7 +25,8 @@
 // merged), idle by design: never nudged (RISA-2262).
 //
 // A fix round (RISA-2645): once a hand-off is acted on (raised or read with `--handoff`, or
-// the slice's branch merged into `prd/<topic>` at an earlier tip, sliceMergedAt), a newer
+// the slice's branch merged into `prd/<topic>` at an earlier tip since its fork, sliceMergedAt,
+// or a `--mark` set after its first final hand-off, RISA-2666), a newer
 // final one without a hand-off line of its own (a `Hand-off: slice <n>` line, isFinal, or a
 // SubagentHandback) is the resumed agent's interim stop, inferred final from the old check
 // record or commits: it isn't raised, and the slice reads as any active one. A new hand-off
@@ -404,7 +405,17 @@ export function decide({
       if (w.handoffMerged && (w.branchMerged || !fresh))
         return result("none", `hand-off of ${String(h.head ?? "?").slice(0, 7)} already merged`);
       // A fix round's interim stop (RISA-2645): newer than a hand-off acted on, no hand-off line.
-      const acted = Math.max(before ?? -Infinity, ms(w.mergedAt) ?? -Infinity);
+      // Acted on: raised or read, the branch merged, or a mark set after the slice's first
+      // final hand-off (RISA-2666; a nudge while it worked is no act on a hand-off).
+      const first = ms(h.firstFinalAt) ?? hAt ?? Infinity;
+      const marked = (marks[w.n] ?? [])
+        .map((m) => ms(m.at) ?? -Infinity)
+        .filter((t) => t > first)
+        .reduce((a, b) => Math.max(a, b), -Infinity);
+      const acted = Math.max(before ?? -Infinity, ms(w.mergedAt) ?? -Infinity, marked);
+      // The trade-off, kept on purpose: after an acted-on hand-off only a new Hand-off line
+      // or a SubagentHandback wakes the orchestrator; a resumed agent's plain-text final stop
+      // doesn't, as its interim stops can't be told from it.
       const ownLine = h.via === "handback" || isFinal(h.text, w.n);
       const interim = !ownLine && hAt !== null && hAt > acted && Number.isFinite(acted);
       if (fresh && !interim)
@@ -699,14 +710,22 @@ export function branchMergedInto(/** @type {string} */ dir, /** @type {string} *
  * When DIR's slice branch last merged into the topic's PRD branch (ms), or null: the newest
  * merge commit on the PRD branch's first-parent chain naming, as a later parent, a commit
  * on HEAD's first-parent chain (an earlier tip of the slice, before a fix round's merge and
- * commits; RISA-2645). Reads the newest 200 of each. Null on any error.
+ * commits; RISA-2645). Both bounded by the slice's fork, the oldest commit of its branch's
+ * reflog (where it was created): a slice cut from a merged slice's branch has that slice's
+ * merge below its fork, not its own (RISA-2666). Reads the newest 200 of each. Null with no
+ * branch or reflog, and on any error.
  */
 export function sliceMergedAt(/** @type {string} */ dir, /** @type {string} */ topic) {
   try {
     const git = (/** @type {string[]} */ args) =>
       execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const ref = git(["symbolic-ref", "-q", "HEAD"]).trim();
+    const fork = git(["log", "-g", "--format=%H", ref]).trim().split("\n").pop();
+    if (!fork) return null;
     const chain = new Set(
-      git(["rev-list", "--first-parent", "-n", "200", "HEAD"]).split("\n").filter(Boolean),
+      git(["rev-list", "--first-parent", "-n", "200", "HEAD", `^${fork}`])
+        .split("\n")
+        .filter(Boolean),
     );
     const merges = git([
       "log",
@@ -716,6 +735,7 @@ export function sliceMergedAt(/** @type {string} */ dir, /** @type {string} */ t
       "200",
       "--format=%ct %P",
       branchKinds().branch("prd", topic),
+      `^${fork}`,
     ]);
     for (const l of merges.split("\n")) {
       const [ct, , ...later] = l.trim().split(" ");

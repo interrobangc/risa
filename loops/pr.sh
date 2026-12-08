@@ -26,8 +26,10 @@
 #      each new create it looks for the PR again, so a create that succeeded
 #      despite its error is reused, never doubled. Any other error stops at once.
 # Before the push it runs the project's docBudget hook as land does (lib.sh,
-# doc_budget_note): a breach prints the hook's lines and a "trim it before land"
-# warning, and the PR still opens. It prints the PR's URL.
+# doc_budget_note, through the seam `ci run` reads): a breach prints the hook's
+# lines (the doc, its size, its budget) and refuses before any push or gh call,
+# as land would refuse it after its gate (RISA-2657); a hook that didn't run is a
+# warning. It prints the PR's URL.
 # A new push needs a Codex review only on a hotfix/ branch or a fix topic's (a prd/
 # branch whose registry row is `standing`, `backlog prd show <topic> --json`): there
 # it first reads whether the PR's verdict carries to the head (lib.sh, pr_verdict):
@@ -98,8 +100,10 @@ tier=${tier:-$proposal}
   die "--tier $tier is below the proposal, $proposal ($proposal_why): add --why \"<reason>\", or declare $proposal"
 tierline="$tier (proposed $proposal: $proposal_why)"
 [[ $tier_status == ok ]] || tierline+="; below the proposal because: $why"
-# The doc budget land will hold it to (RISA-1575): a breach warns here, not late at land.
-doc_budget_note "$branch"
+# The doc budget land will hold it to (RISA-1575): a breach refuses here, before
+# any push or gh call, not late at land (RISA-2657).
+doc_budget_note "$branch" --refuse ||
+  die "$branch grows a doc past its budget (the config's docBudget hook), which land refuses: trim it, commit, then \`${prd_cmd} pr\` again; no PR was opened or updated"
 
 repo=$(gh_repo) || die "gh couldn't name origin's repository (gh auth status?)"
 if [[ ${RISA_PR_THROWAWAY:-} != 1 ]]; then push_trunk; fi

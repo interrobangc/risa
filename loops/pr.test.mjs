@@ -127,18 +127,32 @@ describe("pr.sh", () => {
     expect(read()).toBe("pr create\n");
   });
 
-  // RISA-1575: the doc budget land holds it to, run as land runs it, warns ahead of land.
-  it("prints a doc budget breach and the warning, and still opens the PR", () => {
-    branch({ "docs/x.md": "d" });
+  // RISA-1575, RISA-2657: the doc budget land holds it to, run as land runs it, refuses ahead of land.
+  const budgetHook = (code) => {
     const raw = JSON.parse(readFileSync(config, "utf8"));
-    raw.hooks.docBudget = `sh -c 'echo "docs/x.md: 900 bytes, budget 800 ($1 $2 $3 $4)"; exit 1' budget`;
+    raw.hooks.docBudget = `sh -c 'echo "docs/x.md: 900 bytes, budget 800 ($1 $2 $3 $4)"; exit ${code}' budget`;
     writeFileSync(config, JSON.stringify(raw));
+  };
+  it("refuses a branch that grows a doc past its budget before any push or gh call, naming the doc, size and budget", () => {
+    branch({ "docs/x.md": "d" });
+    budgetHook(1);
+    // Any gh call at all leaves its marker.
+    const marker = join(root, "gh-called");
+    writeFileSync(join(root, "bin", "gh"), `#!/bin/sh\necho "$*" >> ${marker}\nexit 1\n`);
     const r = pr({}, "throwaway-x");
-    expect(r.status).toBe(0);
+    expect(r.status).not.toBe(0);
     expect(r.stdout).toContain("docs/x.md: 900 bytes, budget 800 (land dev --head prd/throwaway-x)");
-    expect(r.stdout).toContain(
-      "grows a doc past its budget (the config's docBudget hook): trim it before land",
-    );
+    expect(r.stderr).toContain("prd/throwaway-x grows a doc past its budget");
+    expect(existsSync(marker)).toBe(false);
+    expect(onOrigin("prd/throwaway-x")).toBe("");
+  });
+
+  it("opens the PR as before when the hook finds the docs within budget", () => {
+    branch({ "docs/x.md": "d" });
+    budgetHook(0);
+    const r = pr({}, "throwaway-x");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toMatch(/warning/);
     expect(r.stdout).toContain("opened https://example.test/pr/8");
     expect(read()).toBe("pr create\n");
   });
