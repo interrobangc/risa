@@ -19,7 +19,7 @@ arg --beta
 env RISA_MACHINE_CONFIG=
 env RISA_NO_PIN=1
 ===== risa research alpha --beta (exit 0)
-file loops/research.mjs
+file loops/sessions/research.ts
 arg alpha
 arg --beta
 env RISA_MACHINE_CONFIG=
