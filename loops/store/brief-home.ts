@@ -9,9 +9,9 @@
 // git there, used as it is: a drop writes the file empty, never removes it.
 //
 // CLI, run from the project's checkout (its config, loops/config.mjs):
-//   node loops/brief-home.mjs put <session> --file <f> [--timeout <s>]
-//   node loops/brief-home.mjs get <session> --out <f> [--timeout <s>]
-//   node loops/brief-home.mjs drop <session> [--timeout <s>]
+//   node loops/store/brief-home.ts put <session> --file <f> [--timeout <s>]
+//   node loops/store/brief-home.ts get <session> --out <f> [--timeout <s>]
+//   node loops/store/brief-home.ts drop <session> [--timeout <s>]
 // Exit 0 (done; `get` wrote --out and prints `machine=<m> at=<iso> age=<s>`), 3 (`get`:
 // no brief), 2 (no inbox store), 1 (a store error, a bad call or the time limit).
 // `--timeout` (default 20 s) caps the whole run, clone, fetch, push and retries
@@ -20,66 +20,66 @@
 // goes stale under the store's own rule. RISA_BRIEF_HOME_STALL=1 is a test seam: the
 // worker starts a `sleep` in its group and never finishes.
 import { spawn } from "node:child_process";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { StoreError, storeFor } from "../backlog/inbox-store.mjs";
-import { ConfigError, inboxStore, loadConfig } from "./config.mjs";
-import { machineName } from "./home.mjs";
+import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
+import { ConfigError, inboxStore, loadConfig } from "../config.mjs";
+import { machineName } from "../home.mjs";
+import { isMain } from "../is-main.mjs";
 
 /** A brief older than this reads as none and is dropped. */
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** The CLI's default cap on a whole run, in seconds. */
 export const DEFAULT_TIMEOUT_S = 20;
 /** The CLI's exit codes. */
-export const EXIT = /** @type {const} */ ({ ok: 0, error: 1, noStore: 2, none: 3 });
+export const EXIT = { ok: 0, error: 1, noStore: 2, none: 3 } as const;
 
 const SESSION = /^[\w][\w.-]*$/;
 const STAMP = /^<!-- brief session=(\S+) machine=(\S+) at=(\S+) -->$/;
 
 /**
- * @typedef {{
- *   env?: Record<string, string | undefined>,
- *   log?: (line: string) => void,
- *   now?: number,
- *   machine?: string,
- * }} Opts
- *   `env` finds the store's clones (RISA_INBOX_STORE) and the machine's name; `log`
- *   takes the store's retry lines; `now` (ms) and `machine` are seams for a test
+ * `env` finds the store's clones (RISA_INBOX_STORE) and the machine's name; `log`
+ * takes the store's retry lines; `now` (ms) and `machine` are seams for a test
  */
+type Opts = {
+  env?: Record<string, string | undefined>;
+  log?: (line: string) => void;
+  now?: number;
+  machine?: string;
+};
 
-/** @param {string} session */
-const checkSession = (session) => {
+const checkSession = (session: string) => {
   if (!SESSION.test(session)) throw new Error(`${session}: not a session name (backlog, slice-<topic>-<n>)`);
 };
 
 /**
  * The brief's file in the store (`<folder>/brief-<session>.md`), or null with no inbox
  * store.
- * @param {Record<string, any>} config a valid config
- * @param {string} session the session's name (backlog, backlog-<name>, slice-<topic>-<n>)
- * @returns {string | null}
+ * @param config a valid config
+ * @param session the session's name (backlog, backlog-<name>, slice-<topic>-<n>)
  */
-export function briefKey(config, session) {
+export function briefKey(config: Record<string, any>, session: string): string | null {
   checkSession(session);
   const s = inboxStore(config);
   return s ? `${s.file.replace(/\.md$/, "")}/brief-${session}.md` : null;
 }
 
 /** The stamp line for SESSION put on MACHINE at NOW. */
-const stampLine = (session, machine, now) =>
+const stampLine = (session: string, machine: string, now: number) =>
   `<!-- brief session=${session} machine=${machine.replace(/\s+/g, "-") || "unknown"} at=${new Date(now).toISOString()} -->`;
 
 /**
  * Stores TEXT as SESSION's brief in one store commit, a stamp line first. Returns the
  * commit (null: the store already held exactly that). Throws with no inbox store, and
  * a StoreError as the store's write does.
- * @param {Record<string, any>} config a valid config
- * @param {string} session
- * @param {string} text
- * @param {Opts} [opts]
- * @returns {string | null}
+ * @param config a valid config
  */
-export function putBrief(config, session, text, { env = process.env, now = Date.now(), machine, log } = {}) {
+export function putBrief(
+  config: Record<string, any>,
+  session: string,
+  text: string,
+  { env = process.env, now = Date.now(), machine, log }: Opts = {},
+): string | null {
   const key = briefKey(config, session);
   const s = inboxStore(config);
   if (!key || !s) throw new Error(`${config.name}: no inbox store to keep a brief in`);
@@ -95,9 +95,8 @@ export function putBrief(config, session, text, { env = process.env, now = Date.
 
 /**
  * The stored text's parts: the stamp's fields (null without a stamp) and the text after it.
- * @param {string} stored
  */
-const parse = (stored) => {
+const parse = (stored: string) => {
   const nl = stored.indexOf("\n");
   const first = nl < 0 ? stored : stored.slice(0, nl);
   const m = STAMP.exec(first);
@@ -116,12 +115,13 @@ const parse = (stored) => {
  * `fetch`; a failed drop is left for the next read). Reads fetch first, else the last
  * fetched copy; `fetch: false` reads that copy with no network. Throws a StoreError
  * when the store can't be fetched and has no fetched copy.
- * @param {Record<string, any>} config a valid config
- * @param {string} session
- * @param {Opts & { fetch?: boolean }} [opts]
- * @returns {{ text: string, age: number | null, machine: string | null, at: string | null } | null}
+ * @param config a valid config
  */
-export function getBrief(config, session, { env = process.env, fetch = true, now = Date.now(), log } = {}) {
+export function getBrief(
+  config: Record<string, any>,
+  session: string,
+  { env = process.env, fetch = true, now = Date.now(), log }: Opts & { fetch?: boolean } = {},
+): { text: string; age: number | null; machine: string | null; at: string | null } | null {
   const key = briefKey(config, session);
   const s = inboxStore(config);
   if (!key || !s) return null;
@@ -150,12 +150,13 @@ export function getBrief(config, session, { env = process.env, fetch = true, now
  * Empties SESSION's brief in one store commit. Returns the commit, or null with no
  * inbox store or when the file is absent or already empty (no commit). Throws a
  * StoreError as the store's write does.
- * @param {Record<string, any>} config a valid config
- * @param {string} session
- * @param {Opts} [opts]
- * @returns {string | null}
+ * @param config a valid config
  */
-export function dropBrief(config, session, { env = process.env, log } = {}) {
+export function dropBrief(
+  config: Record<string, any>,
+  session: string,
+  { env = process.env, log }: Opts = {},
+): string | null {
   const key = briefKey(config, session);
   const s = inboxStore(config);
   if (!key || !s) return null;
@@ -170,21 +171,23 @@ export function dropBrief(config, session, { env = process.env, log } = {}) {
 // ---- CLI ----
 
 const USAGE =
-  "usage: brief-home.mjs put <session> --file <f> | get <session> --out <f> | drop <session> [--timeout <s>]";
+  "usage: brief-home.ts put <session> --file <f> | get <session> --out <f> | drop <session> [--timeout <s>]";
 const WORKER = "__worker";
 
 class UsageError extends Error {}
 
 /**
  * The CLI's arguments, checked.
- * @param {string[]} argv
  */
-export function parseArgs(argv) {
+export function parseArgs(argv: string[]) {
   const [verb, session, ...rest] = argv;
   if (!["put", "get", "drop"].includes(verb) || !session || session.startsWith("--"))
     throw new UsageError(USAGE);
-  /** @type {{ verb: string, session: string, file?: string, out?: string, timeout: number }} */
-  const args = { verb, session, timeout: DEFAULT_TIMEOUT_S };
+  const args: { verb: string; session: string; file?: string; out?: string; timeout: number } = {
+    verb,
+    session,
+    timeout: DEFAULT_TIMEOUT_S,
+  };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     const value = rest[i + 1];
@@ -218,17 +221,16 @@ const configOrExit = () => {
 
 /**
  * The worker: does the verb's store work and exits with its code.
- * @param {ReturnType<typeof parseArgs>} args
  */
-async function work(args) {
+async function work(args: ReturnType<typeof parseArgs>) {
   if (process.env.RISA_BRIEF_HOME_STALL === "1") {
     spawn("sleep", ["600"], { stdio: "ignore" });
     await new Promise(() => {});
   }
   const config = configOrExit();
-  const log = (/** @type {string} */ line) => process.stderr.write(`brief-home: ${line}\n`);
+  const log = (line: string) => process.stderr.write(`brief-home: ${line}\n`);
   if (args.verb === "put") {
-    putBrief(config, args.session, readFileSync(/** @type {string} */ (args.file), "utf8"), { log });
+    putBrief(config, args.session, readFileSync(args.file as string, "utf8"), { log });
     return EXIT.ok;
   }
   if (args.verb === "drop") {
@@ -237,7 +239,7 @@ async function work(args) {
   }
   const brief = getBrief(config, args.session, { log });
   if (!brief) return EXIT.none;
-  writeFileSync(/** @type {string} */ (args.out), brief.text);
+  writeFileSync(args.out as string, brief.text);
   const age = brief.age === null ? "" : String(Math.round(brief.age / 1000));
   process.stdout.write(`machine=${brief.machine ?? ""} at=${brief.at ?? ""} age=${age}\n`);
   return EXIT.ok;
@@ -246,10 +248,9 @@ async function work(args) {
 /**
  * The CLI: checks the call and the config, then runs the work in a child process in a
  * process group of its own, killing the group at the limit.
- * @param {string[]} argv
- * @returns {Promise<number>} the exit code
+ * @returns the exit code
  */
-async function cli(argv) {
+async function cli(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   if (!inboxStore(configOrExit())) {
     process.stderr.write(`brief-home: no inbox store in the config; a brief stays local\n`);
@@ -259,7 +260,7 @@ async function cli(argv) {
     stdio: "inherit",
     detached: true,
   });
-  const pgid = /** @type {number} */ (child.pid);
+  const pgid = child.pid as number;
   const killGroup = () => {
     try {
       process.kill(-pgid, "SIGKILL");
@@ -278,8 +279,7 @@ async function cli(argv) {
   };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
-  /** @type {number | null} */
-  const code = await new Promise((done) => {
+  const code = await new Promise<number | null>((done) => {
     child.on("error", () => done(null));
     child.on("exit", (c) => done(c));
   });
@@ -295,15 +295,7 @@ async function cli(argv) {
   return code ?? EXIT.error;
 }
 
-const isMain = () => {
-  try {
-    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-};
-
-if (isMain()) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const worker = argv[0] === WORKER;
   try {

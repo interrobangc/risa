@@ -974,6 +974,146 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
   });
 });
 
+describe("a slice check's importer bound, per file, through the hook (RISA-2640)", () => {
+  // The slice changes src/wide.mjs, whose own test and four others reach it (w4 through
+  // src/wmid.mjs), past a bound of 2, and src/narrow.mjs, which n1 imports and n2 reaches
+  // through src/nmid.mjs, within it; slice 2 also moves src/solo.mjs. The repo's
+  // loops/importer-tests.mjs runs the real module, made to fail on $STUB_FAIL's read:
+  // `moves` and `targets` hand it a ref git can't read, `bound` a cap it refuses.
+  const PLAN =
+    "# T plan\n\n## Slice 1: two modules\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 2: two modules and a move\n\nStack: no · Reads: a · Tests: unit\n";
+  const WRAPPER = [
+    'export * from "./importer-tests.real.mjs";',
+    'import { spawnSync } from "node:child_process";',
+    'import { readFileSync } from "node:fs";',
+    'import { isMain } from "./is-main.mjs";',
+    "if (isMain(import.meta.url)) {",
+    "  const args = process.argv.slice(2);",
+    "  const fail = process.env.STUB_FAIL;",
+    '  const mode = args.includes("--targets") ? "targets" : args.includes("--moves") ? "moves" : args.includes("--bound") ? "bound" : "";',
+    "  if (fail && fail === mode) {",
+    '    const at = args.indexOf(mode === "bound" ? "--cap" : "--moves");',
+    '    args[at + 1] = mode === "bound" ? "x" : "no-such-ref";',
+    "  }",
+    '  const real = new URL("./importer-tests.real.mjs", import.meta.url).pathname;',
+    '  const r = spawnSync(process.execPath, [real, ...args], { input: readFileSync(0), stdio: ["pipe", "inherit", "inherit"] });',
+    "  process.exit(r.status ?? 1);",
+    "}",
+    "",
+  ].join("\n");
+  const LIST = [
+    "src/n1.test.mjs",
+    "src/n2.test.mjs",
+    "src/w1.test.mjs",
+    "src/w2.test.mjs",
+    "src/w3.test.mjs",
+    "src/w4.test.mjs",
+    "src/wide.test.mjs",
+  ];
+  let dir, base;
+  const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  beforeAll(() => {
+    dir = join(root, "bound");
+    makeRepo(dir, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": PLAN,
+        "related.sh": [
+          "#!/bin/sh",
+          'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
+          "shift 3",
+          'echo "affected: $*"',
+          "",
+        ].join("\n"),
+        "src/wide.mjs": "export const wide = 1;\n",
+        "src/wmid.mjs": 'export { wide } from "./wide.mjs";\n',
+        "src/narrow.mjs": "export const narrow = 1;\n",
+        "src/nmid.mjs": 'export { narrow } from "./narrow.mjs";\n',
+        "src/solo.mjs": "export const solo = 1;\n",
+        "src/wide.test.mjs": 'import { wide } from "./wide.mjs";\n',
+        "src/w1.test.mjs": 'import { wide } from "./wide.mjs";\n',
+        "src/w2.test.mjs": 'import { wide } from "./wide.mjs";\n',
+        "src/w3.test.mjs": 'import { wide } from "./wide.mjs";\n',
+        "src/w4.test.mjs": 'import { wide } from "./wmid.mjs";\n',
+        "src/n1.test.mjs": 'import { narrow } from "./narrow.mjs";\n',
+        "src/n2.test.mjs": 'import { narrow } from "./nmid.mjs";\n',
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, {
+      staticCheck: "true",
+      testFile: "echo test file:",
+      affectedTests: "sh related.sh vitest related --run",
+    });
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
+    const real = join(dir, "loops/importer-tests.mjs");
+    writeFileSync(join(dir, "loops/importer-tests.real.mjs"), readFileSync(real, "utf8"));
+    writeFileSync(real, WRAPPER);
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/1");
+    writeFileSync(join(dir, "src/wide.mjs"), "export const wide = 2;\n");
+    writeFileSync(join(dir, "src/narrow.mjs"), "export const narrow = 2;\n");
+    git("commit", "-qam", "the slice");
+    git("checkout", "-q", "-B", "part/t/2");
+    mkdirSync(join(dir, "src/lib"));
+    git("mv", "src/solo.mjs", "src/lib/solo.mjs");
+    git("commit", "-qm", "a move");
+  });
+  const on = (branch, args, extra = {}) => {
+    git("checkout", "-q", branch);
+    return hook(args, { STUB_LIST: LIST.join(","), RISA_IMPORTER_BOUND: "2", ...extra }, dir, dir);
+  };
+  const PAST = ["src/w2.test.mjs", "src/w3.test.mjs", "src/w4.test.mjs"];
+  const NARROWED = "affected: src/n1.test.mjs src/n2.test.mjs src/w1.test.mjs src/wide.test.mjs\n";
+
+  it("within the cap, keeps the file under the bound whole and names every test it drops", () => {
+    for (const branch of ["part/t/1", "part/t/2"]) {
+      const r = on(branch, ["slice", base, "0"]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toContain("within the cap of 40");
+      // narrow's transitive n2 stays; wide keeps its own test and the first of the rest.
+      expect(r.out).toContain(NARROWED);
+      const named = r.out.match(/the wave's CI run the (\d+) tests past the bound of 2 .*: (.*)\.\n/);
+      expect(named?.[1]).toBe(String(PAST.length));
+      expect(named?.[2].split(" ").sort()).toEqual(PAST);
+      expect(on(branch, ["--files", "slice", base, "0"]).out).toBe("4\n");
+    }
+  });
+
+  it("selects the full set with the bound off, when the moved files' new paths can't be read", () => {
+    const r = on("part/t/2", ["slice", base, "0"], { STUB_FAIL: "targets" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.err.split("\n").filter((l) => l.includes("moves"))).toEqual([
+      expect.stringContaining("couldn't read the moved files' new paths"),
+    ]);
+    expect(r.out).not.toContain("past the bound");
+    expect(r.out).toContain("affected: src/lib/solo.mjs src/narrow.mjs src/wide.mjs\n");
+    expect(on("part/t/2", ["--files", "slice", base, "0"], { STUB_FAIL: "targets" }).out).toBe(
+      `${LIST.length}\n`,
+    );
+  });
+
+  it("falls back to the full list when the moves read or the bound fails, saying why once", () => {
+    const moves = on("part/t/2", ["slice", base, "0"], { STUB_FAIL: "moves", RISA_IMPORTER_BOUND: "40" });
+    expect(moves.status, moves.err).toBe(0);
+    expect(moves.err.split("\n").filter((l) => l.includes("moves"))).toHaveLength(1);
+    expect(moves.err).toContain(
+      "couldn't read the slice's moves (importer-tests.mjs --moves failed: can't read",
+    );
+    expect(moves.out).toContain("affected: src/lib/solo.mjs src/narrow.mjs src/wide.mjs\n");
+    const bound = on("part/t/1", ["slice", base, "0"], { STUB_FAIL: "bound" });
+    expect(bound.status, bound.err).toBe(0);
+    expect(bound.err).toContain(
+      `couldn't narrow the affected tests by the cap or the bound (importer-tests.mjs failed), so it runs all ${LIST.length}`,
+    );
+    expect(bound.out).not.toContain("past the bound");
+    expect(bound.out).toContain("affected: src/narrow.mjs src/wide.mjs\n");
+  });
+});
+
 describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
   // A sample repo whose docBudget hook stands in for a project's: in land mode it
   // measures docs/ at --head against <base>, a 20 B budget, and exits 1 for a doc
@@ -1023,22 +1163,38 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     writeFileSync(join(dir, "docs/x.md"), "# X, a\n");
     git("commit", "-qam", "slice 2");
   });
-  const on = (n, mode = "slice", extra = {}) => {
-    git("checkout", "-q", `part/t/${n}`);
+  const on = (n, mode = "slice", extra = {}, ref = `part/t/${n}`) => {
+    git("checkout", "-q", ref);
     rmSync(join(dir, "budget-calls"), { force: true });
     return hook([mode, base, "0"], extra, dir, dir);
   };
   const calls = () =>
     existsSync(join(dir, "budget-calls")) ? readFileSync(join(dir, "budget-calls"), "utf8").trim() : "";
 
-  it("fails a slice that grows a doc past its budget, naming the doc, its size and budget, before any step", () => {
+  it("fails a slice that grows a doc past its budget, naming the doc, its size and budget, as its first step", () => {
     const r = on(1);
     expect(r.status).toBe(1);
-    expect(r.err).toContain("The slice grows a doc past its budget");
+    expect(r.step).toBe("budget");
+    expect(r.err).toContain("grows a doc past its budget");
     expect(r.err).toContain("docs/x.md: 33 B, over its 20 B (was 4 B)\n");
     expect(r.out).not.toContain("sample check:");
     expect(r.times).toEqual([]);
-    expect(calls()).toBe(`land ${base} --head HEAD --repo ${dir}`);
+    expect(calls()).toBe(`land ${base} --head ${git("rev-parse", "part/t/1").stdout.trim()} --repo ${dir}`);
+  });
+
+  // RISA-2657: the wave's merged slices can grow a doc past it that no slice did alone.
+  it("fails a quick check on a prd branch that grows a doc past its budget, measured from the check's base", () => {
+    git("branch", "-f", "topic/t", "part/t/1");
+    const r = on(1, "quick", {}, "topic/t");
+    expect(r.status).toBe(1);
+    expect(r.step).toBe("budget");
+    expect(r.err).toContain("docs/x.md: 33 B, over its 20 B (was 4 B)\n");
+    expect(r.out).not.toContain("sample check:");
+    git("checkout", "-q", "part/t/2");
+    git("branch", "-f", "topic/t", "part/t/2");
+    const ok = on(2, "quick", {}, "topic/t");
+    expect(ok.status, ok.err).toBe(0);
+    expect(ok.out).toContain("sample check: quick ");
   });
 
   it("only warns for a doc already over that the slice didn't grow, and runs the check", () => {

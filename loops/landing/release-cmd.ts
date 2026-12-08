@@ -9,7 +9,7 @@
 //
 // The records live only on the hub (loops/releases.mjs): a down hub exits 2 with its line.
 import { HubDown } from "../hub-db.mjs";
-import type { HubKindOpts } from "../hub-kinds.mjs";
+import type { HubKindOpts } from "../store/hub-kinds.ts";
 import { isMain } from "../is-main.mjs";
 import { compareVersions } from "../link-check.mjs";
 import { listReleases, markSafe } from "../releases.mjs";
@@ -29,7 +29,7 @@ export function listLines(project: string, releases: Release[]): string[] {
 }
 
 /**
- * Run `risa release ARGV`; returns the exit code. OPTS inject the hub (loops/hub-kinds.mjs's
+ * Run `risa release ARGV`; returns the exit code. OPTS inject the hub (loops/store/hub-kinds.ts's
  * options) and the output.
  */
 export function releaseMain(

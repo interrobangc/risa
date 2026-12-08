@@ -1,0 +1,348 @@
+// check-plan.mjs as a command, on the sample and fixture projects: each test spawns node and
+// git in throwaway repos, so it runs in tooling:unit beside the other git-heavy tests, leaving
+// core:unit to the check plan's engine (loops/check-plan.test.mjs; RISA-2535: core:unit's tier
+// ceiling refused landings on runner noise).
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { CONFIG_NAME } from "./config.mjs";
+import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
+
+const HERE = import.meta.dirname;
+const CLI = join(HERE, "check-plan.mjs");
+
+/**
+ * Runs CMD and returns its output, throwing on a non-zero exit, as execFileSync does.
+ * @param {string} cmd @param {string[]} args @param {Record<string, any>} [opts]
+ */
+function runOk(cmd, args, opts = {}) {
+  const r = runGroup(cmd, args, { encoding: "utf8", ...opts });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited ${r.status}: ${r.stderr}`);
+  return r.stdout;
+}
+
+describe("check-plan.mjs CLI, on the sample project", () => {
+  const env = { ...process.env, RISA_CONFIG: SAMPLE_CONFIG };
+  const cli = (mode, files) =>
+    runGroup("node", [CLI, "--mode", mode], { input: files.join("\n"), encoding: "utf8", env }).stdout.split(
+      "\n",
+    );
+
+  it("a quick check asked on a migration diff stays quick", () => {
+    expect(cli("quick", ["db/migrations/1.sql"]).slice(0, 3)).toEqual(["quick", "0", ""]);
+  });
+
+  it("a quick check on a tooling diff joins the tooling tests and lists the diff's own test files", () => {
+    expect(cli("quick", ["tools/x.sh", "web/a.slow.test.js"]).slice(0, 3)).toEqual([
+      "quick",
+      "1",
+      "web/a.slow.test.js",
+    ]);
+  });
+
+  it("says 2 when the browser harness joins", () => {
+    expect(cli("slice", ["tools/harness/run.sh"]).slice(0, 2)).toEqual(["slice", "2"]);
+  });
+
+  it("an unknown mode is a full check", () => {
+    expect(cli("other", ["web/a.js"])[0]).toBe("full");
+  });
+
+  it("--propose reads --base and --head from git, and without them any package.json asks for the suite", () => {
+    const repo = tempDir("check-plan-");
+    const git = (...args) =>
+      runOk("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        encoding: "utf8",
+      }).trim();
+    const commit = (file, text) => {
+      mkdirSync(dirname(join(repo, file)), { recursive: true });
+      writeFileSync(join(repo, file), text);
+      git("add", ".");
+      git("commit", "-qm", "c");
+      return git("rev-parse", "HEAD");
+    };
+    const withRefs = (base, head, file) =>
+      runGroup("node", [CLI, "--propose", "--repo", repo, "--base", base, "--head", head], {
+        input: file,
+        encoding: "utf8",
+        env,
+      }).stdout.split("\n")[0];
+    try {
+      git("init", "-q");
+      const file = "web/package.json";
+      const first = commit(file, '{"name":"a","scripts":{"x":"1"}}\n');
+      const scripts = commit(file, '{"name":"a","scripts":{"x":"2"}}\n');
+      const version = commit(file, '{"name":"a","version":"2.0.0","scripts":{"x":"2"}}\n');
+      expect(withRefs(first, scripts, file)).toBe("none");
+      expect(withRefs(scripts, version, file)).toBe("e2e");
+      // With --base the diff is its own: what's piped in doesn't count.
+      expect(withRefs(first, scripts, "")).toBe("none");
+      expect(withRefs(first, first, file)).toBe("none");
+      const bare = runGroup("node", [CLI, "--propose"], { input: file, encoding: "utf8", env });
+      expect(bare.stdout.split("\n")[0]).toBe("e2e");
+    } finally {
+      removeTemp(repo);
+    }
+  });
+
+  /**
+   * Runs the CLI with stdin left open (never written or closed), as a terminal's would be.
+   * @param {string[]} args
+   * @returns {Promise<{ code: number | null, stdout: string, stderr: string }>}
+   */
+  const openStdin = (args) =>
+    new Promise((resolve, reject) => {
+      const child = spawnGroup("node", [CLI, ...args], { stdio: ["pipe", "pipe", "pipe"], env });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error(`check-plan.mjs ${args.join(" ")} waited on stdin`));
+      }, 10_000);
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        child.stdin.destroy();
+        resolve({ code, stdout, stderr });
+      });
+    });
+
+  it("--base dev alone exits 2 at once with usage, stdin left open", async () => {
+    const r = await openStdin(["--base", "dev"]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("give --mode or --propose");
+    expect(r.stderr).toContain("usage: check-plan.mjs");
+    expect(r.stdout).toBe("");
+  });
+
+  it.each([[["--propose", "--nope"]], [["--mode", "quick", "--verbose"]], [["--propose", "--base"]]])(
+    "%j exits 2 at once with stdin left open",
+    async (args) => {
+      const r = await openStdin(args);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("usage: check-plan.mjs");
+    },
+  );
+
+  it("--propose --base on a repo with changes computes the diff itself, stdin left open", async () => {
+    const repo = tempDir("check-plan-");
+    const git = (...args) =>
+      runOk("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        encoding: "utf8",
+      }).trim();
+    try {
+      git("init", "-q", "-b", "trunk");
+      writeFileSync(join(repo, "README.md"), "a\n");
+      git("add", ".");
+      git("commit", "-qm", "base");
+      git("checkout", "-qb", "work");
+      mkdirSync(join(repo, "web"), { recursive: true });
+      writeFileSync(join(repo, "web/a.js"), "export {};\n");
+      git("add", ".");
+      git("commit", "-qm", "web");
+      const r = await openStdin(["--propose", "--repo", repo, "--base", "trunk"]);
+      expect(r.code).toBe(0);
+      expect(r.stdout.split("\n").slice(0, 3)).toEqual(["test", "web code (web/a.js)", "ok"]);
+      const declared = await openStdin([
+        "--propose",
+        "--repo",
+        repo,
+        "--base",
+        "trunk",
+        "--head",
+        "work",
+        "--declared",
+        "lint",
+      ]);
+      expect(declared.stdout.split("\n")[2]).toBe("below");
+    } finally {
+      removeTemp(repo);
+    }
+  });
+
+  it("--propose counts only the branch's own changes after a sync, the local trunk behind origin's (RISA-1615)", () => {
+    const root = tempDir("check-plan-sync-");
+    const run = (dir, ...args) =>
+      runOk("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        encoding: "utf8",
+      }).trim();
+    const commit = (dir, file, text, msg = "c") => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+      run(dir, "add", ".");
+      run(dir, "commit", "-qm", msg);
+    };
+    const origin = join(root, "origin.git");
+    const repo = join(root, "main");
+    const other = join(root, "other");
+    const tier = (head) =>
+      runGroup("node", [CLI, "--propose", "--repo", repo, "--base", "main", "--head", head], {
+        input: "",
+        encoding: "utf8",
+        env,
+      }).stdout.split("\n")[0];
+    try {
+      runOk("git", ["init", "-q", "--bare", "-b", "main", origin]);
+      runOk("git", ["clone", "-q", origin, repo]);
+      commit(repo, "README.md", "a\n");
+      commit(repo, "ci/quarantine.txt", "# none\n");
+      run(repo, "push", "-q", "origin", "main");
+      run(repo, "checkout", "-qb", "topic/x");
+      commit(repo, "web/a.js", "export {};\n");
+      // The trunk moves on origin: a CI list (a file whose own tier is the whole suite's).
+      runOk("git", ["clone", "-q", origin, other]);
+      commit(other, "ci/quarantine.txt", "# none\nweb/b.test.js\tflaky\tSAM-1\n");
+      run(other, "push", "-q", "origin", "main");
+      run(repo, "fetch", "-q", "origin");
+      expect(tier("topic/x")).toBe("test");
+      // Sync takes origin's list alone (a commit of its own), the local trunk still behind.
+      run(repo, "checkout", "-q", "origin/main", "--", "ci/quarantine.txt");
+      run(repo, "commit", "-qm", "take main's CI lists");
+      expect(run(repo, "rev-list", "--count", "main..origin/main")).toBe("1");
+      expect(tier("topic/x")).toBe("test");
+      // The trunk moves its list again: the branch's older copy is still the trunk's.
+      commit(other, "ci/quarantine.txt", "# none\n");
+      run(other, "push", "-q", "origin", "main");
+      run(repo, "fetch", "-q", "origin");
+      expect(tier("topic/x")).toBe("test");
+      // A merge of origin's trunk, taking its side of the list as sync does: the merged
+      // commits aren't the branch's either.
+      run(repo, "merge", "-q", "--no-ff", "--no-commit", "origin/main");
+      run(repo, "checkout", "origin/main", "--", "ci/quarantine.txt");
+      run(repo, "commit", "-qm", "merge");
+      expect(tier("topic/x")).toBe("test");
+      // A list the branch changed itself still counts.
+      commit(repo, "ci/quarantine.txt", "# mine\n");
+      expect(tier("topic/x")).toBe("e2e");
+    } finally {
+      removeTemp(root);
+    }
+  });
+
+  it("refuses a declared tier the project doesn't have", () => {
+    const r = runGroup("node", [CLI, "--propose", "--declared", "full"], {
+      input: "",
+      encoding: "utf8",
+      env,
+    });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("unknown tier full (none, lint, test, e2e)");
+  });
+
+  it("--propose with a base git can't resolve exits 1", () => {
+    const r = runGroup("node", [CLI, "--propose", "--repo", HERE, "--base", "no-such-ref-x"], {
+      input: "",
+      encoding: "utf8",
+      env,
+    });
+    expect(r.status).toBe(1);
+  });
+
+  it("--propose without --base still reads the changed files from stdin (propose_tier's old way)", () => {
+    const r = runGroup("node", [CLI, "--propose"], {
+      input: "server/a.js\ndocs/x.md\n",
+      encoding: "utf8",
+      env,
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout.split("\n").slice(0, 3)).toEqual(["lint", "server code (server/a.js)", "ok"]);
+  });
+});
+
+describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
+  it("caps a prd/ branch's wave before its last, and runs the last at the whole PRD's tier", () => {
+    const root = tempDir("check-plan-wave-");
+    const repo = join(root, "repo");
+    const conf = join(root, "conf");
+    try {
+      const fixtureRoot = join(HERE, "fixture-project");
+      const config = JSON.parse(readFileSync(join(fixtureRoot, "risa.json"), "utf8"));
+      config.branches = { ...config.branches, trunk: "main", protected: ["staging"] };
+      mkdirSync(conf, { recursive: true });
+      copyFileSync(join(fixtureRoot, config.paths.checkPlanRules), join(conf, config.paths.checkPlanRules));
+      const tiers = JSON.parse(readFileSync(join(fixtureRoot, config.paths.tierData), "utf8"));
+      writeFileSync(join(conf, config.paths.tierData), JSON.stringify({ ...tiers, waveTier: "components" }));
+      writeFileSync(join(conf, CONFIG_NAME), JSON.stringify(config));
+      const bare = join(root, "bare");
+      mkdirSync(bare, { recursive: true });
+      writeFileSync(join(bare, config.paths.tierData), JSON.stringify(tiers));
+      copyFileSync(join(fixtureRoot, config.paths.checkPlanRules), join(bare, config.paths.checkPlanRules));
+      writeFileSync(join(bare, CONFIG_NAME), JSON.stringify(config));
+
+      mkdirSync(repo);
+      const git = (...args) =>
+        runOk("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          encoding: "utf8",
+        }).trim();
+      const commit = (files) => {
+        for (const [file, text] of Object.entries(files)) {
+          if (text === null) rmSync(join(repo, file));
+          else {
+            mkdirSync(dirname(join(repo, file)), { recursive: true });
+            writeFileSync(join(repo, file), text);
+          }
+        }
+        git("add", "-A");
+        git("commit", "-qm", "c");
+        return git("rev-parse", "HEAD");
+      };
+      const land = () => {
+        git("checkout", "-q", "main");
+        git("merge", "-q", "--no-ff", "-m", "land", "prd/wave");
+        git("checkout", "-q", "prd/wave");
+      };
+      const planWith = (state) =>
+        `# Plan\n\n## Status\n\n| Slice | State |\n| --- | --- |\n| 1 | merged |\n| 2 | ${state} |\n`;
+      const PLAN = "plans/wave-plan.md";
+      const propose = (head, branch, { more = [], dir = conf } = {}) => {
+        const r = runGroup(
+          "node",
+          [CLI, "--propose", "--repo", repo, "--base", "main", "--head", head, "--branch", branch, ...more],
+          { encoding: "utf8", env: { ...process.env, RISA_CONFIG: join(dir, CONFIG_NAME) } },
+        );
+        expect(r.stderr).toBe("");
+        return r.stdout.split("\n").slice(0, 2);
+      };
+
+      git("init", "-q", "-b", "main");
+      commit({ "README.md": "a\n" });
+      git("checkout", "-qb", "prd/wave");
+      commit({ [PLAN]: planWith("planned"), "lib/a.mjs": "export {};\n" });
+      land();
+      commit({ "api/b.ts": "export {};\n" });
+      land();
+
+      // A wave below the cap stays its own; the last of that diff runs the earlier full landing's tier.
+      const below = commit({ "api/d.ts": "export {};\n" });
+      expect(propose(below, "prd/wave")).toEqual(["integration", "server code (api/d.ts)"]);
+      const last = commit({ [PLAN]: planWith("merged") });
+      expect(propose(last, "prd/wave")).toEqual([
+        "full",
+        "the PRD's last wave: a file no rule covers (lib/a.mjs)",
+      ]);
+      // A standing topic with no slice left proposes its own wave's diff.
+      expect(propose(last, "prd/wave", { more: ["--standing"] })).toEqual([
+        "integration",
+        "server code (api/d.ts)",
+      ]);
+
+      // A full wave with a slice left is capped.
+      const over = commit({ [PLAN]: planWith("planned"), "lib/c.mjs": "export {};\n" });
+      expect(propose(over, "prd/wave")).toEqual([
+        "components",
+        "capped at components: not the last wave; the last runs full",
+      ]);
+      const own = ["full", "a file no rule covers (lib/c.mjs)"];
+      // As today: a hotfix/ branch, data without waveTier.
+      expect(propose(over, "hotfix/wave")).toEqual(own);
+      expect(propose(over, "prd/wave", { dir: bare })).toEqual(own);
+      // No plan to read counts as the last.
+      const noPlan = commit({ [PLAN]: null });
+      expect(propose(noPlan, "prd/wave")).toEqual(own);
+    } finally {
+      removeTemp(root);
+    }
+  });
+});

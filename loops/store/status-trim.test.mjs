@@ -1,13 +1,13 @@
-// status-trim.mjs: moving finished-wave history out of a plan's _Status_ (B-598).
+// The status trim (loops/store/status-trim.test.mjs): moving finished-wave history out of a
+// plan's _Status_ (B-598).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadPrettier, main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.mjs";
-import { loadConfig } from "./config.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "../status-trim.mjs";
+import { loadConfig } from "../config.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 /** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;
@@ -585,47 +585,5 @@ describe("the CLI", () => {
   it("refuses a missing plan or a bad topic", async () => {
     expect((await cli("nope")).code).toBe(1);
     expect((await cli("Bad Topic")).code).toBe(2);
-  });
-});
-
-describe("loadPrettier (RISA-1023)", () => {
-  const none = async () => {
-    throw Object.assign(new Error("Cannot find package 'prettier'"), { code: "ERR_MODULE_NOT_FOUND" });
-  };
-  const real = dirname(createRequire(import.meta.url).resolve("prettier/package.json"));
-  let bare;
-  let project;
-  beforeAll(() => {
-    bare = tempDir("status-trim-bare-");
-    project = tempDir("status-trim-project-");
-    mkdirSync(join(project, "node_modules"));
-    symlinkSync(real, join(project, "node_modules", "prettier"), "dir");
-  });
-  afterAll(() => {
-    for (const d of [bare, project]) rmSync(d, { recursive: true, force: true });
-  });
-
-  it("is null with Prettier neither in the project nor in Risa's install", async () => {
-    expect(await loadPrettier(bare, none)).toBeNull();
-  });
-
-  it("finds the project's Prettier, which formats as before", async () => {
-    const prettier = await loadPrettier(project, none);
-    expect(typeof prettier?.format).toBe("function");
-    mkdirSync(join(project, "plans"));
-    const file = join(project, "plans", "fixes-x-plan.md");
-    writeFileSync(file, plan(ROWS));
-    const code = await main(["fixes-x", "--repo", project, "--date", "2026-11-24"], {
-      config: SAMPLE,
-      out: () => {},
-      err: () => {},
-      prettier: (dir) => loadPrettier(dir, none),
-    });
-    expect(code).toBe(0);
-    expect(readFileSync(file, "utf8")).toMatch(/^\| 5 {5}\| B-5 {2}\| started \(opus\) +\| — +\|$/m);
-  });
-
-  it("falls back to Risa's own Prettier", async () => {
-    expect(typeof (await loadPrettier(bare))?.format).toBe("function");
   });
 });

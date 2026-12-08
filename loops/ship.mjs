@@ -469,7 +469,7 @@ async function headlessPush(asks) {
  * @param {{ project: string, main: string, git?: (args: string[]) => string,
  *   items: () => Promise<{ id: string, title?: string, notify?: string }[]> | { id: string, title?: string, notify?: string }[],
  *   send?: (args: { main: string, project: string, text: string, session?: string | null }) => string,
- *   ids?: any, hub?: import("./hub-kinds.mjs").HubKindOpts, print?: (line: string) => void }} opts
+ *   ids?: any, hub?: import("./store/hub-kinds.ts").HubKindOpts, print?: (line: string) => void }} opts
  * @returns {Promise<PhaseResult>}
  */
 export async function recordPhase(
