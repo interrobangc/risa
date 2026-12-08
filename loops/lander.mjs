@@ -54,7 +54,7 @@ import * as landSeam from "./dispatch/lander-land.ts";
 import * as reviewSeam from "./dispatch/lander-review.ts";
 import * as startSeam from "./lander-start.mjs";
 import * as stateSeam from "./lander-state.mjs";
-import * as wakeSeam from "./lander-wake.mjs";
+import * as wakeSeam from "./dispatch/lander-wake.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's orchestration script, for jobs that run one of its commands (check, lander do). */

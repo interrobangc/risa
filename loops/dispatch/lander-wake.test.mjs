@@ -6,12 +6,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { EXCEPTIONS } from "./dispatch/lander-exceptions.ts";
-import { applyResult, newWave } from "./dispatch/lander-plan.ts";
-import { readBack, readWave, writeWave } from "./dispatch/lander-store.ts";
-import { doJob, stepWave } from "./lander.mjs";
-import * as wakeSeam from "./lander-wake.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { EXCEPTIONS } from "./lander-exceptions.ts";
+import { applyResult, newWave } from "./lander-plan.ts";
+import { readBack, readWave, writeWave } from "./lander-store.ts";
+import { doJob, stepWave } from "../lander.mjs";
+import * as wakeSeam from "./lander-wake.ts";
+import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
@@ -75,7 +75,7 @@ function fixture(o = {}) {
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   writeFileSync(join(main, "docs", "plans", "crust-plan.md"), PLAN);
   // The project config (a copy of this repo's) puts the plans in docs/plans.
-  const config = JSON.parse(readFileSync(join(HERE, "..", "risa.json"), "utf8"));
+  const config = JSON.parse(readFileSync(join(HERE, "..", "..", "risa.json"), "utf8"));
   config.paths.plans = "docs/plans";
   writeFileSync(join(root, "risa.json"), JSON.stringify(config));
   git(main, ["add", "-A"]);
@@ -277,7 +277,7 @@ describe("the wake", () => {
     for (const way of ["pass", "retry", "send-back", "drop", "ask"])
       expect(a.prompt).toContain(`risa lander resolve crust ${id} --by ${way}`);
     expect(a.env.CLAUDE_CONFIG_DIR).toBe(join(f.root, "claude-work"));
-    expect(a.env.PATH.split(delimiter)[0]).toBe(join(HERE, "..", "bin"));
+    expect(a.env.PATH.split(delimiter)[0]).toBe(join(HERE, "..", "..", "bin"));
     expect(f.read().exceptions[0].wakes).toEqual(["w1"]);
   }, 60_000);
 
@@ -543,7 +543,7 @@ describe("back", () => {
 describe("the wake's agent command", () => {
   it("starts this release's bin/risa job agent, never prd.sh, which refuses front commands (RISA-1984)", () => {
     const [cmd, args] = wakeSeam.agentCommand({ label: "wake-crust-e1", model: "opus", prompt: "look" });
-    expect(cmd).toBe(join(HERE, "..", "bin", "risa"));
+    expect(cmd).toBe(join(HERE, "..", "..", "bin", "risa"));
     expect(cmd).toBe(join(wakeSeam.BIN, "risa"));
     expect(args).toEqual(["job", "agent", "--label", "wake-crust-e1", "--model", "opus", "--", "look"]);
   });
