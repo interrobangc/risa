@@ -48,11 +48,13 @@
 // queued, exit 0, while the hub can't serve). --wait
 // watches the mailbox folder and reads it on each change and every 15 s; where the
 // watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either).
-// While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the mailbox's
-// one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
-// `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main
-// checkout's .loops/.sessions) prints YIELD_LINE and exits 0, marking nothing delivered,
-// at its start and again before it takes each batch (agent-roles). The other side of that
+// While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the project
+// mailbox's one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
+// `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main checkout's
+// .loops/.sessions) takes a project batch only while no coordinator is live, checked before
+// each batch; else it keeps waiting on its own folder, marking the project's nothing, and
+// never returns for the coordinator alone (RISA-2616: it used to exit at once, so mail to
+// the backlog woke nothing). Every session kind keeps its wait from its start. The other side of that
 // rule: `messages --wait` run as the coordinator (RISA_SESSION_NAME `coordinator`) takes a
 // batch only while coordinatorLiveIn holds; else it keeps waiting, marking nothing, so the
 // backlog session, the reader then, gets each message. Without it, a coordinator whose
@@ -65,12 +67,14 @@
 // session included, whose record's owner is `backlog`, or a backlog task session), files there while the main backlog session is live (coordinator.mjs
 // backlogLiveIn), not in the project mailbox the coordinator reads; a report (isReport,
 // `risa report`'s send) never does: the tender and the coordinator read it there. `messages --wait` run
-// as the main backlog session reads that folder first: a message there is printed, never
-// yielded, and stamped delivered and done at once (no `--done` id: `messages --done`
-// marks the project mailbox's alone). The listing reads the project mailbox only.
+// as the main backlog session reads that folder first, coordinator live or not: a message
+// there is printed and stamped delivered and done at once. The main backlog session's
+// listing reads both, the project mailbox's then its own folder's undone ones, and its
+// `--done` marks the project mailbox's message of that id, else its own folder's (a peer's
+// message filed there by a CLI send with no `--to`, RISA-2573, that no wait took yet).
 //
 // While a coordinator and a tender are both live (coordinatorLiveIn, and asks.mjs
-// tenderLive over the `tender` record, both from the records folder yieldTest reads), a
+// tenderLive over the `tender` record, both from the records folder sessionsDirOf names), a
 // report message under its window (messages.mjs leftToTender; REPORT_MIN minutes,
 // RISA_REPORT_MIN overrides it here) is the tender's (agent-roles-tender): the listing and
 // its --json leave it out, marking nothing, and the plain listing ends with `<n> reports
@@ -1044,9 +1048,6 @@ export function heldReports(list, main, env, now = Date.now()) {
 /** The plain listing's closing line for N held reports. @param {number} n */
 export const heldLine = (n) => `${n} reports with the tender`;
 
-/** What `messages --wait` prints, as the main backlog session, while a coordinator is live. */
-export const YIELD_LINE = "the coordinator reads this mailbox (coordinator: live)";
-
 /**
  * The sessions whose mail is the project mailbox's: the backlog session and the coordinator
  * read it, and the tender marks done there the reports it files (tend.mjs).
@@ -1069,20 +1070,19 @@ export function readerOf(main, env, cwd = process.cwd()) {
 }
 
 /**
- * The caller's yield test: for the main backlog session, a check of whether a coordinator
- * is live now; for any other caller null (it never yields).
- * @param {string} main @param {NodeJS.ProcessEnv} env
+ * Whether the caller is the main backlog session: RISA_SESSION_NAME `backlog` and its
+ * record of kind `backlog`. @param {string} main @param {NodeJS.ProcessEnv} env
  */
-function yieldTest(main, env) {
-  const sessions = sessionsDirOf(main, env);
-  if (env.RISA_SESSION_NAME !== "backlog" || readRecord(sessions, "backlog")?.kind !== "backlog") return null;
-  return () => coordinatorLiveIn(sessions);
+function isMainBacklog(main, env) {
+  return (
+    env.RISA_SESSION_NAME === "backlog" && readRecord(sessionsDirOf(main, env), "backlog")?.kind === "backlog"
+  );
 }
 
 /**
  * The caller's reader test: for the coordinator, a check of whether it is the mailbox's
  * reader now (its record live: coordinatorLiveIn, the hook's rule); for any other caller
- * null (it reads whenever it doesn't yield).
+ * null (it reads always; messages() gives the main backlog session its own).
  * @param {string} main @param {NodeJS.ProcessEnv} env
  */
 export function readerTest(main, env) {
@@ -1093,16 +1093,16 @@ export function readerTest(main, env) {
 
 /**
  * Blocks until DIR holds an undone message not yet shown to WHO (isShownTo; WHO null: an
- * undelivered one), then prints them and stamps them shown (markShown); with YIELDS true before a batch, prints YIELD_LINE instead, marking nothing;
+ * undelivered one), then prints them and stamps them shown (markShown);
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
  * RISA_MESSAGES_POLL_MS sets the interval either way. A report left to the tender
  * (heldReports, over MAIN's records) is not taken: while only such reports wait, the
  * wait's timer is set to the earliest window's end, so it takes each then. OWN, the
  * backlog session's own folder (backlogMailbox), is read first on each pass and watched
- * too: its undelivered messages are printed whatever YIELDS and READS say, and stamped
+ * too: its undelivered messages are printed whatever READS says, and stamped
  * delivered and done.
- * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
+ * @param {string} dir @param {NodeJS.ProcessEnv} env
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
  * @param {{ session: string, started: string } | null} [who]
  * @param {(() => Promise<unknown>) | null} [pass] the reader's pickup pass (pickupPass), run every
@@ -1111,7 +1111,6 @@ export function readerTest(main, env) {
 export async function waitForMessages(
   dir,
   env,
-  yields = null,
   main = "",
   reads = null,
   own = null,
@@ -1167,10 +1166,6 @@ export async function waitForMessages(
         now,
       );
       if (waiting.length && (!reads || reads())) {
-        if (yields?.()) {
-          console.log(YIELD_LINE);
-          return;
-        }
         // Stamped first: a message another reader took meanwhile is not printed twice.
         const stamped = markShown(
           dir,
@@ -1234,8 +1229,17 @@ async function messages(argv, main) {
   const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
   const { dir, who } = readerOf(main, process.env);
+  // The main backlog session's own folder (backlogMailbox) is its alone: read beside the project's.
+  const own = isMainBacklog(main, process.env) ? backlogMailbox(main) : null;
   if (opts.done != null) {
-    const m = markDone(dir, String(opts.done));
+    const id = String(opts.done);
+    let m;
+    try {
+      m = markDone(dir, id);
+    } catch (e) {
+      if (!own || !(e instanceof MessageError)) throw e;
+      m = markDone(own, id);
+    }
     console.log(`${m.id} done`);
     return;
   }
@@ -1243,19 +1247,17 @@ async function messages(argv, main) {
   const pass = () => pickupPass({ main });
   await pass();
   if (opts.wait) {
-    const yields = yieldTest(main, process.env);
-    // The main backlog session's own folder is its alone: read first, never yielded.
-    const own = yields ? backlogMailbox(main) : null;
+    // The main backlog session waits on its own folder always, on the project's only while
+    // no coordinator is live (RISA-2616); the coordinator only while it is.
+    const sessions = sessionsDirOf(main, process.env);
+    const reads = own ? () => !coordinatorLiveIn(sessions) : readerTest(main, process.env);
     if (own && takeOwn(own)) return;
-    if (yields?.()) {
-      console.log(YIELD_LINE);
-      return;
-    }
-    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own, who, pass);
+    await waitForMessages(dir, process.env, main, reads, own, who, pass);
     return;
   }
   const now = Date.now();
-  const { shown, held } = heldReports(listMessages(dir, { now }), main, process.env, now);
+  const listed = [...listMessages(dir, { now }), ...(own ? listMessages(own, { now }) : [])];
+  const { shown, held } = heldReports(listed, main, process.env, now);
   if (opts.json) {
     console.log(JSON.stringify(shown, null, 2));
     return;
@@ -1267,7 +1269,7 @@ async function messages(argv, main) {
 /**
  * The CLI's `--to` for a send to PROJECT: the given one, else `backlog` for another
  * project's message that isn't a report (RISA-2573: its project mailbox is the coordinator's,
- * and the backlog session yields it), else none. send()'s own default stays for programmatic
+ * and the backlog session reads it only while none is live), else none. send()'s own default stays for programmatic
  * callers (ship notices, the dispatcher's, report --risa).
  * @param {string} project @param {string} text @param {unknown} given
  */

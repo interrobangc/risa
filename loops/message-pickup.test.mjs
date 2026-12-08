@@ -239,7 +239,7 @@ describe("two parts of one message, picked up and read at the home", () => {
     const lines = [];
     const log = vi.spyOn(console, "log").mockImplementation((l) => void lines.push(String(l)));
     try {
-      await waitForMessages(mailboxDir(main), { RISA_MESSAGES_POLL_MS: "5" }, null, main, reads, null, who);
+      await waitForMessages(mailboxDir(main), { RISA_MESSAGES_POLL_MS: "5" }, main, reads, null, who);
     } finally {
       log.mockRestore();
     }
