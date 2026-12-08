@@ -48,8 +48,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
-import { DocError, roleDoc } from "./doc.mjs";
+import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "./config.mjs";
+import { DocError, roleDoc, sectionOf } from "./doc.mjs";
 import { cardSection, readCard } from "./card-section.mjs";
 import { sliceSections } from "./slice-fields.mjs";
 
@@ -626,7 +626,8 @@ export function formatRecords(records) {
     .join("\n");
 }
 
-// A role doc's section, as `doc <role> <section>` prints it, without its heading line.
+// A role doc's section (or, with no heading, the whole doc), as `doc <role> [section]` prints it, without its first line.
+/** @param {string} role @param {string | undefined} heading @param {Record<string, any>} config @param {string} root */
 const section = (role, heading, config, root) => {
   try {
     return roleDoc(role, { config, root, section: heading }).split("\n").slice(1).join("\n").trim();
@@ -698,8 +699,22 @@ export function readRules(root, config = loadConfig({ path: configIn(root) ?? ro
     neverList: never.replace(/\.+$/, ""),
     whatToAsk: section("planner", "What to ask", config, root).split("**Unattended**")[0].trim(),
     fixesRules: fixes.split("\n").slice(1).join("\n").trim(),
+    // The slice rules, the project's additions merged in (RISA-2117): both reviews embed their sections.
+    sliceRules: section("slice-rules", undefined, config, root),
   };
 }
+
+/**
+ * One ## section of the slice rules (readRules' sliceRules), its heading line left out;
+ * refused when the doc lost it, so a review brief never goes out without it.
+ * @param {string} sliceRules @param {string} heading
+ */
+const sliceRule = (sliceRules, heading) => {
+  const part = sectionOf(sliceRules, heading);
+  if (part === undefined)
+    throw new SkepticError(`the brief needs the slice rules' _${heading}_, and they have none`);
+  return part.split("\n").slice(1).join("\n").trim();
+};
 
 /**
  * The slice-size check the plan brief carries beside the closed list: judgement only. Its counts (B-596: about 4 files, one Check file, a running
@@ -718,7 +733,8 @@ export const SKEPTIC_CHECKLIST = `Look only for these (the closed list); check t
 2. **A card breach:** the plan builds past the card's scope, or falls short of it (a promise no slice builds).
 3. **Missed neighbours:** a dependency, an integration point, or a hot file another topic holds.
 4. **A call that is the user's:** a decision _What to ask_ says to ask, assumed instead.
-5. **A forced commandment breach:** the plan forces a breach of a commandment (a fact stored twice, a wait or claim with no end, one job spread over modules, a slice that can't land alone); judge it as a plan, never as code the plan prescribes.`;
+5. **A forced commandment breach:** the plan forces a breach of a commandment (a fact stored twice, a wait or claim with no end, one job spread over modules, a slice that can't land alone); judge it as a plan, never as code the plan prescribes.
+6. **A wrong model mark:** a \`Model: sonnet\` slice in a no-go area or failing one of Sonnet's four tests; an Opus slice (or one with no mark) that passes all four with no \`Opus because:\` line (the slice rules, \`${toolCmd.prd} doc slice-rules\`).`;
 
 /**
  * The plan skeptic's checklist: the closed list and the slice-size rule. The plan brief
@@ -783,10 +799,11 @@ Look only for these (the closed list):
 5. Tests built on a wrong assumption.
 6. Over-testing minutiae.
 7. A commandment breach in new code. A new breach of _Global code_ rule 2 (one source of truth: logic or a fact duplicated, not read from its one place) or rule 7 (fail loudly: a failure swallowed, such as a catch that discards the error or returns an empty value with no trace) is a blocker. Any other breach is a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
+8. **The slice rules' code checks** (below), each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; an edit outside the slice's named files is a follow-up, and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
 
 Each finding takes one level:
 
-- **blocker:** \`file:line\` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security, a new rule 2 or rule 7 breach.
+- **blocker:** \`file:line\` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security, a new rule 2 or rule 7 breach, a blocker of item 8.
 - **follow-up:** real, but off today's real paths or out of scope.
 - **test-pruning:** a test to cut or shrink; never a blocker.
 
@@ -866,6 +883,49 @@ const commandmentsBlock = (principles) => `
 ${principles?.trim() || "(no commandments were passed to this brief: judge without them, and say so in your why line)"}
 `;
 
+/** A plan brief's slice rules (closed-list item 6): Sonnet's four tests and the no-go areas, the project's additions included. */
+const planSliceRules = (rules) => `
+### The slice rules: Sonnet's four tests
+
+${sliceRule(rules.sliceRules, "Sonnet's four tests")}
+
+### The slice rules: no-go areas
+
+${sliceRule(rules.sliceRules, "No-go areas")}
+`;
+
+/**
+ * A code brief's slice rules (closed-list item 8): the code checks, and the running topics'
+ * hot files (`backlog prd list --json`'s rows, the reviewed topic left out), or why they couldn't be read.
+ * @param {ReturnType<typeof readRules>} rules
+ * @param {{ ok: true, running: { topic: string, hot: string[] }[] } | { ok: false, error: string } | undefined} hot
+ */
+const codeSliceRules = (rules, hot) => {
+  const list = !hot
+    ? "(no running topics were passed to this brief: judge a hot-file edit as a follow-up, and say so in your why line)"
+    : !hot.ok
+      ? `(the running topics couldn't be read: ${hot.error}; judge a hot-file edit as a follow-up, and say so in your why line)`
+      : hot.running.length
+        ? hot.running
+            .map(
+              (r) =>
+                `- \`${r.topic}\`: ${liveHot(r.hot)
+                  .map((h) => `\`${h}\``)
+                  .join(", ")}`,
+            )
+            .join("\n")
+        : "(no other running topic holds a hot file)";
+  return `
+## The slice rules' code checks
+
+${sliceRule(rules.sliceRules, "Code checks")}
+
+### The running topics' hot files
+
+${list}
+`;
+};
+
 /** The fix topics' rules, under the config's plans folder. */
 const FIXES_RULES = "plans/fixes-rules.md";
 
@@ -881,11 +941,13 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  * @param {"ask" | "land" | "plan" | "stall" | "hard" | "code"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
- *   code?: { tip: string, round: 1 | 2, diffStat: string, mergeSubjects?: string[] | null } }} input
+ *   code?: { tip: string, round: 1 | 2, diffStat: string, mergeSubjects?: string[] | null,
+ *     hot?: import("./card-gate.mjs").RunningHot } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2: the round-1 blockers)
+ *   code.hot: the running topics' hot files (card-gate.mjs's runningTopics), for item 8
  *   code: a code brief's tip, round, the diff's --stat from the trunk and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
@@ -931,13 +993,13 @@ ${JOB[kind](rules, { plan })}
 ### What is worth asking
 
 ${rules.whatToAsk}
-${
-  review
-    ? commandmentsBlock(principles)
-    : `
+${review ? planSliceRules(rules) : ""}${
+    review
+      ? commandmentsBlock(principles)
+      : `
 ${fixes}
 `
-}
+  }
 ## The evidence
 
 ${review ? capHints(evidence) : evidence.trim()}
@@ -1001,7 +1063,7 @@ ${earlier.trim()}
 ## Your job
 
 ${JOB.code(rules, { code })}
-${cardBlock(plan.topic, plan.prd, "code")}
+${cardBlock(plan.topic, plan.prd, "code")}${codeSliceRules(rules, code.hot)}
 ## The plan's slices
 
 ${allNote}${slices || `(\`${plan.topic}\`'s plan has no slice headings)`}

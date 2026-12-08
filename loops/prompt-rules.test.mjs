@@ -113,13 +113,14 @@ const PLAN_AUTO_KEPT = [...PLAN_KEPT, "Never put your own recommendation in plac
 /**
  * The plan variants the record renders: each one's arguments and its ceiling, the length before the
  * trim (the temp-files rule, RISA-2522, included).
+ * Every ceiling here rose by 180 for each slice naming its model by the slice rules (plan.sh, RISA-2117).
  */
 const PLANS = [
-  [["T"], 12270],
-  [["T", "SAM-1", "SAM-22"], 12298],
-  [["T", "--auto"], 12789],
-  [["T", "--auto", "SAM-1"], 12803],
-  [["fixes-x"], 12450],
+  [["T"], 12450],
+  [["T", "SAM-1", "SAM-22"], 12478],
+  [["T", "--auto"], 12969],
+  [["T", "--auto", "SAM-1"], 12983],
+  [["fixes-x"], 12630],
 ];
 
 /** Each trimmed prompt: its kept phrases (as rendered for the sample config) and its ceiling. */

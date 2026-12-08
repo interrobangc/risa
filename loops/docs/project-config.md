@@ -8,7 +8,7 @@
 
 **Inbox store:** `inbox.repo` (private; `inbox.file`: `<name>.md`) replaces `paths.inbox`; clone at `~/.risa/inbox-store/` (`RISA_INBOX_STORE`).
 
-**A role** (`roles.<role>`): `additions` follow its generic doc; a `## <Heading>` naming one of the doc's ends it. `context.{soft,urgent,hard}`: session limits; `RISA_CONTEXT_*` wins. `session.keep`: `connectors`, `plugins`, `skills` kept.
+**A role** (`roles.<role>`): `additions` follow its generic doc, a `## <Heading>` of the doc's ending it; `slice-rules` refuses a `replacement`. `context.{soft,urgent,hard}`: session limits; `RISA_CONTEXT_*` wins. `session.keep`: `connectors`, `plugins`, `skills` kept.
 
 **Risky rules:** a branch of only `"unsynced": "lint"` files lands unsynced after `commands.lint`.
 

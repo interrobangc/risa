@@ -6,6 +6,10 @@
 //     marked `card` on that topic, archived ones included; with ID, that ask (any question,
 //     archived or not). Null when there is none.
 //   - prdRows(repo): the registry's rows (`prd list --json`, run in REPO); throws when that fails.
+//   - hotTopics(rows, own), runningTopics(repo, own): the running topics' hot files, from those
+//     rows: check-plan's rule on a draft naming one, and the code review's slice rules
+//     (skeptic.mjs). Here, not in check-plan.mjs, so skeptic.mjs reaches them with no ci/ and
+//     no .ts module in its graph (RISA-2870).
 //   - secondCard(dir, topic, { rows }): why `ask --card --topic TOPIC` files no second card, or
 //     null: the topic's card still waiting or answered with a go refuses it, unless the row
 //     (ROWS, read only then) is flagged `replan`; no card yet or a non-go answer (a _Steer_'s
@@ -30,7 +34,7 @@ import { join } from "node:path";
 import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
 import { storeFor } from "./asks-store.mjs";
 import { NO_CARD_WAIT, oneLine, readCard, sectionOf } from "./card-section.mjs";
-import { toolCmd } from "./config.mjs";
+import { liveHot, toolCmd } from "./config.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
@@ -91,6 +95,36 @@ export function prdRows(repo) {
       `${toolCmd.backlog} prd list --json: ${(r.stderr || r.error?.message || "failed").trim()}`,
     );
   return JSON.parse(r.stdout);
+}
+
+/** @typedef {{ topic: string, state: string, hot: string[], after?: string[] }} PrdRow a registry row, the fields hotTopics reads */
+/** @typedef {{ ok: true, running: PrdRow[] } | { ok: false, error: string }} RunningHot */
+
+/**
+ * The rows whose hot files a topic `own` can clash with: running, with hot files, other
+ * than `own` and the topics `own`'s row lists in `after` (it starts only once they are
+ * done; no own row: none skipped). Pure.
+ * @param {PrdRow[]} rows @param {string} own @returns {PrdRow[]}
+ */
+export function hotTopics(rows, own) {
+  const after = new Set(rows.find((x) => x.topic === own)?.after ?? []);
+  return rows.filter(
+    (x) => x.state === "running" && x.topic !== own && !after.has(x.topic) && liveHot(x.hot).length,
+  );
+}
+
+/**
+ * The running topics `own` can clash with and their hot files (hotTopics), as prdRows
+ * reads them in REPO, or why they can't be read (its error's first line).
+ * @param {string} repo @param {string} own @returns {RunningHot}
+ */
+export function runningTopics(repo, own) {
+  try {
+    return { ok: true, running: hotTopics(/** @type {PrdRow[]} */ (prdRows(repo)), own) };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    return { ok: false, error: error.trim().split("\n")[0] || "prd list --json failed" };
+  }
 }
 
 /**

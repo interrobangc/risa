@@ -41,6 +41,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
+import { runningTopics } from "./card-gate.mjs";
 import {
   DESIGN_RETIRED,
   SkepticError,
@@ -227,7 +228,9 @@ function codePart(opts, config) {
   // can't read them, and the brief says so.
   const merges = gitOut(repo, "log", "--merges", "--format=%s", `${base}..${opts.tip}`);
   const mergeSubjects = merges == null ? null : merges.split("\n").filter(Boolean);
-  return { tip: opts.tip, round: Number(opts.round), diffStat, mergeSubjects };
+  // The running topics' hot files, for the slice rules' code checks (RISA-2117).
+  const hot = runningTopics(repo, opts.topic);
+  return { tip: opts.tip, round: Number(opts.round), diffStat, mergeSubjects, hot };
 }
 
 /** The merged commandments (`risa doc principles`), or a one-line note naming what was missing. */
