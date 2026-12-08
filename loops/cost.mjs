@@ -18,12 +18,12 @@
 //   node loops/cost.mjs report --items [--since <date>] [--until <date>] [--json]
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature,
 //     hotfix, side, standing-session), the velocity review (items per working lane-hour,
-//     cost/lane-hours.ts) and a total (cost-items.mjs): the same rows, the trunk's landings
+//     cost/lane-hours.ts) and a total (cost/cost-items.ts): the same rows, the trunk's landings
 //     and the registry's kinds; then a line per topic, its weighted spend beside its test
-//     churn (cost-churn.mjs, from this machine's run log and check log: RISA_RUN_LOG,
+//     churn (cost/cost-churn.ts, from this machine's run log and check log: RISA_RUN_LOG,
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
-//     exits 1 when its rows have a model id loops/token-price.mjs doesn't price (RISA-1899)
+//     exits 1 when its rows have a model id loops/cost/token-price.ts doesn't price (RISA-1899)
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
 //   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
 //                                                   tagged backlog, inbox, coordinator, tender,
@@ -47,13 +47,13 @@
 // set, else the machine config's accounts', its repos' claudeConfigDir's and the current
 // one's (host.mjs's claudeProjects), each read once. The ledger keeps the rows (by message id: model, the
 // four counts, the line) after the transcripts are gone: the hub's cost rows
-// (hub-cost.mjs, written by `ledger`, which rm runs) under the project's name. The
+// (cost/hub-cost.ts, written by `ledger`, which rm runs) under the project's name. The
 // old ledger files, .loops/.cost/<topic>.json, are read only by `report import` (which
 // puts them on the hub) and the report's not-imported line; nothing writes them any more.
 // Each assistant message counts once, by its id, across every file and the ledger:
 // the last line of a streamed message wins, a --continue copy adds nothing. A row
 // keeps its message's time (`at`, ISO) and the 1-hour part of its cache write
-// (`cacheWrite1h`, as token-price.mjs's tokensOf splits it), for the hub's cost rows.
+// (`cacheWrite1h`, as cost/token-price.ts's tokensOf splits it), for the hub's cost rows.
 // A message that ran a CI or sync command (CI_COMMAND) and the assistant message
 // after it (reading the result) are the CI turns (`ci`, kept in the ledger); `runs`
 // counts its `ci run` and `land` calls; --ci prices them per topic.
@@ -81,16 +81,16 @@ import {
   landedByDay,
   topicChurn,
   topicKinds,
-} from "./cost-items.mjs";
-import { churnByTopic } from "./cost-churn.mjs";
+} from "./cost/cost-items.ts";
+import { churnByTopic } from "./cost/cost-churn.ts";
 import { runLogPath } from "./run-log.mjs";
 import { laneHours } from "./cost/lane-hours.ts";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
-import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.mjs";
+import { costProjects, costRows, costTopics, putCostRows } from "./cost/hub-cost.ts";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
-import { tokensOf, unpricedModels } from "./token-price.mjs";
+import { tokensOf, unpricedModels } from "./cost/token-price.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -915,13 +915,15 @@ function parseArgs(/** @type {string[]} */ argv) {
 
 /**
  * The line `risa cost` writes to stderr (then exits 1) after a report over rows with a
- * model id loops/token-price.mjs doesn't price (unpricedModels), else "": weighted spend
+ * model id loops/cost/token-price.ts doesn't price (unpricedModels), else "": weighted spend
  * is never silently wrong (RISA-1899). Nothing is looked up at run time.
  * @param {{ model: string }[]} rows
  */
 export function unpricedLine(rows) {
   const ids = unpricedModels(/** @type {any} */ (rows));
-  return ids.length ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/token-price.mjs)` : "";
+  return ids.length
+    ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/cost/token-price.ts)`
+    : "";
 }
 
 /**

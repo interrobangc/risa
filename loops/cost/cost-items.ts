@@ -1,7 +1,7 @@
 // Weighted tokens per landed item per day (RISA-1543), for `risa cost --items`: did a
 // change make items cheaper?
 //
-//   - weighted(row, prices): token-price.mjs's weightedTokens, the one weighting: a cost
+//   - weighted(row, prices): cost/token-price.ts's weightedTokens, the one weighting: a cost
 //     row's price at PRICES over Opus 5.5's input price per token. A model PRICES doesn't
 //     know counts its raw tokens (costPerItem lists it as unpriced).
 //   - landedByDay(repo, trunk, { since, until }): the distinct backlog ids in feat and fix
@@ -28,63 +28,73 @@
 //   - formatItems(result): the text report, a line per day and kind, the review, then the
 //     total.
 //   - topicChurn({ rows, churn, prices }): pure. Each topic's weighted spend (every row of
-//     it, dated or not: ROWS are the collected range's) beside its churn (cost-churn.mjs's
+//     it, dated or not: ROWS are the collected range's) beside its churn (cost/cost-churn.ts's
 //     churnByTopic, this machine's logs), the topics with either, highest spend first.
 //   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
 
-import { fableRow, parseRegistry } from "../backlog/registry.mjs";
-import { backlogIds } from "./config.mjs";
-import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.mjs";
+import { fableRow, parseRegistry } from "../../backlog/registry.mjs";
+import { backlogIds } from "../config.mjs";
+import type { Churn } from "./cost-churn.ts";
+import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.ts";
 
-/** @typedef {import("./cost-churn.mjs").Churn} Churn */
+export type { Churn };
 
 export { BASE_MODEL };
 /** The kinds, in report order. */
-export const ITEM_KINDS = /** @type {const} */ ([
-  "fix",
-  "design",
-  "feature",
-  "hotfix",
-  "side",
-  "standing-session",
-]);
+export const ITEM_KINDS = ["fix", "design", "feature", "hotfix", "side", "standing-session"] as const;
 /** The four standing kinds: spend the review also shows without. */
 const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
 /** A line's part of the split. */
-const PARTS = /** @type {const} */ (["planning", "orchestration", "slices"]);
+const PARTS = ["planning", "orchestration", "slices"] as const;
 
-/**
- * @typedef {{ model: string, input?: number, output?: number, cacheRead?: number,
- *   cacheWrite?: number, cacheWrite1h?: number, line?: string, topic?: string,
- *   at?: string | null, kind?: string | null }} CostRow
- * @typedef {"fix" | "design" | "feature"} Kind a topic's kind
- * @typedef {(typeof ITEM_KINDS)[number]} ItemKind a report line's kind
- * @typedef {"feat" | "fix"} LandType a landing commit's type
- * @typedef {{ day: string, ids: string[], types: Record<string, LandType> }} Landed
- * @typedef {{ byClass: { feature: number, design: number, fix: number, hotfix: number } }} Hours
- */
+/** A cost row: a model, its token counts, and where and when it ran. */
+export type CostRow = {
+  model: string;
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  cacheWrite1h?: number;
+  line?: string;
+  topic?: string;
+  at?: string | null;
+  kind?: string | null;
+};
+/** A topic's kind. */
+export type Kind = "fix" | "design" | "feature";
+/** A report line's kind. */
+export type ItemKind = (typeof ITEM_KINDS)[number];
+/** A landing commit's type. */
+export type LandType = "feat" | "fix";
+/** One day's landed ids and each one's landing type. */
+export type Landed = { day: string; ids: string[]; types: Record<string, LandType> };
+/** Working lane-hours by class. */
+export type Hours = { byClass: { feature: number; design: number; fix: number; hotfix: number } };
 
-/** ROW's weighted tokens: token-price.mjs's one weighting, under its old name. */
+/** ROW's weighted tokens: cost/token-price.ts's one weighting, under its old name. */
 export const weighted = weightedTokens;
 
-const dayOf = (/** @type {string} */ t) => new Date(Date.parse(t)).toISOString().slice(0, 10);
+const dayOf = (t: string) => new Date(Date.parse(t)).toISOString().slice(0, 10);
 const FEAT_FIX = /^(feat|fix)(?:\([^)]*\))?!?:/;
 
-/**
- * @param {string} repo @param {string} trunk
- * @param {{ since?: string, until?: string, ids?: ReturnType<typeof backlogIds> }} [opts]
- * @returns {Landed[]}
- */
-export function landedByDay(repo, trunk, { since, until, ids = backlogIds() } = {}) {
+export function landedByDay(
+  repo: string,
+  trunk: string,
+  {
+    since,
+    until,
+    ids = backlogIds(),
+  }: { since?: string; until?: string; ids?: ReturnType<typeof backlogIds> } = {},
+): Landed[] {
   const find = new RegExp(ids.lookupPattern, "gi");
   const out = execFileSync("git", ["-C", repo, "log", "--first-parent", "--format=%cI%x09%s", trunk, "--"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     maxBuffer: 64 * 1024 * 1024,
   });
-  /** @type {Map<string, { day: string, type: LandType }>} id → the newest feat or fix commit's day and type (log is newest first) */
-  const last = new Map();
+  // id → the newest feat or fix commit's day and type (log is newest first)
+  const last = new Map<string, { day: string; type: LandType }>();
   for (const line of out.split("\n")) {
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
@@ -94,31 +104,25 @@ export function landedByDay(repo, trunk, { since, until, ids = backlogIds() } = 
     const day = dayOf(line.slice(0, tab));
     for (const m of subject.matchAll(find)) {
       const id = ids.normalize(m[0]);
-      if (!last.has(id)) last.set(id, { day, type: /** @type {LandType} */ (type) });
+      if (!last.has(id)) last.set(id, { day, type: type as LandType });
     }
   }
-  /** @type {Map<string, string[]>} */
-  const byDay = new Map();
+  const byDay = new Map<string, string[]>();
   for (const [id, { day }] of last) {
     if ((since && day < since) || (until && day > until)) continue;
     byDay.set(day, [...(byDay.get(day) ?? []), id]);
   }
   return [...byDay.keys()].sort().map((day) => {
     const dayIds = (byDay.get(day) ?? []).sort();
-    /** @type {Record<string, LandType>} */
-    const types = {};
-    for (const id of dayIds) types[id] = /** @type {{ type: LandType }} */ (last.get(id)).type;
+    const types: Record<string, LandType> = {};
+    for (const id of dayIds) types[id] = (last.get(id) as { type: LandType }).type;
     return { day, ids: dayIds, types };
   });
 }
 
-/**
- * Each registry row's kind, from TEXTS (the backlog's, the archive's; a later one's row wins).
- * @param {...(string | null | undefined)} texts @returns {Record<string, Kind>}
- */
-export function topicKinds(...texts) {
-  /** @type {Record<string, Kind>} */
-  const kinds = {};
+/** Each registry row's kind, from TEXTS (the backlog's, the archive's; a later one's row wins). */
+export function topicKinds(...texts: (string | null | undefined)[]): Record<string, Kind> {
+  const kinds: Record<string, Kind> = {};
   for (const text of texts) {
     if (!text) continue;
     const reg = parseRegistry(text);
@@ -133,50 +137,53 @@ export function topicKinds(...texts) {
   return kinds;
 }
 
-/**
- * Each item's topic by its id (normalized), from backlog ITEMS (format.mjs parse).
- * @param {{ id: string, prd?: string }[]} items @param {ReturnType<typeof backlogIds>} [ids]
- * @returns {Record<string, string>}
- */
-export function itemTopics(items, ids = backlogIds()) {
-  /** @type {Record<string, string>} */
-  const out = {};
+/** Each item's topic by its id (normalized), from backlog ITEMS (format.mjs parse). */
+export function itemTopics(
+  items: { id: string; prd?: string }[],
+  ids: ReturnType<typeof backlogIds> = backlogIds(),
+): Record<string, string> {
+  const out: Record<string, string> = {};
   for (const it of items) if (it.prd) out[ids.normalize(it.id)] = it.prd;
   return out;
 }
 
-const partOf = (/** @type {string | undefined} */ line) =>
+const partOf = (line: string | undefined) =>
   line === "planning" ? "planning" : /^slice\b/.test(line ?? "") ? "slices" : "orchestration";
 
 const blank = () => ({ items: 0, planning: 0, orchestration: 0, slices: 0 });
-/** @param {ReturnType<typeof blank>} t */
-const finish = (t) => {
+const finish = (t: ReturnType<typeof blank>) => {
   const w = t.planning + t.orchestration + t.slices;
   return { ...t, weighted: w, perItem: t.items ? w / t.items : null };
 };
 
 const NO_HOURS = { byClass: { feature: 0, design: 0, fix: 0, hotfix: 0 } };
-const perHour = (/** @type {number} */ items, /** @type {number} */ hours) =>
-  hours > 0 ? items / hours : null;
+const perHour = (items: number, hours: number) => (hours > 0 ? items / hours : null);
 
-/**
- * @param {{ rows: CostRow[], landed: { day: string, ids: string[], types?: Record<string, LandType> }[],
- *   itemTopic: Record<string, string>, kinds: Record<string, Kind>, hours?: Hours,
- *   prices?: typeof PRICES }} input
- */
-export function costPerItem({ rows, landed, itemTopic, kinds, hours = NO_HOURS, prices = PRICES }) {
-  /** @returns {Kind} */
-  const kindOf = (/** @type {string | undefined} */ topic) =>
+export function costPerItem({
+  rows,
+  landed,
+  itemTopic,
+  kinds,
+  hours = NO_HOURS,
+  prices = PRICES,
+}: {
+  rows: CostRow[];
+  landed: { day: string; ids: string[]; types?: Record<string, LandType> }[];
+  itemTopic: Record<string, string>;
+  kinds: Record<string, Kind>;
+  hours?: Hours;
+  prices?: typeof PRICES;
+}) {
+  const kindOf = (topic: string | undefined): Kind =>
     !topic ? "feature" : kinds[topic] || (/^fixes-/.test(topic) ? "fix" : "feature");
-  /** @returns {ItemKind} */
-  const rowKind = (/** @type {CostRow} */ r) =>
+  const rowKind = (r: CostRow): ItemKind =>
     !r.kind ? kindOf(r.topic) : r.kind === "hotfix" || r.kind === "side" ? r.kind : "standing-session";
-  /** @type {Map<string, ReturnType<typeof blank>>} "<day> <kind>" → its sums */
-  const cells = new Map();
-  const cell = (/** @type {string} */ day, /** @type {ItemKind} */ kind) => {
+  // "<day> <kind>" → its sums
+  const cells = new Map<string, ReturnType<typeof blank>>();
+  const cell = (day: string, kind: ItemKind) => {
     const key = `${day} ${kind}`;
     if (!cells.has(key)) cells.set(key, blank());
-    return /** @type {ReturnType<typeof blank>} */ (cells.get(key));
+    return cells.get(key) as ReturnType<typeof blank>;
   };
   const unpriced = new Set();
   let standing = 0;
@@ -203,7 +210,7 @@ export function costPerItem({ rows, landed, itemTopic, kinds, hours = NO_HOURS, 
       const [day = "", kind = "feature"] = key.split(" ");
       total.items += t.items;
       for (const p of PARTS) total[p] += t[p];
-      return { day, kind: /** @type {ItemKind} */ (kind), ...finish(t) };
+      return { day, kind: kind as ItemKind, ...finish(t) };
     })
     .sort((a, b) =>
       a.day < b.day ? -1 : a.day > b.day ? 1 : ITEM_KINDS.indexOf(a.kind) - ITEM_KINDS.indexOf(b.kind),
@@ -223,17 +230,16 @@ export function costPerItem({ rows, landed, itemTopic, kinds, hours = NO_HOURS, 
   return { days, total: done, review, unpriced: [...unpriced].sort() };
 }
 
-const m = (/** @type {number} */ v) => `${(v / 1e6).toFixed(2)}M`;
-/** @param {ReturnType<typeof finish>} t */
-const figures = (t) =>
+const m = (v: number) => `${(v / 1e6).toFixed(2)}M`;
+const figures = (t: ReturnType<typeof finish>) =>
   `${t.items} item${t.items === 1 ? "" : "s"}, ${m(t.weighted)} weighted (planning ${m(t.planning)}, orchestration ${m(t.orchestration)}, slices ${m(t.slices)})${t.perItem === null ? "" : `, ${m(t.perItem)} per item`}`;
 
-const h = (/** @type {number} */ v) => v.toFixed(2);
-const rate = (/** @type {number | null} */ v) => (v === null ? "—" : h(v));
-const items = (/** @type {number} */ n) => `${n} item${n === 1 ? "" : "s"}`;
+const h = (v: number) => v.toFixed(2);
+const rate = (v: number | null) => (v === null ? "—" : h(v));
+const items = (n: number) => `${n} item${n === 1 ? "" : "s"}`;
 
-/** The report: a line per day and kind, the review, the total, and the unpriced models. @param {ReturnType<typeof costPerItem>} r */
-export function formatItems(r) {
+/** The report: a line per day and kind, the review, the total, and the unpriced models. */
+export function formatItems(r: ReturnType<typeof costPerItem>) {
   if (!r.days.length) return "cost: no dated rows or landings in that range";
   const v = r.review;
   const lines = r.days.map((d) => `${d.day} ${d.kind}: ${figures(d)}`);
@@ -250,21 +256,24 @@ export function formatItems(r) {
   return lines.join("\n");
 }
 
-/** No churn: a topic with spend the logs never name. @returns {Churn} */
-const noChurn = () => ({
+/** No churn: a topic with spend the logs never name. */
+const noChurn = (): Churn => ({
   checks: { runs: 0, test: 0, budget: 0, silence: 0, time: 0, flaky: 0 },
   landings: { runs: 0, refused: 0, flakeReruns: 0 },
   ci: { runs: 0, red: 0, reruns: 0 },
 });
 
-/**
- * Each topic's weighted spend beside its churn, highest spend first (then by name).
- * @param {{ rows: CostRow[], churn: Record<string, Churn>, prices?: typeof PRICES }} input
- * @returns {({ topic: string, weighted: number } & Churn)[]}
- */
-export function topicChurn({ rows, churn, prices = PRICES }) {
-  /** @type {Map<string, number>} */
-  const spend = new Map();
+/** Each topic's weighted spend beside its churn, highest spend first (then by name). */
+export function topicChurn({
+  rows,
+  churn,
+  prices = PRICES,
+}: {
+  rows: CostRow[];
+  churn: Record<string, Churn>;
+  prices?: typeof PRICES;
+}): ({ topic: string; weighted: number } & Churn)[] {
+  const spend = new Map<string, number>();
   for (const r of rows) if (r.topic) spend.set(r.topic, (spend.get(r.topic) ?? 0) + weighted(r, prices));
   const topics = new Set([...spend.keys(), ...Object.keys(churn)]);
   return [...topics]
@@ -272,8 +281,8 @@ export function topicChurn({ rows, churn, prices = PRICES }) {
     .sort((a, b) => b.weighted - a.weighted || (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : 0));
 }
 
-/** The topic lines under a `by topic` line; none for an empty list. @param {ReturnType<typeof topicChurn>} list */
-export function formatTopicChurn(list) {
+/** The topic lines under a `by topic` line; none for an empty list. */
+export function formatTopicChurn(list: ReturnType<typeof topicChurn>) {
   if (!list.length) return [];
   return [
     "by topic",

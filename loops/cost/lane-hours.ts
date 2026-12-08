@@ -10,7 +10,7 @@
 //     message (a lone message: zero long). [{ lane, topic, start, end }] (ms), by lane then
 //     start. Undated rows are skipped.
 //   - laneHours(rows, { kinds, gapMinutes }): those runs' hours per lane, per class
-//     (`hotfix` for a hotfix lane, else KINDS[topic], cost-items.mjs's topicKinds; a
+//     (`hotfix` for a hotfix lane, else KINDS[topic], cost-items.ts's topicKinds; a
 //     topic KINDS doesn't name: `fix` for `fixes-*`, else `feature`) and per UTC day (a
 //     run crossing midnight split at it), and the total.
 

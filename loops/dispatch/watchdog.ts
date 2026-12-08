@@ -40,7 +40,7 @@
 // (retireReports: the asks tidy with the trunk check, RISA-1502), logging a count when
 // it retires any; a failed tidy is one line. Then, with the machine config's
 // `usage.notice` set, it tells the user of each account and window at or over its line
-// (tellUsageNotices: usage-notice.mjs, RISA-1503), once per window's reset time, filed as a
+// (tellUsageNotices: usage-notice.ts, RISA-1503), once per window's reset time, filed as a
 // pushed notice and marked on the hub (kind `usage-notice`); a down hub, or any failure, is
 // one line and tells nothing that tick. After deciding, it runs the hub outage check
 // (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
@@ -63,7 +63,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
 import { probeAllowed, readDrain } from "../drain.mjs";
 import type { Drain } from "../drain.mjs";
-import type { Notice } from "../usage-notice.mjs";
+import type { Notice } from "../cost/usage-notice.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 
 const MIN_MS = 60_000;
@@ -305,7 +305,7 @@ export async function retireReports(
 /**
  * The usage notice (RISA-1503): with MACHINE's `usage.notice` set, read the usage readings
  * (MAIN's, as collect does) and the hub's `usage-notice` records, and tell each account and
- * window at or over its line not yet told (usage-notice.mjs noticeDue, tellUsage): filed in
+ * window at or over its line not yet told (usage-notice.ts noticeDue, tellUsage): filed in
  * MAIN's asks as a pushed notice (asks.mjs `notice`, `push: "go-between"`: the relay, or the
  * dispatcher's fallback, pushes it), then marked on the hub. Returns the notices told, or
  * null when the setting is off. Throws HubDown when the hub can't serve the records.
@@ -327,7 +327,7 @@ export async function tellUsageNotices(
   const notice = noticeLinesOf(machine);
   if (!notice) return null;
   const { NOTICE_KIND, NOTICE_TOPIC, accountReadings, noticeDue, noticeKey, noticeText, tellUsage } =
-    await import("../usage-notice.mjs");
+    await import("../cost/usage-notice.ts");
   const { listHubRecords, putHubRecord } = await import("../store/hub-kinds.ts");
   const { readReadings, staleMsOf, clock } = await import("../usage.mjs");
   const { accountKey } = await import("../host.mjs");

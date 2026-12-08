@@ -398,7 +398,7 @@ describe("a clean verdict carried over dev merges", () => {
   });
 
   // RISA-2725: v0.16.0's land (before RISA-2606) refused a go over a clean sync bringing a
-  // file the topic touched (68b58ab0..00e82ef1, loops/cost-items.mjs); land's codeGo carries it.
+  // file the topic touched (68b58ab0..00e82ef1, loops/cost/cost-items.ts); land's codeGo carries it.
   it("carries land's code go over a clean sync from dev, not over a merge that changes the topic's diff", () => {
     const store = testTempDir("code-go-");
     recordVerdict(store, {
