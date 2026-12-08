@@ -137,6 +137,44 @@ describe("a loops/ subfolder in the fixture copies", () => {
   });
 });
 
+describe("the modules a shell script runs (RISA-2875)", () => {
+  it("loopsFiles follows a script to the modules it runs and the scripts it sources, and their imports", () => {
+    const root = testTempDir("loops-files-shell-");
+    tree(root, {
+      "loops/start.sh": [
+        "#!/usr/bin/env bash",
+        'source "$(dirname "$0")/lib.sh"',
+        'node "$(dirname "$0")/sessions/redo.ts" model "$1"',
+        '# node "$(dirname "$0")/commented.mjs" never runs',
+        'node "$(dirname "$0")/$name.mjs"',
+      ].join("\n"),
+      "loops/lib.sh": 'node "$loops_lib_dir/cross.mjs" project\n',
+      "loops/sessions/redo.ts": 'import { a } from "../a.mjs";\n',
+      "loops/a.mjs": "export const a = 1;\n",
+      "loops/cross.mjs": "export {};\n",
+      "loops/commented.mjs": "export {};\n",
+      "loops/unused.mjs": "export {};\n",
+    });
+    expect(loopsFiles({ roots: [], extra: ["start.sh"], root })).toEqual([
+      "a.mjs",
+      "cross.mjs",
+      "lib.sh",
+      "sessions/redo.ts",
+      "start.sh",
+    ]);
+  });
+
+  it("follows no script with shell: false", () => {
+    expect(loopsFiles({ roots: [], extra: ["new.sh"], shell: false })).toEqual(["new.sh"]);
+  });
+
+  it("brings this checkout's sessions/slice-redo.ts with new.sh, which runs it on every slice start", () => {
+    expect(loopsFiles({ roots: [], extra: ["new.sh"] })).toEqual(
+      expect.arrayContaining(["new.sh", "lib.sh", "sessions/slice-redo.ts", "drain.mjs"]),
+    );
+  });
+});
+
 describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
   it("loopsFiles brings route.ts and routes.ts with prd.sh, and neither without it", () => {
     expect(loopsFiles({ extra: ["prd.sh"] })).toEqual(
