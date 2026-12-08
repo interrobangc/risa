@@ -367,7 +367,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   // With session.sh's entry points, for the runs it starts.
   copyLoops(main, {
-    roots: ["loops/bye.mjs", ...SESSION_SH.roots],
+    roots: ["loops/bye.mjs", "loops/message-pickup.mjs", ...SESSION_SH.roots],
     extra: ["prd.sh", "end-session.sh", ...SESSION_SH.extra],
   });
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.

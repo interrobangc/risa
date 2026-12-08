@@ -974,14 +974,15 @@ function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   if (code.round !== 1 && code.round !== 2)
     throw new SkepticError("a code brief names its round: --round 1 or 2");
   // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749;
-  // only the slices the tip merged, else all of them, said so (RISA-2808).
+  // only the slices the tip merged, else all of them, said so (RISA-2808). No list given
+  // (undefined) inlines all quietly; null means git couldn't read the merges (RISA-2815).
   const all = sliceSections(plan.text ?? "");
   const merged = mergedSlices(code.mergeSubjects ?? [], plan.topic);
   const picked = merged.size ? all.filter((sl) => merged.has(sl.n)) : [];
   const shown = picked.length ? picked : all;
   const allNote =
-    all.length && !picked.length
-      ? code.mergeSubjects == null
+    all.length && !picked.length && code.mergeSubjects !== undefined
+      ? code.mergeSubjects === null
         ? `(The merges between the trunk and the tip couldn't be read, so every slice is here.)\n\n`
         : `(No \`slice/${plan.topic}/<n>\` merge between the trunk and the tip names a slice of the plan, so every slice is here.)\n\n`
       : "";

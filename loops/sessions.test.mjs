@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -733,6 +734,29 @@ describe("pnpm prd end", () => {
     expect(record("prd-t")).toMatchObject({ exit: 143 });
     // Again: it has ended.
     expect(run("prd.sh", ["end", "prd-t"]).stdout).toMatch(/prd-t isn't running/);
+  });
+
+  // RISA-2804: a missing pickup module skipped the drop silently; a failed drop warns and
+  // never fails the end.
+  it("warns on stderr when an ended session's mailbox drop fails", () => {
+    const pickup = scripts("message-pickup.mjs");
+    renameSync(pickup, `${pickup}.away`);
+    try {
+      const box = join(loops, ".messages-to", "prd-gone");
+      mkdirSync(box, { recursive: true });
+      mkdirSync(sessions, { recursive: true });
+      writeFileSync(
+        join(sessions, "prd-gone.json"),
+        JSON.stringify({ kind: "prd", pid: 1, ended: "2026-01-01T00:00:00Z", exit: 0 }),
+      );
+      const r = run("prd.sh", ["end", "prd-gone"]);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/prd-gone isn't running/);
+      expect(r.stderr).toMatch(/warning: couldn't remove prd-gone's empty mailbox folder: .*Error/);
+      expect(existsSync(box)).toBe(true);
+    } finally {
+      renameSync(`${pickup}.away`, pickup);
+    }
   });
 
   it("with no name, ends the calling shell's own session: its worktree's record", async () => {

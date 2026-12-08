@@ -560,6 +560,10 @@ describe("the brief", () => {
     expect(has(unread)).toEqual([1, 2, 3, 4, 5]);
     expect(unread).toContain("couldn't be read");
     expect(unread).not.toContain("names a slice");
+    // No list given (undefined) inlines all with no line at all (RISA-2815).
+    const omitted = brief(undefined);
+    expect(has(omitted)).toEqual([1, 2, 3, 4, 5]);
+    expect(omitted).not.toContain("every slice is here");
   });
 
   it("the plan and code briefs carry the commandments passed, or the missing-doc note; the ask brief doesn't (RISA-2323)", () => {
