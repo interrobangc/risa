@@ -10,7 +10,7 @@
 //   change (publishing, hub down, hub old), once per change, null otherwise.
 // - tenderFacts({ machine, env, now, cache, hubNext, hubNow }): the facts: the `tender` fact
 //   (this release, this pid, when it started, SCAN_SEC, and hubNext and hubNow, the staged
-//   and current hub passwords' fingerprints, each left out when null), the sessions (state-scan.mjs scanSessions) and the
+//   and current hub passwords' fingerprints, each left out when null), the sessions (fleet/state-scan.ts scanSessions) and the
 //   accounts (state-accounts.mjs scanAccounts, its login cache CACHE kept by the caller),
 //   then one `activity` fact per live recorded session in each configured repo, keyed
 //   `<project>/<name>`: { project, session, state, since, commands, subagents, jobs }
@@ -62,7 +62,7 @@ import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "./machine.mjs";
 import { scanAccounts } from "./state-accounts.mjs";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.mjs";
-import { scanSessions } from "./state-scan.mjs";
+import { scanSessions } from "./fleet/state-scan.ts";
 import { activityRows } from "./sessions/activity.ts";
 import { sessionsDirOf } from "./sessions.mjs";
 
