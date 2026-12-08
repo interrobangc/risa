@@ -12,7 +12,9 @@
 //                                                 linked by `inReplyTo`; it is marked done
 //                                                 only once the reply is sent
 //   message --sent [--json]                       the caller's sent messages and their state
-//                                                 (messages on the hub only)
+//                                                 (messages on the hub only); one queued for
+//                                                 a project here whose pickup watcher isn't
+//                                                 running says so (RISA-2567)
 //   message --console                             file one signed console message, the
 //                                                 JSON object { id, to, text, sentAt, sig }
 //                                                 on stdin, for the session TO names
@@ -22,6 +24,11 @@
 //   messages --wait                               block until an undelivered one is here
 //                                                 (a held report is not), print them, mark
 //                                                 them delivered, exit 0
+//
+// While no pickup watcher is live for the project (it runs only under the dispatcher: a
+// drain stops it), `messages` and `messages --wait` run one pickup pass first (message-pickup.mjs
+// pickupPass, RISA-2567), and the wait another every PICKUP_SEC, so a message queued in the
+// store or on the hub is filed and shows; a pass that can't reach the hub says so on stderr.
 //
 // prd.sh passes --main (the main checkout). The route is routeFor's, a pure decision
 // over the facts the send gathers: this machine's name, the homes file (fetched), the
@@ -127,6 +134,7 @@ import {
   speakerOf,
   storeFileFor,
 } from "./messages.mjs";
+import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
 import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { peersOf, storeNameOf } from "./peers.mjs";
 import { SESSION_NAME_RULE, isLive, isSessionName, processOf, readRecord, readRecords } from "./sessions.mjs";
@@ -627,13 +635,26 @@ export function reply({ main, id, text, session = null, env = process.env, ...hu
 /**
  * @typedef {{ id: string, to: string, session: string | null, inReplyTo: string | null,
  *   text: string, sentAt: string, state: "queued" | "delivered" | "read" | "dropped",
- *   dropReason: string | null }} SentRow
+ *   dropReason: string | null, note: string | null }} SentRow
  */
+
+/**
+ * Why a message queued on the hub for PROJECT isn't picked up, when that can be told here: its
+ * main checkout is on this machine (this project, or a peer's) and no pickup watcher is live
+ * in it (RISA-2567). Else null. @param {string} project @param {ReturnType<typeof gather>} facts
+ * @param {string} main @param {(main: string) => boolean} [live]
+ */
+export function unpickedNote(project, facts, main, live = watcherLive) {
+  const there = project === facts.self ? main : facts.peers.find((p) => p.name === project)?.main;
+  if (!there || live(there)) return null;
+  return `not picked up: ${project}'s pickup watcher isn't running (its dispatcher is stopped)`;
+}
 
 /**
  * The caller's sent messages (this project's, from SESSION only when given), oldest first:
  * the hub's rows (messages.sent) by their state, then the outbox's entries the hub doesn't
- * hold, queued. With the hub down: the outbox's alone, `hubDown` true. Refused (a
+ * hold, queued. A hub row still queued for a project whose watcher isn't running here carries
+ * its `note` (unpickedNote). With the hub down: the outbox's alone, `hubDown` true. Refused (a
  * MessageError) before the messages cutover.
  * @param {{ main: string, session?: string | null, env?: Record<string, string | undefined>,
  *   hub?: (op: string, args?: any) => any, log?: (line: string) => void, outbox?: string,
@@ -662,7 +683,7 @@ export function sentList({
     kind: "messages",
   });
   /** @type {(record: any, state: SentRow["state"], dropReason?: string | null) => SentRow} */
-  const row = (record, state, dropReason = null) => ({
+  const row = (record, state, dropReason = null, note = null) => ({
     id: record.id,
     to: record.to,
     session: record.session ?? null,
@@ -671,8 +692,18 @@ export function sentList({
     sentAt: record.sentAt,
     state,
     dropReason,
+    note,
   });
-  const held = r.down ? [] : (r.result?.rows ?? []).map((h) => row(h.record, h.state, h.dropReason ?? null));
+  const held = r.down
+    ? []
+    : (r.result?.rows ?? []).map((/** @type {any} */ h) =>
+        row(
+          h.record,
+          h.state,
+          h.dropReason ?? null,
+          h.state === "queued" ? unpickedNote(h.record.to, facts, main) : null,
+        ),
+      );
   const onHub = new Set(held.map((h) => h.id));
   const queued = entries({ dir })
     .filter((e) => e.from?.project === facts.self && (!session || e.from?.session === session))
@@ -685,7 +716,7 @@ export function sentList({
 export function formatSent(rows, hubDown, now = Date.now()) {
   const lines = rows.map(
     (s) =>
-      `${s.id}  to ${s.to}${s.session ? `/${s.session}` : ""}  ${s.state}${s.dropReason ? ` (${s.dropReason})` : ""}  ${age(s.sentAt, now)} ago${s.inReplyTo ? `  (reply to ${s.inReplyTo})` : ""}  ${s.text}`,
+      `${s.id}  to ${s.to}${s.session ? `/${s.session}` : ""}  ${s.state}${s.dropReason ? ` (${s.dropReason})` : ""}${s.note ? ` (${s.note})` : ""}  ${age(s.sentAt, now)} ago${s.inReplyTo ? `  (reply to ${s.inReplyTo})` : ""}  ${s.text}`,
   );
   if (!lines.length) lines.push("no sent messages");
   if (hubDown) lines.push("the hub is down: only this machine's outbox is listed (queued)");
@@ -1014,6 +1045,8 @@ export function readerTest(main, env) {
  * @param {string} dir @param {NodeJS.ProcessEnv} env @param {(() => boolean) | null} [yields]
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
  * @param {{ session: string, started: string } | null} [who]
+ * @param {(() => Promise<unknown>) | null} [pass] the reader's pickup pass (pickupPass), run every
+ *   PICKUP_SEC from the wait's start (the caller ran one just before it)
  */
 export async function waitForMessages(
   dir,
@@ -1023,6 +1056,7 @@ export async function waitForMessages(
   reads = null,
   own = null,
   who = null,
+  pass = null,
 ) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
@@ -1057,8 +1091,13 @@ export async function waitForMessages(
   } catch {
     unwatch();
   }
+  let passAt = Date.now() + PICKUP_SEC * 1000;
   try {
     for (;;) {
+      if (pass && Date.now() >= passAt) {
+        await pass();
+        passAt = Date.now() + PICKUP_SEC * 1000;
+      }
       if (own && takeOwn(own)) return;
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
@@ -1090,6 +1129,7 @@ export async function waitForMessages(
         const end = Math.min(...held.map((m) => reportWindowEnd(m, min)));
         poll = Math.min(poll, Math.max(0, end - now) + 5);
       }
+      if (pass) poll = Math.min(poll, Math.max(0, passAt - Date.now()));
       await new Promise((resolve) => {
         const done = () => {
           clearTimeout(timer);
@@ -1139,6 +1179,9 @@ async function messages(argv, main) {
     console.log(`${m.id} done`);
     return;
   }
+  // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
+  const pass = () => pickupPass({ main });
+  await pass();
   if (opts.wait) {
     const yields = yieldTest(main, process.env);
     // The main backlog session's own folder is its alone: read first, never yielded.
@@ -1148,7 +1191,7 @@ async function messages(argv, main) {
       console.log(YIELD_LINE);
       return;
     }
-    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own, who);
+    await waitForMessages(dir, process.env, yields, main, readerTest(main, process.env), own, who, pass);
     return;
   }
   const now = Date.now();
