@@ -887,7 +887,7 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2: the round-1 blockers)
  *   code: a code brief's tip, round, the diff's --stat from the trunk and the subjects of
- *     the merges in trunk..tip (the slices the brief inlines, RISA-2808)
+ *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
 export function skepticBrief(kind, { evidence, rules, plan, earlier, code, principles }) {
@@ -981,7 +981,9 @@ function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   const shown = picked.length ? picked : all;
   const allNote =
     all.length && !picked.length
-      ? `(No \`slice/${plan.topic}/<n>\` merge between the trunk and the tip names a slice of the plan, so every slice is here.)\n\n`
+      ? code.mergeSubjects == null
+        ? `(The merges between the trunk and the tip couldn't be read, so every slice is here.)\n\n`
+        : `(No \`slice/${plan.topic}/<n>\` merge between the trunk and the tip names a slice of the plan, so every slice is here.)\n\n`
       : "";
   const slices = shown.map((sl) => `${sl.heading}\n${sl.body}`.trim()).join("\n\n");
   const lastRound = earlier?.trim()

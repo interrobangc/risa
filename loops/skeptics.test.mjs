@@ -555,6 +555,11 @@ describe("the brief", () => {
     const none = brief(["chore(t): merge main into prd/t"]);
     expect(has(none)).toEqual([1, 2, 3, 4, 5]);
     expect(none).toContain("every slice is here");
+    // A git failure (null) says the merges couldn't be read, not that none names a slice.
+    const unread = brief(null);
+    expect(has(unread)).toEqual([1, 2, 3, 4, 5]);
+    expect(unread).toContain("couldn't be read");
+    expect(unread).not.toContain("names a slice");
   });
 
   it("the plan and code briefs carry the commandments passed, or the missing-doc note; the ask brief doesn't (RISA-2323)", () => {
