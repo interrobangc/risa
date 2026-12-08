@@ -274,7 +274,7 @@ env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
 ===== risa session alpha --beta (exit 0)
-file loops/session-requests.mjs
+file loops/sessions/session-requests.ts
 arg alpha
 arg --beta
 env RISA_MACHINE_CONFIG=
