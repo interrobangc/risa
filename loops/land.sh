@@ -470,9 +470,10 @@ land_again() {
 # brake_refusal → the drift refusal on a live dev brake whose fix isn't on the trunk
 # (unsynced_dev_brake), on every path a drift takes: the unsynced go, a sync and a
 # conflict alike (RISA-2777); a fixed one passes, for the sync it makes (RISA-2757).
-# Read once per trunk tip (brake_seen): judge_unsynced reads it before the verdict
-# branches and land_sync after it, from the gate's watcher too. --force (the
-# user's word) and --fixes (a fix of the brake) skip it, as before.
+# Read once per trunk tip (brake_seen): judge_unsynced reads it on the go path
+# once a conflict hasn't refused, and land_sync before any sync, the gate's
+# watcher's too. --force (the user's word) and --fixes (a fix of the brake) skip
+# it, as before.
 brake_seen=""
 brake_refusal() {
   local sha
@@ -791,18 +792,20 @@ if [[ -z $resume ]]; then
     [[ ${RISA_UNSYNCED:-} != off ]] || drift_refusal "RISA_UNSYNCED=off"
     [[ -z $force || -n $byuser ]] || drift_refusal "a skeptic's go doesn't cover an unsynced tip: sync, or --force --by-user on the user's word"
     if [[ -n $fixes ]]; then resync_why="a landing with --fixes lands only synced"; return 0; fi
-    # Refused now (RISA-1685), before the verdict branches (RISA-2777): a known dev
-    # brake whose fix isn't on the trunk refuses an unsynced landing, a sync and a
-    # conflict alike, not after a CI run asked first. land_unsynced reads it again,
-    # for a brake set during the wait. --force got here on the user's word.
-    brake_refusal
+    # A sync verdict: land_sync reads the brake before it syncs (RISA-2777).
     IFS=$'\t' read -r go why _ <<< "$(unsynced_verdict "$drift_ref" "$branch")"
     if [[ $go != go ]]; then resync_why=$why; return 0; fi
     # Refused now, not after the CI wait: a merge that conflicts lands only synced.
+    # It refuses with no brake read (no GitHub call): it refuses either way.
     if merge_conflicts; then
       queue_keep
       drift_refusal "the merge with $drift_ref conflicts"
     fi
+    # Refused now too (RISA-1685): a known dev brake whose fix isn't on the trunk
+    # refuses an unsynced landing and its sync alike (RISA-2777), not after a CI
+    # run asked first. land_unsynced reads it again, for a brake set during the
+    # wait. --force got here on the user's word.
+    brake_refusal
     if [[ -n $merge_taken ]]; then
       resync_why="$(taken_why)"
       return 0
