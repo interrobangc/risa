@@ -23,16 +23,16 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const LAUNCHER = new URL("./slice-session.ts", import.meta.url).pathname;
 
 describe("the rerun log", () => {
-  it("records a rerun once per slice, answers opus for it, and counts lines", () => {
+  it("records a rerun once per slice, answers opus for it, and counts lines", async () => {
     const main = tempDir("slice-redo-log-");
     const env = { RISA_WATCH_DIR: "" };
     expect(redoModel(main, "t", 2, env)).toBeNull();
     const rows = [{ line: "slice 2", model: "claude-sonnet-5-5", input: 100, output: 10 }];
-    recordRedo(main, "t", 2, "check-failed-twice", { env, rows });
+    await recordRedo(main, "t", 2, "check-failed-twice", { env, rows });
     expect(redoModel(main, "t", 2, env)).toBe("opus");
     expect(redoModel(main, "t", 3, env)).toBeNull();
-    expect(() => recordRedo(main, "t", 2, "code-blocker", { env, rows })).toThrow(RedoRefusal);
-    recordRedo(main, "t", 3, "code-blocker", { env, rows: [] });
+    await expect(recordRedo(main, "t", 2, "code-blocker", { env, rows })).rejects.toThrow(RedoRefusal);
+    await recordRedo(main, "t", 3, "code-blocker", { env, rows: [] });
     expect(redoCount(main, "t", env)).toBe(2);
     const lines = readFileSync(redoPath(main, "t", env), "utf8")
       .trim()

@@ -110,11 +110,8 @@ case $kind in
     if [[ -n $redo ]] && ((restart || continuing)); then
       echo "--redo starts the slice fresh: not with --restart or --continue" >&2; exit 1
     fi
-    # Slice N's rerun model (sessions/slice-redo.ts), or nothing; a failed read stops the
-    # start. Read only when the topic's rerun log (slice-redo.ts redoPath) exists: no log,
-    # no rerun, and no load of slice-redo.ts's cost graph.
+    # Slice N's rerun model (sessions/slice-redo.ts), or nothing; a failed read stops the start.
     rerun_model() {
-      [[ -e ${RISA_WATCH_DIR:-$main/.loops/.watch}/$topic/redo.jsonl ]] || return 0
       node "$(dirname "$0")/sessions/slice-redo.ts" model "$main" "$topic" "$n" ||
         die "couldn't read slice $topic-$n's rerun model (sessions/slice-redo.ts model)"
     }

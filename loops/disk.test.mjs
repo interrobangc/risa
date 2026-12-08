@@ -94,7 +94,12 @@ beforeAll(() => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
-    roots: ["loops/slice-fields.mjs", "loops/config.mjs", "loops/is-main.mjs"],
+    roots: [
+      "loops/slice-fields.mjs",
+      "loops/config.mjs",
+      "loops/is-main.mjs",
+      "loops/sessions/slice-redo.ts",
+    ],
     extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
   });
   // The stack hooks (serve among them, which browser.sh calls to start and build
