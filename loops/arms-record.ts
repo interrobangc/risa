@@ -351,7 +351,9 @@ function runDoor(f: Project, c: Case, door: string): Promise<Run> {
     start =
       process.platform === "darwin"
         ? ["script", "-q", "/dev/null", ...start]
-        : ["script", "-qec", line, "/dev/null"];
+        : // util-linux's script(1) waits out every child it has, and the limit's watchdog, forked
+          // before spawnGroup's exec, would be one: a bash between them keeps it the bash's.
+          ["bash", "-c", 'script -qec "$1" /dev/null; exit $?', "bash", line];
   }
   const cwd = cwdOf(f, c.at);
   mkdirSync(cwd, { recursive: true });
@@ -452,10 +454,15 @@ function blockOf(f: Project, names: Map<string, string>, group: string, c: Case,
   if (r.err) parts.push(`--- stderr\n${r.err}`);
   if (r.log) parts.push(`--- log\n${r.log}`);
   if (c.after) parts.push(`--- after\n${c.after(f)}`);
-  let text = parts.map((p) => (p.endsWith("\n") ? p : `${p}\n(no newline at end)\n`)).join("");
+  // The case's marks after the harness's, so a pid never meets a number normal() reads (RISA-2849).
+  let text = normal(
+    f,
+    names,
+    parts.map((p) => (p.endsWith("\n") ? p : `${p}\n(no newline at end)\n`)).join(""),
+  );
   for (const [from, to] of c.marks?.() ?? [])
     text = text.replace(new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g"), to);
-  return normal(f, names, text);
+  return text;
 }
 
 /** C through DOOR in a fresh project of its own: the block. */
