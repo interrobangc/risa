@@ -125,6 +125,8 @@
 # count); an affectedTests that doesn't
 # run `vitest related`, or a Check field that is a command, gives no count (exit 1).
 # The hook, or a changed script no test names: the repo's tracked test files.
+# RISA_CHECK_FILES_LIST (RISA-2688): a file --files writes the counted test files'
+# paths to, one per line, for check-run.sh to print after the count.
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=lib.sh
@@ -527,7 +529,7 @@ count_files() {
     fi
   elif affected_check; then
     changed_files
-    ((${#changed[@]})) || { echo 0; return 0; }
+    ((${#changed[@]})) || { [[ -z ${RISA_CHECK_FILES_LIST:-} ]] || : > "$RISA_CHECK_FILES_LIST"; echo 0; return 0; }
     if [[ $script_mode == full && $tooling != 0 ]]; then
       list=$(all_tests)
     else
@@ -539,6 +541,7 @@ count_files() {
   else
     list=$(all_tests)
   fi
+  [[ -z ${RISA_CHECK_FILES_LIST:-} ]] || awk 'NF' <<< "$list" > "$RISA_CHECK_FILES_LIST"
   awk 'NF { n++ } END { print n + 0 }' <<< "$list"
 }
 if ((plan_files)); then

@@ -32,6 +32,10 @@
 # from check-hook.sh --files; RISA-1462): the budget grows to twice that many
 # at the past runs' seconds a test file, and the log's test files run take it
 # when the command reports none. Unset, empty or not a count: no --files.
+# RISA_CHECK_FILES_LIST: a file of those test files' paths, one per line (prd.sh
+# has check-hook.sh --files write it; RISA-2688): printed after the budget's line,
+# indented, the first RISA_CHECK_FILES_SHOWN (40) and "… and <n> more", so a
+# passing check says which tests it ran. Unset, missing or no count: none.
 # If check-budget.mjs fails, the hard limit and the default silence apply.
 #
 # Fields: start (UTC), worktree, branch, mode, reason, seconds, 5-minute load
@@ -132,6 +136,11 @@ else
   [[ $silence =~ ^[0-9]+$ ]] && ((silence > 0)) || silence=480
   basis="budget $budget s from the hard limit${to_run:+; $to_run files to run}"
   echo "Check budget ${budget}s (the hard limit; its usual time couldn't be read); silence limit ${silence}s."
+fi
+if [[ -n $to_run && -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then
+  shown=${RISA_CHECK_FILES_SHOWN:-40}
+  [[ $shown =~ ^[0-9]+$ ]] || shown=40
+  awk -v cap="$shown" 'NF { n++; if (n <= cap) print "  " $0 } END { if (n > cap) printf "  … and %d more\n", n - cap }' "$RISA_CHECK_FILES_LIST"
 fi
 counts=$(mktemp "${TMPDIR:-/tmp}/risa-check-counts.XXXXXX"); export RISA_CHECK_COUNTS=$counts
 state=$(mktemp -d "${TMPDIR:-/tmp}/risa-check-state.XXXXXX"); export RISA_CHECK_STATE=$state
