@@ -237,10 +237,10 @@ describe("new.sh slice and the committed plan", () => {
     expect(loopsDirs()).toEqual(before.dirs);
   });
 
-  it("passes slice's own --restart and --continue to new.sh, still refusing others (RISA-1195)", () => {
+  it("passes slice's own --restart, --continue and --redo <why> to new.sh, still refusing others (RISA-1195)", () => {
     const before = { heads: heads(), dirs: loopsDirs() };
-    for (const flag of ["--restart", "--continue"]) {
-      const r = prdSh("slice", "t", "3", flag);
+    for (const flags of [["--restart"], ["--continue"], ["--redo", "code-blocker"]]) {
+      const r = prdSh("slice", "t", "3", ...flags);
       expect(r.out).not.toContain("unknown flag");
     }
     expect(prdSh("slice", "t", "3", "--restart").out).toContain("--restart: no worktree");

@@ -121,7 +121,7 @@ function unknownFlag(command: string, args: string[]): string | null {
       /^hotfix:--(by|item)=/.test(at)
     )
       continue;
-    if (["plan:--model", "hotfix:--model", "hotfix:--by", "hotfix:--item"].includes(at)) {
+    if (["plan:--model", "hotfix:--model", "hotfix:--by", "hotfix:--item", "slice:--redo"].includes(at)) {
       skip = true;
       continue;
     }

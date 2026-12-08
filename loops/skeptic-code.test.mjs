@@ -1,7 +1,7 @@
 // The code-review record and its brief (skeptic-placement): the store's `code` kind, its
 // rounds against a throwaway git repo, and `skeptic record` / `brief code` run in that
 // repo with RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { markLanded } from "./landing/land-skeptic.ts";
@@ -71,6 +71,19 @@ describe("the code record", () => {
     expect(code({ verdict: "blockers", findings: blocker }).findings).toEqual(blocker);
   });
 
+  it("reads a finding's optional slice, and refuses a blocker with none when the brief listed slices (RISA-2117)", () => {
+    const [named, old] = parseFindings(
+      "blockers\nwhy\nblocker loops/a.mjs:3 slice 2: x\nblocker loops/b.mjs:4 no slice here",
+    );
+    expect(named).toEqual({ level: "blocker", where: "loops/a.mjs:3", slice: 2, what: "x" });
+    expect(old).toEqual({ level: "blocker", where: "loops/b.mjs:4", what: "no slice here" });
+    const blockers = (findings, slices) => code({ verdict: "blockers", findings, slices });
+    expect(() => blockers([named, old], [1, 2])).toThrow(/names its slice/);
+    expect(() => blockers([{ ...named, slice: 3 }], [1, 2])).toThrow(/names slice 3/);
+    expect(blockers([named, old], null).findings).toHaveLength(2);
+    expect(listRecords(dir)).toHaveLength(1);
+  });
+
   it.each([
     ["a short tip", { tip: "abc1234" }, /full tip/],
     ["no round", { round: null }, /--round 1 or 2/],
@@ -107,6 +120,7 @@ describe("rounds and the brief, in a repo", () => {
   const run = (...args) => {
     const env = { ...process.env, RISA_SKEPTIC_DIR: dir, BACKLOG_BY: "" };
     delete env.RISA_SESSION;
+    delete env.RISA_WATCH_DIR;
     const r = runGroup(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
@@ -165,7 +179,7 @@ describe("rounds and the brief, in a repo", () => {
     );
     writeFileSync(
       join(repo, "plans/t-plan.md"),
-      "# Plan: t\n\nPLAN-INTRO\n\n## Slice 1: SLICE-ONE-HEADING\n\nAcceptance: SLICE-ONE-ACCEPTANCE\n\n## Notes\n\nPLAN-NOTES\n\n## Slice 2: SLICE-TWO-HEADING\n",
+      "# Plan: t\n\nPLAN-INTRO\n\n## Slice 1: SLICE-ONE-HEADING\n\nAcceptance: SLICE-ONE-ACCEPTANCE\n\n## Notes\n\nPLAN-NOTES\n\n## Slice 2: SLICE-TWO-HEADING\n\nStack: no · Model: sonnet\n",
     );
     writeFileSync(
       join(repo, "plans/t-prd.md"),
@@ -196,9 +210,45 @@ describe("rounds and the brief, in a repo", () => {
     const missing = record(wave1, 1, "go", null);
     expect(missing.code).toBe(1);
     expect(missing.err).toMatch(/--findings/);
-    const answer = evidence("blockers\nwhy\nblocker loops/x.mjs:1 ONE\nfollow-up loops/y.mjs:2 TWO\n");
+    const answer = evidence(
+      "blockers\nwhy\nblocker loops/x.mjs:1 slice 1: ONE\nfollow-up loops/y.mjs:2 TWO\n",
+    );
     expect(record(wave1, 1, "blockers", answer).code).toBe(0);
     expect(listRecords(dir)[0].findings.map((f) => f.level)).toEqual(["blocker", "follow-up"]);
+  });
+
+  it("blockers on a sonnet and an opus slice print each one's slice and model, and one --redo line (RISA-2117)", () => {
+    const bare = evidence("blockers\nwhy\nblocker loops/x.mjs:1 ONE\n");
+    expect(record(wave1, 1, "blockers", bare).err).toMatch(/names its slice/);
+    const answer = evidence(
+      "blockers\nwhy\nblocker loops/x.mjs:1 slice 1: ONE\nblocker loops/y.mjs:2 slice 2: TWO\nblocker loops/z.mjs:3 slice 2: THREE\n",
+    );
+    const r = record(wave1, 1, "blockers", answer);
+    expect(r.err).toBe("");
+    const lines = r.out.trim().split("\n");
+    expect(lines).toContain("blocker loops/x.mjs:1: slice 1, opus");
+    expect(lines).toContain("blocker loops/y.mjs:2: slice 2, sonnet");
+    expect(lines.filter((l) => l.includes("--redo"))).toEqual([
+      expect.stringMatching(/ slice t 2 --redo code-blocker$/),
+    ]);
+  });
+
+  it("a slice already rerun heads the brief as opus, and its blocker prints no --redo line (RISA-2117)", () => {
+    const watch = join(repo, ".loops/.watch/t");
+    mkdirSync(watch, { recursive: true });
+    writeFileSync(
+      join(watch, "redo.jsonl"),
+      `${JSON.stringify({ slice: 2, from: "sonnet", to: "opus", why: "code-blocker", tokens: 1, at: "2026-01-01T00:00:00Z" })}\n`,
+    );
+    try {
+      expect(brief(wave1, 1).out).toContain("## Slice 2: SLICE-TWO-HEADING\n\n**Model: opus (rerun)**");
+      const r = record(wave1, 1, "blockers", evidence("blockers\nwhy\nblocker loops/y.mjs:2 slice 2: TWO\n"));
+      expect(r.err).toBe("");
+      expect(r.out).toContain("slice 2, opus, already rerun");
+      expect(r.out).not.toContain("--redo");
+    } finally {
+      rmSync(join(repo, ".loops"), { recursive: true, force: true });
+    }
   });
 
   it("the next wave's tip after the topic lands is round 1", () => {
@@ -234,6 +284,8 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).toContain("## Slice 1: SLICE-ONE-HEADING");
     expect(r.out).toContain("## Slice 2: SLICE-TWO-HEADING");
     expect(r.out).toContain("SLICE-ONE-ACCEPTANCE");
+    expect(r.out).toContain("## Slice 1: SLICE-ONE-HEADING\n\n**Model: opus**");
+    expect(r.out).toContain("## Slice 2: SLICE-TWO-HEADING\n\n**Model: sonnet**");
     expect(r.out).not.toContain("PLAN-NOTES");
     expect(r.out).not.toContain("PLAN-INTRO");
     expect(r.out).toContain("wave1.txt");

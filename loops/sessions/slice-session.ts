@@ -534,7 +534,7 @@ function revertMerges(main: string, topic: string, n: string, prd: string, trunk
  * `redo`: clears the way for slice N's fresh start on Opus (see the header); returns its
  * line. Throws NothingToRerun for an Opus slice or one already rerun, before any change.
  */
-export function redo(topic: string, n: string, why: string) {
+export async function redo(topic: string, n: string, why: string) {
   const w = where(topic, n);
   if (!(REDO_WHYS as readonly string[]).includes(why))
     throw new Failure(`rerun reason "${why ?? ""}": one of ${REDO_WHYS.join(", ")}`);
@@ -571,7 +571,7 @@ export function redo(topic: string, n: string, why: string) {
   if (gitOr(w.main, "worktree", "prune") === null) warn("git worktree prune failed: run it by hand");
   if (tip) git(w.main, "branch", "-D", slice);
   const kept = tip ?? gitOr(w.main, "rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`);
-  recordRedo(w.main, topic, n, why);
+  await recordRedo(w.main, topic, n, why);
   return [
     `slice ${n} of ${topic} reruns on opus (${why})`,
     kept ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
@@ -602,7 +602,7 @@ if (isMain(import.meta.url)) {
   } else if (cmd === "redo") {
     try {
       if (rest.length !== 1) throw new Failure(usage);
-      console.log(redo(topic as string, n as string, rest[0] as string));
+      console.log(await redo(topic as string, n as string, rest[0] as string));
     } catch (e) {
       const nothing = e instanceof NothingToRerun;
       (nothing ? console.log : console.error)(

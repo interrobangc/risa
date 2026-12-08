@@ -13,14 +13,18 @@
 //   readRedos(main, topic, env)         its lines, parsed; a torn line is skipped with a
 //       stderr line naming it
 //   sonnetTokens(rows, n)               the Sonnet rows' weighted tokens for slice N. Pure.
-//   recordRedo(main, topic, n, why, { env, rows })  appends the line; a second rerun of
+//   recordRedo(main, topic, n, why, { env, rows })  appends the line (async: cost.mjs, for
+//       transcriptRows, is imported only here, so the `model` CLI loads no cost graph); a second rerun of
 //       the slice, or a reason not in REDO_WHYS, throws RedoRefusal. ROWS (attributed
 //       rows) stand in for transcriptRows (tests).
 //   redoModel(main, topic, n, env)      "opus" once recorded, else null
 //   redoCount(main, topic, env)         the number of reruns
+//
+// CLI: node slice-redo.ts model <main> <topic> <n>   prints slice N's rerun model
+//     (redoModel), or nothing (new.sh's model line takes it first).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { transcriptRows } from "../cost.mjs";
+import { isMain } from "../is-main.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 
 /** The reasons a rerun is recorded for. */
@@ -69,19 +73,20 @@ export function sonnetTokens(rows: { line?: string; model: string }[], n: number
 }
 
 /** Records slice N's rerun on Opus for WHY; refuses a second one for the slice. */
-export function recordRedo(
+export async function recordRedo(
   main: string,
   topic: string,
   n: number | string,
   why: string,
   { env = process.env, rows }: { env?: Env; rows?: { line?: string; model: string }[] } = {},
-): Redo {
+): Promise<Redo> {
   if (!(REDO_WHYS as readonly string[]).includes(why))
     throw new RedoRefusal(`rerun reason "${why}": one of ${REDO_WHYS.join(", ")}`);
   const slice = Number(n);
   if (readRedos(main, topic, env).some((r) => r.slice === slice))
     throw new RedoRefusal(`slice ${slice} of ${topic} has already rerun on opus: no second rerun`);
-  const tokens = sonnetTokens(rows ?? transcriptRows(main, topic, env).rows, slice);
+  const attributed = rows ?? (await import("../cost.mjs")).transcriptRows(main, topic, env).rows;
+  const tokens = sonnetTokens(attributed, slice);
   const redo: Redo = { slice, from: "sonnet", to: "opus", why, tokens, at: new Date().toISOString() };
   const file = redoPath(main, topic, env);
   mkdirSync(dirname(file), { recursive: true });
@@ -96,3 +101,14 @@ export const redoModel = (main: string, topic: string, n: number | string, env: 
 /** How many of the topic's slices have rerun. */
 export const redoCount = (main: string, topic: string, env: Env = process.env) =>
   readRedos(main, topic, env).length;
+
+if (isMain(import.meta.url)) {
+  const [cmd, main, topic, n] = process.argv.slice(2);
+  if (cmd !== "model" || !main || !topic || !n) {
+    console.error("usage: slice-redo.ts model <main> <topic> <n>");
+    process.exitCode = 1;
+  } else {
+    const model = redoModel(main, topic, n);
+    if (model) console.log(model);
+  }
+}

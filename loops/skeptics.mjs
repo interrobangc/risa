@@ -33,7 +33,8 @@
 // (codeRound: 1 for the first review since the topic's last landing, 2 for a later tip
 // descending from one reviewed since then). It is never spent and has no age limit.
 // A go or blockers code record keeps every finding the answer listed (parseFindings: level,
-// place, what), so each follow-up is countable, never just the first (RISA-2748).
+// place, what, and the slice a finding names: `slice <n>:`, required on a blocker when the brief
+// listed slices), so each follow-up is countable, never just the first (RISA-2748, RISA-2117).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -51,7 +52,7 @@ import { join } from "node:path";
 import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { DocError, roleDoc, sectionOf } from "./doc.mjs";
 import { cardSection, readCard } from "./card-section.mjs";
-import { sliceSections } from "./slice-fields.mjs";
+import { sliceFields, sliceSections } from "./slice-fields.mjs";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
 export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -187,20 +188,21 @@ const idNumbers = (dir) => {
 /** A code finding's levels, as the brief names them. */
 export const FINDING_LEVELS = ["blocker", "follow-up", "test-pruning"];
 
-/** @typedef {{ level: string, where: string, what: string }} Finding */
+/** @typedef {{ level: string, where: string, what: string, slice?: number }} Finding */
 
 /** A finding line's shape, as the brief asks for it. */
-const FINDING_LINE = `${FINDING_LEVELS.join("|")} <file:line> <what>`;
+const FINDING_LINE = `${FINDING_LEVELS.join("|")} <file:line> [slice <n>:] <what>`;
 
 /**
  * Every finding line of a code skeptic's answer (FINDING_LINE, its place a path or file:line; a list marker, a number or bold
  * allowed), in order, after its verdict line and its why line (the second non-blank line, unless it
- * reads as a finding: an answer with no why loses none). Pure.
+ * reads as a finding: an answer with no why loses none). An optional `slice <n>:` after the place
+ * is the finding's slice; an old answer with none still parses (RISA-2117). Pure.
  * @param {string} answer @returns {Finding[]}
  */
 export function parseFindings(answer) {
   const line = new RegExp(
-    `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S*[.:/]\\S*)\\s+(.*\\S)\\s*$`,
+    `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S*[.:/]\\S*)\\s+(?:slice\\s+(\\d+):\\s*)?(.*\\S)\\s*$`,
     "i",
   );
   // A level word spelled near enough (blockers, follow up, test pruning) is a finding line too,
@@ -213,7 +215,10 @@ export function parseFindings(answer) {
   const lines = (rest.length && !line.test(rest[0]) ? rest.slice(1) : rest).filter((l) => named.test(l));
   const findings = lines.flatMap((l) => {
     const m = line.exec(l);
-    return m ? [{ level: m[1].toLowerCase(), where: m[2].replace(/^`|`$/g, ""), what: m[3] }] : [];
+    if (!m) return [];
+    const where = m[2].replace(/^`|`$/g, "");
+    const level = m[1].toLowerCase();
+    return [m[3] ? { level, where, slice: Number(m[3]), what: m[4] } : { level, where, what: m[4] }];
   });
   if (findings.length < lines.length)
     throw new SkepticError(
@@ -222,8 +227,13 @@ export function parseFindings(answer) {
   return findings;
 }
 
-/** Findings ride only on a code go or blockers, and agree with it: blockers lists one, a go none. */
-function checkFindings(kind, verdict, findings) {
+/**
+ * Findings ride only on a code go or blockers, and agree with it: blockers lists one, a go none.
+ * When the brief listed slices (SLICES, their numbers), each blocker names one of them, and no
+ * finding names another (RISA-2117).
+ * @param {string} kind @param {string} verdict @param {Finding[]} findings @param {number[] | null} slices
+ */
+function checkFindings(kind, verdict, findings, slices) {
   if (kind !== "code" || verdict === "override")
     throw new SkepticError("only a code go or blockers records its findings");
   if (!Array.isArray(findings) || findings.some((f) => !FINDING_LEVELS.includes(f?.level)))
@@ -233,6 +243,17 @@ function checkFindings(kind, verdict, findings) {
     throw new SkepticError("a blockers verdict lists at least one blocker line in its findings");
   if (verdict === "go" && blockers)
     throw new SkepticError(`a go lists no blocker, and its findings list ${blockers}: record blockers`);
+  if (!slices?.length) return;
+  const bare = findings.find((f) => f.level === "blocker" && f.slice == null);
+  if (bare)
+    throw new SkepticError(
+      `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and this one doesn't: ${bare.where} ${bare.what}`,
+    );
+  const stray = findings.find((f) => f.slice != null && !slices.includes(f.slice));
+  if (stray)
+    throw new SkepticError(
+      `${stray.where} names slice ${stray.slice}, and the brief listed slices ${slices.join(", ")}`,
+    );
 }
 
 /** A code record's findings counted, e.g. "2 blockers, 1 follow-up", or "" with none recorded. */
@@ -252,8 +273,9 @@ export function findingCounts(findings) {
  *   option?: string | null, tip?: string | null, action?: string | null, question?: string | null,
  *   offers?: string[], askerClass?: "defaults" | "waits" | null, slice?: string | null,
  *   trigger?: string | null, round?: number | null, pass?: number | null,
- *   findings?: Finding[] | null, now?: number }} input
- *   pass: a plan verdict's, 1 by default; findings: a code go's or blockers' (parseFindings)
+ *   findings?: Finding[] | null, slices?: number[] | null, now?: number }} input
+ *   pass: a plan verdict's, 1 by default; findings: a code go's or blockers' (parseFindings);
+ *   slices: the slice numbers the code brief listed (codeSlices), each blocker naming one
  */
 export function recordVerdict(dir, input) {
   const {
@@ -272,6 +294,7 @@ export function recordVerdict(dir, input) {
     trigger = null,
     round = null,
     findings = null,
+    slices = null,
     now,
   } = input;
   const pass = kind === "plan" ? (input.pass ?? 1) : (input.pass ?? null);
@@ -305,7 +328,7 @@ export function recordVerdict(dir, input) {
         `a second plan pass follows only a pass-1 redesign, and ${topic} has none since its draft began`,
       );
   }
-  if (findings != null) checkFindings(kind, verdict, findings);
+  if (findings != null) checkFindings(kind, verdict, findings, slices);
   if (kind === "code" && verdict === "override") {
     const blocked = listRecords(dir, { topic }).some(
       (r) => r.kind === "code" && r.verdict === "blockers" && r.round === 2 && r.tip === tip,
@@ -942,7 +965,7 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
  *   code?: { tip: string, round: 1 | 2, diffStat: string, mergeSubjects?: string[] | null,
- *     hot?: import("./card-gate.mjs").RunningHot } }} input
+ *     rerun?: (n: number) => string | null, hot?: import("./card-gate.mjs").RunningHot } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
@@ -1029,6 +1052,56 @@ export function mergedSlices(subjects, topic) {
   return out;
 }
 
+/**
+ * The slices a code brief lists, each with its model: the rerun's first (RERUN, a slice's rerun
+ * model or null: slice-redo.ts), else the plan's (sliceFields; opus when unmarked): those
+ * the tip merged (mergedSlices), else all of them, with a note saying so (RISA-2808). No subjects
+ * given (undefined) lists all quietly; null means git couldn't read the merges (RISA-2815). Pure.
+ * @param {string | null | undefined} text the plan @param {string} topic
+ * @param {string[] | null | undefined} mergeSubjects
+ * @param {(n: number) => string | null} [rerun]
+ * @returns {{ shown: { n: number, heading: string, body: string, model: string, rerun: boolean }[], allNote: string }}
+ */
+export function codeSlices(text, topic, mergeSubjects, rerun = () => null) {
+  const all = sliceSections(text ?? "");
+  const merged = mergedSlices(mergeSubjects ?? [], topic);
+  const picked = merged.size ? all.filter((sl) => merged.has(sl.n)) : [];
+  const shown = (picked.length ? picked : all).map((sl) => {
+    const again = rerun(sl.n);
+    return { ...sl, model: again ?? sliceFields(text ?? "", sl.n).model, rerun: again != null };
+  });
+  const allNote =
+    all.length && !picked.length && mergeSubjects !== undefined
+      ? mergeSubjects === null
+        ? `(The merges between the trunk and the tip couldn't be read, so every slice is here.)\n\n`
+        : `(No \`slice/${topic}/<n>\` merge between the trunk and the tip names a slice of the plan, so every slice is here.)\n\n`
+      : "";
+  return { shown, allNote };
+}
+
+/**
+ * What a code blockers record prints after its id: each blocker's slice and model, then the
+ * rerun line for each Sonnet slice a blocker names (RISA-2117), which the orchestrator runs as
+ * printed; a slice already rerun is opus, and gets none. SHOWN: codeSlices's. Pure.
+ * @param {Finding[]} findings @param {{ n: number, model: string, rerun?: boolean }[]} shown
+ * @param {string} topic
+ */
+export function blockerLines(findings, shown, topic) {
+  const modelOf = new Map(shown.map((sl) => [sl.n, sl.model]));
+  const label = new Map(shown.map((sl) => [sl.n, sl.rerun ? `${sl.model}, already rerun` : sl.model]));
+  const blockers = findings.filter((f) => f.level === "blocker");
+  const lines = blockers.map((f) =>
+    f.slice == null
+      ? `blocker ${f.where}: no slice named`
+      : `blocker ${f.where}: slice ${f.slice}, ${label.get(f.slice) ?? "model unknown"}`,
+  );
+  const sonnet = [...new Set(blockers.map((f) => f.slice))].filter(
+    (n) => n != null && modelOf.get(n) === "sonnet",
+  );
+  for (const n of sonnet) lines.push(`${toolCmd.prd} slice ${topic} ${n} --redo code-blocker`);
+  return lines;
+}
+
 /** A code review's brief (skeptic-placement): the card, What to ask, the never list and the commandments. */
 function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   if (!plan?.topic) throw new SkepticError("a code brief names its topic: --topic <t>");
@@ -1038,17 +1111,14 @@ function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749;
   // only the slices the tip merged, else all of them, said so (RISA-2808). No list given
   // (undefined) inlines all quietly; null means git couldn't read the merges (RISA-2815).
-  const all = sliceSections(plan.text ?? "");
-  const merged = mergedSlices(code.mergeSubjects ?? [], plan.topic);
-  const picked = merged.size ? all.filter((sl) => merged.has(sl.n)) : [];
-  const shown = picked.length ? picked : all;
-  const allNote =
-    all.length && !picked.length && code.mergeSubjects !== undefined
-      ? code.mergeSubjects === null
-        ? `(The merges between the trunk and the tip couldn't be read, so every slice is here.)\n\n`
-        : `(No \`slice/${plan.topic}/<n>\` merge between the trunk and the tip names a slice of the plan, so every slice is here.)\n\n`
-      : "";
-  const slices = shown.map((sl) => `${sl.heading}\n${sl.body}`.trim()).join("\n\n");
+  const { shown, allNote } = codeSlices(plan.text, plan.topic, code.mergeSubjects, code.rerun);
+  // Each slice headed with its model, so a blocker can be traced to it (RISA-2117).
+  const slices = shown
+    .map((sl) => `${sl.heading}\n\n**Model: ${sl.model}${sl.rerun ? " (rerun)" : ""}**\n${sl.body}`.trim())
+    .join("\n\n");
+  const sliceNote = shown.length
+    ? ` Every blocker names its slice (\`slice <n>:\` after its place, one of the slices above); \`${toolCmd.prd} skeptic record\` refuses a blocker with none.`
+    : "";
   const lastRound = earlier?.trim()
     ? `
 ## The last round
@@ -1082,6 +1152,6 @@ ${capHints(evidence)}
 ${lastRound}
 ## Your answer
 
-The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`. The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
+The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`.${sliceNote} The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
 `;
 }
