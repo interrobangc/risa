@@ -1242,4 +1242,4 @@ Run `risa coordinator --notes`, re-attach your jobs, settle each undone message 
 ----- stderr
 ===== bogus T (exit 1)
 ----- stderr
-kind must be orchestrator, plan, slice, hotfix, backlog or recover
+kind must be orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic
