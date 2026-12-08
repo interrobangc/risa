@@ -288,6 +288,6 @@ node "$here/check-times.mjs" signals --log "$log" --start "$start" --checkout "$
 # A failed hand-off check of a Sonnet slice: at its second real failure, the last line
 # tells the slice to hand off for its Opus rerun (sessions/slice-failures.ts; RISA-2117).
 if [[ $why == "slice hand-off" ]] && ((code != 0)); then
-  node "$here/sessions/slice-failures.ts" after-check "$top" --log "$log" 2> /dev/null || true
+  node "$here/sessions/slice-failures.ts" after-check "$top" --log "$log" || true
 fi
 exit "$code"

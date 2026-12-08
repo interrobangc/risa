@@ -5,7 +5,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseLog } from "../check-times.mjs";
-import { afterCheck, realFailures, RERUN_LINE } from "./slice-failures.ts";
+import { isFinal } from "../slice-handoff.mjs";
+import { afterCheck, realFailures, RERUN_LINE, rerunHandoff } from "./slice-failures.ts";
 import { recordRedo } from "./slice-redo.ts";
 import { tempDir } from "../test-temp.mjs";
 
@@ -42,21 +43,17 @@ const LOG = [
   line({ failed: "loops/a.test.mjs", flaky: "loops/a.test.mjs" }), // all flaky
   line({ exit: 124, breach: "silence", failed: "" }), // stopped by a limit
   line({ waited: 600 }), // the load gate gave up
+  line({ waited: 120 }), // the load gate gave up at RISA_LOAD_WAIT below
+  line({ exit: 125, failed: "", step: "", verdict: "fail" }), // a time breach: its tests passed
   line({ reason: "slice fix" }), // not a hand-off check
   line({ failed: "loops/a.test.mjs,loops/b.test.mjs", flaky: "loops/a.test.mjs" }), // one real failure
 ].join("\n");
 
 describe("realFailures", () => {
-  it("counts the worktree's failed hand-off runs, leaving out flaky, stopped and load-gate ones", () => {
-    const real = realFailures(parseLog(LOG).runs, "/x/.loops/t-2", {});
+  it("counts the worktree's failed hand-off runs, leaving out flaky, stopped, load-gate and time-gate ones", () => {
+    const real = realFailures(parseLog(LOG).runs, "/x/.loops/t-2", { RISA_LOAD_WAIT: "120" });
     expect(real).toHaveLength(2);
     expect(real.map((r) => r.failedFiles.length)).toEqual([1, 2]);
-  });
-
-  it("reads the load gate's limit from RISA_LOAD_WAIT", () => {
-    const runs = parseLog(line({ waited: 120 })).runs;
-    expect(realFailures(runs, "t-2", { RISA_LOAD_WAIT: "120" })).toHaveLength(0);
-    expect(realFailures(runs, "t-2", {})).toHaveLength(1);
   });
 });
 
@@ -75,6 +72,8 @@ describe("after-check", () => {
     expect(await afterCheck({ ...one, branch: "slice/t/2", model })).toBeNull();
     const two = setup([line(), line({ waited: 600 }), line()]);
     expect(await afterCheck({ ...two, branch: "slice/t/2", model })).toBe(RERUN_LINE(2));
+    expect(RERUN_LINE(2)).toContain("Hand-off: slice 2");
+    expect(isFinal(`${rerunHandoff(2)}\n\nBuilt nothing new.`, 2)).toBe(true);
   });
 
   it("prints nothing for an opus slice, or a slice whose rerun is recorded", async () => {

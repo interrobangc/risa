@@ -4,13 +4,15 @@
 //
 // A failure is real when it is a `slice hand-off` check of that worktree that failed, and
 // not: every failed test file flaky; stopped by a limit (`breach`: budget or silence); or
-// run after the load gate gave up (`loadWaited` at RISA_LOAD_WAIT, 600 s). A test that
+// run after the load gate gave up (`loadWaited` at RISA_LOAD_WAIT, 600 s); or a time-gate
+// failure (verdict `fail`: its tests passed but it took too long). A test that
 // timed out under load and was recorded as a plain failed file still counts.
 //
 // Exports:
 //   realFailures(runs, worktree, env)  the check log's runs (check-times.mjs parseLog) that
 //       are WORKTREE's real hand-off failures (WORKTREE: its path or its name, the log's
 //       second field). Pure.
+//   rerunHandoff(n)                     the hand-off's first two lines for the rerun
 //   RERUN_LINE                          the line the check runner prints at the second
 //   afterCheck({ worktree, branch, main, log, env, model })  RERUN_LINE when the branch is
 //       a slice branch whose model (MODEL, default slice-session.ts modelOf) is sonnet, no
@@ -20,7 +22,8 @@
 // CLI: node slice-failures.ts after-check <worktree> [--log <file>]   check-run.sh runs it
 //     after a failed `slice hand-off` check; prints afterCheck's line, or nothing. The log:
 //     --log, else RISA_CHECK_LOG, else <main>/.loops/.check-times.log (the main checkout:
-//     RISA_MAIN, else the worktree's repo's first worktree). Never fails.
+//     RISA_MAIN, else the worktree's repo's first worktree). Never fails: an error it can't
+//     judge past is one stderr line, `slice-failures: couldn't judge the rerun: <error>`.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -37,6 +40,7 @@ type Run = {
   failedFiles: string[];
   flakyFiles: string[];
   breach: string;
+  verdict: string;
   loadWaited: number | null;
 };
 
@@ -56,13 +60,17 @@ export function realFailures<R extends Run>(runs: R[], worktree: string, env: En
       r.reason === "slice hand-off" &&
       r.exit !== 0 &&
       !r.breach &&
+      r.verdict !== "fail" &&
       !(r.loadWaited !== null && r.loadWaited >= limit) &&
       !(r.failedFiles.length > 0 && r.failedFiles.every((f) => r.flakyFiles.includes(f))),
   );
 }
 
+/** The hand-off's first two lines for the rerun: the marker alone (slice-handoff.mjs isFinal), then `rerun on opus`. */
+export const rerunHandoff = (n: string | number) => `Hand-off: slice ${n}\nrerun on opus`;
+
 export const RERUN_LINE = (n: string | number) =>
-  `This Sonnet slice failed its check twice: hand off now with "Hand-off: slice ${n} rerun on opus"`;
+  `This Sonnet slice failed its check twice: hand off now with "Hand-off: slice ${n}" alone on the first line and "rerun on opus" on the next`;
 
 /** The rerun line when this check was a Sonnet slice's second real failure, else null. */
 export async function afterCheck({
@@ -97,7 +105,9 @@ function mainCheckout(worktree: string) {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
-  return r.status === 0 ? (r.stdout.split("\n")[0] ?? "").replace(/^worktree /, "") : "";
+  const first = r.status === 0 ? (r.stdout.split("\n")[0] ?? "").replace(/^worktree /, "") : "";
+  if (!first) throw new Error(`no main checkout from ${worktree} (git worktree list exited ${r.status})`);
+  return first;
 }
 
 if (isMain(import.meta.url)) {
@@ -113,13 +123,14 @@ if (isMain(import.meta.url)) {
         (i >= 0 ? rest[i + 1] : undefined) ||
         process.env.RISA_CHECK_LOG ||
         join(main, ".loops", ".check-times.log");
-      const branch = spawnSync("git", ["-C", worktree, "branch", "--show-current"], {
-        encoding: "utf8",
-      }).stdout?.trim();
-      const line = main && branch ? await afterCheck({ worktree, branch, main, log }) : null;
+      const b = spawnSync("git", ["-C", worktree, "branch", "--show-current"], { encoding: "utf8" });
+      if (b.status !== 0) throw new Error(`the branch of ${worktree}: git exited ${b.status}`);
+      const branch = b.stdout.trim();
+      const line = branch ? await afterCheck({ worktree, branch, main, log }) : null;
       if (line) console.log(line);
-    } catch {
-      // the check's exit stands; a rerun line it couldn't judge is left out
+    } catch (e) {
+      // the check's exit stands; the rerun it couldn't judge says so
+      console.error(`slice-failures: couldn't judge the rerun: ${e instanceof Error ? e.message : e}`);
     }
   }
 }
