@@ -19,7 +19,7 @@ arg --beta
 env RISA_MACHINE_CONFIG=
 env RISA_NO_PIN=1
 ===== risa research alpha --beta (exit 0)
-file loops/research.mjs
+file loops/sessions/research.ts
 arg alpha
 arg --beta
 env RISA_MACHINE_CONFIG=
@@ -199,7 +199,7 @@ env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
 ===== risa lander alpha --beta (exit 0)
-file loops/lander.mjs
+file loops/dispatch/lander.ts
 arg alpha
 arg --beta
 env RISA_MACHINE_CONFIG=
@@ -274,7 +274,7 @@ env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
 ===== risa session alpha --beta (exit 0)
-file loops/session-requests.mjs
+file loops/sessions/session-requests.ts
 arg alpha
 arg --beta
 env RISA_MACHINE_CONFIG=
@@ -304,7 +304,7 @@ env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
 ===== risa tend alpha --beta (exit 0)
-file loops/tend.mjs
+file loops/sessions/tend.ts
 arg alpha
 arg --beta
 env RISA_ASKS_DIR=<root>/repo/.loops/.asks

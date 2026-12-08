@@ -1,5 +1,5 @@
 // The lander's wake (fix-lander, PRD _The wake_ and the hand-back of _The steps_): the seam
-// loops/lander.mjs runs. It decides nothing (loops/dispatch/lander-plan.ts `nextSteps` does); it
+// loops/dispatch/lander.ts runs. It decides nothing (loops/dispatch/lander-plan.ts `nextSteps` does); it
 // starts what a step says, and its commands build the `resolve` and `hand-back` steps.
 //
 //   steps.wake                 one `risa job agent --model opus` in the topic's worktree, under

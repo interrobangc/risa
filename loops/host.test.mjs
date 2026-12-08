@@ -24,6 +24,7 @@ import {
   dropsFor,
   hasConversation,
   settingsFor,
+  trustFolder,
   withSettings,
 } from "./host.mjs";
 import { writerArgs } from "./fleet-brief.mjs";
@@ -695,6 +696,21 @@ describe("Claude Code's files", () => {
     expect(settingsFor("hotfix")).toBeNull();
     const bad = lines("prd", { [CONFIG_DIR_VAR]: "rel" });
     expect([bad.status, bad.stderr]).toEqual([2, expect.stringMatching(/absolute/)]);
+  });
+
+  it("says why it couldn't record a folder trusted when the project's config is at fault (RISA-2675)", () => {
+    const main = join(root, "two-configs");
+    mkdirSync(join(main, ".risa"), { recursive: true });
+    writeFileSync(join(main, ".risa", "config.json"), "{}");
+    writeFileSync(join(main, "risa.json"), "{}");
+    const state = join(root, "two-configs.claude.json");
+    writeFileSync(state, JSON.stringify({ userID: "u-1" }));
+    expect(trustFolder(main, { main, state })).toMatch(
+      new RegExp(
+        `^couldn't record .*two-configs trusted in .*two-configs\\.claude\\.json: .*two project configs`,
+      ),
+    );
+    expect(JSON.parse(readFileSync(state, "utf8"))).toEqual({ userID: "u-1" });
   });
 
   it("reads the transcripts and the trusted folders from the folder in use", () => {

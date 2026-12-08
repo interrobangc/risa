@@ -1,4 +1,4 @@
-// The lander's start and the flag (fix-lander slice 7): `lander.mjs start`'s refusals and its
+// The lander's start and the flag (fix-lander slice 7): `lander.ts start`'s refusals and its
 // writes in order, the registry's `lander` flag, and session.sh clearing the mark. All
 // fictional: a bakery project, topic `crust`, machines oven-a and oven-b.
 import {

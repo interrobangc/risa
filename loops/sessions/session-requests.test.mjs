@@ -1,16 +1,16 @@
-// Named backlog sessions on request (session-requests.mjs): the store, the pure
+// Named backlog sessions on request (session-requests.ts): the store, the pure
 // decision and the command, against temporary folders. All text is fictional.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
-import { START_GRACE_MS } from "./dispatch/keep-alive.mjs";
-import { requestStep } from "./dispatch/steps.ts";
-import { listMessages } from "./messages.mjs";
-import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "./notices.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
+import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
+import { requestStep } from "../dispatch/steps.ts";
+import { listMessages } from "../messages.mjs";
+import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../notices.mjs";
 import {
   KEEP_SETTLED_MS,
   backlogRemoteOf,
@@ -22,9 +22,9 @@ import {
   requestNotice,
   settleRequest,
   validName,
-} from "./session-requests.mjs";
-import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
-import { runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
+} from "./session-requests.ts";
+import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -168,8 +168,8 @@ describe("the store", () => {
   const atBarrier = async (/** @type {string} */ task, /** @type {unknown[]} */ inputs) => {
     const go = new Int32Array(new SharedArrayBuffer(4));
     const modules = {
-      requests: new URL("./session-requests.mjs", import.meta.url).href,
-      notices: new URL("./notices.mjs", import.meta.url).href,
+      requests: new URL("./session-requests.ts", import.meta.url).href,
+      notices: new URL("../notices.mjs", import.meta.url).href,
     };
     const code = `
       const { parentPort, workerData } = require("node:worker_threads");
@@ -451,7 +451,7 @@ describe("the open line", () => {
 
 describe("the command", () => {
   const cli = (...args) =>
-    spawnSync("node", [join(HERE, "session-requests.mjs"), ...args], {
+    spawnSync("node", [join(HERE, "session-requests.ts"), ...args], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -546,7 +546,7 @@ describe("the command", () => {
 describe("session wait", () => {
   const sessions = () => join(root, "wait-sessions");
   const wait = (...args) =>
-    runGroup("node", [join(HERE, "session-requests.mjs"), "wait", ...args], {
+    runGroup("node", [join(HERE, "session-requests.ts"), "wait", ...args], {
       encoding: "utf8",
       env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions() },
       limit: 30,

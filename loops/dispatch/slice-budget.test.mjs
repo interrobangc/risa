@@ -1,11 +1,14 @@
 // The slice budget's pure reading (slice-budget.ts): the budget, the full/ok/off state,
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
 // RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 import {
   budgetState,
   isDevServer,
   isMailWait,
+  isMergedSlice,
   liveSlices,
   sayBudget,
   sliceBudget,
@@ -151,6 +154,79 @@ describe("the slice budget", () => {
     const args = { slices, records: slices.map(rec), heartbeats, handedOff: ["e-1", "e-2", "e-3", "e-5"] };
     expect(liveSlices(args)).toEqual(["e-3", "e-4", "e-5"]);
     expect(staleSlices(args)).toEqual([]);
+  });
+
+  // RISA-2577 (reopened): merged headless slices still read live, and the next slices waited
+  // for a slot until each was ended by hand.
+  it("never counts a slice merged into its prd branch live, whatever its session shows", () => {
+    const main = testTempDir("slice-merged-");
+    const git = (cwd, ...args) => {
+      const r = runGroup("git", args, { cwd, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
+    git(main, "init", "-q", "-b", "main");
+    git(main, "config", "user.email", "sample@example.test");
+    git(main, "config", "user.name", "Sample");
+    git(main, "commit", "-q", "--allow-empty", "-m", "chore: start");
+    git(main, "branch", "prd/f");
+    const loops = join(main, ".loops");
+    git(main, "worktree", "add", "-q", join(loops, "f"), "prd/f");
+    for (const n of [1, 2, 3]) {
+      git(main, "worktree", "add", "-q", "-b", `slice/f/${n}`, join(loops, `f-${n}`), "prd/f");
+      if (n < 3) git(join(loops, `f-${n}`), "commit", "-q", "--allow-empty", "-m", `fix: ${n}`);
+    }
+    git(join(loops, "f"), "merge", "-q", "--no-ff", "-m", "merge 1", "slice/f/1");
+    // f-1 merged; f-2 at work with its own commit; f-3 just cut, its tip on prd/f's own line.
+    const slices = ["f-1", "f-2", "f-3"];
+    const merged = slices.filter((name) => isMergedSlice(loops, name).merged);
+    expect(merged).toEqual(["f-1"]);
+    // A slice git can't read is not merged, and says why.
+    git(main, "worktree", "add", "-q", "--detach", join(loops, "g-1"), "prd/f");
+    const broken = isMergedSlice(loops, "g-1");
+    expect(broken.merged).toBe(false);
+    expect(broken.error).toBeTruthy();
+    const records = slices.map((s) => ({
+      name: `slice-${s}`,
+      live: true,
+      record: { headless: "true", pid: 1 },
+    }));
+    const heartbeats = slices.map((s) => ({
+      session: `slice-${s}`,
+      agent: null,
+      stoppedAt: null,
+      running: {},
+    }));
+    const args = { slices, records, heartbeats, merged };
+    expect(liveSlices(args)).toEqual(["f-2", "f-3"]);
+    expect(staleSlices(args)).toEqual(["f-1"]);
+  });
+
+  // RISA-2722: a subagent killed mid-turn never writes its stop, so its heartbeat held a slot for
+  // as long as its orchestrator lived ("8 of 6 live").
+  it("counts an unstopped subagent quiet past the bound, with nothing in the background, as gone", () => {
+    const now = Date.parse("2026-12-08T12:00:00Z");
+    const ago = (min) => new Date(now - min * 60_000).toISOString();
+    const beat = (worktree, extra) => ({
+      session: "prd-f",
+      agent: worktree,
+      worktree,
+      stoppedAt: null,
+      ...extra,
+    });
+    const heartbeats = [
+      beat("f-1", { busyAt: ago(5), running: {} }),
+      beat("f-2", { busyAt: ago(90), lastEnd: ago(80), running: {} }),
+      beat("f-3", { busyAt: ago(90), running: { t: { tool: "Bash", at: ago(2) } } }),
+      beat("f-4", {
+        busyAt: ago(90),
+        running: {},
+        background: { t: { command: "risa job run -- pnpm test" } },
+      }),
+      beat("f-5", { busyAt: ago(90), running: {}, background: { t: { command: "risa messages --wait" } } }),
+    ];
+    const args = { slices: ["f-1", "f-2", "f-3", "f-4", "f-5"], records: [], heartbeats, now };
+    expect(liveSlices(args)).toEqual(["f-1", "f-3", "f-4"]);
+    expect(liveSlices({ ...args, quietMs: 120 * 60_000 })).toEqual(["f-1", "f-2", "f-3", "f-4", "f-5"]);
   });
 
   it("reads a mail wait only bare, after set-up", () => {

@@ -18,7 +18,7 @@ import { createAsk, settleAsk } from "./asks.mjs";
 import { LABEL, plist } from "./dispatch/autostart.ts";
 import { codeHash, codeTarget } from "./dispatch.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { createRequest } from "./session-requests.mjs";
+import { createRequest } from "./sessions/session-requests.ts";
 import { scaledWait } from "./test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 import {

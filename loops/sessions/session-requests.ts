@@ -34,7 +34,7 @@
 // backlog Remote Control name), or just opened and not up yet. With the repo's
 // work switch off (machine.mjs, the dispatcher's facts.work) a pending request
 // is refused, saying so, and nothing opens.
-import { toolCmd } from "./config.mjs";
+import { toolCmd } from "../config.mjs";
 import {
   copyFileSync,
   linkSync,
@@ -46,13 +46,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { isMain } from "./is-main.mjs";
-import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
-import { COORDINATOR } from "./coordinator-live.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
-import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "./dispatch/keep-alive.mjs";
-import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "./notices.mjs";
-import { CLAUDE } from "./host.mjs";
+import { isMain } from "../is-main.mjs";
+import { CAPTAINS, CAPTAIN_SESSION } from "../captain.mjs";
+import { COORDINATOR } from "../coordinator-live.mjs";
+import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
+import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.mjs";
+import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../notices.mjs";
+import { CLAUDE } from "../host.mjs";
 import {
   ancestorClaude,
   claudeName,
@@ -63,7 +63,8 @@ import {
   readRecord,
   readRecords,
   runs,
-} from "./sessions.mjs";
+} from "../sessions.mjs";
+import type { SessionRecord } from "../sessions.mjs";
 
 export const DEFAULT_MAX_BACKLOG_SESSIONS = 4;
 /** The model a requested session runs on unless --model names another (prd.sh's agent_model). */
@@ -71,7 +72,7 @@ export const DEFAULT_REQUEST_MODEL = "opus";
 /** A task's model unless --model names another: a short known run. */
 export const DEFAULT_TASK_MODEL = "sonnet";
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
-export const ROLES = /** @type {const} */ (["researcher", "task"]);
+export const ROLES = ["researcher", "task"] as const;
 /** How long an opened request's session has to be confirmed started, from its openingAt (sessions.mjs's). */
 export { START_CONFIRM_MS };
 /** How often `session wait` reads the request and its session's record. */
@@ -87,45 +88,61 @@ export class RequestError extends Error {}
 
 const USAGE = `usage: ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s]`;
 
-/**
- * @typedef {{ id: string, kind: "backlog", name: string, session: string, remote: string,
- *   role?: "researcher" | "task", model: string,
- *   brief: string | null, from: string | null, requestedAt: string,
- *   state: "pending" | "opened" | "refused" | "failed", why?: string, noticeFailed?: string, doneAt?: string,
- *   openingAt?: string, retried?: number, confirmedAt?: string, tellFailed?: string,
- *   liveToldAt?: string }} SessionRequest
- * @typedef {{ name: string, kind?: string, live: boolean, rotating?: boolean,
- *   rotatingAt?: number | string | null }} RequestSession
- */
+export type SessionRequest = {
+  id: string;
+  kind: "backlog";
+  name: string;
+  session: string;
+  remote: string;
+  role?: "researcher" | "task";
+  model: string;
+  brief: string | null;
+  from: string | null;
+  requestedAt: string;
+  state: "pending" | "opened" | "refused" | "failed";
+  why?: string;
+  noticeFailed?: string;
+  doneAt?: string;
+  openingAt?: string;
+  retried?: number;
+  confirmedAt?: string;
+  tellFailed?: string;
+  liveToldAt?: string;
+};
+export type RequestSession = {
+  name: string;
+  kind?: string;
+  live: boolean;
+  rotating?: boolean;
+  rotatingAt?: number | string | null;
+};
 
-export const validName = (/** @type {unknown} */ name) =>
+export const validName = (name: unknown) =>
   typeof name === "string" && name.length <= MAX_NAME && NAME.test(name);
-export const sessionNameOf = (/** @type {string} */ name) => `backlog-${name}`;
-export const remoteNameOf = (/** @type {string} */ name) => `backlog - ${name}`;
+export const sessionNameOf = (name: string) => `backlog-${name}`;
+export const remoteNameOf = (name: string) => `backlog - ${name}`;
 
-const idOf = (/** @type {{ id: string }} */ r) => Number(r.id.slice(1));
-const tmpName = (/** @type {string} */ dir) =>
-  join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
-const gone = (/** @type {string} */ file) => {
+const idOf = (r: { id: string }) => Number(r.id.slice(1));
+const tmpName = (dir: string) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+const gone = (file: string) => {
   try {
     unlinkSync(file);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
 };
-const fileNames = (/** @type {string} */ dir) => {
+const fileNames = (dir: string) => {
   try {
     return readdirSync(dir);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return [];
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw e;
   }
 };
 
 /** Every readable request, oldest first. Writes nothing, so a dry run can use it. */
-export function readRequests(/** @type {string} */ dir) {
-  /** @type {SessionRequest[]} */
-  const out = [];
+export function readRequests(dir: string) {
+  const out: SessionRequest[] = [];
   for (const f of fileNames(dir)) {
     if (!ID_FILE.test(f)) continue;
     try {
@@ -138,7 +155,7 @@ export function readRequests(/** @type {string} */ dir) {
 }
 
 /** Deletes requests settled over KEEP_SETTLED_MS ago, and their briefs. */
-function prune(/** @type {string} */ dir, /** @type {number} */ now) {
+function prune(dir: string, now: number) {
   for (const r of readRequests(dir)) {
     if (r.state === "pending" || !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS)) continue;
     if (r.brief) gone(r.brief);
@@ -149,18 +166,28 @@ function prune(/** @type {string} */ dir, /** @type {number} */ now) {
 /**
  * Files a request; returns it. The brief is copied in before the request
  * appears, so the dispatcher never sees a request whose brief isn't there yet.
- * @param {string} dir
- * @param {{ name: string, role?: string | null, brief?: string | null, model?: string | null,
- *   from?: string | null, now?: number }} request
  */
 export function createRequest(
-  dir,
-  { name, role = null, brief = null, model = null, from = null, now = Date.now() },
+  dir: string,
+  {
+    name,
+    role = null,
+    brief = null,
+    model = null,
+    from = null,
+    now = Date.now(),
+  }: {
+    name: string;
+    role?: string | null;
+    brief?: string | null;
+    model?: string | null;
+    from?: string | null;
+    now?: number;
+  },
 ) {
   if (!validName(name))
     throw new RequestError(`a session name is lowercase words and dashes, ${MAX_NAME} characters at most`);
-  if (role && !ROLES.includes(/** @type {any} */ (role)))
-    throw new RequestError(`not a role: ${role}. ${USAGE}`);
+  if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}. ${USAGE}`);
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
   mkdirSync(dir, { recursive: true });
@@ -176,14 +203,13 @@ export function createRequest(
   });
   let n = Math.max(readSeq(dir), ...numbers) + 1;
   for (;;) {
-    /** @type {SessionRequest} */
-    const record = {
+    const record: SessionRequest = {
       id: `r${n}`,
       kind: "backlog",
       name,
       session: sessionNameOf(name),
       remote: remoteNameOf(name),
-      ...(role ? { role: /** @type {"researcher" | "task"} */ (role) } : {}),
+      ...(role ? { role: role as "researcher" | "task" } : {}),
       model: model || (role === "task" ? DEFAULT_TASK_MODEL : DEFAULT_REQUEST_MODEL),
       brief: stored,
       from: from || null,
@@ -195,7 +221,7 @@ export function createRequest(
     try {
       linkSync(tmp, join(dir, `${record.id}.json`));
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       n++;
       continue;
     } finally {
@@ -207,14 +233,14 @@ export function createRequest(
 }
 
 /** Writes a request's next form, atomically. */
-function writeRequest(/** @type {string} */ dir, /** @type {string} */ file, /** @type {object} */ next) {
+function writeRequest(dir: string, file: string, next: object) {
   const tmp = tmpName(dir);
   writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
   renameSync(tmp, file);
 }
 
 /** Stamps a request's openingAt (now), atomically: before the opener runs, so its session's start can be told from an earlier one. */
-export function stampRequest(/** @type {string} */ dir, /** @type {string} */ id, now = Date.now()) {
+export function stampRequest(dir: string, id: string, now = Date.now()) {
   const file = join(dir, `${id}.json`);
   const next = { ...JSON.parse(readFileSync(file, "utf8")), openingAt: new Date(now).toISOString() };
   writeRequest(dir, file, next);
@@ -223,14 +249,14 @@ export function stampRequest(/** @type {string} */ dir, /** @type {string} */ id
 
 /** Settles a request as opened, refused or failed, atomically. */
 export function settleRequest(
-  /** @type {string} */ dir,
-  /** @type {string} */ id,
-  /** @type {{ state: "opened" | "refused" | "failed", why?: string, noticeFailed?: string, now?: number }} */ {
+  dir: string,
+  id: string,
+  {
     state,
     why,
     noticeFailed,
     now = Date.now(),
-  },
+  }: { state: "opened" | "refused" | "failed"; why?: string; noticeFailed?: string; now?: number },
 ) {
   const file = join(dir, `${id}.json`);
   const current = JSON.parse(readFileSync(file, "utf8"));
@@ -247,11 +273,7 @@ export function settleRequest(
 }
 
 /** Adds FIELDS to a request's file, atomically, leaving its state alone. */
-export function markRequest(
-  /** @type {string} */ dir,
-  /** @type {string} */ id,
-  /** @type {{ tellFailed?: string, liveToldAt?: string }} */ fields,
-) {
+export function markRequest(dir: string, id: string, fields: { tellFailed?: string; liveToldAt?: string }) {
   const file = join(dir, `${id}.json`);
   const next = { ...JSON.parse(readFileSync(file, "utf8")), ...fields };
   writeRequest(dir, file, next);
@@ -259,10 +281,10 @@ export function markRequest(
 }
 
 /** Whether a request's outcomes go to the coordinator's mailbox too: it filed it. */
-export const fromCoordinator = (/** @type {SessionRequest} */ r) => r.from === COORDINATOR;
+export const fromCoordinator = (r: SessionRequest) => r.from === COORDINATOR;
 
 /** The command that files R again. */
-export const retryCommand = (/** @type {SessionRequest} */ r) =>
+export const retryCommand = (r: SessionRequest) =>
   `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.brief ? " --brief <file>" : ""}${r.model !== (r.role === "task" ? DEFAULT_TASK_MODEL : DEFAULT_REQUEST_MODEL) ? ` --model ${r.model}` : ""}`;
 
 /**
@@ -271,8 +293,8 @@ export const retryCommand = (/** @type {SessionRequest} */ r) =>
  * Names the id, the session, why and what clears it.
  */
 export function coordinatorText(
-  /** @type {SessionRequest} */ r,
-  /** @type {{ outcome: "refused" | "failed" | "up", why?: string }} */ { outcome, why },
+  r: SessionRequest,
+  { outcome, why }: { outcome: "refused" | "failed" | "up"; why?: string },
 ) {
   if (outcome === "up")
     return `Session request ${r.id} came up after all: ${r.session} is live; don't open it again.`;
@@ -288,7 +310,7 @@ export function coordinatorText(
  * The session name behind a claude process's backlog Remote Control name, or
  * null. A captain's name (captain.mjs) is the main session's: `backlog`.
  */
-export function backlogRemoteOf(/** @type {string} */ args, /** @type {string} */ claude = CLAUDE) {
+export function backlogRemoteOf(args: string, claude: string = CLAUDE) {
   if (!runs(args, claude)) return null;
   if (
     CAPTAINS.some((c) =>
@@ -304,17 +326,20 @@ export function backlogRemoteOf(/** @type {string} */ args, /** @type {string} *
 }
 
 /** How many sessions hold each backlog name: a name's records and its processes are the same sessions. */
-function liveBacklog(
-  /** @type {{ sessions: RequestSession[], processes: string[], starting: string[], now: number, claude: string }} */ {
-    sessions,
-    processes,
-    starting,
-    now,
-    claude,
-  },
-) {
-  /** @type {Map<string, number>} */
-  const held = new Map();
+function liveBacklog({
+  sessions,
+  processes,
+  starting,
+  now,
+  claude,
+}: {
+  sessions: RequestSession[];
+  processes: string[];
+  starting: string[];
+  now: number;
+  claude: string;
+}) {
+  const held: Map<string, number> = new Map();
   for (const s of sessions) {
     if (s.kind !== "backlog") continue;
     const at = typeof s.rotatingAt === "string" ? Date.parse(s.rotatingAt) : s.rotatingAt;
@@ -322,8 +347,7 @@ function liveBacklog(
       s.rotating && (typeof at !== "number" || Number.isNaN(at) || now - at < ROTATING_GRACE_MS);
     if (s.live || rotating) held.set(s.name, 1);
   }
-  /** @type {Map<string, number>} */
-  const running = new Map();
+  const running: Map<string, number> = new Map();
   for (const args of processes) {
     const name = backlogRemoteOf(args, claude);
     if (name) running.set(name, (running.get(name) ?? 0) + 1);
@@ -335,12 +359,7 @@ function liveBacklog(
 
 /**
  * What this tick does with the oldest pending request.
- * @param {{ requests?: SessionRequest[], sessions?: RequestSession[], processes?: string[] | null,
- *   starting?: string[], paused?: boolean, max?: number, now: number, claude?: string,
- *   work?: { on: boolean, why: string } | null }} facts
- *   starting: backlog sessions opened moments ago that aren't up yet; work: the repo's work switch
- * @returns {{ action: "none", why: string } | { action: "open", request: SessionRequest, why: string }
- *   | { action: "refuse", request: SessionRequest, why: string }}
+ * @param facts starting: backlog sessions opened moments ago that aren't up yet; work: the repo's work switch
  */
 export function requestDecision({
   requests = [],
@@ -352,7 +371,20 @@ export function requestDecision({
   now,
   claude = CLAUDE,
   work = null,
-}) {
+}: {
+  requests?: SessionRequest[];
+  sessions?: RequestSession[];
+  processes?: string[] | null;
+  starting?: string[];
+  paused?: boolean;
+  max?: number;
+  now: number;
+  claude?: string;
+  work?: { on: boolean; why: string } | null;
+}):
+  | { action: "none"; why: string }
+  | { action: "open"; request: SessionRequest; why: string }
+  | { action: "refuse"; request: SessionRequest; why: string } {
   const pending = requests.filter((r) => r.state === "pending");
   if (!pending.length) return { action: "none", why: "no pending request" };
   const workOff = workOffWhy(work);
@@ -378,14 +410,17 @@ export function requestDecision({
  * brief, never the session; a task's has no fallback (its brief is its steps),
  * so a bad one fails the prompt, never opening a task without them.
  */
-export function requestLine(
-  /** @type {{ request: SessionRequest, main: string, wrapper: string, sh: (s: string) => string }} */ {
-    request: r,
-    main,
-    wrapper,
-    sh,
-  },
-) {
+export function requestLine({
+  request: r,
+  main,
+  wrapper,
+  sh,
+}: {
+  request: SessionRequest;
+  main: string;
+  wrapper: string;
+  sh: (s: string) => string;
+}) {
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const script = sh(join(dirname(wrapper), "prompt.sh"));
   const plain = r.role ? `${script} ${r.role} ${sh(r.name)}` : `${script} backlog`;
@@ -400,8 +435,7 @@ export function requestLine(
 }
 
 /** `s` in at most `n` characters, its end cut to an ellipsis. */
-const clip = (/** @type {string} */ s, /** @type {number} */ n) =>
-  s.length <= n ? s : `${s.slice(0, Math.max(0, n - 1))}…`;
+const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(0, n - 1))}…`);
 
 /**
  * The notice for the requester: one line within the board's MAX_TEXT. The id
@@ -409,12 +443,11 @@ const clip = (/** @type {string} */ s, /** @type {number} */ n) =>
  * requester, the remote name, why) are cut, the longest first, to an ellipsis.
  */
 export function requestNotice(
-  /** @type {SessionRequest} */ r,
-  /** @type {{ opened: boolean, failed?: boolean, why?: string }} */ { opened, failed = false, why },
+  r: SessionRequest,
+  { opened, failed = false, why }: { opened: boolean; failed?: boolean; why?: string },
 ) {
-  /** @type {string[]} */
-  const parts = (opened ? [r.from, r.remote] : [r.from, r.remote, why]).map((p) => oneLine(p));
-  const text = (/** @type {string[]} */ [from, remote, reason]) => {
+  const parts: string[] = (opened ? [r.from, r.remote] : [r.from, r.remote, why]).map((p) => oneLine(p));
+  const text = ([from, remote, reason]: string[]) => {
     const to = from ? ` (for ${from})` : "";
     return opened
       ? `request ${r.id}${to}: opened \`${remote}\``
@@ -430,7 +463,7 @@ export function requestNotice(
 }
 
 /** `status`'s part: the pending requests under a heading, or "". */
-export function pendingPart(/** @type {string} */ dir) {
+export function pendingPart(dir: string) {
   const pending = readRequests(dir).filter((r) => r.state === "pending");
   if (!pending.length) return "";
   return [
@@ -440,25 +473,27 @@ export function pendingPart(/** @type {string} */ dir) {
   ].join("\n");
 }
 
-const listLine = (/** @type {SessionRequest} */ r) =>
+const listLine = (r: SessionRequest) =>
   `${r.id}  ${r.state}  ${r.remote}  from ${r.from ?? "-"}, ${r.requestedAt}${r.why ? `: ${r.why}` : ""}` +
   (r.noticeFailed ? ` (its notice failed: ${r.noticeFailed})` : "") +
   (r.tellFailed ? ` (its coordinator message failed: ${r.tellFailed})` : "");
 
 /** A stamp's whole second: session records stamp theirs to the second. */
-const secondOf = (/** @type {string | undefined} */ at) => Math.floor(Date.parse(at ?? "") / 1000);
+const secondOf = (at: string | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
 
 /** How long a session's record must live to confirm its start (or end with exit 0 sooner). */
 export const CONFIRM_LIVED_MS = 60_000;
 /** Past this from openingAt a no-record miss is never reopened: the watch ran late. */
 export const WATCH_LATE_MS = 15 * 60_000;
 
-/**
- * @typedef {{ name: string, record: import("./sessions.mjs").SessionRecord, live: boolean }} WatchRecord
- * @typedef {{ name: string, pid: number, started: string, live: boolean }} WatchClaim
- *   a start claim as written (sessions.mjs readPending), live while its wrapper is
- * @typedef {{ action: "confirm" | "wait" | "retry" | "fail", request: SessionRequest, why: string }} WatchDecision
- */
+export type WatchRecord = { name: string; record: SessionRecord; live: boolean };
+/** A start claim as written (sessions.mjs readPending), live while its wrapper is. */
+export type WatchClaim = { name: string; pid: number; started: string; live: boolean };
+export type WatchDecision = {
+  action: "confirm" | "wait" | "retry" | "fail";
+  request: SessionRequest;
+  why: string;
+};
 
 /**
  * The start watch, pure: per opened request with openingAt and no confirmedAt (a
@@ -473,18 +508,25 @@ export const WATCH_LATE_MS = 15 * 60_000;
  * retry: nothing past WATCH_LATE_MS (the watch ran late), a claim whose wrapper
  * died with no record, or one held past START_CONFIRM_MS from the claim (its
  * wrapper is left running).
- * @param {{ requests?: SessionRequest[], sessions?: WatchRecord[], claims?: WatchClaim[], now: number }} facts
- * @returns {WatchDecision[]}
  */
-export function watchDecision({ requests = [], sessions = [], claims = [], now }) {
-  /** @type {WatchDecision[]} */
-  const out = [];
+export function watchDecision({
+  requests = [],
+  sessions = [],
+  claims = [],
+  now,
+}: {
+  requests?: SessionRequest[];
+  sessions?: WatchRecord[];
+  claims?: WatchClaim[];
+  now: number;
+}): WatchDecision[] {
+  const out: WatchDecision[] = [];
   for (const request of requests) {
     if (request.state !== "opened" || !request.openingAt || request.confirmedAt) continue;
     const since = secondOf(request.openingAt);
     if (Number.isNaN(since)) continue;
     const at = since * 1000;
-    const miss = (/** @type {string} */ why) =>
+    const miss = (why: string) =>
       out.push(
         request.retried
           ? { action: "fail", request, why: `no session confirmed within 3 minutes, twice: ${why}` }
@@ -540,18 +582,13 @@ export function watchDecision({ requests = [], sessions = [], claims = [], now }
  * confirmedAt; retry puts it back to pending with retried 1 (the request step
  * reopens it); fail settles it failed with why. A wait writes nothing. Returns
  * the decisions written.
- * @param {string} dir
- * @param {WatchDecision[]} decisions
- * @param {number} now
  */
-export function applyWatch(dir, decisions, now = Date.now()) {
-  /** @type {WatchDecision[]} */
-  const done = [];
+export function applyWatch(dir: string, decisions: WatchDecision[], now: number = Date.now()) {
+  const done: WatchDecision[] = [];
   for (const d of decisions) {
     if (d.action === "wait") continue;
     const file = join(dir, `${d.request.id}.json`);
-    /** @type {SessionRequest} */
-    let current;
+    let current: SessionRequest;
     try {
       current = JSON.parse(readFileSync(file, "utf8"));
     } catch {
@@ -580,12 +617,14 @@ export function applyWatch(dir, decisions, now = Date.now()) {
  * confirmed only by the start watch's confirmedAt. An older file is not watched:
  * its session's record started at or after its doneAt and live, or ended with
  * exit 0, confirms it; such a record that ended otherwise fails it.
- * @param {SessionRequest} r
- * @param {import("./sessions.mjs").SessionRecord | null} record the session's record
- * @param {boolean} live whether that record is live (sessions.mjs isLive)
- * @returns {{ code: 0 | 1, line: string } | null}
+ * @param record the session's record
+ * @param live whether that record is live (sessions.mjs isLive)
  */
-export function waitOutcome(r, record, live) {
+export function waitOutcome(
+  r: SessionRequest,
+  record: SessionRecord | null,
+  live: boolean,
+): { code: 0 | 1; line: string } | null {
   if (r.state === "refused" || r.state === "failed")
     return { code: 1, line: `${r.state}: ${r.why ?? "no reason given"}` };
   if (r.state !== "opened") return null;
@@ -601,7 +640,7 @@ export function waitOutcome(r, record, live) {
 }
 
 /** `session wait <rN> [--timeout s]`: polls until waitOutcome says, or the timeout (exit 2, `waiting`). */
-async function waitFor(/** @type {string} */ dir, /** @type {string[]} */ args) {
+async function waitFor(dir: string, args: string[]) {
   const usage = `usage: ${toolCmd.prd} session wait <rN> [--timeout s]`;
   const [id, ...opts] = args;
   if (!id || !/^r\d+$/.test(id)) throw new RequestError(usage);
@@ -615,17 +654,15 @@ async function waitFor(/** @type {string} */ dir, /** @type {string[]} */ args) 
   const file = join(dir, `${id}.json`);
   const end = Date.now() + timeout;
   for (;;) {
-    /** @type {SessionRequest} */
-    let r;
+    let r: SessionRequest;
     try {
       r = JSON.parse(readFileSync(file, "utf8"));
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT")
-        throw new RequestError(`no request ${id}`);
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new RequestError(`no request ${id}`);
       throw e;
     }
     const record = r.state === "opened" && !r.openingAt ? readRecord(sessionsDir, r.session) : null;
-    const live = Boolean(record?.pid && isLive(record, processOf(/** @type {number} */ (record.pid))));
+    const live = Boolean(record?.pid && isLive(record, processOf(record.pid as number)));
     const outcome = waitOutcome(r, record, live);
     if (outcome) {
       console.log(outcome.line);
@@ -640,7 +677,7 @@ async function waitFor(/** @type {string} */ dir, /** @type {string[]} */ args) 
 }
 
 /** The live session record of the calling shell's ancestor claude, by name, or null. */
-function callerName(/** @type {string | undefined} */ sessionsDir) {
+function callerName(sessionsDir: string | undefined) {
   if (!sessionsDir) return null;
   try {
     const pid = ancestorClaude(process.pid, processTable(), claudeName());
@@ -654,7 +691,7 @@ function callerName(/** @type {string | undefined} */ sessionsDir) {
   }
 }
 
-async function cli(/** @type {string[]} */ argv) {
+async function cli(argv: string[]) {
   const dir = process.env.RISA_REQUESTS_DIR;
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
   const [cmd, ...rest] = argv;
@@ -675,7 +712,7 @@ async function cli(/** @type {string[]} */ argv) {
   }
   if (cmd !== "request") throw new RequestError(USAGE);
   const [kind, name, ...opts] = rest;
-  if (kind !== "backlog" && !ROLES.includes(/** @type {any} */ (kind)))
+  if (kind !== "backlog" && !ROLES.includes(kind as any))
     throw new RequestError(`only backlog, researcher and task sessions can be requested. ${USAGE}`);
   if (!name || name.startsWith("-")) throw new RequestError(USAGE);
   let brief = null;
@@ -690,7 +727,7 @@ async function cli(/** @type {string[]} */ argv) {
   if (!validName(name))
     throw new RequestError(`a session name is lowercase words and dashes, ${MAX_NAME} characters at most`);
   if (brief) {
-    const { briefProblem } = await import("./rotate.mjs");
+    const { briefProblem } = await import("./rotate.ts");
     const why = briefProblem(brief);
     if (why) throw new RequestError(why);
   }

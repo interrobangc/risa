@@ -55,7 +55,9 @@
 // running job or wait of its own, is state `handoff-missing`, action restart with
 // `--continue` (whose brief verifies the committed work and writes the hand-off), ahead
 // of stopped and unknown; one already restarted goes to the skeptic. With its session
-// live it reads as before.
+// live it reads as before. A headless slice whose session is gone (record ended, or its
+// host gone) with no final hand-off of HEAD is one too, with no check record needed, with
+// or without commits (RISA-2752, RISA-2417): it no longer reads stopped with no action.
 //
 // Never acted on: a worker running a command or holding or queuing for a lease;
 // a slice _Status_ marks handed off or merged; a stopped or unknown agent (shown
@@ -106,6 +108,7 @@ import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "./workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { liveJobs } from "./dispatch/dispatch-stuck.ts";
+import { readBranchMerged } from "./sessions/slice-merged.ts";
 import { branchKinds, toolCmd } from "./config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
@@ -244,10 +247,12 @@ export function watchFacts({
     const gone = f.headless
       ? !f.headless.live
       : agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length);
+    // A headless session that ended with no final hand-off of HEAD is one too, checked or not
+    // (RISA-2752, RISA-2417): its record's stop alone woke no one.
+    const checked = head !== null && checks[n]?.checked === head;
     const handoffMissing =
-      head !== null &&
-      checks[n]?.checked === head &&
-      !(h?.final === true && h.head === head) &&
+      (checked || Boolean(f.headless)) &&
+      !(h?.final === true && (head === null || h.head === head)) &&
       gone &&
       !job &&
       !wait &&
@@ -266,6 +271,7 @@ export function watchFacts({
       handoffMissing: handoffMissing
         ? {
             head,
+            checked,
             restart: f.headless
               ? `${toolCmd.prd} slice ${topic} ${n} --restart`
               : `${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
@@ -340,7 +346,9 @@ export function decide({
       s = {
         state: "handoff-missing",
         since: null,
-        reason: `handoff missing: its check passed on ${String(w.handoffMissing.head).slice(0, 7)}, no hand-off of it, and its session is gone`,
+        reason: w.handoffMissing.checked
+          ? `handoff missing: its check passed on ${String(w.handoffMissing.head).slice(0, 7)}, no hand-off of it, and its session is gone`
+          : "handoff missing: its headless session ended with no hand-off",
       };
     else if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
     else if (w.stopped) s = { state: "stopped", since: last, reason: "its stop is recorded" };
@@ -683,27 +691,11 @@ function mergedInto(/** @type {string} */ dir, /** @type {string} */ head, /** @
 }
 
 /**
- * Whether DIR's HEAD is a second-or-later parent of a merge commit on the topic's PRD
- * branch's first-parent chain: the slice's branch merged (a fresh branch, only an ancestor,
- * isn't, nor is one whose tip a sync merge inside another merged slice names). False on any error.
+ * Whether DIR's HEAD is merged into the topic's PRD branch (sessions/slice-merged.ts, the
+ * reading the slice budget shares). False on any error.
  */
 export function branchMergedInto(/** @type {string} */ dir, /** @type {string} */ topic) {
-  try {
-    const git = (/** @type {string[]} */ args) =>
-      execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const head = git(["rev-parse", "HEAD"]).trim();
-    const merges = git([
-      "rev-list",
-      "--first-parent",
-      "--merges",
-      "--parents",
-      branchKinds().branch("prd", topic),
-      "^HEAD",
-    ]);
-    return merges.split("\n").some((l) => l.split(" ").slice(2).includes(head));
-  } catch {
-    return false;
-  }
+  return readBranchMerged(dir, branchKinds().branch("prd", topic)).merged;
 }
 
 /**

@@ -21,7 +21,7 @@ import { loadConfig } from "./config.mjs";
 import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.mjs";
 import { label, personaFor, poolOf, shortLabel } from "./flavor.mjs";
 import { hasRemoteControl, remoteNamesOf } from "./dispatch/keep-alive.mjs";
-import { backlogRemoteOf } from "./session-requests.mjs";
+import { backlogRemoteOf } from "./sessions/session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { copyLoops } from "./test-loops-files.mjs";

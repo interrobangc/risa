@@ -1,7 +1,7 @@
 // The dispatcher and the lander (fix-lander slice 8, RISA-2064): rule 2's lander cases in the
 // pick, the opener's fresh start for a marked record, the lander tick's session mark by marker,
 // and the dispatcher's lander tick (after the job tick; never paused, never in the outage tick;
-// a failure or a timeout one line) on dispatch-fixture.mjs's repo, with a stand-in lander.mjs
+// a failure or a timeout one line) on dispatch-fixture.mjs's repo, with a stand-in lander.ts
 // and, for a wave stepped after `risa lander start`, the real one on a PGlite hub. All
 // fictional: a bakery project, topic `crust`, machine oven-a.
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -32,7 +32,7 @@ import { HubDown, connect, migrate } from "../hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import { commands as startCommands } from "./lander-start.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
-import { tickAll } from "../lander.mjs";
+import { tickAll } from "./lander.ts";
 import { chooseCommand } from "../open-session.mjs";
 import { readRecord, writeRecord } from "../sessions.mjs";
 import { ROOT } from "../test-backlog-files.mjs";
@@ -325,7 +325,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => removeTemp(hubRoot));
 
-// A stand-in lander.mjs: records its arguments, prints a line, exits STUB_LANDER_EXIT, sleeps
+// A stand-in lander.ts: records its arguments, prints a line, exits STUB_LANDER_EXIT, sleeps
 // STUB_LANDER_SLEEP seconds first.
 const LANDER_STUB = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/lander.calls", process.argv.slice(2).join(" ") + "\\n");
@@ -337,8 +337,8 @@ setTimeout(() => {
   process.exit(exit);
 }, sleep * 1000);
 `;
-const useStub = () => writeFileSync(scripts("lander.mjs"), LANDER_STUB);
-const useReal = () => cpSync(join(HERE, "lander.mjs"), scripts("lander.mjs"));
+const useStub = () => writeFileSync(scripts("dispatch/lander.ts"), LANDER_STUB);
+const useReal = () => cpSync(join(HERE, "dispatch", "lander.ts"), scripts("dispatch/lander.ts"));
 
 /** @type {NodeJS.ProcessEnv} */
 let saved;

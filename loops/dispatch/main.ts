@@ -50,7 +50,7 @@
 //     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
 //     closed: keep-alive.mjs keptKinds), through the opener when none is live, or its
 //     own question after three quick deaths (an end after `risa bye` is none). RISA_KEEP_SESSIONS=off;
-//   - session requests (session-requests.mjs), after the keep-alive and before
+//   - session requests (sessions/session-requests.ts), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
 //   - ask: a reopen question filed with `ask` (session "dispatch"),
@@ -121,7 +121,7 @@
 // while draining or limited), another lost one reported once. Each line it prints is logged
 // as `jobs: <line>`; a failure is one line, and the tick carries on.
 //
-// Right after it, the lander tick (fix-lander): `node lander.mjs tick --drain <state>` of this
+// Right after it, the lander tick (fix-lander): `node dispatch/lander.ts tick --drain <state>` of this
 // release, never on a paused tick nor in the outage tick, with 90 seconds of its own; each line
 // logged as `lander: <line>`, a failure or a timeout one line. With no lander marker and no
 // session record marked `running` it prints nothing. A lander topic's orchestrator marked

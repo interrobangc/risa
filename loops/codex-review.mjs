@@ -31,7 +31,8 @@
 // every file changed since matches it: a Status commit after the approval
 // (docsRefusal). With --docs, a commit changing only ci/test-times.json (a
 // durations refresh) carries like docs too (RISA-2427), and so does one changing
-// docs/context-map.json, a merge's conflict there resolved included (RISA-2711).
+// docs/context-map.json, a merge's conflict there resolved included (RISA-2711),
+// when the trunk has one (mapOn: only Risa's own, RISA-2763).
 // Otherwise it is stale
 // (or waiting) as before.
 //
@@ -287,9 +288,11 @@ export function verdict(json) {
 export const TEST_TIMES = "ci/test-times.json";
 
 /**
- * Risa's map of its contexts: never a hot file (the user, p202: `pnpm check` catches a bad
- * merge), so a commit or sync merge changing it carries a review like docs, a conflict
- * in it resolved included (RISA-2711).
+ * Risa's map of its contexts (context-map.mjs's MAP_PATH, the one the context check reads; not
+ * imported: land's tests stub context-map.mjs as the check):
+ * never a hot file (the user, p202: `pnpm check` catches a bad merge), so a commit or sync
+ * merge changing it carries a review like docs, a conflict in it resolved included
+ * (RISA-2711), in a project whose trunk has one (mapOn, RISA-2763).
  */
 export const CONTEXT_MAP = "docs/context-map.json";
 
@@ -298,8 +301,21 @@ export const CARRIED_FILES = Object.freeze([TEST_TIMES, CONTEXT_MAP]);
 
 const exact = (file) => `^${file.replace(/[.]/g, "\\.")}$`;
 
-/** A docs rule (a RegExp source) widened to CARRIED_FILES, which aren't docs elsewhere. */
-export const withTestTimes = (docs) => `(?:${docs})|${CARRIED_FILES.map(exact).join("|")}`;
+/** A docs rule (a RegExp source) widened to CARRIED_FILES (without MAP, only TEST_TIMES), which aren't docs elsewhere. */
+export const withTestTimes = (docs, map = true) =>
+  `(?:${docs})|${CARRIED_FILES.filter((f) => map || f !== CONTEXT_MAP)
+    .map(exact)
+    .join("|")}`;
+
+/** Whether TRUNK in REPO has a context map: a project without one doesn't carry a change to it (RISA-2763). */
+export function mapOn(repo, trunk) {
+  try {
+    execFileSync("git", ["-C", repo, "cat-file", "-e", `${trunk}:${CONTEXT_MAP}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const short = (sha) => (sha ? sha.slice(0, 7) : "none");
 
@@ -459,8 +475,9 @@ function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false, li
   const some = (files) => `${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
   try {
     const rule = docs ? new RegExp(docs) : null;
-    const code = (file) => !rule?.test(file);
-    const free = new Set(rule?.test(CONTEXT_MAP) ? [CONTEXT_MAP] : []);
+    const mapped = mapOn(repo, trunk);
+    const code = (file) => !rule?.test(file) || (file === CONTEXT_MAP && !mapped);
+    const free = new Set(mapped && rule?.test(CONTEXT_MAP) ? [CONTEXT_MAP] : []);
     const noteMap = (files) => {
       if (free.size && files.includes(CONTEXT_MAP)) counts.map = true;
     };
@@ -573,9 +590,9 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
  */
 export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   const v = verdict(json);
-  // A commit changing only ci/test-times.json (a durations refresh) or the context map carries like docs.
-  const docs = docsOnly && withTestTimes(docsOnly);
   if (!repo || !trunk || !["stale", "waiting", "out-of-credits"].includes(v.state)) return v;
+  // A commit changing only ci/test-times.json (a durations refresh) or the trunk's context map carries like docs.
+  const docs = docsOnly && withTestTimes(docsOnly, mapOn(repo, trunk));
   if (!v.reviewedSha || v.reviewedSha === v.headSha) return v;
   if (openFindings(pullRequestOf(json)).length) return v;
   const unread = unreadPages(pullRequestOf(json));
