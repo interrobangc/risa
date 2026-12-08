@@ -92,6 +92,29 @@ describe("a hotfix session's message and its reply", () => {
     expect(listMessages(box)[0].shownTo).toMatchObject([{ session: "hotfix-x" }]);
   });
 
+  it("names the hotfix by its RISA_SESSION_PID once its worktree is removed, and the reply reaches its folder", () => {
+    const p = project();
+    const r0 = runGroup("git", ["-C", p.main, "worktree", "remove", "--force", p.worktree], { env: p.env });
+    expect(r0.status).toBe(0);
+    const sent = p.cli(p.main, ["message", "sample", "landed; worktree removed"], {
+      RISA_SESSION_PID: String(process.pid),
+    });
+    expect(sent.stderr).toBe("");
+    expect(sent.status).toBe(0);
+    const [m] = listMessages(ownMailbox(p.main, p.env));
+    expect(m.from.session).toBe("hotfix-x");
+
+    const r = p.cli(p.main, ["message", "--reply", m.id, "go ahead and bye"], {
+      RISA_SESSION_NAME: "coordinator",
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(listMessages(sessionMailbox(p.main, "hotfix-x", p.env))).toMatchObject([
+      { session: "hotfix-x", inReplyTo: m.id, text: "go ahead and bye" },
+    ]);
+    expect(listMessages(backlogMailbox(p.main))).toEqual([]);
+  });
+
   it("refuses a reply to an own-project message with no sending session, filing nothing", () => {
     const p = project();
     const own = ownMailbox(p.main, p.env);

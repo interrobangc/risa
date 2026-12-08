@@ -25,7 +25,7 @@
 //     (plan order; a bare name matches a path it ends, and either way round),
 //     with every symbol in it. A symbol missing from an existing file passes
 //     when an earlier unmerged slice's body backticks its name (that slice
-//     likely adds it). Gitignored paths, placeholders (`<topic>`, `*`), words
+//     likely adds it). Placeholders (`<topic>`, `*`), words
 //     with spaces and bare dotfile names (`.claude.json`: a home or machine
 //     file as often as the repo's) are not anchors, nor is a word after a
 //     comma beside a path ("`package.json` version, `pid`"), nor one after a
@@ -58,15 +58,18 @@
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
 //     files, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
+//     A path the repo's .gitignore ignores (it or a folder it is under, past a
+//     symlink too: a generated `.risa-types/x.mjs`) is not checked against
+//     <ref>: it prints as "ignored, not checked", one line a slice (RISA-2730).
 //     Prints only the misses (a slice's missing paths on one line, a file's
-//     missing symbols on one), the warnings (each text once, naming every slice
+//     missing symbols on one), the ignored paths, the warnings (each text once, naming every slice
 //     it holds for) and one summary line, never a line per anchor found: exit 0
 //     with or without misses (it never stops a PRD start), 1 on a fields error
 //     (after the anchor lines; the plan `check-plan --plan` refuses), 2 on a
 //     usage error.
 //
 // Pure parts (codeSpans, anchorsOf, mergedSlices, checkAnchors, warningLines,
-// missLines, summaryLine) take text and a view of the base's files; the CLI
+// missLines, ignoredLines, summaryLine) take text and a view of the base's files; the CLI
 // reads the plan and asks git (the base's files and, once, its commit subjects;
 // a git failure leaves just the tables).
 import { execFileSync, spawnSync } from "node:child_process";
@@ -243,7 +246,7 @@ export { mergedSlices };
  *           grep?(word) → boolean (the word anywhere in the tree; without it, no loose check) }
  *   subjects, topic: the base's commit subjects and the plan's topic (mergedSlices)
  * → { checked: number[], misses: [{ slice, kind: "path" | "symbol", path, symbol? }],
- *     warnings: [{ slice, text }] }
+ *     warnings: [{ slice, text }], ignored: [{ slice, path }] (not checked, RISA-2730) }
  */
 export function checkAnchors({ planText, historyText = "", subjects = "", topic = "", base }) {
   const files = new Set(base.files);
@@ -269,6 +272,7 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
   const checked = [];
   const misses = [];
   const warnings = [];
+  const ignored = [];
   /** Every name an earlier slice of the plan, merged or not, backticks (RISA-1447). */
   const earlier = new Set();
   const nameAll = (/** @type {string} */ body) => {
@@ -297,7 +301,11 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
     const missing = new Set();
     for (const { path, isNew } of paths) {
       if (isNew || missing.has(path) || createdBefore(path)) continue;
-      if (resolve(path).exists || base.ignored(path)) continue;
+      if (resolve(path).exists) continue;
+      if (base.ignored(path)) {
+        if (!ignored.some((g) => g.slice === n && g.path === path)) ignored.push({ slice: n, path });
+        continue;
+      }
       missing.add(path);
       misses.push({ slice: n, kind: "path", path });
     }
@@ -327,7 +335,7 @@ export function checkAnchors({ planText, historyText = "", subjects = "", topic 
     for (const line of body.split(/\r?\n/))
       for (const { text } of codeSpans(line)) if (IDENT.test(text)) named.add(symbolWord(text));
   }
-  return { checked, misses, warnings };
+  return { checked, misses, warnings, ignored };
 }
 
 /**
@@ -364,6 +372,18 @@ export function missLines(misses, ref) {
     by.set(key, [...(by.get(key) ?? []), `\`${m.kind === "path" ? m.path : m.symbol}\``]);
   }
   return [...by].map(([key, names]) => `${key}: ${names.join(", ")}`);
+}
+
+/**
+ * The ignored paths as lines, one per slice: `slice 2: ignored, not checked: \`.risa-types/x.mjs\``
+ * (a generated file, never on the base, RISA-2730).
+ * @param {{ slice: number, path: string }[]} ignored
+ */
+export function ignoredLines(ignored) {
+  /** @type {Map<number, string[]>} */
+  const by = new Map();
+  for (const { slice, path } of ignored) by.set(slice, [...(by.get(slice) ?? []), `\`${path}\``]);
+  return [...by].map(([slice, names]) => `slice ${slice}: ignored, not checked: ${names.join(", ")}`);
 }
 
 /**
@@ -421,8 +441,18 @@ export function gitBase(/** @type {string} */ repo, /** @type {string} */ ref, {
       }
       return found.get(word);
     },
+    /**
+     * Ignored by the repo's `.gitignore`: the path or a folder it is under. Each
+     * leading folder is asked first, since check-ignore fails (128) on a path
+     * past a symlink, a generated folder linked in (`.risa-types/`, RISA-2730).
+     */
     ignored(/** @type {string} */ p) {
-      return spawnSync("git", ["-C", repo, "check-ignore", "-q", "--no-index", p]).status === 0;
+      const parts = p.split("/");
+      for (let i = 1; i <= parts.length; i++) {
+        const sub = parts.slice(0, i).join("/");
+        if (spawnSync("git", ["-C", repo, "check-ignore", "-q", "--no-index", sub]).status === 0) return true;
+      }
+      return false;
     },
   };
 }
@@ -481,6 +511,7 @@ function main(/** @type {string[]} */ argv) {
   });
   const budget = planBudget(planText, { merged: mergedSlices([planText, historyText], { subjects, topic }) });
   for (const line of warningLines([...r.warnings, ...budget.warnings])) process.stderr.write(`${line}\n`);
+  for (const line of ignoredLines(r.ignored)) process.stdout.write(`${line}\n`);
   for (const line of missLines(r.misses, ref)) process.stdout.write(`${line}\n`);
   process.stdout.write(`${summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget })}\n`);
   for (const e of budget.errors) process.stderr.write(`${fieldsErrorLine(e)}\n`);

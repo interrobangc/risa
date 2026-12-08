@@ -1,6 +1,6 @@
 // pnpm prd anchors (anchors.mjs): a plan's file and symbol anchors against the base.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -14,7 +14,7 @@ import {
   summaryLine,
   warningLines,
 } from "./anchors.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./anchors.mjs", import.meta.url).pathname;
 
@@ -162,7 +162,12 @@ describe("checkAnchors", () => {
       ),
       base,
     });
-    expect(r).toEqual({ checked: [1], misses: [], warnings: [] });
+    expect(r).toEqual({
+      checked: [1],
+      misses: [],
+      warnings: [],
+      ignored: [{ slice: 1, path: ".loops/.sessions/x.json" }],
+    });
   });
 
   it("names a missing path and a missing symbol", () => {
@@ -296,6 +301,7 @@ describe("checkAnchors", () => {
       checked: [1],
       misses: [],
       warnings: [],
+      ignored: [],
     });
     const { "loops/db-cli.mjs": _, ...without } = files;
     expect(checkAnchors({ planText: plan(body), base: fakeBase(without) }).misses).toEqual([
@@ -520,6 +526,33 @@ describe("the command line", () => {
     const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^anchors ok on dev \(1 unmerged slice[;)]/);
+  });
+
+  it("prints a gitignored path, linked in by a symlink, as not checked, and a tracked missing path still as a miss (RISA-2730)", () => {
+    const own = testTempDir("anchors-ignored-");
+    const g = (/** @type {string[]} */ ...a) => runGroup("git", ["-C", own, ...a], { encoding: "utf8" });
+    g("init", "-q", "-b", "main");
+    mkdirSync(join(own, "scripts"));
+    writeFileSync(join(own, "scripts/a.mjs"), "export function here() {}\n");
+    writeFileSync(join(own, ".gitignore"), "/.risa-types\n");
+    g("add", ".");
+    g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
+    // The types pin links the generated folder in; check-ignore fails on a path past a symlink.
+    const types = testTempDir("anchors-types-");
+    writeFileSync(join(types, "hub-read.mjs"), "");
+    symlinkSync(types, join(own, ".risa-types"));
+    mkdirSync(join(own, "plans"));
+    writeFileSync(
+      join(own, "plans/t-plan.md"),
+      `# Plan\n\n## Wave 1\n\n${withCheck("Read `.risa-types/hub-read.mjs`; edit `scripts/a.mjs` and `scripts/gone.mjs`.")}`,
+    );
+    const r = runGroup("node", [CLI, "t", "--repo", own, "--base", "main"], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(
+      "slice 1: ignored, not checked: `.risa-types/hub-read.mjs`\n" +
+        "slice 1: not on main: `scripts/gone.mjs`\n" +
+        "1 anchor(s) missing on main (1 unmerged slice): fix the plan before the first slice\n",
+    );
   });
 
   it("refuses a missing plan or ref with exit 2", () => {
