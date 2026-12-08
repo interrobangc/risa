@@ -942,12 +942,12 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
  *   code?: { tip: string, round: 1 | 2, diffStat: string, mergeSubjects?: string[] | null,
- *     hot?: import("./running-hot.ts").RunningHot } }} input
+ *     hot?: import("./card-gate.mjs").RunningHot } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2: the round-1 blockers)
- *   code.hot: the running topics' hot files (running-hot.ts's runningTopics), for item 8
+ *   code.hot: the running topics' hot files (card-gate.mjs's runningTopics), for item 8
  *   code: a code brief's tip, round, the diff's --stat from the trunk and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing

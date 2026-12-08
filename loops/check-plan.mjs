@@ -94,7 +94,7 @@ import {
   repoUsageChange,
 } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
-import { runningTopics } from "./running-hot.ts";
+import { runningTopics } from "./card-gate.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
