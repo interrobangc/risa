@@ -121,10 +121,10 @@ describe("headless slices", () => {
     expect(w.reason).toContain(`restart with ${toolCmd.prd} slice T 2 --restart`);
   });
 
-  it("a headless record with `ended` reads stopped", () => {
+  it("a headless record with `ended` and no hand-off reads handoff-missing with a restart (RISA-2752)", () => {
     const [f] = facts({ records: [headlessRecord({ ended: at(3) })] });
     expect(f).toMatchObject({ unknown: false, stopped: true });
-    expect(run(workers([f])).workers[0]).toMatchObject({ state: "stopped", action: "none" });
+    expect(run(workers([f])).workers[0]).toMatchObject({ state: "handoff-missing", action: "restart" });
   });
 
   it("a subagent slice (no record) reads as before", () => {

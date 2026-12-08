@@ -12,7 +12,7 @@
 //   agentEnv(env, bin)           the agent's env: this release's bin first, the current account's folder
 //
 // A verdict is one step line `{ step: "verdict", slice, head, verdict, why }` (the record's
-// content is applyResult's; a line is the runner's, as lander.mjs writes its own). The agent
+// content is applyResult's; a line is the runner's, as lander.ts writes its own). The agent
 // names the head it read (`--head`, from its prompt); a verdict for any head but the one the
 // lander now waits on is refused, so a stale agent's verdict never counts for a newer head.
 import { spawnSync } from "node:child_process";
@@ -39,7 +39,7 @@ const FINAL = ["landed", "back"];
 const USAGE = 'usage: risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>"';
 
 /** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
- * the main checkout), read once per deps; DEPS.config when given (as loops/lander.mjs configOf). */
+ * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
 const configs = new WeakMap();
 function configOf(deps: any) {
   if (deps.config) return deps.config;

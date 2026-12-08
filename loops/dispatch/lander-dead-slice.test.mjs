@@ -2,9 +2,9 @@
 // code, held and told to the coordinator when dead again, never an `unrecognised` closed by a
 // wake every two hours with nothing moved. All fictional: a bakery project, topic `crust`.
 import { describe, expect, it } from "vitest";
-import { STUCK_MS } from "./dispatch/lander-exceptions.ts";
-import { applyResult, newWave, nextSteps } from "./dispatch/lander-plan.ts";
-import { HANDLERS } from "./lander.mjs";
+import { STUCK_MS } from "./lander-exceptions.ts";
+import { applyResult, newWave, nextSteps } from "./lander-plan.ts";
+import { HANDLERS } from "./lander.ts";
 
 const MIN = 60_000;
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");

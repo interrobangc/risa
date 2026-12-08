@@ -12,10 +12,10 @@
 //                     event of the branch; Codex's findings for an exit 1; while a retry's
 //                     push check is due, the topic branch's head against origin's (topicHead)
 //
-// Each after-land part is skipped by loops/lander.mjs doJob when its step line is there. The
+// Each after-land part is skipped by loops/dispatch/lander.ts doJob when its step line is there. The
 // report's part also writes a line before it files, so a rerun after a crash between the filing
 // and its line looks for the report among the topic's asks and files no second; the event is
-// appended `once` on topic and wave. Effects come from DEPS (loops/lander.mjs Deps): `run` is
+// appended `once` on topic and wave. Effects come from DEPS (loops/dispatch/lander.ts Deps): `run` is
 // this release's own bin/risa; `appendEvent` may be replaced (tests inject a crash there).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -28,11 +28,11 @@ import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { readRunLog } from "../report.mjs";
 import { appendEvent, runLogPath } from "../run-log.mjs";
 
-/** This release's own command (loops/lander.mjs PRD_SH; not imported, which would be a cycle). */
+/** This release's own command (loops/dispatch/lander.ts PRD_SH; not imported, which would be a cycle). */
 const PRD_SH = join(dirname(fileURLToPath(import.meta.url)), "..", "prd.sh");
 
 /** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
- * the main checkout), read once per deps; DEPS.config when given (as loops/lander.mjs configOf). */
+ * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
 const configs = new WeakMap();
 function configOf(deps: any) {
   if (deps.config) return deps.config;
@@ -274,7 +274,7 @@ export function writeWaveLine(planText: string, n: number, line: string) {
   return lines.join("\n");
 }
 
-/** WAVE with one line added (the report's "filing" line), as loops/lander.mjs withLine does. */
+/** WAVE with one line added (the report's "filing" line), as loops/dispatch/lander.ts withLine does. */
 function plusLine(wave: any, line: Record<string, any>, now: number) {
   const w = structuredClone(wave);
   w.lines.push({ at: new Date(now).toISOString(), slice: null, job: null, ...line });
@@ -300,7 +300,7 @@ function findReport(deps: any, topic: string, head: string) {
 
 export type PartCtx = { wave: any; topic: string; deps: any };
 
-/** The parts after a landing, in order (each followed by its step line in loops/lander.mjs doJob). */
+/** The parts after a landing, in order (each followed by its step line in loops/dispatch/lander.ts doJob). */
 const AFTER_LAND = [
   {
     name: "report",
