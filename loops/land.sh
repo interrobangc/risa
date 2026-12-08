@@ -452,7 +452,10 @@ plan_finish() {
 # above none), from a clean worktree at the branch's tip, at most LAND_SYNC_MAX times
 # a landing; else, or on a merge that stops, the drift refusal. On the PR path the
 # branch goes to origin (never forced), and a
-# landing past its PR check reads the PR again (pr_ready).
+# landing past its PR check reads the PR again (pr_ready). A landing past its code
+# gate reads it again on the synced tip (code_gate), so a go that won't carry there
+# refuses, naming the round to run, before the gate requests a CI run, never after a
+# green one (RISA-2707, RISA-2711).
 LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
 # land_again → how a sync-and-retry hint ends: on the PR path the synced tip must
 # reach the PR and get its review first, or the next land refuses on a stale PR
@@ -491,6 +494,7 @@ land_sync() {
     }
   fi
   [[ -z ${pr_read:-} ]] || { sync_reread=1; pr_ready; sync_reread=""; }
+  [[ -z ${code_gate_read:-} ]] || code_gate
 }
 
 # land_fence → the landing check (landing/land-fence.ts): its refusal, unless --force
@@ -548,34 +552,6 @@ taken_why() {
 # (sync-changelog.mjs, RISA-1765): it joins merge_taken, and land syncs over it.
 merge_conflicts() {
   merge_conflicts_outside "$drift_ref" "$branch" changelog
-}
-# budget_merge → the sha of a commit merging the trunk (drift_ref) into the branch,
-# for the doc budget to read (RISA-1838), the main checkout untouched: git merge-tree
-# --write-tree and commit-tree on git 2.38 or newer, else a merge in a temporary
-# worktree, removed after. Fails (no sha) when the merge conflicts or can't be built:
-# the tip is read then, and the landing's own merge judges the conflict.
-budget_merge() {
-  local v major minor tree tmp sha rc=0
-  local -x GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa GIT_COMMITTER_EMAIL=risa@localhost
-  v=$(git version) || return 1
-  v=${v#git version }
-  IFS=. read -r major minor _ <<< "$v"
-  if ((major > 2 || (major == 2 && ${minor%%[!0-9]*} >= 38))); then
-    tree=$(git -C "$main" merge-tree --write-tree --no-messages "$branch" "$drift_ref" 2>/dev/null) || return 1
-    git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$branch" -p "$drift_ref" -m "doc budget: merge $drift_ref into $branch"
-    return
-  fi
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/risa-land-budget.XXXXXX") || return 1
-  if git -C "$main" -c core.hooksPath=/dev/null worktree add -q --detach "$tmp/merge" "$branch" 2>/dev/null &&
-    git -C "$tmp/merge" -c core.hooksPath=/dev/null merge -q --no-ff --no-verify \
-      -m "doc budget: merge $drift_ref into $branch" "$drift_ref" >/dev/null 2>&1; then
-    sha=$(git -C "$tmp/merge" rev-parse HEAD) || rc=1
-  else
-    rc=1
-  fi
-  git -C "$main" worktree remove --force "$tmp/merge" 2>/dev/null || git -C "$main" worktree prune 2>/dev/null || true
-  rm -rf "$tmp"
-  ((rc == 0)) && echo "$sha"
 }
 # taken_lists_moved → the CI lists the trunk (drift_ref) changed again since the
 # branch last merged it, where the branch holds an older copy it took
@@ -655,7 +631,7 @@ if [[ -z $resume ]]; then
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
   # hooks key never skips it: lib.sh refuses a config that doesn't load.) First of
   # the refusals that read the branch, so none waits on or asks CI (RISA-1588).
-  # On an unsynced tip it reads the merge with the trunk (budget_merge), not the tip:
+  # On an unsynced tip it reads the merge with the trunk (lib.sh's budget_merge), not the tip:
   # each side within a budget can still merge over it (RISA-1838).
   if config_get hooks.docBudget >/dev/null 2>&1; then
     budget_rc=0 budget_head=$branch budget_base=$trunk
@@ -1786,8 +1762,11 @@ code_gated() {
 # else it refuses, cause code-review. Read afresh on every call, never cached by tip:
 # skeptic_report's call at the pre-merge point sees a sync's new tip, and a blockers
 # recorded for the same tip while the landing waited in the queue or CI (RISA-2247).
-# A report line is added once, however many calls pass.
+# A report line is added once, however many calls pass. Once called, land_sync calls
+# it again on the synced tip (code_gate_read).
+code_gate_read=""
 code_gate() {
+  code_gate_read=1
   code_gated || return 0
   local tip out rc=0 unread=""
   tip=$(git -C "$main" rev-parse "$branch")

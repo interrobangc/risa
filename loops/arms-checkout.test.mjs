@@ -7,11 +7,13 @@
 //
 // A deliberate change to what one of these commands starts or prints updates this record in the
 // same change (`pnpm exec vitest run loops/arms-checkout.test.mjs -u`).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { withFilesList } from "./arms-checkout.ts";
 import { BACKLOG, PRD, SAMPLE, TRUNK, git, gitDir, installed, local, nvmrc, record } from "./arms-record.ts";
+import { testTempDir } from "./test-temp.mjs";
 
 const GOLDEN = fileURLToPath(new URL("./sample-project/arm-checkout-golden.txt", import.meta.url));
 
@@ -205,4 +207,32 @@ describe("the record of serve and dev-sync", () => {
     expect(differ).toEqual([]);
     await expect(blocks.join("\n")).toMatchFileSnapshot(GOLDEN);
   }, 150_000);
+});
+
+describe("the check's file-list folder (RISA-2718)", () => {
+  it("is gone after a check that throws", () => {
+    const tmp = testTempDir("risa-files-list-");
+    /** @type {Record<string, string>} */
+    const sub = {};
+    expect(() =>
+      withFilesList({ TMPDIR: tmp }, sub, () => {
+        expect(existsSync(join(sub.RISA_CHECK_FILES_LIST ?? "", ".."))).toBe(true);
+        throw new Error("killed");
+      }),
+    ).toThrow("killed");
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  it("an unwritable TMPDIR runs the check without the list, saying so", () => {
+    const tmp = join(testTempDir("risa-files-list-"), "gone");
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      /** @type {Record<string, string>} */
+      const sub = { RISA_CHECK_FILES_LIST: "stale" };
+      expect(withFilesList({ TMPDIR: tmp }, sub, () => sub.RISA_CHECK_FILES_LIST ?? "unset")).toBe("unset");
+      expect(err).toHaveBeenCalledTimes(1);
+    } finally {
+      err.mockRestore();
+    }
+  });
 });

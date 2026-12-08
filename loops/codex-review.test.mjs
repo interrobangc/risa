@@ -15,8 +15,12 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CI_LIST_KEYS } from "./config.mjs";
+import { codeGo } from "./landing/land-skeptic.ts";
+import { recordVerdict } from "./skeptics.mjs";
 import {
   carried,
+  ciListPaths,
   carryRefusal,
   isCodex,
   outOfCreditsAt,
@@ -26,7 +30,7 @@ import {
   withTestTimes,
 } from "./codex-review.mjs";
 import { applyInMerge } from "./sync-changelog.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir, testTempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./codex-review.mjs", import.meta.url).pathname;
 const path = (name) => new URL(`./codex-review.fixtures/${name}.json`, import.meta.url).pathname;
@@ -539,6 +543,43 @@ describe("a clean verdict carried over dev merges", () => {
       expect(go(merge)).toBeNull();
       const mixed = commit({ [LIST]: "c.test.mjs\tflaky\tRISA-3\n", "a.mjs": "x\n" }, "list and code");
       expect(go(mixed)).toMatch(/changes a\.mjs and 1 more, not only docs$/);
+      // RISA-2708: land's line names the list a carried go passed, as verdictLine does.
+      const store = testTempDir("code-go-");
+      recordVerdict(store, {
+        kind: "code",
+        verdict: "go",
+        why: "holds up",
+        topic: "x",
+        tip: reviewed,
+        round: 1,
+      });
+      expect(codeGo(store, "x", merge, "dev", repo, docs, [LIST]).line).toContain(`CI lists (${LIST})`);
+    });
+
+    // RISA-2711 (m1685): land's sync took only main's context map, conflicting with the
+    // branch's own edit there, and the go asked for a round 2 after a green CI run.
+    it("carries over a sync merge taking only dev's context map, naming it, not over a map edit with a .mjs file", () => {
+      const MAP = "docs/context-map.json";
+      const go = (head, from) =>
+        carryRefusal(repo, "dev", from, head, withTestTimes(docs), { overlap: true });
+      mkdirSync(join(repo, "docs"), { recursive: true });
+      git("checkout", "-q", "dev");
+      commit({ [MAP]: lines() }, "the map");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+      const reviewedMap = commit({ [MAP]: lines(1) }, "map entry");
+      git("checkout", "-q", "dev");
+      commit({ [MAP]: lines().replace("line 1\n", "") }, "map entry gone");
+      git("checkout", "-q", "prd/x");
+      expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+      git("checkout", "dev", "--", MAP);
+      const synced = commit({}, "merge dev");
+      expect(go(synced, reviewedMap)).toBeNull();
+      const v = checkDocs(pr(synced, [reviewedMap, "completed"]));
+      expect(v).toMatchObject({ state: "clean", carriedFrom: reviewedMap, carriedMap: true });
+      expect(verdictLine(v)).toContain(`only plain dev merges, docs and ${MAP} since`);
+      const mixed = commit({ [MAP]: lines(2), "a.mjs": "x\n" }, "map and code");
+      expect(go(mixed, reviewedMap)).toMatch(/changes a\.mjs, not only docs$/);
     });
 
     it("isn't clean when a code file changed since too", () => {
@@ -662,6 +703,42 @@ describe("a clean verdict carried over dev merges", () => {
       expect(run(`--repo=${repo}`, "--trunk=dev")).toMatch(/^codex: clean on .* \(carried from /);
     } finally {
       rmSync(file, { force: true });
+    }
+  });
+});
+
+describe("CI's lists", () => {
+  // RISA-2717: a config that didn't load gave no lists, and so no carry, without a word.
+  it("names a config that fails to load on stderr and gives no lists", () => {
+    const dir = testTempDir("ci-lists-");
+    const bad = join(dir, "risa.json");
+    writeFileSync(bad, "{ not json\n");
+    const said = [];
+    const { RISA_CONFIG: was } = process.env;
+    process.env.RISA_CONFIG = bad;
+    try {
+      expect(ciListPaths(undefined, (line) => said.push(line))).toEqual([]);
+    } finally {
+      if (was === undefined) delete process.env.RISA_CONFIG;
+      else process.env.RISA_CONFIG = was;
+    }
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(bad);
+  });
+
+  // RISA-2717: the keys had three copies (codex-review, arms-checkout's sync, lib.sh).
+  it("takes its keys from config.mjs alone: dump hands them to lib.sh, and no other copy spells them", () => {
+    const dump = execFileSync(process.execPath, [new URL("./config.mjs", import.meta.url).pathname, "dump"], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_CONFIG: new URL("./sample-project/risa.json", import.meta.url).pathname },
+    });
+    const keys = dump.split("\n").filter((l) => l.startsWith("_ciListKeys."));
+    expect(keys).toEqual(CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`));
+    // A copy is a line naming every key (the old list's shape); a single key's read is fine.
+    for (const file of ["codex-review.mjs", "arms-checkout.ts", "lib.sh"]) {
+      const text = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
+      const copies = text.split("\n").filter((line) => CI_LIST_KEYS.every((key) => line.includes(key)));
+      expect(copies, file).toEqual([]);
     }
   });
 });

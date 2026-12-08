@@ -634,6 +634,13 @@ export function flatten(config) {
  * @returns {{ known: boolean, value?: string | string[] }} `known` false: the shape
  *   has no such key; no `value`: optional and not set
  */
+/**
+ * The config keys naming CI's lists, the trunk's to own (a sync takes them: arms-checkout's
+ * sync; a go carries past them: codex-review's ciListPaths). The one copy: lib.sh reads it
+ * from `dump` (its `_ciListKeys` lines), so the shell's list can't drift (RISA-2717).
+ */
+export const CI_LIST_KEYS = Object.freeze(["paths.brakeList", "paths.quarantine"]);
+
 export function getValue(config, key) {
   if (!shapeOf(key)) return { known: false };
   let at = config;
@@ -905,9 +912,10 @@ if (isMain()) {
   }
   if (verb === "dump") {
     // _path: the config's own file, for lib.sh's stack_hook; _root: the repo root its
-    // paths start from (neither a config key).
+    // paths start from; _ciListKeys: CI_LIST_KEYS, for lib.sh's ci_lists (none a config key).
     console.log(`_path=${loaded.path}`);
     console.log(`_root=${loaded.root}`);
+    CI_LIST_KEYS.forEach((k, i) => console.log(`_ciListKeys.${i}=${k}`));
     for (const [k, v] of flatten(loaded.config)) console.log(`${k}=${v}`);
   } else if (verb === "get") {
     const got = getValue(loaded.config, key);
