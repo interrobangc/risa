@@ -382,7 +382,7 @@ env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
 env RISA_SKEPTIC_DIR=<root>/repo/.loops/.skeptic
 ===== risa db alpha --beta (exit 0)
-file loops/db-cli.mjs
+file loops/store/db-cli.ts
 arg alpha
 arg --beta
 arg --main
@@ -391,7 +391,7 @@ env RISA_MACHINE_CONFIG=
 env RISA_MAIN=<root>/repo
 env RISA_NO_PIN=1
 ===== risa db migrate --db x (exit 0)
-file loops/db-cli.mjs
+file loops/store/db-cli.ts
 arg migrate
 arg --db
 arg x
