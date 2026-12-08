@@ -865,6 +865,9 @@ if [[ -z $resume ]]; then
   # once, naming the files and the sync to run, and, for a topic wave, the code review
   # round the synced tip will need: a merge that resolves a conflict carries no go
   # (codex-review.mjs's carry). Not after the queue's wait and a sync that stops (RISA-2723).
+  # A live dev brake whose fix isn't on the trunk refuses first (brake_refusal, skipped
+  # on --force and --fixes as elsewhere): the `sync --force` the conflict line asks for
+  # would hit it next (RISA-2842).
   entry_conflicts() {
     local ref refs=("$drift_ref") files round review=""
     if [[ $drift_ref != origin/* ]] && git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null &&
@@ -874,6 +877,7 @@ if [[ -z $resume ]]; then
     for ref in "${refs[@]}"; do
       ! git -C "$main" merge-base --is-ancestor "$ref" "$branch" || continue
       merge_conflicts_outside "$ref" "$branch" changelog || continue
+      brake_refusal
       files=$({ git -C "$main" merge-tree --write-tree --no-messages --name-only "$ref" "$branch" 2>/dev/null || true; } |
         tail -n +2 | { grep . || true; } | paste -sd , - | sed 's/,/, /g')
       if [[ -z $byuser ]] && code_gated && [[ $code_row != unread ]]; then
