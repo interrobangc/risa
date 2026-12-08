@@ -13,7 +13,6 @@ import {
   checkPlanFor,
   checkPlanRulesProblems,
   guardTests,
-  hotTopics,
   parseArgs,
   planBudget,
   planRules,
@@ -22,6 +21,7 @@ import {
   sliceWaves,
   workFiles,
 } from "./check-plan.mjs";
+import { hotTopics } from "./running-hot.ts";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { prdChange } from "./prd-commands.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
