@@ -84,8 +84,15 @@ fi
 # topic's one open item (the main checkout's backlog, a side's slice included), or,
 # naming none, to ask the orchestrator; never an id the slice's text only mentions
 # (slice-brief.mjs --commit, RISA-2002, RISA-2644).
-topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>/dev/null || true)
-commit_tail=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" 2>/dev/null || true)
+# Either step failing still writes the brief, without items, but says why on
+# stderr (RISA-2776).
+topic_items_err=$(mktemp "${TMPDIR:-/tmp}/slice-items.XXXXXX")
+if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>"$topic_items_err"); then
+  echo "slice: couldn't read $topic's backlog items: $(tr '\n' ' ' <"$topic_items_err" | sed 's/ *$//')" >&2
+  topic_items=""
+fi
+rm -f "$topic_items_err"
+commit_tail=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" || true)
 # Once the worktree exists, what it really has wins (new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
