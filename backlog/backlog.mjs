@@ -216,7 +216,6 @@ import { isBacklogOnly, pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
 import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config.mjs";
 import { quarantineCheckHook } from "../loops/hooks.mjs";
-import { liveHot } from "../loops/context-map.mjs";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
@@ -1904,7 +1903,7 @@ function prd(pos, opts) {
       const all = rows.map((r) => ({
         ...r,
         // A row written before RISA-2806 may still hold a path no topic holds: left out.
-        hot: liveHot(r.hot),
+        hot: reg.liveHot(r.hot),
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
         waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),

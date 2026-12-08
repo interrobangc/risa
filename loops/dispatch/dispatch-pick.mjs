@@ -110,7 +110,7 @@
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
 import { branchKinds, toolCmd } from "../config.mjs";
 import { WORK_VAR } from "../machine.mjs";
-import { liveHot } from "../context-map.mjs";
+import { liveHot } from "../../backlog/registry.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 

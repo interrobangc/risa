@@ -173,17 +173,7 @@ describe("land.sh's tooling gate at tier none", () => {
     mkdirSync(join(repo, "loops"), { recursive: true });
     writeFileSync(
       join(repo, "loops", "context-map.mjs"),
-      // Its exports too: check-plan.mjs imports liveHot (RISA-2806); the exit runs only as a script.
-      [
-        'export const MAP_PATH = "docs/context-map.json";',
-        "export const NEVER_HOT = [MAP_PATH];",
-        "export const liveHot = (hot = []) => hot.filter((h) => !NEVER_HOT.includes(h));",
-        'if (process.argv[1]?.endsWith("context-map.mjs")) {',
-        '  console.log("contexts: stub");',
-        "  process.exit(Number(process.env.CONTEXT_RC ?? 0));",
-        "}",
-        "",
-      ].join("\n"),
+      'console.log("contexts: stub"); process.exit(Number(process.env.CONTEXT_RC ?? 0));\n',
     );
     git("add", "-A");
     git("commit", "-qm", "the context check's stub");

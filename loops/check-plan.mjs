@@ -84,7 +84,7 @@ import {
   sliceSections,
 } from "./slice-fields.mjs";
 import { isMain } from "./is-main.mjs";
-import { liveHot } from "./context-map.mjs";
+import { liveHot } from "../backlog/registry.mjs";
 import {
   PRD_SH,
   ROUTE_FILES,
