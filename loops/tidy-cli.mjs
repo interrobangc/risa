@@ -12,7 +12,7 @@
 //            asks folder's sent ask files the hub holds (asks-import.mjs clearSentAsks: a
 //            running move or a hub that can't be read leaves them, not a failure); a dead
 //            lease only through lease.sh's takeover, which keeps one retaken since; an
-//            unused release: removeRelease), then
+//            unused release: removeRelease; a loose .loops/ file a week untouched), then
 //            file the ask list with `ask --report --unless-same` (none when it's empty;
 //            none while this machine's newest standing tidy report has the same text)
 //
@@ -61,7 +61,7 @@ import {
   processTable,
   readRecords,
 } from "./sessions.mjs";
-import { RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
+import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
@@ -759,6 +759,8 @@ export function collectTidyFacts({
         .map((f) => ({ path: join(hangs, f), ageSecs: ageSecs(join(hangs, f), now) ?? 0 }))
     : [];
 
+  const looseFiles = collectLooseFiles(loops, listedWorktrees, now);
+
   const backlog = join(HERE, "../backlog/backlog.mjs");
   const json = (/** @type {string[]} */ args) => {
     if (!existsSync(backlog)) return null;
@@ -876,6 +878,7 @@ export function collectTidyFacts({
     volumes,
     ...(volumesSkipped ? { volumesSkipped } : {}),
     hangLogs,
+    looseFiles,
     jobs: collectOldJobs(main, env, now),
     // --all: a plain list leaves out live and dropped items, which are what gets archived.
     items: allItems && allItems.filter((/** @type {{ archived?: boolean }} */ i) => !i.archived),
@@ -890,6 +893,54 @@ export function collectTidyFacts({
     sessionTmp: collectSessionTmp({ main, env, now }),
     ...(releases ? { releases } : {}),
   };
+}
+
+/**
+ * The top level of LOOPS (the main checkout's .loops/), dot-named entries left
+ * out: each file (a symlink counts as one) with its age, each folder with whether
+ * `git worktree list --porcelain` (LISTED, git()'s result) registers it; a failed
+ * listing makes it null (unknown, so kept). Sockets and the like are left out.
+ * @returns {import("./tidy.mjs").TidyLoose[]}
+ */
+export function collectLooseFiles(
+  /** @type {string} */ loops,
+  /** @type {{ ok: boolean, out: string }} */ listed,
+  /** @type {number} */ now,
+) {
+  /** @type {import("node:fs").Dirent[]} */ let entries;
+  try {
+    entries = readdirSync(loops, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const real = (/** @type {string} */ p) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const registered = listed.ok
+    ? new Set(
+        lines(listed.out)
+          .filter((l) => l.startsWith("worktree "))
+          .map((l) => real(l.slice("worktree ".length))),
+      )
+    : null;
+  return entries.flatMap((e) => {
+    if (e.name.startsWith(".")) return [];
+    const path = join(loops, e.name);
+    if (e.isDirectory())
+      return [{ name: e.name, path, dir: true, worktree: registered && registered.has(real(path)) }];
+    if (!e.isFile() && !e.isSymbolicLink()) return [];
+    let ageSecs = null;
+    try {
+      ageSecs = Math.max(0, Math.round((now - lstatSync(path).mtimeMs) / 1000));
+    } catch {
+      ageSecs = null;
+    }
+    return [{ name: e.name, path, dir: false, ageSecs }];
+  });
 }
 
 /**
@@ -1144,6 +1195,24 @@ export function act(
             return true;
           });
         break;
+      case "loose": {
+        // Written to since it was read: in use again, it stays; gone already is done.
+        /** @type {number | null} */ let mtime = null;
+        try {
+          mtime = lstatSync(f.path ?? f.target).mtimeMs;
+        } catch {
+          mtime = null;
+        }
+        if (mtime === null) console.log(`removed ${label} (already gone)`);
+        else if (mtime > Date.now() - LOOSE_FILE_DAYS * 86400_000)
+          console.log(`kept ${label}: written to since it was read`);
+        else
+          step(label, () => {
+            rmSync(f.path ?? f.target, { force: true });
+            return true;
+          });
+        break;
+      }
       case "record":
       case "hang-log":
       case "slot":
