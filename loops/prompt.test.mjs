@@ -286,8 +286,8 @@ describe("orchestrator", () => {
     }
   });
 
-  it("a topic row reviews the wave's code before its tests, its PR for CI, in every variant (RISA-2207)", () => {
-    for (const row of [undefined, "", "design"]) {
+  it("a topic row reviews the wave's code before its tests, its PR for CI, in every variant (RISA-2207, RISA-2674)", () => {
+    for (const row of [undefined, "", "design", "design-fable"]) {
       for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
         const out = row === undefined ? ok("orchestrator", "T", ...flags) : orchestratorRow(row, ...flags);
         const review = out.indexOf("**Review the wave's code before its tests**");
@@ -296,7 +296,7 @@ describe("orchestrator", () => {
         expect(out).toContain(
           "`pnpm prd prompt skeptic code --topic T --tip <the full tip> --round <n> --evidence <file>`",
         );
-        expect(out).toContain(`model: "${row === "design" ? "fable" : "opus"}"`);
+        expect(out).toContain(`model: "${row === "design-fable" ? "fable" : "opus"}"`);
         expect(out).toContain(
           "`pnpm prd skeptic record --kind code --topic T --tip <the tip> --round <n> --verdict go|blockers",
         );
