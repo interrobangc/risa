@@ -16,3 +16,4 @@ backlog/backlog-queue.test.mjs	the six on a moved project a queued done --commit
 loops/recover-down.test.mjs	down and recover with the dispatcher down records that the dispatcher ran, and stops it	RISA-2600
 loops/lease.test.mjs	waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait) returns once the worktree's check lease is released, printing the result it recorded	RISA-2682
 backlog/backlog-hub.test.mjs	ingest on a moved project files the store inbox's lines on the hub and removes them from the store	RISA-2713
+backlog/backlog-frozen.test.mjs	a project with no switch file makes no check; a write from a clone that hasn't fetched a later switch queues with the hub down (RISA-1900)	RISA-2768
