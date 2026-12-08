@@ -21,6 +21,7 @@ import {
   coordinatorOrdered,
   coordinatorTells,
   formatPick,
+  goUnparks,
   pick,
   planRestartsKept,
   standingRun,
@@ -1171,13 +1172,20 @@ export function tick(
       // So is the urgent start a go turned from a lone item's hotfix into a wave (RISA-1659).
       const lone =
         choice.action === "start" && topic === URGENT_TOPIC && !!loneUrgent({ ...facts, waveGo: {} });
+      // So is the start of a standing topic parked with nothing runnable (RISA-2630): kept, the
+      // go would start it again each time it closes.
+      const unparked = choice.action === "start" && goUnparks(facts, topic);
       const go =
-        choice.action === "start" && (belowWave(facts, topic) || lone) ? facts.waveGo?.[topic] : undefined;
+        choice.action === "start" && (belowWave(facts, topic) || lone || unparked)
+          ? facts.waveGo?.[topic]
+          : undefined;
       if (go && spendGo(p.waveGo, topic))
         out(
           lone
             ? `  ${topic}: one urgent item, a wave and not a hotfix on ${goText(go)}; the go is spent`
-            : `  ${topic}: below the wave minimum on ${goText(go)}; the go is spent`,
+            : unparked
+              ? `  ${topic}: parked with nothing runnable, started on ${goText(go)}; the go is spent`
+              : `  ${topic}: below the wave minimum on ${goText(go)}; the go is spent`,
         );
       if (choice.action === "start") {
         const run = standingRun(facts, topic);
