@@ -288,7 +288,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     /** @type {Record<string, string | null>} */
     const texts = Object.fromEntries(files.map((f) => [f, null]));
     if (!rev || !files.length) return texts;
-    const out = /** @type {Buffer} */ (
+    const out = /** @type {InstanceType<typeof Buffer>} */ (
       /** @type {unknown} */ (
         run(["cat-file", "--batch"], {
           input: files.map((f) => `${rev}:${f}\n`).join(""),
