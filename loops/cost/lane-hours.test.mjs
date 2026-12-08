@@ -1,7 +1,7 @@
-// lane-hours.mjs: working runs and hours per lane, class and UTC day, on fixture rows.
+// cost/lane-hours.ts: working runs and hours per lane, class and UTC day, on fixture rows.
 // Every topic and session name is made up.
 import { describe, expect, it } from "vitest";
-import { laneHours, workingIntervals } from "./lane-hours.mjs";
+import { laneHours, workingIntervals } from "./lane-hours.ts";
 
 const at = (/** @type {string} */ hm, day = "2026-03-10") => `${day}T${hm}:00.000Z`;
 /** @param {string} topic @param {string[]} times @param {object} [extra] */
