@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { EXCEPTIONS } from "./lander-exceptions.ts";
 import { applyResult, newWave } from "./lander-plan.ts";
 import { readBack, readWave, writeWave } from "./lander-store.ts";
-import { doJob, stepWave } from "../lander.mjs";
+import { doJob, stepWave } from "./lander.ts";
 import * as wakeSeam from "./lander-wake.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 

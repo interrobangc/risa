@@ -4,6 +4,28 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.17.1
+
+### Changes a project may need to act on
+
+- **Code review findings are required:** `skeptic record --kind code` now takes `--findings <answer file>`, required for `go` and `blockers`. Every finding is kept on the record, checked against the verdict and counted in `skeptic list`; unreadable or near-miss finding lines fail, and a bad verdict is named before a missing `--findings`. A project passes `--findings <answer file>` when recording a code `go` or `blockers`. (RISA-2751)
+- **Stricter, fuller code review brief:** a new breach of Global code rule 2 (duplicated logic) or rule 7 (swallowed failure) is now a blocker. The brief carries each plan slice's whole section, asks for a why line and goes to a fresh general-purpose agent. A project does nothing. (RISA-2751)
+- **`land` checks the code review before CI:** `land` reads the code gate again on its synced tip and refuses a `go` that won't carry before requesting a CI run. `docs/context-map.json` now carries a review like docs do, and the carried lines name it. If `land` refuses, a project runs the review round it names. (RISA-2711, RISA-2707)
+- **Clearer CI list messages:** a config load failure now says so, and `land`'s carried `go` names the CI lists, whose keys now have one source in `config.mjs`. A project does nothing. (RISA-2717, RISA-2708)
+- **Session context in published state:** the state tender now publishes each session's context use, label and last-user time, with a missing reading as null. A repo config that won't load is logged, and its context limits are published as null instead of defaults. A project does nothing. (RISA-2599)
+- **Doc budget warning:** `status-trim` now warns of a doc over its budget on the tip. A project does nothing. (RISA-2720, RISA-2706)
+
+### Other changes
+
+- **Account swaps spare the target account:** the swap no longer ends a session already on the account being swapped to. (RISA-2747)
+- **Headless slice accounts:** a headless slice now opens on its orchestrator's account, stamped on its record, instead of Claude Code's default. (RISA-2733)
+- **Slice commit ids:** a slice's commit id now comes from its Build label, or else the topic's one open item, never from an id its text mentions. (RISA-2644)
+- **Durations refresh needs no second CI run:** a green verdict now carries past a commit changing only `ci/test-times.json`. (RISA-2709)
+- **Short checks skip the load wait:** a check whose tests `ci/test-times.json` puts under 60 s now passes the load gate at once. (RISA-2714)
+- **Check temp folder cleanup:** the check's file-list temp folder is removed however the check ends, and if it can't be made, the check runs without it. (RISA-2718)
+- **Lander moving to TypeScript:** the lander's start and state seams moved into `loops/dispatch/` as TypeScript. (RISA-2164)
+- **Linting for TypeScript:** ESLint now covers the `.ts` files in `loops/`, including `no-unused-vars`, and the findings this surfaced are fixed. (RISA-2750)
+
 ## v0.17.0
 
 ### Changes a project may need to act on

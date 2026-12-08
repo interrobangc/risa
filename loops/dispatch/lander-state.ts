@@ -5,9 +5,9 @@
 //                                             closed exceptions go first when over)
 //   digestJson(wave, facts, { fromUser, head })   the same as data
 //   fromUserLines(planText)                   the _From the user_ lines of the plan's _Status_
-//   commands.state                            the command (node lander.mjs state <topic> [--json])
+//   commands.state                            the command (node lander.ts state <topic> [--json])
 //
-// FACTS are loops/lander.mjs `gatherFacts`'s, plus `digests` ({ [slice]: the check's digest
+// FACTS are loops/dispatch/lander.ts `gatherFacts`'s, plus `digests` ({ [slice]: the check's digest
 // lines }) and the landing's queue place and tier (`landing`), when known. HEAD: the first lines
 // (no dispatcher here, another machine's wave, a hand-back asked for), made by the command.
 import { existsSync, readFileSync } from "node:fs";
@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { digest as checkDigest } from "../check-digest.mjs";
 import { configPath, loadConfig } from "../config.mjs";
 import { readBack, readWave } from "./lander-store.ts";
-import { dispatcherRunning, gatherFacts } from "../lander.mjs";
+import { dispatcherRunning, gatherFacts } from "./lander.ts";
 
 /** The most lines the state prints. */
 export const STATE_LINES = 60;
