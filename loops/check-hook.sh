@@ -240,7 +240,7 @@ static_check() {
 # (script_tests_cap), past it the tests running changed scripts are dropped from
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
 # A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
-own_changed=0 script_cap="" script_capped=0
+own_changed=0 script_cap="" script_capped=0 moved_to="" bound_off=0
 changed_files() {
   local diff own f scripts script_tests importers
   diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
@@ -261,13 +261,22 @@ changed_files() {
   # A move (importer-tests.mjs --moves, RISA-2572): its old path and the files that only follow it (not
   # a test) leave the list, so it reaches the moved file's own tests and its importers';
   # the wave's CI run runs the rest. Unreadable: the list as it is, said on stderr.
+  # The moved files' new paths, which over_cap's bound leaves whole (RISA-2597):
+  # unreadable or none, the list as it is and no bound (`bound_off`), said on stderr
+  # (RISA-2628: an empty list bounded a pure move unsaid).
   if [[ -n $diff ]]; then
-    if ! own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" 2> /dev/null <<< "$diff"); then
+    if ! own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff"); then
       echo "The slice check couldn't read the slice's moves (importer-tests.mjs --moves failed), so it runs the tests of every changed file." >&2
     elif [[ $own != "$diff" ]]; then
-      own_changed=1
-      ((plan_files)) || echo "The slice moves files: the check leaves out $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | paste -sd' ' -), whose changes only move a file or follow a move, and runs the moved files' own tests and their importers'."
-      diff=$own
+      if ! moved_to=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" --targets <<< "$diff") || [[ -z $moved_to ]]; then
+        echo "The slice check couldn't read the moved files' new paths (importer-tests.mjs --moves --targets failed or named none), so it runs the tests of every changed file, none left past the bound (RISA_IMPORTER_BOUND)." >&2
+        moved_to="" bound_off=1
+      else
+        moved_to=$(paste -sd' ' - <<< "$moved_to")
+        own_changed=1
+        ((plan_files)) || echo "The slice moves files: the check leaves out $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | paste -sd' ' -), whose changes only move a file or follow a move, and runs the moved files' own tests and their importers'."
+        diff=$own
+      fi
     fi
   fi
   changed=() gone=() named=() script_mode="" unnamed=""
@@ -366,22 +375,56 @@ related_tests() {
 # the changed tests always stay. Sets `cap`, `affected_count` and, under the
 # cap, `affected_list`. Returns 1 under the cap, 2 with no list to count (an
 # affectedTests that isn't `vitest related`).
+#
+# The bound (RISA-2597): within the cap, a changed file whose direct importers' tests,
+# or a changed script whose tests naming it, pass `bound` (12, RISA_IMPORTER_BOUND) keeps
+# its own tests and the cheapest of the rest by ci/test-times.json up to it
+# (importer-tests.mjs --bound), under the cap too: a one-line change to loops/asks.mjs ran
+# its 33 importing tests (~590 s), loops/land.sh its 39 (~1140 s). `bounded` names the
+# tests it leaves to the wave's CI run, none of them in `narrowed`.
+#
+# Per file (RISA-2628): within the cap the unit step runs every affected test but those
+# past the bound, so a file within it keeps its whole reach and each test left out is
+# named. A selection within the bound starts no node (no file can pass it); a failing
+# importer-tests.mjs says so and runs the whole list; `bound_off` (no moved paths read)
+# sets the bound to the cap.
 over_cap() {
-  local importers f kept=()
-  importer_count=0 importers_kept=0 named_count=0
+  local importers f kept=() out skipped named_kept named_skipped drop
+  importer_count=0 importers_kept=0 named_count=0 bounded=()
   cap=${RISA_AFFECTED_CAP:-40}
   [[ $cap =~ ^[0-9]+$ ]] || cap=40
+  bound=${RISA_IMPORTER_BOUND:-12}
+  [[ $bound =~ ^[0-9]+$ ]] || bound=12
+  ((!bound_off)) || bound=$cap
   affected_list=$(related_tests "$@" ${named[@]+"${named[@]}"}) || return 2
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
-  ((affected_count > cap)) || return 1
-  { read -r importers; read -r importer_count; } <<< "$(printf '%s\n' ${changed[@]+"${changed[@]}"} |
-    node "$here/importer-tests.mjs" --repo "$top" --cap "$cap")" || return 2
-  [[ ${importer_count:-} =~ ^[0-9]+$ ]] || return 2
+  ((affected_count > cap || affected_count > bound)) || return 1
+  if ! out=$(printf '%s\n' ${changed[@]+"${changed[@]}"} |
+    node "$here/importer-tests.mjs" --repo "$top" --cap "$cap" --bound "$bound" --named "${named[*]-}" --exempt "$moved_to"); then
+    echo "The slice check couldn't narrow the affected tests by the cap or the bound (importer-tests.mjs failed), so it runs all $affected_count of them." >&2
+    return 2
+  fi
+  { read -r importers; read -r importer_count; read -r skipped; read -r named_kept; read -r named_skipped; } <<< "$out"
+  if ! [[ ${importer_count:-} =~ ^[0-9]+$ ]]; then
+    echo "The slice check couldn't narrow the affected tests by the cap or the bound (importer-tests.mjs printed no count), so it runs all $affected_count of them." >&2
+    return 2
+  fi
+  ((${#named[@]} <= cap)) || named_skipped=""
+  ((affected_count > cap)) || [[ -n $skipped$named_skipped ]] || return 1
   [[ -z $importers ]] || importers_kept=1
-  if ((${#named[@]} > cap)); then named_count=${#named[@]}; else kept=(${named[@]+"${named[@]}"}); fi
+  if ((${#named[@]} > cap)); then named_count=${#named[@]}; else read -r -a kept <<< "$named_kept"; fi
   narrowed=()
-  # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
-  while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" ${kept[@]+"${kept[@]}"} $(changed_tests) $importers)"
+  if ((affected_count > cap)); then
+    # shellcheck disable=SC2046,SC2086 # changed_tests and importers: test paths, one a word
+    while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" ${kept[@]+"${kept[@]}"} $(changed_tests) $importers)"
+  else
+    drop=" $skipped $named_skipped "
+    # shellcheck disable=SC2046,SC2086 # changed_tests and affected_list: test paths, one a word
+    while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" ${kept[@]+"${kept[@]}"} $(changed_tests) $(while IFS= read -r f; do [[ -z $f || $drop == *" $f "* ]] || echo "$f"; done <<< "$affected_list"))"
+  fi
+  for f in $skipped $named_skipped; do
+    [[ " ${narrowed[*]} ${bounded[*]-} " == *" $f "* ]] || bounded+=("$f")
+  done
   return 0
 }
 # narrow_own: past the cap, the tooling step's own files only those the unit step
@@ -419,7 +462,13 @@ say_capped() {
   elif ((${#gone[@]})); then
     drop="; $(and_list "${gone[@]}") each pass the cap too, so it drops them"
   fi
-  echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them ($what$drop), and leaves the rest to the wave's CI run."
+  if ((affected_count > cap)); then
+    echo "The affected tests reach $affected_count test files, over the cap of $cap (RISA_AFFECTED_CAP): the unit step runs ${#narrowed[@]} of them ($what$drop), and leaves the rest to the wave's CI run."
+  else
+    echo "The affected tests reach $affected_count test files, within the cap of $cap (RISA_AFFECTED_CAP), but a changed file's own reach passes the bound of $bound (RISA_IMPORTER_BOUND): the unit step runs ${#narrowed[@]} of them, all but those past the bound."
+  fi
+  ((${#bounded[@]})) || return 0
+  echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests and the cheapest by ci/test-times.json run): ${bounded[*]}."
 }
 # and_list ITEM…: the items joined with commas, the last with "and".
 and_list() {
