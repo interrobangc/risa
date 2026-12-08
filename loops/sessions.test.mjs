@@ -364,6 +364,7 @@ beforeAll(() => {
   copyLoops(main, {
     roots: [
       "sessions.mjs",
+      "message-pickup.mjs",
       "session-names.mjs",
       "captain.mjs",
       "host.mjs",
@@ -714,11 +715,16 @@ describe("liveness", () => {
 
 describe("pnpm prd end", () => {
   it("ends a named session through its record, and its wrapper records the end", async () => {
+    // Its empty mailbox folder goes with it (RISA-2726).
+    const box = join(loops, ".messages-to", "prd-t");
+    mkdirSync(box, { recursive: true });
     const s = start("bash", [scripts("session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
     await until(() => existsSync(join(state, "ready")));
     const r = run("prd.sh", ["end", "prd-t"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(new RegExp(`Ending prd-t \\(pid ${stubPid()}, from its record\\)`));
+    expect(r.stderr).not.toMatch(/warning/);
+    expect(existsSync(box)).toBe(false);
     const { code } = await s.done;
     expect(code).toBe(143);
     expect(record("prd-t")).toMatchObject({ exit: 143 });
