@@ -401,6 +401,30 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     expect(readHandoff(checked.main, "T", 2)).toMatchObject({ final: true, text: "Done." });
   });
 
+  it("a fix round's interim stops after a read hand-off don't wake; its own hand-off line does (RISA-2645)", () => {
+    const { main, stop, watch } = fixture();
+    stop(handbackTranscript());
+    expect(watch("--wait", "--json", "--timeout", "30").status).toBe(0);
+    expect(watch("--handoff", "2").status).toBe(0);
+    // Resumed for a fix: it works, and stops with nothing out and no hand-off line.
+    const resumed = [
+      handbackTranscript(),
+      user("Fix request: the widget sorts names case-blind."),
+      ...toolCall("f1", "Bash", { command: "git merge --no-ff prd/T" }, "Merge made."),
+      assistant([{ type: "text", text: "Merged; now the fix." }]),
+    ].join("\n");
+    stop(resumed);
+    expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: "Merged; now the fix." });
+    expect(watch("--wait", "--json", "--timeout", "1").status).toBe(75);
+    // Its new hand-off line wakes the orchestrator.
+    stop(resumed, "Hand-off: slice 2\n\nFixed: names sort case-blind.");
+    const woke = watch("--wait", "--json", "--timeout", "30");
+    expect(woke.status).toBe(0);
+    expect(JSON.parse(woke.stdout).workers).toEqual([
+      expect.objectContaining({ name: "T-2", action: "handoff" }),
+    ]);
+  });
+
   it("a subagent that isn't a slice's agent, or another session's SubagentStop, writes nothing", () => {
     const root = realpathSync(testTempDir("watch-handback-"));
     const main = join(root, "main");
