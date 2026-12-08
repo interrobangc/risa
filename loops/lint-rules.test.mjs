@@ -62,7 +62,7 @@ tester.run("fixture-copy", plugin.rules["fixture-copy"], {
       errors: [{ messageId: "fixtureCopy" }],
     },
     {
-      code: `import { HERE } from "./dispatch-fixture.mjs"; cpSync(join(HERE, "lander.mjs"), d);`,
+      code: `import { HERE } from "./dispatch-fixture.mjs"; cpSync(join(HERE, "lander.ts"), d);`,
       filename: "loops/x.test.mjs",
       errors: [{ messageId: "fixtureCopy" }],
     },

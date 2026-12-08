@@ -18,7 +18,7 @@ import {
   gatherFacts,
   stepWave,
   tickAll,
-} from "../lander.mjs";
+} from "./lander.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

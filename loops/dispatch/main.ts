@@ -121,7 +121,7 @@
 // while draining or limited), another lost one reported once. Each line it prints is logged
 // as `jobs: <line>`; a failure is one line, and the tick carries on.
 //
-// Right after it, the lander tick (fix-lander): `node lander.mjs tick --drain <state>` of this
+// Right after it, the lander tick (fix-lander): `node dispatch/lander.ts tick --drain <state>` of this
 // release, never on a paused tick nor in the outage tick, with 90 seconds of its own; each line
 // logged as `lander: <line>`, a failure or a timeout one line. With no lander marker and no
 // session record marked `running` it prints nothing. A lander topic's orchestrator marked

@@ -2,7 +2,7 @@
 // orchestrator once it has cut a wave and started its slices.
 //
 //   startProblems(facts)   the refusals, one line each naming what to change; none: [] (pure)
-//   commands.start         lander.mjs start <topic> --wave <n> --slices <n[:id],…> [-m <subject>]
+//   commands.start         lander.ts start <topic> --wave <n> --slices <n[:id],…> [-m <subject>]
 //
 // With no problem, under the topic's lock (the wave read again there: one running refuses) and
 // in this order: the marker, the session record
@@ -11,7 +11,7 @@
 // project's first start here (no `lander` event in the run log), one coordinator note (its
 // failure one line), and last `risa end prd-<topic>`.
 //
-// Effects come from DEPS (loops/lander.mjs defaultDeps): `run` (this release's prd.sh), `hub`,
+// Effects come from DEPS (loops/dispatch/lander.ts defaultDeps): `run` (this release's prd.sh), `hub`,
 // `env`, `now`, `log`, `mainDir`, `project`, `machine`; tests may also pass `dispatcher()`
 // ({ running, why }), `tabs()` (host.mjs tabsHost's { kind, where }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
 import { readFileSync } from "node:fs";
@@ -28,7 +28,7 @@ import {
   writeMarker,
   writeWave,
 } from "./lander-store.ts";
-import { dispatcherRunning } from "../lander.mjs";
+import { dispatcherRunning } from "./lander.ts";
 import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../machine.mjs";
 import { runLogPath } from "../run-log.mjs";
 import { readHandoff } from "../slice-handoff.mjs";
@@ -139,7 +139,7 @@ export function parseStart(argv: string[]) {
 
 const sessionsDir = (deps: any) => deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
 
-/** The topic's row as lander.mjs reads it (`risa backlog prd show --json`), or null. */
+/** The topic's row as lander.ts reads it (`risa backlog prd show --json`), or null. */
 function readRow(deps: any, topic: string) {
   const r = deps.run(["backlog", "prd", "show", topic, "--json"]);
   if (r.status !== 0) return null;

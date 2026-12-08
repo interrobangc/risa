@@ -10,27 +10,27 @@
 //                                  (PRD _The switch_); no marker and no mark: nothing at all
 //   dispatcherRunning(env, now)    { running, why }: a live, unpaused, ticking dispatcher here
 //
-// The seams: loops/lander-{state,wake,review,land,start}.mjs each export `steps` (handlers run
+// The seams: loops/dispatch/lander-{state,wake,review,land,start}.ts each export `steps` (handlers run
 // in the tick, by step kind), `jobSteps` (kinds run as a job: a list of `{ name, run }` parts)
-// and `commands` (`node lander.mjs <name> …`). A step with no handler is left as it is, with one
+// and `commands` (`node lander.ts <name> …`). A step with no handler is left as it is, with one
 // step line saying so (`unrecognised`).
 //
 // Effects are injected (DEPS): `run(args, { cwd })` runs this release's own bin/risa (beside the folder
 // this module is in), never `risa` from the path; `job` starts, lists and stops jobs; `agent`
 // starts a side session; `hub` is the store's hub options; `now()`; `env`; `log(line)`.
 //
-//   node lander.mjs step <topic>
-//   node lander.mjs do <topic> <kind>          exit 75 when a part can't get the lock
-//   node lander.mjs tick [--drain <state>] [--dry-run]
-//   node lander.mjs <seam command> …
+//   node lander.ts step <topic>
+//   node lander.ts do <topic> <kind>          exit 75 when a part can't get the lock
+//   node lander.ts tick [--drain <state>] [--dry-run]
+//   node lander.ts <seam command> …
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, configPath, loadConfig } from "./config.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { isMain } from "./is-main.mjs";
-import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./dispatch/lander-plan.ts";
+import { branchKinds, configPath, loadConfig } from "../config.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { isMain } from "../is-main.mjs";
+import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.ts";
 import {
   LockBusy,
   OtherMachine,
@@ -43,27 +43,27 @@ import {
   readWave,
   withLock,
   writeWave,
-} from "./dispatch/lander-store.ts";
-import { thisMachine } from "./live-backend.mjs";
-import { readRecord, readRecords, writeRecord } from "./sessions.mjs";
-import { lockHolder } from "./dispatch/state.ts";
-import { isStuck, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
-import { readHandoff } from "./slice-handoff.mjs";
-import { readReadings, stallHolds, usageDirOf } from "./usage.mjs";
-import * as landSeam from "./dispatch/lander-land.ts";
-import * as reviewSeam from "./dispatch/lander-review.ts";
-import * as startSeam from "./dispatch/lander-start.ts";
-import * as stateSeam from "./dispatch/lander-state.ts";
-import * as wakeSeam from "./dispatch/lander-wake.ts";
+} from "./lander-store.ts";
+import { thisMachine } from "../live-backend.mjs";
+import { readRecord, readRecords, writeRecord } from "../sessions.mjs";
+import { lockHolder } from "./state.ts";
+import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
+import { readHandoff } from "../slice-handoff.mjs";
+import { readReadings, stallHolds, usageDirOf } from "../usage.mjs";
+import * as landSeam from "./lander-land.ts";
+import * as reviewSeam from "./lander-review.ts";
+import * as startSeam from "./lander-start.ts";
+import * as stateSeam from "./lander-state.ts";
+import * as wakeSeam from "./lander-wake.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's orchestration script, for jobs that run one of its commands (check, lander do). */
-export const PRD_SH = join(HERE, "prd.sh");
+export const PRD_SH = join(HERE, "..", "prd.sh");
 /**
  * This release's own command: every `risa` the lander runs (deps.run) goes through it, so the
  * front commands (backlog, job, report), which prd.sh refuses, run too (m1021).
  */
-export const RISA_BIN = join(HERE, "..", "bin", "risa");
+export const RISA_BIN = join(HERE, "..", "..", "bin", "risa");
 /** The seams, in a fixed order. */
 export const SEAMS = [stateSeam, wakeSeam, reviewSeam, landSeam, startSeam];
 /** A job part's wait for the lock. */
@@ -73,42 +73,57 @@ const ROUNDS = 12;
 
 /** The topic's row can't be read: nothing steps. */
 export class RowUnread extends Error {
-  constructor(/** @type {string} */ topic, /** @type {string} */ why) {
+  constructor(topic: string, why: string) {
     super(`the ${topic} row can't be read (${why}); nothing stepped`);
     this.name = "RowUnread";
   }
 }
 
-/**
- * @typedef {{ status: number | null, stdout: string, stderr: string }} RunOut
- * @typedef {{
- *   env: NodeJS.ProcessEnv, now: () => number, log: (line: string) => void,
- *   mainDir: string, project: string, machine: string,
- *   topicDir: (topic: string) => string, sliceDir: (topic: string, n: number) => string,
- *   run: (args: string[], opts?: { cwd?: string }) => RunOut,
- *   git: (args: string[], cwd: string) => RunOut,
- *   job: { start: (a: { label: string, cmd: string[], cwd: string }) => string,
- *     list: (ids?: string[], topic?: string) => { id: string, state: string, exit?: number | null }[], stop: (id: string) => void },
- *   agent?: any, hub: Record<string, any>, seams: any[], lockWaitMs?: number, partLockMs?: number,
- *   drain?: string | null, dryRun?: boolean, judgment?: string[] | null, config?: Record<string, any>,
- *   watch?: (topic: string) => Record<number, { action: string, since?: any }>,
- *   session?: (topic: string, n: number) => any, limitMark?: (topic: string, n: number) => boolean,
- *   asks?: (wave: any) => Record<string, any>, handlers?: Record<string, Function>,
- * }} Deps
- */
+export type RunOut = { status: number | null; stdout: string; stderr: string };
+export type Deps = {
+  env: NodeJS.ProcessEnv;
+  now: () => number;
+  log: (line: string) => void;
+  mainDir: string;
+  project: string;
+  machine: string;
+  topicDir: (topic: string) => string;
+  sliceDir: (topic: string, n: number) => string;
+  run: (args: string[], opts?: { cwd?: string }) => RunOut;
+  git: (args: string[], cwd: string) => RunOut;
+  job: {
+    start: (a: { label: string; cmd: string[]; cwd: string }) => string;
+    list: (ids?: string[], topic?: string) => { id: string; state: string; exit?: number | null }[];
+    stop: (id: string) => void;
+  };
+  agent?: any;
+  hub: Record<string, any>;
+  seams: any[];
+  lockWaitMs?: number;
+  partLockMs?: number;
+  drain?: string | null;
+  dryRun?: boolean;
+  judgment?: string[] | null;
+  config?: Record<string, any>;
+  watch?: (topic: string) => Record<number, { action: string; since?: any }>;
+  session?: (topic: string, n: number) => any;
+  limitMark?: (topic: string, n: number) => boolean;
+  asks?: (wave: any) => Record<string, any>;
+  handlers?: Record<string, Function>;
+};
 
 // ---- the defaults ------------------------------------------------------------------
 
-const alive = (/** @type {number} */ pid) => {
+const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
-const readJson = (/** @type {string} */ file) => {
+const readJson = (file: string) => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {
@@ -119,7 +134,7 @@ const readJson = (/** @type {string} */ file) => {
 /** The project's config (loops/config.mjs loadConfig: RISA_CONFIG, `.risa/config.json` or
  * risa.json, from the main checkout), read once per deps; DEPS.config when given. */
 const configs = new WeakMap();
-export function configOf(/** @type {Deps} */ deps) {
+export function configOf(deps: Deps) {
   if (deps.config) return deps.config;
   let c = configs.get(deps);
   if (!c) {
@@ -130,7 +145,7 @@ export function configOf(/** @type {Deps} */ deps) {
 }
 
 /** The main checkout of CWD (its git common dir's parent). */
-function mainOf(/** @type {string} */ cwd) {
+function mainOf(cwd: string) {
   const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
     cwd,
     encoding: "utf8",
@@ -144,20 +159,23 @@ function mainOf(/** @type {string} */ cwd) {
 // on a machine with a few thousand jobs, and its run failed with ENOBUFS (RISA-2153).
 const maxBuffer = 256 * 1024 * 1024;
 
-const spawnOut = (
-  /** @type {{ status: number | null, stdout?: string | null, stderr?: string | null, error?: Error }} */ r,
-) => ({
+const spawnOut = (r: {
+  status: number | null;
+  stdout?: string | null;
+  stderr?: string | null;
+  error?: Error;
+}) => ({
   status: r.status,
   stdout: r.stdout ?? "",
   stderr: [r.stderr ?? "", r.error ? String(r.error.message) : ""].filter(Boolean).join("\n"),
 });
 
 /** The job and agent ids WAVE names: its jobs, its slices' review agents, its exceptions' wakes. */
-export function namedJobIds(/** @type {any} */ wave) {
+export function namedJobIds(wave: any) {
   const ids = [
-    ...Object.values(wave.jobs ?? {}).map((/** @type {any} */ j) => j?.id),
-    ...(wave.slices ?? []).map((/** @type {any} */ s) => s.reviewAgent?.id),
-    ...(wave.exceptions ?? []).flatMap((/** @type {any} */ e) => e.wakes ?? []),
+    ...Object.values(wave.jobs ?? {}).map((j: any) => j?.id),
+    ...(wave.slices ?? []).map((s: any) => s.reviewAgent?.id),
+    ...(wave.exceptions ?? []).flatMap((e: any) => e.wakes ?? []),
   ];
   return [...new Set(ids.filter((id) => typeof id === "string" && id))];
 }
@@ -166,9 +184,8 @@ export function namedJobIds(/** @type {any} */ wave) {
  * Records IDS as TOPIC's named jobs, `<lander dir>/<topic>.jobs`, one a line: the job tick's
  * prune keeps them while the topic's marker is there (job-tick.mjs oldJobFiles). A failed
  * write is no fault of the read.
- * @param {string} topic @param {string[]} ids @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} at
  */
-function nameJobs(topic, ids, at) {
+function nameJobs(topic: string, ids: string[], at: { env?: NodeJS.ProcessEnv; cwd?: string }) {
   try {
     const file = join(landerDir(at), `${topic}.jobs`);
     const text = ids.map((id) => `${id}\n`).join("");
@@ -181,7 +198,7 @@ function nameJobs(topic, ids, at) {
 }
 
 /** The state a `risa job list --json` record reads as, for the facts. */
-export function jobFact(/** @type {any} */ rec) {
+export function jobFact(rec: any) {
   if (rec.state === "waiting" || rec.state === "running") return { state: "live" };
   if (rec.state === "lost") return { state: "lost" };
   return { state: "ended", exit: typeof rec.exit === "number" ? rec.exit : 1 };
@@ -190,22 +207,19 @@ export function jobFact(/** @type {any} */ rec) {
 /**
  * The real effects, for the CLI; every field may be replaced (tests pass fakes). The project
  * and machine are read only when first asked for, so a tick with no marker reads nothing.
- * @param {Partial<Deps> & { cwd?: string }} [over] @returns {Deps}
  */
-export function defaultDeps(over = {}) {
+export function defaultDeps(over: Partial<Deps> & { cwd?: string } = {}): Deps {
   const env = over.env ?? process.env;
   const cwd = over.cwd ?? process.cwd();
   const mainDir = over.mainDir ?? mainOf(cwd);
-  /** @type {any} */
-  const d = {
+  const d: any = {
     env,
     now: () => Date.now(),
-    log: (/** @type {string} */ line) => void process.stdout.write(`${line}\n`),
+    log: (line: string) => void process.stdout.write(`${line}\n`),
     mainDir,
-    topicDir: (/** @type {string} */ topic) => join(mainDir, ".loops", topic),
-    sliceDir: (/** @type {string} */ topic, /** @type {number} */ n) =>
-      join(mainDir, ".loops", `${topic}-${n}`),
-    run: (/** @type {string[]} */ args, { cwd: at = mainDir } = {}) =>
+    topicDir: (topic: string) => join(mainDir, ".loops", topic),
+    sliceDir: (topic: string, n: number) => join(mainDir, ".loops", `${topic}-${n}`),
+    run: (args: string[], { cwd: at = mainDir } = {}) =>
       spawnOut(
         spawnSync(RISA_BIN, args, {
           cwd: at,
@@ -215,7 +229,7 @@ export function defaultDeps(over = {}) {
           maxBuffer,
         }),
       ),
-    git: (/** @type {string[]} */ args, /** @type {string} */ at) =>
+    git: (args: string[], at: string) =>
       spawnOut(
         spawnSync("git", args, {
           cwd: at,
@@ -253,7 +267,7 @@ export function defaultDeps(over = {}) {
       // and a wave would wait on an ended check with no exception raised (RISA-2153). Only the
       // ids the wave names are read (`--id`, RISA-2159), and TOPIC's `<topic>.jobs` in the
       // lander folder records them first, so the job tick's prune keeps them.
-      list: (/** @type {string[]} */ ids = [], /** @type {string | undefined} */ topic) => {
+      list: (ids: string[] = [], topic: string | undefined) => {
         if (topic) nameJobs(topic, ids, { env, cwd: mainDir });
         if (!ids.length) return [];
         const r = d.run(["job", "list", "--json", ...ids.flatMap((id) => ["--id", id])]);
@@ -261,17 +275,17 @@ export function defaultDeps(over = {}) {
           throw new Error(`risa job list failed (exit ${r.status}): ${r.stderr.trim() || "no output"}`);
         return JSON.parse(r.stdout || "[]");
       },
-      stop: (/** @type {string} */ id) => void d.run(["job", "stop", id]),
+      stop: (id: string) => void d.run(["job", "stop", id]),
     };
   return d;
 }
 
 // ---- the facts ----------------------------------------------------------------------
 
-const out = (/** @type {RunOut} */ r) => (r.status === 0 ? r.stdout.trim() : null);
+const out = (r: RunOut) => (r.status === 0 ? r.stdout.trim() : null);
 
 /** The topic's row, `{ ...row, lander }`, or null when `risa backlog prd show` exits non-zero. */
-function readRow(/** @type {Deps} */ deps, /** @type {string} */ topic) {
+function readRow(deps: Deps, topic: string) {
   const r = deps.run(["backlog", "prd", "show", topic, "--json"]);
   if (r.status !== 0) return null;
   try {
@@ -279,7 +293,7 @@ function readRow(/** @type {Deps} */ deps, /** @type {string} */ topic) {
     const flags = Array.isArray(row.flags) ? row.flags : [];
     return {
       ...row,
-      lander: row.lander === true || flags.some((/** @type {string} */ f) => /^lander\b/.test(String(f))),
+      lander: row.lander === true || flags.some((f: string) => /^lander\b/.test(String(f))),
     };
   } catch {
     return null;
@@ -287,13 +301,12 @@ function readRow(/** @type {Deps} */ deps, /** @type {string} */ topic) {
 }
 
 /** The watch's action per slice number, from its reading (none: {}). */
-async function watchOf(/** @type {Deps} */ deps, /** @type {string} */ topic) {
+async function watchOf(deps: Deps, topic: string) {
   if (deps.watch) return deps.watch(topic);
   try {
-    const { reading } = await import("./watch.mjs");
+    const { reading } = await import("../watch.mjs");
     const r = reading({ topic, env: deps.env, now: deps.now() });
-    /** @type {Record<number, any>} */
-    const by = {};
+    const by: Record<number, any> = {};
     for (const w of r.workers ?? [])
       if (w.action && w.action !== "none") by[Number(w.n)] = { action: w.action, since: w.since ?? null };
     return by;
@@ -303,7 +316,7 @@ async function watchOf(/** @type {Deps} */ deps, /** @type {string} */ topic) {
 }
 
 /** Slice N's session record, as nextSteps reads it, or null. */
-function sessionOf(/** @type {Deps} */ deps, /** @type {string} */ topic, /** @type {number} */ n) {
+function sessionOf(deps: Deps, topic: string, n: number) {
   if (deps.session) return deps.session(topic, n);
   const dir = deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
   const file = join(dir, `slice-${topic}-${n}.json`);
@@ -321,7 +334,7 @@ function sessionOf(/** @type {Deps} */ deps, /** @type {string} */ topic, /** @t
  * its own rotatingAt, else the file's mtime (the last write is rotate-into.sh's marking), so an
  * old marking reads as old; null when neither can be read.
  */
-function rotatingAt(/** @type {any} */ rec, /** @type {string} */ file) {
+function rotatingAt(rec: any, file: string) {
   if (rec.rotatingAt != null) return rec.rotatingAt;
   try {
     return statSync(file).mtimeMs;
@@ -331,7 +344,7 @@ function rotatingAt(/** @type {any} */ rec, /** @type {string} */ file) {
 }
 
 /** Whether slice N's session holds a usage stall (the usage module's stalled mark). */
-function limitOf(/** @type {Deps} */ deps, /** @type {string} */ topic, /** @type {number} */ n) {
+function limitOf(deps: Deps, topic: string, n: number) {
   if (deps.limitMark) return deps.limitMark(topic, n);
   const dir = usageDirOf(deps.env) ?? join(deps.mainDir, ".loops", ".usage");
   const r = readReadings(dir).find((x) => x.session === `slice-${topic}-${n}`);
@@ -339,37 +352,32 @@ function limitOf(/** @type {Deps} */ deps, /** @type {string} */ topic, /** @typ
 }
 
 /** paths.judgment from the project's config, or []; a config that can't be read throws. */
-function judgmentOf(/** @type {Deps} */ deps) {
+function judgmentOf(deps: Deps) {
   if (deps.judgment) return deps.judgment;
   const j = configOf(deps).paths?.judgment;
   return Array.isArray(j) ? j : [];
 }
 
 /**
- * The facts loops/dispatch/lander-plan.ts `nextSteps` reads, for WAVE.
- * @param {Record<string, any>} wave @param {Deps} deps
- * @param {{ back?: any }} [opts] BACK: the hand-back request already read (undefined: read it)
+ * The facts loops/dispatch/lander-plan.ts `nextSteps` reads, for WAVE. BACK: the hand-back
+ * request already read (undefined: read it).
  */
-export async function gatherFacts(wave, deps, { back } = {}) {
+export async function gatherFacts(wave: Record<string, any>, deps: Deps, { back }: { back?: any } = {}) {
   const { topic } = wave;
-  const git = (/** @type {string[]} */ args, /** @type {string} */ cwd) =>
-    existsSync(cwd) ? out(deps.git(args, cwd)) : null;
+  const git = (args: string[], cwd: string) => (existsSync(cwd) ? out(deps.git(args, cwd)) : null);
   const topicDir = deps.topicDir(topic);
   const branches = branchKinds(configOf(deps));
   const base = branches.branch("prd", topic);
-  /** @type {Record<string, any>} */
-  const jobs = {};
-  /** @type {Record<string, any>} */
-  const agents = {};
+  const jobs: Record<string, any> = {};
+  const agents: Record<string, any> = {};
   for (const rec of deps.job.list(namedJobIds(wave), topic)) {
     const f = jobFact(rec);
     jobs[rec.id] = f;
     agents[rec.id] = { state: f.state === "live" ? "live" : "ended" };
   }
-  const working = wave.slices.filter((/** @type {any} */ s) => !["done", "dropped"].includes(s.state));
+  const working = wave.slices.filter((s: any) => !["done", "dropped"].includes(s.state));
   const watch = working.length ? await watchOf(deps, topic) : {};
-  /** @type {Record<number, any>} */
-  const slices = {};
+  const slices: Record<number, any> = {};
   for (const s of working) {
     const dir = deps.sliceDir(topic, s.n);
     const h = readHandoff(deps.mainDir, topic, s.n);
@@ -395,8 +403,7 @@ export async function gatherFacts(wave, deps, { back } = {}) {
   }
   const changed = git(["diff", "--name-only", `${branches.trunk}...${base}`], topicDir);
   const list = changed ? changed.split("\n").filter(Boolean) : [];
-  /** @type {Record<string, any>} */
-  const facts = {
+  const facts: Record<string, any> = {
     now: deps.now(),
     row: readRow(deps, topic),
     judgment: judgmentOf(deps),
@@ -415,7 +422,7 @@ export async function gatherFacts(wave, deps, { back } = {}) {
   return facts;
 }
 
-const readFileSync_ = (/** @type {string} */ f) => {
+const readFileSync_ = (f: string) => {
   try {
     return readFileSync(f, "utf8");
   } catch {
@@ -424,7 +431,7 @@ const readFileSync_ = (/** @type {string} */ f) => {
 };
 
 /** Whether a merge stands half done in DIR (MERGE_HEAD). */
-function mergeHalfDone(/** @type {Deps} */ deps, /** @type {string} */ dir) {
+function mergeHalfDone(deps: Deps, dir: string) {
   if (!existsSync(dir)) return false;
   const p = out(deps.git(["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"], dir));
   return Boolean(p && existsSync(p));
@@ -436,9 +443,8 @@ function mergeHalfDone(/** @type {Deps} */ deps, /** @type {string} */ dir) {
  * The handlers slice 2 owns, by step kind: (step, ctx) → the result applyResult reads.
  * ctx: { wave, topic, deps, record(result), line(line) } (record applies and writes a result at
  * once; line writes one step line as it is).
- * @type {Record<string, (step: any, ctx: any) => any>}
  */
-export const HANDLERS = {
+export const HANDLERS: Record<string, (step: any, ctx: any) => any> = {
   check(step, { topic, deps }) {
     const job = deps.job.start({
       label: `lander-${topic}-check-${step.slice}`,
@@ -454,7 +460,7 @@ export const HANDLERS = {
   },
   merge(step, { topic, deps, record, line, wave }) {
     const dir = deps.topicDir(topic);
-    const git = (/** @type {string[]} */ args) => deps.git(args, dir);
+    const git = (args: string[]) => deps.git(args, dir);
     if (step.abort) {
       git(["merge", "--abort"]);
       return { id: step.id, aborted: true };
@@ -505,20 +511,15 @@ export const HANDLERS = {
 };
 
 /** WAVE with one step line added outside applyResult (a step with no handler, a job's part). */
-function withLine(
-  /** @type {any} */ wave,
-  /** @type {Record<string, any>} */ line,
-  /** @type {number} */ now,
-) {
+function withLine(wave: any, line: Record<string, any>, now: number) {
   const w = structuredClone(wave);
   w.lines.push({ at: new Date(now).toISOString(), slice: null, job: null, ...line });
   if (w.lines.length > LINES_KEPT) w.lines = w.lines.slice(-LINES_KEPT);
   return w;
 }
 
-const jobKindsOf = (/** @type {Deps} */ deps) =>
-  Object.assign({}, ...deps.seams.map((s) => s.jobSteps ?? {}));
-const handlerOf = (/** @type {Deps} */ deps, /** @type {string} */ kind) =>
+const jobKindsOf = (deps: Deps) => Object.assign({}, ...deps.seams.map((s) => s.jobSteps ?? {}));
+const handlerOf = (deps: Deps, kind: string) =>
   deps.handlers?.[kind] ?? Object.assign({}, ...deps.seams.map((s) => s.steps ?? {}))[kind] ?? HANDLERS[kind];
 
 // ---- one step -----------------------------------------------------------------------------
@@ -528,9 +529,8 @@ const handlerOf = (/** @type {Deps} */ deps, /** @type {string} */ kind) =>
  * request naming this wave, then each step in turn (handler, applyResult, writeWave), round by
  * round until a round changes nothing. Returns the lines to print. Throws HubDown, LockBusy,
  * OtherMachine, RowUnread.
- * @param {string} topic @param {Deps} deps @returns {Promise<string[]>}
  */
-export function stepWave(topic, deps) {
+export function stepWave(topic: string, deps: Deps): Promise<string[]> {
   return withLock(topic, () => stepLocked(topic, deps), {
     waitMs: deps.lockWaitMs ?? 0,
     env: deps.env,
@@ -538,13 +538,12 @@ export function stepWave(topic, deps) {
   });
 }
 
-async function stepLocked(/** @type {string} */ topic, /** @type {Deps} */ deps) {
-  /** @type {string[]} */
-  const said = [];
+async function stepLocked(topic: string, deps: Deps) {
+  const said: string[] = [];
   let wave = readWave(deps.project, topic, deps.hub);
   if (!wave) return [`lander ${topic}: no wave on the hub`];
   ownWave(wave, deps.machine);
-  const save = (/** @type {any} */ w) => {
+  const save = (w: any) => {
     writeWave(w, { ...deps.hub, now: deps.now() });
     wave = w;
   };
@@ -564,8 +563,7 @@ async function stepLocked(/** @type {string} */ topic, /** @type {Deps} */ deps)
       req.wave === wave.wave &&
       req.startedAt === wave.startedAt &&
       !wave.lines.some(
-        (/** @type {any} */ l) =>
-          l.step === "hand-back" && l.at >= req.at && /^hand-back asked/.test(l.result),
+        (l: any) => l.step === "hand-back" && l.at >= req.at && /^hand-back asked/.test(l.result),
       )
     ) {
       if (deps.dryRun) {
@@ -617,8 +615,8 @@ async function stepLocked(/** @type {string} */ topic, /** @type {Deps} */ deps)
             wave,
             topic,
             deps,
-            record: (/** @type {any} */ r) => save(applyResult(wave, step, r, deps.now())),
-            line: (/** @type {any} */ l) => save(withLine(wave, l, deps.now())),
+            record: (r: any) => save(applyResult(wave, step, r, deps.now())),
+            line: (l: any) => save(withLine(wave, l, deps.now())),
           };
           const result = await handler(step, ctx);
           save(applyResult(wave, step, result ?? {}, deps.now()));
@@ -635,7 +633,7 @@ async function stepLocked(/** @type {string} */ topic, /** @type {Deps} */ deps)
 }
 
 /** A step in a few words, for a line. */
-function describe(/** @type {any} */ s) {
+function describe(s: any) {
   return `${s.kind}${s.slice != null ? ` slice ${s.slice}` : ""}${s.case ? ` ${s.case}` : ""}`;
 }
 
@@ -645,16 +643,15 @@ function describe(/** @type {any} */ s) {
  * Run KIND's parts (a seam's jobSteps) for TOPIC: each under the lock with a minute's wait,
  * skipped when its step line is there since the job's last end, and followed by its line.
  * Returns the exit: 0, 1 on a part that throws, 75 on a lock it couldn't get.
- * @param {string} topic @param {string} kind @param {Deps} deps @returns {Promise<number>}
  */
-export async function doJob(topic, kind, deps) {
+export async function doJob(topic: string, kind: string, deps: Deps): Promise<number> {
   const parts = jobKindsOf(deps)[kind];
   if (!parts) {
     deps.log(`lander do: no job step ${kind}`);
     return 1;
   }
   const lockOpts = { waitMs: deps.partLockMs ?? PART_LOCK_MS, env: deps.env, cwd: deps.mainDir };
-  const done = (/** @type {any} */ wave) => {
+  const done = (wave: any) => {
     const lines = wave.lines;
     let from = 0;
     for (let i = lines.length - 1; i >= 0; i--)
@@ -665,11 +662,11 @@ export async function doJob(topic, kind, deps) {
     return new Set(
       lines
         .slice(from)
-        .filter((/** @type {any} */ l) => l.key === kind && l.part)
-        .map((/** @type {any} */ l) => l.part),
+        .filter((l: any) => l.key === kind && l.part)
+        .map((l: any) => l.part),
     );
   };
-  const end = (/** @type {number} */ code) =>
+  const end = (code: number) =>
     withLock(
       topic,
       () => {
@@ -735,8 +732,7 @@ export async function doJob(topic, kind, deps) {
 // ---- the tick ------------------------------------------------------------------------------
 
 /** The machine's session records' folder: RISA_SESSIONS_DIR, else the main checkout's. */
-const sessionsDirOf = (/** @type {Deps} */ deps) =>
-  deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
+const sessionsDirOf = (deps: Deps) => deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
 
 /**
  * The session mark of the marker M (PRD _The switch_), under the topic's lock: a wave of the
@@ -744,9 +740,8 @@ const sessionsDirOf = (/** @type {Deps} */ deps) =>
  * start cleared it); a `landed` or `back` one, or none of that number on the hub (a start that
  * crashed), sets the mark `open` (a `back` one with `landerBack` its number) and clears the
  * marker. Whether the wave is still to step. A dry run writes nothing and says what it would.
- * @param {{ topic: string, wave: number }} m @param {Deps} deps @returns {boolean}
  */
-function markOf(m, deps) {
+function markOf(m: { topic: string; wave: number }, deps: Deps): boolean {
   const at = { env: deps.env, cwd: deps.mainDir };
   return withLock(
     m.topic,
@@ -798,9 +793,8 @@ function markOf(m, deps) {
  * Each prd-* session record here marked `running` with no marker (the marker was lost) is set
  * `open`, one line each, under its topic's lock: no hub call, so no topic stays closed with
  * nothing stepping it.
- * @param {Deps} deps
  */
-function lostMarks(deps) {
+function lostMarks(deps: Deps) {
   const dir = sessionsDirOf(deps);
   const at = { env: deps.env, cwd: deps.mainDir };
   for (const { name, record } of readRecords(dir)) {
@@ -833,10 +827,10 @@ function lostMarks(deps) {
  * Step every marked topic on the machine, keeping each one's session mark (markOf), then set
  * `open` the marks no marker stands behind (lostMarks). No marker and no record marked
  * `running`: nothing, no hub call, no line. A down hub, a busy lock, another machine's wave and
- * an unread row are one line each, and change neither marker nor mark.
- * @param {Deps} deps @returns {Promise<number>} the exit: always 0
+ * an unread row are one line each, and change neither marker nor mark. Returns the exit:
+ * always 0.
  */
-export async function tickAll(deps) {
+export async function tickAll(deps: Deps): Promise<number> {
   const markers = listMarkers({ env: deps.env, cwd: deps.mainDir });
   for (const m of markers) {
     try {
@@ -851,7 +845,7 @@ export async function tickAll(deps) {
 }
 
 /** The one line for a tick's failure on TOPIC. */
-function tickLine(/** @type {string} */ topic, /** @type {unknown} */ e) {
+function tickLine(topic: string, e: unknown) {
   if (e instanceof HubDown) return `lander ${topic}: the hub is down; nothing stepped`;
   if (e instanceof LockBusy) return `lander ${topic}: the lock is held by pid ${e.pid}; nothing stepped`;
   if (e instanceof OtherMachine || e instanceof RowUnread) return `lander ${topic}: ${e.message}`;
@@ -864,10 +858,12 @@ function tickLine(/** @type {string} */ topic, /** @type {unknown} */ e) {
  * Whether a dispatcher runs on this machine: a live pid in .loops/.dispatch.lock, .dispatch.json
  * neither stopped nor paused, its ticks not stuck. The folder is RISA_SESSIONS_DIR's parent,
  * else the main checkout's .loops.
- * @param {NodeJS.ProcessEnv} [env] @param {number} [now] @param {{ loopsDir?: string }} [opts]
- * @returns {{ running: boolean, why: string }}
  */
-export function dispatcherRunning(env = process.env, now = Date.now(), { loopsDir } = {}) {
+export function dispatcherRunning(
+  env: NodeJS.ProcessEnv = process.env,
+  now: number = Date.now(),
+  { loopsDir }: { loopsDir?: string } = {},
+): { running: boolean; why: string } {
   const loops =
     loopsDir ??
     (env.RISA_SESSIONS_DIR ? dirname(env.RISA_SESSIONS_DIR) : join(mainOf(process.cwd()), ".loops"));
@@ -896,10 +892,10 @@ export function dispatcherRunning(env = process.env, now = Date.now(), { loopsDi
 // ---- the command ---------------------------------------------------------------------------
 
 const USAGE =
-  "usage: lander.mjs step <topic> | do <topic> <kind> | tick [--drain <state>] [--dry-run] | <seam command> …";
+  "usage: lander.ts step <topic> | do <topic> <kind> | tick [--drain <state>] [--dry-run] | <seam command> …";
 
-/** The CLI: returns the exit. @param {string[]} argv @param {Partial<Deps>} [over] */
-export async function main(argv, over = {}) {
+/** The CLI: returns the exit. */
+export async function main(argv: string[], over: Partial<Deps> = {}) {
   const [cmd, ...rest] = argv;
   const deps = defaultDeps(over);
   try {
