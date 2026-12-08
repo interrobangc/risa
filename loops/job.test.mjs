@@ -465,7 +465,7 @@ describe("job list --id (RISA-2159)", () => {
   });
 
   it("the lander reads only the jobs its wave names through it, and records them for the prune", async () => {
-    const { defaultDeps, namedJobIds } = await import("./lander.mjs");
+    const { defaultDeps, namedJobIds } = await import("./dispatch/lander.ts");
     const ids = ended(400);
     const lander = join(dir, "lander");
     const at = { mainDir: dir, env: { ...env, RISA_CONFIG: "", RISA_LANDER_DIR: lander } };

@@ -994,7 +994,7 @@ export function jobStep(
 export const LANDER_TIMEOUT_MS = 90_000;
 
 /**
- * The lander tick (fix-lander, PRD _The switch_): `lander.mjs tick --drain <DRAIN>` (and
+ * The lander tick (fix-lander, PRD _The switch_): `dispatch/lander.ts tick --drain <DRAIN>` (and
  * --dry-run on a dry tick) of this release, in the main checkout, with its own limit
  * (TIMEOUT, LANDER_TIMEOUT_MS), each line it prints logged as `lander: <line>`; one that fails
  * or runs past its limit is one line, never the tick's failure. With no marker and no session
@@ -1010,7 +1010,13 @@ export function landerStep(
     timeout = LANDER_TIMEOUT_MS,
   }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; timeout?: number },
 ) {
-  const args = [join(HERE, "lander.mjs"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
+  const args = [
+    join(HERE, "dispatch", "lander.ts"),
+    "tick",
+    "--drain",
+    drain,
+    ...(dryRun ? ["--dry-run"] : []),
+  ];
   const r = run("node", args, { cwd: p.main, env, timeout });
   for (const l of r.out.split("\n")) if (l.trim()) out(`lander: ${l}`);
   if (r.ok) return;

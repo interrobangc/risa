@@ -18,7 +18,7 @@ export const ORCHESTRATOR_MODEL = "opus";
 const nameOr = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
 /**
- * Whether the row carries the `lander` flag: as lander.mjs reads it (`lander: true`), or in
+ * Whether the row carries the `lander` flag: as lander.ts reads it (`lander: true`), or in
  * its `flags` list as the backlog prints it.
  */
 function flagged(row: unknown): boolean {
