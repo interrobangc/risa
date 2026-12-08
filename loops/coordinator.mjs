@@ -34,7 +34,6 @@ import { HUB_VAR } from "./machine.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
-import { pathsOf } from "./dispatch/state.ts";
 
 // The live test lives in coordinator-live.mjs (sessions.mjs alone), for the hook to load.
 export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
@@ -184,7 +183,8 @@ export function main(argv, procEnv = process.env) {
       ? JSON.stringify({ live, notes }, null, 2)
       : formatNotes(live, notes, Date.now(), {
           list,
-          resumed: list ? lastResume(pathsOf(mainDir).log) : null,
+          // pathsOf(mainDir).log, spelled out: what the shell scripts start reaches no .ts (node_modules guard)
+          resumed: list ? lastResume(join(mainDir, ".loops", ".dispatch.log")) : null,
         }),
   );
   return 0;
