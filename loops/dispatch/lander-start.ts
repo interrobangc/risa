@@ -16,9 +16,9 @@
 // ({ running, why }), `tabs()` (host.mjs tabsHost's { kind, where }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tabsHost } from "./host.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { newWave } from "./dispatch/lander-plan.ts";
+import { tabsHost } from "../host.mjs";
+import { HubDown } from "../hub-db.mjs";
+import { newWave } from "./lander-plan.ts";
 import {
   LockBusy,
   clearMarker,
@@ -27,42 +27,40 @@ import {
   withLock,
   writeMarker,
   writeWave,
-} from "./dispatch/lander-store.ts";
-import { dispatcherRunning } from "./lander.mjs";
-import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "./machine.mjs";
-import { runLogPath } from "./run-log.mjs";
-import { readHandoff } from "./slice-handoff.mjs";
-import { isHeadless } from "./slice-session.mjs";
-import { isLive, processOf, readRecord, writeRecord } from "./sessions.mjs";
+} from "./lander-store.ts";
+import { dispatcherRunning } from "../lander.mjs";
+import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../machine.mjs";
+import { runLogPath } from "../run-log.mjs";
+import { readHandoff } from "../slice-handoff.mjs";
+import { isHeadless } from "../slice-session.mjs";
+import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";
 
 export const steps = {};
 export const jobSteps = {};
 
 const USAGE = "usage: risa lander start <topic> --wave <n> --slices <n[:id],…> [-m <subject>]";
 
-/**
- * @typedef {{ n: number, live: boolean, final: boolean }} SliceFact
- * @typedef {{
- *   topic: string, wave: number,
- *   row: { lander?: boolean } | null,
- *   session: { auto?: boolean } | null,
- *   dispatcher: { running: boolean, why: string },
- *   hub: { ok: boolean, why?: string },
- *   machine: { headless: string[] } | { error: string },
- *   tabs: { kind: string | null, where: string },
- *   slices: SliceFact[],
- *   current: Record<string, any> | null, here: string,
- * }} StartFacts
- */
+export type SliceFact = { n: number; live: boolean; final: boolean };
+export type StartFacts = {
+  topic: string;
+  wave: number;
+  row: { lander?: boolean } | null;
+  session: { auto?: boolean } | null;
+  dispatcher: { running: boolean; why: string };
+  hub: { ok: boolean; why?: string };
+  machine: { headless: string[] } | { error: string };
+  tabs: { kind: string | null; where: string };
+  slices: SliceFact[];
+  current: Record<string, any> | null;
+  here: string;
+};
 
 /**
  * The PRD's refusals for FACTS, each one line naming what to change; [] when the start may go.
- * @param {StartFacts} f @returns {string[]}
  */
-export function startProblems(f) {
+export function startProblems(f: StartFacts): string[] {
   const t = f.topic;
-  /** @type {string[]} */
-  const out = [];
+  const out: string[] = [];
   if (!f.row) out.push(`the ${t} row can't be read: check \`risa backlog prd show ${t}\` and run again`);
   else if (!f.row.lander)
     out.push(
@@ -100,9 +98,8 @@ export function startProblems(f) {
 
 /**
  * The refusal for a wave W of topic T still running or landing (HERE: this machine), or null.
- * @param {string} t @param {Record<string, any> | null} w @param {string} here
  */
-export function waveBusy(t, w, here) {
+export function waveBusy(t: string, w: Record<string, any> | null, here: string) {
   if (!w || (w.state !== "running" && w.state !== "landing")) return null;
   return w.machine === here
     ? `${t} wave ${w.wave} is ${w.state} here: let it finish or \`risa lander back ${t} --why …\``
@@ -111,11 +108,15 @@ export function waveBusy(t, w, here) {
 
 // ---- the command ---------------------------------------------------------------------------
 
-/** The arguments, or a usage line. @param {string[]} argv */
-export function parseStart(argv) {
+/** The arguments, or a usage line. */
+export function parseStart(argv: string[]) {
   const [topic, ...rest] = argv;
-  /** @type {{ topic: string, wave: number, slices: { n: number, id: string | null }[], subject: string | null }} */
-  const a = { topic: topic ?? "", wave: NaN, slices: [], subject: null };
+  const a: {
+    topic: string;
+    wave: number;
+    slices: { n: number; id: string | null }[];
+    subject: string | null;
+  } = { topic: topic ?? "", wave: NaN, slices: [], subject: null };
   for (let i = 0; i < rest.length; i++) {
     const k = rest[i];
     const v = rest[i + 1];
@@ -136,38 +137,36 @@ export function parseStart(argv) {
   return a;
 }
 
-const sessionsDir = (/** @type {any} */ deps) =>
-  deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
+const sessionsDir = (deps: any) => deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
 
 /** The topic's row as lander.mjs reads it (`risa backlog prd show --json`), or null. */
-function readRow(/** @type {any} */ deps, /** @type {string} */ topic) {
+function readRow(deps: any, topic: string) {
   const r = deps.run(["backlog", "prd", "show", topic, "--json"]);
   if (r.status !== 0) return null;
   try {
     const row = JSON.parse(r.stdout);
     const flags = Array.isArray(row.flags) ? row.flags : [];
-    return { ...row, lander: flags.some((/** @type {string} */ f) => /^lander\b/.test(String(f))) };
+    return { ...row, lander: flags.some((f: string) => /^lander\b/.test(String(f))) };
   } catch {
     return null;
   }
 }
 
 /** Slice N's session: live and headless, from its record. */
-function sliceSession(/** @type {any} */ deps, /** @type {string} */ topic, /** @type {number} */ n) {
+function sliceSession(deps: any, topic: string, n: number) {
   if (deps.sliceSession) return deps.sliceSession(topic, n);
-  /** @type {any} */
-  const rec = readRecord(sessionsDir(deps), `slice-${topic}-${n}`);
+  const rec: any = readRecord(sessionsDir(deps), `slice-${topic}-${n}`);
   if (!rec?.pid) return { live: false, headless: false };
   const now = deps.now();
   return { live: isLive(rec, processOf(Number(rec.pid), now), now), headless: isHeadless(rec) };
 }
 
 /** Whether slice N's hand-off is final. */
-const finalHandoff = (/** @type {any} */ deps, /** @type {string} */ topic, /** @type {number} */ n) =>
+const finalHandoff = (deps: any, topic: string, n: number) =>
   readHandoff(deps.mainDir, topic, n)?.final === true;
 
 /** The machine config's headless kinds, or its error. */
-function machineFact(/** @type {any} */ deps) {
+function machineFact(deps: any) {
   try {
     return { headless: [...headlessKinds(loadMachineConfig({ env: deps.env }))] };
   } catch (e) {
@@ -176,7 +175,7 @@ function machineFact(/** @type {any} */ deps) {
 }
 
 /** The hub: configured (an injected call, or a URL) and answering (the wave read). */
-function hubFact(/** @type {any} */ deps, /** @type {string} */ topic) {
+function hubFact(deps: any, topic: string) {
   let url = deps.hub?.hub ? "injected" : null;
   if (!url) {
     try {
@@ -195,7 +194,7 @@ function hubFact(/** @type {any} */ deps, /** @type {string} */ topic) {
 }
 
 /** Whether the run log holds a `lander` event. */
-function landerLogged(/** @type {any} */ deps) {
+function landerLogged(deps: any) {
   let text;
   try {
     text = readFileSync(runLogPath(deps.env, deps.mainDir), "utf8");
@@ -212,10 +211,9 @@ function landerLogged(/** @type {any} */ deps) {
 }
 
 /** The items' titles by id (`risa backlog list --prd <topic> --json`); none when it fails. */
-function titles(/** @type {any} */ deps, /** @type {string} */ topic) {
+function titles(deps: any, topic: string) {
   const r = deps.run(["backlog", "list", "--prd", topic, "--json"]);
-  /** @type {Record<string, string>} */
-  const by = {};
+  const by: Record<string, string> = {};
   if (r.status !== 0) return by;
   try {
     for (const i of JSON.parse(r.stdout)) if (i?.id && i?.title) by[i.id] = i.title;
@@ -228,9 +226,8 @@ function titles(/** @type {any} */ deps, /** @type {string} */ topic) {
 /**
  * `risa lander start <topic> --wave <n> --slices <n[:id],…> [-m <subject>]`: exit 0 started,
  * 1 refused, 2 usage, 75 the lock busy.
- * @param {string[]} argv @param {any} deps
  */
-async function start(argv, deps) {
+async function start(argv: string[], deps: any) {
   const a = parseStart(argv);
   if ("error" in a) {
     deps.log(`lander start: ${a.error}`);
@@ -277,10 +274,9 @@ async function start(argv, deps) {
     now,
   });
   const at = { env: deps.env, cwd: deps.mainDir };
-  const mark = (/** @type {Record<string, unknown>} */ fields) =>
+  const mark = (fields: Record<string, unknown>) =>
     deps.markSession ? deps.markSession(fields) : writeRecord(dir, name, fields);
-  /** @type {string | null} */
-  let refused = null;
+  let refused: string | null = null;
   try {
     withLock(
       topic,
@@ -300,8 +296,7 @@ async function start(argv, deps) {
           refused = busy;
           return;
         }
-        /** @type {any} */
-        const before = readRecord(dir, name) ?? {};
+        const before: any = readRecord(dir, name) ?? {};
         const hadMarker = readMarker(topic, at);
         writeMarker(topic, { wave: n, startedAt: record.startedAt }, at);
         mark({ lander: "running", landerBack: undefined });

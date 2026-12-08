@@ -27,6 +27,7 @@ import {
   configIn,
   configPath,
   configProblems,
+  CI_LIST_KEYS,
   flatten,
   getValue,
   inboxStore,
@@ -682,10 +683,14 @@ describe("config get", () => {
   });
 
   it("dumps its file, then every set value as key=value, a list one item a line", () => {
-    const [path, root, ...lines] = cli(["dump"]).stdout.trimEnd().split("\n");
-    // First the config's own file (_path, for lib.sh's stack_hook) and its repo root, then the values.
+    const [path, root, ...rest] = cli(["dump"]).stdout.trimEnd().split("\n");
+    // First the config's own file (_path, for lib.sh's stack_hook), its repo root and
+    // CI's list keys (lib.sh's ci_lists), then the values.
     expect(path).toMatch(/^_path=\/.+\.json$/);
     expect(root).toBe(`_root=${dirname(FILE)}`);
+    const n = CI_LIST_KEYS.length;
+    expect(rest.slice(0, n)).toEqual(CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`));
+    const lines = rest.slice(n);
     expect(lines).toEqual(flatten(config).map(([k, v]) => `${k}=${v}`));
     expect(lines).toContain("branches.protected.0=main");
     expect(lines).toContain("backlog.prdsHeading=## PRDs");

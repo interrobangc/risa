@@ -88,18 +88,6 @@
 // Both headless launches carry `fallback`: today's fresh tab command, which the
 // opener opens when the headless one fails.
 //
-// Trust (RISA-2675): Claude Code asks whether to trust a folder it hasn't seen, and a git
-// worktree isn't covered by its main checkout's answer, so a session opened in a new
-// worktree sat on that dialog for hours. Before a launch in a Risa worktree of a configured
-// project (the main checkout, or a folder in its .loops), the opener records the folder
-// trusted (projects[<path>].hasTrustDialogAccepted) in the .claude.json of the account the
-// session runs under (host.mjs claudeState): written atomically, other keys kept, never
-// creating the file, and left alone when it already trusts the folder. An attach launches nothing.
-//
-// A backlog session's usual commands (`risa …` and read-only git) are allowed for that
-// session only, by a launch flag (BACKLOG_ALLOWED, RISA-2678): no user settings file is
-// written (RISA-1385: Risa adds no allow rule).
-//
 // CLI: node open-session.mjs <worktree dir> [--carry-on]  → JSON {session, kind, topic, mode, auto, managed, command}
 //      (the main backlog session's adds title: its captain, the tab's title and Remote Control name;
 //      a headless launch adds headless: true and fallback)
@@ -107,7 +95,7 @@
 // Env: the Claude folders' stand-ins for tests (host.mjs); RISA_INBOX_DIR (the inbox session's directory when its record has none;
 // default ~/.risa/inbox); RISA_TENDER_MODEL (the tender's model, default sonnet); RISA_SESSIONS_DIR (default .sessions beside the worktree).
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -162,59 +150,6 @@ const MAIN_PROMPTS = /** @type {Record<string, string>} */ ({
   tender: "tender",
   coordinator: "coordinator",
 });
-
-/**
- * A backlog session's allowed commands (claude --allowedTools, this session only, RISA-2678):
- * Risa's own and read-only git, which stopped it on permission prompts.
- */
-export const BACKLOG_ALLOWED = /** @type {const} */ ([
-  "Bash(risa:*)",
-  "Bash(git status:*)",
-  "Bash(git log:*)",
-  "Bash(git diff:*)",
-  "Bash(git show:*)",
-  "Bash(git rev-parse:*)",
-  "Bash(git ls-files:*)",
-  "Bash(git merge-base:*)",
-  "Bash(git worktree list:*)",
-]);
-
-/**
- * Records DIR trusted in STATE (an account's .claude.json, RISA-2675) when DIR is a Risa worktree
- * of a configured project: MAIN itself or a folder in MAIN's .loops, MAIN holding a project
- * config. Keeps every other key; writes beside the file and renames it over (atomic); never
- * creates the file; nothing when STATE already trusts DIR or a folder above it. Returns whether it wrote.
- * @param {string} dir @param {{ main: string | null, state: string }} at
- */
-export function trustWorktree(dir, { main, state }) {
-  if (!main) return false;
-  let real, root;
-  try {
-    real = realpathSync(dir);
-    root = realpathSync(main);
-    if (!configIn(root)) return false;
-  } catch {
-    return false;
-  }
-  if (real !== root && dirname(real) !== join(root, ".loops")) return false;
-  if (folderTrusted(real, state)) return false;
-  /** @type {any} */
-  let data;
-  let mode;
-  try {
-    mode = statSync(state).mode & 0o777;
-    data = JSON.parse(readFileSync(state, "utf8"));
-  } catch {
-    return false;
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
-  const projects = data.projects && typeof data.projects === "object" ? data.projects : {};
-  data.projects = { ...projects, [real]: { ...projects[real], hasTrustDialogAccepted: true } };
-  const tmp = `${state}.risa-${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
-  renameSync(tmp, state);
-  return true;
-}
 
 /** The tender's session and Remote Control name, and its model when RISA_TENDER_MODEL names none. */
 const TENDER = "tender";
@@ -450,7 +385,6 @@ export function chooseMainCommand({
     managed,
     command:
       `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""} -- ` +
-      `${kind === "backlog" ? `--allowedTools ${BACKLOG_ALLOWED.map(sh).join(" ")} ` : ""}` +
       `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} --remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(dirname(wrapper), "prompt.sh"))} ${role})"`,
   };
 }
@@ -495,8 +429,6 @@ export function chooseMainFor(
   // The coordinator's Remote Control name carries the project's name (risa.json's, else the folder's).
   const file = record.kind === COORDINATOR ? configIn(main) : null;
   const project = file ? loadConfig({ path: file }).config.name : undefined;
-  if (record.kind !== "inbox")
-    trustWorktree(main, { main, state: claudeState(claudeEnvOf(record.kind ?? "", main)) });
   return chooseMainCommand({
     name,
     main,
@@ -647,7 +579,7 @@ export function chooseFor(
   if (["prd", "plan", "hotfix"].includes(kind) && !(kind !== "hotfix" && isHeadless(record)))
     refuseLive(`${kind}-${topic}`, record);
   const main = mainOf(dir);
-  const choice = chooseCommand({
+  return chooseCommand({
     dir,
     branch,
     conversation: hasConversation(dir, projects ?? claudeProjects(claudeEnvOf(kind, main))),
@@ -662,8 +594,6 @@ export function chooseFor(
         ? headlessFacts(`${kind}-${topic}`, /** @type {any} */ (record), dir, kind, main, sessions, projects)
         : undefined,
   });
-  if (choice.mode !== "attach") trustWorktree(dir, { main, state: claudeState(claudeEnvOf(kind, main)) });
-  return choice;
 }
 
 if (isMain(import.meta.url)) {

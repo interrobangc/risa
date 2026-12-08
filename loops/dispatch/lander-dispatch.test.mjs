@@ -7,9 +7,9 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { toolCmd } from "./config.mjs";
-import { pick } from "./dispatch/dispatch-pick.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { toolCmd } from "../config.mjs";
+import { pick } from "./dispatch-pick.mjs";
 import {
   HERE,
   T0,
@@ -27,17 +27,17 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch-fixture.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
-import { newWave } from "./dispatch/lander-plan.ts";
-import { commands as startCommands } from "./lander-start.mjs";
-import { readMarker, readWave, writeMarker, writeWave } from "./dispatch/lander-store.ts";
-import { tickAll } from "./lander.mjs";
-import { chooseCommand } from "./open-session.mjs";
-import { readRecord, writeRecord } from "./sessions.mjs";
-import { ROOT } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+} from "../dispatch-fixture.mjs";
+import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { newWave } from "./lander-plan.ts";
+import { commands as startCommands } from "./lander-start.ts";
+import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
+import { tickAll } from "../lander.mjs";
+import { chooseCommand } from "../open-session.mjs";
+import { readRecord, writeRecord } from "../sessions.mjs";
+import { ROOT } from "../test-backlog-files.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();

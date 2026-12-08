@@ -15,6 +15,7 @@ import {
   currentAccount,
   handOffLine,
   readAccountState,
+  sliceAccount,
   statusText,
   swapPercent,
   swapTarget,
@@ -62,6 +63,23 @@ describe("the current account", () => {
     expect(readAccountState(file)).toEqual(state);
     writeFileSync(file, "{");
     expect(readAccountState(file)).toBeNull();
+  });
+});
+
+describe("a headless slice's account (RISA-2733)", () => {
+  it("is its orchestrator's: the record's account, else its folder, else the caller's; none unlisted", () => {
+    const env = { HOME: "/h" };
+    const at = (/** @type {any} */ prd, extra = {}) =>
+      sliceAccount({ accounts: ACCOUNTS, prd, env: { ...env, ...extra } })?.name ?? null;
+    expect(at({ account: "work", configDir: "/h/.claude" }, { CLAUDE_CONFIG_DIR: "/h/.claude" })).toBe(
+      "work",
+    );
+    expect(at({ account: "gone", configDir: "/h/.claude" }, { CLAUDE_CONFIG_DIR: "/acct/work" })).toBe(
+      "main",
+    );
+    expect(at(null, { CLAUDE_CONFIG_DIR: "/acct/work/" })).toBe("work");
+    expect([at(null), at(null, { CLAUDE_CONFIG_DIR: "/acct/other" })]).toEqual([null, null]);
+    expect(sliceAccount({ accounts: [], prd: { account: "work" }, env })).toBeNull();
   });
 });
 

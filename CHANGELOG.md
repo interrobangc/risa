@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.17.0
+
 ### Changes a project may need to act on
 
 - **The `design` flag is retired; Fable per skeptic:** planners, plan passes and wave code reviews run on Opus by default. New row flags: `plan-skeptic-fable` (the plan pass on Fable), `code-skeptic-fable` (the code reviews on Fable) and `skeptic-fable` (both); `design-fable` stays all Fable (planner, plan pass, code reviews) and no longer adds `design`. A row still flagged `design` loses its Fable plan pass and is a `backlog doctor` finding: a project clears it with `risa backlog prd set <topic> flags-=design`, adding `flags+=plan-skeptic-fable` or `skeptic-fable` where it wants Fable. `cost --items` counts a row with any Fable flag as design. (RISA-2677)
