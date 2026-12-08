@@ -860,19 +860,27 @@ if [[ -z $resume ]]; then
   # the head's line naming the review the synced tip needs; not after the queue's wait
   # and the head's sync (RISA-2780). A merge that stops, or a check that can't run, is
   # the head's to judge.
+  # entry_carry_unread RC OUT → land-skeptic.ts code failed at entry (exit RC >= 2): one
+  # stderr line naming it; the queue head's code_gate judges it (and dies on it).
+  entry_carry_unread() {
+    echo "the entry carry check couldn't run (landing/land-skeptic.ts code exited $1: $(head -1 <<< "${2:-no output}")); the queue head's code review gate judges it" >&2
+  }
   entry_carry() {
     local ref=$1 tip tree trial out rc=0
     [[ -z $byuser ]] && code_gated && [[ $code_row != unread ]] || return 0
     tip=$(git -C "$main" rev-parse "$branch")
-    node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
-      --trunk "$drift_ref" --repo "$main" --docs "$docs_re" > /dev/null 2>&1 || return 0
+    out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
+      --trunk "$drift_ref" --repo "$main" --docs "$docs_re" 2>&1) || rc=$?
+    ((rc != 1)) || return 0
+    ((rc == 0)) || { entry_carry_unread "$rc" "$out"; return 0; }
     tree=$(git -C "$main" merge-tree --write-tree --no-messages "$branch" "$ref" 2>/dev/null) || return 0
     trial=$(GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa \
       GIT_COMMITTER_EMAIL=risa@localhost git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$tip" -p "$ref" \
       -m "land: trial merge of $ref" 2>/dev/null) || return 0
     out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$trial" \
-      --trunk "$ref" --repo "$main" --docs "$docs_re" 2>/dev/null) || rc=$?
-    ((rc == 1)) || return 0
+      --trunk "$ref" --repo "$main" --docs "$docs_re" 2>&1) || rc=$?
+    ((rc != 0)) || return 0
+    ((rc == 1)) || { entry_carry_unread "$rc" "$out"; return 0; }
     out=${out//$trial/<the synced tip>}
     out=${out//${trial:0:7}/the synced tip}
     refuse_cause=code-review
