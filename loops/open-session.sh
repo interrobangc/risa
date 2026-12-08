@@ -50,7 +50,7 @@
 # it prints `Reopened <name> headless (…)`. When that launch fails, today's tab
 # command (a fresh session with the resume prompt) is opened instead, saying
 # `headless reopen failed (<its line>); opened in a tab`, the record's headless
-# fields (headless, sessionId, bgId, configDir, settingsFile) cleared first.
+# fields (headless, sessionId, launchId, bgId, configDir, settingsFile) cleared first.
 #
 # A tab opened for a named session (or --command with --session; not an attach to a
 # live headless one) is checked (RISA-1470) and runs a launcher (RISA-2177, RISA-2178):
@@ -147,7 +147,7 @@ else
     command=$(field fallback) how="a fresh session with the resume prompt"
     # session.sh's tab path doesn't clear the headless fields: without this the tab's
     # record would still read as headless (attached to, stopped through claude stop).
-    node "$bin/sessions.mjs" set "$session" headless= sessionId= bgId= configDir= settingsFile= ||
+    node "$bin/sessions.mjs" set "$session" headless= sessionId= launchId= bgId= configDir= settingsFile= ||
       die "open: couldn't clear $session's headless record for its tab"
   fi
 fi

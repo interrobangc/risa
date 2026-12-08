@@ -2,7 +2,15 @@
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
 // RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
 import { describe, expect, it } from "vitest";
-import { budgetState, isDevServer, liveSlices, sayBudget, sliceBudget, staleSlices } from "./slice-budget.ts";
+import {
+  budgetState,
+  isDevServer,
+  isMailWait,
+  liveSlices,
+  sayBudget,
+  sliceBudget,
+  staleSlices,
+} from "./slice-budget.ts";
 
 describe("the slice budget", () => {
   it("is the check slots times 3, and RISA_MAX_SLICES wins", () => {
@@ -113,6 +121,48 @@ describe("the slice budget", () => {
     ];
     const args = { slices, records: slices.map(rec), heartbeats, handedOff: slices };
     expect(liveSlices(args)).toEqual(["d-3", "d-4"]);
+  });
+
+  // RISA-2577: every headless slice keeps `risa messages --wait` in the background after its
+  // hand-off, so a merged slice held its slot ("full 6 6") until it was ended by hand.
+  it("counts a handed-off slice whose only background work is its mail wait as finished", () => {
+    const rec = (name) => ({ name: `slice-${name}`, live: true, record: { headless: "true", pid: 1 } });
+    const slices = ["e-1", "e-2", "e-3", "e-4", "e-5"];
+    const bg = (...commands) =>
+      Object.fromEntries(commands.map((command, i) => [`t${i}`, { command, at: "2026-12-06T09:00:00Z" }]));
+    const own = (name, background) => ({
+      session: `slice-${name}`,
+      agent: null,
+      worktree: name,
+      running: {},
+      stoppedAt: "2026-12-06T10:00:00Z",
+      busyAt: "2026-12-06T09:50:00Z",
+      background,
+    });
+    const mail = "cd /tmp/w/.loops/e-1 && risa messages --wait";
+    const heartbeats = [
+      own("e-1", bg(mail)),
+      own("e-2", bg(mail, "cd /tmp/w && risa serve")),
+      // A job wait beside it is work; so is a slice not handed off.
+      own("e-3", bg(mail, "cd /tmp/w && risa job wait 12 --timeout 170")),
+      own("e-4", bg(mail)),
+      own("e-5", bg("cd /tmp/w && risa job wait 12")),
+    ];
+    const args = { slices, records: slices.map(rec), heartbeats, handedOff: ["e-1", "e-2", "e-3", "e-5"] };
+    expect(liveSlices(args)).toEqual(["e-3", "e-4", "e-5"]);
+    expect(staleSlices(args)).toEqual([]);
+  });
+
+  it("reads a mail wait only bare, after set-up", () => {
+    const wait = (command) => isMailWait({ command });
+    expect(wait("risa messages --wait")).toBe(true);
+    expect(wait("cd /tmp/w && export X=1 && pnpm prd messages --wait")).toBe(true);
+    expect(wait("risa messages fixes-bug --wait --timeout 600")).toBe(true);
+    expect(wait("risa messages")).toBe(false);
+    expect(wait("risa job wait 12")).toBe(false);
+    expect(wait("risa messages --wait && pnpm test")).toBe(false);
+    expect(wait("risa messages --wait; risa messages --wait")).toBe(false);
+    expect(wait(null)).toBe(false);
   });
 
   // RISA-2406: only `&&` and `;` split steps, and a lazy job prefix read a later `-- risa serve`.

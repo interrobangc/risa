@@ -226,11 +226,13 @@ describe("the CLI", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+  // These send --to coordinator: a CLI send to a peer with no --to goes to its backlog
+  // session (message-peer-backlog.test.mjs); the project mailbox is what they exercise.
   it("a local send lands in the peer's main checkout's mailbox, not the sender's", () => {
-    const r = run(sender, ["message", "plain", "the fixture api moved to v2"]);
+    const r = run(sender, ["message", "plain", "the fixture api moved to v2", "--to", "coordinator"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("sent m1 to plain (this machine)");
+    expect(r.stdout.trim()).toBe("sent m1 to plain --to coordinator (this machine)");
     const [m] = listMessages(mailboxDir(peer));
     expect(m).toMatchObject({
       id: "m1",
@@ -347,8 +349,8 @@ describe("the CLI", () => {
     const exited = new Promise((res) => waiter.on("exit", res));
     await new Promise((res) => setTimeout(res, 300));
     expect(out).toBe("");
-    const sent = run(sender, ["message", "plain", "answer when you can"]);
-    expect(sent.stdout.trim()).toBe("sent m2 to plain (this machine)");
+    const sent = run(sender, ["message", "plain", "answer when you can", "--to", "coordinator"]);
+    expect(sent.stdout.trim()).toBe("sent m2 to plain --to coordinator (this machine)");
     const timeout = new Promise((res) => setTimeout(() => res("timed out"), scaledWait(15_000)));
     const code = await Promise.race([exited, timeout]);
     if (code === "timed out") waiter.kill();
@@ -438,7 +440,7 @@ describe("a multi-part message to another project (RISA-1670)", () => {
   it("a two-paragraph text shows both paragraphs in the listing and in --wait", () => {
     const text =
       "part 1 of 2: the fixture api moved to v2.\n\npart 2 of 2: the sample client follows next week.";
-    const sent = run(sender, ["message", "plain", text]);
+    const sent = run(sender, ["message", "plain", text, "--to", "coordinator"]);
     expect(sent.stderr).toBe("");
     expect(sent.status).toBe(0);
     const listed = run(peer, ["messages"], asPeer());
@@ -453,8 +455,8 @@ describe("a multi-part message to another project (RISA-1670)", () => {
 
   it("two sends back to back on the local route leave both in the recipient's mailbox", () => {
     const before = listMessages(mailboxDir(peer)).length;
-    expect(run(sender, ["message", "plain", "local part 1 of 2"]).status).toBe(0);
-    expect(run(sender, ["message", "plain", "local part 2 of 2"]).status).toBe(0);
+    expect(run(sender, ["message", "plain", "local part 1 of 2", "--to", "coordinator"]).status).toBe(0);
+    expect(run(sender, ["message", "plain", "local part 2 of 2", "--to", "coordinator"]).status).toBe(0);
     const texts = listMessages(mailboxDir(peer)).map((m) => m.text);
     expect(texts).toHaveLength(before + 2);
     expect(texts.slice(-2)).toEqual(["local part 1 of 2", "local part 2 of 2"]);
@@ -469,7 +471,7 @@ describe("a multi-part message to another project (RISA-1670)", () => {
   it("a text over MAX_TEXT exits non-zero naming its length and the limit, sending nothing", () => {
     const long = "x".repeat(MAX_TEXT + 1);
     const before = listMessages(mailboxDir(peer)).length;
-    const local = run(sender, ["message", "plain", long]);
+    const local = run(sender, ["message", "plain", long, "--to", "coordinator"]);
     expect(local.status).not.toBe(0);
     expect(local.stderr).toContain(String(MAX_TEXT + 1));
     expect(local.stderr).toContain(String(MAX_TEXT));
