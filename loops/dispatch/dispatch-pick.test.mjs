@@ -1180,6 +1180,13 @@ describe("a parked row: only blocked items (RISA-1268)", () => {
     expect(p.action).toBe("none");
     expect(whyOf(p, "fx")).toBe("only blocked items");
   });
+
+  it("a standing row's blocked items count as no waiting; a triaged one beside them starts it (RISA-2759)", () => {
+    const fx = (waiting) => row("fx", "planned", { flags: ["standing"], waiting, open: waiting, blocked: 3 });
+    const waveGo = { fx: { by: "user", why: "a go", at: "2026-11-21T11:00:00Z" } };
+    expect(go({ rows: [fx(0)], waveGo }).action).toBe("none");
+    expect(go({ rows: [fx(1)], waveGo })).toMatchObject({ action: "start", topic: "fx" });
+  });
 });
 
 describe("rule 10, retired: the design review no longer gates a start (RISA-2207)", () => {
