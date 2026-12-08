@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.18.0
+
 - **A new generic role doc, `slice-rules.md`:** its sections `Sonnet's four tests`, `No-go areas`, `Done referees` and `Code checks` (the last section) take a project's additions (`roles.slice-rules.additions`); a `replacement` for it is refused. (RISA-2117)
 
 ## v0.17.1
