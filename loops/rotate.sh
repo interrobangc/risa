@@ -92,10 +92,10 @@
 # hand-off running behind it, since rotate-into then refuses, ending nothing.
 # On a slice branch only a headless slice rotates itself (RISA-912): the calling
 # session's record (RISA_SESSION_NAME, slice-<topic>-<n> of this branch) live and
-# headless (slice-session.mjs live), and its own by the hooks' rule for an empty
+# headless (sessions/slice-session.ts live), and its own by the hooks' rule for an empty
 # pid (heartbeat.mjs sessionPidFor: RISA_SESSION_ID is the record's launchId, else sessionId).
 # Its rotate-into.sh runs detached, with no tab (no one watches a headless
-# slice's), and it reopens through slice-session.mjs start --continue; --brief
+# slice's), and it reopens through sessions/slice-session.ts start --continue; --brief
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
 set -euo pipefail
 # shellcheck source=stack-lib.sh
@@ -257,7 +257,7 @@ open_tab() {
 slice_caller() {
   local t=${1%/*} n=${1##*/}
   [[ -n $t && $n =~ ^[0-9]+$ && ${RISA_SESSION_NAME:-} == "slice-$t-$n" ]] || return 1
-  (cd "$main" && node "$bin/slice-session.mjs" live "$t" "$n") >/dev/null 2>&1 || return 1
+  (cd "$main" && node "$bin/sessions/slice-session.ts" live "$t" "$n") >/dev/null 2>&1 || return 1
   node --input-type=module -e '
     const [bin, name, topic] = process.argv.slice(1);
     const { sessionPidFor } = await import(`${bin}/heartbeat.mjs`);
@@ -430,7 +430,7 @@ if [[ -z $mid_wave ]]; then
   esac
 fi
 
-# A slice whose slice-<topic>-<n> record is live and headless (slice-session.mjs live) is its own
+# A slice whose slice-<topic>-<n> record is live and headless (sessions/slice-session.ts live) is its own
 # session: it outlives this one, so it neither stops a plain rotate nor is held (RISA-912).
 # A merged slice (slice_merged) with a clean tree is done: the handbook keeps its worktree until
 # the wave's run is green, and the context hook says to rotate then, so it counts for nothing
@@ -449,7 +449,7 @@ for d in "$loops"/*/; do
   if slice_merged "$d" && ((dirty == 0)); then
     continue
   fi
-  if (cd "$main" && node "$bin/slice-session.mjs" live "$topic" "${b##*/}") >/dev/null 2>&1; then
+  if (cd "$main" && node "$bin/sessions/slice-session.ts" live "$topic" "${b##*/}") >/dev/null 2>&1; then
     headless+="${headless:+ }$(basename "$d")"
   elif ((dirty == 0)) && [[ $held_nums == *" ${b##*/} "* ]] &&
     [[ -n $(git -C "$d" rev-list -n 1 "$(parent_of "$b")..HEAD" 2>/dev/null) ]]; then
