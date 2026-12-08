@@ -1,10 +1,9 @@
 // The slice budget's pure reading (slice-budget.ts): the budget, the full/ok/off state,
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
 // RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 import {
   budgetState,
   isDevServer,
@@ -162,7 +161,7 @@ describe("the slice budget", () => {
   it("never counts a slice merged into its prd branch live, whatever its session shows", () => {
     const main = testTempDir("slice-merged-");
     const git = (cwd, ...args) => {
-      const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+      const r = runGroup("git", args, { cwd, encoding: "utf8" });
       if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
     };
     git(main, "init", "-q", "-b", "main");
