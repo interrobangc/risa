@@ -110,8 +110,7 @@
 // what is addressed to it (RISA-2703, RISA-2699): its mailbox above (a role holder's, the
 // project's; any other session's, its own folder), never a message it sent itself (sentBySelf:
 // `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
-// hotfix callerSession can't place) takes project mail only while neither the coordinator nor
-// the main backlog session is live (namelessTest).
+// hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -314,18 +313,34 @@ const TO_FORMS = "backlog, coordinator, a live session's name, orchestrator:<top
  * The session a CLI `--to` TO names (RISA-2662, RISA-2667): `orchestrator:<topic>` is
  * `prd-<topic>`; backlog and coordinator stay; a live record's name stays; a bare registry
  * topic (TOPICS) is its orchestrator, `prd-<topic>`; a `prd-`/`plan-` name of a registry
- * topic stays (its mailbox is read once it starts). Anything else is refused (a MessageError
- * naming the forms), never filed where no session reads. Pure over LIVE (live record names)
- * and TOPICS (a thunk: the registry is read only when asked).
- * @param {string} to @param {{ live: Set<string>, topics: () => Set<string> }} facts
+ * topic stays (its mailbox is read once it starts); a name ELSEWHERE holds live on another
+ * machine of the project stays (RISA-2727). Anything else is refused (a MessageError naming
+ * the forms), never filed where no session reads; a registry that can't be read is named as
+ * such, never "no topic". Pure over LIVE (live record names here), TOPICS (a thunk: the
+ * registry is read only when asked; it throws when it can't be) and ELSEWHERE (asked last).
+ * @param {string} to
+ * @param {{ live: Set<string>, topics: () => Set<string>, elsewhere?: (name: string) => boolean }} facts
  */
-export function resolveTo(to, { live, topics }) {
+export function resolveTo(to, { live, topics, elsewhere = () => false }) {
   const name = to.startsWith(ORCHESTRATOR) ? `prd-${to.slice(ORCHESTRATOR.length)}` : to;
   if (name === "backlog" || name === "coordinator" || live.has(name)) return name;
-  const registered = topics();
+  /** @type {Set<string>} */
+  let registered = new Set();
+  /** @type {unknown} */
+  let unread = null;
+  try {
+    registered = topics();
+  } catch (e) {
+    unread = e;
+  }
   if (to === name && registered.has(name)) return `prd-${name}`;
   const topic = /^(?:prd|plan)-(.+)$/.exec(name)?.[1];
   if (topic && registered.has(topic)) return name;
+  if (elsewhere(name)) return name;
+  if (unread)
+    throw new MessageError(
+      `not sent: no live session is named ${to}, and the registry can't be read to look for a topic: ${unread instanceof Error ? unread.message : unread}`,
+    );
   throw new MessageError(
     `not sent: no live session or registry topic is named ${to}; --to takes ${TO_FORMS}`,
   );
@@ -334,7 +349,7 @@ export function resolveTo(to, { live, topics }) {
 /**
  * The live record names in the sessions folder of the project whose main checkout is MAIN
  * (OWN: this project's, so RISA_SESSIONS_DIR counts), and its registry topics (cost.mjs
- * registryTopics' way, by its own config; unreadable: none).
+ * registryTopics' way, by its own config; a read error thrown, for resolveTo to name).
  * @param {string} main @param {boolean} own @param {Record<string, string | undefined>} env
  */
 function addressFacts(main, own, env) {
@@ -346,16 +361,41 @@ function addressFacts(main, own, env) {
       .map(({ name }) => name),
   );
   const topics = () => {
-    try {
-      const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
-      const text = backlogText(config, main, { env });
-      const reg = text === null ? null : parseRegistry(text);
-      return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
-    } catch {
-      return new Set();
-    }
+    const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
+    const text = backlogText(config, main, { env });
+    const reg = text === null ? null : parseRegistry(text);
+    return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
   };
   return { live, topics };
+}
+
+/**
+ * Whether the fleet claims (the store's or the hub's: claimsNow) show another machine than
+ * FACTS.machine running, not stale, PROJECT's topic of the session NAME (topicOf: `prd-x`,
+ * `plan-x`, `slice-x-2`), so the session is live there and the pickup files its mail
+ * (RISA-2727). No store, no topic or claims that can't be read: false.
+ * @param {string} name @param {string} project @param {{ store: any, machine: string }} facts
+ * @param {{ env: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
+ *   log?: (line: string) => void, now: number }} opts
+ */
+function liveElsewhere(name, project, facts, { env, hub, log, now }) {
+  const topic = topicOf(name, null);
+  if (!topic || !facts.store) return false;
+  let claims;
+  try {
+    claims = claimsNow({ store: facts.store, env, machine: facts.machine, hub, log });
+  } catch (e) {
+    if (e instanceof ClaimsError) return false;
+    throw e;
+  }
+  return claims.claims.some(
+    (c) =>
+      c.project === project &&
+      c.topic === topic &&
+      c.machine !== facts.machine &&
+      c.state === "running" &&
+      !stale(c, now),
+  );
 }
 
 /**
@@ -463,7 +503,16 @@ export function send({
   const route = routeFor(project, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   if (resolve && to != null && route.kind === "local")
-    to = resolveTo(to, addressFacts(route.main, project === facts.self, env));
+    to = resolveTo(to, {
+      ...addressFacts(route.main, project === facts.self, env),
+      elsewhere: (name) =>
+        liveElsewhere(name, project, facts, {
+          env,
+          hub: hubOpts.hub,
+          log: hubOpts.log,
+          now: hubOpts.now ?? Date.now(),
+        }),
+    });
   const from = { project: facts.self, machine: facts.machine, session };
   // On the hub every send whose recipient reads the hub is a signed envelope through the
   // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
@@ -1168,15 +1217,14 @@ export function readerTest(main, env) {
 
 /**
  * The reader test of a wait by a caller with no session (NAME empty: callerSession found
- * none, as for a hotfix it couldn't place; RISA-2703): the project mailbox is the role
- * holders', so it takes a batch only while neither the coordinator nor the main backlog
- * session is live (coordinatorLiveIn, backlogLiveIn), checked before each; else null.
- * @param {string} main @param {NodeJS.ProcessEnv} env @param {string} name
+ * none, as for a hotfix it couldn't place; RISA-2703, RISA-2728): the project mailbox is the
+ * role holders' (the backlog session, the coordinator, the tender), so it never takes a batch
+ * there, whoever is live; else null.
+ * @param {string} name
  */
-export function namelessTest(main, env, name) {
+export function namelessTest(name) {
   if (name) return null;
-  const sessions = sessionsDirOf(main, env);
-  return () => !coordinatorLiveIn(sessions) && !backlogLiveIn(sessions);
+  return () => false;
 }
 
 /**
@@ -1340,11 +1388,11 @@ async function messages(argv, main) {
   if (opts.wait) {
     // The main backlog session waits on its own folder always, on the project's only while
     // no coordinator is live (RISA-2616); the coordinator only while it is; a caller with no
-    // session only while neither is (RISA-2703). None takes its own sends (RISA-2699).
+    // session never (RISA-2703, RISA-2728). None takes its own sends (RISA-2699).
     const sessions = sessionsDirOf(main, process.env);
     const reads = own
       ? () => !coordinatorLiveIn(sessions)
-      : (readerTest(main, process.env) ?? namelessTest(main, process.env, name));
+      : (readerTest(main, process.env) ?? namelessTest(name));
     if (own && takeOwn(own)) return;
     await waitForMessages(dir, process.env, main, reads, own, who, pass, name || null);
     return;
