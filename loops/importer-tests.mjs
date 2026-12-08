@@ -22,12 +22,22 @@
 // path and every follower that isn't a test (movedChanges); the wave's CI run runs the rest.
 // Plain JavaScript: check-hook.sh starts it from a project's node_modules.
 //
-// CLI: node importer-tests.mjs [--repo DIR] [--cap N] < changed-files
+// A bound (RISA-2597): a content change to a widely imported module (loops/asks.mjs, 33
+// importing tests, ~590 s) ran them all while they stayed under the cap. Past the bound
+// (check-hook.sh: 12, RISA_IMPORTER_BOUND), a changed file keeps its own tests (named like
+// it: loops/asks.test.mjs) and the cheapest of the rest by ci/test-times.json (boundTests),
+// up to the bound; the check names the rest, which the wave's CI run runs. A pure move's
+// new path (--moves BASE --targets lists them) is exempt: a move runs as slice 102 had it.
+//
+// CLI: node importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
-//     with --cap, a second: the count cappedImporters dropped
-//      node importer-tests.mjs [--repo DIR] --moves BASE < changed-files
-//   → the changed files less those BASE...HEAD's moves drop, one a line, as given;
-//     exit 2 when git can't read the diff
+//     with --cap, a second: the count cappedImporters dropped; with --bound, a third:
+//     the importing tests past the bound, and two more: the tests of --named (those
+//     naming a changed script) within the bound and past it; --exempt "FILES" (a pure
+//     move's new paths) are not bounded, nor --named while any is
+//      node importer-tests.mjs [--repo DIR] --moves BASE [--targets] < changed-files
+//   → the changed files less those BASE...HEAD's moves drop, one a line, as given
+//     (--targets: the pure moves' new paths instead); exit 2 when git can't read the diff
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -84,19 +94,69 @@ export function importerTests(changed, tests) {
  * (test-temp.mjs) sheds its hundreds and a module beside it keeps its own tests.
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
+ * A file whose importers stay within CAP but pass BOUND keeps its own and the cheapest by
+ * SECONDS (boundTests, RISA-2597), `skipped` naming the rest.
  * @param {number} cap
- * @returns {{ tests: string[], dropped: number }} the kept tests, sorted, and how many
- *   tests only a dropped file's importers named
+ * @param {number} [bound]
+ * @param {Record<string, number>} [seconds]
+ * @param {string[]} [exempt] files never bounded (a pure move's new paths)
+ * @returns {{ tests: string[], dropped: number, skipped: string[] }} the kept tests, sorted,
+ *   how many tests only a dropped file's importers named, and those past the bound
  */
-export function cappedImporters(changed, tests, cap) {
+export function cappedImporters(changed, tests, cap, bound = Infinity, seconds = {}, exempt = []) {
   const own = new Set(changed);
   const kept = new Set();
   const gone = new Set();
+  const past = new Set();
   for (const f of changed) {
     const hits = importerTests([f], tests).filter((t) => !own.has(t));
-    for (const h of hits) (hits.length > cap ? gone : kept).add(h);
+    if (hits.length > cap) for (const h of hits) gone.add(h);
+    else {
+      const b = boundTests([f], hits, exempt.includes(f) ? Infinity : bound, seconds);
+      for (const h of b.kept) kept.add(h);
+      for (const h of b.skipped) past.add(h);
+    }
   }
-  return { tests: [...kept].sort(), dropped: [...gone].filter((t) => !kept.has(t)).length };
+  return {
+    tests: [...kept].sort(),
+    dropped: [...gone].filter((t) => !kept.has(t)).length,
+    skipped: [...past].filter((t) => !kept.has(t) && !gone.has(t)).sort(),
+  };
+}
+
+/** A test's path less its test suffix: loops/asks.test.mjs → loops/asks. @param {string} t */
+const testStem = (t) => t.replace(TEST_FILE, "");
+/** A file's path less its extension: loops/asks.mjs → loops/asks. @param {string} f */
+const fileStem = (f) => f.replace(/\.[^./]*$/, "");
+
+/**
+ * TESTS (those a changed file reaches) within BOUND (RISA-2597): the changed files' own
+ * tests (named like one: loops/asks.test.mjs for loops/asks.mjs, loops/land.test.mjs for
+ * loops/land.sh) always, then the cheapest of the rest by SECONDS (ci/test-times.json's
+ * files; an untimed test after the timed ones) until BOUND are kept; the rest skipped.
+ * @param {string[]} changed @param {string[]} tests @param {number} bound
+ * @param {Record<string, number>} seconds
+ * @returns {{ kept: string[], skipped: string[] }} both sorted
+ */
+export function boundTests(changed, tests, bound, seconds) {
+  if (tests.length <= bound) return { kept: [...tests].sort(), skipped: [] };
+  const stems = new Set(changed.map(fileStem));
+  const own = tests.filter((t) => stems.has(testStem(t)));
+  const cost = (/** @type {string} */ t) => seconds[t] ?? Infinity;
+  const rest = tests
+    .filter((t) => !own.includes(t))
+    .sort((a, b) => cost(a) - cost(b) || (a < b ? -1 : a > b ? 1 : 0));
+  const room = Math.max(0, bound - own.length);
+  return { kept: [...own, ...rest.slice(0, room)].sort(), skipped: rest.slice(room).sort() };
+}
+
+/** REPO's ci/test-times.json files' seconds, or none. @param {string} repo @returns {Record<string, number>} */
+function testSeconds(repo) {
+  try {
+    return JSON.parse(readFileSync(join(repo, "ci/test-times.json"), "utf8")).files ?? {};
+  } catch {
+    return {};
+  }
 }
 
 /** A file's extension, as a path names it: what makes a dotted token a path. */
@@ -243,8 +303,13 @@ export function repoMoves(root, base, changed) {
   return movesOf(parseDiff(r.stdout).filter((d) => own.has(d.from) && own.has(d.to)));
 }
 
-/** The CLI: importerTests (cappedImporters with CAP) on the repo's tracked test files, read once each. */
-function cli(/** @type {string} */ repo, /** @type {string[]} */ changed, /** @type {number | null} */ cap) {
+/**
+ * The CLI: importerTests (cappedImporters with CAP, and BOUND) on the repo's tracked test
+ * files, read once each; NAMED (tests naming a changed script) bounded too.
+ * @param {string} repo @param {string[]} changed @param {number | null} cap
+ * @param {number | null} bound @param {string[]} named @param {string[]} exempt
+ */
+function cli(repo, changed, cap, bound, named, exempt) {
   const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
   if (ls.status !== 0) {
     console.error(`importer-tests: can't list the test files in ${repo} (${ls.stderr.trim()})`);
@@ -259,8 +324,14 @@ function cli(/** @type {string} */ repo, /** @type {string[]} */ changed, /** @t
       // deleted in the working tree
     }
   if (cap === null) return console.log(importerTests(changed, tests).join(" "));
-  const r = cappedImporters(changed, tests, cap);
-  console.log(`${r.tests.join(" ")}\n${r.dropped}`);
+  if (bound === null) {
+    const r = cappedImporters(changed, tests, cap);
+    return console.log(`${r.tests.join(" ")}\n${r.dropped}`);
+  }
+  const seconds = testSeconds(repo);
+  const r = cappedImporters(changed, tests, cap, bound, seconds, exempt);
+  const n = boundTests(changed, named, exempt.length ? Infinity : bound, seconds);
+  console.log([r.tests, [r.dropped], r.skipped, n.kept, n.skipped].map((l) => l.join(" ")).join("\n"));
 }
 
 if (isMain(import.meta.url)) {
@@ -268,15 +339,30 @@ if (isMain(import.meta.url)) {
   let repo = ".";
   /** @type {number | null} */
   let cap = null;
+  /** @type {number | null} */
+  let bound = null;
+  /** @type {string[]} */
+  let named = [];
+  /** @type {string[]} */
+  let exempt = [];
+  let targets = false;
   /** @type {string | null} */
   let moves = null;
   for (let i = 0; i < args.length; i += 2) {
     const v = args[i + 1];
-    if (args[i] === "--repo" && v) repo = v;
+    if (args[i] === "--targets") {
+      targets = true;
+      i--;
+    } else if (args[i] === "--repo" && v) repo = v;
     else if (args[i] === "--cap" && v && /^\d+$/.test(v)) cap = Number(v);
+    else if (args[i] === "--bound" && v && /^\d+$/.test(v)) bound = Number(v);
+    else if (args[i] === "--named" && v !== undefined) named = v.split(" ").filter(Boolean);
+    else if (args[i] === "--exempt" && v !== undefined) exempt = v.split(" ").filter(Boolean);
     else if (args[i] === "--moves" && v) moves = v;
     else {
-      console.error("usage: importer-tests.mjs [--repo DIR] [--cap N | --moves BASE] < changed-files");
+      console.error(
+        'usage: importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"] [--exempt "FILES"]] | --moves BASE [--targets]] < changed-files',
+      );
       process.exit(2);
     }
   }
@@ -289,7 +375,10 @@ if (isMain(import.meta.url)) {
       console.error(`importer-tests: can't read the moves of ${repo}'s diff against ${moves}`);
       process.exit(2);
     }
-    const kept = movedChanges(changed, found);
+    const kept = targets ? found.moved.map((m) => m.to) : movedChanges(changed, found);
     if (kept.length) console.log(kept.join("\n"));
-  } else cli(repo, changed, cap);
+  } else if (bound !== null && cap === null) {
+    console.error("importer-tests: --bound needs --cap");
+    process.exit(2);
+  } else cli(repo, changed, cap, bound, named, exempt);
 }
