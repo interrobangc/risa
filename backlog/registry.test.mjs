@@ -3,8 +3,8 @@ import { BacklogError } from "./format.mjs";
 import * as reg from "./registry.mjs";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
 import { hotCollision } from "../loops/dispatch/dispatch-pick.mjs";
-import { MAP_PATH } from "../loops/context-map.mjs";
-import { NEVER_HOT } from "../loops/config.mjs";
+import { MAP_PATH as mapPath } from "../loops/context-map.mjs";
+import { MAP_PATH, NEVER_HOT } from "../loops/config.mjs";
 
 // The table before the registry (fictional rows), which the tooling refuses.
 const OLD = [
@@ -110,7 +110,8 @@ describe("edits", () => {
   });
 
   it("never holds docs/context-map.json: dropped on write, no overlap on an old row (RISA-2806)", () => {
-    expect(NEVER_HOT).toContain(MAP_PATH); // one source: the map's own path
+    expect(mapPath).toBe(MAP_PATH); // one spelling (RISA-2827): context-map.mjs re-exports config.mjs's
+    expect(NEVER_HOT).toContain(MAP_PATH);
     const set = reg.setRow(row("b"), ["hot=loops/,docs/context-map.json"]);
     expect(set.hot).toEqual(["loops/"]);
     const old = row("a", { hot: ["docs/context-map.json", "web/"] });
