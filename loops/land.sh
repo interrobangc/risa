@@ -785,8 +785,14 @@ if [[ -z $resume ]]; then
     # Refused now too (RISA-1685): a known dev brake refuses an unsynced landing after
     # the gate (land_unsynced), so a run asked first is wasted. land_unsynced reads it
     # again, for a brake set during the wait. --force got here on the user's word.
+    # A brake whose fix is on the trunk already (dev_brake_fixed: only a notice no
+    # trunk run has cleared yet) is a sync, as with no brake (RISA-2757).
     if [[ -z $force ]]; then
       unsynced_dev_brake "$(git -C "$main" rev-parse "$drift_ref")"
+      if [[ -n $dev_brake && -n $dev_brake_fixed ]]; then
+        resync_why="$dev_brake, and its fix is on $trunk"
+        return 0
+      fi
       [[ -z $dev_brake ]] || refuse_cause=brake
       [[ -z $dev_brake ]] || drift_refusal "$dev_brake"
     fi
@@ -1234,11 +1240,16 @@ gate_then_unsynced() {
     land_sync "$resync_why"
   done
 }
-# refuse_dev_brake SHA → the drift refusal when dev is known to be braked. A
+# refuse_dev_brake SHA → the drift refusal when dev is known to be braked; one whose
+# fix is on the trunk already sets resync_why instead (RISA-2757). A
 # state it couldn't read is no known brake here: it warns, once, and goes on.
 refuse_dev_brake() {
   [[ -z $force ]] || return 0 # --force got here on the user's word
   unsynced_dev_brake "$1"
+  if [[ -n $dev_brake && -n $dev_brake_fixed ]]; then
+    resync_why="$dev_brake, and its fix is on $trunk"
+    return 0
+  fi
   [[ -z $dev_brake ]] || refuse_cause=brake
   [[ -z $dev_brake ]] || drift_refusal "$dev_brake"
   if [[ -n $dev_brake_unread && -z $dev_brake_warned ]]; then
@@ -1263,6 +1274,7 @@ land_unsynced() {
     lint=$(cut -f4 <<< "$verdict") md=$(cut -f5 <<< "$verdict")
     if [[ $go != go ]]; then resync_why=$now; return 0; fi
     refuse_dev_brake "$now"
+    [[ -z $resync_why ]] || return 0
     [[ -z $unsynced_tc ]] || typecheck_merge "$now" "$lint"
     [[ -z $resync_why ]] || return 0
     if [[ $drift_ref == origin/* ]]; then
@@ -1274,6 +1286,7 @@ land_unsynced() {
       continue
     }
     [[ -z $unsynced_tc ]] || refuse_dev_brake "$now"
+    [[ -z $resync_why ]] || return 0
     break
   done
   [[ $(git -C "$main" rev-parse "$branch") == "$tip0" ]] || {
