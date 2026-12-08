@@ -37,6 +37,7 @@ import { loadMachineConfig } from "../machine.mjs";
 import { isLive, parseEtime, readRecords } from "../sessions.mjs";
 import { isHeadless } from "../slice-session.mjs";
 import { readHandoff } from "../slice-handoff.mjs";
+import { readBranchMerged } from "../sessions/slice-merged.ts";
 
 /** Slices per check slot. */
 export const SLICES_PER_CHECK = 3;
@@ -204,6 +205,13 @@ export function sayStale(stale: string[]) {
     : "";
 }
 
+/** The slices whose merge git couldn't read (each counted not merged), for people, or "". Pure. */
+export function sayUnread(unread: { slice: string; error: string }[]) {
+  return unread
+    .map((u) => `couldn't read whether ${basename(u.slice)} is merged (counted not merged): ${u.error}`)
+    .join("\n");
+}
+
 /** The slice branch a worktree has checked out, from its .git file, or null. */
 function branchOf(dir: string) {
   try {
@@ -235,37 +243,17 @@ export function sliceWorktrees(loops: string) {
   return out;
 }
 
-const gitOut = (main: string, args: string[]) => {
-  try {
-    return execFileSync("git", ["-C", main, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-  } catch {
-    return null;
-  }
-};
-
 /**
- * Whether a slice's branch is merged into its topic's prd branch (RISA-2577): its tip is in the
- * prd branch's history but not on its first-parent line. A slice just cut, its tip the prd
- * branch's tip or an earlier first-parent commit, isn't merged; slices land by --no-ff merge,
- * so a merged tip is a merge's second parent. The prd branch is the one `.loops/<topic>`
- * checks out, else `prd/<topic>`. A failed reading is not merged (the slice may count live).
+ * Whether a slice's branch is merged into its topic's prd branch (RISA-2577), by the reading
+ * the watch shares (sessions/slice-merged.ts). The prd branch is the one `.loops/<topic>`
+ * checks out, else `prd/<topic>`. `error`: git's failure, when it couldn't be read (then not
+ * merged, so the slice may count live, and the reading names it).
  */
-export function isMergedSlice(main: string, loops: string, name: string) {
+export function isMergedSlice(loops: string, name: string): { merged: boolean; error: string | null } {
   const m = /^(.+)-(\d+)$/.exec(name);
-  const branch = branchOf(join(loops, name));
-  if (!m || !branch) return false;
+  if (!m) return { merged: false, error: null };
   const prd = branchOf(join(loops, m[1])) ?? `prd/${m[1]}`;
-  const tip = gitOut(main, ["rev-parse", "--verify", "-q", `refs/heads/${branch}^{commit}`]);
-  const head = gitOut(main, ["rev-parse", "--verify", "-q", `refs/heads/${prd}^{commit}`]);
-  if (!tip || !head || tip === head) return false;
-  if (gitOut(main, ["merge-base", "--is-ancestor", tip, head]) === null) return false;
-  // The prd branch's first-parent line down to the slice tip's parents: the tip is on it only
-  // if the slice never left it (cut there, no commits of its own).
-  const line = gitOut(main, ["rev-list", "--first-parent", head, "--not", `${tip}^@`]);
-  return line !== null && !line.split("\n").includes(tip);
+  return readBranchMerged(join(loops, name), prd);
 }
 
 /** Every process's start time (ms), by pid, from one ps. */
@@ -312,6 +300,7 @@ export function readSlices(repos: string[], { now = Date.now() }: { now?: number
   const procs = startTimes(now);
   const out: string[] = [];
   const stale: string[] = [];
+  const unread: { slice: string; error: string }[] = [];
   for (const main of repos) {
     const loops = join(main, ".loops");
     const slices = sliceWorktrees(loops);
@@ -332,12 +321,16 @@ export function readSlices(repos: string[], { now = Date.now() }: { now?: number
     const live: Map<number, string> = new Map();
     for (const r of records) if (r.live) live.set(Number(r.record.pid), r.name);
     const heartbeats = readHeartbeats(heartbeatDirOf(sessionsDir), (s, pid) => live.get(pid) === s);
-    const merged = slices.filter((name) => isMergedSlice(main, loops, name));
+    const merged = slices.filter((name) => {
+      const r = isMergedSlice(loops, name);
+      if (r.error) unread.push({ slice: join(loops, name), error: r.error });
+      return r.merged;
+    });
     const args = { slices, records, heartbeats, handedOff, merged };
     for (const name of liveSlices(args)) out.push(join(loops, name));
     for (const name of staleSlices(args)) stale.push(join(loops, name));
   }
-  return { live: out, stale };
+  return { live: out, stale, unread };
 }
 
 /** The reading on this machine for the repo at MAIN. */
@@ -345,13 +338,14 @@ export function readSliceBudget(main: string | null, env = process.env) {
   let count = null;
   let slices: string[] = [];
   let stale: string[] = [];
+  let unread: { slice: string; error: string }[] = [];
   try {
-    ({ live: slices, stale } = readSlices(reposOf(main, env)));
+    ({ live: slices, stale, unread } = readSlices(reposOf(main, env)));
     count = slices.length;
   } catch {
     /* unread: never full */
   }
-  return { ...budgetState(count, env), slices, stale };
+  return { ...budgetState(count, env), slices, stale, unread };
 }
 
 if (isMain(import.meta.url)) {
@@ -380,13 +374,17 @@ if (isMain(import.meta.url)) {
   }
   const s = readSliceBudget(main);
   if (mode === "--json") console.log(JSON.stringify(s));
-  else if (mode === "--say") console.log([sayBudget(s), sayStale(s.stale)].filter(Boolean).join("\n"));
+  else if (mode === "--say")
+    console.log([sayBudget(s), sayStale(s.stale), sayUnread(s.unread)].filter(Boolean).join("\n"));
   // The plain line new.sh reads: state, count, budget, the stale records, then the live
-  // slices by worktree name (its repeated wait line names the slices holding the slots).
-  else
+  // slices by worktree name (its repeated wait line names the slices holding the slots). A
+  // merge git couldn't read goes to stderr, never into the line.
+  else {
+    if (s.unread.length) console.error(sayUnread(s.unread));
     console.log(
       `${s.state} ${s.count ?? "-"} ${s.budget} ${s.stale.join(",") || "-"} ${
         s.slices.map((p) => basename(p)).join(",") || "-"
       }`,
     );
+  }
 }
