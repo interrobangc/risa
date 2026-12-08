@@ -1,5 +1,5 @@
 // The wave's landing by code (fix-lander slice 6): the PR, Codex's verdict, the landing and the
-// work after it, through loops/lander.mjs stepWave and doJob with the land seam, on a throwaway
+// work after it, through loops/dispatch/lander.ts stepWave and doJob with the land seam, on a throwaway
 // repo whose slices are already merged into the topic branch, an in-memory hub, fake `risa`
 // commands, fake jobs and a temp run log. All fictional: a bakery project, topic `crust`.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import * as landSeam from "./lander-land.ts";
 import { applyResult, newWave } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
-import { PRD_SH, doJob, stepWave } from "../lander.mjs";
+import { PRD_SH, doJob, stepWave } from "./lander.ts";
 import { appendEvent } from "../run-log.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 
