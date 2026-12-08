@@ -3,7 +3,7 @@
 // RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic. The brief's
 // rules come from the fixture project (fixture-project/).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -521,6 +521,7 @@ describe("the brief", () => {
       "Missed neighbours",
       "A call that is the user's",
       "A forced commandment breach",
+      "A wrong model mark",
     ]);
     for (const title of titles) expect(plan.split(`**${title}:**`)).toHaveLength(2);
     expect(plan.indexOf(SKEPTIC_CHECKLIST)).toBeLessThan(plan.indexOf(SLICE_SIZE_RULE));
@@ -589,6 +590,58 @@ describe("the brief", () => {
     expect(brief("code", "r")).toMatch(
       /^7\. A commandment breach in new code\. A new breach of _Global code_ rule 2 .* is a blocker\./m,
     );
+  });
+
+  describe("the slice rules (RISA-2117)", () => {
+    // The fixture project with a slice-rules additions file: a no-go line and a code check of its own.
+    const withAdditions = () => {
+      const proj = mkdtempSync(join(root, "slice-rules-"));
+      cpSync(FIXTURE, proj, { recursive: true });
+      writeFileSync(
+        join(proj, "docs/slice-rules.md"),
+        "# Slice rules: fixture\n\n## No-go areas\n\n- PROJECT-NO-GO the billing ledger.\n\n## Code checks\n\n- **PROJECT-CHECK a raw SQL string:** a follow-up.\n",
+      );
+      const config = JSON.parse(readFileSync(join(proj, "risa.json"), "utf8"));
+      config.roles["slice-rules"] = { additions: "docs/slice-rules.md" };
+      return readRules(proj, config);
+    };
+    const codeBrief = (r, hot) =>
+      skepticBrief("code", {
+        evidence: "x",
+        rules: r,
+        principles: "p",
+        plan: { topic: "t", text: "## Slice 1: s\n\nBODY\n", prd: null },
+        code: { tip: "a".repeat(40), round: 1, diffStat: " a.mjs | 1 +", hot },
+      });
+
+    it("the plan brief carries item 6 and the four tests; with additions, the project's no-go line", () => {
+      const plan = skepticBrief("plan", { evidence: "x", rules: rules() });
+      expect(plan.split("6. **A wrong model mark:**")).toHaveLength(2);
+      expect(plan).toContain("**No judgment about meaning:**");
+      expect(plan).toContain("- data migrations;");
+      expect(plan).not.toContain("PROJECT-NO-GO");
+      expect(skepticBrief("plan", { evidence: "x", rules: withAdditions() })).toContain("PROJECT-NO-GO");
+      // The code checks are the code review's, never the plan's.
+      expect(plan).not.toContain("A missed acceptance criterion");
+    });
+
+    it("the code brief carries item 8, the generic checks, a project's check and a running topic's hot file", () => {
+      const hot = { ok: true, running: [{ topic: "fixes-perf", hot: ["loops/skeptics.mjs"] }] };
+      const code = codeBrief(withAdditions(), hot);
+      expect(code).toMatch(/^8\. \*\*The slice rules' code checks\*\*/m);
+      expect(code).toContain("an unasked snapshot or golden update included");
+      expect(code).toContain("**A missed acceptance criterion:** a blocker.");
+      expect(code).toContain("PROJECT-CHECK a raw SQL string");
+      expect(code).toContain("- `fixes-perf`: `loops/skeptics.mjs`");
+      // Each closed list once; the plan's item 6 is the plan's.
+      expect(code.split("Look only for these (the closed list)")).toHaveLength(2);
+      expect(code.split("The slice rules' code checks**")).toHaveLength(2);
+      expect(code).not.toContain("A wrong model mark");
+      // A registry that couldn't be read says why, never an empty list.
+      const unread = codeBrief(rules(), { ok: false, error: "REGISTRY-DOWN" });
+      expect(unread).toContain("couldn't be read: REGISTRY-DOWN");
+      expect(codeBrief(rules(), { ok: true, running: [] })).toContain("no other running topic");
+    });
   });
 
   it("the plan brief caps the evidence's path hints at 10", () => {
