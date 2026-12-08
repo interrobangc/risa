@@ -5,6 +5,7 @@ import { sortFlakes } from "./blame.mjs";
 import { failureLabel, logFailure, trunkBranch } from "./ci-blame.mjs";
 import { EXIT } from "./ci-io.mjs";
 import { findVerdict, readVerdict, unknown } from "./ci-runs.mjs";
+import { checkLines } from "./filing.mjs";
 import { zoneFindings } from "./release.mjs";
 
 /**
@@ -62,6 +63,7 @@ function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush =
     if (!out) return unknown(io, "could not file the flakes");
     for (const f of out.filed) io.log(`  ${f.created ? "filed" : "noted on"} ${f.id}`);
     for (const line of out.removed) io.log(`  left the quarantine: ${line.replaceAll("\t", " ")}`);
+    for (const line of checkLines(out)) io.log(line);
     if (push && out.pushed === false)
       return unknown(io, `the quarantine commit is on ${trunk} but wasn't pushed`);
   }
