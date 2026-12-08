@@ -3,7 +3,13 @@
 // so `pkill -f "<x>" -n -U 501` matched every session on the machine. Refused: `pkill` or
 // `killall` as a command word, and `kill` fed by `pgrep` or `ps` (through `$(…)`,
 // backticks or `| xargs kill`). Plain `pgrep` and `kill <pid>` pass. The context hook
-// (context.mjs runHook) calls it on each PreToolUse Bash call and denies what it refuses.
+// (context.mjs runHook) runs it as its own process on each PreToolUse Bash call and denies
+// what it refuses: no module a project runs from node_modules may reach a .ts file.
+//
+//   node kill-guard.ts        the refusal for the command on stdin, or nothing
+
+import { readFileSync } from "node:fs";
+import { isMain } from "./is-main.mjs";
 
 /** One command of a pipeline: its words (a substitution leaves a placeholder) and the inner text of each substitution or group in it. */
 interface Stage {
@@ -205,4 +211,9 @@ function refusal(command: string, depth: number): string | null {
 /** Why the Bash COMMAND is refused (it kills by pattern), or null when it may run. */
 export function killRefusal(command: string): string | null {
   return refusal(command, 0);
+}
+
+if (isMain(import.meta.url)) {
+  const why = killRefusal(readFileSync(0, "utf8"));
+  if (why) process.stdout.write(why);
 }
