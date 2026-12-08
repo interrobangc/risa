@@ -110,7 +110,7 @@
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
 import { branchKinds, toolCmd } from "../config.mjs";
 import { WORK_VAR } from "../machine.mjs";
-import { hotCollision, liveHot } from "../hot-files.ts";
+import { liveHot } from "../context-map.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
 
@@ -221,8 +221,21 @@ export function planRestartsKept(counts = {}, rows = []) {
   );
 }
 
-// The overlap check lives with the paths no topic holds (hot-files.ts, RISA-2806).
-export { hotCollision };
+/**
+ * The first pair of hot-file prefixes that collide (one starts with the other,
+ * as plain text), the longer one first; null when none does. A path no topic
+ * holds (liveHot) collides with nothing (RISA-2806).
+ * @param {string[]} a @param {string[]} b @returns {string | null}
+ */
+export function hotCollision(a = [], b = []) {
+  for (const x of liveHot(a))
+    for (const y of liveHot(b)) {
+      if (!x || !y) continue;
+      if (x.startsWith(y)) return x;
+      if (y.startsWith(x)) return y;
+    }
+  return null;
+}
 
 /**
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,

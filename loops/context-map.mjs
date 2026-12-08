@@ -24,6 +24,18 @@ import { relativeImports } from "./test-backlog-files.mjs";
 /** The map's path from a checkout's root. */
 export const MAP_PATH = "docs/context-map.json";
 
+/**
+ * The paths a PRD row's hot files never hold (RISA-2806): the map (the user, ledger p202,
+ * 2026-12-07: easy to resolve, and `pnpm check` catches a bad merge). `prd set … hot=`
+ * drops them on write; every reader of a row's hot files (liveHot) skips them, so a row
+ * written before conflicts on them with nothing. Here, not in a .ts: shell-started
+ * modules (check-plan.mjs, backlog.mjs) read it.
+ */
+export const NEVER_HOT = [MAP_PATH];
+
+/** A row's hot files without NEVER_HOT. @param {readonly string[]} [hot] @returns {string[]} */
+export const liveHot = (hot = []) => hot.filter((h) => !NEVER_HOT.includes(h));
+
 /** The folders mapped whole, by folder entry. */
 export const FOLDERS = ["backlog/", "ci/", "release/", "types/"];
 
