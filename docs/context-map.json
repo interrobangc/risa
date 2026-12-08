@@ -57,7 +57,6 @@
         "loops/package-diff.mjs",
         "loops/prd-commands.mjs",
         "loops/project-check.mjs",
-        "loops/running-hot.ts",
         "loops/time-gate.mjs",
         "loops/tooling-lint.mjs",
         "loops/tooling-record.mjs",
