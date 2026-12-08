@@ -57,6 +57,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { CI_LIST_KEYS, getValue, loadConfig } from "./config.mjs";
+import { TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { isMain } from "./is-main.mjs";
 import { rebuildChangelog } from "./sync-changelog.mjs";
 
@@ -284,8 +285,8 @@ export function verdict(json) {
   return { state: "clean", findings, ...base };
 }
 
-/** The CI durations table: a refresh of it alone carries a review like docs (RISA-2392, RISA-2427). */
-export const TEST_TIMES = "ci/test-times.json";
+/** The CI durations table (load-gate.mjs names it, RISA-2781): a refresh of it alone carries a review like docs (RISA-2392, RISA-2427). */
+export const TEST_TIMES = TABLE_FILE;
 
 /**
  * Risa's map of its contexts (context-map.mjs's MAP_PATH, the one the context check reads; not
