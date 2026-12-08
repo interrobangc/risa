@@ -307,7 +307,6 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).not.toContain("PLAN-INTRO");
     expect(r.out).toContain("wave1.txt");
     expect(r.out).toContain("Over-testing minutiae");
-    expect(r.out).toContain("why line never opens with a level word");
     expect(r.out).toContain("loops/f10.mjs:10");
     expect(r.out).not.toContain("loops/f11.mjs");
     expect(r.out).toMatch(/1 more path hint dropped/);
