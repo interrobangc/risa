@@ -722,7 +722,7 @@ You are the agent for slice 1 of the "fixes-x" PRD.
 - **After a failed check:** fix what its digest names, rerun only the commands it names (the failing test file, the formatter, the lint), then run the slice check once more. Read `.loops/.check-last.log` only when the digest isn't enough; never re-read the plan, PRD or handbook for a check failure.
 - **Never end your turn before your hand-off is written:** a turn that ends while a check runs stops you with no hand-off.
 - **Past about 10 reads into unfamiliar code, hand the exploration to one Explore helper** and take back only its conclusion (your handbook's _Loop rules_).
-- Commit subjects are Conventional Commits with the topic as scope: `feat(fixes-x): …`, `fix(fixes-x): …`, `test(fixes-x): …`, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice 1: ask your orchestrator for it before your first commit, never a placeholder. The commit-msg hook refuses anything else.
+- Commit subjects are Conventional Commits with the topic as scope: `feat(fixes-x): …`, `fix(fixes-x): …`, `test(fixes-x): …`, ending `(slice 1, SAM-20)`. The commit-msg hook refuses anything else.
 - You may update your backlog items' notes (`risa backlog note SAM-<n> "..."`). Don't claim, land or reassign items; your orchestrator does that.
 - **Your hand-off releases your stack:** run `risa stack down` before your final message (with no stack it does nothing), then wait: the orchestrator may send back a failure from the wave's CI run.
 - **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): `risa report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"`. A fault in Risa itself, outside Risa's own repository, adds `--risa`; one whose fix lies upstream adds `--upstream` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.
@@ -736,6 +736,8 @@ Slice 1, from work/plans/fixes-x-plan.md:
 ## Slice 1: A fix
 
 Stack: no · Reads: plans/fixes-rules.md · Tests: unit
+
+**Build (SAM-20):** like SAM-10's test name says.
 
 ----- end
 ----- stderr
@@ -768,7 +770,7 @@ You are the agent for slice 1 of the "fixes-x" PRD.
 - **After a failed check:** fix what its digest names, rerun only the commands it names (the failing test file, the formatter, the lint), then run the slice check once more. Read `.loops/.check-last.log` only when the digest isn't enough; never re-read the plan, PRD or handbook for a check failure.
 - **Never end your turn before your hand-off is written:** a turn that ends while a check runs stops you with no hand-off.
 - **Past about 10 reads into unfamiliar code, hand the exploration to one Explore helper** and take back only its conclusion (your handbook's _Loop rules_).
-- Commit subjects are Conventional Commits with the topic as scope: `feat(fixes-x): …`, `fix(fixes-x): …`, `test(fixes-x): …`, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice 1: ask your orchestrator for it before your first commit, never a placeholder. The commit-msg hook refuses anything else.
+- Commit subjects are Conventional Commits with the topic as scope: `feat(fixes-x): …`, `fix(fixes-x): …`, `test(fixes-x): …`, ending `(slice 1, SAM-20)`. The commit-msg hook refuses anything else.
 - You may update your backlog items' notes (`risa backlog note SAM-<n> "..."`). Don't claim, land or reassign items; your orchestrator does that.
 - **Your hand-off releases your stack:** run `risa stack down` before your final message (with no stack it does nothing), then wait: the orchestrator may send back a failure from the wave's CI run.
 - **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): `risa report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"`. A fault in Risa itself, outside Risa's own repository, adds `--risa`; one whose fix lies upstream adds `--upstream` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.
@@ -788,6 +790,8 @@ Slice 1, from work/plans/fixes-x-plan.md:
 ## Slice 1: A fix
 
 Stack: no · Reads: plans/fixes-rules.md · Tests: unit
+
+**Build (SAM-20):** like SAM-10's test name says.
 
 ----- end
 ----- stderr
