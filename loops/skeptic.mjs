@@ -225,11 +225,35 @@ const mergeSubjectsOf = (repo, base, tip) => {
   return merges == null ? null : merges.split("\n").filter(Boolean);
 };
 
+const REDO = join(import.meta.dirname, "sessions/slice-redo.ts");
+
+/**
+ * TOPIC's slice rerun model (slice-redo.ts's `model` CLI, a child: this graph imports no .ts),
+ * read from REPO's main checkout: opus once rerun, else null. A failure fails the command.
+ * @returns {(n: number) => string | null}
+ */
+const rerunOf = (repo, topic) => {
+  const main = (gitOut(repo, "worktree", "list", "--porcelain") ?? "").match(/^worktree (.+)$/m)?.[1];
+  if (!main) fail(`can't find the main checkout of ${repo} for ${topic}'s rerun log`);
+  return (n) => {
+    const r = spawnSync(process.execPath, [REDO, "model", main, topic, String(n)], { encoding: "utf8" });
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.status !== 0)
+      fail(`slice-redo.ts model ${topic} ${n}: ${(r.error?.message || `exit ${r.status}`).trim()}`);
+    return r.stdout.trim() || null;
+  };
+};
+
 /** The slices TOPIC's code brief at TIP lists, each with its model (codeSlices). */
 const briefSlices = (topic, tip) => {
   const repo = repoHere();
   const base = trunkRef(repo, loadConfig().config.branches.trunk);
-  return codeSlices(planOf(topic, "plan", tip), topic, mergeSubjectsOf(repo, base, tip));
+  const plan = planOf(topic, "plan", tip);
+  if (plan == null)
+    console.error(
+      `${toolCmd.prd}: can't read ${topic}'s plan at ${tip.slice(0, 7)}: no slices listed, so no blocker's slice is checked`,
+    );
+  return codeSlices(plan, topic, mergeSubjectsOf(repo, base, tip), rerunOf(repo, topic));
 };
 
 /**
@@ -255,7 +279,8 @@ function codePart(opts, config) {
   const mergeSubjects = mergeSubjectsOf(repo, base, opts.tip);
   // The running topics' hot files, for the slice rules' code checks (RISA-2117).
   const hot = runningTopics(repo, opts.topic);
-  return { tip: opts.tip, round: Number(opts.round), diffStat, mergeSubjects, hot };
+  const rerun = rerunOf(repo, opts.topic);
+  return { tip: opts.tip, round: Number(opts.round), diffStat, mergeSubjects, hot, rerun };
 }
 
 /** The merged commandments (`risa doc principles`), or a one-line note naming what was missing. */
