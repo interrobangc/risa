@@ -18,8 +18,17 @@ import { dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { estimateSeconds, loadGate, parseLoad, readLoadGate, sayGate, stateOf } from "./load-gate.mjs";
+import {
+  TABLE_FILE,
+  estimateSeconds,
+  loadGate,
+  parseLoad,
+  readLoadGate,
+  sayGate,
+  stateOf,
+} from "./load-gate.mjs";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
+import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
 import { stubHookConfig } from "../config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -88,9 +97,20 @@ describe("a small check (RISA-2714)", () => {
   it("estimates from the table, and a file it lacks gives none", () => {
     const table = { "a.test.mjs": 2, "b.test.mjs": 10.5 };
     expect(estimateSeconds(["a.test.mjs", "./b.test.mjs"], table)).toBe(12.5);
-    expect(estimateSeconds([], table)).toBe(0);
     expect(estimateSeconds(["a.test.mjs", "new.test.mjs"], table)).toBeNull();
     expect(estimateSeconds(["a.test.mjs"], undefined)).toBeNull();
+  });
+  it("an empty list is unknown, never small: the check still runs eslint and the type check (RISA-2762)", () => {
+    expect(estimateSeconds([], { "a.test.mjs": 2 })).toBeNull();
+    expect(loadGate({ load: 41.2, cores: 10, env, estimate: estimateSeconds([], {}) })).toMatchObject({
+      busy: true,
+      small: false,
+      estimate: null,
+    });
+  });
+  it("reads the table at ci/test-times.mjs's TABLE_FILE (RISA-2765)", () => {
+    expect(CI_TABLE_FILE).toBe(TABLE_FILE);
+    expect(TABLE_FILE).toBe("ci/test-times.json");
   });
 });
 
@@ -124,19 +144,22 @@ describe("readLoadGate and the words", () => {
   it("reads RISA_LOAD_CHECK_LIST against the checkout's ci/test-times.json", () => {
     const repo = join(dir, "repo");
     mkdirSync(join(repo, "ci"), { recursive: true });
-    writeFileSync(
-      join(repo, "ci/test-times.json"),
-      JSON.stringify({ files: { "s.test.mjs": 4, "l.test.mjs": 400 } }),
-    );
+    writeFileSync(join(repo, TABLE_FILE), JSON.stringify({ files: { "s.test.mjs": 4, "l.test.mjs": 400 } }));
     writeFileSync(join(dir, "load"), "40 41.2 40\n");
     writeFileSync(join(dir, "small"), "s.test.mjs\n");
     writeFileSync(join(dir, "large"), "s.test.mjs\nl.test.mjs\n");
+    writeFileSync(join(dir, "empty"), "\n");
     const env = { RISA_LOAD_FILE: join(dir, "load"), RISA_LOAD_LANE: "light" };
     expect(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "small") }, repo)).toMatchObject({
       busy: false,
       estimate: 4,
     });
     expect(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "large") }, repo).busy).toBe(true);
+    // No test files (eslint and the type check alone) is no estimate: it waits (RISA-2762).
+    expect(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "empty") }, repo)).toMatchObject({
+      busy: true,
+      estimate: null,
+    });
     expect(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "small") }, dir).busy).toBe(true);
     expect(sayGate(readLoadGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "small") }, repo))).toMatch(
       /no wait/,
@@ -416,9 +439,9 @@ describe("the scripts that wait or warn", () => {
       const s = start("new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
       await until(() => /waiting up to/.test(s.out()), "the budget line");
       expect(s.out()).toMatch(
-        /The machine runs 1 live slices \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
+        /The machine runs 1 live slices, held by v-1\(\d+s\) \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
       );
-      expect(s.out()).toContain(`stale records; risa rm removes them): ${join(loops, "v-2")}`);
+      expect(s.out()).toContain(`(stale; risa rm removes them): ${join(loops, "v-2")}`);
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       rmSync(join(loops, ".sessions", "slice-v-1.json"));
       const r = await s.done;

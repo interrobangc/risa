@@ -134,10 +134,14 @@ merge_conflicts_outside() {
 # unreadable board is an unread state, which callers judge (a skeptic's --force
 # refuses on it; an unsynced landing warns and goes on). Paths are resolved
 # because ci.mjs's main guard compares its path with import.meta.url.
-dev_brake="" dev_brake_unread="" dev_brake_warned=""
+# dev_brake_fixed is set when the brake is only live notices, each of whose item
+# has its commit on SHA (unsynced_brake_fixed): the fix landed and no run on the
+# trunk has cleared the notice yet, so a sync, which CI then tests, lands it
+# (RISA-2757). A CI verdict's brake never sets it.
+dev_brake="" dev_brake_unread="" dev_brake_warned="" dev_brake_fixed=""
 unsynced_dev_brake() {
-  local sha=$1 here out rc=0 origin="" unread=()
-  dev_brake="" dev_brake_unread=""
+  local sha=$1 here out rc=0 origin="" unread=() first
+  dev_brake="" dev_brake_unread="" dev_brake_fixed=""
   here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
   if git -C "$main" fetch --quiet origin "$trunk" 2>/dev/null; then
     origin=$(git -C "$main" rev-parse --verify --quiet "refs/remotes/origin/$trunk") || origin=""
@@ -159,22 +163,50 @@ unsynced_dev_brake() {
   out=$(node -e '
     const [blame, notices, dir] = process.argv.slice(1);
     Promise.all([import(blame), import(notices)])
-      .then(([{ noticeKey }, { listNotices }]) => {
-        const hit = listNotices(dir).find((n) => noticeKey(String(n.text)));
-        if (hit) console.log(hit.text);
+      .then(([{ noticeKey, parseBrakeNotice }, { listNotices }]) => {
+        for (const n of listNotices(dir)) {
+          const p = noticeKey(String(n.text)) && parseBrakeNotice(String(n.text));
+          if (p) console.log(p.id + "\t" + String(n.text).replace(/\s+/g, " "));
+        }
       })
       .catch(() => process.exit(3));
   ' "$here/../ci/blame.mjs" "$here/notices.mjs" "${RISA_NOTICES_DIR:-$loops/.notices}" 2>/dev/null) || rc=$?
   if ((rc != 0)); then
     unread+=("couldn't read the dev-brake notices")
   elif [[ -n $out ]]; then
-    dev_brake="a dev-brake notice is live: $out"
+    first=$(head -1 <<< "$out")
+    dev_brake="a dev-brake notice is live: ${first#*$'\t'}"
+    ! unsynced_brake_fixed "$sha" "$(cut -f1 <<< "$out")" || dev_brake_fixed=1
     return 0
   fi
   if ((${#unread[@]})); then
     dev_brake_unread=$(printf '%s; ' "${unread[@]}")
     dev_brake_unread=${dev_brake_unread%; }
   fi
+  return 0
+}
+
+# unsynced_brake_fixed SHA IDS → true when every item in IDS (one a line) has its
+# commit (the backlog's `commit`) on SHA. An unreadable backlog, an item with no
+# commit or one off SHA is false: the brake stands.
+unsynced_brake_fixed() {
+  local items id commit config
+  config="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/config.mjs"
+  items=$(cd "$main" && backlog_run list --all --json 2>/dev/null) || return 1
+  while IFS= read -r id; do
+    [[ -n $id ]] || continue
+    commit=$(cd "$main" && node -e '
+      const id = process.argv[1];
+      import(process.argv[2]).then(({ backlogIds }) => {
+        const rows = JSON.parse(require("fs").readFileSync(0, "utf8").trim().split("\n").at(-1));
+        const ids = backlogIds();
+        const hit = rows.find((r) => ids.normalize(String(r.id)) === id);
+        if (hit?.commit) console.log(hit.commit);
+      }).catch(() => process.exit(3));
+    ' "$id" "$config" <<< "$items" 2>/dev/null) || return 1
+    [[ -n $commit ]] || return 1
+    git -C "$main" merge-base --is-ancestor "$commit^{commit}" "$1^{commit}" 2>/dev/null || return 1
+  done <<< "$2"
   return 0
 }
 
