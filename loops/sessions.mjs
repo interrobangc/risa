@@ -328,7 +328,7 @@ export function processTable() {
  * PID's state by one `ps` read, telling a gone process from a read that failed (RISA-2803):
  * `running` with its start time; `gone` when ps finds no such pid (its exit 1 with no output)
  * or a zombie; `unknown` with the CAUSE when ps itself failed (not spawned, killed, timed out,
- * another exit) or its output can't be read. processOf's callers see none of this.
+ * another exit) or its output can't be read. processOf is its running case (null otherwise).
  * @param {number} pid @param {number} [now]
  * @returns {{ state: "running", proc: { startedMs: number } } | { state: "gone" } | { state: "unknown", cause: string }}
  */
@@ -356,19 +356,8 @@ export function processProbe(pid, now = Date.now()) {
 
 /** The process PID, with its start time, or null when it doesn't exist (or is a zombie). */
 export function processOf(/** @type {number} */ pid, now = Date.now()) {
-  if (!pid) return null;
-  try {
-    const out = execFileSync("ps", ["-o", "stat=", "-o", "etime=", "-p", String(pid)], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    const [stat, etime] = out.split(/\s+/);
-    if (!stat || stat.startsWith("Z")) return null;
-    const secs = parseEtime(etime);
-    return secs === null ? null : { startedMs: now - secs * 1000 };
-  } catch {
-    return null;
-  }
+  const p = processProbe(pid, now);
+  return p.state === "running" ? p.proc : null;
 }
 
 /** The name claude's processes show (the host layer's). */
@@ -408,12 +397,11 @@ export function readRecordStrict(/** @type {string} */ dir, /** @type {string} *
   return JSON.parse(readFileSync(f, "utf8"));
 }
 
-/** @returns {SessionRecord | null} */
+/** readRecordStrict with an unreadable record read as null; a bad NAME still throws. @returns {SessionRecord | null} */
 export function readRecord(/** @type {string} */ dir, /** @type {string} */ name) {
-  const f = fileOf(dir, name);
-  if (!existsSync(f)) return null;
+  fileOf(dir, name);
   try {
-    return JSON.parse(readFileSync(f, "utf8"));
+    return readRecordStrict(dir, name);
   } catch {
     return null;
   }
