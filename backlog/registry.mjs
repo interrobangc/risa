@@ -32,6 +32,7 @@
 import { createHash } from "node:crypto";
 import { commandName, loadConfigOrExit, toolCmd } from "../loops/config.mjs";
 import { BacklogError } from "./format.mjs";
+import { liveHot } from "../loops/hot-files.ts";
 
 // A broken config: one line named for the command that imported this, and exit 2.
 const { config } = loadConfigOrExit(commandName("backlog"));
@@ -447,7 +448,8 @@ export function setRow(row, pairs, opts = {}) {
       after.forEach(checkTopic);
       if (after.includes(r.topic)) throw new BacklogError(`${r.topic} can't come after itself`);
       r.after = after;
-    } else if (key === "hot") r.hot = [...new Set(parseList(value))];
+    } else if (key === "hot")
+      r.hot = liveHot([...new Set(parseList(value))]); // never NEVER_HOT (RISA-2806)
     else if (key === "review") {
       const v = value.trim();
       if (!v || v === NONE) delete r.review;
