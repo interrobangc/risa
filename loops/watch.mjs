@@ -108,6 +108,7 @@ import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "./workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { liveJobs } from "./dispatch/dispatch-stuck.ts";
+import { readBranchMerged } from "./sessions/slice-merged.ts";
 import { branchKinds, toolCmd } from "./config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
@@ -690,27 +691,11 @@ function mergedInto(/** @type {string} */ dir, /** @type {string} */ head, /** @
 }
 
 /**
- * Whether DIR's HEAD is a second-or-later parent of a merge commit on the topic's PRD
- * branch's first-parent chain: the slice's branch merged (a fresh branch, only an ancestor,
- * isn't, nor is one whose tip a sync merge inside another merged slice names). False on any error.
+ * Whether DIR's HEAD is merged into the topic's PRD branch (sessions/slice-merged.ts, the
+ * reading the slice budget shares). False on any error.
  */
 export function branchMergedInto(/** @type {string} */ dir, /** @type {string} */ topic) {
-  try {
-    const git = (/** @type {string[]} */ args) =>
-      execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const head = git(["rev-parse", "HEAD"]).trim();
-    const merges = git([
-      "rev-list",
-      "--first-parent",
-      "--merges",
-      "--parents",
-      branchKinds().branch("prd", topic),
-      "^HEAD",
-    ]);
-    return merges.split("\n").some((l) => l.split(" ").slice(2).includes(head));
-  } catch {
-    return false;
-  }
+  return readBranchMerged(dir, branchKinds().branch("prd", topic)).merged;
 }
 
 /**

@@ -178,8 +178,13 @@ describe("the slice budget", () => {
     git(join(loops, "f"), "merge", "-q", "--no-ff", "-m", "merge 1", "slice/f/1");
     // f-1 merged; f-2 at work with its own commit; f-3 just cut, its tip on prd/f's own line.
     const slices = ["f-1", "f-2", "f-3"];
-    const merged = slices.filter((name) => isMergedSlice(main, loops, name));
+    const merged = slices.filter((name) => isMergedSlice(loops, name).merged);
     expect(merged).toEqual(["f-1"]);
+    // A slice git can't read is not merged, and says why.
+    git(main, "worktree", "add", "-q", "--detach", join(loops, "g-1"), "prd/f");
+    const broken = isMergedSlice(loops, "g-1");
+    expect(broken.merged).toBe(false);
+    expect(broken.error).toBeTruthy();
     const records = slices.map((s) => ({
       name: `slice-${s}`,
       live: true,
