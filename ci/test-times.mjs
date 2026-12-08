@@ -6,14 +6,14 @@
 //   node ci/test-times.mjs refresh (--run <id> | --latest [--since <sha>] | --from <dir>) [--check]
 //       merges the run's per-file seconds into the table (the newest wins per file; a file
 //       no longer in the repo is dropped), writes it (not with --check), and prints the
-//       total file-seconds, the ten slowest files and those over the ceiling. Exit 0, or
-//       3 when any file is over the ceiling, or 1 when the run can't be read (its test
+//       total file-seconds, the ten slowest files and those over the ceiling, each with a
+//       warning (RISA-2888: over reports, never fails). Exit 0, or 1 when the run can't be read (its test
 //       job skipped or cancelled, no test reports, a failed download, an unreadable
 //       report): then the table is left as it was. A table with `tiers` (Risa's vitest
 //       projects, each { ceiling }) also reads the file-to-tier map (`vitest list
 //       --filesOnly --json`), lowers each tier's ceiling to its total plus TIER_MARGIN
 //       (never raises it; a tier with none starts there), prints each tier's total and
-//       ceiling, and exits 3 on a tier over its ceiling as on a file over the ceiling.
+//       ceiling, and warns on a tier over its ceiling as on a file over the ceiling.
 //   node ci/test-times.mjs walls --runs <n> [--since <sha>]
 //       the `test` job's wall seconds (the earliest shard start to the latest shard end)
 //       of the last n completed CI runs, any ref, whose test jobs all ran to success or
@@ -317,7 +317,7 @@ function readTable(/** @type {string} */ path) {
 
 /**
  * Prints the table's total, slowest and over-ceiling files, and with TIERS each tier's
- * total and ceiling and BREACHES' grown files; 3 when any file or tier is over, else 0.
+ * total and ceiling and BREACHES' grown files, a warning for each file or tier over; 0.
  */
 function report(
   /** @type {Table} */ table,
@@ -333,17 +333,17 @@ function report(
   const over = overCeiling(table);
   if (over.length === 0) log(`none over the ${table.ceiling}s ceiling`);
   else {
-    log(`over the ${table.ceiling}s ceiling:`);
+    log(`warning: over the ${table.ceiling}s ceiling:`);
     for (const [path, s] of over) log(`  ${s}s  ${path}`);
   }
   for (const [tier, { ceiling }] of Object.entries(table.tiers ?? {})) {
     log(`tier ${tier}: ${totals[tier] ?? 0}s of a ${ceiling ?? "unset"}s ceiling`);
   }
   for (const b of breaches) {
-    log(`tier ${b.tier} over its ${b.ceiling}s ceiling at ${b.total}s; grew most:`);
+    log(`warning: tier ${b.tier} over its ${b.ceiling}s ceiling at ${b.total}s; grew most:`);
     for (const g of b.grew) log(`  +${g.by}s  ${g.seconds}s  ${g.file}`);
   }
-  return over.length > 0 || breaches.length > 0 ? 3 : 0;
+  return 0;
 }
 
 /** The checkout's file-to-tier map, through DEPS' vitest; throws when it can't be read. */
