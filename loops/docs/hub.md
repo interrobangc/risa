@@ -9,7 +9,7 @@ One Postgres the machines share for state git carries badly. No hub and no marke
 - **The bridge:** sync callers use `hub.mjs` `hubCall(op, args)` into `hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete one row; `nothing dropped:` when the kind isn't on the hub, the hub can't serve it, no row, or it's inside its stale limit (45, 60 min). Hub-only kinds (`store/hub-kinds.ts`) skip the marker. Costs: `cost/hub-cost.ts`.
-- **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` and drains (unsent: dropped at 7 days).
+- **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` and drains (unsent: dropped at 7 days; one an answering hub no longer holds: unconfirmed, as it may have been delivered).
 - **The watcher** listens on `messages` and `store`: drains the outbox (on a notification, every 60 s), fetches the store on `store.moved`.
 
 ## Standing it up
