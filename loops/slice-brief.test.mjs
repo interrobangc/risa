@@ -178,6 +178,22 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     const two = runGroup("node", [CLI, "2", "P", "--commit"], { input: fixes, encoding: "utf8" });
     expect(two.stdout).toMatch(/ask your orchestrator/);
   });
+
+  it("says on stderr why unparsable topic items give none, and still prints (RISA-2776)", () => {
+    const fixes = `# P\n\n## Slice 2: B\n\nNo id.\n`;
+    const r = runGroup("node", [CLI, "2", "P", "--commit", "--topic-items", "{not json"], {
+      input: fixes,
+      encoding: "utf8",
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/ask your orchestrator/);
+    expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    expect(r.stderr).toMatch(/no backlog items.*doesn't parse: .*JSON/);
+    const warned = [];
+    expect(topicItems('{"id":1}', (c) => warned.push(c))).toEqual([]);
+    expect(topicItems("", (c) => warned.push(c))).toEqual([]);
+    expect(warned).toEqual(["its JSON isn't a list"]);
+  });
 });
 
 describe("citations", () => {
