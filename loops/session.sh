@@ -90,6 +90,17 @@ set -euo pipefail
 # it twice (RISA-1052).
 unset CDPATH
 bin=$(cd "$(dirname "$0")" && pwd)
+# Run from a node_modules install (RISA-2303), the hook block bin/risa has: every node
+# this script starts, and their children, preloads the hook that strips Risa's own .ts
+# modules (loops/ts-hook.mjs). A session opened in a tab (job-agent's tab line,
+# open-session.sh) starts from the terminal's environment, not bin/risa's, and its
+# standing sweep starts cost.mjs, which reaches the cost folder's TypeScript (RISA-2705).
+# Once per environment, so a start through bin/risa adds no second copy.
+ts_root=$(cd "$bin/.." && pwd)
+if [[ $ts_root == */node_modules/* && ${NODE_OPTIONS:-} != *"$ts_root/loops/ts-hook.mjs"* ]]; then
+  export NODE_OPTIONS="--import \"$ts_root/loops/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
+fi
+unset ts_root
 
 # The start trace (RISA-1963): each step before claude's exec, its name and how long
 # it took, one line in the session's log (<sessions>/<name>.log) as it ends, so a
