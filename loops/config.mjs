@@ -144,8 +144,8 @@ export const SHAPE = [
   ["paths.docs", "path"],
   ["paths.agentsDoc", "path"],
   ["paths.preferences", "path?"],
-  // The project's own prompt golden: the project-data check (project-check.mjs) renders
-  // every prompt on this config and holds it to that file.
+  // Read and ignored (RISA-2879: the prompt golden check is gone): the loader says so on
+  // stderr and drops it. Removing the key is a breaking change for a project that sets it.
   ["paths.promptGolden", "path?"],
   ["paths.browserChecks", "path?"],
   ["paths.checksManifest", "path?"],
@@ -559,8 +559,29 @@ export function loadConfig({ path, env = process.env } = {}) {
   const problems = configProblems(raw);
   if (problems.length) throw new ConfigError(problems.map((p) => `${file}: ${p}`));
   const root = rootOf(file);
-  const config = withTrunkInbox(raw);
+  const config = withTrunkInbox(withoutIgnored(raw, file));
   return { config: root === dirname(file) ? config : withRuleFiles(config, root), path: file, root };
+}
+
+/** The config files already told their ignored keys, so a process says it once each. */
+const toldIgnored = new Set();
+
+/**
+ * A valid config without the keys read and ignored (paths.promptGolden, RISA-2879), as a
+ * copy, with one stderr line per file the first time: the key is still valid, so a
+ * project that sets it loads.
+ * @param {Record<string, any>} raw a valid config @param {string} file its path
+ */
+function withoutIgnored(raw, file) {
+  if (raw.paths.promptGolden === undefined) return raw;
+  if (!toldIgnored.has(file)) {
+    toldIgnored.add(file);
+    process.stderr.write(
+      `${file}: paths.promptGolden is ignored: the prompt golden check is gone (RISA-2879); remove the key\n`,
+    );
+  }
+  const { promptGolden: _ignored, ...paths } = raw.paths;
+  return { ...raw, paths };
 }
 
 /**
