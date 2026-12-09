@@ -31,6 +31,7 @@ import {
   parseFields,
   pendingPid,
   processOf,
+  processesOf,
   readPending,
   readRecord,
   readRecords,
@@ -94,6 +95,15 @@ describe("the pure part", () => {
     );
     expect(isLive(record, startedAt("2026-11-20T11:00:00Z"), now)).toBe(false);
     expect(isLive({ started: record.started }, startedAt(record.started), now)).toBe(false);
+  });
+
+  // RISA-2985: one ps for many pids, each read back as processOf reads it alone.
+  it("finds every running pid in one ps call, a gone one among them absent", () => {
+    const gone = /** @type {number} */ (spawnSync("true").pid);
+    const now = Date.now();
+    const found = processesOf([process.pid, gone], now);
+    expect(found?.has(gone)).toBe(false);
+    expect(found?.get(process.pid)?.startedMs).toBe(processOf(process.pid, now)?.startedMs);
   });
 
   it("finds the nearest ancestor running claude, as a command or an interpreter's script", () => {
