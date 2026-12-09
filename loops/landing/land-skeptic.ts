@@ -23,7 +23,7 @@ import { isMain } from "../is-main.mjs";
 
 import { CONTEXT_MAP, carryReport, TEST_TIMES, withTestTimes } from "../codex-review.mjs";
 import { toolCmd } from "../config.mjs";
-import { checkRecord, codeRound, getRecord, listRecords } from "../skeptics.mjs";
+import { NO_ROUND_4, checkRecord, codeNextRound, getRecord, listRecords } from "../skeptics.mjs";
 
 const markFile = (dir: string, topic: string) => join(dir, `.landed-${encodeURIComponent(topic)}`);
 
@@ -109,7 +109,7 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
  * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606), so an older go
  * never carries past a newer blockers. A go or override passes; blockers or no record
  * refuses, naming the
- * review to run and its round (codeRound). `repo` is a checkout holding the tip and
+ * review to run and its round (codeNextRound; none past round-3 blockers). `repo` is a checkout holding the tip and
  * the trunk; `docs` the docs files' RegExp source (Markdown); `lists` CI's lists
  * (codex-review's ciListPaths by default).
  */
@@ -121,7 +121,7 @@ export function codeGo(
   repo: string,
   docs: string = MARKDOWN,
   lists?: string[],
-): { ok: boolean; line: string; record?: any } {
+): { ok: boolean; line: string; record?: any; round?: number } {
   const short = (sha: string) => sha.slice(0, 7);
   const records = listRecords(dir, { topic })
     .filter((r) => r.kind === "code")
@@ -162,14 +162,20 @@ export function codeGo(
     return { ok: true, record: found, line: `code review: go on ${short(tip)} (${found.id})${from}` };
   if (found?.verdict === "override")
     return { ok: true, record: found, line: `code review: override ${found.id}: ${found.why}${from}` };
-  const round = codeRound(dir, topic, tip, repo);
+  // The round the gate needs next: 3 once round 2 is spent, none past round-3 blockers (RISA-2975).
+  const round = codeNextRound(dir, topic, tip, repo);
   const why = found
     ? `${found.id} found blockers${carried ? ` on ${short(carried)}, and ${since} came since` : ""}`
     : "no code review is recorded";
+  const next =
+    round > 3
+      ? NO_ROUND_4
+      : `Review it: \`${toolCmd.prd} prompt skeptic code --topic ${topic} --tip ${tip} --round ${round} --evidence <diff file>\`, then record the verdict`;
   return {
     ok: false,
     record: found,
-    line: `code review: ${why} for ${topic} at ${short(tip)}: a topic wave lands on a go for its tip. Review it: \`${toolCmd.prd} prompt skeptic code --topic ${topic} --tip ${tip} --round ${round} --evidence <diff file>\`, then record the verdict`,
+    round,
+    line: `code review: ${why} for ${topic} at ${short(tip)}: a topic wave lands on a go for its tip. ${next}`,
   };
 }
 
@@ -216,11 +222,12 @@ function main([cmd, ...argv]: string[]): number {
     console.log(result.line);
     return result.ok ? 0 : 1;
   }
-  // The code review round a tip descending from TIP is on (codeRound): land names it
-  // before a sync it can't make itself (RISA-2723).
+  // The code review round a tip descending from TIP needs next (codeNextRound; none past
+  // round-3 blockers): land names it before a sync it can't make itself (RISA-2723).
   if (cmd === "round") {
     if (!tip || !repo) throw new Error("land-skeptic: round needs --tip and --repo");
-    console.log(codeRound(dir, topic, tip, repo));
+    const round = codeNextRound(dir, topic, tip, repo);
+    if (round <= 3) console.log(round);
     return 0;
   }
   if (cmd === "declines") {

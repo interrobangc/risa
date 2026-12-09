@@ -25,7 +25,8 @@
 //   brief code --topic <t> --tip <sha> --round 1|2|3 --evidence <file> [--earlier <file>]
 //                                                          a topic wave's code review: the card, the
 //                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
-//                                                          (<last go's tip>...<tip> past an unlanded go)
+//                                                          (<last go's tip>...<tip> past an unlanded go,
+//                                                          the merged slices then only those since it)
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
@@ -287,7 +288,8 @@ function codePart(opts, config) {
   const diffStat = start == null ? null : gitOut(repo, "diff", "--stat", `${start}...${opts.tip}`);
   if (diffStat == null)
     fail(`can't read git diff --stat ${from ?? trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
-  const mergeSubjects = mergeSubjectsOf(repo, base, opts.tip);
+  // Its merge list starts there too: slices merged before the go already have it (RISA-3099).
+  const mergeSubjects = mergeSubjectsOf(repo, start, opts.tip);
   // The running topics' hot files, for the slice rules' code checks (RISA-2117).
   const hot = runningTopics(repo, opts.topic);
   const rerun = rerunOf(repo, opts.topic);

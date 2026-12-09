@@ -375,17 +375,25 @@ export function processOf(/** @type {number} */ pid, now = Date.now()) {
   return p.state === "running" ? p.proc : null;
 }
 
+/** The highest pid the platform gives (macOS's PID_MAX, Linux's PID_MAX_LIMIT); else none. */
+export const platformMaxPid = (platform = process.platform) =>
+  platform === "darwin" ? 99_999 : platform === "linux" ? 4_194_304 : Number.MAX_SAFE_INTEGER;
+
 /**
  * PIDS's processes from one ps call, as processOf finds each (RISA-2985: the asks relay
  * the console polls ran one ps per record, ~200 a run): a Map of pid to its process for
  * those running; a pid missing or a zombie is absent. Null when ps fails other than by
  * missing pids (exit 1, whose stdout still lists the found ones) or a line doesn't parse:
- * the caller probes each with processOf. PS runs ps, as processProbe's does.
+ * the caller probes each with processOf. PS runs ps, as processProbe's does. A pid over
+ * MAXPID, the platform's highest, is dropped before the call: it can't be live here, and
+ * macOS's ps, given one, prints no rows and exits 1, every pid in the batch read as gone
+ * (RISA-3093).
  * @param {number[]} pids @param {number} [now] @param {(args: string[]) => string} [ps]
+ * @param {number} [maxPid]
  * @returns {Map<number, { startedMs: number }> | null}
  */
-export function processesOf(pids, now = Date.now(), ps = runPs) {
-  const list = [...new Set(pids.map(Number).filter((p) => Number.isInteger(p) && p > 0))];
+export function processesOf(pids, now = Date.now(), ps = runPs, maxPid = platformMaxPid()) {
+  const list = [...new Set(pids.map(Number).filter((p) => Number.isInteger(p) && p > 0 && p <= maxPid))];
   /** @type {Map<number, { startedMs: number }>} */
   const found = new Map();
   if (!list.length) return found;

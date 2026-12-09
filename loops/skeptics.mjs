@@ -61,14 +61,8 @@ const ID = /^s(\d+)$/;
 const ID_FILE = /^s(\d+)\.json$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-/**
- * The skeptic records' folder: RISA_SKEPTIC_DIR when set, else `<main>/.loops/.skeptic`. MAIN is
- * the main checkout, or a function giving it, called only with no override (RISA-3101).
- * routes.ts's default (held to this by routes.test.mjs, RISA-3117) and land.sh's say the same.
- * @param {string | (() => string)} main @param {Record<string, string | undefined>} [env]
- */
-export const skepticDir = (main, env = process.env) =>
-  env.RISA_SKEPTIC_DIR || join(typeof main === "function" ? main() : main, ".loops", ".skeptic");
+/** The skeptic records' folder (card-section.mjs holds the one rule, RISA-3128). */
+export { skepticDir } from "./card-section.mjs";
 
 /** How long a verdict counts, in minutes (RISA_SKEPTIC_MAX_MIN). */
 export const DEFAULT_MAX_MIN = 60;
@@ -720,6 +714,25 @@ const isAncestor = (repo, a, b) =>
 export function codeRound(dir, topic, tip, repo) {
   const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
   return last?.verdict === "blockers" ? 2 : 1;
+}
+
+/**
+ * The round TIP's next code review runs, as land's refusal names it (RISA-2975): 4 (none:
+ * NO_ROUND_4, the user's call) at or past round-3 blockers; 3 once round 2 is spent (two
+ * round-2 blockers since the topic's last landing, codeBriefRefusal) on a tip at or past one
+ * of them, so a fix's next review is round 3; else codeRound.
+ * @param {string} dir @param {string} topic @param {string} tip @param {string} repo
+ * @returns {1 | 2 | 3 | 4}
+ */
+export function codeNextRound(dir, topic, tip, repo) {
+  // Read from the refusals themselves, never a copy of their rules: round 4 is what
+  // codeRoundRefusal refuses at any --round; round 3 once codeBriefRefusal refuses round 2.
+  if (codeRoundRefusal(dir, topic, tip, repo, 1)?.code === "round-4") return 4;
+  const below2 = codeRecordsSince(dir, topic).some(
+    (r) => r.verdict === "blockers" && r.round === 2 && isAncestor(repo, r.tip, tip),
+  );
+  if (codeBriefRefusal(dir, topic) && below2) return 3;
+  return codeRound(dir, topic, tip, repo);
 }
 
 /**
