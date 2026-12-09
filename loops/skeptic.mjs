@@ -35,8 +35,8 @@
 //
 // The design kind is retired: `record --kind design` and `brief design` refuse, naming the
 // plan pass (DESIGN_RETIRED); old design records stay, unread.
-// A code record's and brief's --round must be the tip's (codeRound: 1 for the first review
-// since the topic's last landing, 2 for a tip descending from one since, 3 for one descending
+// A code record's and brief's --round must be the tip's (codeRound: 2 for a tip past blockers
+// since the topic's last landing, else 1 (a tip past a go is a new round 1), 3 for one descending
 // from a round-2 blockers tip since, never 4: the user's call); a round-2 brief after two
 // round-2 blockers is refused, naming the override or a replan.
 // The directory is RISA_SKEPTIC_DIR (prd.sh sets the main checkout's
