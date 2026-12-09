@@ -6,7 +6,8 @@
 // catch is reported; under it nothing is, so a list made before the trunk lost a catch, or
 // a stale entry, never fails a branch and never needs regenerating to land (RISA-2941).
 // A listed file under its ceiling is held to its count at HEAD's merge-base with
-// origin/main, else main, too: a branch may not spend a slack main left (RISA-3056).
+// origin/main, else main, too: a branch may not spend a slack main left (RISA-3056). With
+// neither ref the ceiling alone holds, and stderr says so once per repo.
 import type { Rule } from "eslint";
 import { execFileSync } from "node:child_process";
 import { relative, sep } from "node:path";
@@ -87,6 +88,10 @@ const baseOf = (repo: string): Base => {
     base = { sha, paths: new Set(git(repo, ["ls-tree", "-r", "-z", "--name-only", sha]).split("\0")) };
     break;
   }
+  if (!base)
+    console.error(
+      `silent-catch: merge-base ratchet skipped in ${repo}, no origin/${TRUNK} or ${TRUNK} to compare HEAD with`,
+    );
   bases.set(repo, base);
   return base;
 };

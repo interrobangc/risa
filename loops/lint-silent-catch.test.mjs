@@ -1,7 +1,7 @@
 import { ESLint, RuleTester } from "eslint";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { plugin } from "./lint-silent-catch.ts";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -131,5 +131,23 @@ describe("the silent-catch list on a branch (RISA-2941)", () => {
     expect(await failing(repo)).toEqual(["a.mjs"]);
     write(repo, { "a.mjs": "g();\n" });
     expect(await failing(repo)).toEqual([]);
+  });
+
+  it("says once on stderr that it skips the merge-base ratchet with no main (RISA-3056)", async () => {
+    const repo = folder({});
+    git(repo, "init", "-q", "-b", "trunk");
+    write(repo, {
+      "a.mjs": SILENT,
+      "b.mjs": SILENT,
+      "silent-catches.json": '{\n  "a.mjs": 2,\n  "b.mjs": 2\n}\n',
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await failing(repo)).toEqual([]);
+      const said = errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes("ratchet skipped"));
+      expect(said).toEqual([expect.stringContaining("no origin/main or main")]);
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
