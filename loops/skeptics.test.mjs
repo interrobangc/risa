@@ -29,12 +29,14 @@ import {
   skepticBrief,
   useRecord,
 } from "./skeptics.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { codeGo } from "./landing/land-skeptic.ts";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The brief's rules come from the fixture project's docs, never this repo's.
 const FIXTURE = join(HERE, "fixture-project");
 const PRD_SH = join(HERE, "prd.sh");
+const SKEPTIC = join(HERE, "skeptic.mjs");
 const TIP = "a".repeat(40);
 const OTHER_TIP = "b".repeat(40);
 const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -1040,5 +1042,121 @@ describe("a code override past a fix commit (RISA-2876)", () => {
     code({ verdict: "blockers", round: 1, tip: blocked });
     expect(() => override(fixed, repo)).toThrow(SkepticError);
     expect(listRecords(dir).map((r) => r.verdict)).toEqual(["blockers"]);
+  });
+});
+
+describe("a code review's round 3 (RISA-2916)", () => {
+  let repo;
+  const git = (...a) => {
+    const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const commit = (file) => {
+    writeFileSync(join(repo, file), `${file}\n`);
+    git("add", file);
+    git("commit", "-q", "-m", file);
+    return git("rev-parse", "HEAD");
+  };
+  const run = (...args) => {
+    const env = {
+      ...process.env,
+      RISA_SKEPTIC_DIR: dir,
+      RISA_CONFIG: join(FIXTURE, "risa.json"),
+      BACKLOG_BY: "",
+    };
+    delete env.RISA_SESSION;
+    delete env.RISA_WATCH_DIR;
+    return runGroup(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env }).status;
+  };
+  const file = (text) => {
+    const f = join(dir, `answer-${Math.random().toString(36).slice(2)}.md`);
+    writeFileSync(f, text);
+    return f;
+  };
+  const brief = (tip, round) =>
+    run(
+      "brief",
+      "code",
+      "--topic",
+      "t",
+      "--tip",
+      tip,
+      "--round",
+      String(round),
+      "--evidence",
+      file("diff: x\n"),
+    );
+  const record = (tip, round) =>
+    run(
+      "record",
+      "--kind",
+      "code",
+      "--verdict",
+      "go",
+      "--why",
+      "w",
+      "--topic",
+      "t",
+      "--tip",
+      tip,
+      "--round",
+      String(round),
+      "--findings",
+      file("go\nw\n"),
+    );
+  const blockers = (tip, round) =>
+    recordVerdict(dir, { kind: "code", verdict: "blockers", why: "w", topic: "t", tip, round });
+  const rounds = () => listRecords(dir).map((r) => [r.verdict, r.round]);
+
+  it("takes a round-3 brief and go on a fix past round-2 blockers, and refuses one past none, and round 4", () => {
+    // The fixture's trunk is dev: a topic branch off it with a wave and its fixes.
+    repo = mkdtempSync(join(root, "round3-"));
+    git("init", "-q", "-b", "dev");
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git("config", k, v);
+    mkdirSync(join(repo, "plans"));
+    writeFileSync(
+      join(repo, "plans/backlog.md"),
+      "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `t` | — | — | — | notes |\n\n## Items\n",
+    );
+    writeFileSync(join(repo, "plans/t-plan.md"), "# Plan: t\n\n## Slice 1: ONE\n\nStack: no\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "init");
+    git("checkout", "-q", "-b", "prd/t");
+    const wave = commit("wave.txt");
+    const fix1 = commit("fix1.txt");
+    const fix2 = commit("fix2.txt");
+    const fix3 = commit("fix3.txt");
+
+    blockers(wave, 1);
+    // Past only round-1 blockers: no round 3.
+    expect(brief(fix1, 3)).not.toBe(0);
+    expect(record(fix1, 3)).not.toBe(0);
+    expect(rounds()).toEqual([["blockers", 1]]);
+
+    blockers(fix1, 2);
+    // The blocked tip itself is no fix past it.
+    expect(record(fix1, 3)).not.toBe(0);
+    expect(brief(fix2, 3)).toBe(0);
+    expect(record(fix2, 3)).toBe(0);
+    expect(rounds()).toEqual([
+      ["blockers", 1],
+      ["blockers", 2],
+      ["go", 3],
+    ]);
+    expect(codeGo(dir, "t", fix2, "dev", repo).ok).toBe(true);
+
+    // Round 4 never runs: asked for, or a fix past round-3 blockers.
+    expect(brief(fix2, 4)).not.toBe(0);
+    expect(record(fix2, 4)).not.toBe(0);
+    blockers(fix2, 3);
+    expect(brief(fix3, 3)).not.toBe(0);
+    expect(record(fix3, 3)).not.toBe(0);
+    expect(listRecords(dir)).toHaveLength(4);
   });
 });

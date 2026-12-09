@@ -10,7 +10,7 @@
 //          [--slice <n> --defaults|--waits]                 stall (--waits: a never-list step, only ask)
 //          [--pass 1|2]                                     plan (1 by default; 2 only after a
 //                                                          pass-1 redesign since the draft began)
-//          [--tip <full sha> --round 1|2 --findings <file>] code (go, blockers: --findings, the
+//          [--tip <full sha> --round 1|2|3 --findings <file>] code (go, blockers: --findings, the
 //                                                          skeptic's answer, every finding line kept;
 //                                                          override: --tip, its why naming the urgent
 //                                                          item's backlog id; each blocker names its
@@ -22,7 +22,7 @@
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
 //   brief plan --topic <t> --evidence <file>               adds the PRD's card (the worktree's
 //                                                          PRD, else plans show's)
-//   brief code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]
+//   brief code --topic <t> --tip <sha> --round 1|2|3 --evidence <file> [--earlier <file>]
 //                                                          a topic wave's code review: the card, the
 //                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
@@ -34,8 +34,9 @@
 // The design kind is retired: `record --kind design` and `brief design` refuse, naming the
 // plan pass (DESIGN_RETIRED); old design records stay, unread.
 // A code record's and brief's --round must be the tip's (codeRound: 1 for the first review
-// since the topic's last landing, 2 for a tip descending from one since); a round-2 brief
-// after two round-2 blockers is refused, naming the override or a replan.
+// since the topic's last landing, 2 for a tip descending from one since, 3 for one descending
+// from a round-2 blockers tip since, never 4: the user's call); a round-2 brief after two
+// round-2 blockers is refused, naming the override or a replan.
 // The directory is RISA_SKEPTIC_DIR (prd.sh sets the main checkout's
 // .loops/.skeptic). The topic and session default to what prd.sh passes as
 // --here-topic and --here-session.
@@ -265,7 +266,7 @@ function codePart(opts, config) {
   if (!opts.topic) fail("a code brief names its topic: --topic <t>");
   if (!/^[0-9a-f]{40}$/.test(opts.tip ?? ""))
     fail("a code brief needs the full tip: --tip $(git rev-parse HEAD)");
-  if (opts.round !== "1" && opts.round !== "2") fail("a code brief names its round: --round 1 or 2");
+  if (!/^[1-9][0-9]*$/.test(opts.round ?? "")) fail("a code brief names its round: --round 1, 2 or 3");
   const repo = repoHere();
   const refused = codeRoundRefusal(dirOf(), opts.topic, opts.tip, repo, opts.round);
   if (refused) fail(refused);
@@ -300,7 +301,7 @@ function brief(argv) {
   const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"]);
   if (rest.length !== 1)
     fail(
-      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2 --evidence <file>`,
+      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2|3 --evidence <file>`,
     );
   if (rest[0] === "design") fail(DESIGN_RETIRED);
   if ((opts.tip || opts.round) && rest[0] !== "code") fail("--tip and --round are a code brief's");

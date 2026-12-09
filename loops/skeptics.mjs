@@ -130,8 +130,8 @@ function validate({
     if (!FULL_SHA.test(tip ?? ""))
       throw new SkepticError("a code verdict needs the full tip it reviewed (--tip <40-hex sha>)");
     if (action != null) throw new SkepticError("only a land verdict has an action");
-    if (round == null ? verdict !== "override" : round !== 1 && round !== 2)
-      throw new SkepticError("a code verdict names its round: --round 1 or 2");
+    if (round == null ? verdict !== "override" : !CODE_ROUNDS.includes(round))
+      throw new SkepticError(round > 3 ? NO_ROUND_4 : ROUND_USAGE);
     if (verdict === "override" && !BACKLOG_ID.test(why))
       throw new SkepticError("an override's why names the urgent item it filed (its backlog id, RISA-<n>)");
   } else if (tip != null || action != null)
@@ -281,6 +281,13 @@ export function findingCounts(findings) {
     return n ? [`${n} ${level}${n === 1 ? "" : "s"}`] : [];
   }).join(", ");
 }
+
+/** A code review's rounds: 3 only for a fix past round-2 blockers (codeRoundRefusal). */
+export const CODE_ROUNDS = [1, 2, 3];
+const ROUND_USAGE = "a code verdict or brief names its round: --round 1, 2 or 3";
+/** A fourth code review round is never run: the user decides (RISA-2916). */
+export const NO_ROUND_4 =
+  "there is no round 4: a fix past round-3 blockers is the user's call. Ask the user: land it with --no-review on their word, or close the topic for a replan";
 
 /**
  * Record a verdict; returns the stored record.
@@ -634,8 +641,21 @@ export function codeRound(dir, topic, tip, repo) {
   return 1;
 }
 
-/** The refusal for a --round that isn't TIP's round, or null. */
+/**
+ * The refusal for a --round that isn't TIP's round, or null. Round 3 is a fix past round-2
+ * blockers: TIP descends from a round-2 blockers tip since the topic's last landing, and
+ * from no round-3 blockers tip (that fix would be round 4, the user's call: RISA-2916).
+ */
 export function codeRoundRefusal(dir, topic, tip, repo, round) {
+  if (Number(round) > 3) return NO_ROUND_4;
+  if (Number(round) === 3) {
+    const blocked = codeRecordsSince(dir, topic).filter(
+      (r) => r.verdict === "blockers" && r.tip !== tip && isAncestor(repo, r.tip, tip),
+    );
+    if (blocked.some((r) => r.round === 3)) return NO_ROUND_4;
+    if (blocked.some((r) => r.round === 2)) return null;
+    return `${tip.slice(0, 7)} descends from no round-2 blockers tip of ${topic}'s since its last landing: round 3 follows round-2 blockers, so run it with --round ${codeRound(dir, topic, tip, repo)}`;
+  }
   const right = codeRound(dir, topic, tip, repo);
   return Number(round) === right
     ? null
@@ -834,8 +854,8 @@ Answer **restart** only when the agent is really stuck and a fresh \`--continue\
     `You review a topic wave's merged code: the diff from the trunk to tip \`${code.tip}\`, round ${code.round}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
 ${
-  code.round === 2
-    ? "This is round 2: read the last round below and the fix's diff, and raise nothing outside them."
+  code.round >= 2
+    ? `This is round ${code.round}: read the last round below and the fix's diff, and raise nothing outside them.`
     : "This is round 1."
 } Skip style, and code outside the diff unless the diff breaks it.
 
@@ -990,12 +1010,12 @@ export const evidenceTopic = (evidence) => /^\W*topic\W*:\W*([\w.-]+)/im.exec(ev
  * @param {"ask" | "land" | "plan" | "stall" | "hard" | "code"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
- *   code?: { tip: string, round: 1 | 2, diffStat: string, mergeSubjects?: string[] | null,
+ *   code?: { tip: string, round: 1 | 2 | 3, diffStat: string, mergeSubjects?: string[] | null,
  *     rerun?: (n: number) => string | null, hot?: import("./card-gate.mjs").RunningHot } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
- *     (a code review's round 2: the round-1 blockers)
+ *     (a code review's round 2 or 3: the last round's blockers)
  *   code.hot: the running topics' hot files (card-gate.mjs's runningTopics), for item 8
  *   code: a code brief's tip, round, the diff's --stat from the trunk and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
@@ -1132,8 +1152,7 @@ export function blockerLines(findings, shown, topic) {
 function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
   if (!plan?.topic) throw new SkepticError("a code brief names its topic: --topic <t>");
   if (!FULL_SHA.test(code?.tip ?? "")) throw new SkepticError("a code brief needs the full tip: --tip <sha>");
-  if (code.round !== 1 && code.round !== 2)
-    throw new SkepticError("a code brief names its round: --round 1 or 2");
+  if (!CODE_ROUNDS.includes(code.round)) throw new SkepticError(code.round > 3 ? NO_ROUND_4 : ROUND_USAGE);
   // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749;
   // only the slices the tip merged, else all of them, said so (RISA-2808). No list given
   // (undefined) inlines all quietly; null means git couldn't read the merges (RISA-2815).
@@ -1149,7 +1168,7 @@ function codeBrief({ evidence, rules, plan, earlier, code, principles }) {
     ? `
 ## The last round
 
-The round-1 blockers. Raise only what the fix missed or broke:
+The round-${code.round - 1} blockers. Raise only what the fix missed or broke:
 
 ${earlier.trim()}
 `
