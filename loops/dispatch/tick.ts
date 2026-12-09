@@ -885,7 +885,7 @@ export function tick(
     kinds: keptKinds(env, { hub: hubConfigured(env) }),
     unready,
     sessions: facts.sessions,
-    processes: processLines(env),
+    processes: processLines(env, g.processes),
     keep: readState(p.state).keepAlive ?? {},
     // Draining or limited holds it like a pause: a kept session is a reopen.
     paused: facts.paused || drain.state !== "normal",
@@ -1140,7 +1140,7 @@ export function tick(
       }
       const fresh = there.state !== "worktree";
       // An earlier session of the topic still live (its worktree gone) is ended first (RISA-1249).
-      if (!endSuperseded(p, env, session, out)) break;
+      if (!endSuperseded(p, env, session, out, g.processes)) break;
       // A kind the machine lists under `headless` (RISA-438): run here, no tab; a failure opens one.
       const kinds = headlessHere(env);
       // A start that would open a tab waits while the host is hung (RISA-2142): no worktree made.
@@ -1342,7 +1342,7 @@ export function tick(
     case "reopen": {
       const session = choice.session as string;
       // A live claude the dead record no longer names is ended first (RISA-1249).
-      if (!endSuperseded(p, env, session, out)) break;
+      if (!endSuperseded(p, env, session, out, g.processes)) break;
       // A lander topic's closer (counted: false): marked `opened` as it is taken, managed from now
       // on, so a launch that fails or a session that dies after it is an ordinary death.
       const planned = choice.counted === false;

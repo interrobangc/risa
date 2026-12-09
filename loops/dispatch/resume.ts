@@ -27,7 +27,6 @@ import {
   refusalsToRecord,
 } from "../landing/pin-bump.ts";
 import { createRequest, readRequests } from "../sessions/session-requests.ts";
-import { processTable } from "../sessions.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { clearStalled, readReadings } from "../usage.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
@@ -241,7 +240,7 @@ export function resumePrep(
       : null;
   let table: Map<number, { ppid: number; args: string }> | null = null;
   try {
-    table = processTable();
+    table = g.processes();
   } catch {
     /* commands: null below */
   }
@@ -449,7 +448,7 @@ export function finishStep(
   );
   let table: Map<number, { ppid: number; args: string }> | undefined;
   try {
-    table = processTable();
+    table = g.processes();
   } catch {
     /* gatherFinish reads it itself */
   }
