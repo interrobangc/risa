@@ -606,6 +606,40 @@ describe("a clean verdict carried over dev merges", () => {
       expect(go(mixed, reviewedMap)).toMatch(/changes a\.mjs, not only docs$/);
     });
 
+    // RISA-2839 (m1882): a sync merge whose only hand-resolved hunk is the map (neither
+    // side's copy) while dev's side brings code carries the go; a hand-resolved .mjs doesn't.
+    it("carries land's go over a sync merge resolved by hand only in the context map, not one resolved in a .mjs file", () => {
+      const MAP = "docs/context-map.json";
+      const map = (...m) => JSON.stringify({ modules: ["loops/a.mjs", ...m] }, null, 2) + "\n";
+      mkdirSync(join(repo, "docs"), { recursive: true });
+      mkdirSync(join(repo, "loops"), { recursive: true });
+      git("checkout", "-q", "dev");
+      commit({ [MAP]: map(), "loops/a.mjs": lines() }, "the map");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+      const tip = commit({ [MAP]: map("loops/x.ts"), "loops/x.ts": "x\n", "loops/a.mjs": lines(1) }, "x");
+      const store = testTempDir("code-go-");
+      recordVerdict(store, { kind: "code", verdict: "go", why: "holds up", topic: "x", tip, round: 1 });
+      const sync = (files, resolved) => {
+        git("checkout", "-q", "dev");
+        commit(files, "dev work");
+        git("checkout", "-q", "prd/x");
+        expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+        return commit(resolved, "merge dev");
+      };
+      const mapped = sync(
+        { [MAP]: map("loops/y.ts"), "loops/y.ts": "y\n", "other.txt": "dev\n" },
+        { [MAP]: map("loops/x.ts", "loops/y.ts") },
+      );
+      expect(git("show", `${mapped}:other.txt`)).toBe("dev");
+      expect(codeGo(store, "x", mapped, "dev", repo)).toMatchObject({ ok: true });
+      const coded = sync(
+        { "loops/a.mjs": lines().replace("line 1", "line 1 by dev") },
+        { "loops/a.mjs": lines(1) },
+      );
+      expect(codeGo(store, "x", coded, "dev", repo)).toMatchObject({ ok: false });
+    });
+
     // RISA-2763 (s697): the map carried in every project, not only one whose trunk has one.
     it("carries a commit changing only the context map only once the trunk has a map", () => {
       const MAP = "docs/context-map.json";

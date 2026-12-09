@@ -336,9 +336,9 @@ const START = [
     env: () => ({ STUB_GATE: "refuse" }),
   },
   {
-    // The gate is asked about --by-user, the first word, as the bash arm asked it.
+    // The gate is asked about the topic started, not --by-user (RISA-2989).
     name: "the gate refuses, --by-user first",
-    want: { code: 0, started: [made("repo", "x", "a")], logged: [gate("--by-user")] },
+    want: { code: 0, started: [made("repo", "x", "a")], logged: [gate("x")] },
     args: ["start", "--by-user", "x", "a"],
     env: () => ({ STUB_GATE: "refuse" }),
   },

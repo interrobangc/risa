@@ -175,18 +175,18 @@ const slice: Command = (_word, args, h, start) => {
 export const AGENT_MODEL = "opus";
 
 /**
- * start: the topic as typed first, `--by-user` taken out, the work switch; the topic's
+ * start: the topic, `--by-user` taken out wherever it stands, the work switch; the topic's
  * worktree there: the hint; else the design gate (a child, its stdout read) and new.sh's prd.
  */
 const startTopic: Command = (_word, args, h, start) => {
   const env = handedOn(h);
-  const topic = args[0] ?? "";
-  if (topic === "") return refuse("start: name a topic");
+  if ((args[0] ?? "") === "") return refuse("start: name a topic");
   // --by-user: the user starts a design topic its review hasn't cleared (RISA-1412).
   const byUser = args.includes("--by-user");
   const rest = args.filter((a) => a !== "--by-user");
-  // new.sh's own rule, read before the folder check below may clear anything (PR #574).
+  // The topic wherever --by-user stands: the gate is asked about the one started (RISA-2989).
   const name = rest[0] ?? "";
+  // new.sh's own rule, read before the folder check below may clear anything (PR #574).
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
     return refuse(
       `refused: topic "${name}": lowercase letters, digits and dashes, starting with a letter or digit`,
@@ -214,7 +214,7 @@ const startTopic: Command = (_word, args, h, start) => {
   // A design topic starts only on a design review's go for its current plan.
   const node = onPath("node", env);
   const gate = node
-    ? spawnSync(node, [join(LOOPS_DIR, "skeptic.mjs"), "gate", topic], {
+    ? spawnSync(node, [join(LOOPS_DIR, "skeptic.mjs"), "gate", name], {
         env: { ...env, RISA_SKEPTIC_DIR: folder(env, "RISA_SKEPTIC_DIR", ".skeptic", h) },
         stdio: ["inherit", "pipe", "inherit"],
         encoding: "utf8",
@@ -224,9 +224,9 @@ const startTopic: Command = (_word, args, h, start) => {
   if (gate?.status !== 0) {
     const why = (gate?.stdout ?? "").replace(/\n+$/, "");
     if (why === "")
-      return refuse(`start: the design review gate failed for ${topic} (above), so it didn't start`);
-    if (!byUser) return refuse(`start: ${topic}: ${why} (--by-user starts it anyway, on the user's word)`);
-    put(1, `${topic}: ${why}: starting it anyway, on the user's word (--by-user).\n`);
+      return refuse(`start: the design review gate failed for ${name} (above), so it didn't start`);
+    if (!byUser) return refuse(`start: ${name}: ${why} (--by-user starts it anyway, on the user's word)`);
+    put(1, `${name}: ${why}: starting it anyway, on the user's word (--by-user).\n`);
   }
   return startScript(start, "new.sh", ["prd", ...rest], env);
 };
