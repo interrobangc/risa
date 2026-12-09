@@ -40,8 +40,9 @@ import { runGroup, spawnGroup } from "./test-temp.mjs";
  * made the worktree, and from AT (repo unless named); the backlog command's writes (each run in
  * the main checkout); whether the hung tab was reported; the reservations ([name, target]; none
  * unless named) and the sessions records (none unless named); the variables every start was
- * given (RISA_MAIN the repo's); the tool folder (the repo's unless named).
- * @typedef {{ code: number, launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], hung?: boolean, items?: string[][], sessions?: object, env?: Record<string, string>, tool?: string }} Want
+ * given (RISA_MAIN the repo's); the tool folder (the repo's unless named); the folder every start
+ * put first on PATH ("" for PATH as given), checked only when named.
+ * @typedef {{ code: number, launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], hung?: boolean, items?: string[][], sessions?: object, env?: Record<string, string>, tool?: string, first?: string }} Want
  */
 /**
  * One case here: its name, the arguments after `risa`, where it runs (main, wt, sub), the
@@ -690,6 +691,7 @@ CASES.push({
     made: true,
     backlog: [ADD("Fix it")],
     sessions: FILED(),
+    first: "",
   },
 });
 
@@ -784,6 +786,7 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
     expect(s.file.startsWith(tool), `${at}${s.file} from the tool`).toBe(true);
     expect(s.cdpath, `${at}${s.file}: CDPATH unset`).toBe(false);
     for (const [k, v] of Object.entries(env)) expect(s.env[k], `${at}${s.file}: ${k}`).toBe(v);
+    if (w.first !== undefined) expect(s.first, `${at}${s.file}: PATH's first folder`).toBe(w.first);
     if (s.file.endsWith("/session.sh"))
       expect(Boolean(s.env.RISA_START_NOTE), `${at}the start note`).toBe(headless.length > 0);
   }

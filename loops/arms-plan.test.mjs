@@ -25,8 +25,9 @@ import { copyLoops } from "./test-loops-files.mjs";
  * What a case does: its exit code; the session started ([how, folder, name, model], folders from
  * <root>), its flags before `--` and its prompt's arguments; the helpers the log holds, in order
  * ([file under loops/, folder]); the variables every start was given (RISA_MAIN the repo's unless
- * named); the tool folder its programs ran from (the repo's unless named).
- * @typedef {{ code: number, launch?: [string, string, string, string], flags?: string[], prompt?: string[], ran?: [string, string][], env?: Record<string, string>, tool?: string }} Want
+ * named); the tool folder its programs ran from (the repo's unless named); the folder every start
+ * put first on PATH ("" for PATH as given), checked only when named.
+ * @typedef {{ code: number, launch?: [string, string, string, string], flags?: string[], prompt?: string[], ran?: [string, string][], env?: Record<string, string>, tool?: string, first?: string }} Want
  * @typedef {Case & { want: Want }} PlanCase
  */
 
@@ -378,7 +379,7 @@ const PLAN = [
   },
   {
     name: "an .nvmrc naming a Node not installed",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW] },
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW], first: "" },
     args: ["plan", "p"],
     setup: nvmrc("19"),
   },
@@ -568,7 +569,7 @@ const INBOX = [
   },
   {
     name: "an .nvmrc naming a Node not installed",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT] },
+    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT], first: "" },
     args: ["inbox"],
     setup: (f) => {
       nvmrc("19")(f);
@@ -604,6 +605,7 @@ function check(/** @type {PlanCase} */ c, /** @type {Seen} */ seen) {
     expect(s.file.startsWith(tool), `${at}${s.file} from the tool`).toBe(true);
     expect(s.cdpath, `${at}${s.file}: CDPATH unset`).toBe(false);
     for (const [k, v] of Object.entries(env)) expect(s.env[k], `${at}${s.file}: ${k}`).toBe(v);
+    if (w.first !== undefined) expect(s.first, `${at}${s.file}: PATH's first folder`).toBe(w.first);
   }
 }
 
