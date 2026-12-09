@@ -113,8 +113,9 @@
 // `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
 // hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728). A
 // wait by a named session stops once that session has ended (waitedSessionLive: its
-// record gone, ended, replaced or its pid gone), printing a line and exiting WAIT_ENDED_EXIT,
-// so an ended session's background wait never polls on nor takes mail (RISA-2744); a record
+// record gone, ended, replaced or its pid gone; or no record at its start, RISA-2824),
+// printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
+// polls on nor takes mail (RISA-2744); a record
 // it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -1409,10 +1410,11 @@ export function namelessTest(name) {
  * name); else a check, run on each pass, that WHO's record in MAIN's records folder is still
  * the one it started as and live by the reading `risa status` uses (sessions.mjs isLive: not
  * ended, its pid running since its start). The record is keyed on WHO's name: with no
- * `started`, the record's own as first read (at the wait's start, else the first pass that
- * finds one), so a caller with a name but no record, or one with no `started`, still stops
- * with its session (RISA-2788). Only a record gone (after one was seen), ended, replaced or
- * whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
+ * `started`, the record's own as first read (at the wait's start, else the first pass whose
+ * read succeeds), so a caller with no `started` still stops with its session (RISA-2788);
+ * a caller with a name but no record at that read is refused: the wait ends at once, so it
+ * never adopts a same-named record made later (RISA-2824). Only a record missing, ended,
+ * replaced or whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
@@ -1439,19 +1441,25 @@ export function waitedSessionLive(main, env, who, deps = {}) {
       return null;
     }
   };
-  // The record the wait is for, by its `started` (null: a record with none); unset until one is seen.
+  // The record the wait is for, by its `started` (null: a record with none), fixed by the
+  // first read that succeeds: no record then is no session to wait for, and the wait ends
+  // at once, never adopting a same-named record made later (RISA-2824).
   /** @type {string | null | undefined} */
   let started = who.started || undefined;
-  if (started === undefined) {
-    const got = readIt();
-    if (got?.record) started = got.record.started ?? null;
-  }
+  let none = false;
+  const fix = (/** @type {{ record: any } | null} */ got) => {
+    if (!got || started !== undefined) return;
+    if (got.record) started = got.record.started ?? null;
+    else none = true;
+  };
+  if (started === undefined) fix(readIt());
   return () => {
+    if (none) return false;
     const got = readIt();
     if (!got) return true;
+    fix(got);
     const { record } = got;
-    if (!record) return started === undefined;
-    if (started === undefined) started = record.started ?? null;
+    if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
     const now = Date.now();
     const p = probe(record.pid, now);
@@ -1550,11 +1558,8 @@ export async function waitForMessages(
       );
       if (waiting.length && (!reads || reads())) {
         // Stamped first: a message another reader took meanwhile is not printed twice.
-        const stamped = markShown(
-          dir,
-          waiting.map((m) => m.id),
-          who,
-        );
+        // The records as listed: one another reader stamped since is left (RISA-2424).
+        const stamped = markShown(dir, waiting, who);
         if (stamped.length) {
           console.log(formatMessages(stamped, Date.now(), readConsoleKey()));
           return "taken";
@@ -1643,7 +1648,9 @@ async function messages(argv, main) {
     const live = waitedSessionLive(main, process.env, name ? { session: name, started: who?.started } : null);
     const how = await waitForMessages(dir, process.env, main, reads, own, who, pass, name || null, live);
     if (how === "ended") {
-      console.log(`messages: session ${name} has ended: its wait stops`);
+      console.log(
+        `messages: session ${name} has ended, or had no record when its wait began: its wait stops`,
+      );
       process.exit(WAIT_ENDED_EXIT);
     }
     return;
