@@ -14,7 +14,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks.mjs";
 import { storeHooks } from "../asks-store.mjs";
 import { cardSection } from "../card-section.mjs";
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { root, repo, config, git, commit, useLandRepo } from "../land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../skeptics.mjs";

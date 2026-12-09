@@ -28,7 +28,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config.mjs";
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { isMain } from "../is-main.mjs";
 import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.ts";
 import {

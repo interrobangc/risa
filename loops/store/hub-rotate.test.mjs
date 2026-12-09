@@ -1,4 +1,4 @@
-// The staged hub URL and the switch (loops/store/hub-rotate.mjs, and connect in loops/hub-db.mjs),
+// The staged hub URL and the switch (loops/store/hub-rotate.mjs, and connect in loops/store/hub-db.mjs),
 // in temp homes, with no database: connect's opener is a stand-in.
 import {
   existsSync,
@@ -15,7 +15,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { HubDown, connect } from "../hub-db.mjs";
+import { HubDown, connect } from "./hub-db.mjs";
 import {
   NEXT_URL_FILE,
   fingerprintOf,

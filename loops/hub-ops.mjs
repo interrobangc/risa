@@ -156,7 +156,7 @@ import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "./fleet-claims.mjs";
 import { COST_OPS } from "./cost/hub-cost.ts";
-import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
+import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./store/hub-db.mjs";
 import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "./landing/land-queue.ts";
 import { listFacts, publishFacts } from "./state-facts.mjs";
 

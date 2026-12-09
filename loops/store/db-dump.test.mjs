@@ -26,7 +26,7 @@ import {
 } from "./db-dump.ts";
 import { URL_FILE } from "./db-setup.ts";
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
-import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
 import { run as tenderRun } from "../state-tender.mjs";
 import { testTempDir } from "../test-temp.mjs";

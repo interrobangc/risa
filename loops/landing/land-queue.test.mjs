@@ -4,7 +4,7 @@
 import { copyFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../hub-db.mjs";
+import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { NOTE_MAX, OPS, landingSchema } from "../hub-ops.mjs";
 import {
   KEEP_MINUTES,

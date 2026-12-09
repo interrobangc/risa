@@ -10,7 +10,7 @@ import { drain, entries, put } from "./asks-queue.mjs";
 import { ON_HUB, drainQueue, storeFor } from "./asks-store.mjs";
 import { waitAsk } from "./asks-listen.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, createAsk } from "./asks.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";

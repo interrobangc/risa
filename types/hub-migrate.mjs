@@ -2,7 +2,7 @@
 // (an in-memory PGlite, say) calls `migrate(query, { exec })` to give it the hub's schema,
 // with no driver of the release's own (a release installs no PGlite, so `risa db migrate
 // --db pglite:<dir>` refuses). It applies the release's db/migrations/NNN-<name>.sql files
-// in number order (the order loops/hub-db.mjs's `migrate` uses; a test pins the two
+// in number order (the order loops/store/hub-db.mjs's `migrate` uses; a test pins the two
 // together), skipping those `schema_migrations` already records and recording each one it
 // applies. No pins, no contract check, no advisory lock: a test database has one user.
 //
