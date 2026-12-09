@@ -265,7 +265,7 @@ describe("the dispatcher fixtures", () => {
     const fixtures = [
       "dispatch-fixture.mjs",
       "dispatch/dispatch-context.test.mjs",
-      "dispatch-restart.test.mjs",
+      "dispatch/dispatch-restart.test.mjs",
       "sessions/bye.test.mjs",
     ];
     const offenders = fixtures.filter((f) => {
