@@ -21,3 +21,5 @@ loops/rotate-into.test.mjs	rotate-into.sh carries the record's model over, and p
 loops/dispatch.test.mjs	the load gate and the rules through a tick starts a fixes topic at the wave minimum: 3 by default, RISA_FIXES_MIN, or --wave-min over both (RISA-1658)	RISA-2897
 loops/sessions/tend.test.mjs	tend through prd.sh --stop-stuck takes a stuck dispatcher that is already a zombie for stopped (RISA-2295)	RISA-2968
 release/ship-queue-hold.test.mjs	the ship's merge-back holds its place waits when a hot entry passes it before the push, then merges again and pushes once	RISA-2978
+loops/lease.test.mjs	waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait) waits for a check that runs no test files, which holds no lease, and prints its own result (RISA-2949)	RISA-3080
+loops/sessions.test.mjs	the pure part a lookup whose one ps fails probes each pid alone and says so once	RISA-3081

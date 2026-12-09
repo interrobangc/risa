@@ -189,11 +189,13 @@ export const POLL_MS = 1000;
 export const WATCH_POLL_MS = 15_000;
 
 /**
- * The most passes a named wait with no record goes on for while its own headless launch is in
- * flight (waitedSessionLive, RISA-3063): a bound on its signal, never a sleep. The launch's
- * end bounds it first: its wrapper writes the record, or exits, within the row wait.
+ * The longest, in ms from the wait's start, a named wait with no record goes on for while its
+ * own headless launch is in flight (waitedSessionLive, RISA-3063): a bound on its signal, never
+ * a sleep. Time, not passes: every mailbox change runs a pass, so a busy mailbox spent a pass
+ * count in seconds (RISA-3073). The launch's end bounds it first: its wrapper writes the
+ * record, or exits, within the row wait.
  */
-export const PENDING_PASSES = 40;
+export const PENDING_MS = 120_000;
 
 /**
  * @typedef {{ name: string, configName?: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
@@ -597,8 +599,20 @@ function readsHub(project, route, facts, env) {
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number,
  *   queued?: () => void }} args
  *   QUEUED is called once a hub-bound message is in the outbox (reply's, RISA-2455).
+ * @returns {string}
  */
-export function send({
+export function send(args) {
+  return sendResult(args).line;
+}
+
+/**
+ * send's work, its LINE beside where it went: ROUTE `outbox` (a signed envelope for the hub),
+ * `mailbox` (filed on this machine) or `store` (the inbox store's queue file), and HOME, the
+ * recipient's home machine (this one for a mailbox; null with none yet) (RISA-2879).
+ * @param {Parameters<typeof send>[0]} args
+ * @returns {{ line: string, route: "outbox" | "mailbox" | "store", home: string | null }}
+ */
+export function sendResult({
   main,
   project: named,
   text,
@@ -647,12 +661,16 @@ export function send({
       ...(inReplyTo ? { inReplyTo } : {}),
     };
     const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
-    return sendViaHub(message, home, { ...hubOpts, now, env });
+    return { line: sendViaHub(message, home, { ...hubOpts, now, env }), route: "outbox", home };
   }
   if (route.kind === "local" && to != null) {
     const dir = addressedBox(route.main, to, project === facts.self, env);
     const m = createMessage(dir, { from, to: project, text, session: to, inReplyTo });
-    return `sent ${m.id} to ${project} --to ${to} (this machine)`;
+    return {
+      line: `sent ${m.id} to ${project} --to ${to} (this machine)`,
+      route: "mailbox",
+      home: facts.machine,
+    };
   }
   if (route.kind === "local") {
     // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
@@ -666,7 +684,7 @@ export function send({
           ? backlogMailbox(route.main)
           : ownMailbox(route.main, env);
     const m = createMessage(dir, { from, to: project, text, inReplyTo });
-    return `sent ${m.id} to ${project} (this machine)`;
+    return { line: `sent ${m.id} to ${project} (this machine)`, route: "mailbox", home: facts.machine };
   }
   const file = storeFileFor(project);
   const now = hubOpts.now ?? Date.now();
@@ -684,7 +702,12 @@ export function send({
   const store = repo ? storeFor(repo, { env }) : /** @type {NonNullable<typeof facts.store>} */ (facts.store);
   store.write(file, (t) => appendQueue(t, message, file), `message: ${facts.self} to ${project}`);
   const where = repo ? `${project}'s inbox store` : "the inbox store";
-  return `sent to ${project} through ${where} (home: ${route.home ?? "no home yet"})`;
+  const home = route.home ?? null;
+  return {
+    line: `sent to ${project} through ${where} (home: ${home ?? "no home yet"})`,
+    route: "store",
+    home,
+  };
 }
 
 /**
@@ -1520,15 +1543,15 @@ export function namelessTest(name) {
  * first wait, which may start before session.sh writes its record (RISA-3063): while its
  * launch is in flight (headless.mjs launchInFlight: the start claim live and the launch's
  * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
- * PENDING_PASSES passes, and adopts only the record with that launchId; a launch gone
- * without it, another record, or the passes spent end it. Only a record missing, ended,
+ * PENDING_MS from its start (by NOW), and adopts only the record with that launchId; a launch
+ * gone without it, another record, or the deadline passed end it. Only a record missing, ended,
  * replaced or whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
  * @param {{ session: string, started?: string | null } | null} who
  * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void,
- *   inFlight?: (sessions: string, name: string, launchId: string) => boolean }} [deps]
+ *   inFlight?: (sessions: string, name: string, launchId: string) => boolean, now?: () => number }} [deps]
  * @returns {(() => boolean) | null}
  */
 export function waitedSessionLive(main, env, who, deps = {}) {
@@ -1538,6 +1561,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     probe = processProbe,
     warn = (l) => console.error(l),
     inFlight = (s, n, id) => launchInFlight(s, n, id, { warn }),
+    now: clock = Date.now,
   } = deps;
   const sessions = sessionsDirOf(main, env);
   const launchId = env.RISA_SESSION_ID || "";
@@ -1560,12 +1584,12 @@ export function waitedSessionLive(main, env, who, deps = {}) {
   // first read that succeeds: no record then is no session to wait for, and the wait ends
   // at once, never adopting a same-named record made later (RISA-2824). Unless the wait's
   // own headless launch is in flight (RISA-3063): then only the record with its launchId is
-  // adopted, the launch gone without one ends it, and so do PENDING_PASSES passes without.
+  // adopted, the launch gone without one ends it, and so does PENDING_MS from the start without.
   /** @type {string | null | undefined} */
   let started = who.started || undefined;
   let none = false;
   let pending = false;
-  let passes = 0;
+  const deadline = clock() + PENDING_MS;
   const ours = (/** @type {any} */ record) => !!launchId && record?.launchId === launchId;
   /** Fixes `started` from GOT where it isn't yet; returns the record now read, or null. */
   const fix = (/** @type {{ record: any } | null} */ got) => {
@@ -1576,7 +1600,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
       else started = got.record.started ?? null;
       return got.record;
     }
-    if (launchId && inFlight(sessions, who.session, launchId) && passes++ < PENDING_PASSES) {
+    if (launchId && clock() < deadline && inFlight(sessions, who.session, launchId)) {
       pending = true;
       return null;
     }
