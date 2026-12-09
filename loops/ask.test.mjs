@@ -192,15 +192,19 @@ describe("pnpm prd ask", () => {
     expect(r.stderr).toMatch(/RISA_ASK_NOTIFY exit 3 \(ignored\)/);
   });
 
-  it("bounds a hanging hook's time", () => {
-    const t = Date.now();
+  it("bounds a hanging hook's time, killing it", async () => {
+    const pidFile = join(root, "notify-hang.pid");
     const r = askQuestion({
-      RISA_ASK_NOTIFY: hook("notify-hang", "sleep 30"),
+      RISA_ASK_NOTIFY: hook("notify-hang", `echo $ > "${pidFile}"; exec sleep 30`),
       RISA_ASK_NOTIFY_TIMEOUT: "1",
     });
     expect(r.status).toBe(0);
     expect(r.stderr).toMatch(/RISA_ASK_NOTIFY timed out \(ignored\)/);
-    expect(Date.now() - t).toBeLessThan(scaledWait(10_000));
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), {
+      timeout: scaledWait(5_000),
+      interval: 50,
+    });
   });
 
   it("refuses a missing text, both kinds, no topic outside a worktree, a bad recommendation", () => {
