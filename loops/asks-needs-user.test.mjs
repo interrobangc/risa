@@ -32,7 +32,7 @@ const q = (dir, extra = {}) =>
 describe("needs-you mark at filing", () => {
   it("marks a card, a waiting question and a dispatcher push; not the triaged kinds", () => {
     const dir = testTempDir("needs-user-");
-    expect(needsUser(q(dir, { card: true }))).toBe(true);
+    expect(needsUser(q(dir, { card: true, defaults: false }))).toBe(true);
     expect(q(dir, { defaults: false }).needsUserAt).toBe(new Date(T0).toISOString());
     expect(needsUser(q(dir, { push: "dispatcher" }))).toBe(true);
     expect(needsUser(q(dir))).toBe(false);
