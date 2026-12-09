@@ -1,19 +1,19 @@
 // The fleet and backlog JSON types (types/json.d.mts) against what Risa really makes: a
 // digest digestOf builds from built facts (and one the 64 KB cut shortened), and the rows
 // `backlog list --all --json` prints on a temp backlog, read with declaredFields
-// (test-type-fields.mjs).
+// (test-support/test-type-fields.mjs).
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DIGEST_MAX_BYTES, digestOf, parseDigest } from "./fleet-digest.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { declaredFields, fieldDrift } from "./test-type-fields.mjs";
+import { declaredFields, fieldDrift } from "./test-support/test-type-fields.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const JSON_TYPES = new URL("../types/json.d.mts", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const types = declaredFields(JSON_TYPES);
-const required = (/** @type {import("./test-type-fields.mjs").Fields} */ fields) =>
+const required = (/** @type {import("./test-support/test-type-fields.mjs").Fields} */ fields) =>
   Object.keys(fields).filter((k) => !fields[k].optional);
 
 /** A digest of a fictional project with every part filled: each nested list has a member. */

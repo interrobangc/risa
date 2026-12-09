@@ -6,7 +6,7 @@
 // inside isn't promised. A field is nullable where the column is. A view's columns only grow,
 // at the end; a name or type never changes (loops/docs/hub.md, "Reading the hub").
 //
-// Style (loops/test-type-fields.mjs reads this file as text for the drift tests): exported
+// Style (loops/test-support/test-type-fields.mjs reads this file as text for the drift tests): exported
 // interfaces and object type aliases only, one field per line, `}` alone on its line closing
 // each, each `export function` on one line.
 
