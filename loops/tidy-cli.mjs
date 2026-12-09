@@ -67,7 +67,7 @@ import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "./con
 import { gh as hostGh } from "./host.mjs";
 import { ageOf, jobsDir, runnerAlive } from "./job.mjs";
 import { oldJobFiles } from "./dispatch/job-tick.mjs";
-import { workAlive } from "./job-agent.mjs";
+import { workAlive } from "./dispatch/job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
 import { binLink, machineRepos, releasesDir } from "./link-check.mjs";
 import { loadMachineConfig } from "./machine.mjs";
