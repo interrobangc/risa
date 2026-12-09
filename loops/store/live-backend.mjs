@@ -8,7 +8,7 @@
 // writes it (markerText); FIRST_MARKER_RELEASE is the first release that reads it, so a
 // cutover waits until every project pins one at least that new.
 //
-// On "hub" the claims go through hubCall (loops/hub.mjs), each call through viaHub, which
+// On "hub" the claims go through hubCall (loops/store/hub.mjs), each call through viaHub, which
 // keeps a small state file under this machine's ~/.risa: one line is logged per change
 // between reachable and not, and for QUIET_MS after a HubDown a call answers degraded
 // without running the hub call, so a dispatcher tick doesn't wait on a dead hub each time.
@@ -23,7 +23,7 @@ import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.mjs";
-import { hubCall } from "../hub.mjs";
+import { hubCall } from "./hub.mjs";
 import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../machine.mjs";
 
 /** The marker's store name. */

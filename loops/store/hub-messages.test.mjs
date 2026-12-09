@@ -1,9 +1,9 @@
-// The hub's message operations (loops/hub-ops.mjs messages.*) and the database module's
+// The hub's message operations (loops/store/hub-ops.mjs messages.*) and the database module's
 // listen (loops/store/hub-db.mjs), on one migrated PGlite for the file; the same on a real
 // Postgres when RISA_TEST_PG_URL is set (CI), each such test in a database of its own.
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { connect, migrate } from "./store/hub-db.mjs";
+import { connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";

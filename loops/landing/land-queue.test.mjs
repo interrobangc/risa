@@ -1,11 +1,11 @@
 // The landing queue: its pure rules (loops/landing/land-queue.ts) directly, and the hub's
-// landing.edit and landing.list (loops/hub-ops.mjs) on a PGlite migrated from the real
+// landing.edit and landing.list (loops/store/hub-ops.mjs) on a PGlite migrated from the real
 // folder.
 import { copyFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
-import { NOTE_MAX, OPS, landingSchema } from "../hub-ops.mjs";
+import { NOTE_MAX, OPS, landingSchema } from "../store/hub-ops.mjs";
 import {
   KEEP_MINUTES,
   LEASE_MS,

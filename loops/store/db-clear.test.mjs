@@ -11,7 +11,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIRST_RECORDS_RELEASE, clear, cutover } from "./db-cutover.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet-claims.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { OPS, recordsSchema } from "../hub-ops.mjs";
+import { OPS, recordsSchema } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
 import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

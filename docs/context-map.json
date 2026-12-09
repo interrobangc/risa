@@ -244,7 +244,7 @@
     {
       "name": "store",
       "purpose": "The records: the backlog and PRD registry (backlog/), the hub's database and its operations, the console types a project imports (types/: the hub's read views, its test migrator), the git or hub backend switch, briefs and plan housekeeping.",
-      "modules": ["backlog/", "loops/hub-ops.mjs", "loops/hub.mjs", "types/"]
+      "modules": ["backlog/", "types/"]
     },
     {
       "name": "test-support",

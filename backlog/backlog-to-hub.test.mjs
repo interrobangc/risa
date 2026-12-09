@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { loadConfig } from "../loops/config.mjs";
 import { HubDown, HubOld, connect, migrate } from "../loops/store/hub-db.mjs";
-import { hubCall } from "../loops/hub.mjs";
+import { hubCall } from "../loops/store/hub.mjs";
 import { copyBacklog } from "../loops/test-backlog-files.mjs";
 import { copyLoops } from "../loops/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
@@ -582,7 +582,7 @@ describe("backlog to-hub, as a child", () => {
     const rel = join(home, ".risa", "releases", "v9.9.9");
     // The command and what it loads (the move lazily), and the hub child hubCall spawns.
     copyBacklog(rel, { roots: ["backlog/backlog.mjs", "backlog/backlog-to-hub.mjs"] });
-    copyLoops(rel, { roots: ["loops/hub-ops.mjs", "loops/hub.mjs"] });
+    copyLoops(rel, { roots: ["loops/store/hub-ops.mjs", "loops/store/hub.mjs"] });
     cpSync(join(ROOT, "db"), join(rel, "db"), { recursive: true });
     cpSync(join(ROOT, "package.json"), join(rel, "package.json"));
     symlinkSync(join(ROOT, "node_modules"), join(rel, "node_modules"));

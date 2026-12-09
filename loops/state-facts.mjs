@@ -1,6 +1,6 @@
 // The machines' facts on the hub (state-tender): what each machine's state tender sees, kept
 // in machine_facts (db/migrations/004-machine-facts.sql) until it expires. Two operations,
-// async functions of (db, args) as loops/hub-ops.mjs OPS holds them:
+// async functions of (db, args) as loops/store/hub-ops.mjs OPS holds them:
 //
 // - publishFacts(db, { machine, facts: [{ kind, key, fact }], ttlSec, now? }): in one
 //   transaction, deletes every machine's expired rows, upserts each fact with seen_at = NOW

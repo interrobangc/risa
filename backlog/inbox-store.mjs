@@ -38,7 +38,7 @@
 // fetches at once. A plain hub call with a 2 s timeout (MOVED_TIMEOUT_MS), skipped while
 // this machine's hub state says down (hubQuiet), every error swallowed and the state never
 // written: it never fails or holds up a write by more than that, and a missed one is only a
-// later fetch. `storeFor`'s `hub` option injects the call. Its modules (loops/hub.mjs,
+// later fetch. `storeFor`'s `hub` option injects the call. Its modules (loops/store/hub.mjs,
 // loops/store/live-backend.mjs) load at the top, optionally: a test's temp repo that copies the
 // store's files but not those gets no wake-up, not an import error. Neither reaches this
 // file, so the await can't deadlock as backlog-home.mjs's would.
@@ -106,7 +106,7 @@ const absent = (e) => {
 /** The wake-up's modules, or null where they aren't (a test's partial copy). */
 const wakeUp = await Promise.all([
   import("../loops/store/live-backend.mjs"),
-  import("../loops/hub.mjs"),
+  import("../loops/store/hub.mjs"),
 ]).then(([live, hub]) => ({ ...live, hubCall: hub.hubCall }), absent);
 
 /**

@@ -1,4 +1,4 @@
-// The machines' facts on the hub (loops/state-facts.mjs, through loops/hub-ops.mjs OPS
+// The machines' facts on the hub (loops/state-facts.mjs, through loops/store/hub-ops.mjs OPS
 // facts.*), on one migrated PGlite for the file; the same cases on a real Postgres when
 // RISA_TEST_PG_URL is set (CI), each in a database of its own.
 import { randomBytes } from "node:crypto";
@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./store/hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.mjs";
 import { testTempDir } from "./test-temp.mjs";
 

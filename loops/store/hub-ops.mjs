@@ -1,5 +1,5 @@
 // The hub's operations (fleet-state, RISA-1325): one table of async functions of (db, args),
-// each run by the child process loops/hub.mjs hubCall starts, and called directly by tests.
+// each run by the child process loops/store/hub.mjs hubCall starts, and called directly by tests.
 //
 // - claims.list({ project? }): the claims as a Claims value (fleet-claims.mjs), each claim
 //   with its `fence`; one project's with PROJECT.
@@ -154,11 +154,11 @@
 // one line: { ok: true, result } or { ok: false, error: { name, message, … } }.
 import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "./fleet-claims.mjs";
-import { COST_OPS } from "./cost/hub-cost.ts";
-import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./store/hub-db.mjs";
-import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "./landing/land-queue.ts";
-import { listFacts, publishFacts } from "./state-facts.mjs";
+import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet-claims.mjs";
+import { COST_OPS } from "../cost/hub-cost.ts";
+import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
+import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "../landing/land-queue.ts";
+import { listFacts, publishFacts } from "../state-facts.mjs";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
 const CLAIMS_LOCK = 1325;

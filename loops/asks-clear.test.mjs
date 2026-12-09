@@ -18,7 +18,7 @@ import { clearSentAsks, clearableAsks, moveAsks } from "./asks-import.mjs";
 import { IMPORTING, ON_HUB, readMarker, storeHooks, updateMarker } from "./asks-store.mjs";
 import { createAsk } from "./asks.mjs";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./store/hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 

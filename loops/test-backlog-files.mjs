@@ -11,7 +11,7 @@
 //   `import("./x.mjs")` type counts too: one more file copied, never one missed.
 // - copyBacklog(repo, opts): copies them into REPO/backlog/ (made if missing), and the
 //   loops/ modules the same walk passes through into REPO/loops/ (RISA-1491: a backlog/
-//   module importing loops/hub.mjs failed about 11 fixtures), a subfolder's file into
+//   module importing loops/store/hub.mjs failed about 11 fixtures), a subfolder's file into
 //   the same subfolder (loops/dispatch/base.ts), each only where REPO has no file of
 //   that path, so a loops/ stub a fixture wrote first stays.
 //   opts.cli false leaves REPO's backlog/backlog.mjs alone: a fixture that stubs the
