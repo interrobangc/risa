@@ -169,6 +169,7 @@ function record(argv) {
     pass: opts.pass != null ? Number(opts.pass) : null,
     findings,
     slices: listed.length ? listed.map((sl) => sl.n) : null,
+    repo: opts.kind === "code" && opts.verdict === "override" ? repoHere() : null,
   });
   console.log(r.id);
   if (r.kind === "code" && r.verdict === "blockers")

@@ -289,9 +289,10 @@ export function findingCounts(findings) {
  *   option?: string | null, tip?: string | null, action?: string | null, question?: string | null,
  *   offers?: string[], askerClass?: "defaults" | "waits" | null, slice?: string | null,
  *   trigger?: string | null, round?: number | null, pass?: number | null,
- *   findings?: Finding[] | null, slices?: number[] | null, now?: number }} input
+ *   findings?: Finding[] | null, slices?: number[] | null, repo?: string | null, now?: number }} input
  *   pass: a plan verdict's, 1 by default; findings: a code go's or blockers' (parseFindings);
- *   slices: the slice numbers the code brief listed (codeSlices), each blocker naming one
+ *   slices: the slice numbers the code brief listed (codeSlices), each blocker naming one;
+ *   repo: a checkout holding the tip, letting a code override follow a round-2 blockers tip's fix commits
  */
 export function recordVerdict(dir, input) {
   const {
@@ -311,6 +312,7 @@ export function recordVerdict(dir, input) {
     round = null,
     findings = null,
     slices = null,
+    repo = null,
     now,
   } = input;
   const pass = kind === "plan" ? (input.pass ?? 1) : (input.pass ?? null);
@@ -346,12 +348,20 @@ export function recordVerdict(dir, input) {
   }
   if (findings != null) checkFindings(kind, verdict, findings, slices);
   if (kind === "code" && verdict === "override") {
-    const blocked = listRecords(dir, { topic }).some(
+    const atTip = listRecords(dir, { topic }).some(
       (r) => r.kind === "code" && r.verdict === "blockers" && r.round === 2 && r.tip === tip,
     );
-    if (!blocked)
+    // A fix commit on the blocked tip: a round-2 blockers since the last landing, its tip
+    // an ancestor of this one (RISA-2876).
+    const below =
+      !atTip &&
+      repo != null &&
+      codeRecordsSince(dir, topic).some(
+        (r) => r.verdict === "blockers" && r.round === 2 && isAncestor(repo, r.tip, tip),
+      );
+    if (!atTip && !below)
       throw new SkepticError(
-        `an override needs a round-2 blockers record for ${topic} at ${tip.slice(0, 7)}: none is recorded`,
+        `an override needs a round-2 blockers record for ${topic} at ${tip.slice(0, 7)} or one of its ancestors: none is recorded`,
       );
   }
   mkdirSync(dir, { recursive: true });
