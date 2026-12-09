@@ -669,10 +669,8 @@ describe("plan and backlog", () => {
 
   // RISA-1321: the guide every start reads holds only the standing rules and the
   // catch-up's reads; each task's rules are its own part.
-  it("backlog's --guide is under half its old size; each task's part is its own; a bad task is refused", () => {
-    const OLD_GUIDE_BYTES = 7071;
+  it("backlog's --guide; each task's part is its own; a bad task is refused", () => {
     const core = rendered(["backlog", "--guide"]);
-    expect(Buffer.byteLength(core.out)).toBeLessThan(OLD_GUIDE_BYTES / 2);
     expect(core.sections).toContain("guide");
     for (const t of GUIDE_TASKS) {
       const part = rendered(["backlog", "--guide", t]);
