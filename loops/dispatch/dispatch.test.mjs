@@ -44,7 +44,7 @@ import {
   askFile,
   T0,
   until,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 

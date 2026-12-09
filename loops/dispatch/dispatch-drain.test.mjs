@@ -24,7 +24,7 @@ import {
   until,
   useDispatchRepo,
   main,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 

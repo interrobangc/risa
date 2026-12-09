@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { env, loops, main, ok, scripts, setRows, useDispatchRepo } from "../dispatch-fixture.mjs";
+import { env, loops, main, ok, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 
 useDispatchRepo();

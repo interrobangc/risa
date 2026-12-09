@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "../dispatch.mjs";
 import { STUCK_SESSION } from "./dispatch-stuck.ts";
 import { KEPT_KINDS, keepAliveDecision, keptKinds } from "./keep-alive.mjs";
-import { loops, sessions, asks, openCalls, ok, T0, askFile, useDispatchRepo } from "../dispatch-fixture.mjs";
+import { loops, sessions, asks, openCalls, ok, T0, askFile, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 

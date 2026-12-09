@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readRecord } from "./job.mjs";
-import { HERE, loops, ok, T0, until, useDispatchRepo } from "../dispatch-fixture.mjs";
+import { HERE, loops, ok, T0, until, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-temp.mjs";
 
 useDispatchRepo();
@@ -17,7 +17,7 @@ useDispatchRepo();
 
 /** The repo's own job CLI, on the temp folder. */
 const job = (/** @type {string[]} */ args) => {
-  const r = spawnSync("node", [join(HERE, "dispatch", "job.mjs"), ...args], {
+  const r = spawnSync("node", [join(HERE, "job.mjs"), ...args], {
     encoding: "utf8",
     env: { ...process.env, ...extra },
   });

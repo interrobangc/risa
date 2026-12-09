@@ -1,6 +1,6 @@
 // A headless session's questions reach the phone (RISA-438): `ask` from a headless
 // record's session files the question with push: "dispatcher" and prints the headless
-// line; asks.mjs toPush picks what to push; the dispatcher's tick (dispatch-fixture.mjs's
+// line; asks.mjs toPush picks what to push; the dispatcher's tick (dispatch/dispatch-fixture.mjs's
 // throwaway repo, its stub opener) sends one helper a tick and marks it pushed. Nothing
 // real is started. All projects and machines are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -22,7 +22,7 @@ import {
   scripts,
   sessions,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
+} from "./dispatch/dispatch-fixture.mjs";
 
 const HEADLESS_LINE = "Headless session: the dispatcher pushes this question; nothing to send.";
 

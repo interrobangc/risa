@@ -29,7 +29,14 @@ import { machineRecordOf, machineStep } from "./fleet-machine.mjs";
 import { HubDown } from "./store/hub-db.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { formatFleet } from "./fleet.mjs";
-import { env as fixtureEnv, main, rowsFile, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
+import {
+  env as fixtureEnv,
+  main,
+  rowsFile,
+  scripts,
+  setRows,
+  useDispatchRepo,
+} from "./dispatch/dispatch-fixture.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");

@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sessionLine } from "../dispatch.mjs";
-import { ok, openCalls, root, setRows, useDispatchRepo } from "../dispatch-fixture.mjs";
+import { ok, openCalls, root, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { chooseCommand, orchestratorModelFor } from "../sessions/open-session.ts";
 
 const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };

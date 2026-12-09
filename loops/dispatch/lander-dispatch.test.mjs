@@ -36,7 +36,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import { commands as startCommands } from "./lander-start.ts";
@@ -353,7 +353,7 @@ const useStub = () => {
   mkdirSync(dirname(STUB_MARKER()), { recursive: true });
   writeFileSync(STUB_MARKER(), JSON.stringify({ topic: "crust-stub", wave: 1, startedAt: iso(T0 * 1000) }));
 };
-const useReal = () => cpSync(join(HERE, "dispatch", "lander.ts"), scripts("dispatch/lander.ts"));
+const useReal = () => cpSync(join(HERE, "lander.ts"), scripts("dispatch/lander.ts"));
 
 /** @type {NodeJS.ProcessEnv} */
 let saved;

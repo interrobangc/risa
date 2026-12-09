@@ -31,7 +31,7 @@ import {
   T0,
   until,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-temp.mjs";
 
 useDispatchRepo();
