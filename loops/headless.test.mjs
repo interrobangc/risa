@@ -298,8 +298,7 @@ describe("session.sh --headless", () => {
     expect(bg.args.filter((a) => a === "--name")).toHaveLength(1);
     expect(at("--name")).toMatch(/plan-T \(project\)$/);
     expect(at("--remote-control")).toBe(at("--name"));
-    // --bg ignores --session-id (RISA-3012): none passed.
-    expect(bg.args).not.toContain("--session-id");
+    // The stub's --bg ignores the --session-id passed (RISA-3012); the record keeps its own.
     const sessionId = CHOSEN;
     const settingsFile = at("--settings");
     expect(bg.args[0]).toBe("--bg");

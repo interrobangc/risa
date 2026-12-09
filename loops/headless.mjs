@@ -52,13 +52,15 @@
 //       side's from the host layer's prd settings; with what its role drops, host.mjs dropsFor)
 //       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
 //       which every *.json there is taken for), runs `claude --bg --name <d>
-//       --settings <file> <args…>` (no --name of its own when the args carry one)
-//       under the current CLAUDE_CONFIG_DIR, polls `agents --json` every second for
-//       the row of the id `--bg` printed, reads its pid's start, and prints the
+//       --session-id <launchId> --settings <file> <args…>` (no --name of its own
+//       when the args carry one; `--bg` ignores the --session-id) under the
+//       current CLAUDE_CONFIG_DIR, polls `agents --json` every second for the row
+//       of the id `--bg` printed, reads its pid's start, and prints the
 //       record's fields as key=value lines (pid, started, sessionId and bgId: the
 //       row's, the ids `--bg` chose; configDir; launchId: the UUID it made, the
-//       env's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577; settingsFile). On failure it stops any session it saw
-//       start and exits 1 with one line on stderr.
+//       env's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577;
+//       settingsFile). On failure it stops any session it saw start and exits 1
+//       with one line on stderr.
 //   node headless.mjs launch <name> --resume -- "<prompt>"
 //       for a dead headless record: only `claude --bg --resume <sessionId>
 //       "<prompt>"` under the record's configDir, the row matched by the id `--bg`
@@ -375,7 +377,16 @@ function launch(
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
   const named = rest.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
-  const args = ["--bg", ...(named ? [] : ["--name", display]), "--settings", file, ...rest];
+  // --session-id: ignored by --bg since 2.1.340 (RISA-3012) and read by nothing here.
+  const args = [
+    "--bg",
+    ...(named ? [] : ["--name", display]),
+    "--session-id",
+    launchId,
+    "--settings",
+    file,
+    ...rest,
+  ];
   // The record's sessionId is the row's; launchId the env's (RISA-2577; heartbeat.mjs sessionPidFor).
   const fields = start(name, args, { name: named ? undefined : display }, env);
   return { ...fields, launchId, settingsFile: file };
