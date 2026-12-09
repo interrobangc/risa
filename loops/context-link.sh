@@ -6,8 +6,9 @@
 #
 # RISA_CONTEXT_LINK is the `risa` on PATH when the session started, set only when it
 # resolved to the release the session runs from (session.sh, headless.mjs contextLink).
-# When it now resolves to <release>/bin/risa and <release>/loops has a file of FILE's
-# name, that file runs instead: relinking `risa` to a new release moves every running
+# When it now resolves to <release>/bin/risa and <release>/loops has a file at FILE's
+# path after its last `/loops/` (`context.mjs`, `sessions/slice-context.ts`), that file
+# runs instead (a FILE with no `/loops/` runs as named): relinking `risa` to a new release moves every running
 # session's hook (and so its limits) with it. No link (a dev checkout, a pin, no
 # `risa` on PATH), a link that resolves nowhere, or a release without the file: FILE
 # itself runs. Never fails: exit 0 whatever the file does.
@@ -30,7 +31,7 @@ if [ -n "${RISA_CONTEXT_LINK:-}" ]; then
   t=$(readlink -f "$RISA_CONTEXT_LINK" 2> /dev/null) || t=
   case $t in
     */bin/risa)
-      c=${t%/bin/risa}/loops/${h##*/}
+      c=${t%/bin/risa}/loops/${h##*/loops/}
       [ -f "$c" ] && h=$c
       ;;
   esac

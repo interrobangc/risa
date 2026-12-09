@@ -2,7 +2,7 @@
 // watch itself, so the tick (dispatch.mjs) does. Pure (transcriptNotifiedAt aside:
 // it reads a transcript's end): the tick gathers the session records, heartbeats
 // (heartbeat.mjs), the commands under each session, the asks and the watch's files
-// (watch.mjs), and acts.
+// (sessions/watch.ts), and acts.
 //
 // A live, managed, run-through (`auto`) orchestrator is stuck when any of:
 //   - notified (RISA-1033): its newest transcript event is a delivered notification

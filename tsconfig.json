@@ -97,7 +97,6 @@
     "loops/test-progress.mjs",
     "loops/test-temp.mjs",
     "loops/usage.mjs",
-    "loops/watch.mjs",
     "release/ship.mjs"
   ]
 }

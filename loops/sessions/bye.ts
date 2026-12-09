@@ -2,7 +2,7 @@
 // "bye". It works out the calling session's role, gathers what that role may
 // leave open, and either closes the session or lists each open thing.
 //
-//   node bye.mjs [--dry-run] [--json] [--handed <path-or-branch>]...
+//   node bye.ts [--dry-run] [--json] [--handed <path-or-branch>]...
 //
 // The role: a slice/ branch is a loop (a subagent, whatever claude it runs
 // under); else the live record of the shell's ancestor claude (prd, plan,
@@ -60,10 +60,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { awaitsAnswer, fromHere, listAsks } from "./asks.mjs";
-import { thisMachine } from "./live-backend.mjs";
-import { listNotices } from "./notices.mjs";
+import { isMain } from "../is-main.mjs";
+import { awaitsAnswer, fromHere, listAsks } from "../asks.mjs";
+import { thisMachine } from "../live-backend.mjs";
+import { listNotices } from "../notices.mjs";
 import {
   ancestorClaude,
   claudeName,
@@ -73,8 +73,8 @@ import {
   processTable,
   readRecords,
   writeRecord,
-} from "./sessions.mjs";
-import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
+} from "../sessions.mjs";
+import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 
 /**
  * A shell running the session's context hook: one naming Risa's hook scripts
@@ -88,36 +88,51 @@ const CONTEXT_HOOK =
 /** Exit code when something is open. */
 export const OPEN = 3;
 
-/**
- * @typedef {{ kind: string, n: string, path: string, worktree: string, check: string, pid: number,
- *   alive: boolean }} Lease
- * @typedef {{
- *   role: string, name: string, topic: string, sessionPid: number | null, recorded: boolean,
- *   worktree: { path: string, branch: string, dirty: string[], unpushed: number, stack: boolean,
- *     server: boolean } | null,
- *   left: { worktrees: string[], branches: string[] }, handed?: string[],
- *   landing?: { branch: string, kind: string, commits: number, row: "done" | "open" | "none" } | null,
- *   planUnsaved?: boolean,
- *   leases: Lease[], jobs: { pid: number, args: string }[],
- *   asks: { id: string, text: string }[], notices: { id: string, session: string | null, text: string }[],
- * }} Facts
- */
+type Lease = {
+  kind: string;
+  n: string;
+  path: string;
+  worktree: string;
+  check: string;
+  pid: number;
+  alive: boolean;
+};
+export type Facts = {
+  role: string;
+  name: string;
+  topic: string;
+  sessionPid: number | null;
+  recorded: boolean;
+  worktree: {
+    path: string;
+    branch: string;
+    dirty: string[];
+    unpushed: number;
+    stack: boolean;
+    server: boolean;
+  } | null;
+  left: { worktrees: string[]; branches: string[] };
+  handed?: string[];
+  landing?: { branch: string; kind: string; commits: number; row: "done" | "open" | "none" } | null;
+  planUnsaved?: boolean;
+  leases: Lease[];
+  jobs: { pid: number; args: string }[];
+  asks: { id: string; text: string }[];
+  notices: { id: string; session: string | null; text: string }[];
+};
 
 /** "3 files", "1 commit". */
-const count = (/** @type {number} */ n, /** @type {string} */ what) => `${n} ${what}${n === 1 ? "" : "s"}`;
-const short = (/** @type {string} */ s, max = 90) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const short = (s: string, max = 90) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
 /**
  * Pure: what is open, what a clean close releases, and what to read.
- * @param {Facts} f
  */
-export function byeVerdict(f) {
-  /** @type {{ what: string, detail: string, clear: string }[]} */
-  const open = [];
+export function byeVerdict(f: Facts) {
+  const open: { what: string; detail: string; clear: string }[] = [];
   // Handed off (the record's handedOff): a worktree by path or folder name, a branch by name.
   const given = new Set(f.handed ?? []);
-  /** @type {string[]} */
-  const handed = [];
+  const handed: string[] = [];
   const worktreesOut = f.left.worktrees.filter((t) => {
     if (!given.has(t) && !given.has(basename(t))) return true;
     handed.push(t);
@@ -219,11 +234,7 @@ export function byeVerdict(f) {
 }
 
 /** Pure: the lines bye prints for a verdict. */
-export function byeLines(
-  /** @type {Facts} */ f,
-  /** @type {ReturnType<typeof byeVerdict>} */ v,
-  { dryRun = false } = {},
-) {
+export function byeLines(f: Facts, v: ReturnType<typeof byeVerdict>, { dryRun = false } = {}) {
   const who = `${f.name} (${f.role})`;
   const lines = [];
   if (v.read.length) {
@@ -254,11 +265,11 @@ export function byeLines(
 // ---- gathering the facts -------------------------------------------------
 
 const here = dirname(fileURLToPath(import.meta.url));
-const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, cwd = process.cwd()) => {
+const run = (cmd: string, args: string[], cwd = process.cwd()) => {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return r.status === 0 ? r.stdout.trimEnd() : null; // (status lines start with a space)
 };
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...args) => run("git", ["-C", cwd, ...args]);
+const git = (cwd: string, ...args: string[]) => run("git", ["-C", cwd, ...args]);
 
 function mainCheckout() {
   // The repo lib.sh found for this command (RISA_MAIN), else the one this file is in.
@@ -268,9 +279,8 @@ function mainCheckout() {
 }
 
 /** key=value lines of a file, or {}. */
-function envFile(/** @type {string} */ file) {
-  /** @type {Record<string, string>} */
-  const out = {};
+function envFile(file: string) {
+  const out: Record<string, string> = {};
   try {
     for (const line of readFileSync(file, "utf8").split("\n")) {
       const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
@@ -283,21 +293,20 @@ function envFile(/** @type {string} */ file) {
 }
 
 /** Whether pid runs and its command line contains cmd (lease.sh's lease_alive). */
-function holderAlive(/** @type {number} */ pid, /** @type {string} */ cmd) {
+function holderAlive(pid: number, cmd: string) {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EPERM") return false;
+    if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
   }
   if (!cmd) return true;
   return (run("ps", ["-p", String(pid), "-o", "command="]) ?? "").includes(cmd);
 }
 
 /** Every lease under the root, live or not. */
-function readLeases(/** @type {string} */ root) {
-  /** @type {Lease[]} */
-  const out = [];
+function readLeases(root: string) {
+  const out: Lease[] = [];
   if (!existsSync(root)) return out;
   for (const kind of readdirSync(root)) {
     if (!/^[a-z][a-z0-9-]*$/.test(kind)) continue;
@@ -327,10 +336,7 @@ function readLeases(/** @type {string} */ root) {
 }
 
 /** The pids under root in the table (not root itself). */
-function descendants(
-  /** @type {number} */ root,
-  /** @type {Map<number, { ppid: number, args: string }>} */ table,
-) {
+function descendants(root: number, table: Map<number, { ppid: number; args: string }>) {
   const kids = new Map();
   for (const [pid, row] of table) {
     if (!kids.has(row.ppid)) kids.set(row.ppid, []);
@@ -354,9 +360,9 @@ const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
  * command's own chain) and not running the session's context hook (RISA-1507, RISA-1514).
  */
 export function jobsOf(
-  /** @type {Map<number, { ppid: number, args: string }>} */ table,
-  /** @type {number} */ sessionPid,
-  /** @type {Set<number>} */ mine = new Set(),
+  table: Map<number, { ppid: number; args: string }>,
+  sessionPid: number,
+  mine: Set<number> = new Set(),
 ) {
   return [...table]
     .filter(
@@ -374,10 +380,10 @@ export function jobsOf(
  * it) exits 1 with `unsaved:`. Never asked for another role, nor without a topic and worktree.
  */
 export function planUnsavedOf(
-  /** @type {string} */ role,
-  /** @type {string} */ topic,
-  /** @type {string | null} */ dir,
-  /** @type {(topic: string, dir: string) => { status: number | null, stdout: string }} */ status,
+  role: string,
+  topic: string,
+  dir: string | null,
+  status: (topic: string, dir: string) => { status: number | null; stdout: string },
 ) {
   if (role !== "prd" || !topic || !dir) return false;
   const r = status(topic, dir);
@@ -388,7 +394,7 @@ export function planUnsavedOf(
 export const BACKLOG_FILES = ["plans/backlog.md", "plans/backlog-archive.md", "plans/inbox.md"];
 
 /** The backlog files uncommitted in MAIN (never the user's other edits there). The dispatcher's idle close reads it too. */
-export function backlogDirty(/** @type {string} */ main) {
+export function backlogDirty(main: string) {
   return (git(main, "status", "--porcelain", "--", ...BACKLOG_FILES) ?? "")
     .split("\n")
     .filter(Boolean)
@@ -399,11 +405,7 @@ export function backlogDirty(/** @type {string} */ main) {
  * The questions session NAME filed on MACHINE (fromHere: another machine's session of the same
  * name is not this one, RISA-1798) that still await an answer. The dispatcher's idle close reads it too.
  */
-export function openAsksOf(
-  /** @type {string} */ asksDir,
-  /** @type {string} */ name,
-  machine = thisMachine(),
-) {
+export function openAsksOf(asksDir: string, name: string, machine = thisMachine()) {
   return listAsks(asksDir)
     .filter((a) => a.session === name && awaitsAnswer(a) && fromHere(a, machine))
     .map((a) => ({ id: a.id, text: a.text }));
@@ -414,7 +416,7 @@ export function openAsksOf(
  * shell whose worktree is gone. A <topic>-<n> name is a slice only when that slice
  * branch is there.
  */
-export function goneBranch(/** @type {string} */ name, /** @type {(b: string) => boolean} */ has) {
+export function goneBranch(name: string, has: (b: string) => boolean) {
   const k = branchKinds();
   const slice = /^(.+)-(\d+)$/.exec(name);
   if (slice && has(k.branch("slice", slice[1], slice[2]))) return k.branch("slice", slice[1], slice[2]);
@@ -427,31 +429,23 @@ export function goneBranch(/** @type {string} */ name, /** @type {(b: string) =>
  * TOPIC's prd/ branch past its last landing and its registry row, for a prd
  * session whose worktree is gone; null with no such branch. The modules load
  * lazily: the registry's exits on a broken config, and a throwaway repo may lack them.
- * @returns {Promise<Facts["landing"]>}
  */
-async function landingOf(
-  /** @type {string} */ main,
-  /** @type {string} */ topic,
-  /** @type {string} */ trunk,
-) {
+async function landingOf(main: string, topic: string, trunk: string): Promise<Facts["landing"]> {
   const branch = branchKinds().branch("prd", topic);
   if (!git(main, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)) return null;
-  /** @type {string} */
-  let kind;
-  /** @type {number} */
-  let commits;
+  let kind: string;
+  let commits: number;
   try {
-    const { tailOf } = await import("./landed.mjs");
+    const { tailOf } = await import("../landed.mjs");
     ({ kind, commits } = tailOf(main, branch, trunk, topic));
   } catch {
     commits = Number(git(main, "rev-list", "--count", `${trunk}..${branch}`) ?? 0);
     kind = commits ? "unlanded" : "merged";
   }
-  /** @type {"done" | "open" | "none"} */
-  let row = "none";
+  let row: "done" | "open" | "none" = "none";
   try {
-    const { parseRegistry, archivedRowsOf } = await import("../backlog/registry.mjs");
-    const { backlogText, archiveText } = await import("../backlog/backlog-home.mjs");
+    const { parseRegistry, archivedRowsOf } = await import("../../backlog/registry.mjs");
+    const { backlogText, archiveText } = await import("../../backlog/backlog-home.mjs");
     const config = loadConfig().config;
     const text = backlogText(config, main, { fetch: false });
     const reg = text === null ? null : parseRegistry(text);
@@ -467,12 +461,11 @@ async function landingOf(
   return { branch, kind, commits, row };
 }
 
-/** @returns {Promise<Facts>} */
 export async function gather({
   cwd = process.cwd(),
   env = process.env,
-  handed = /** @type {string[]} */ ([]),
-} = {}) {
+  handed = [] as string[],
+}: { cwd?: string; env?: NodeJS.ProcessEnv; handed?: string[] } = {}): Promise<Facts> {
   const main = mainCheckout();
   const loops = join(main, ".loops");
   const trunk = env.TRUNK || "dev";
@@ -521,8 +514,7 @@ export async function gather({
     branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? "",
   }));
   const worktrees = listed.map((w) => w.path).filter(Boolean);
-  /** @type {Facts["worktree"]} */
-  let worktree = null;
+  let worktree: Facts["worktree"] = null;
   if (own && topic && worktrees.includes(own)) {
     const wbranch = git(own, "branch", "--show-current") ?? "";
     const dirty = (git(own, "status", "--porcelain") ?? "")
@@ -551,7 +543,7 @@ export async function gather({
   }
 
   // Worktrees and unmerged branches still out, beyond the role's own worktree (counted above).
-  const left = { worktrees: /** @type {string[]} */ ([]), branches: /** @type {string[]} */ ([]) };
+  const left = { worktrees: [] as string[], branches: [] as string[] };
   const patterns = {
     prd: [
       new RegExp(`^${escape(topic)}(?:-\\d+)?$`),
@@ -561,7 +553,7 @@ export async function gather({
     hotfix: [new RegExp(`^hotfix-${escape(topic)}$`), [branchKinds().branch("hotfix", topic)]],
   }[role];
   if (patterns && topic) {
-    const [re, refs] = /** @type {[RegExp, string[]]} */ (patterns);
+    const [re, refs] = patterns as [RegExp, string[]];
     left.worktrees = worktrees.filter((p) => dirname(p) === loops && re.test(basename(p)));
     // A branch checked out in one of them is counted with its worktree.
     const out = new Set(listed.filter((w) => left.worktrees.includes(w.path)).map((w) => w.branch));
@@ -573,16 +565,19 @@ export async function gather({
   }
   // A store topic's plan unsaved in the prd session's own worktree (best effort: no store, no answer).
   const planUnsaved = planUnsavedOf(role, topic, worktree ? (own ?? null) : null, (t, dir) =>
-    spawnSync(process.execPath, [join(here, "../backlog/backlog.mjs"), "plans", "status", t, "--dir", dir], {
-      cwd: main,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }),
+    spawnSync(
+      process.execPath,
+      [join(here, "../../backlog/backlog.mjs"), "plans", "status", t, "--dir", dir],
+      {
+        cwd: main,
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    ),
   );
   // A prd session's own worktree gone: its branch is read past its last landing, with its row.
-  /** @type {Facts["landing"]} */
-  let landing = null;
+  let landing: Facts["landing"] = null;
   if (role === "prd" && topic && own && !worktrees.includes(own)) {
     landing = await landingOf(main, topic, trunk);
     if (landing) left.branches = left.branches.filter((b) => b !== landing?.branch);
@@ -598,7 +593,7 @@ export async function gather({
   );
 
   // Background jobs: shells directly under the session's claude, not this command's own chain.
-  const mine = new Set();
+  const mine = new Set<number>();
   for (let p = process.pid; p && p > 1 && !mine.has(p); p = table.get(p)?.ppid ?? 0) mine.add(p);
   const jobs = sessionPid && role !== "slice" ? jobsOf(table, sessionPid, mine) : [];
 
@@ -633,16 +628,14 @@ export async function gather({
   };
 }
 
-function escape(/** @type {string} */ s) {
+function escape(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
-  /** @type {string[]} */
-  const args = [];
-  /** @type {string[]} */
-  const handed = [];
+  const args: string[] = [];
+  const handed: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const m = /^--handed(?:=(.*))?$/.exec(a);
@@ -707,7 +700,7 @@ if (isMain(import.meta.url)) {
       );
     }
   // end-session.sh prints its own line, then ends the session (and with it, this command).
-  const r = spawnSync("bash", [join(here, "end-session.sh"), ...(facts.recorded ? [facts.name] : [])], {
+  const r = spawnSync("bash", [join(here, "../end-session.sh"), ...(facts.recorded ? [facts.name] : [])], {
     stdio: "inherit",
   });
   process.exit(r.status ?? 1);

@@ -17,7 +17,7 @@
 # release (every kind's: this tool folder's package.json version, which a new
 # release's cycle compares, release-cycle.mjs, RISA-1559, and tidy keeps while the
 # session lives; empty when it can't be read),
-# clearing rotating, ended and exit, and handedOff (bye.mjs: the worktrees and
+# clearing rotating, ended and exit, and handedOff (sessions/bye.ts: the worktrees and
 # branches a session handed off) on a fresh start, not a continued one (claude's
 # --continue or --resume, or --headless --resume), whose hand-off still stands
 # (RISA-1635); when it exits, ended and exit, but
@@ -419,7 +419,7 @@ bounded release "the record's release is left empty" \
 release_field="release=$bounded_out"
 start_step release
 
-# A fresh start clears the record's handedOff (bye.mjs), so a new session under an
+# A fresh start clears the record's handedOff (sessions/bye.ts), so a new session under an
 # old name doesn't inherit what the last one handed off; a continued conversation
 # (claude's --continue or --resume; --headless --resume below) keeps it (RISA-1635).
 handed_field=handedOff=

@@ -577,7 +577,7 @@ describe("the commands", () => {
     for (const f of ["context-settings.json", "inbox-settings.json"]) {
       const s = JSON.parse(readFileSync(join(HERE, f), "utf8"));
       expect(s.statusLine).toMatchObject({ type: "command", refreshInterval: 60 });
-      expect(s.statusLine.command).toContain('"$(dirname "$RISA_CONTEXT_HOOK")/usage.mjs" statusline');
+      expect(s.statusLine.command).toContain('"${RISA_CONTEXT_HOOK%/loops/*}/loops/usage.mjs" statusline');
       expect(s.hooks.StopFailure[0].hooks[0].command).toContain('usage.mjs" stop-failure');
     }
     // The command as a shell runs it: the hook's folder found from RISA_CONTEXT_HOOK, silent without it.

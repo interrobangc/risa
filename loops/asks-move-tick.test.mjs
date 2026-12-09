@@ -20,7 +20,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { moveAsks, strayAsks } from "./asks-import.mjs";
 import { ON_HUB, readMarker } from "./asks-store.mjs";
 import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.mjs";
-import { openAsksOf } from "./bye.mjs";
+import { openAsksOf } from "./sessions/bye.ts";
 import { toolCmd } from "./config.mjs";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch/dispatch-pick.mjs";
 import { T0, asks, env, loops, main, scripts, setClock, useDispatchRepo } from "./dispatch-fixture.mjs";
