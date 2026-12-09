@@ -72,7 +72,7 @@
 # (the same through Prettier as its pull or the store's copy: plan-copy.mjs, RISA-1348) is saved.
 #
 # A cross-repo topic's PRD worktree (its plan's slices name sides by their Repo
-# field: cross.mjs, RISA-820) takes its sides with it: for each side with a marker
+# field: landing/cross.ts, RISA-820) takes its sides with it: for each side with a marker
 # (one never started has none and is skipped), it refuses before anything in
 # either repo is removed while the side's topic branch isn't merged into the
 # side's trunk, unless --force; then, from the side's main checkout with this
@@ -199,10 +199,10 @@ if [[ -n $real_dir ]] && [[ $here == "$real_dir" || $here == "$real_dir"/* ]]; t
   fi
 fi
 
-# A cross-repo topic's sides (cross.mjs, RISA-820): each side with a marker, its
+# A cross-repo topic's sides (landing/cross.ts, RISA-820): each side with a marker, its
 # names and trunk, read now, and an unmerged side refuses while nothing is removed.
 sides=()
-cross=$loops_lib_dir/cross.mjs
+cross=$loops_lib_dir/landing/cross.ts
 home_topic=${branch#"$prd_prefix"}
 if [[ $branch == "$prd_prefix"* ]] && home_plan=$(plan_of "$home_topic"); then
   if ! side_list=$(node "$cross" repos <<<"$home_plan" 2>&1); then

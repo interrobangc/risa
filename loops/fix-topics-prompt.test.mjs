@@ -75,7 +75,7 @@ function project({ own, additions = ADDITIONS }) {
       "loops/doc.mjs",
       "loops/slice-fields.mjs",
       "loops/slice-brief.mjs",
-      "loops/cross.mjs",
+      "loops/landing/cross.ts",
     ],
     extra: ["prompt.sh", "lib.sh"],
   });
