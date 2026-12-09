@@ -37,6 +37,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
+import { redoModel } from "./sessions/slice-redo.ts";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -292,6 +293,29 @@ describe("new.sh slice and the committed plan", () => {
     expect(existsSync(join(loops, "d-1"))).toBe(true);
   });
 
+  it("says a slice whose merge git couldn't read with the slot wait's lines, once, not on stderr (RISA-2795)", () => {
+    git(main, "branch", "prd/m", "dev");
+    git(main, "branch", "prd/w", "dev");
+    expect(newSlice("m", 1).status).toBe(0);
+    // Its prd branch gone, git can't read whether slice m-1 is merged.
+    git(main, "branch", "-D", "prd/m");
+    const machine = join(root, "machine-2795.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: true }] }));
+    try {
+      const r = spawnSync("bash", [join(main, "loops/new.sh"), "slice", "w", "1"], {
+        cwd: main,
+        env: { ...env, RISA_MACHINE_CONFIG: machine, RISA_SLICE_QUEUE: join(root, "queue-2795") },
+        encoding: "utf8",
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const naming = (text) => text.split("\n").filter((l) => /\bm-1\b/.test(l));
+      expect(naming(r.stdout)).toHaveLength(1);
+      expect(naming(r.stderr)).toEqual([]);
+    } finally {
+      git(main, "worktree", "remove", "--force", join(loops, "m-1"));
+    }
+  });
+
   describe("a topic flagged replan (RISA-998)", () => {
     const REFUSED =
       "refused: r is flagged replan: land what is merged, then rotate (no new slice until it is replanned)";
@@ -398,6 +422,10 @@ ${fields("")}
 ## Slice 6: In the side, from a home that isn't Risa's
 
 ${fields(" · Repo: side")}
+
+## Slice 7: In the side, on Sonnet
+
+${fields(" · Model: sonnet · Repo: side")}
 `;
   const PLAN_U = `# Plan: U
 
@@ -493,7 +521,14 @@ ${fields(" · Repo: side")}
       RISA_USAGE_STALE_MIN: "",
     };
     // Each repo's config is found through the machine config, as on a real machine.
-    for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "TRUNK", "RISA_CROSS_HOME"])
+    for (const k of [
+      "RISA_CONFIG",
+      "RISA_CONFIG_FOUND",
+      "RISA_MAIN",
+      "TRUNK",
+      "RISA_CROSS_HOME",
+      "RISA_WATCH_DIR",
+    ])
       delete env[k];
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -566,6 +601,19 @@ ${fields(" · Repo: side")}
     } finally {
       rmSync(join(side, ".loops/.prd-cap"));
     }
+  });
+
+  it("reruns a side's Sonnet slice in the side on --redo, starting it fresh on opus (RISA-2877)", () => {
+    let r = newSh("slice", "t", "7");
+    expect(r.status, r.out).toBe(0);
+    const attempt = git(side, "rev-parse", "slice/home-t/7");
+    r = newSh("slice", "t", "7", "--redo", "check-failed-twice");
+    expect(r.status, r.out).toBe(0);
+    // The side's rerun log names it, so its start (and any later one) is on opus.
+    expect(redoModel(side, "home-t", 7, {})).toBe("opus");
+    expect(redoModel(home, "t", 7, {})).toBe(null);
+    expect(git(side, "rev-parse", "sonnet-attempt/home-t/7")).toBe(attempt);
+    expect(git(join(side, ".loops/home-t-7"), "branch", "--show-current")).toBe("slice/home-t/7");
   });
 
   it("makes a slice with no Repo in the home, as before", () => {

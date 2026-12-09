@@ -211,7 +211,7 @@ import { coordinatorLiveIn } from "./coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
-import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
+import { defaultDir, isLive, processLookup, processTable, readRecord, readRecords } from "./sessions.mjs";
 import { lastPrompt } from "./heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
@@ -570,11 +570,18 @@ async function wait(dir, id, timeout) {
 function gatherSessions(dir) {
   const now = Date.now();
   try {
-    return readRecords(factsPaths(dir).sessionsDir).map(({ name, record }) => ({
+    const records = readRecords(factsPaths(dir).sessionsDir);
+    const probed = (/** @type {any} */ r) => !r.ended && r.pid;
+    // One ps for every record's pid (RISA-2985); a ps that fails so probes each, said on stderr.
+    const procOf = processLookup(
+      records.filter(({ record }) => probed(record)).map(({ record }) => Number(record.pid)),
+      now,
+    );
+    return records.map(({ name, record }) => ({
       name,
       kind: record.kind,
       topic: record.topic,
-      live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+      live: isLive(record, probed(record) ? procOf(record.pid) : null, now),
       headless: record.headless === true || record.headless === "true",
       pid: record.pid,
     }));
@@ -612,7 +619,7 @@ async function gatherFacts(dir) {
 
 /**
  * MAIN's open registry rows (not done), each its topic and `after` less the archived
- * topics (`openRowsOf`; the archive read as the backlog is), read through the
+ * topics (`openRowsOf`; the archive read with the backlog, one hub call: backlogTexts), read through the
  * backlog's home (the inbox store's copy with `inbox.planning`, else the main checkout's
  * file); none for a missing backlog or an old-format one. Both modules load lazily (see
  * gatherFacts).
@@ -621,18 +628,20 @@ async function gatherFacts(dir) {
  */
 async function openRows(main) {
   const { archivedRowsOf, openRowsOf, parseRegistry } = await import("../backlog/registry.mjs");
-  const { archiveText, backlogText } = await import("../backlog/backlog-home.mjs");
+  const { backlogTextsOrNoArchive } = await import("../backlog/backlog-home.mjs");
   const { config } = loadConfig();
-  const text = backlogText(config, main);
+  // Both texts in one read: on the hub one call, not two (RISA-2985: the console's relay poll
+  // spent three hub-ops processes a run). An unreadable archive: no topic read as archived (a
+  // row may then rank as blocked), said on stderr.
+  const { backlog: text, archive: a } = backlogTextsOrNoArchive(config, main);
   const reg = text === null ? null : parseRegistry(text);
   if (reg?.format !== "new") return [];
   /** @type {string[]} */
   let archived = [];
   try {
-    const a = archiveText(config, main);
     archived = a === null ? [] : archivedRowsOf(a).map((r) => r.topic);
   } catch {
-    // An unreadable archive: no topic read as archived (a row may then rank as blocked).
+    // An unparseable archive: no topic read as archived (a row may then rank as blocked).
   }
   return openRowsOf(reg.rows, archived);
 }

@@ -38,6 +38,8 @@ import {
   landerDir,
   listMarkers,
   readMarker,
+  landerWork,
+  runningMark,
   ownWave,
   readBack,
   readWave,
@@ -798,7 +800,7 @@ function lostMarks(deps: Deps) {
   const dir = sessionsDirOf(deps);
   const at = { env: deps.env, cwd: deps.mainDir };
   for (const { name, record } of readRecords(dir)) {
-    if (!name.startsWith("prd-") || record?.lander !== "running") continue;
+    if (!runningMark(name, record)) continue;
     const topic = name.slice(4);
     if (readMarker(topic, at)) continue;
     try {
@@ -831,7 +833,9 @@ function lostMarks(deps: Deps) {
  * always 0.
  */
 export async function tickAll(deps: Deps): Promise<number> {
-  const markers = listMarkers({ env: deps.env, cwd: deps.mainDir });
+  const at = { env: deps.env, cwd: deps.mainDir };
+  if (!landerWork(readRecords(sessionsDirOf(deps)), at)) return 0;
+  const markers = listMarkers(at);
   for (const m of markers) {
     try {
       if (!markOf(m, deps)) continue;

@@ -38,7 +38,8 @@
 # side; cross.mjs) is made there, only by a `tool.self` home (Risa's own): this
 # file runs from the side's main checkout, `new.sh prd <home>-<topic>` first when
 # the side has no `.loops/<home>-<topic>` (then its marker), then `new.sh
-# --plan-file <the home's plan> slice <home>-<topic> <n>`, so the side's config,
+# --plan-file <the home's plan> slice <home>-<topic> <n>` (with its --redo: the rerun
+# is the side's, its model read from that plan, RISA-2877), so the side's config,
 # trunk, prefixes, PRD cap, leases and hooks hold. An unlisted side, one with work
 # off, or a home that isn't Risa's own refuses with one line, making nothing.
 # There (RISA_CROSS_HOME: the home's topic worktree) a prd worktree prints no
@@ -136,12 +137,27 @@ claim_failed=0
 # (RISA_SLICE_QUEUE overrides; machine_file always has a path, lib.sh's default, and
 # set empty the folder is .loops/.slice-queue), one whose pid is gone not counted.
 slice_slot_wait() {
+  # The reading's line, then any slice whose merge git couldn't read (RISA-2795): those
+  # lines go with the wait lines (sb_say_unread), the rest of its stderr reaches the caller
+  # (a claim that failed says so, RISA-2779).
   slice_budget() {
-    local out rc=0
-    # Its stderr reaches the caller: a claim that failed says so (RISA-2779).
-    out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue") || rc=$?
+    local out rc=0 err
+    err=$(mktemp "${TMPDIR:-/tmp}/risa-slice-budget.XXXXXX") || err=/dev/null
+    out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue" 2>"$err") || rc=$?
+    grep -v "^couldn't read whether " "$err" >&2 || true
     ((rc == 0)) || echo "couldn't read the slice budget or claim a slot for $topic-$n (dispatch/slice-budget.ts exited $rc): starting without a claim" >&2
     echo "${out:-unread - - - -}"
+    grep "^couldn't read whether " "$err" || true
+    [[ $err == /dev/null ]] || rm -f "$err"
+  }
+  # The unread merges of the reading in $1 (its lines after the first), said once until they change.
+  sb_unread_said=""
+  sb_say_unread() {
+    local u=""
+    [[ $1 != *$'\n'* ]] || u=${1#*$'\n'}
+    [[ -n $u && $u != "$sb_unread_said" ]] || return 0
+    echo "$u"
+    sb_unread_said=$u
   }
   sb_max=${RISA_SLICE_WAIT:-1800}
   [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
@@ -164,7 +180,8 @@ slice_slot_wait() {
     echo ", number $place in the queue"
   }
   sb_t0=$(date +%s) sb_said="" sb_waited=0 sb_last=0
-  while read -r sb_state sb_count sb_budget sb_stale sb_live <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
+  while sb_reading=$(slice_budget); read -r sb_state sb_count sb_budget sb_stale sb_live <<< "${sb_reading%%$'\n'*}"
+    sb_say_unread "$sb_reading"; [[ $sb_state == full ]]; do
     sb_waited=$(($(date +%s) - sb_t0))
     sb_holders=""
     [[ -z $sb_live || $sb_live == - ]] || sb_holders=", held by ${sb_live//,/, }"
@@ -320,8 +337,12 @@ case $kind in
         side_plan=$(mktemp "${TMPDIR:-/tmp}/risa-side-plan.XXXXXX")
         printf '%s\n' "$plan_text" >"$side_plan"
         side_rc=0
+        # A rerun (--redo) is the side's (RISA-2877): its slice branch, worktree and rerun log
+        # are there, so the side clears the way and starts the slice on the rerun's model.
+        side_redo=()
+        [[ -z $redo ]] || side_redo=(--redo "$redo")
         (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" --plan-file "$side_plan" \
-          ${side_opts[@]+"${side_opts[@]}"} slice "$side_topic" "$n") || side_rc=$?
+          ${side_opts[@]+"${side_opts[@]}"} slice "$side_topic" "$n" ${side_redo[@]+"${side_redo[@]}"}) || side_rc=$?
         rm -f "$side_plan"
         exit "$side_rc"
       fi
@@ -363,7 +384,10 @@ fi
 # here, changing nothing.
 if [[ $kind == slice && -n $redo ]]; then
   redo_rc=0
-  (cd "$main" && node "$slice_session" redo "$topic" "$n" "$redo") || redo_rc=$?
+  # A side's slice (--plan-file, its plan the home's) reads its planned model from that plan.
+  redo_plan=()
+  [[ -z $plan_file ]] || redo_plan=(--plan "$plan_file")
+  (cd "$main" && node "$slice_session" redo "$topic" "$n" "$redo" ${redo_plan[@]+"${redo_plan[@]}"}) || redo_rc=$?
   ((redo_rc == 3)) && exit 0
   ((redo_rc == 0)) || exit 1
   rerun=$(rerun_model)
