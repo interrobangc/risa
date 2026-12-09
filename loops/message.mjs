@@ -182,7 +182,7 @@ import {
   readRecords,
 } from "./sessions/sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./sessions/coordinator.mjs";
-import { isHeadless, launchInFlight, restartLine } from "./headless.mjs";
+import { isHeadless, launchInFlight, restartLine } from "./sessions/headless.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;

@@ -44,14 +44,14 @@ import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { claudeName } from "../host.mjs";
-import { isHeadless } from "../headless.mjs";
+import { isHeadless } from "../sessions/headless.mjs";
 import { topicFolder } from "../topic-folder.mjs";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
 import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
-import { cycledEntry, cycleSessions, cycleTarget } from "../release-cycle.mjs";
+import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
 import { readReadings } from "../usage.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
 import {

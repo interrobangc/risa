@@ -50,7 +50,7 @@ import { thisMachine } from "../store/live-backend.mjs";
 import { readRecord, readRecords, writeRecord } from "../sessions/sessions.mjs";
 import { lockHolder } from "./state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
-import { readHandoff } from "../slice-handoff.mjs";
+import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { readReadings, stallHolds, usageDirOf } from "../usage.mjs";
 import * as landSeam from "./lander-land.ts";
 import * as reviewSeam from "./lander-review.ts";

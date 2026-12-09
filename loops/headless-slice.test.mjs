@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
-import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./headless.mjs";
+import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.mjs";
 import { machineProblems } from "./machine.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -31,7 +31,7 @@ const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
     "loops/sessions/sessions.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/headless.mjs",
     "loops/host.mjs",
     "loops/is-main.mjs",
     "loops/sessions/captain.mjs",

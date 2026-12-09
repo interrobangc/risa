@@ -17,23 +17,23 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
-import { sessionPidFor } from "./heartbeat.mjs";
-import { isLive, processOf, writeRecord } from "./sessions/sessions.mjs";
-import { skepticAgents } from "./skeptic-agents.ts";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { sessionPidFor } from "../heartbeat.mjs";
+import { isLive, processOf, writeRecord } from "./sessions.mjs";
+import { skepticAgents } from "../skeptic-agents.ts";
+import { BASE, scaledWait } from "../test-limits.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
     "loops/sessions/sessions.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/headless.mjs",
     "loops/host.mjs",
     "loops/is-main.mjs",
     "loops/sessions/captain.mjs",
@@ -117,7 +117,7 @@ const session = (/** @type {string[]} */ args, extra = {}) =>
     env: { ...env, ...extra },
   });
 const headless = (/** @type {string[]} */ args) =>
-  spawnSync("node", [join(tool, "loops/headless.mjs"), ...args], {
+  spawnSync("node", [join(tool, "loops/sessions/headless.mjs"), ...args], {
     cwd: project,
     encoding: "utf8",
     env: { ...env, RISA_SESSIONS_DIR: sessions },

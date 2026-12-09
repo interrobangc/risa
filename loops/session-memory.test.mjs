@@ -114,7 +114,7 @@ beforeAll(() => {
   clones = join(root, "clones");
   repo(tool, "tool");
   copyLoops(tool, {
-    roots: [...SESSION_SH.roots, "loops/headless.mjs"],
+    roots: [...SESSION_SH.roots, "loops/sessions/headless.mjs"],
     extra: [...SESSION_SH.extra, "backlog-config.sh"],
   });
   copyBacklog(tool);

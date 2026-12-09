@@ -27,7 +27,7 @@ const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
     "loops/sessions/sessions.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/headless.mjs",
     "loops/host.mjs",
     "loops/is-main.mjs",
     "loops/sessions/captain.mjs",

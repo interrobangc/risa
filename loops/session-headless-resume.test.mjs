@@ -85,7 +85,7 @@ beforeEach(() => {
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, SCRIPTS);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
-  writeFileSync(join(tool, "loops/headless.mjs"), STUB);
+  writeFileSync(join(tool, "loops/sessions/headless.mjs"), STUB);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
   env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: "claude", STUB_STATE: state };

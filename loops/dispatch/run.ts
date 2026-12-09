@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../run-group.mjs";
 import { configPath, inboxStore, loadConfig } from "../config.mjs";
 import { isMain } from "../is-main.mjs";
-import { isHeadless } from "../headless.mjs";
+import { isHeadless } from "../sessions/headless.mjs";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
 import type { pathsOf } from "./state.ts";
 
@@ -247,7 +247,7 @@ export function endSession(
   s: { name: string; pid: number; headless: boolean; signal: "SIGTERM" | "SIGKILL" },
 ) {
   if (s.headless) {
-    const r = run("node", [join(HERE, "headless.mjs"), "stop", s.name], {
+    const r = run("node", [join(HERE, "..", "sessions", "headless.mjs"), "stop", s.name], {
       cwd: p.main,
       env: { ...env, RISA_SESSIONS_DIR: p.sessions },
     });

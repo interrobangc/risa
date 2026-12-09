@@ -85,13 +85,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
-import { isHeadless } from "../headless.mjs";
+import { isHeadless } from "./headless.mjs";
 import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
 import { isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
-import { handoffPath } from "../slice-handoff.mjs";
+import { handoffPath } from "./slice-handoff.mjs";
 import { mergedSlices, rerunRevertSubject } from "../skeptics.mjs";
 import {
   codeBlockerBrief,
@@ -434,7 +434,7 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
 function stopHeadless(w: ReturnType<typeof where>) {
   const record = readRecord(w.sessions, w.name) as Record<string, any> | null;
   if (!isHeadless(record)) return;
-  const s = spawnSync("node", [join(HERE, "..", "headless.mjs"), "stop", w.name], {
+  const s = spawnSync("node", [join(HERE, "headless.mjs"), "stop", w.name], {
     env: { ...process.env, RISA_SESSIONS_DIR: w.sessions },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
