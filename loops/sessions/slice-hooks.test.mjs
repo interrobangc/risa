@@ -1,18 +1,18 @@
-// A headless slice's own hooks (RISA-912): its context hook (slice-context.mjs) and its
+// A headless slice's own hooks (RISA-912): its context hook (slice-context.ts) and its
 // hand-off writer (slice-handoff.mjs), run as commands against temporary sessions
 // folders and git repos. All transcript and hand-off text is fictional.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { gitInit } from "./git-init.mjs";
-import { toolCmd } from "./config.mjs";
-import { sliceReminder } from "./slice-context.mjs";
-import { handoffPath, readHandoff } from "./slice-handoff.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { gitInit } from "../git-init.mjs";
+import { toolCmd } from "../config.mjs";
+import { sliceReminder } from "./slice-context.ts";
+import { handoffPath, readHandoff } from "../slice-handoff.mjs";
+import { tempDir } from "../test-temp.mjs";
 
-const CONTEXT_HOOK = new URL("./slice-context.mjs", import.meta.url).pathname;
-const HANDOFF_HOOK = new URL("./slice-handoff.mjs", import.meta.url).pathname;
+const CONTEXT_HOOK = new URL("./slice-context.ts", import.meta.url).pathname;
+const HANDOFF_HOOK = new URL("../slice-handoff.mjs", import.meta.url).pathname;
 // Past any pid the OS hands out, so no real process stands behind it.
 const PID = 99_999_999;
 const NAME = "slice-demo-2";
@@ -98,7 +98,7 @@ describe("sliceReminder", () => {
   });
 });
 
-describe("slice-context.mjs hook", () => {
+describe("slice-context.ts hook", () => {
   const call = (/** @type {Record<string, unknown>} */ over = {}) =>
     run(
       CONTEXT_HOOK,

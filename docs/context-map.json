@@ -247,8 +247,8 @@
         "loops/session-names.mjs",
         "loops/session.sh",
         "loops/sessions.mjs",
-        "loops/slice-context.mjs",
         "loops/slice-handoff.mjs",
+        "loops/sessions/slice-context.ts",
         "loops/sessions/watch.ts"
       ]
     },
