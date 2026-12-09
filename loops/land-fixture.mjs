@@ -275,8 +275,10 @@ const packObjects = (dir) => execFileSync("git", ["-C", dir, "repack", "-adq"], 
 
 // What buildTemplate copies from this checkout, beside this file's own code:
 // loops/ and ci/ without their tests, db/ (the hub's migrations, which the landing
-// queue's operations read on a live hub), and the backlog/ modules but the command (a stub).
+// queue's operations read on a live hub), the backlog/ modules but the command (a stub),
+// and bin/risa, the launcher land's drift sync runs.
 const TEMPLATE_DIRS = ["loops", "ci", "db"];
+const TEMPLATE_FILES = ["bin/risa"];
 // land.sh runs loops/landing/landings.ts too (a store topic's landing report).
 const TEMPLATE_ROOTS = [...ENTRY_POINTS, "loops/landing/landings.ts"];
 const TEMPLATE_BACKLOG = backlogFiles({ roots: TEMPLATE_ROOTS }).filter((f) => f !== "backlog.mjs");
@@ -302,6 +304,7 @@ export function templateKey() {
     }
   };
   for (const sub of TEMPLATE_DIRS) walk(join(top, sub));
+  for (const file of TEMPLATE_FILES) add(join(top, file));
   for (const file of TEMPLATE_BACKLOG) add(join(top, "backlog", file));
   return hash.digest("hex").slice(0, 16);
 }
@@ -369,6 +372,11 @@ function buildTemplate(dir) {
   git("remote", "add", "origin", join(dir, "origin.git"));
   for (const sub of TEMPLATE_DIRS)
     cpSync(join(HERE, "..", sub), join(repo, sub), { recursive: true, filter: copied });
+  // cpSync keeps the mode, so the launcher stays executable.
+  for (const file of TEMPLATE_FILES) {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    cpSync(join(HERE, "..", file), join(repo, file));
+  }
   // The plan's home, which the plan check and the cross gate read through.
   copyBacklog(repo, { cli: false, roots: TEMPLATE_ROOTS });
   // A stubbed backlog: what `backlog list --prd throwaway-x --json` would print.
