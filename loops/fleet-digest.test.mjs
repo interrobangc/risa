@@ -1,6 +1,6 @@
 // The digest (fleet-digest.mjs): the builder and the due rule as unit cases, the step
 // against a temp bare repo standing in for the inbox store, and the tick's call with a
-// stand-in home and a stand-in digest module, in this process (as dispatch-watcher.test.mjs
+// stand-in home and a stand-in digest module, in this process (as dispatch/dispatch-watcher.test.mjs
 // runs one). All projects, machines, items and charters are fictional.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
