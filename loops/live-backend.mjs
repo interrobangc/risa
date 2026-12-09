@@ -72,8 +72,22 @@ export const markerText = (kinds) =>
 export function liveBackend(store, kind) {
   try {
     if (typeof store?.read !== "function") return "git";
-    return parseMarker(store.read(MARKER_FILE, { fetch: false })).kinds.includes(kind) ? "hub" : "git";
+    return backendIn(store.read(MARKER_FILE, { fetch: false }), kind);
   } catch {
+    return "git";
+  }
+}
+
+/**
+ * liveBackend over the marker's TEXT already read (null: none): "hub" when it names KIND,
+ * else "git" (one that can't be read too).
+ * @param {string | null | undefined} text @param {string} kind @returns {"git" | "hub"}
+ */
+export function backendIn(text, kind) {
+  try {
+    return parseMarker(text ?? null).kinds.includes(kind) ? "hub" : "git";
+  } catch {
+    // fallback: a marker that can't be parsed names no hub kind, as liveBackend reads it
     return "git";
   }
 }

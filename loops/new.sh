@@ -96,7 +96,19 @@ slice_waits=()
 # (a slot wait, the worktree, the install, a stack, the headless start), so a
 # caller whose stdout is held (a pipe, a Bash timeout) still reads where it is.
 # Stdout keeps its lines as they were; other kinds print none.
-progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
+# Each step is progress for the start's slot claim too (RISA-2913): its bound runs from now.
+progress() {
+  [[ $kind != slice ]] || { echo "slice $topic-$n: $*…" >&2; slice_claim refresh; }
+}
+# The start's slot claim (slice_slot_wait, below): ACT (refresh, keep or release) on it, when
+# the slot wait ran; a claim not in force is left as it is.
+slice_claim() {
+  [[ -n ${sb_queue-} ]] || return 0
+  node "$(dirname "$0")/dispatch/slice-budget.ts" "--$1" "$loops/$topic-$n" --state "$sb_queue" ||
+    echo "couldn't $1 slice $topic-$n's slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
+}
+# A headless start that failed (its session never launched): set, the claim goes back at exit.
+claim_failed=0
 
 # The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
 # machine's live slices, across every repo its machine config names, reach the
@@ -105,9 +117,12 @@ progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
 # says so. A restart (--restart) and a --continue start wait the same way (RISA-2779);
 # one whose slice holds its slot already (live, or claimed) keeps it at once, never
 # counting twice. Each poll claims (slice-budget.ts --claim): under a lock in the queue
-# folder, a slot found free gets a claim file, held until this start exits (the trap
-# gives it back; its session holds the slot by then), so of the starts racing for one
-# freed slot exactly one goes and the others keep waiting. A count that
+# folder, a slot found free gets a claim file, so of the starts racing for one freed slot
+# exactly one goes and the others keep waiting. The claim holds until the slice is live
+# (RISA-2913): each step of the start refreshes it (progress, and each poll of the load
+# wait), as its bound (15 minutes) runs from its last progress; a start that ends well hands
+# it on (--keep: it holds until the slice's session or subagent counts it live, so an agent
+# spawned after this script exits keeps the slot); one that fails gives it back. A count that
 # can't be had, RISA_LOAD_GATE=off or RISA_LEASES=off waits for nothing. Slice
 # worktrees whose session record outlived its session never count; the wait line
 # names them, so they can be removed (RISA-2378). Each poll re-counts: a slice handed
@@ -135,9 +150,9 @@ slice_slot_wait() {
   sb_queue=${RISA_SLICE_QUEUE-}
   [[ -n $sb_queue ]] || sb_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
   sb_qfile=""
-  # The claim (if any) goes back when this start ends, up or failed: the session holds the slot then.
-  trap 'node "$(dirname "$0")/dispatch/slice-budget.ts" --release "$loops/$topic-$n" --state "$sb_queue" ||
-    echo "couldn'"'"'t release slice $topic-$n'"'"'s slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2' EXIT
+  # The claim (if any) at this start's end: held on until the slice is live when it ended
+  # well, given back when it failed (RISA-2913).
+  trap 'if (($? == 0 && claim_failed == 0)); then slice_claim keep; else slice_claim release; fi' EXIT
   # This start's place among the waiting starts, or "" with no queue.
   slice_queue_place() {
     [[ -n $sb_qfile && -f $sb_qfile ]] || return 0
@@ -221,7 +236,7 @@ case $kind in
       fi
       if [[ -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
         slice_slot_wait
-        node "$slice_session" start "$topic" "$n" --continue || true
+        node "$slice_session" start "$topic" "$n" --continue || claim_failed=1
         exit 0
       fi
     fi
@@ -361,7 +376,7 @@ fi
 # The load gate (dispatch/load-gate.mjs): a slice waits while the machine is busy (at
 # most RISA_LOAD_WAIT, then it goes ahead); a PRD started by hand only warns.
 if [[ $kind == slice ]]; then
-  RISA_LOAD_LANE=light load_gate_wait "slice $topic-$n"
+  load_wait_tick="slice_claim refresh" RISA_LOAD_LANE=light load_gate_wait "slice $topic-$n"
   ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load")
 elif [[ $kind == prd ]]; then
   read -r gstate gload gthr _ <<< "$(load_gate)"
@@ -557,7 +572,7 @@ if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enab
   waited=""
   for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
   progress "starting the headless session"
-  RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || true
+  RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || claim_failed=1
 fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo

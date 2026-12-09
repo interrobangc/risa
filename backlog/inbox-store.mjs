@@ -263,6 +263,17 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
   };
   const tip = () => tryRun(["rev-parse", "--verify", "--quiet", TRACKING]) || null;
   /**
+   * The inbox files at AT (a tip, or null for none): each `.md` but the readme, sorted, in
+   * one ls-tree (`files` and `view` list by it).
+   * @param {string | null} at @returns {string[]}
+   */
+  const inboxFiles = (at) => {
+    const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
+    return (names ? names.split("\n") : [])
+      .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
+      .sort();
+  };
+  /**
    * Fetches when DOFETCH; with STRICT, a failed fetch with no fetched tip to fall back
    * on throws (the store couldn't be read), where a plain read sees no file.
    */
@@ -480,6 +491,23 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       return showMany(tip(), files);
     },
     /**
+     * `readMany` and `files` from one fetch (as `read`'s) and one tip, in three git calls
+     * (the tip, the texts, the listing): a send's facts (message.mjs gather, RISA-2598).
+     * @param {string[]} files store files
+     * @param {{ fetch?: boolean }} [opts]
+     * @returns {{ texts: Record<string, string | null>, files: string[] }}
+     */
+    view(files, { fetch: doFetch = true } = {}) {
+      files.forEach(checkFile);
+      if (!existsSync(join(dir, "HEAD"))) {
+        if (!doFetch) return { texts: showMany(null, files), files: [] };
+        ensure();
+      }
+      refresh(doFetch, false);
+      const at = tip();
+      return { texts: showMany(at, files), files: inboxFiles(at) };
+    },
+    /**
      * The store's files at its tip (a project's inbox each: `<project>.md`), sorted; none
      * when there is no clone or branch. Fetches as `read` does; `fetch: false` lists
      * the last fetched copy with no network.
@@ -492,11 +520,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
         ensure();
       }
       if (doFetch) fetch();
-      const at = tip();
-      const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
-      return (names ? names.split("\n") : [])
-        .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
-        .sort();
+      return inboxFiles(tip());
     },
     /**
      * The `.md` files in FOLDER at the store's tip (the research notes), sorted, each

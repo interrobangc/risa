@@ -7,16 +7,15 @@ import { describe, expect, it } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 import {
   budgetState,
-  claimSlot,
   isDevServer,
   isMailWait,
   isMergedSlice,
   liveSlices,
-  releaseClaim,
   sayBudget,
   sliceBudget,
   staleSlices,
 } from "./slice-budget.ts";
+import { CLAIM_MS, claimSlot, refreshClaim, releaseClaim } from "./slice-claims.ts";
 
 describe("the slice budget", () => {
   it("is the check slots times 3, and RISA_MAX_SLICES wins", () => {
@@ -254,7 +253,7 @@ describe("the slice budget", () => {
     const dir = testTempDir("slice-race-");
     const loops = join(dir, ".loops");
     const go = join(dir, "go");
-    const mod = new URL("./slice-budget.ts", import.meta.url).href;
+    const mod = new URL("./slice-claims.ts", import.meta.url).href;
     // Each waiter spins until the go file appears, then claims; its reading takes 300ms, so
     // without the lock both read one free slot.
     const racer = (name) =>
@@ -287,6 +286,43 @@ describe("the slice budget", () => {
     while (!ready()) await new Promise((r) => setTimeout(r, 5));
     writeFileSync(go, "");
     expect((await Promise.all(results)).sort()).toEqual(["full", "ok"]);
+  });
+
+  // RISA-2913: a claim given back as new.sh exited let a second start take the slot before the
+  // first slice's agent was live; one whose start ran past CLAIM_MS lost it mid-start.
+  it("holds a claim from its start until its slice is live, its bound running from its last progress", () => {
+    const dir = testTempDir("slice-hold-");
+    const loops = join(dir, ".loops");
+    const [a, b] = [join(loops, "k-1"), join(loops, "k-2")];
+    let t = 0;
+    const clock = { now: () => t };
+    let held = [];
+    const read = () => ({ state: held.length >= 1 ? "full" : "ok", budget: 1, held });
+    expect(claimSlot(dir, a, read, clock).state).toBe("ok");
+    // A headless start making progress past CLAIM_MS (its load wait, its install) keeps its slot.
+    t = CLAIM_MS - 1000;
+    expect(refreshClaim(dir, a, clock)).toBe(true);
+    t = CLAIM_MS + 60_000;
+    expect(claimSlot(dir, b, read, clock).state).toBe("full");
+    // new.sh exits well; its agent isn't live yet: the slot stays held against a second start.
+    expect(refreshClaim(dir, a, { ...clock, untilLive: true })).toBe(true);
+    t += 60_000;
+    expect(claimSlot(dir, b, read, clock).state).toBe("full");
+    // Live, the slice holds the slot itself, its claim gone: once it ends, the slot is free.
+    held = [a];
+    expect(claimSlot(dir, b, read, clock).state).toBe("full");
+    held = [];
+    expect(claimSlot(dir, b, read, clock).state).toBe("ok");
+    // A start that died (no progress, never live) frees its slot once its bound passes.
+    releaseClaim(dir, b);
+    expect(claimSlot(dir, a, read, clock).state).toBe("ok");
+    expect(refreshClaim(dir, a, { ...clock, untilLive: true })).toBe(true);
+    t += CLAIM_MS - 1000;
+    expect(claimSlot(dir, b, read, clock).state).toBe("full");
+    t += 2000;
+    expect(claimSlot(dir, b, read, clock).state).toBe("ok");
+    // A slice with no claim in force takes none by a refresh.
+    expect(refreshClaim(dir, a, clock)).toBe(false);
   });
 
   it("reads a mail wait only bare, after set-up", () => {

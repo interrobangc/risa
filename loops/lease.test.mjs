@@ -977,6 +977,26 @@ describe(
       for (const h of [...held, ...waiters]) h.child.stdin.end();
       await Promise.all([...held, ...waiters].map((h) => h.exit));
     });
+
+    it("runs a check of no test files at once with both check leases and the short slot held; one with tests waits (RISA-2939)", async () => {
+      const extra = { [ROOT_VAR]: join(root, "no-tests", "leases"), ...GIVE_UP("check") };
+      const held = await holdAll("check", ["one", "two"], { ...extra, [EXPECT_VAR]: "600" });
+      held.push(await hold("check", "short", { ...extra, [EXPECT_VAR]: "60" }));
+      expect(held.map((h) => h.n)).toEqual([1, 2, 3]);
+      const runCheck = (more) =>
+        spawnSync("bash", [LEASE_SH, "run", "check", "--wait", "1", "--", "sh", "-c", "echo ran"], {
+          env: { ...env, ...extra, [EXPECT_VAR]: "60", ...more },
+          encoding: "utf8",
+        });
+      const none = runCheck({ RISA_LEASE_NO_TESTS: "1" });
+      expect(none.status).toBe(0);
+      expect(none.stdout).toBe("ran\n");
+      const tests = runCheck({});
+      expect(tests.status).toBe(75);
+      expect(tests.stdout).toBe("");
+      for (const h of held) h.child.stdin.end();
+      await Promise.all(held.map((h) => h.exit));
+    });
   },
 );
 
