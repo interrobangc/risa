@@ -360,6 +360,41 @@ export function processOf(/** @type {number} */ pid, now = Date.now()) {
   return p.state === "running" ? p.proc : null;
 }
 
+/**
+ * PIDS's processes from one ps call, as processOf finds each (RISA-2985: the asks relay
+ * the console polls ran one ps per record, ~200 a run): a Map of pid to its process for
+ * those running; a pid missing or a zombie is absent. Null when ps fails other than by
+ * missing pids (exit 1, whose stdout still lists the found ones) or a line doesn't parse:
+ * the caller probes each with processOf.
+ * @param {number[]} pids @param {number} [now]
+ * @returns {Map<number, { startedMs: number }> | null}
+ */
+export function processesOf(pids, now = Date.now()) {
+  const list = [...new Set(pids.map(Number).filter((p) => Number.isInteger(p) && p > 0))];
+  /** @type {Map<number, { startedMs: number }>} */
+  const found = new Map();
+  if (!list.length) return found;
+  let out;
+  try {
+    out = execFileSync("ps", ["-o", "pid=", "-o", "stat=", "-o", "etime=", "-p", list.join(",")], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.status !== 1) return null;
+    out = String(err.stdout ?? "");
+  }
+  for (const line of out.split("\n")) {
+    const [pid, stat, etime] = line.trim().split(/\s+/);
+    if (!pid) continue;
+    const secs = parseEtime(etime);
+    if (!stat || secs === null || !Number.isInteger(Number(pid))) return null;
+    if (!stat.startsWith("Z")) found.set(Number(pid), { startedMs: now - secs * 1000 });
+  }
+  return found;
+}
+
 /** The name claude's processes show (the host layer's). */
 export const claudeName = () => hostClaudeName();
 
