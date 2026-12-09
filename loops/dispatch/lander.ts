@@ -306,7 +306,7 @@ function readRow(deps: Deps, topic: string) {
 async function watchOf(deps: Deps, topic: string) {
   if (deps.watch) return deps.watch(topic);
   try {
-    const { reading } = await import("../watch.mjs");
+    const { reading } = await import("../sessions/watch.ts");
     const r = reading({ topic, env: deps.env, now: deps.now() });
     const by: Record<number, any> = {};
     for (const w of r.workers ?? [])

@@ -131,6 +131,59 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
   });
 });
 
+describe("a hook under loops/sessions/ (RISA-2084)", () => {
+  /** A release whose loops/sessions/x.ts logs its release; SESSIONS false leaves it out. */
+  const withHook = (/** @type {string} */ root, /** @type {string} */ tag, sessions = true) => {
+    const dir = release(root, tag, join(root, "log"));
+    if (sessions) {
+      mkdirSync(join(dir, "loops", "sessions"), { recursive: true });
+      copyFileSync(join(dir, "loops", "context.mjs"), join(dir, "loops", "sessions", "x.ts"));
+      writeFileSync(
+        join(dir, "loops", "sessions", "x.ts"),
+        readFileSync(join(dir, "loops", "context.mjs"), "utf8").replace("context.mjs", "sessions/x.ts"),
+      );
+    }
+    return dir;
+  };
+
+  it("follows a relink to the new release's file at the same path under loops/", () => {
+    const root = testTempDir("hook-link-");
+    const a = withHook(root, "v0.5.4");
+    const b = withHook(root, "v0.5.6");
+    const l = link(root, b);
+    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "x.ts"), RISA_CONTEXT_LINK: l };
+    expect(run(hookCommand, env, '{"n":1}').status).toBe(0);
+    expect(logOf(join(root, "log"))).toEqual(['v0.5.6 sessions/x.ts hook {"n":1}']);
+  });
+
+  it("runs itself when the new release has no such file", () => {
+    const root = testTempDir("hook-link-");
+    const a = withHook(root, "v0.5.4");
+    const b = withHook(root, "v0.5.6", false);
+    const l = link(root, b);
+    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "x.ts"), RISA_CONTEXT_LINK: l };
+    expect(run(hookCommand, env).status).toBe(0);
+    expect(logOf(join(root, "log"))).toEqual(["v0.5.4 sessions/x.ts hook {}"]);
+  });
+
+  it("the settings commands reach context-link.sh and usage.mjs in the hook's loops/ folder", () => {
+    const root = testTempDir("hook-link-");
+    const a = withHook(root, "v0.5.4");
+    // Stand-ins that print what they were called with.
+    writeFileSync(join(a, "loops", "context-link.sh"), 'echo "link $*"\n');
+    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "x.ts") };
+    for (const f of ["context-settings.json", "inbox-settings.json"]) {
+      const s = settings(f);
+      const hook = run(s.hooks.PreToolUse[0].hooks[0].command, env);
+      expect(hook.stdout).toBe(`link ${join(a, "loops", "sessions", "x.ts")} hook\n`);
+      const status = run(s.statusLine.command, env);
+      expect(status.stdout).toBe(`link ${join(a, "loops", "usage.mjs")} statusline\n`);
+      const stop = run(s.hooks.StopFailure[0].hooks[0].command, env);
+      expect(stop.stdout).toBe(`link ${join(a, "loops", "usage.mjs")} stop-failure\n`);
+    }
+  });
+});
+
 // RISA-2928: a kill guard that can't load (node strips no types under node_modules)
 // still lets the call through, and the hook's output says why instead of nothing.
 describe("the kill guard's failure reaches the session", () => {

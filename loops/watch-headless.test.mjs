@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { toolCmd } from "./config.mjs";
 import { gitInit } from "./git-init.mjs";
-import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./watch.mjs";
+import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./sessions/watch.ts";
 import { factsOf } from "./workers.mjs";
 import { tempDir } from "./test-temp.mjs";
 
@@ -167,7 +167,7 @@ describe("the command", () => {
     RISA_WATCH_WAKE: "off",
   });
   const watch = (...args) =>
-    spawnSync("node", [join(HERE, "watch.mjs"), "T", ...args], { encoding: "utf8", env: env() });
+    spawnSync("node", [join(HERE, "sessions", "watch.ts"), "T", ...args], { encoding: "utf8", env: env() });
   const handoffFile = () => join(root, "main", ".loops", ".handoffs", "T", "2.json");
   const writeHandoff = (body) => {
     mkdirSync(dirname(handoffFile()), { recursive: true });
