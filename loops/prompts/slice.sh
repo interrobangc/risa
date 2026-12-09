@@ -65,29 +65,6 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   format_cmd=$(side_get commands.format)
   side_line=$'\n'"- **This slice is in $repo, a subproject:** run every Risa command there as \`$prd_cmd\`, this topic's own Risa (plain \`risa\` runs the subproject's pinned release)."
 fi
-# A --continue prompt re-spawns a slice agent, so it takes a slice slot as new.sh's starts do
-# (RISA-2779): a slice holding its slot keeps it at once; one holding none waits on stderr
-# (RISA_SLICE_WAIT, polling every RISA_LOAD_POLL), then its claim holds the slot for two
-# minutes, until the agent's heartbeat does. A headless start's own prompt (slice-session.ts,
-# RISA_SLICE_SLOT=held) skips it: its start took the slot.
-if [[ -n $continuing && ${RISA_SLICE_SLOT:-} != held ]]; then
-  sp_queue=${RISA_SLICE_QUEUE:-$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue}
-  sp_max=${RISA_SLICE_WAIT:-1800}
-  [[ $sp_max =~ ^[0-9]+$ ]] || sp_max=1800
-  sp_t0=$(date +%s) sp_said=""
-  while read -r sp_state sp_count sp_budget _ sp_live <<<"$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "${side_main:-$main}" --claim "$wt" --state "$sp_queue" --hold 120 2>/dev/null || echo unread)"; [[ $sp_state == full ]]; do
-    if [[ -z $sp_said ]]; then
-      echo "The machine runs $sp_count live slices, held by ${sp_live//,/, } (budget $sp_budget): waiting up to ${sp_max}s for a slot before slice $topic-$n's --continue (RISA_SLICE_WAIT)…" >&2
-      sp_said=1
-    fi
-    if (($(date +%s) - sp_t0 >= sp_max)); then
-      echo "Gave up waiting for a slice slot after $(($(date +%s) - sp_t0))s: continuing slice $topic-$n anyway." >&2
-      break
-    fi
-    sleep "${RISA_LOAD_POLL:-15}"
-  done
-  [[ -z $sp_said || $sp_state == full ]] || echo "A slice slot came free after $(($(date +%s) - sp_t0))s: continuing slice $topic-$n." >&2
-fi
 # The slice's section and what it needs from the plan and PRD; empty when the
 # plan has no such slice, and then the agent reads the files.
 prd_file=""
