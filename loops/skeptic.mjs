@@ -25,6 +25,7 @@
 //   brief code --topic <t> --tip <sha> --round 1|2|3 --evidence <file> [--earlier <file>]
 //                                                          a topic wave's code review: the card, the
 //                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
+//                                                          (<last go's tip>...<tip> past an unlanded go)
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
@@ -51,6 +52,7 @@ import { runningTopics } from "./card-gate.mjs";
 import {
   DESIGN_RETIRED,
   SkepticError,
+  codeBriefBase,
   codeBriefRefusal,
   codeRoundRefusal,
   codeSlices,
@@ -279,13 +281,17 @@ function codePart(opts, config) {
   }
   const trunk = config.branches.trunk;
   const base = trunkRef(repo, trunk);
-  const diffStat = base == null ? null : gitOut(repo, "diff", "--stat", `${base}...${opts.tip}`);
-  if (diffStat == null) fail(`can't read git diff --stat ${trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
+  // A tip past a go reviews only the code since that go (RISA-3089).
+  const from = codeBriefBase(dirOf(), opts.topic, opts.tip, repo, base);
+  const start = from ?? base;
+  const diffStat = start == null ? null : gitOut(repo, "diff", "--stat", `${start}...${opts.tip}`);
+  if (diffStat == null)
+    fail(`can't read git diff --stat ${from ?? trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
   const mergeSubjects = mergeSubjectsOf(repo, base, opts.tip);
   // The running topics' hot files, for the slice rules' code checks (RISA-2117).
   const hot = runningTopics(repo, opts.topic);
   const rerun = rerunOf(repo, opts.topic);
-  return { tip: opts.tip, round: Number(opts.round), diffStat, mergeSubjects, hot, rerun };
+  return { tip: opts.tip, round: Number(opts.round), diffStat, from, mergeSubjects, hot, rerun };
 }
 
 /** The merged commandments (`risa doc principles`), or a one-line note naming what was missing. */

@@ -124,6 +124,10 @@
 // printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
 // polls on nor takes mail (RISA-2744); a record
 // it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803).
+//
+// A CLI `--to` naming a headless slice whose record here isn't live (ended, or its pid gone),
+// its topic claimed by no other machine, is refused naming `<tool> slice <topic> <n> --restart`;
+// the message is kept in its own mailbox, which the restarted session reads (RISA-3016).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
@@ -394,9 +398,13 @@ const TO_FORMS = "backlog, coordinator, a live session's name, orchestrator:<top
  * names here), TOPICS (a thunk: the registry is read only when asked; it throws when it
  * can't be) and ELSEWHERE (asked last; it throws when the claims can't be read).
  * @param {string} to
- * @param {{ live: Set<string>, topics: () => Set<string>, elsewhere?: (name: string) => boolean }} facts
+ * ENDED (RISA-3016) gives a name's restart command when it is a headless slice whose record
+ * here has ended (not live): a name not live elsewhere either is refused by an EndedSliceError
+ * naming that command, never the "no live session" line.
+ * @param {{ live: Set<string>, topics: () => Set<string>, elsewhere?: (name: string) => boolean,
+ *   ended?: (name: string) => string | null }} facts
  */
-export function resolveTo(to, { live, topics, elsewhere = () => false }) {
+export function resolveTo(to, { live, topics, elsewhere = () => false, ended = () => null }) {
   const name = to.startsWith(ORCHESTRATOR) ? `prd-${to.slice(ORCHESTRATOR.length)}` : to;
   if (name === "backlog" || name === "coordinator" || live.has(name)) return name;
   /** @type {Set<string>} */
@@ -418,6 +426,8 @@ export function resolveTo(to, { live, topics, elsewhere = () => false }) {
   } catch (e) {
     noClaims = e;
   }
+  const restart = ended(name);
+  if (restart) throw new EndedSliceError(name, restart);
   const why = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
   if (noClaims)
     throw new MessageError(
@@ -433,26 +443,51 @@ export function resolveTo(to, { live, topics, elsewhere = () => false }) {
 }
 
 /**
+ * resolveTo's refusal of a headless slice whose session has ended (RISA-3016): its name
+ * (SESSION) and its RESTART command. send files the message in its mailbox first, read once it restarts.
+ */
+export class EndedSliceError extends MessageError {
+  /** @param {string} name @param {string} restart */
+  constructor(name, restart) {
+    super(`${name} has ended: restart it with ${restart}`);
+    this.session = name;
+    this.restart = restart;
+  }
+}
+
+/**
  * The live record names in the sessions folder of the project whose main checkout is MAIN
- * (OWN: this project's, so RISA_SESSIONS_DIR counts), and its registry topics (cost.mjs
- * registryTopics' way, by its own config; a read error thrown, for resolveTo to name).
+ * (OWN: this project's, so RISA_SESSIONS_DIR counts), its registry topics (cost.mjs
+ * registryTopics' way, by its own config; a read error thrown, for resolveTo to name), and
+ * ENDED: a headless slice record's restart command (`<tool> slice <topic> <n> --restart`)
+ * while that record isn't live (its `ended` set or its pid gone: the watch's reading), else null.
  * @param {string} main @param {boolean} own @param {Record<string, string | undefined>} env
  */
 function addressFacts(main, own, env) {
   const sessions = (own && env.RISA_SESSIONS_DIR) || join(main, ".loops", ".sessions");
   const now = Date.now();
-  const live = new Set(
-    readRecords(sessions)
-      .filter(({ record }) => isLive(record, processOf(record.pid ?? 0), now))
-      .map(({ name }) => name),
-  );
+  const records = readRecords(sessions).map(({ name, record }) => ({
+    name,
+    record,
+    live: isLive(record, processOf(record.pid ?? 0), now),
+  }));
+  const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
+  const ended = (/** @type {string} */ name) => {
+    const r = records.find((x) => x.name === name && !x.live);
+    // slice-session.ts isHeadless's test, copied: importing it would make backlog.mjs and
+    // check-tooling.mjs (run from node_modules, where Node strips no types) reach .ts modules
+    // (the node_modules guard, loops/ts-modules.test.mjs).
+    const headless = r?.record?.headless === true || r?.record?.headless === "true";
+    const m = /^slice-(.+)-(\d+)$/.exec(name);
+    return r && headless && m ? `${toolCmd.prd} slice ${r.record.topic || m[1]} ${m[2]} --restart` : null;
+  };
   const topics = () => {
     const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
     const text = backlogText(config, main, { env });
     const reg = text === null ? null : parseRegistry(text);
     return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
   };
-  return { live, topics };
+  return { live, topics, ended };
 }
 
 /**
@@ -631,18 +666,30 @@ export function sendResult({
   // file can be told, and the sender's store is one it never reads (RISA-3039).
   if (unread && route.kind === "store") throw new MessageError(`not sent: ${unread}`);
   if (unread) (hubOpts.log ?? defaultLog)(`${unread}: sent without the hub`);
-  if (resolve && to != null && route.kind === "local")
-    to = resolveTo(to, {
-      ...addressFacts(route.main, project === facts.self, env),
-      elsewhere: (name) =>
-        liveElsewhere(name, project, facts, {
-          env,
-          hub: hubOpts.hub,
-          log: hubOpts.log,
-          now: hubOpts.now ?? Date.now(),
-        }),
-    });
   const from = { project: facts.self, machine: facts.machine, session };
+  if (resolve && to != null && route.kind === "local") {
+    try {
+      to = resolveTo(to, {
+        ...addressFacts(route.main, project === facts.self, env),
+        elsewhere: (name) =>
+          liveElsewhere(name, project, facts, {
+            env,
+            hub: hubOpts.hub,
+            log: hubOpts.log,
+            now: hubOpts.now ?? Date.now(),
+          }),
+      });
+    } catch (e) {
+      // A headless slice that has ended (RISA-3016): its mailbox is read once it restarts, so
+      // the message is kept there, and the send is refused naming the restart.
+      if (!(e instanceof EndedSliceError)) throw e;
+      const dir = sessionMailbox(route.main, e.session, env);
+      const m = createMessage(dir, { from, to: project, text, session: e.session, inReplyTo });
+      throw new MessageError(
+        `not delivered: ${e.session}'s session has ended; ${m.id} is kept in its mailbox, read once it restarts: ${e.restart}`,
+      );
+    }
+  }
   // On the hub every send whose recipient reads the hub is a signed envelope through the
   // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
   // store's queue file. The pickup files it by its `session` (a coordinator's or a

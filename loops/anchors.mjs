@@ -126,6 +126,15 @@ const NEW_AFTER = /^\s*(?:\(new\b|,\s*new\s*(?:[;,.:)]|$))/i;
 const NEW_AFTER_SYMBOL = /^\s*(?:\(new\s*\)|,\s*new\s*(?:[;,.:)]|$))/i;
 /** The gap after "add to `path`" before the symbol it adds: no where-word ("a branch in `fn`", RISA-3077). */
 const INTO_GAP = new RegExp(String.raw`^(?:(?!${WHERE})[^.;!?]){0,40}$`, "i");
+/**
+ * The gap after "add to `path`" before where it adds: words with no where-word, then
+ * in/inside/of ("a branch in `fn`", RISA-3077); any other wording ("a call to `fn`")
+ * makes the symbol no anchor of that path (RISA-3090).
+ */
+const INTO_WHERE_GAP = new RegExp(
+  String.raw`^(?=[^.;!?]{0,40}$)(?:(?!${WHERE})[^.;!?]){0,40}?\b(?:in|inside|of)(?:\s+the)?\s*$`,
+  "i",
+);
 const LIST_GAP = /^\s*(?:,|and|or|,\s*and|,\s*or|\/)?\s*$/;
 /**
  * The gap between a path and the first symbol beside it: only the adjacent forms
@@ -239,7 +248,7 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
         (into && INTO_GAP.test(gap)) ||
         (prevAdded && LIST_GAP.test(gap));
       // "Add to `path` a branch in `fn`": `fn` is where it adds, so that path's symbol (RISA-3077).
-      const intoWhere = into && !added && /^[^.;!?]{0,40}$/.test(gap);
+      const intoWhere = into && !added && INTO_WHERE_GAP.test(gap);
       into = false;
       prevAdded = added && IDENT.test(span.text);
       if (prevAdded && !adds.includes(symbolWord(span.text))) adds.push(symbolWord(span.text));
