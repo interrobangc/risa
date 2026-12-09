@@ -677,6 +677,7 @@ export function launchInFlight(
       JSON.parse(readFileSync(headlessSettingsFile(dir, name), "utf8"))?.env?.RISA_SESSION_ID === launchId
     );
   } catch {
+    // fallback: no settings file, or one not yet whole, is no launch of LAUNCHID in flight.
     return false;
   }
 }
