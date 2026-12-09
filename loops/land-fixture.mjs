@@ -13,6 +13,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -348,8 +349,8 @@ function pruneTemplates(base, keep) {
 }
 
 // What every test starts from, built under DIR: the config, the stub gh, the
-// bare origin and the repo with its base commit pushed, on dev. Both are made with no
-// git template (no sample hooks: the repo's hooksPath is /dev/null) and the repo's
+// bare origin and the repo with its base commit pushed, on dev. Git's sample hooks are
+// removed from both (their hooks/ dirs stay: tests add hooks there) and the repo's
 // objects packed, so each test's copy has fewer files to copy and remove.
 function buildTemplate(dir) {
   root = dir;
@@ -358,8 +359,10 @@ function buildTemplate(dir) {
   mkdirSync(join(dir, "bin"));
   writeFileSync(join(dir, "bin", "gh"), GH);
   chmodSync(join(dir, "bin", "gh"), 0o755);
-  execFileSync("git", ["init", "-q", "--template=", "--bare", "-b", "dev", join(dir, "origin.git")]);
-  execFileSync("git", ["init", "-q", "--template=", "-b", "dev", repo]);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(dir, "origin.git")]);
+  execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+  for (const hooks of [join(dir, "origin.git", "hooks"), join(repo, ".git", "hooks")])
+    for (const name of readdirSync(hooks)) if (name.endsWith(".sample")) rmSync(join(hooks, name));
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
