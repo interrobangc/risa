@@ -87,10 +87,9 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("the sample repo has the scripts, not their tests or goldens", () => {
+  it("the sample repo has the scripts, not their tests", () => {
     expect(existsSync(join(main, "loops/lib.sh"))).toBe(true);
     expect(existsSync(join(main, "loops/config.test.mjs"))).toBe(false);
-    expect(existsSync(join(main, "loops/sample-project/prompt-golden.txt"))).toBe(false);
   });
 
   it("pr takes the PRD and hotfix kinds and refuses a draft by their prefixes", () => {

@@ -1,24 +1,18 @@
-// The record of what sync starts and prints (ddd-command-router-1-3-2 slice 2, RISA-2096): written
-// from its prd.sh arm before it moved to TypeScript, and compared byte for byte from then on
-// (sample-project/arm-sync-golden.txt). Each case runs once through each door, bin/risa and
-// `bash loops/prd.sh`, each in its own temp project built the same way (a git repo with the
-// sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its branch, and
-// the trunk and branch histories the case's outcome needs, every commit on its own fixed date);
-// the two must print the same, and the block is written once. Nothing sync runs is a stub: the
-// bash library and the unsynced-merge script, the plan-files module (backlog/plan-sync.mjs, on a
-// temp bare store), the changelog rebuild (sync-changelog.mjs), what dev brought
-// (dev-brought.mjs) and the types relink (types-link.mjs) run as they are; only the notice
-// board is silenced. A block holds what sync printed, its exit code, the worktree branch's log
-// after it (subjects and parents, each commit a marker: <trunk> the trunk's tip and <before>
-// the branch's tip before the sync, others c1, c2, … in the log's order) and the worktree's
-// status. Temp paths read <root>, the running Node's version <node>, any other commit <sha>
-// (the store's after "as" too), the test's own process id <pid>.
-//
-// A deliberate change to what sync starts or prints updates this record in the same change
-// (`pnpm exec vitest run loops/arms-sync.test.mjs -u`).
+// What sync does (ddd-command-router-1-3-2 slice 2, RISA-2096). Each case runs once through each
+// door, bin/risa and `bash loops/prd.sh`, each in its own temp project built the same way (a git
+// repo with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
+// branch, and the trunk and branch histories the case's outcome needs, every commit on its own
+// fixed date); the two must give the same. Nothing sync runs is a stub: the bash library and the
+// unsynced-merge script, the plan-files module (backlog/plan-sync.mjs, on a temp bare store), the
+// changelog rebuild (sync-changelog.mjs), what dev brought (dev-brought.mjs) and the types relink
+// (types-link.mjs) run as they are; only the notice board is silenced. Each case checks what it
+// did, as data: the exit code, where the worktree's branch went (its tip before, the trunk's tip,
+// or a new commit, its parents and subject), the worktree's status and the files it wrote (the
+// plan in the worktree and in the store, the changelog). No output is compared as text.
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -30,13 +24,12 @@ import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
+import { BRANCH as STORE_BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { ROOT, copyBacklog, reachable, underDir } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
 
-const GOLDEN = fileURLToPath(new URL("./sample-project/arm-sync-golden.txt", import.meta.url));
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const POOL = Math.max(2, Math.min(availableParallelism(), 12));
@@ -203,6 +196,13 @@ function project(
  * @property {(f: Project) => Record<string, string>} [env] variables over the base
  * @property {(f: Project) => string} [tool] the tool folder (default: the repo's own)
  */
+/**
+ * What a case does: its exit code; where the worktree's branch went (headOf); the worktree's
+ * status lines (default none); the plan in the worktree and in the store, and the worktree's
+ * changelog, where the case is about them (null: no file).
+ * @typedef {{ code: number, head: unknown, status?: string[], plan?: string | null, store?: string | null, changelog?: string | null }} Want
+ * @typedef {Case & { want: Want }} SyncCase
+ */
 
 const OWN = { "web/own.ts": "// the branch's own\n" };
 const DEV = { "web/dev.ts": "// the trunk's own\n" };
@@ -257,28 +257,90 @@ const toStore = (/** @type {Project} */ f) => {
   f.trunk({ [PLAN]: null, [PRD]: null }, "chore(backlog): plans to the store");
 };
 
-/** @type {Case[]} */
+const UP_TO_DATE = { code: 0, head: "before" };
+const FAST_FORWARD = { code: 0, head: "trunk" };
+const MERGED = {
+  code: 0,
+  head: { parents: ["before", "trunk"], subject: "chore(t): merge main into topic/t" },
+};
+/** The changelog after the full merge: the trunk's, the branch's Unreleased line kept under Unreleased. */
+const CHANGELOG_MERGED =
+  "# Changelog\n\n## Unreleased\n\n### Added\n\n- the trunk's line\n- the branch's line\n\n## v1.0.0\n\n### Added\n\n- the base's line\n";
+
+/** @type {SyncCase[]} */
 const SYNC = [
-  { name: "an unknown option", args: ["sync", "--bogus"], setup: own },
-  { name: "a branch without a topic prefix", args: ["sync"], branch: "other", setup: own },
-  { name: "a slice's branch", args: ["sync"], branch: `${PREFIX.slice}t/1`, setup: own },
-  { name: "outside a worktree, in the main checkout", args: ["sync"], at: "main", setup: own },
-  { name: "outside a git checkout", args: ["sync"], at: "outside", setup: own },
-  { name: "up to date", args: ["sync"], setup: own },
-  { name: "up to date, from a subfolder", args: ["sync"], at: "sub", setup: own },
+  { name: "an unknown option", want: { code: 1, head: "before" }, args: ["sync", "--bogus"], setup: own },
+  {
+    name: "a branch without a topic prefix",
+    want: { code: 1, head: "before" },
+    args: ["sync"],
+    branch: "other",
+    setup: own,
+  },
+  {
+    name: "a slice's branch",
+    want: { code: 1, head: "before" },
+    args: ["sync"],
+    branch: `${PREFIX.slice}t/1`,
+    setup: own,
+  },
+  {
+    name: "outside a worktree, in the main checkout",
+    want: { code: 1, head: "before" },
+    args: ["sync"],
+    at: "main",
+    setup: own,
+  },
+  {
+    name: "outside a git checkout",
+    want: { code: 1, head: "before" },
+    args: ["sync"],
+    at: "outside",
+    setup: own,
+  },
+  { name: "up to date", want: UP_TO_DATE, args: ["sync"], setup: own },
+  { name: "up to date, from a subfolder", want: UP_TO_DATE, args: ["sync"], at: "sub", setup: own },
   {
     name: "up to date, only a backlog commit newer",
+    want: UP_TO_DATE,
     args: ["sync"],
     setup: (f) => {
       own(f);
       f.trunk({ [SAMPLE.paths.backlog]: "# Backlog\n" }, "chore(backlog): a row");
     },
   },
-  { name: "CI lists only", args: ["sync"], setup: listsOnly },
-  { name: "CI lists only, a plan branch", args: ["sync"], branch: `${PREFIX.plan}t`, setup: listsOnly },
-  { name: "CI lists only, a hotfix branch", args: ["sync"], branch: `${PREFIX.hotfix}t`, setup: listsOnly },
+  {
+    name: "CI lists only",
+    want: {
+      code: 0,
+      head: { parents: ["before", "trunk"], subject: "chore(t): merge main into topic/t (CI lists)" },
+    },
+    args: ["sync"],
+    setup: listsOnly,
+  },
+  {
+    name: "CI lists only, a plan branch",
+    want: {
+      code: 0,
+      head: { parents: ["before", "trunk"], subject: "chore(t): merge main into draft/t (CI lists)" },
+    },
+    args: ["sync"],
+    branch: `${PREFIX.plan}t`,
+    setup: listsOnly,
+  },
+  {
+    name: "CI lists only, a hotfix branch",
+    want: {
+      code: 0,
+      head: { parents: ["before", "trunk"], subject: "chore(t): merge main into quick/t (CI lists)" },
+    },
+    args: ["sync"],
+    branch: `${PREFIX.hotfix}t`,
+    setup: listsOnly,
+  },
   {
     name: "safe to skip by fast-forward: the branch's own commits all landed",
+    want: FAST_FORWARD,
     args: ["sync"],
     setup: (f) => {
       own(f);
@@ -288,6 +350,7 @@ const SYNC = [
   },
   {
     name: "safe to skip by fast-forward, the plan files the trunk moved pulled back",
+    want: { ...FAST_FORWARD, plan: PLAN_OLD, store: PLAN_OLD },
     args: ["sync"],
     config: planning,
     setup: (f) => {
@@ -300,6 +363,7 @@ const SYNC = [
   },
   {
     name: "safe to skip by fast-forward, the pin moved (the types relink)",
+    want: FAST_FORWARD,
     args: ["sync"],
     setup: (f) => {
       f.trunk({ ".gitignore": ".loops/\n.nvmrc\n/.risa-types\n" }, "chore: ignore the types link");
@@ -315,6 +379,7 @@ const SYNC = [
   },
   {
     name: "safe to skip, nothing to take",
+    want: UP_TO_DATE,
     args: ["sync"],
     setup: (f) => {
       own(f);
@@ -323,6 +388,7 @@ const SYNC = [
   },
   {
     name: "safe to skip by the CI lists' commit",
+    want: { code: 0, head: { parents: ["before"], subject: "chore(t): take main's CI lists" } },
     args: ["sync"],
     setup: (f) => {
       own(f);
@@ -332,6 +398,7 @@ const SYNC = [
   },
   {
     name: "--force",
+    want: MERGED,
     args: ["sync", "--force"],
     setup: (f) => {
       own(f);
@@ -340,6 +407,7 @@ const SYNC = [
   },
   {
     name: "--force, a list the branch took in an earlier sync",
+    want: MERGED,
     args: ["sync", "--force"],
     setup: (f) => {
       own(f);
@@ -355,6 +423,7 @@ const SYNC = [
   },
   {
     name: "a test taken out of quarantine and changed",
+    want: MERGED,
     args: ["sync"],
     setup: (f) => {
       own(f);
@@ -366,6 +435,7 @@ const SYNC = [
   },
   {
     name: "a full merge: the plan files set aside and restored, the changelog rebuilt",
+    want: { ...MERGED, plan: PLAN_NEW, store: PLAN_NEW, changelog: CHANGELOG_MERGED },
     args: ["sync"],
     config: planning,
     setup: (f) => {
@@ -393,6 +463,7 @@ const SYNC = [
   },
   {
     name: "a merge stopping on a conflict",
+    want: { code: 1, head: "before", status: ["UU web/shared.ts"] },
     args: ["sync"],
     setup: (f) => {
       f.topic({ "web/shared.ts": "// the branch's\n" }, "feat(t): shared");
@@ -401,6 +472,7 @@ const SYNC = [
   },
   {
     name: "the unsynced-merge marker of a live landing (the refusal)",
+    want: { code: 1, head: "before" },
     args: ["sync"],
     setup: (f) => {
       own(f);
@@ -410,6 +482,7 @@ const SYNC = [
   },
   {
     name: "the unsynced-merge marker of a stopped landing, its merge aborted",
+    want: UP_TO_DATE,
     args: ["sync"],
     setup: (f) => {
       own(f);
@@ -421,6 +494,7 @@ const SYNC = [
   },
   {
     name: "a pulled plan's edit no sync saved, the store's copy its recorded base (the retry saves it)",
+    want: { ...UP_TO_DATE, status: [`?? ${PLAN}`], plan: PLAN_NEW, store: PLAN_NEW },
     args: ["sync"],
     config: planning,
     setup: (f) => {
@@ -435,6 +509,7 @@ const SYNC = [
   },
   {
     name: "an installed copy",
+    want: UP_TO_DATE,
     args: ["sync"],
     env: listed,
     tool: release,
@@ -443,7 +518,7 @@ const SYNC = [
       installTool(release(f));
     },
   },
-  { name: "an .nvmrc naming a Node not installed", args: ["sync"], setup: nvmrc("19") },
+  { name: "an .nvmrc naming a Node not installed", want: UP_TO_DATE, args: ["sync"], setup: nvmrc("19") },
 ];
 
 /** The same environment everywhere: no inherited RISA_*, a temp HOME and TMPDIR, no machine config. */
@@ -504,30 +579,29 @@ function runDoor(/** @type {Project} */ f, /** @type {Case} */ c, /** @type {str
 }
 
 /**
- * The worktree branch's log, newest first (topological), each commit a marker: <trunk>,
- * <before>, else c1, c2, … by first appearance; parents after the commit, then the subject.
+ * Where the worktree's branch is after the run: "before" (its tip before), "trunk" (the trunk's
+ * tip), or a new commit, its parents named (before, trunk, other) and its subject.
  */
-function logOf(/** @type {Project} */ f, /** @type {string} */ trunkTip, /** @type {string} */ before) {
-  const lines = f
-    .git(f.wt, "log", "--topo-order", "--format=%H %P%x09%s", "HEAD")
-    .trim()
-    .split("\n")
-    .filter(Boolean);
-  /** @type {Map<string, string>} */
-  const names = new Map([
-    [trunkTip, "<trunk>"],
-    [before, "<before>"],
-  ]);
-  const name = (/** @type {string} */ s) => {
-    if (!names.has(s)) names.set(s, `c${names.size - 1}`);
-    return /** @type {string} */ (names.get(s));
-  };
-  return lines
-    .map((l) => {
-      const [shas, subject] = l.split("\t");
-      return `${shas.split(" ").map(name).join(" ")}  ${subject}`;
-    })
-    .join("\n");
+function headOf(/** @type {Project} */ f, /** @type {string} */ trunkTip, /** @type {string} */ before) {
+  const [shas, subject] = f.git(f.wt, "log", "-1", "--format=%H %P%x09%s", "HEAD").trim().split("\t");
+  const [head, ...parents] = shas.split(" ");
+  const name = (/** @type {string} */ s) => (s === before ? "before" : s === trunkTip ? "trunk" : "other");
+  if (head === before || head === trunkTip) return name(head);
+  return { parents: parents.map(name), subject };
+}
+
+/** The file at REL in the worktree, null when there is none. */
+const fileIn = (/** @type {string} */ dir, /** @type {string} */ rel) =>
+  existsSync(join(dir, rel)) ? readFileSync(join(dir, rel), "utf8") : null;
+
+/** The plan in the store (its branch's tip), null when the store holds none. */
+function storePlan(/** @type {Project} */ f) {
+  const r = runGroup("git", ["--git-dir", f.store, "show", `${STORE_BRANCH}:${STORE_PLAN}`], {
+    encoding: "utf8",
+    stdio: "pipe",
+    limit: 30,
+  });
+  return r.status === 0 ? String(r.stdout) : null;
 }
 
 /** Temp paths, the running Node's version, shas and the test's pid, as markers. */
@@ -540,10 +614,12 @@ function normal(/** @type {Project} */ f, /** @type {string} */ text) {
     .replaceAll(`pid ${process.pid}`, "pid <pid>");
 }
 
-const quote = (/** @type {string} */ a) => (/^[\w./=@:-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);
-
-/** C run through DOOR in a project of its own: its block. */
-async function blockVia(/** @type {Case} */ c, /** @type {string} */ door) {
+/**
+ * C run through DOOR in a project of its own, as data: the exit code, where the branch went, the
+ * worktree's status lines, the plan in the worktree and in the store, the worktree's changelog;
+ * and its output (through normal()), which the two doors must share.
+ */
+async function runVia(/** @type {SyncCase} */ c, /** @type {string} */ door) {
   const f = project({ config: c.config, branch: c.branch });
   try {
     c.setup?.(f);
@@ -551,50 +627,58 @@ async function blockVia(/** @type {Case} */ c, /** @type {string} */ door) {
     const before = f.git(f.wt, "rev-parse", "HEAD").trim();
     const r = /** @type {any} */ (await runDoor(f, c, door));
     const status = f.git(f.wt, "status", "--short", "--untracked-files=all");
-    const parts = [
-      `===== sync: ${c.name}\nrisa ${c.args.map(quote).join(" ")}  ·  on ${c.branch ?? `${PREFIX.prd}t`}  ·  in ${c.at ?? "wt"}  ·  exit ${r.code}\n`,
-    ];
-    if (r.out) parts.push(`--- stdout\n${normal(f, r.out)}`);
-    if (r.err) parts.push(`--- stderr\n${normal(f, r.err)}`);
-    parts.push(`--- log\n${logOf(f, trunkTip, before)}\n`);
-    if (status) parts.push(`--- status\n${status}`);
-    return parts.map((p) => (p.endsWith("\n") ? p : `${p}\n(no newline at end)\n`)).join("");
+    return {
+      code: r.code,
+      head: headOf(f, trunkTip, before),
+      status: status.split("\n").filter(Boolean),
+      plan: fileIn(f.wt, PLAN),
+      store: storePlan(f),
+      changelog: fileIn(f.wt, "CHANGELOG.md"),
+      out: normal(f, r.out),
+      err: normal(f, r.err),
+    };
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
 }
 
-/** Runs each case through both doors, POOL at once: the blocks, in order, and what differed. */
-async function record(/** @type {Case[]} */ cases) {
-  /** @type {string[]} */
-  const blocks = new Array(cases.length);
-  /** @type {string[]} */
-  const differ = [];
+/** Runs each case through both doors, POOL at once: bin/risa's runs, in order, and what differed. */
+async function runAll(/** @type {SyncCase[]} */ cases) {
   const jobs = cases.flatMap((c, i) => [
     { c, i, door: "risa" },
     { c, i, door: "prd.sh" },
   ]);
-  /** @type {Record<string, string>[]} */
+  /** @type {Record<string, any>[]} */
   const got = cases.map(() => ({}));
   let next = 0;
   const worker = async () => {
     while (next < jobs.length) {
       const { c, i, door } = jobs[next++];
-      got[i][door] = await blockVia(c, door);
+      got[i][door] = await runVia(c, door);
     }
   };
   await Promise.all(Array.from({ length: POOL }, worker));
-  got.forEach((g, i) => {
-    if (g.risa !== g["prd.sh"]) differ.push(`bin/risa:\n${g.risa}\nprd.sh:\n${g["prd.sh"]}`);
-    blocks[i] = g.risa;
-  });
-  return { blocks, differ };
+  const differ = got
+    .map((g, i) => [cases[i].name, JSON.stringify(g.risa), JSON.stringify(g["prd.sh"])])
+    .filter(([, a, b]) => a !== b)
+    .map(([name, a, b]) => `${name}\nbin/risa: ${a}\nprd.sh: ${b}`);
+  return { seen: got.map((g) => g.risa), differ };
 }
 
-describe("the record of sync", () => {
-  it("starts and prints as the record says, through both doors", async () => {
-    const { blocks, differ } = await record(SYNC);
+describe("what sync does", () => {
+  it("each case does what it should, the same through both doors", async () => {
+    const { seen, differ } = await runAll(SYNC);
     expect(differ).toEqual([]);
-    await expect(blocks.join("\n")).toMatchFileSnapshot(GOLDEN);
+    SYNC.forEach((c, i) => {
+      const w = c.want;
+      const s = seen[i];
+      const at = `${c.name}: `;
+      expect(s.code, `${at}exit code (stderr: ${s.err})`).toBe(w.code);
+      expect(s.head, `${at}the branch`).toEqual(w.head);
+      expect(s.status, `${at}the worktree's status`).toEqual(w.status ?? []);
+      if (w.plan !== undefined) expect(s.plan, `${at}the worktree's plan`).toBe(w.plan);
+      if (w.store !== undefined) expect(s.store, `${at}the store's plan`).toBe(w.store);
+      if (w.changelog !== undefined) expect(s.changelog, `${at}the changelog`).toBe(w.changelog);
+    });
   }, 120_000);
 });

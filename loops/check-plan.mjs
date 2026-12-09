@@ -519,8 +519,6 @@ export const GUARD_TESTS = [
   // The prompts' text, size limits and guide size: prompt.sh sources prompts/*.sh, which
   // no import or script name reaches (RISA-1404); prompt.test.mjs reads planner.md's headings too.
   { test: "loops/prompt.test.mjs", reads: /^loops\/(prompts\/[^/]+\.sh|prompt\.sh|docs\/planner\.md)$/ },
-  // Every prompt kind against its golden file.
-  { test: "loops/prompt-golden.test.mjs", reads: /^loops\/(prompts\/[^/]+\.sh|prompt\.sh)$/ },
 ];
 
 /**

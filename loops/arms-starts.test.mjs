@@ -1,26 +1,23 @@
-// The record of what the 12 starting commands start (ddd-command-router-1-3 slice 1): ask, asks,
-// answer, skeptic, notice (and its spelling notices), watch, status-trim, anchors, metrics, wait,
-// queue and slice, each run through both doors (bin/risa and `bash loops/prd.sh`) in a temp
-// project holding a copy of loops/, every program the commands start replaced by a stub that
-// prints its path, its arguments, its folder, every RISA_* variable and TRUNK, whether CDPATH is
-// set and the folder put first on PATH. The two doors must print the same; the record
-// (sample-project/arm-starts-golden.txt) holds one block per case: the command line, the place,
-// the exit code, stdout, then stderr, temp paths as <root>. It was written from the bash arms,
-// before any of them moved, and pins the move.
-//
-// A deliberate change to what a command starts updates this record in the same change
-// (`vitest -u`), and says so.
+// What the 12 starting commands start (ddd-command-router-1-3 slice 1): ask, asks, answer,
+// skeptic, notice (and its spelling notices), watch, status-trim, anchors, metrics, wait, queue and
+// slice, each run through both doors (bin/risa and `bash loops/prd.sh`) in a temp project holding
+// a copy of loops/, every program the commands start replaced by a stub that prints its path, its
+// arguments, its folder, every RISA_* variable and TRUNK, whether CDPATH is set and the folder put
+// first on PATH. The two doors must print the same. Each case checks what it started against the
+// rules the commands keep (want() below): the exit code, the program and its arguments, the folder
+// it ran in, the project and folders it was told and the Node put first on PATH. No output is
+// compared as text.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { startsIn } from "./arms-record.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
-const RECORD = fileURLToPath(new URL("./sample-project/arm-starts-golden.txt", import.meta.url));
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 const NODE_STUBS = [
   ...["ask", "skeptic", "notice", "watch", "metrics", "anchors"].map((n) => `loops/${n}.mjs`),
@@ -346,8 +343,118 @@ function caseScript(
     .join("\n");
 }
 
-describe("what the 12 starting commands start, from the bash", () => {
-  it("each case starts the same through both doors, as the record says", async () => {
+/** The program each command starts, under loops/. */
+const PROGRAM = {
+  ask: "ask.mjs",
+  asks: "ask.mjs",
+  answer: "ask.mjs",
+  skeptic: "skeptic.mjs",
+  notice: "notice.mjs",
+  notices: "notice.mjs",
+  watch: "watch.mjs",
+  "status-trim": "store/status-trim.ts",
+  anchors: "anchors.mjs",
+  metrics: "metrics.mjs",
+  wait: "lease.sh",
+  queue: "dispatch/queue.ts",
+  slice: "new.sh",
+};
+/** The topic a place's worktree names, and the session it is part of (a slice's: its topic's). */
+const HERE = {
+  plan: ["plan-x", "x", "plan-x"],
+  topic: ["x", "x", "prd-x"],
+  slice: ["x", "x", "prd-x"],
+  sub: ["x", "x", "prd-x"],
+};
+
+/**
+ * What case C starts, by the commands' rules, paths under <root>: its exit code and, when it
+ * starts, the program, its arguments, its folder, the variables it is given and PATH's first folder.
+ */
+function want(/** @type {Case} */ c) {
+  const [cmd, ...rest] = c.args;
+  /** @type {Record<string, string>} */
+  const env = Object.fromEntries(
+    Object.entries(c.env ?? {}).map(([k, v]) => [k, v.replaceAll("{root}", "<root>")]),
+  );
+  const repo = "<root>/repo";
+  const dot = (/** @type {string} */ name) => `${repo}/.loops/${name}`;
+  const preset = (/** @type {string} */ k, /** @type {string} */ d) => env[k] || d;
+  const here = /** @type {Record<string, string[]>} */ (HERE)[c.place];
+  // ask, skeptic record and notice in a worktree name where they were asked from.
+  const from = here ? ["--here-topic", here[1], "--here-session", here[2]] : [];
+  // The topic argument: given (not empty, not a flag), else the worktree's, else a refusal.
+  const given = rest.length > 0 && rest[0] !== "" && !rest[0].startsWith("-");
+  const topic = given ? rest : here ? [here[0], ...rest] : null;
+  const machine = env.RISA_MACHINE_CONFIG ?? "";
+  const work = machine.endsWith("/off.json")
+    ? env.RISA_WORK_SELF === "1"
+    : !(c.fx === "self" && machine.endsWith("/listed.json"));
+  const asks = { RISA_ASKS_DIR: preset("RISA_ASKS_DIR", dot(".asks")) };
+  const skeptic = { RISA_SKEPTIC_DIR: preset("RISA_SKEPTIC_DIR", dot(".skeptic")) };
+  /** @type {[string[] | null, Record<string, string>]} */
+  const [args, dirs] = {
+    ask: () => [[cmd, ...rest, ...from], { ...asks, ...skeptic }],
+    asks: () => [[cmd, ...rest], { ...asks, ...skeptic }],
+    answer: () => [[cmd, ...rest], { ...asks, ...skeptic }],
+    skeptic: () => [[...rest, ...(rest[0] === "record" ? from : [])], skeptic],
+    notice: () => [
+      [cmd, ...rest, ...from],
+      { RISA_NOTICES_DIR: preset("RISA_NOTICES_DIR", dot(".notices")) },
+    ],
+    notices: () => [[cmd, ...rest], { RISA_NOTICES_DIR: preset("RISA_NOTICES_DIR", dot(".notices")) }],
+    watch: () => [topic, { ...asks, RISA_SESSIONS_DIR: preset("RISA_SESSIONS_DIR", dot(".sessions")) }],
+    "status-trim": () => [topic, {}],
+    anchors: () => [
+      topic && c.fx !== "noplans"
+        ? [topic[0], "--base", env.TRUNK ?? "main", "--plans", "work/plans", ...topic.slice(1)]
+        : null,
+      {},
+    ],
+    metrics: () => [
+      [
+        ...["--main", repo, "--run-log", preset("RISA_RUN_LOG", dot(".run-log.jsonl"))],
+        ...["--check-log", preset("RISA_CHECK_LOG", dot(".check-times.log"))],
+        ...["--flake-log", preset("RISA_BROWSER_FLAKES", dot(".browser-flakes.log"))],
+        ...["--skeptic-dir", dot(".skeptic"), ...rest],
+      ],
+      {},
+    ],
+    wait: () => [["wait", ...(given ? rest : ["check", ...rest])], {}],
+    queue: () => [work ? rest : null, {}],
+    slice: () => [work ? ["slice", ...rest] : null, {}],
+  }[cmd]();
+  if (!args) return { code: ["queue", "slice"].includes(cmd) ? 3 : 1 };
+  const place = PLACES[c.place];
+  const top = place.installed ? `<root>/home/${RELEASE}` : repo;
+  const cwd = place.cwd({
+    root: "<root>",
+    repo,
+    home: "",
+    outside: "<root>/outside",
+    cdpath: "",
+    listed: "",
+    off: "",
+    on: "",
+  });
+  return {
+    code: 0,
+    file: `${top}/loops/${/** @type {Record<string, string>} */ (PROGRAM)[cmd]}`,
+    args,
+    pwd: place.gone ? "<root>" : cwd,
+    env: {
+      RISA_MAIN: repo,
+      ...dirs,
+      ...(env.RISA_WORK_SELF ? { RISA_WORK_SELF: env.RISA_WORK_SELF } : {}),
+      ...(env.TRUNK ? { TRUNK: env.TRUNK } : {}),
+      ...(place.gone ? { RISA_GONE_CWD: cwd } : {}),
+    },
+    first: c.fx === "nvm" && !env.NVM_DIR ? `<root>/home/nvm/versions/node/${NVM_VERSION}/bin` : "",
+  };
+}
+
+describe("what the 12 starting commands start", () => {
+  it("each case starts what the rules say, the same through both doors", () => {
     const fixtures = Object.fromEntries(Object.entries(FIXTURES).map(([k, o]) => [k, fixture(o)]));
     const out = realpathSync(testTempDir("arm-starts-out-"));
     CASES.forEach((c, i) =>
@@ -368,7 +475,7 @@ describe("what the 12 starting commands start, from the bash", () => {
     expect(r.status, String(r.stderr)).toBe(0);
     const read = (/** @type {string} */ file) => readFileSync(join(out, file), "utf8");
     const differ = [];
-    const blocks = CASES.map((c, i) => {
+    CASES.forEach((c, i) => {
       const root = fixtures[c.fx].root;
       const clean = (/** @type {string} */ s) =>
         s.replaceAll(root, "<root>").replace(/got v\d+(\.\d+)*/g, "got <node>");
@@ -379,9 +486,17 @@ describe("what the 12 starting commands start, from the bash", () => {
       }));
       if (JSON.stringify(a) !== JSON.stringify(b))
         differ.push(`${header(c, a.code)}\nbin/risa: ${JSON.stringify(a)}\nprd.sh: ${JSON.stringify(b)}`);
-      return `${header(c, a.code)}\n${a.out}${a.err ? `--- stderr\n${a.err}` : ""}`;
+      const at = `${header(c, a.code)}: `;
+      const w = want(c);
+      const { starts } = startsIn(a.out);
+      expect(a.code, `${at}exit code (stderr: ${a.err})`).toBe(w.code);
+      expect(starts.length, `${at}programs started`).toBe(w.code === 0 ? 1 : 0);
+      if (w.code !== 0) return;
+      const [s] = starts;
+      expect([s.file, s.args, s.pwd], `${at}the start`).toEqual([w.file, w.args, w.pwd]);
+      for (const [k, v] of Object.entries(w.env ?? {})) expect(s.env[k], `${at}${k}`).toBe(v);
+      expect([s.cdpath, s.first], `${at}CDPATH and PATH`).toEqual([false, w.first]);
     });
     expect(differ.join("\n")).toBe("");
-    await expect(blocks.join("")).toMatchFileSnapshot(RECORD);
   }, 170_000);
 });

@@ -415,7 +415,7 @@ describe("the card gate at a plan's finish", () => {
     const r = finish(["draft"], PRD);
     expect(r.ok).toBe(false);
     expect(r.cause).toBeUndefined();
-    expect(r.reason).toContain("prompt skeptic plan");
+    expect(sets).toEqual([]);
   });
 });
 
@@ -458,11 +458,11 @@ describe("the plan pass at a plan's finish", () => {
     }
   });
 
-  it("refuses a pass-1 redesign, naming the second pass, and finishes on the pass-2 redesign after it", () => {
+  it("refuses a pass-1 redesign, and finishes on the pass-2 redesign after it", () => {
     record("redesign", {}, 10);
     const r = finish();
     expect(r.ok).toBe(false);
-    expect(r.reason).toContain("--pass 2");
+    expect(r.cause).toBeUndefined();
     expect(sets).toEqual([]);
 
     record("redesign", { pass: 2 });

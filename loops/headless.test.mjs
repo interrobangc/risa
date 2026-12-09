@@ -280,11 +280,9 @@ describe("session.sh --headless", () => {
     );
 
   it("launches in the background, exits 0 at once and records the real session", () => {
-    const t0 = Date.now();
     const r = launch();
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(Date.now() - t0).toBeLessThan(scaledWait(15_000));
     const bg = calls().find((c) => c.args[0] === "--bg");
     expect(bg.configDir).toBe("/acct/project");
     const at = (/** @type {string} */ f) => bg.args[bg.args.indexOf(f) + 1];

@@ -68,9 +68,7 @@
 //                          from), urgentOverAt (past urgent), hardOverAt (past
 //                          hard), nudgeAt (a nudge is waiting), nudgeDeliveredAt,
 //                          keep { reason, until }, swapToldAt (the swap whose
-//                          hand-off line it was given), told (this call's reason
-//                          when it spoke of the size, hookDecision's; gone when quiet),
-//                          toldMail (the last note's message ids by heading, noteGroups).
+//                          hand-off line it was given).
 //                          One whose pid isn't the live session's is stale and
 //                          ignored.
 //   .agents/<name>/<id>.json   the same for one subagent of that session, with
@@ -486,8 +484,6 @@ export function hookDecision(
   /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string | (() => string) } | null }} */ facts,
 ) {
   const { record, reason } = sizeDecision(current, facts);
-  if (reason) record.told = { ...reason };
-  else delete record.told;
   const message = reasonMessage(reason, facts);
   const swap = facts.loop ? null : facts.swap;
   if (!swap || record.swapToldAt === swap.at) return { record, reason, message };
@@ -874,7 +870,7 @@ function groupsOf(list, key, isWait, session) {
 /**
  * What a note (messagesNote, or sessionNote with SESSION) tells of LIST: each heading's
  * message ids, the peers' whose signature was checked at pickup (`checked`, a session's
- * note only) and how many more wait. Pure; the hook keeps it in the record (`toldMail`).
+ * note only) and how many more wait. Pure; the hook's turn returns it (hookTurn `toldMail`).
  * @param {any[]} list @param {number} more @param {Buffer | null} [key]
  * @param {(m: any) => boolean} [isWait] @param {boolean} [session]
  */
@@ -1119,16 +1115,29 @@ function deliverMessages(
 
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export function runHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
+  return hookTurn(raw, env, now).output;
+}
+
+/**
+ * The hook's turn: its `output` (runHook's), `told` the size step's reason when it spoke
+ * of the size (hookDecision's; for a subagent's call, the subagent's), else null, and
+ * `toldMail` what its note told (noteGroups), else null. Nothing of the choice is kept
+ * in the session's record. Throws on anything unreadable.
+ * @param {string} raw @param {NodeJS.ProcessEnv} [env] @param {number} [now]
+ * @returns {{ output: string, told: Reason | null, toldMail: ReturnType<typeof noteGroups> | null }}
+ */
+export function hookTurn(raw, env = process.env, now = Date.now()) {
+  const quiet = { output: "", told: null, toldMail: null };
   const denied = killDenial(raw);
-  if (denied) return denied;
+  if (denied) return { ...quiet, output: denied };
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
-  if (!name || !sessions) return "";
+  if (!name || !sessions) return quiet;
   const session = readRecord(sessions, name);
-  if (!session) return "";
+  if (!session) return quiet;
   const input = JSON.parse(raw);
   const pid = sessionPidFor(env, session, input);
-  if (!pid) return "";
+  if (!pid) return quiet;
   try {
     recordHeartbeat(input, env, now, session);
   } catch {
@@ -1147,37 +1156,25 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   }
   // Only a finished call is sized; the other events are the heartbeat's alone.
   const c = claudeInput(input);
-  if (!c) return "";
-  if (c.event !== null && c.event !== "PostToolUse") return "";
+  if (!c) return quiet;
+  if (c.event !== null && c.event !== "PostToolUse") return quiet;
   // Messages, for the mailbox reader's own call; they never wait on the size step.
   // Shown to this session as a watch's are (messages.mjs markShown): its re-armed watch skips them.
   const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
   const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who);
-  /** @type {string | null} */
-  let reminder = null;
+  /** @type {{ message: string | null, reason: Reason | null }} */
+  let size = { message: null, reason: null };
   try {
-    reminder = sizeReminder(input, c, session, name, pid, sessions, env, now);
+    size = sizeReminder(input, c, session, name, pid, sessions, env, now);
   } catch (e) {
     if (!mail) throw e;
   }
-  const told = deliverMessages(mail, now, who);
-  if (told) {
-    try {
-      updateRecord(join(contextDirOf(sessions), `${name}.json`), (current) => ({
-        ...current,
-        toldMail: told.groups,
-      }));
-    } catch (e) {
-      // The note is delivered all the same; the failed record says so on stderr, which
-      // context-link.sh shows the session (as the kill guard's failure).
-      process.stderr.write(
-        `context: the note's record (toldMail) wasn't written: ${e instanceof Error ? e.message : String(e)}\n`,
-      );
-    }
-  }
-  const additionalContext = [reminder, told?.note].filter(Boolean).join("\n\n");
-  if (!additionalContext) return "";
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
+  const note = deliverMessages(mail, now, who);
+  const choice = { told: size.reason, toldMail: note?.groups ?? null };
+  const additionalContext = [size.message, note?.note].filter(Boolean).join("\n\n");
+  if (!additionalContext) return { ...choice, output: "" };
+  const output = JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
+  return { ...choice, output };
 }
 
 /**
@@ -1226,7 +1223,10 @@ function killDenial(raw) {
   });
 }
 
-/** The size step: the reminder for this call, or null. */
+/**
+ * The size step: the reminder for this call and its reason, each null when quiet.
+ * @returns {{ message: string | null, reason: Reason | null }}
+ */
 function sizeReminder(
   /** @type {any} */ input,
   /** @type {any} */ c,
@@ -1245,19 +1245,19 @@ function sizeReminder(
   const coordinator = session.kind === "coordinator";
   // A side agent's job id: its session's name, side-<id>.
   const side = session.kind === "side" ? name.replace(/^side-/, "") : "";
-  if (loop && (backlog || inbox || tender || coordinator)) return null;
+  if (loop && (backlog || inbox || tender || coordinator)) return { message: null, reason: null };
   const planTopic = session.topic || name.replace(/^plan-/, "");
   const plan = session.kind === "plan" ? { topic: planTopic, store: () => storeTopic(planTopic, env) } : null;
   const transcript = loop ? agentTranscript(input) : c.transcript;
-  if (typeof transcript !== "string") return null;
+  if (typeof transcript !== "string") return { message: null, reason: null };
   const size = readSize(transcript, { agent: loop });
-  if (size === null) return null;
+  if (size === null) return { message: null, reason: null };
   const swap = loop ? null : swapNotice(session, name, sessions, env, inbox);
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
   const limits = limitsFor(session.kind, { env });
-  /** @type {string | null} */
-  let message = null;
+  /** @type {{ message: string | null, reason: Reason | null }} */
+  let said = { message: null, reason: null };
   updateRecord(file, (current) => {
     // A new session under this name: its old agents' records go too.
     if (!loop && current && current.pid !== pid)
@@ -1280,10 +1280,10 @@ function sizeReminder(
       plan,
       swap,
     });
-    message = d.message;
+    said = { message: d.message, reason: d.reason };
     return d.record;
   });
-  return message;
+  return said;
 }
 
 /**

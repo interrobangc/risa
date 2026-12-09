@@ -21,6 +21,7 @@
 (($# == 1)) || die "prompt: coordinator takes no topic or options"
 additions_line=""
 coordinator_additions=$(config_get roles.coordinator.additions 2>/dev/null || true)
+[[ -z $coordinator_additions ]] || section additions
 [[ -z $coordinator_additions ]] ||
   additions_line="This project adds rules of its own: read $coordinator_additions first."
 # The report-filing rule, the backlog prompt's (prompts/backlog.sh signal_keep, report_how
@@ -32,8 +33,10 @@ report_owner="the tender files them while it is live: they are kept from your ma
 signal_keep="Keep a report's \`[signal <key>]\` tag word for word in a new item's title and its note, in the note on a matched open item and in the reopen's \`--why\`"
 report_how="match it with \`$backlog_cmd similar <what>\`: an open item it matches (inbox, triaged, in-progress) gets a note naming the report (\`$backlog_cmd note <id> \"<text>\"\`); a finished one it matches (landed, staging, live or archived) is reopened with \`$backlog_cmd reopen <id> --why \"<the report: what, who, when>\"\`, though on a report tagged \`[signal <key>]\` only when the item's commit is in the release its evidence names (\`Risa <version>\`: \`git merge-base --is-ancestor <commit> v<version>\` in Risa's repository), else it gets a note: the fix hasn't reached that machine yet; else add it, triaged (\`$backlog_cmd add bug <what> --prd <fix topic> --status triaged --note \"<evidence, workaround, reporter>\" --anyway\`), into"
 if [[ $(config_get tool.self 2>/dev/null || true) == true ]]; then
+  section reports-self
   report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): $report_owner This is Risa's own repository, so a fault in Risa itself is filed here like any other, and so are your own (never \`--risa\`): $report_how the fix topic its urgency names (_Fix topics_ in $(role_doc backlog "Fix topics")). $signal_keep. An \`--upstream\` report is already in the user's digest: file it the same."
 else
+  section reports-risa
   report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): $report_owner **A fault in Risa itself** (a Risa command, the dispatcher, the sync, a check, CI or landing step Risa runs, not this project's own code) is forwarded with \`$prd_cmd report \"<what>\" --risa\` and filed nothing here; your own Risa faults go up the same way. Any other: $report_how the fix topic its kind names (the \`fixes-<cat>\` list in \`$prd_cmd prompt backlog --guide\`). $signal_keep, and in the what of a \`--risa\` forward. An \`--upstream\` report is already in the user's digest: file it the same."
 fi
 never_list="dropped work, discarded commits or branches, a forced step, data changed in place, money, a new dependency, a release whose hooks deploy to staging or production, and another project's work"

@@ -1,33 +1,40 @@
-// The record of what serve and dev-sync start and print (ddd-command-router-1-3-2 slice 1, US 7):
-// written from prd.sh's arms and the bash library's serve_stack and dev_sync before either moved
-// to TypeScript, and compared byte for byte from then on (sample-project/arm-checkout-golden.txt).
-// The harness, its temp project, stubs and markers are arms-record.ts's. serve's blocks add the
-// served file's last line in each checkout; dev-sync runs against a bare origin, and its blocks
-// say where the trunk went.
-//
-// A deliberate change to what one of these commands starts or prints updates this record in the
-// same change (`pnpm exec vitest run loops/arms-checkout.test.mjs -u`).
+// What serve and dev-sync start and do (ddd-command-router-1-3-2 slice 1, US 7), each case through
+// both doors (bin/risa and `bash loops/prd.sh`), which must print the same. The harness, its temp
+// project, stubs and markers are arms-record.ts's. Each case checks what it did, as data: the exit
+// code; serve's hook start (its arguments, run from the main checkout), the migrationsBehind hook's
+// (the checkout it was asked about) and the served file each checkout holds after (the kind of
+// each line); dev-sync's trunk after (unchanged, moved to origin's tip, or a new commit and its
+// parents). Every start is told the main checkout (RISA_MAIN), with CDPATH unset and PATH as
+// given. No output is compared as text.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { withFilesList } from "./arms-checkout.ts";
-import { BACKLOG, PRD, SAMPLE, TRUNK, git, gitDir, installed, local, nvmrc, record } from "./arms-record.ts";
+import { BACKLOG, PRD, SAMPLE, TRUNK, git, gitDir, installed, local, nvmrc, runs } from "./arms-record.ts";
 import { testTempDir } from "./test-temp.mjs";
-
-const GOLDEN = fileURLToPath(new URL("./sample-project/arm-checkout-golden.txt", import.meta.url));
 
 /** @typedef {import("./arms-record.ts").Project} Project */
 /** @typedef {import("./arms-record.ts").Case} Case */
+/** @typedef {import("./arms-record.ts").Seen} Seen */
+/**
+ * What a case does: its exit code; serve's hook arguments; the checkout the migrationsBehind hook
+ * was asked about (from <root>/repo); the kinds of each checkout's served lines (main, .loops/t,
+ * .loops/t-1; none: no file); dev-sync's trunk after; variables every start was given.
+ * @typedef {{ code: number, serve?: string[], behind?: string, served?: Record<string, string[]>, trunk?: unknown, env?: Record<string, string> }} Want
+ * @typedef {Case & { want: Want }} CheckoutCase
+ */
 
-/** The last line of the served file of the checkout at DIR (a path from the repo, "" the main one). */
-const served = (/** @type {string} */ rel) => (/** @type {Project} */ f) => {
-  const file = join(gitDir(join(f.repo, rel)), `${SAMPLE.name}-served`);
-  const lines = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : [];
-  return `served ${rel || "main"}: ${lines.at(-1) ?? "(none)"} (${lines.length} line${lines.length === 1 ? "" : "s"})\n`;
+/** The served file of each checkout, as the kinds of its lines (dev, built), the empty ones left out. */
+const servedAll = (/** @type {Project} */ f) => {
+  /** @type {Record<string, string[]>} */
+  const got = {};
+  for (const rel of ["", ".loops/t", ".loops/t-1"]) {
+    const file = join(gitDir(join(f.repo, rel)), `${SAMPLE.name}-served`);
+    const lines = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : [];
+    if (lines.length) got[rel || "main"] = lines.map((l) => l.split(" ")[0]);
+  }
+  return JSON.stringify(got);
 };
-const servedBoth = (/** @type {Project} */ f) =>
-  served("")(f) + served(".loops/t")(f) + served(".loops/t-1")(f);
 
 /** A commit on origin's trunk, made from the second clone. */
 const remote = (/** @type {Project} */ f, /** @type {string} */ file, /** @type {string} */ msg) => {
@@ -39,123 +46,201 @@ const remote = (/** @type {Project} */ f, /** @type {string} */ file, /** @type 
 const backlogCommit = (/** @type {Project} */ f) =>
   local(f, BACKLOG, "# Backlog\n\n- mine\n", "chore(backlog): mine\n\nBacklog-Tool: ingest");
 
-/** Where the trunk went, said by name: its tip before, origin's tip, or a new commit and its parents. */
+/**
+ * Where the trunk went, from its tip BEFORE: unchanged, origin (origin's tip), or a new commit's
+ * parents (before, origin, other) and the main checkout's status.
+ */
 const trunkMoved = (/** @type {string} */ before) => (/** @type {Project} */ f) => {
   const now = git(f.repo, "rev-parse", `refs/heads/${TRUNK}`);
   const there = existsSync(join(f.root, "origin.git"))
     ? git(join(f.root, "origin.git"), "rev-parse", TRUNK)
     : "";
-  const name = (/** @type {string} */ s) =>
-    s === before ? "the trunk before" : s === there ? "origin's tip" : "a new commit";
-  if (now === before) return "trunk: unchanged\n";
-  if (now === there) return "trunk: moved to origin's tip\n";
+  const name = (/** @type {string} */ s) => (s === before ? "before" : s === there ? "origin" : "other");
+  if (now === before) return JSON.stringify("unchanged");
+  if (now === there) return JSON.stringify("origin");
   const parents = git(f.repo, "rev-list", "--parents", "-n", "1", now).split(" ").slice(1).map(name);
-  return `trunk: moved to a new commit, parents ${parents.join(", ")}; ${git(f.repo, "status", "--porcelain") || "clean"}\n`;
+  return JSON.stringify({ parents, status: git(f.repo, "status", "--porcelain") });
 };
-/** A dev-sync case's after: the trunk as the setup left it, read before the run. */
-const devSyncAfter = () => {
+/** A dev-sync case: setup SET, then the trunk read; its after says where the trunk went. */
+const devSync = (
+  /** @type {Omit<CheckoutCase, "setup" | "after" | "origin"> & { set?: (f: Project) => void }} */ c,
+) => {
   /** @type {Map<Project, string>} */
   const before = new Map();
-  return {
-    mark: (/** @type {Project} */ f) => before.set(f, git(f.repo, "rev-parse", `refs/heads/${TRUNK}`)),
-    after: (/** @type {Project} */ f) => trunkMoved(before.get(f) ?? "")(f),
-  };
-};
-/** A dev-sync case: setup SET, then the trunk read; its block says where the trunk went. */
-const devSync = (
-  /** @type {Omit<Case, "setup" | "after" | "origin"> & { set?: (f: Project) => void }} */ c,
-) => {
-  const d = devSyncAfter();
   const { set, ...rest } = c;
-  return /** @type {Case} */ ({
+  return /** @type {CheckoutCase} */ ({
     ...rest,
     origin: true,
     setup: (f) => {
       set?.(f);
-      d.mark(f);
+      before.set(f, git(f.repo, "rev-parse", `refs/heads/${TRUNK}`));
     },
-    after: d.after,
+    after: (f) => trunkMoved(before.get(f) ?? "")(f),
   });
 };
 
-/** @type {Case[]} */
+const T = { ".loops/t": ["dev"] };
+
+/** @type {CheckoutCase[]} */
 const SERVE = [
   {
     name: "no serve hook",
+    want: { code: 0 },
     args: ["serve"],
     config: (c) => {
       delete c.hooks.serve;
     },
   },
-  { name: "a name, from the main checkout", args: ["serve", "t", "--port", "a b"], after: servedBoth },
-  { name: "no name, in a topic's worktree", args: ["serve"], at: "wt", after: servedBoth },
-  { name: "no name, in a slice's worktree", args: ["serve"], at: "slice", after: servedBoth },
-  { name: "no name, in the main checkout", args: ["serve"], after: servedBoth },
-  { name: "no name, from a subfolder of a worktree", args: ["serve"], at: ".loops/t/sub", after: servedBoth },
-  { name: "an empty name, then a flag", args: ["serve", "", "--dev"], at: "wt", after: servedBoth },
-  { name: "a flag first, in a worktree", args: ["serve", "--restart"], at: "wt", after: servedBoth },
-  { name: "--stop", args: ["serve", "--stop"], at: "wt", after: servedBoth },
+  {
+    name: "a name, from the main checkout",
+    want: { code: 0, serve: ["t", "--port", "a b"], behind: ".loops/t", served: T },
+    args: ["serve", "t", "--port", "a b"],
+  },
+  {
+    name: "no name, in a topic's worktree",
+    want: { code: 0, serve: ["t"], behind: ".loops/t", served: T },
+    args: ["serve"],
+    at: "wt",
+  },
+  {
+    name: "no name, in a slice's worktree",
+    want: { code: 0, serve: ["t-1"], behind: ".loops/t-1", served: { ".loops/t-1": ["dev"] } },
+    args: ["serve"],
+    at: "slice",
+  },
+  {
+    name: "no name, in the main checkout",
+    want: { code: 0, serve: [], behind: "", served: { main: ["dev"] } },
+    args: ["serve"],
+  },
+  {
+    name: "no name, from a subfolder of a worktree",
+    want: { code: 0, serve: ["t"], behind: ".loops/t", served: T },
+    args: ["serve"],
+    at: ".loops/t/sub",
+  },
+  {
+    name: "an empty name, then a flag",
+    want: { code: 0, serve: ["t", "--dev"], behind: ".loops/t", served: T },
+    args: ["serve", "", "--dev"],
+    at: "wt",
+  },
+  {
+    name: "a flag first, in a worktree",
+    want: { code: 0, serve: ["t", "--restart"], behind: ".loops/t", served: T },
+    args: ["serve", "--restart"],
+    at: "wt",
+  },
+  {
+    name: "--stop",
+    want: { code: 0, serve: ["t", "--stop"], served: {} },
+    args: ["serve", "--stop"],
+    at: "wt",
+  },
   {
     name: "--stop with migrations trailing",
+    want: { code: 0, serve: ["t", "--stop"], served: {} },
     args: ["serve", "t", "--stop"],
     env: () => ({ STUB_MIGRATIONS: "behind" }),
-    after: servedBoth,
   },
-  { name: "--built", args: ["serve", "--built"], at: "wt", after: servedBoth },
-  { name: "--dev", args: ["serve", "t", "--dev"], after: servedBoth },
+  {
+    name: "--built",
+    want: { code: 0, serve: ["t", "--built"], behind: ".loops/t", served: { ".loops/t": ["built"] } },
+    args: ["serve", "--built"],
+    at: "wt",
+  },
+  {
+    name: "--dev",
+    want: { code: 0, serve: ["t", "--dev"], behind: ".loops/t", served: T },
+    args: ["serve", "t", "--dev"],
+  },
   {
     name: "the last call's kind kept",
+    want: { code: 0, serve: ["t"], behind: ".loops/t", served: { ".loops/t": ["built", "built"] } },
     args: ["serve"],
     at: "wt",
     setup: (f) => writeFileSync(join(gitDir(f.wt), `${SAMPLE.name}-served`), "built 1 2\n"),
-    after: servedBoth,
   },
   {
     name: "migrations trailing",
+    want: { code: 1, behind: ".loops/t", served: {} },
     args: ["serve", "--built"],
     at: "wt",
     env: () => ({ STUB_MIGRATIONS: "behind" }),
-    after: servedBoth,
   },
   {
     name: "the hook failing",
+    want: { code: 4, serve: ["t"], behind: ".loops/t", served: {} },
     args: ["serve", "t"],
     env: () => ({ STUB_SERVE_EXIT: "4" }),
-    after: servedBoth,
   },
-  { name: "a name with no worktree", args: ["serve", "nope"], after: servedBoth },
-  { name: "an installed copy", args: ["serve"], at: "wt", ...installed, after: servedBoth },
-  { name: "an .nvmrc naming a Node not installed", args: ["serve"], at: "wt", setup: nvmrc("19") },
-];
+  {
+    name: "a name with no worktree",
+    want: { code: 0, serve: ["nope"], behind: ".loops/nope", served: {} },
+    args: ["serve", "nope"],
+  },
+  {
+    name: "an installed copy",
+    want: {
+      code: 0,
+      serve: ["t"],
+      behind: ".loops/t",
+      served: T,
+      env: { RISA_CONFIG: "<root>/repo/.loops/t/risa.json" },
+    },
+    args: ["serve"],
+    at: "wt",
+    ...installed,
+  },
+  {
+    name: "an .nvmrc naming a Node not installed",
+    want: { code: 0, serve: ["t"], behind: ".loops/t" },
+    args: ["serve"],
+    at: "wt",
+    setup: nvmrc("19"),
+  },
+].map((c) => (c.want.served ? { ...c, after: servedAll } : c));
 
-/** @type {Case[]} */
+const FROM_ORIGIN = { code: 0, trunk: "origin" };
+
+/** @type {CheckoutCase[]} */
 const DEV_SYNC = [
-  { name: "two names", args: ["dev-sync", "a", "b"] },
+  { name: "two names", want: { code: 1 }, args: ["dev-sync", "a", "b"] },
   devSync({
     name: "off the trunk",
+    want: { code: 1, trunk: "unchanged" },
     args: ["dev-sync"],
     set: (f) => git(f.repo, "checkout", "-q", "-b", "other"),
   }),
   devSync({
     name: "mid-merge",
+    want: { code: 1, trunk: "unchanged" },
     args: ["dev-sync"],
     set: (f) => writeFileSync(join(gitDir(f.repo), "MERGE_HEAD"), `${git(f.repo, "rev-parse", "HEAD")}\n`),
   }),
   devSync({
     name: "no origin to fetch",
+    want: { code: 1, trunk: "unchanged" },
     args: ["dev-sync"],
     set: (f) => git(f.repo, "remote", "set-url", "origin", join(f.root, "gone.git")),
   }),
-  devSync({ name: "up to date", args: ["dev-sync"] }),
-  devSync({ name: "a fast-forward", args: ["dev-sync"], set: (f) => remote(f, "b.txt", "feat: remote") }),
+  devSync({ name: "up to date", want: { code: 0, trunk: "unchanged" }, args: ["dev-sync"] }),
+  devSync({
+    name: "a fast-forward",
+    want: FROM_ORIGIN,
+    args: ["dev-sync"],
+    set: (f) => remote(f, "b.txt", "feat: remote"),
+  }),
   devSync({
     name: "a fast-forward, from a topic's worktree",
+    want: FROM_ORIGIN,
     args: ["dev-sync", `${PRD}t`],
     at: "wt",
     set: (f) => remote(f, "b.txt", "feat: remote"),
   }),
   devSync({
     name: "a backlog commit rebased",
+    want: { code: 0, trunk: { parents: ["origin"], status: "" } },
     args: ["dev-sync"],
     set: (f) => {
       backlogCommit(f);
@@ -164,6 +249,7 @@ const DEV_SYNC = [
   }),
   devSync({
     name: "a commit of the user's merged, a name given",
+    want: { code: 0, trunk: { parents: ["before", "origin"], status: "" } },
     args: ["dev-sync", `${PRD}x`],
     set: (f) => {
       local(f, "a.txt", "mine\n");
@@ -172,6 +258,7 @@ const DEV_SYNC = [
   }),
   devSync({
     name: "a conflict",
+    want: { code: 1, trunk: "unchanged" },
     args: ["dev-sync"],
     set: (f) => {
       local(f, "b.txt", "mine\n");
@@ -180,6 +267,7 @@ const DEV_SYNC = [
   }),
   devSync({
     name: "an uncommitted change the update touches",
+    want: { code: 1, trunk: "unchanged" },
     args: ["dev-sync"],
     set: (f) => {
       remote(f, "b.txt", "feat: remote");
@@ -188,6 +276,7 @@ const DEV_SYNC = [
   }),
   devSync({
     name: "an .nvmrc naming a Node not installed",
+    want: FROM_ORIGIN,
     args: ["dev-sync"],
     set: (f) => {
       nvmrc("19")(f);
@@ -196,16 +285,49 @@ const DEV_SYNC = [
   }),
 ];
 
-describe("the record of serve and dev-sync", () => {
-  it("each starts and prints as the record says, through both doors", async () => {
-    /** @type {[string, Case][]} */
-    const cases = [
-      ...SERVE.map((c) => /** @type {[string, Case]} */ (["serve", c])),
-      ...DEV_SYNC.map((c) => /** @type {[string, Case]} */ (["dev-sync", c])),
-    ];
-    const { blocks, differ } = await record(cases);
+/** A path under <root>/repo as a want names it ("" the repo itself). */
+const inRepo = (/** @type {string} */ p) => p.replace(/^<root>\/repo\/?/, "");
+
+/** Checks one run SEEN of case C against its want. */
+function check(/** @type {CheckoutCase} */ c, /** @type {Seen} */ seen) {
+  const w = c.want;
+  const at = `${c.name}: `;
+  expect(seen.code, `${at}exit code (stderr: ${seen.err})`).toBe(w.code);
+  const all = [...seen.started, ...seen.logged];
+  expect(
+    all.map((s) => s.file),
+    `${at}the hooks started`,
+  ).toEqual([
+    ...(w.serve ? ["tools/serve.sh"] : []),
+    ...(w.behind !== undefined ? ["tools/migrations.sh"] : []),
+  ]);
+  if (w.serve) expect(seen.started[0].args, `${at}serve's arguments`).toEqual(w.serve);
+  if (w.behind !== undefined)
+    expect(
+      seen.logged.map((s) => s.args.map(inRepo)),
+      `${at}behind`,
+    ).toEqual([[w.behind]]);
+  const env = { RISA_MAIN: "<root>/repo", ...w.env };
+  for (const s of all) {
+    expect([s.pwd, s.cdpath, s.first], `${at}${s.file}: folder, CDPATH, PATH`).toEqual([
+      "<root>/repo",
+      false,
+      "",
+    ]);
+    for (const [k, v] of Object.entries(env)) expect(s.env[k], `${at}${s.file}: ${k}`).toBe(v);
+  }
+  if (w.served) expect(JSON.parse(seen.after), `${at}served`).toEqual(w.served);
+  if (w.trunk) expect(JSON.parse(seen.after), `${at}the trunk`).toEqual(w.trunk);
+}
+
+describe("what serve and dev-sync start and do", () => {
+  it("each case does what it should, the same through both doors", async () => {
+    const cases = [...SERVE, ...DEV_SYNC];
+    const { seen, differ } = await runs(
+      cases.map((c, i) => /** @type {[string, Case]} */ ([i < SERVE.length ? "serve" : "dev-sync", c])),
+    );
     expect(differ).toEqual([]);
-    await expect(blocks.join("\n")).toMatchFileSnapshot(GOLDEN);
+    cases.forEach((c, i) => check(c, seen[i]));
   }, 150_000);
 });
 

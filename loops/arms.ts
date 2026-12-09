@@ -7,8 +7,9 @@
 // the glue modules share (the environment handed on, the refusals, the program starts, the
 // children) are in arms-base.ts.
 //
-// The records (loops/arms-starts.test.mjs and loops/arms-logic.test.mjs, their golden files
-// under sample-project/) hold what each starts and prints to what the bash arm did.
+// loops/arms-starts.test.mjs holds what each starts (the program, its arguments, folder and
+// variables) to the bash arm's rules; loops/arms-logic.test.mjs holds what start, status-watch,
+// tier and test-db start and run, as data.
 //
 // Run as a file, `node loops/arms.ts status-watch-loop <seconds> <command>` is status-watch's
 // loop, started by its function in a process of its own, so a signal can end it at once.

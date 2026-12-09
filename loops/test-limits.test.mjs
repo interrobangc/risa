@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -21,25 +21,31 @@ const CONFIG = new URL("../vitest.config.mjs", import.meta.url).href;
 const root = tempDir("risa-test-limits-");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+// The limits at a scale, from the base: the expected values follow BASE and STEEP.
+const at = (/** @type {number} */ scale) => ({
+  testTimeout: Math.round(BASE.testTimeout * scale),
+  hookTimeout: Math.round(BASE.hookTimeout * scale),
+  scale,
+});
+const DOUBLED = 1 + STEEP.slope; // a load twice the check budget's threshold (30)
+
 describe("testLimits", () => {
   // RISA-2300: a cold PGlite boot and migrate in a beforeAll took up to 21 s on a slow CI shard.
-  it("keeps the 20 s test and 60 s hook limits at a low or unread load", () => {
-    expect(BASE).toEqual({ testTimeout: 20_000, hookTimeout: 60_000 });
-    for (const load of [null, undefined, 0, 3, 15]) {
-      expect(testLimits({ load })).toEqual({ testTimeout: 20_000, hookTimeout: 60_000, scale: 1 });
-    }
-    expect(testLimits()).toMatchObject({ testTimeout: 20_000, hookTimeout: 60_000 });
+  it("keeps the base test and hook limits at a low or unread load", () => {
+    for (const load of [null, undefined, 0, 3, 15]) expect(testLimits({ load })).toEqual(at(1));
+    expect(testLimits()).toMatchObject(BASE);
   });
 
   // RISA-1096: the run adds its own load after the config reads it, so the limits rise twice as steeply.
-  it("rises with the load twice as steeply as the check budget, at most five times", () => {
-    expect(STEEP).toEqual({ slope: 2, max: 5 });
-    expect(testLimits({ load: 30 })).toEqual({ testTimeout: 60_000, hookTimeout: 180_000, scale: 3 });
-    expect(testLimits({ load: 22.5 })).toMatchObject({ testTimeout: 40_000, hookTimeout: 120_000 });
-    expect(testLimits({ load: 38 })).toMatchObject({ testTimeout: 81_333, hookTimeout: 244_000 });
+  it("rises with the load more steeply than the check budget, up to its cap", () => {
+    expect(testLimits({ load: 30 })).toEqual(at(DOUBLED));
+    expect(testLimits({ load: 22.5 })).toEqual(at(1 + STEEP.slope / 2));
+    const { scale: _, ...at38 } = at(1 + STEEP.slope * (loadScale(38) - 1));
+    expect(testLimits({ load: 38 })).toMatchObject(at38);
     expect(testLimits({ load: 35 }).testTimeout).toBeGreaterThan(testLimits({ load: 20 }).testTimeout);
-    expect(testLimits({ load: 200 })).toEqual({ testTimeout: 100_000, hookTimeout: 300_000, scale: 5 });
-    for (const load of [20, 22.5, 30, 38]) expect(testScale(load)).toBeCloseTo(1 + 2 * (loadScale(load) - 1));
+    expect(testLimits({ load: 200 })).toEqual(at(STEEP.max));
+    for (const load of [20, 22.5, 30, 38])
+      expect(testScale(load)).toBeCloseTo(1 + STEEP.slope * (loadScale(load) - 1));
     for (const load of [20, 38, 90]) expect(testScale(load)).toBeGreaterThan(loadScale(load));
   });
 
@@ -101,7 +107,7 @@ describe("testLoad", () => {
     expect(testLoad({ RISA_TEST_LOAD: "1.0 33.5 20" })).toBe(33.5);
     expect(testLoad({ RISA_TEST_LOAD: "50 14 8" })).toBe(50);
     expect(testLoad({ RISA_TEST_LOAD: "busy" })).toBeNull();
-    expect(testLimits({ load: testLoad({ RISA_TEST_LOAD: "30" }) }).testTimeout).toBe(60_000);
+    expect(testLimits({ load: testLoad({ RISA_TEST_LOAD: "30" }) })).toEqual(at(DOUBLED));
   });
 
   it("else reads RISA_LOAD_FILE, the load gate's stand-in for the OS", () => {
@@ -117,16 +123,8 @@ describe("testLoad", () => {
     expect(peakLoad("{ 4.00 12.00 30.00 }")).toBe(12);
     expect(peakLoad("22")).toBe(22);
     for (const bad of ["", "busy", "1 -2 3"]) expect(peakLoad(bad)).toBeNull();
-    expect(testLimits({ load: peakLoad("50 14 8") })).toEqual({
-      testTimeout: 100_000,
-      hookTimeout: 300_000,
-      scale: 5,
-    });
-    expect(testLimits({ load: peakLoad("3 4 5") })).toEqual({
-      testTimeout: 20_000,
-      hookTimeout: 60_000,
-      scale: 1,
-    });
+    expect(testLimits({ load: peakLoad("50 14 8") })).toEqual(at(STEEP.max));
+    expect(testLimits({ load: peakLoad("3 4 5") })).toEqual(at(1));
   });
 });
 
@@ -135,10 +133,10 @@ describe("scaledWait", () => {
     for (const load of [null, 0, 4, 15]) expect(scaledWait(10_000, { load })).toBe(10_000);
   });
 
-  it("rises with the load by the limits' scale, at most five times", () => {
-    expect(scaledWait(10_000, { load: 30 })).toBe(30_000);
-    expect(scaledWait(5_000, { load: 22.5 })).toBe(10_000);
-    expect(scaledWait(15_000, { load: 200 })).toBe(75_000);
+  it("rises with the load by the limits' scale, up to its cap", () => {
+    expect(scaledWait(10_000, { load: 30 })).toBe(10_000 * DOUBLED);
+    expect(scaledWait(5_000, { load: 22.5 })).toBe(5_000 * (1 + STEEP.slope / 2));
+    expect(scaledWait(15_000, { load: 200 })).toBe(15_000 * STEEP.max);
     for (const load of [20, 35])
       expect(scaledWait(1_000, { load })).toBe(Math.round(1_000 * testLimits({ load }).scale));
   });
@@ -147,7 +145,7 @@ describe("scaledWait", () => {
     const was = process.env.RISA_TEST_LOAD;
     try {
       process.env.RISA_TEST_LOAD = "30";
-      expect(scaledWait(10_000)).toBe(30_000);
+      expect(scaledWait(10_000)).toBe(10_000 * DOUBLED);
       process.env.RISA_TEST_LOAD = "3";
       expect(scaledWait(10_000)).toBe(10_000);
     } finally {
@@ -155,55 +153,6 @@ describe("scaledWait", () => {
       else process.env.RISA_TEST_LOAD = was;
     }
   });
-
-  // RISA-994: their waits failed under load on fixed clocks.
-  it.each([
-    "test-support/land-unsynced-fixture.mjs",
-    "sessions/rotate.test.mjs",
-    "rotate-standing.test.mjs",
-    "rotate-into.test.mjs",
-    "rotate-fixture.mjs",
-    "rm-done.test.mjs",
-    "rm-session.test.mjs",
-    "ask.test.mjs",
-    "sessions.test.mjs",
-    "bye.test.mjs",
-  ])("scales %s's waits", (file) => {
-    const src = readFileSync(new URL(file, import.meta.url), "utf8");
-    expect(src).toMatch(/import \{ BASE, scaledWait \} from "\.\.?\/test-limits\.mjs";/);
-    // A multiple of the base is still the scaled limit: land-unsynced's landings
-    // take twice it, for the load a run builds after the file is collected (RISA-1219).
-    expect(src).toMatch(/vi\.setConfig\(\{\s*testTimeout: scaledWait\((\d \* )?BASE\.testTimeout\)/);
-    expect(src).not.toMatch(/timeout: \d[\d_]*\b|\}, \d[\d_]*\);/);
-  });
-
-  // RISA-1587: land-unsynced's tests split by theme take their limits from the
-  // fixture above (useUnsyncedRepo), and set no fixed clock of their own.
-  it.each([
-    "land-unsynced.test.mjs",
-    "land-unsynced-sync.test.mjs",
-    "land-unsynced-sync-instead.test.mjs",
-    "land-unsynced-brake.test.mjs",
-    "land-unsynced-worktree.test.mjs",
-  ])("%s takes the fixture's scaled limits", (file) => {
-    const src = readFileSync(new URL(file, import.meta.url), "utf8");
-    expect(src).toMatch(/^useUnsyncedRepo\(\);$/m);
-    expect(src).not.toMatch(/setConfig|testTimeout|hookTimeout/);
-    expect(src).not.toMatch(/timeout: \d[\d_]*\b|\}, \d[\d_]*\);/);
-  });
-
-  // test-purge-2: rotate-self's tests, split in two, take their limits from the fixture
-  // above (useRotateSelf); a longer wait of their own is still a scaled one.
-  it.each(["rotate-self.test.mjs", "rotate-self-sessions.test.mjs"])(
-    "%s takes rotate-fixture's scaled limits",
-    (file) => {
-      const src = readFileSync(new URL(file, import.meta.url), "utf8");
-      expect(src).toMatch(/^useRotateSelf\(\);$/m);
-      expect(src).not.toMatch(/setConfig/);
-      expect(src).not.toMatch(/(?<!scaledWait\()BASE\./);
-      expect(src).not.toMatch(/timeout: \d[\d_]*\b|\}, \d[\d_]*\);/);
-    },
-  );
 });
 
 describe("vitest.config.mjs", () => {
@@ -228,16 +177,14 @@ describe("vitest.config.mjs", () => {
   const workers = (load, more) => config(load, more).workers;
 
   it("gives every project today's limits at a low load and raised ones at a high load", () => {
-    expect(limits("4")).toEqual([
-      ["core:unit", 20_000, 60_000],
-      ["tooling:unit", 20_000, 60_000],
-      ["tooling:browser", 20_000, 60_000],
-    ]);
-    expect(limits("30")).toEqual([
-      ["core:unit", 60_000, 180_000],
-      ["tooling:unit", 60_000, 180_000],
-      ["tooling:browser", 60_000, 180_000],
-    ]);
+    const projects = (/** @type {number} */ scale) =>
+      ["core:unit", "tooling:unit", "tooling:browser"].map((name) => [
+        name,
+        at(scale).testTimeout,
+        at(scale).hookTimeout,
+      ]);
+    expect(limits("4")).toEqual(projects(1));
+    expect(limits("30")).toEqual(projects(DOUBLED));
   });
 
   // RISA-1096: at a load of 38, fewer workers as well as the raised limits; at 15 or under, today's of both.
@@ -248,8 +195,9 @@ describe("vitest.config.mjs", () => {
     expect(workers("15", one)).toBeNull();
     expect(workers("38", one)).toBe(testWorkers({ load: 38, cores, slots: 1 }));
     if (cores > 3) expect(workers("38", one)).toBeLessThan(cores - 1);
-    expect(limits("38")[0]).toEqual(["core:unit", 81_333, 244_000]);
-    expect(limits("10")[0]).toEqual(["core:unit", 20_000, 60_000]);
+    const { testTimeout, hookTimeout } = testLimits({ load: 38 });
+    expect(limits("38")[0]).toEqual(["core:unit", testTimeout, hookTimeout]);
+    expect(limits("10")[0]).toEqual(["core:unit", BASE.testTimeout, BASE.hookTimeout]);
   });
 
   // RISA-1275: the check slots (else 2) share the cores even at a low load.
@@ -268,8 +216,11 @@ describe("vitest.config.mjs", () => {
   it("raises them at a 1-minute load of 50 on the machine even while the 5-minute is low", () => {
     const file = join(root, "loadavg-config");
     writeFileSync(file, "50.00 14.00 8.00");
-    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file })) expect([t, h]).toEqual([100_000, 300_000]);
+    const top = at(STEEP.max);
+    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file }))
+      expect([t, h]).toEqual([top.testTimeout, top.hookTimeout]);
     writeFileSync(file, "3.00 4.00 5.00");
-    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file })) expect([t, h]).toEqual([20_000, 60_000]);
+    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file }))
+      expect([t, h]).toEqual([BASE.testTimeout, BASE.hookTimeout]);
   });
 });

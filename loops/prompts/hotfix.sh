@@ -9,6 +9,7 @@ fix=${3:-}
 by=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-$topic" by 2>/dev/null) || by=""
 close_line=""
 if [[ -z $by || $by == user ]]; then
+  section ask-first
   ask_line="- **Ask the user before every step that takes time or changes shared state**, unless they say not to: a long test (\`$check_cmd\`, \`$prd_cmd check\`, component tests, any browser check, \`$prd_cmd stack up\`), committing, \`$prd_cmd sync\`, landing and \`$prd_cmd rm\`. Say what you'll run and why, and wait. Reads, edits, a typecheck and one unit-test file need no ask.
 - Talk a judgement call through first (your handbook), never with numbered question lists. Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so and stop.
 - **Run it through on the user's word** (\"run it through\" or the like): from then on commit, check, land and remove it yourself, asking no one first, picking \`--local\` or \`--pr\` by your handbook's run-through rule, their word standing as the answer to \"PR or local?\"; \`--force\` and \`--no-review\` stay on their word. Process, implementation and bug-fix questions then go to the coordinator (\`--to coordinator\`), or to the user while \`$prd_cmd coordinator\` prints \`coordinator: none\`; design questions go to the user.
@@ -17,7 +18,9 @@ $ask_format_rule"
   start_line="Start by reading the code the fix touches and summarising what's there for the user."
   land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), step by step on the user's word: commit only when they ask, and at the landing ask them **\"PR or local?\"**."
 else
+  section run-through
   if [[ $by == orchestrator ]]; then
+    section to-orchestrator
     asker="the orchestrator that started it (\`$prd_cmd message $project_name --to prd-<its topic> \"<text>\"\`), else the coordinator (\`--to coordinator\`)" told="that orchestrator"
   else
     asker="the coordinator (\`--to coordinator\`)" told="the coordinator"
@@ -27,6 +30,7 @@ else
   # Its item (its record's, prd.sh hotfix: --item or filed for it, RISA-2156): the
   # coordinator's urgent ship finds the fix by the id in a subject.
   item=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-$topic" item 2>/dev/null) || item=""
+  [[ -z $item ]] || section item
   [[ -z $item ]] || ask_line+="
 - **Cite $item in every commit subject** (\` ($item)\` at its end), and in a landing's \`-m\` if you give one: it is this hotfix's urgent item, and a ship for it finds the fix by that id."
   settled="you settle on"
@@ -34,6 +38,7 @@ else
   land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), through to the end: at the landing, pick \`--local\` or \`--pr\` yourself by its run-through rule."
   # It ends itself (RISA-2167): the user ends theirs; no one else does. Its own rm
   # takes its record and mailbox (RISA-2841), so no go could reach it after one.
+  section close
   close_line="
 - **Once your \`$prd_cmd rm\` has removed this hotfix**, run \`$prd_cmd bye\` at once, checking in with no one: the removal took your mailbox, so no go would come.
 - **Done without a removal** (nothing to fix), check in with $told, and on its go run \`$prd_cmd bye\`."
@@ -42,9 +47,12 @@ fi
 # the generic path's landing rule (RISA-1728): the prompt carries it then.
 replaced_line=""
 if config_get roles.hotfix.replacement >/dev/null 2>&1; then
+  section replaced
   replaced_line="
 - Your project's hotfix handbook replaces the generic one, so its landing rule is here: ask-first asks the user **\"PR or local?\"**; run-through picks \`--local\` for a docs or tooling-only fix, or a one-file fix with green CI, and \`--pr\` for anything else. A PR gets Codex's review before \`$prd_cmd land $hotfix_prefix$topic --pr\`. Then \`$backlog_cmd done <id>\` for its item, if it has one, and \`$prd_cmd rm hotfix-$topic\`."
 fi
+prefs_section
+[[ -z $fix ]] || section fix
 cat <<EOF
 You are the hotfix agent for "$topic": one contained fix, outside the PRD flow, that lands straight in $trunk.
 

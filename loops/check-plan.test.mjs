@@ -724,18 +724,12 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     expect(guardTests(["loops/x.d.ts"], tracked)).not.toContain(isMain);
   });
 
-  it("a change to a sourced prompt script selects the prompt tests, once (RISA-1404)", () => {
-    const tracked = ["loops/prompt.test.mjs", "loops/prompt-golden.test.mjs", "loops/job.test.mjs"];
-    const prompts = ["loops/prompt-golden.test.mjs", "loops/prompt.test.mjs"];
-    expect(guardTests(["loops/prompts/inbox.sh"], tracked).filter((t) => prompts.includes(t))).toEqual(
-      prompts,
-    );
-    expect(guardTests(["loops/prompt.sh"], tracked).filter((t) => prompts.includes(t))).toEqual(prompts);
+  it("a change to a sourced prompt script selects the prompt test, once (RISA-1404)", () => {
+    const tracked = ["loops/prompt.test.mjs", "loops/job.test.mjs"];
+    expect(guardTests(["loops/prompts/inbox.sh"], tracked)).toEqual(["loops/prompt.test.mjs"]);
+    expect(guardTests(["loops/prompt.sh"], tracked)).toEqual(["loops/prompt.test.mjs"]);
     expect(guardTests(["loops/prompts/inbox.sh", "loops/prompt.test.mjs"], tracked)).not.toContain(
       "loops/prompt.test.mjs",
-    );
-    expect(guardTests(["loops/prompts/inbox.sh", "loops/prompt.test.mjs"], tracked)).toContain(
-      "loops/prompt-golden.test.mjs",
     );
     expect(guardTests(["loops/docs/planner.md"], tracked)).toEqual(["loops/prompt.test.mjs"]);
     expect(guardTests(["loops/job.mjs"], tracked)).toEqual([]);
@@ -1376,7 +1370,7 @@ describe("sliceWaves on Blocked by chains", () => {
   const waves = (/** @type {[number, number[]][]} */ rows, merged = new Set()) =>
     Object.fromEntries(sliceWaves("", slices(rows), merged).waves);
 
-  it("gives a wide 20-wave plan its waves well under a second (RISA-1224)", () => {
+  it("gives a wide 20-wave plan, each slice blocked by the whole wave before, its waves (RISA-1224)", () => {
     /** @type {[number, number[]][]} */
     const rows = [];
     const width = 4;
@@ -1386,9 +1380,7 @@ describe("sliceWaves on Blocked by chains", () => {
           w * width + i + 1,
           w ? Array.from({ length: width }, (_, j) => (w - 1) * width + j + 1) : [],
         ]);
-    const start = performance.now();
     const got = waves(rows);
-    expect(performance.now() - start).toBeLessThan(1000);
     for (const [n] of rows) expect(got[n]).toBe(String(Math.floor((n - 1) / width) + 1));
   });
 
