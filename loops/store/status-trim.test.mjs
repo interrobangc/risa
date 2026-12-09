@@ -152,6 +152,16 @@ describe("trimStatus on a fixes plan", () => {
     expect(nextSlice("# P\n", "")).toBe(1);
   });
 
+  it("takes no fenced heading as a slice, numbering or cutting (RISA-2919)", () => {
+    const fence = "````\n```\n## Slice 40: example\n````";
+    expect(nextSlice(`# P\n\n## Slice 2: A\n\n${fence}\n`)).toBe(3);
+    const plan = `# P\n\n## Status\n\n| Slice | State |\n| - | - |\n\n## Notes\n\n${fence}\n\n## Slice 2: A\n`;
+    const history = "# H\n\n| Slice | State |\n| - | - |\n| 2 | merged |\n| 40 | merged |\n";
+    const cut = trimStatus(plan, { topic: "fixes-s", historyText: history });
+    expect(cut.slices).toBe(1);
+    expect(cut.plan).toContain(fence);
+  });
+
   it("puts a second trim's section above the first", () => {
     LANDED.add("cccc3333");
     try {

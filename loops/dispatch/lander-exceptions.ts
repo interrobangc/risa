@@ -34,15 +34,9 @@ export const EXCEPTIONS: Record<
 > = Object.freeze({
   "red-check": {
     name: "red-check",
-    raised: "the check exits non-zero, not 125",
+    raised: "the check exits non-zero",
     before: "nothing",
     brief: `The slice's check failed at its head. Read the digest in the state, fix the slice in its worktree or send it back with the reason. ${END}`,
-  },
-  "time-gate": {
-    name: "time-gate",
-    raised: "the check exits 125",
-    before: "nothing",
-    brief: `The slice's check stopped at its time gate (exit 125). Decide whether the slice runs again, is sent back or dropped. ${END}`,
   },
   stalled: {
     name: "stalled",

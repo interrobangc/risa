@@ -2,15 +2,17 @@
 // project config into one text: what the sample's prompt golden holds. A throwaway
 // repo on the config (sample-project/repo.mjs's makeRepo), with the plans the cases read,
 // runs each case and the outputs are joined, each under its `===== <args> (exit n)`
-// line. The temp root, the test's pid and this tool's install (where the copied
+// line. A render is the prompt alone: stdout. What a case writes to stderr (a usage
+// error, a notice like slice.sh's on the throwaway repo's missing backlog/) is kept
+// apart, in renderSections' stderr (RISA-2934). The temp root, the test's pid and this tool's install (where the copied
 // scripts' store CLI runs from: RISA_TOOL_DIR, never the throwaway repo, which has
 // no backlog/) are written as `<root>`, `<pid>` and `<risa>`. The shells' HOME is
 // `<root>/home`, empty, never the caller's.
 //
 //   renderPrompts(config, { cases, env })   the config's path → the rendered text:
 //     CASES, else the ones given; ENV added to the shells' (RISA_INBOX_STORE…)
-//   renderSections(config, { cases, env })   each case's { text, sections }: its
-//     part of that text, and the names of the blocks the prompt chose, in order
+//   renderSections(config, { cases, env })   each case's { text, stderr, sections }:
+//     its part of that text, its stderr (normalized as the text is), and the names of the blocks the prompt chose, in order
 //     (prompts/shared.sh's section, through RISA_PROMPT_SECTIONS; RISA-2879), so a
 //     test checks a prompt's structure, never its wording
 //
@@ -131,10 +133,10 @@ export function renderPrompts(config, opts = {}) {
 }
 
 /**
- * Each case's text and the sections its prompt chose, in order, on the config at `config`.
+ * Each case's text, its stderr apart, and the sections its prompt chose, in order, on the config at `config`.
  * @param {string} config the config's path
  * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} [opts]
- * @returns {{ text: string, sections: string[] }[]}
+ * @returns {{ text: string, stderr: string, sections: string[] }[]}
  */
 export function renderSections(config, opts = {}) {
   return renderCases(config, opts, true);
@@ -144,7 +146,7 @@ export function renderSections(config, opts = {}) {
  * @param {string} config
  * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} opts
  * @param {boolean} withSections whether the shells get RISA_PROMPT_SECTIONS
- * @returns {{ text: string, sections: string[] }[]}
+ * @returns {{ text: string, stderr: string, sections: string[] }[]}
  */
 function renderCases(config, { cases = CASES, env: extra = {} }, withSections) {
   // Tagged with this pid as test-temp.mjs names its dirs: one a killed render leaves is swept.
@@ -209,11 +211,11 @@ function renderCases(config, { cases = CASES, env: extra = {} }, withSections) {
             .replaceAll(TOOL_DIR, "<risa>")
             .replaceAll(`pid ${process.pid})`, "pid <pid>)");
         const label = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
-        const text = `===== ${label} (exit ${r.status})\n${norm(r.stdout)}----- stderr\n${norm(r.stderr)}`;
+        const text = `===== ${label} (exit ${r.status})\n${norm(r.stdout)}`;
         const sections = existsSync(sectionsFile)
           ? readFileSync(sectionsFile, "utf8").split("\n").filter(Boolean)
           : [];
-        return { text, sections };
+        return { text, stderr: norm(r.stderr), sections };
       } finally {
         rmSync(lock, { force: true });
       }

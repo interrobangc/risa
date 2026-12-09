@@ -138,3 +138,21 @@ describe("the sections a prompt chose (RISA-2879)", () => {
     expect([plain, auto, tidy].map((c) => c.text).join("")).toBe(renderPrompts(SAMPLE_CONFIG, { cases }));
   }, 30_000);
 });
+
+describe("a render is the prompt alone, its stderr apart (RISA-2934)", () => {
+  it("keeps a slice render's stderr out of its text, and returns a case's stderr separately", () => {
+    const cases = [
+      ["slice", "T", "1"],
+      ["slice", "T", "1", "--bogus"],
+    ];
+    const [slice, bogus] = renderSections(SAMPLE_CONFIG, { cases });
+    expect(slice.text).toMatch(/^===== slice T 1 \(exit 0\)\n/);
+    expect(slice.text).not.toContain("----- stderr");
+    expect(slice.text).not.toContain(slice.stderr.trim() || "\0");
+    expect(typeof slice.stderr).toBe("string");
+    expect(bogus.text).toMatch(/^===== slice T 1 --bogus \(exit [1-9]\d*\)\n/);
+    expect(bogus.stderr).not.toBe("");
+    expect(bogus.text).not.toContain(bogus.stderr.trim());
+    expect([slice, bogus].map((c) => c.text).join("")).toBe(renderPrompts(SAMPLE_CONFIG, { cases }));
+  }, 30_000);
+});

@@ -57,6 +57,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
+import { headingsOf } from "../doc.mjs";
 import { docBudgetHook } from "../hooks.mjs";
 import { loadPrettier } from "../check-plan-format.mjs";
 
@@ -84,14 +85,13 @@ export function cutSliceSections(
   const sections: { n: number; text: string }[] = [];
   const kept = [];
   let cur: { n: number; lines: string[] } | null = null;
-  let fence = false;
+  const heads = headingsOf(lines);
   const close = () => {
     if (cur) sections.push({ n: cur.n, text: cur.lines.join("\n").trimEnd() });
     cur = null;
   };
-  for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    else if (!fence && /^## /.test(line)) {
+  for (const [i, line] of lines.entries()) {
+    if (heads[i] && /^## /.test(line)) {
       close();
       const m = SLICE_SECTION.exec(line);
       if (m && goes(Number(m[1]))) cur = { n: Number(m[1]), lines: [] };
@@ -168,8 +168,10 @@ const firstSha = (cell: string) => /\b[0-9a-f]{4,40}\b/.exec(cell)?.[0] ?? null;
 function sliceNumbers(text: string, rowsOnly = false) {
   const out = [];
   let inTable = false;
-  for (const line of text.split("\n")) {
-    const h = SLICE_HEADING.exec(line);
+  const lines = text.split("\n");
+  const heads = headingsOf(lines);
+  for (const [i, line] of lines.entries()) {
+    const h = heads[i] && SLICE_HEADING.exec(line);
     if (h && !rowsOnly) out.push(Number(h[1]));
     if (!line.trim().startsWith("|")) {
       inTable = false;
@@ -191,7 +193,10 @@ export function nextSlice(planText: string, historyText = "") {
 function wavesOf(planText: string) {
   const map = new Map<number | null, number>();
   let wave = null;
-  for (const line of planText.split("\n")) {
+  const lines = planText.split("\n");
+  const heads = headingsOf(lines);
+  for (const [i, line] of lines.entries()) {
+    if (!heads[i]) continue;
     const w = WAVE_HEADING.exec(line);
     if (w) wave = Number(w[1]);
     else if (/^##\s/.test(line) && !SLICE_HEADING.test(line)) wave = null;

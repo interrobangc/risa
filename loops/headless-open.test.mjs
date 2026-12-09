@@ -158,6 +158,7 @@ const LOOPS_COPY = {
     "loops/machine.mjs",
     "loops/open-session.mjs",
     "loops/sessions/planner-model.ts",
+    "loops/message-pickup.mjs",
   ],
   extra: [
     "lib.sh",
