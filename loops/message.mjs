@@ -117,6 +117,7 @@
 // so an ended session's background wait never polls on nor takes mail (RISA-2744); a record
 // it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803).
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
@@ -128,8 +129,8 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { MARKER_FILE, backendIn, defaultHub, defaultLog, viaHub } from "./live-backend.mjs";
-import { MachineConfigError } from "./machine.mjs";
+import { MARKER_FILE, backendIn, defaultHub, defaultLog, hubEnv, viaHub } from "./live-backend.mjs";
+import { HUB_VAR, MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
   MessageError,
@@ -179,8 +180,8 @@ export const POLL_MS = 1000;
 export const WATCH_POLL_MS = 15_000;
 
 /**
- * @typedef {{ name: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
- *   machine config peer by its store name, with whether its config has `inbox` and
+ * @typedef {{ name: string, configName?: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
+ *   machine config peer by its store name (and its config's name), with whether its config has `inbox` and
  *   whether its main checkout has a backlog session record (live or ended)
  * @typedef {{ main: string, backlog: boolean }} RouteOwn this checkout: its main, and
  *   whether that has a backlog session record (live or ended)
@@ -312,6 +313,7 @@ export function gather(main, env, { fetch = true } = {}) {
   const store = repo ? storeFor(repo, { env }) : null;
   const peers = repoPeers(main, env).map((p) => ({
     name: p.name,
+    configName: p.configName,
     main: p.main,
     inbox: p.store,
     backlog: hasBacklog(p.main),
@@ -532,7 +534,9 @@ function backlogOwned(sessions, env) {
  * none while the last copies already send it to the hub, RISA-2598); unreadable, it isn't the hub.
  * @param {string} project @param {Route} route
  * @param {ReturnType<typeof gather>} facts @param {Record<string, string | undefined>} env
- * @returns {{ hub: boolean, unread: string | null }}
+ * `repo`: the recipient's own inbox store when it is another than FACTS.store (the one its
+ * queue file is read from: RISA-3039).
+ * @returns {{ hub: boolean, unread: string | null, repo?: string }}
  */
 function readsHub(project, route, facts, env) {
   const no = { hub: false, unread: null };
@@ -552,17 +556,17 @@ function readsHub(project, route, facts, env) {
   if (inbox.repo === facts.store?.repo) return { hub: facts.messagesOnHub, unread: null };
   try {
     const marker = storeFor(inbox.repo, { env }).read(MARKER_FILE, { fetch: facts.fetched, strict: true });
-    return { hub: backendIn(marker, "messages") === "hub", unread: null };
+    return { hub: backendIn(marker, "messages") === "hub", unread: null, repo: inbox.repo };
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;
-    return { hub: false, unread: `${project}'s inbox store can't be read (${e.message})` };
+    return { hub: false, unread: `${project}'s inbox store can't be read (${e.message})`, repo: inbox.repo };
   }
 }
 
 /**
  * Sends TEXT to PROJECT; returns the one line saying where it went. Throws a
- * MessageError when refused. PROJECT may be this project's config name: it is sent as its
- * store name (RISA-1815). TO (`--to`; checkTo) addresses a session in it, kept as the
+ * MessageError when refused. PROJECT may be this project's or a machine-config peer's config
+ * name: it is sent as that project's store name (RISA-1815, RISA-2429; storeNameFor). TO (`--to`; checkTo) addresses a session in it, kept as the
  * record's `session`: locally filed by addressedBox, by the store or the outbox carried
  * for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
  * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. With `messages` on the hub
@@ -589,8 +593,11 @@ export function send({
 }) {
   if (resolve && to?.startsWith(ORCHESTRATOR)) to = `prd-${to.slice(ORCHESTRATOR.length)}`;
   if (to != null) checkTo(to);
-  const { facts, project, route, hubBound, unread } = sendFacts(main, named, env);
+  const { facts, project, route, hubBound, unread, repo } = sendFacts(main, named, env);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
+  // A store route to a recipient whose own store can't be read: neither the hub nor its queue
+  // file can be told, and the sender's store is one it never reads (RISA-3039).
+  if (unread && route.kind === "store") throw new MessageError(`not sent: ${unread}`);
   if (unread) (hubOpts.log ?? defaultLog)(`${unread}: sent without the hub`);
   if (resolve && to != null && route.kind === "local")
     to = resolveTo(to, {
@@ -654,12 +661,12 @@ export function send({
     ...(to != null ? { session: to } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
   };
-  /** @type {NonNullable<typeof facts.store>} */ (facts.store).write(
-    file,
-    (t) => appendQueue(t, message, file),
-    `message: ${facts.self} to ${project}`,
-  );
-  return `sent to ${project} through the inbox store (home: ${route.home ?? "no home yet"})`;
+  // Its own inbox store's queue file when that is another store (RISA-3039): the one its
+  // pickup reads, never the sender's.
+  const store = repo ? storeFor(repo, { env }) : /** @type {NonNullable<typeof facts.store>} */ (facts.store);
+  store.write(file, (t) => appendQueue(t, message, file), `message: ${facts.self} to ${project}`);
+  const where = repo ? `${project}'s inbox store` : "the inbox store";
+  return `sent to ${project} through ${where} (home: ${route.home ?? "no home yet"})`;
 }
 
 /**
@@ -673,21 +680,80 @@ export function send({
  */
 function sendFacts(main, named, env) {
   const decide = (/** @type {ReturnType<typeof gather>} */ facts) => {
-    const project = named === facts.configName ? facts.self : named;
+    const project = storeNameFor(named, facts);
     const route = routeFor(project, facts);
-    const { hub, unread } = readsHub(project, route, facts, env);
-    return { facts, project, route, hubBound: hub, unread };
+    const { hub, unread, repo = null } = readsHub(project, route, facts, env);
+    return { facts, project, route, hubBound: hub, unread, repo };
   };
   const cached = decide(gather(main, env, { fetch: false }));
   return cached.hubBound ? cached : decide(refetched(cached.facts));
 }
 
-/** The marker beside the machine key: the public key the hub was last seen to hold. @param {string} path */
+/**
+ * The store name NAMED reaches (RISA-2429): a store name as itself; this project's or a
+ * machine-config peer's config name as that project's store name, so a send by either name
+ * lands in one place. @param {string} named
+ * @param {{ self: string, configName: string, peers: { name: string, configName?: string }[] }} facts
+ */
+export function storeNameFor(named, { self, configName, peers }) {
+  if (named === self || peers.some((p) => p.name === named)) return named;
+  if (named === configName) return self;
+  return peers.find((p) => p.configName === named)?.name ?? named;
+}
+
+/** The marker beside the machine key: what the hub was last seen to hold. @param {string} path */
 const publishedMarker = (path) => `${path}.published`;
 
 /**
- * Publishes KEY's public key for MACHINE to the hub once (keys.publish; the marker file
- * beside the key records it). The hub down: not marked, so a later send publishes it. A
+ * How long a publish vouches for the hub still holding the key, in ms: a hub rebuilt at the
+ * same URL, or a `risa db keys --replace`, is seen by the first signed send past it (well under
+ * the pickup's KEY_WAIT_MS, so a row sent before that republish still waits for its key).
+ */
+export const PUBLISH_CHECK_MS = 60 * 60_000;
+
+/** TEXT's fingerprint: the first 16 hex of its SHA-256 (the hub URL carries its password). @param {string} text */
+const fingerprint = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+/**
+ * What a publish vouches for (RISA-2434): the hub (its URL's fingerprint), the machine's name and the key's
+ * fingerprint, so a changed hub, a renamed machine or a new key republishes.
+ * @param {{ publicKey: string }} key @param {string} machine @param {Record<string, string | undefined>} env
+ */
+const publishedFor = (key, machine, env) => ({
+  hub: fingerprint(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? ""),
+  machine,
+  key: fingerprint(key.publicKey),
+});
+
+/**
+ * Whether MARKER's text vouches for WANT at NOW: the same hub, machine and key, published
+ * under PUBLISH_CHECK_MS ago. An unreadable or old-form marker (the bare key) vouches for nothing.
+ * @param {string | null} text @param {ReturnType<typeof publishedFor>} want @param {number} now
+ */
+function vouches(text, want, now) {
+  let held;
+  try {
+    held = JSON.parse(text ?? "");
+  } catch {
+    // fallback: no marker, or the old form (the bare key): it vouches for nothing, so the key is published
+    return false;
+  }
+  return (
+    held?.hub === want.hub &&
+    held?.machine === want.machine &&
+    held?.key === want.key &&
+    typeof held?.at === "number" &&
+    now - held.at >= 0 &&
+    now - held.at < PUBLISH_CHECK_MS
+  );
+}
+
+/**
+ * Publishes KEY's public key for MACHINE to the hub (keys.publish) unless the marker file
+ * beside the key vouches the hub holds it (vouches: the same hub, machine and key, checked
+ * within PUBLISH_CHECK_MS; RISA-2434: a marker of the key alone went stale on a hub rebuild,
+ * a hub URL change, a machine rename or a key replaced on the hub, and sends were signed under
+ * a key the hub didn't hold). The hub down: not marked, so a later send publishes it. A
  * different key already on the hub: a MessageError naming it (replacing takes the user's word).
  * A hub call that returns a promise (the pickup's) makes the result one.
  * @param {{ publicKey: string, path: string }} key @param {string} machine
@@ -699,18 +765,19 @@ function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
   const marker = publishedMarker(key.path);
   let held = null;
   try {
-    held = readFileSync(marker, "utf8").trim();
+    held = readFileSync(marker, "utf8");
   } catch (e) {
     if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
   }
-  if (held === key.publicKey) return;
+  const want = publishedFor(key, machine, env);
+  if (vouches(held, want, now)) return;
   const call = hub ?? defaultHub(env);
   const refused = (/** @type {unknown} */ e) =>
     new MessageError(`not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`, {
       cause: e,
     });
   const mark = (/** @type {{ down: boolean }} */ r) => {
-    if (!r.down) writeFileSync(marker, `${key.publicKey}\n`, { mode: 0o600 });
+    if (!r.down) writeFileSync(marker, `${JSON.stringify({ ...want, at: now })}\n`, { mode: 0o600 });
   };
   let r;
   try {

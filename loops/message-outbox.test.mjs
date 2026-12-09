@@ -13,6 +13,7 @@ import {
   readFileSync,
   realpathSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -26,7 +27,7 @@ import { OPS } from "./hub-ops.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "./live-backend.mjs";
 import { consoleTo, send } from "./message.mjs";
-import { MAX_QUEUED, consoleSig, storeFileFor } from "./messages.mjs";
+import { MAX_QUEUED, MessageError, consoleSig, storeFileFor } from "./messages.mjs";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
@@ -230,14 +231,25 @@ describe("send with messages in the marker", () => {
 const keyOn = (machine) =>
   onHub(hub, async (db) => (await OPS["keys.get"](db, { machines: [machine] })).keys[machine]);
 
-/** A peer checkout NAME on this machine with a backlog session record, its `inbox` REMOTE (none: no inbox). */
-function peerCheckout(/** @type {string} */ name, /** @type {string | null} */ remote = null) {
+/**
+ * A peer checkout NAME on this machine with a backlog session record, its `inbox` REMOTE (none:
+ * no inbox), its inbox FILE (none: `<name>.md`).
+ */
+function peerCheckout(
+  /** @type {string} */ name,
+  /** @type {string | null} */ remote = null,
+  /** @type {string | null} */ file = null,
+) {
   const peer = join(testTempDir("message-outbox-peer-"), name);
   mkdirSync(join(peer, ".loops", ".sessions"), { recursive: true });
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(
     join(peer, "risa.json"),
-    JSON.stringify({ ...fixture, name, ...(remote ? { inbox: { repo: remote } } : {}) }),
+    JSON.stringify({
+      ...fixture,
+      name,
+      ...(remote ? { inbox: { repo: remote, ...(file ? { file } : {}) } } : {}),
+    }),
   );
   writeFileSync(join(peer, ".loops", ".sessions", "backlog.json"), JSON.stringify({ kind: "backlog" }));
   return peer;
@@ -414,6 +426,89 @@ describe("the signed send, messages on the hub", () => {
     expect(lines).toHaveLength(1);
     expect(readdirSync(join(peer, ".loops", ".messages")).length).toBeGreaterThan(0);
     expect(entries({ dir: s.outbox })).toEqual([]);
+  });
+
+  it("sends to a peer by its config name where its store name sends (RISA-2429)", () => {
+    const s = sender(
+      markerText(["messages"]),
+      { larder: { machine: "mac-a", since: "2026-11-28T10:00:00Z" } },
+      (remote) => [peerCheckout("pantry", remote, "larder.md")],
+    );
+    for (const project of ["larder", "pantry"])
+      send({ main: s.main, project, text: `the yeast is low (${project})`, env: s.env, log: () => {} });
+    expect(entries({ dir: s.outbox }).map((e) => e.to)).toEqual(["larder", "larder"]);
+  });
+
+  it("queues a store-routed send in the recipient's own unhubbed store, never the sender's (RISA-3039)", () => {
+    const dir = testTempDir("message-outbox-other-store-");
+    const pantryStore = join(dir, "pantry.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", pantryStore]);
+    const s = sender(
+      markerText(["messages"]),
+      {
+        pantry: { machine: "mac-b", since: "2026-11-28T10:00:00Z" },
+        cellar: { machine: "mac-b", since: "2026-11-28T10:00:00Z" },
+      },
+      () => [peerCheckout("pantry", pantryStore), peerCheckout("cellar", join(dir, "gone.git"))],
+    );
+    send({ main: s.main, project: "pantry", text: "the yeast is low", env: s.env, log: () => {} });
+    const read = (/** @type {string} */ remote, /** @type {string} */ p) =>
+      storeFor(remote, { env: { ...s.env, RISA_INBOX_STORE: join(dir, `probe-${n++}`) } }).read(
+        storeFileFor(p),
+      );
+    expect(read(pantryStore, "pantry")).toContain("the yeast is low");
+    expect(read(s.remote, "pantry")).toBeNull();
+    expect(entries({ dir: s.outbox })).toEqual([]);
+    // Its own store unreadable: refused, never filed in the sender's.
+    expect(() =>
+      send({ main: s.main, project: "cellar", text: "the yeast is low", env: s.env, log: () => {} }),
+    ).toThrow(MessageError);
+    expect(read(s.remote, "cellar")).toBeNull();
+  });
+
+  it("republishes the machine key once the hub or the key changes after a publish (RISA-2434)", async () => {
+    const rebuilt = await newHub("rebuilt-hub");
+    const s = sender(markerText(["messages"]));
+    const env = { ...s.env, RISA_MACHINE_NAME: "mac-d", RISA_MACHINE_KEY: join(s.state, "mac-d.key") };
+    /** @type {string[]} */
+    const ops = [];
+    const spy = (/** @type {Record<string, string | undefined>} */ e) => {
+      const real = defaultHub(e);
+      return (/** @type {string} */ op, /** @type {any} */ args) => {
+        ops.push(op);
+        return real(op, args);
+      };
+    };
+    const publishes = () => ops.filter((op) => op === "keys.publish").length;
+    send({ main: s.main, project: "faraway", text: "the first loaf", env, hub: spy(env), log: () => {} });
+    expect(publishes()).toBe(1);
+    // A new hub URL: published there before the send.
+    const moved = { ...env, RISA_HUB_URL: rebuilt };
+    send({
+      main: s.main,
+      project: "faraway",
+      text: "the second loaf",
+      env: moved,
+      hub: spy(moved),
+      log: () => {},
+    });
+    expect(publishes()).toBe(2);
+    expect(
+      await onHub(rebuilt, async (db) => (await OPS["keys.get"](db, { machines: ["mac-d"] })).keys["mac-d"]),
+    ).toBeTypeOf("string");
+    // A new key: published again, and the hub's refusal of it is loud.
+    unlinkSync(env.RISA_MACHINE_KEY);
+    expect(() =>
+      send({
+        main: s.main,
+        project: "faraway",
+        text: "the third loaf",
+        env: moved,
+        hub: spy(moved),
+        log: () => {},
+      }),
+    ).toThrow(MessageError);
+    expect(publishes()).toBe(3);
   });
 
   it("signs a console message queued for another machine and keeps its console HMAC", async () => {
