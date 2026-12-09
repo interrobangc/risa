@@ -2,11 +2,21 @@
 // copied in: the plain prompts, the resume and continue variants, and the
 // every-step _Status_ rule. Nothing here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { roleDoc } from "./doc.mjs";
+import { readClaims, slicePath } from "./dispatch/slice-claims.ts";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
@@ -145,7 +155,12 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "plans"), { recursive: true });
   copyLoops(main, {
-    roots: ["loops/slice-brief.mjs", "loops/cross.mjs", "loops/skeptic.mjs"],
+    roots: [
+      "loops/slice-brief.mjs",
+      "loops/cross.mjs",
+      "loops/skeptic.mjs",
+      "loops/dispatch/slice-budget.ts",
+    ],
     extra: ["prompt.sh", "lib.sh", "backlog-config.sh"],
   });
   // A machine config of the `none` flavor, not this machine's: prompt.sh's flavor line
@@ -199,6 +214,9 @@ const rendered = (/** @type {string[]} */ args, /** @type {Record<string, string
 /** Whether section A comes before section B, both present. */
 const inOrder = (/** @type {string[]} */ sections, /** @type {string} */ a, /** @type {string} */ b) =>
   sections.includes(a) && sections.indexOf(a) < sections.indexOf(b);
+// The test config turns the load gate off (vitest.config.mjs), and with it the slice budget:
+// the budget cases turn it back on.
+const BUDGET_ON = { RISA_LOAD_GATE: "" };
 const ORCHESTRATOR_FLAGS = [[], ["--auto"], ["--resume"], ["--resume", "--auto"]];
 
 describe("orchestrator", () => {
@@ -451,6 +469,16 @@ describe("slice in a subproject", () => {
     expect(cont.out).not.toContain("pnpm prd");
   });
 
+  it("--continue claims its slot on the side's slice worktree, not the home's (RISA-2912)", () => {
+    const queue = join(root, "queue-side");
+    rendered(["slice", "X", "2", "--continue"], {
+      RISA_MACHINE_CONFIG: machineFile,
+      RISA_SLICE_QUEUE: queue,
+      ...BUDGET_ON,
+    });
+    expect(readClaims(queue).map((c) => c.path)).toEqual([slicePath(join(side, ".loops/fixture-X-2"))]);
+  });
+
   it("a home slice of the same plan names the home's worktree, branches and commands", () => {
     const { out, sections } = xPrompt("slice", "X", "1");
     expect(sections).not.toContain("side");
@@ -470,6 +498,58 @@ describe("slice in a subproject", () => {
     expect(r.err).toBe(
       `slice: ${machineFile} lists no repo named "nowhere"; add its main checkout to "repos" there: { "path": "<nowhere's main checkout>", "work": true }\n`,
     );
+  });
+});
+
+// A re-spawned slice agent takes a slice slot as new.sh's starts do (RISA-2912).
+describe("--continue and the slice budget", () => {
+  const budget = (/** @type {string[]} */ ...args) =>
+    execFileSync("node", [join(main, "loops/dispatch/slice-budget.ts"), "--main", main, ...args], {
+      encoding: "utf8",
+      env: { ...process.env, ...BUDGET_ON, RISA_MAX_SLICES: "1" },
+    });
+
+  it("with a slot free, claims it on the slice's worktree and hands it on until the agent is live", () => {
+    const queue = join(root, "queue-free");
+    rendered(["slice", "T", "1", "--continue"], {
+      RISA_SLICE_QUEUE: queue,
+      RISA_MAX_SLICES: "1",
+      ...BUDGET_ON,
+    });
+    const claims = readClaims(queue);
+    expect(claims.map((c) => c.path)).toEqual([slicePath(join(loops, "T-1"))]);
+    expect(claims[0]?.untilLive).toBe(true);
+  });
+
+  it("with the budget full, waits, names the slot's holder, and takes no slot", () => {
+    const queue = join(root, "queue-full");
+    budget("--claim", join(loops, "T-9"), "--state", queue);
+    const r = sectioned(["slice", "T", "1", "--continue"], {
+      RISA_SLICE_QUEUE: queue,
+      RISA_MAX_SLICES: "1",
+      RISA_SLICE_WAIT: "0",
+      ...BUDGET_ON,
+    });
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("T-9(starting)");
+    expect(r.sections).toContain("continue");
+    expect(readClaims(queue).map((c) => c.path)).toEqual([slicePath(join(loops, "T-9"))]);
+  });
+
+  it("fails loudly, printing no prompt, when the budget module is missing", () => {
+    const cli = join(main, "loops/dispatch/slice-budget.ts");
+    const aside = `${cli}.aside`;
+    renameSync(cli, aside);
+    try {
+      const r = sectioned(["slice", "T", "1", "--continue"], {
+        RISA_SLICE_QUEUE: join(root, "queue-missing"),
+      });
+      expect(r.code).toBe(1);
+      expect(r.out).toBe("");
+      expect(r.err).toContain(cli);
+    } finally {
+      renameSync(aside, cli);
+    }
   });
 });
 

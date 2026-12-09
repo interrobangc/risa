@@ -41,14 +41,19 @@ import type { UrgentItem } from "./urgent-hotfix.mjs";
 
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
 
+/** A tick's process table (tickProcesses): call it for the table; `stale()` after an act ends or rotates a session. */
+export type TickProcesses = (() => ProcessTable) & { stale: () => void };
+
 /**
  * One tick's process table (RISA-3006): READ (`ps -A`, sessions.mjs processTable) on the first
  * call, the same table after, so a tick runs ps -A once however many steps read it, and none
- * when no step does. A failed read throws the same error on every call.
+ * when no step does. A failed read throws the same error on every call. `stale()`, called by a
+ * step that ends or rotates a session (RISA-3046), drops the table: the next call reads it
+ * again, once, so a later step (the keep-alive, the requests) never reads a killed session live.
  */
-export function tickProcesses(read: () => ProcessTable = processTable): () => ProcessTable {
+export function tickProcesses(read: () => ProcessTable = processTable): TickProcesses {
   let got: { table: ProcessTable } | { error: unknown } | null = null;
-  return () => {
+  const processes = () => {
     if (!got)
       try {
         got = { table: read() };
@@ -58,7 +63,12 @@ export function tickProcesses(read: () => ProcessTable = processTable): () => Pr
     if ("error" in got) throw got.error;
     return got.table;
   };
+  return Object.assign(processes, { stale: () => void (got = null) });
 }
+
+/** Marks PROCESSES stale when it is a tick's table (tickProcesses); a plain reader reads afresh anyway. */
+export const staleProcesses = (processes: () => ProcessTable) =>
+  (processes as Partial<TickProcesses>).stale?.();
 
 /**
  * The earlier sessions a launch of SESSION supersedes (RISA-1249): its record's pid while
@@ -167,6 +177,7 @@ export function endSuperseded(
       );
     out(`  ${session}: ended the earlier ${session} (pid ${s.pid}, ${how}): superseded by this launch`);
   }
+  if (end.length) staleProcesses(processes);
   return true;
 }
 
@@ -387,7 +398,7 @@ export function gather(
     state,
     records,
     gate,
-    // The tick's one process table, read when a step first asks (tickProcesses).
+    // The tick's one process table, read when a step first asks, again after one ends a session (tickProcesses).
     processes: tickProcesses(),
     standing: memory.runs,
     facts: {

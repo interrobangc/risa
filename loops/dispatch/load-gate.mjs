@@ -200,8 +200,12 @@ const alive = (/** @type {number} */ pid) => {
 function sweepTmp(path, now) {
   try {
     if (now - statSync(path).mtimeMs >= CLAIM_MAX_MS) rmSync(path, { recursive: true, force: true });
-  } catch {
-    // fallback: it went while we looked (its run renamed or removed it): nothing to sweep.
+  } catch (e) {
+    const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+    if (code === "ENOENT") return; // it went while we looked (its run renamed or removed it): nothing to sweep.
+    console.error(
+      `load-gate: could not remove the stale ${path}: ${code ?? /** @type {Error} */ (e).message}`,
+    );
   }
 }
 
