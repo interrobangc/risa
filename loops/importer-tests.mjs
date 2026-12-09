@@ -36,6 +36,11 @@
 // changed module's importers among them on its own, the rest (tests naming a script) as one.
 // With no readable ci/test-times.json it says so once, and keeps the first by name.
 //
+// Fixture copies (RISA-3085): a test whose fixture copies modules at runtime imports them
+// too. A copyBacklog call counts as importing backlog/backlog.mjs, and a copyBacklog or
+// copyLoops call as importing each repo path its arguments name literally (the roots:
+// "loops/pin.mjs"); a computed root (a constant, copyLoops' default ones) counts as none.
+//
 // CLI: node importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
 //     with --cap, a second: the count cappedImporters dropped; with --bound, a third:
@@ -56,6 +61,10 @@ const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 const SPECIFIER = /(?:\bfrom|\bimport)\s*\(?\s*["']([^"'\n]+)["']/g;
 /** The extensions an extensionless specifier may name, and an index module's. */
 const EXTENSIONS = ["", ".mjs", ".js", ".cjs", ".ts", ".mts", ".tsx", ".jsx"];
+/** A fixture copy's call: copyBacklog or copyLoops, its arguments after. */
+const COPY_CALL = /\b(copyBacklog|copyLoops)\s*\(/g;
+/** A string literal naming a repo path to a module: "loops/pin.mjs". */
+const MODULE_LITERAL = /["'`]((?:[\w.@-]+\/)+[\w.@-]+\.[cm]?[jt]sx?)["'`]/g;
 
 /** Each entry's imports (importsOf), read once. @type {WeakMap<{ file: string, text: string }, string[]>} */
 const IMPORTS = new WeakMap();
@@ -68,7 +77,8 @@ function entryImports(t) {
 }
 
 /**
- * The modules TEXT (the test file FILE's) imports by a relative path, as repo paths.
+ * The modules TEXT (the test file FILE's) imports by a relative path, as repo paths, and
+ * those its fixture copies bring in (copiedModules).
  * @param {string} file
  * @param {string} text
  * @returns {string[]}
@@ -81,7 +91,39 @@ export function importsOf(file, text) {
     const spec = /** @type {string} */ (m[1]);
     if (spec.startsWith(".")) out.push(posix.normalize(posix.join(dir, spec)));
   }
+  return [...out, ...copiedModules(text)];
+}
+
+/**
+ * The modules TEXT's fixture copies bring in (RISA-3085): backlog/backlog.mjs for each
+ * copyBacklog call, and the repo paths each copyBacklog or copyLoops call names literally.
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function copiedModules(text) {
+  /** @type {string[]} */
+  const out = [];
+  for (const m of text.matchAll(COPY_CALL)) {
+    if (/\bfunction\s*$/.test(text.slice(Math.max(0, (m.index ?? 0) - 20), m.index))) continue;
+    if (m[1] === "copyBacklog") out.push("backlog/backlog.mjs");
+    const args = callArgs(text, (m.index ?? 0) + m[0].length);
+    for (const l of args.matchAll(MODULE_LITERAL)) out.push(posix.normalize(/** @type {string} */ (l[1])));
+  }
   return out;
+}
+
+/**
+ * TEXT's call arguments from START (just past the opening parenthesis) to its closing one.
+ * @param {string} text @param {number} start
+ */
+function callArgs(text, start) {
+  let depth = 1;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return text.slice(start, i);
+  }
+  return text.slice(start);
 }
 
 /**
