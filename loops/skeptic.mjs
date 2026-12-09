@@ -10,7 +10,7 @@
 //          [--slice <n> --defaults|--waits]                 stall (--waits: a never-list step, only ask)
 //          [--pass 1|2]                                     plan (1 by default; 2 only after a
 //                                                          pass-1 redesign since the draft began)
-//          [--tip <full sha> --round 1|2 --findings <file>] code (go, blockers: --findings, the
+//          [--tip <full sha> --round 1|2|3 --findings <file>] code (go, blockers: --findings, the
 //                                                          skeptic's answer, every finding line kept;
 //                                                          override: --tip, its why naming the urgent
 //                                                          item's backlog id; each blocker names its
@@ -22,10 +22,12 @@
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
 //   brief plan --topic <t> --evidence <file>               adds the PRD's card (the worktree's
 //                                                          PRD, else plans show's)
-//   brief code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]
+//   brief code --topic <t> --tip <sha> --round 1|2|3 --evidence <file> [--earlier <file>]
 //                                                          a topic wave's code review: the card, the
 //                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
+//   brief … --parts                                        the brief's parts as JSON (briefParts: each
+//                                                          part's name and what it chose, no text)
 //   checklist plan                                         the plan skeptic's checklist (the brief's
 //                                                          What to look for), for the planner's prompt
 //   gate <topic>                                           exit 0: the design review is retired, so
@@ -34,8 +36,9 @@
 // The design kind is retired: `record --kind design` and `brief design` refuse, naming the
 // plan pass (DESIGN_RETIRED); old design records stay, unread.
 // A code record's and brief's --round must be the tip's (codeRound: 1 for the first review
-// since the topic's last landing, 2 for a tip descending from one since); a round-2 brief
-// after two round-2 blockers is refused, naming the override or a replan.
+// since the topic's last landing, 2 for a tip descending from one since, 3 for one descending
+// from a round-2 blockers tip since, never 4: the user's call); a round-2 brief after two
+// round-2 blockers is refused, naming the override or a replan.
 // The directory is RISA_SKEPTIC_DIR (prd.sh sets the main checkout's
 // .loops/.skeptic). The topic and session default to what prd.sh passes as
 // --here-topic and --here-session.
@@ -52,13 +55,14 @@ import {
   codeRoundRefusal,
   codeSlices,
   blockerLines,
+  briefParts,
   formatRecords,
+  joinParts,
   listRecords,
   parseFindings,
   planChecklist,
   readRules,
   recordVerdict,
-  skepticBrief,
 } from "./skeptics.mjs";
 
 const fail = (msg) => {
@@ -141,7 +145,7 @@ function record(argv) {
     fail("a plan verdict's --pass is 1 or 2: there is no third pass");
   if (opts.kind === "code" && topic && opts.round != null && /^[0-9a-f]{40}$/.test(opts.tip ?? "")) {
     const refused = codeRoundRefusal(dirOf(), topic, opts.tip, repoHere(), opts.round);
-    if (refused) fail(`${refused}; nothing recorded`);
+    if (refused) fail(`${refused.message}; nothing recorded`);
   }
   const round = opts.kind === "code" && opts.round != null ? Number(opts.round) : null;
   if (opts.findings != null && opts.kind !== "code") fail("--findings is a code verdict's");
@@ -169,6 +173,7 @@ function record(argv) {
     pass: opts.pass != null ? Number(opts.pass) : null,
     findings,
     slices: listed.length ? listed.map((sl) => sl.n) : null,
+    repo: opts.kind === "code" && opts.verdict === "override" ? repoHere() : null,
   });
   console.log(r.id);
   if (r.kind === "code" && r.verdict === "blockers")
@@ -264,10 +269,10 @@ function codePart(opts, config) {
   if (!opts.topic) fail("a code brief names its topic: --topic <t>");
   if (!/^[0-9a-f]{40}$/.test(opts.tip ?? ""))
     fail("a code brief needs the full tip: --tip $(git rev-parse HEAD)");
-  if (opts.round !== "1" && opts.round !== "2") fail("a code brief names its round: --round 1 or 2");
+  if (!/^[1-9][0-9]*$/.test(opts.round ?? "")) fail("a code brief names its round: --round 1, 2 or 3");
   const repo = repoHere();
   const refused = codeRoundRefusal(dirOf(), opts.topic, opts.tip, repo, opts.round);
-  if (refused) fail(refused);
+  if (refused) fail(refused.message);
   if (opts.round === "2") {
     const third = codeBriefRefusal(dirOf(), opts.topic);
     if (third) fail(third);
@@ -296,10 +301,10 @@ function commandments(config, root) {
 }
 
 function brief(argv) {
-  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"]);
+  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"], ["parts"]);
   if (rest.length !== 1)
     fail(
-      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2 --evidence <file>`,
+      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2|3 --evidence <file>`,
     );
   if (rest[0] === "design") fail(DESIGN_RETIRED);
   if ((opts.tip || opts.round) && rest[0] !== "code") fail("--tip and --round are a code brief's");
@@ -333,8 +338,22 @@ function brief(argv) {
         ? { topic: opts.topic, text: null }
         : undefined;
   const principles = rest[0] === "plan" || rest[0] === "code" ? commandments(config, root) : undefined;
+  const parts = briefParts(rest[0], {
+    evidence,
+    rules: readRules(root, config),
+    plan,
+    earlier,
+    code,
+    principles,
+  });
   process.stdout.write(
-    skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier, code, principles }),
+    opts.parts
+      ? `${JSON.stringify(
+          parts.map(({ text: _text, ...chose }) => chose),
+          null,
+          2,
+        )}\n`
+      : joinParts(parts),
   );
 }
 

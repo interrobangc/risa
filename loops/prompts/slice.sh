@@ -120,6 +120,7 @@ else
   slice_tests="every unit test and only the integration and component test files you added or edited"
 fi
 [[ -z $side_line ]] || section side
+[[ -z $test_file ]] || section test-file
 cat <<EOF
 You are the agent for slice $n of the "$topic" PRD.
 
