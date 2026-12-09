@@ -27,7 +27,7 @@
 // paused dispatcher, a down record with no reboot since, or a clean
 // `dispatch --stop` (its lock gone) leave everything alone. So does a usage
 // reading that says limited (a recover would open sessions that spend): the
-// drain's own rule (drain.mjs readDrain, probeAllowed), so the watchdog and the
+// drain's own rule (drain-core.mjs readDrain, probeAllowed), so the watchdog and the
 // dispatcher never disagree. And a recover already running.
 //
 // A failed recover backs off (10, 20, then every 30 minutes) and only the first
@@ -49,7 +49,7 @@
 // replaces or fails to start one.
 //
 // Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, over the machine config's `usage`
-// lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: drain.mjs),
+// lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: drain-core.mjs),
 // RISA_BOOT_TIME (tests: the last boot, epoch seconds), RISA_CLOCK_FILE
 // (tests: the current epoch second), RISA_RECOVER_BIN (tests: recover.sh),
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
@@ -61,8 +61,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
-import { probeAllowed, readDrain } from "../drain.mjs";
-import type { Drain } from "../drain.mjs";
+import { probeAllowed, readDrain } from "./drain-core.mjs";
+import type { Drain } from "./drain-core.mjs";
 import type { Notice } from "../cost/usage-notice.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 
@@ -125,7 +125,7 @@ const ms = (v: unknown) => {
 const hhmm = (t: number) => new Date(t).toISOString().slice(0, 16).replace("T", " ") + "Z";
 
 /**
- * Whether the drain says limited: the dispatcher's own rule (drain.mjs), so the two never
+ * Whether the drain says limited: the dispatcher's own rule (drain-core.mjs), so the two never
  * disagree; nothing may open a claude then. Pure.
  */
 export function limitedOf(d: Drain | null | undefined) {

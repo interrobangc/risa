@@ -34,9 +34,9 @@
 //      limit passes it over as any reopen. Marked `opened` (that reopen taken) it is an ordinary
 //      dead session.
 //   3. Busy: no start and no plan (reopens still happen). Draining or limited
-//      (drain.mjs, facts.drain): no start, plan, reopen or reopen ask, except that
+//      (drain-core.mjs, facts.drain): no start, plan, reopen or reopen ask, except that
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
-//      still may (drain.mjs drainHolds).
+//      still may (drain-core.mjs drainHolds).
 //   4. A `planned` topic may `start` when a slot is free, every `After` topic
 //      is `done`, no running topic shares a hot-file prefix with it, no
 //      `alone` topic runs (and nothing runs when it is the `alone` one), and
@@ -152,7 +152,7 @@ export const SHARE_WHY = "fixes topics hold";
  *   `rm` began taking its worktree down (RISA-1571), so its end is no death;
  *   lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
  *   resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
- *   reset is still ahead (drain.mjs stalledSessions); unknown: ps failed, so `live` is no reading
+ *   reset is still ahead (drain-core.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
  *   answeredAt?: string | null, doneAt?: string | null, defaulted?: boolean,
  *   machine?: string | null }} PickAsk
@@ -511,10 +511,10 @@ export function pick(facts) {
     if (!l || flags(byTopic.get(topic)).includes("standing")) return null;
     return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
   };
-  // Near or past a usage limit: nothing new opens (drain.mjs).
+  // Near or past a usage limit: nothing new opens (drain-core.mjs).
   const held = facts.drain && facts.drain.state !== "normal" ? facts.drain : null;
   const heldWhy = held ? `usage is ${held.state}: ${held.why}` : "";
-  // Whether the drain holds TOPIC: as drain.mjs drainHolds (not imported: drain.mjs imports keep-alive.mjs, which imports this).
+  // Whether the drain holds TOPIC: as drain-core.mjs drainHolds (not imported: drain-core.mjs imports keep-alive.mjs, which imports this).
   const holds = (/** @type {string} */ topic) =>
     !!held && !(held.state === "draining" && held.allow && held.allow === topic);
   // The work switch (rule 9): off, nothing new starts or is planned in this repo.

@@ -16,7 +16,7 @@ import {
   sessionDrains,
   swapActions,
   swapGraceMs,
-} from "../drain.mjs";
+} from "./drain-core.mjs";
 import { accountsOf, loadMachineConfig } from "../machine.mjs";
 import { listRecords as listLandings } from "../land-journal.mjs";
 import { holdLifts } from "./dispatch-hold.ts";
@@ -28,7 +28,7 @@ import { readState, updateState } from "./state.ts";
 import { endSession, headlessNames, run } from "./run.ts";
 import type { pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
-import type { Drain, SwapState } from "../drain.mjs";
+import type { Drain, SwapState } from "./drain-core.mjs";
 import type { MachineAccount } from "../machine.mjs";
 import type { Release } from "../landing/releases.ts";
 import type * as AccountModule from "../account.mjs";
@@ -115,7 +115,7 @@ export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
  * The automatic swap's facts and decision (account.mjs autoSwapDecision): each account's
  * merged reading (through host.mjs accountKey) and its own plan's drain line; null without
  * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
- * (drain.mjs drainDecision's `backup`): the current one when a target is usable, and the one a
+ * (drain-core.mjs drainDecision's `backup`): the current one when a target is usable, and the one a
  * swap in progress left (its sessions move to the current one). `moving`: the live sessions
  * whose folder choice follows the current account (host.mjs claudeChoiceFor), so a swap moves
  * them; only these take the backup (RISA-1155): one pinned to a folder stops at the stop line.
@@ -187,7 +187,7 @@ export function drainOf(
 }
 
 /**
- * The swap step's decision (drain.mjs swapActions) while the state file names a swap (ACCT,
+ * The swap step's decision (drain-core.mjs swapActions) while the state file names a swap (ACCT,
  * accountsNow), from the sessions' readings and the process table (a landing under one); null
  * with no swap. Its `table`: whether the process table was read (unread, nothing is ended).
  */

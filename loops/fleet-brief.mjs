@@ -12,7 +12,7 @@
 //
 // writeBrief: reads the stored brief and the two records from the store's last fetched
 // copy, decides, refuses while this account's drain state is limited (the tick's reading:
-// drain.mjs drainDecision on the account a new backlog session here opens on; probeAllowed),
+// dispatch/drain-core.mjs drainDecision on the account a new backlog session here opens on; probeAllowed),
 // runs the writer once and writes the record in one store write. The dispatcher never
 // calls it.
 //
@@ -32,7 +32,7 @@ import { dirname, join } from "node:path";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { span } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
-import { drainDecision, drainSettings, planOf, probeAllowed } from "./drain.mjs";
+import { drainDecision, drainSettings, planOf, probeAllowed } from "./dispatch/drain-core.mjs";
 import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "./host.mjs";

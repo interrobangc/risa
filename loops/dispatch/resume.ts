@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandUnder } from "./dispatch-context.ts";
-import { SWAP_ERROR, landingUnder } from "../drain.mjs";
+import { SWAP_ERROR, landingUnder } from "./drain-core.mjs";
 import { listRecords as listLandings } from "../land-journal.mjs";
 import {
   applyFinish,
@@ -37,7 +37,7 @@ import { machineOf } from "./facts.ts";
 import { DRAIN_SESSION } from "./drain.ts";
 import type { pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
-import type { Drain } from "../drain.mjs";
+import type { Drain } from "./drain-core.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../landing/land-idle.ts";
 import type { PinMark } from "../landing/pin-bump.ts";

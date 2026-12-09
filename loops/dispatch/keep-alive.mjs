@@ -100,7 +100,7 @@ export const workOffWhy = (/** @type {{ on: boolean, why: string } | null | unde
 
 /**
  * @typedef {{ deaths?: number, openedAt?: number, asked?: { id: string }, stopped?: boolean,
- *   swapped?: number }} KeepEntry swapped: when the account swap ended it (drain.mjs swapActions)
+ *   swapped?: number }} KeepEntry swapped: when the account swap ended it (drain-core.mjs swapActions)
  * @typedef {Record<string, KeepEntry>} KeepState
  * @typedef {{ name: string, live: boolean, rotating?: boolean, rotatingAt?: number | string | null,
  *   bye?: number | string | null }} KeepSession bye: when the session signed off with `risa bye` (its record's `bye`)

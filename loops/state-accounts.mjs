@@ -12,7 +12,7 @@
 // - The usage: every configured repo's readings (`<main checkout>/.loops/.usage`), merged
 //   for the account by usage.mjs mergeReadings, as the dispatcher merges them. `readAt` is
 //   the newest reading's time for the account even when the merge calls it stale.
-// - The headroom: the plan's drain line (drain.mjs drainLineFor(planOf)) less the higher of
+// - The headroom: the plan's drain line (dispatch/drain-core.mjs drainLineFor(planOf)) less the higher of
 //   the two windows' percents; null when both are unknown.
 //
 // The fact (the PRD's shape; every field present, null when unknown):
@@ -25,7 +25,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { drainLineFor, planOf } from "./drain.mjs";
+import { drainLineFor, planOf } from "./dispatch/drain-core.mjs";
 import { accountKey, claudeState } from "./host.mjs";
 import { accountsOf } from "./machine.mjs";
 import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf, timeOf } from "./usage.mjs";

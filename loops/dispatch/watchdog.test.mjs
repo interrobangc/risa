@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { drainDecision, probeAllowed, readDrain } from "../drain.mjs";
+import { drainDecision, probeAllowed, readDrain } from "./drain-core.mjs";
 import { backoffMs, decide, limitedOf, nextState } from "./watchdog.ts";
 import { alive, runGroup, tempDir } from "../test-temp.mjs";
 

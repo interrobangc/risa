@@ -32,7 +32,7 @@
 //
 // host.mjs requires this module (synchronously) while it may itself be running as the
 // CLI, so nothing here imports host.mjs, or a module that does, at load: `hostLayer`
-// requires it when first used, and the CLI imports the rest (drain.mjs's planOf and
+// requires it when first used, and the CLI imports the rest (dispatch/drain-core.mjs's planOf and
 // drainSettings among them, injected into accountStatus).
 //
 //   node account.mjs [status] [--json]   each account (the current one marked), its plan
@@ -235,7 +235,7 @@ export function swapPercent(/** @type {Record<string, string | undefined>} */ en
 
 /**
  * @typedef {{ usage: any, line: number }} AccountDrain an account's merged reading (usage.mjs
- *   mergeReadings, read through host.mjs accountKey) and its own drain line (drain.mjs drainSettings)
+ *   mergeReadings, read through host.mjs accountKey) and its own drain line (dispatch/drain-core.mjs drainSettings)
  */
 
 /** A time the state file holds (an ISO string or ms), in ms; null when none. */
@@ -263,7 +263,7 @@ export function leftAccounts(state, now) {
   return out;
 }
 
-/** The stall error an account swap's end writes (drain.mjs SWAP_ERROR): no limit of its own. */
+/** The stall error an account swap's end writes (dispatch/drain-core.mjs SWAP_ERROR): no limit of its own. */
 const SWAP_STALL = "swap";
 
 /**
@@ -570,7 +570,7 @@ export function handOffLine(kind, topic, from, to, { inbox, lane = false, store 
  *   planOf: (account: string | null) => { key: string, label: string } | null,
  *   drainSettings: (env: Record<string, string | undefined>, plan: { key: string, label: string } | null) =>
  *     { drain: number, line: string | null } }} facts USAGE: an account's merged reading
- *   (usage.mjs readUsage); PLANOF and DRAINSETTINGS: drain.mjs's (the CLI loads them)
+ *   (usage.mjs readUsage); PLANOF and DRAINSETTINGS: dispatch/drain-core.mjs's (the CLI loads them)
  */
 export function accountStatus({ machine, env = process.env, usage, planOf, drainSettings }) {
   const accounts = accountsOf(machine);
@@ -665,7 +665,7 @@ async function setupAccount(machine, name) {
 /**
  * `swap`'s lines: the move, and what follows it. Pure.
  * @param {Account} from @param {Account} to @param {string} why
- * @param {{ graceMin?: number }} [opts] the dispatcher's grace (drain.mjs swapGraceMs), in minutes
+ * @param {{ graceMin?: number }} [opts] the dispatcher's grace (dispatch/drain-core.mjs swapGraceMs), in minutes
  */
 export function swapText(from, to, why, { graceMin = 15 } = {}) {
   return [
@@ -864,12 +864,12 @@ async function main() {
     const why = swap.why ?? "by hand";
     const at = new Date(now).toISOString();
     writeAccountState(file, { account: r.account.name, from: current.name, at, why, auto: false });
-    const { swapGraceMs } = await import("./drain.mjs");
+    const { swapGraceMs } = await import("./dispatch/drain-core.mjs");
     process.stdout.write(swapText(current, r.account, why, { graceMin: swapGraceMs() / 60_000 }));
     await unpinLanes(r.account.name, at, machine);
     return;
   }
-  const { planOf, drainSettings } = await import("./drain.mjs");
+  const { planOf, drainSettings } = await import("./dispatch/drain-core.mjs");
   const s = accountStatus({
     machine,
     usage: (account) => readUsage(dir, { now, account }),
