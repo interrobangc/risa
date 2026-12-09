@@ -22,10 +22,10 @@ import {
   stage,
   stagedUrl,
   withPassword,
-} from "../hub-rotate.mjs";
+} from "./hub-rotate.mjs";
 import { markerText } from "../live-backend.mjs";
 import { hubUrlOf, loadMachineConfig } from "../machine.mjs";
-import { urlParts } from "../pg-tools.mjs";
+import { urlParts } from "./pg-tools.mjs";
 import { publishFacts } from "../state-facts.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 
