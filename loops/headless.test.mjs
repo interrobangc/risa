@@ -365,7 +365,6 @@ describe("session.sh --headless", () => {
     const r = launch({ STUB_ROW: "never", RISA_HEADLESS_WAIT: "1" });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/no agents --json row/);
-    const bg = calls().find((c) => c.args[0] === "--bg");
     const id = CHOSEN.slice(0, 8);
     expect(calls().filter((c) => c.args[0] === "agents").length).toBeGreaterThanOrEqual(1);
     expect(calls().at(-1)).toEqual({ args: ["stop", id], configDir: "/acct/project" });
