@@ -147,7 +147,7 @@
     "loops/cost/token-price.test.mjs": 0.4,
     "loops/cost/usage-notice.test.mjs": 0,
     "loops/landing/cross.test.mjs": 1.2,
-    "loops/dev-brought.test.mjs": 3.1,
+    "loops/landing/dev-brought.test.mjs": 3.1,
     "loops/dev-sync.test.mjs": 20,
     "loops/disk.test.mjs": 12.6,
     "loops/dispatch-backlog-outage.test.mjs": 5.3,

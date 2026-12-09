@@ -46,7 +46,7 @@
 # can't be asked; --force --by-user skips it as it skips the cross-repo gates. It
 # runs again after the CI gate, before the landing's journal starts.
 # The unsynced landing: when dev's commits since the last sync share no file with
-# the branch and bring no risky one (dev-brought.mjs), land typechecks a temporary
+# the branch and bring no risky one (landing/dev-brought.ts), land typechecks a temporary
 # merge in the branch's worktree (unsynced.sh, in a check lease; none for a
 # Markdown-only diff; a typecheck and lint when dev's only risky files are of rules
 # with `"unsynced": "lint"`) and lands the unsynced tip, saying so in the merge body and

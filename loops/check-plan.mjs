@@ -63,7 +63,7 @@
 // product (Risa itself) names those folders there to ask for a tier, and Markdown in
 // them still asks for none.
 //   reachesCode     [{ match, why, unsynced? }]: what reaches a branch's code without an
-//                   import, beyond the suite's list (dev-brought.mjs: a dev sync's risk;
+//                   import, beyond the suite's list (landing/dev-brought.ts: a dev sync's risk;
 //                   `"unsynced": "lint"` lets a landing take it unsynced, linted)
 // A `match` is a regular expression's source (`flags` its flags); a path is a file
 // or a folder, from the repo's root.
@@ -232,7 +232,7 @@ export function checkPlanRulesProblems(data, tiers) {
 const under = (paths, folders) => (/** @type {string} */ file) =>
   paths.some((p) => (file === p && !folders.has(p)) || file.startsWith(`${p}/`));
 
-/** A risky rule's keys beyond match and why: `unsynced` lets dev-brought.mjs pass it. */
+/** A risky rule's keys beyond match and why: `unsynced` lets landing/dev-brought.ts pass it. */
 const RISKY_OPTIONAL = ["flags", "unsynced"];
 
 /** @param {{ match: string, flags?: string, why: string, tier?: string, unsynced?: string }[]} list */
@@ -456,7 +456,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
     },
 
     /**
-     * What kind of risky file a dev sync brought, or null (dev-brought.mjs): what
+     * What kind of risky file a dev sync brought, or null (landing/dev-brought.ts): what
      * only the whole suite vouches for, and what reaches code without an import.
      * Markdown never is, so a note can't match the seeds' pattern; CI's two lists
      * aren't drift at all (lib.sh, trunk_drift).
