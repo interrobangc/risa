@@ -1513,6 +1513,30 @@ export function dismissAsks(dir, ids, { now, lockWaitMs } = {}) {
   return { lines, dismissed };
 }
 
+/** Who decided a decided-for-you ask, from its record (RISA-3094): a skeptic, a triager, or no one. */
+export const decidedHow = (ask) =>
+  ask.defaulted && ask.skeptic?.verdict === "decide"
+    ? "skeptic"
+    : ask.settled && !ask.defaulted
+      ? "triager"
+      : "unanswered";
+
+/** The DECIDED FOR YOU header's reason for each decidedHow. */
+const DECIDED_WHY = {
+  skeptic: "by a skeptic",
+  triager: "settled by a triager",
+  unanswered: "no answer came",
+};
+
+/**
+ * An answered ask's answer, for `asks --show`; "" when formatAsk already says it (one decided
+ * for you, RISA-3094) or it has no answer.
+ */
+export const answeredLine = (ask, now = Date.now()) =>
+  ask.answeredAt && !decidedForYou(ask)
+    ? `\n    → answered "${ask.answer}" at ${clock(ask.answeredAt)}, ${age(ask.answeredAt, now)} ago`
+    : "";
+
 /**
  * The `asks` listing of asks (as listAsks or rankAsks returns them): open ones, then the
  * defaulted; a ranked question shows its urgency and reasons on its first line (a
@@ -1525,9 +1549,9 @@ export function formatAsks(asks, now = Date.now()) {
   const decided = asks.filter(decidedForYou).map(one);
   const parts = [...open];
   if (decided.length) {
-    const how = asks.some((a) => a.defaulted && a.skeptic?.verdict === "decide")
-      ? "by a skeptic, or no answer came"
-      : "no answer came";
+    const how = [...new Set(asks.filter(decidedForYou).map(decidedHow))]
+      .map((k) => DECIDED_WHY[k])
+      .join(", or ");
     parts.push(
       [`DECIDED FOR YOU (${how}; dismiss each once read: ${toolCmd.prd} asks --done <id>)`, ...decided].join(
         "\n\n",

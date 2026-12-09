@@ -64,7 +64,7 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
 /**
  * The skeptic records' folder: RISA_SKEPTIC_DIR when set, else `<main>/.loops/.skeptic`. MAIN is
  * the main checkout, or a function giving it, called only with no override (RISA-3101).
- * routes.ts's and land.sh's shell defaults say the same.
+ * routes.ts's default (held to this by routes.test.mjs, RISA-3117) and land.sh's say the same.
  * @param {string | (() => string)} main @param {Record<string, string | undefined>} [env]
  */
 export const skepticDir = (main, env = process.env) =>

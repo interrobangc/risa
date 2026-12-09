@@ -160,6 +160,34 @@ describe("land.sh on an unsynced tip", () => {
     expect(r.stdout).toContain("`dev` had 1 commit since");
   });
 
+  // RISA-3116: unsynced_commits and land_push_trunk skip what drift_skipped (config.mjs's
+  // DRIFT_SKIP_KEYS) names, not a list of their own: with drift_skipped set to a file no
+  // other list names, both pass a commit to it over and still see one to another file.
+  it("skips just drift_skipped's files in both drift callers", () => {
+    const base = git("rev-parse", "dev");
+    commit({ "only.txt": "o" }, "skipped");
+    const skipped = git("rev-parse", "dev");
+    commit({ "web/dev.ts": "d" }, "drift");
+    const tip = git("rev-parse", "dev");
+    const script = [
+      "source loops/unsynced.sh",
+      "drift_skipped=(only.txt)",
+      // push_trunk stubbed: pick moves dev from $1 to $2, as a pickup would.
+      'push_trunk() { git -C "$main" update-ref "refs/heads/$trunk" "$to"; }',
+      'pick() { git -C "$main" update-ref "refs/heads/$trunk" "$1"; to=$2; (land_push_trunk) >/dev/null 2>&1; echo "push $?"; }',
+      `unsynced_commits ${base} ${skipped}`,
+      `unsynced_commits ${base} ${tip}`,
+      `pick ${base} ${skipped}`,
+      `pick ${skipped} ${tip}`,
+    ].join("\n");
+    const r = spawnSync("bash", ["-c", script], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, ...env() },
+    });
+    expect(r.stdout.trim().split("\n"), r.stderr).toEqual(["0", "1", "push 0", "push 1"]);
+  });
+
   // One risky kind is enough here: which files are risky is check-plan.test.mjs's (riskyKind).
   it.each([["a migration", "db/migrations/0001_x.sql"]])(
     "refuses dev bringing %s to a branch with no CI tier, naming it",
