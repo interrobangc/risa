@@ -4,6 +4,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **No bash command left in `prd.sh`:** `plan`, `inbox` and `hotfix` run as TypeScript (`loops/sessions/start-arms.ts`, `loops/sessions/hotfix-arm.ts`); names, flags, output and exit codes are unchanged, so a project does nothing. (RISA-2097)
 - **The prompt golden check is gone:** `project-check.mjs` no longer checks a project's golden, and `--write-golden` and `--pin-golden` are unknown arguments (exit 2); the pin bump's brief loses its golden step. `paths.promptGolden` still loads but is ignored, with one stderr line saying so. A project that sets it removes the key (caretook) and may delete its golden file; removing the key from the config shape later will be a breaking change. (RISA-2879)
 
 ## v0.18.1
