@@ -1124,7 +1124,8 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
  * A PreToolUse Bash call that kills by pattern (kill-guard.ts): the hook's deny decision,
  * or "" (RISA-2850). The guard runs as its own process: a module backlog.mjs reaches
  * imports no .ts, and a copy of the scripts without it has none. A guard that fails
- * allows the call and says so on stderr.
+ * allows the call and says so on stderr, which context-link.sh shows the session as
+ * the hook's systemMessage (RISA-2928).
  * @param {string} raw
  */
 function killDenial(raw) {
