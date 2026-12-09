@@ -328,7 +328,9 @@ describe("pnpm prd rotate --self", () => {
       const r = run("open-session.sh", ["inbox", "--print"], inboxEnv());
       expect(r.status).toBe(0);
       const line = r.stdout.split("\n")[1].trim();
-      expect(line).toBe(`cd ${main} && ${scripts("prd.sh")} inbox --dir ${inboxDir()} --managed`);
+      expect(line).toBe(
+        `cd ${main} && ${join(main, "bin/risa")} --no-pin inbox --dir ${inboxDir()} --managed`,
+      );
       const opened = spawnSync("bash", ["-c", line], {
         cwd: root,
         encoding: "utf8",

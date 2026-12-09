@@ -191,6 +191,12 @@ export function useRotateRepo() {
     copyLoopsFolders(join(main, "loops"));
     cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
     copyBacklog(main);
+    // The inbox restart runs the launcher (bin/risa --no-pin) from the checkout: copy the repo's in.
+    if (!existsSync(join(main, "bin/risa"))) {
+      mkdirSync(join(main, "bin"), { recursive: true });
+      cpSync(join(HERE, "../bin/risa"), join(main, "bin/risa"));
+      chmodSync(join(main, "bin/risa"), 0o755);
+    }
     const ciDir = join(HERE, "../ci");
     mkdirSync(join(main, "ci"), { recursive: true });
     for (const f of ["outstanding.mjs", "tier-data.mjs"]) copyFileSync(join(ciDir, f), join(main, "ci", f));

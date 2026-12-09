@@ -28,11 +28,11 @@
 //     `coordinator`), always fresh in the main checkout under the Remote Control
 //     name `coordinator (<project>)` (risa.json's name), on opus whatever the record says:
 //       cd <main> && <this checkout>/loops/session.sh coordinator --kind coordinator [--managed] -- --model opus --permission-mode <p> --remote-control 'coordinator (<project>)' "$(loops/prompt.sh coordinator)"
-//   - the inbox session, always fresh through `prd.sh inbox` (which checks its
+//   - the inbox session, always fresh through the launcher's `risa inbox` (which checks its
 //     bare directory and gives it its settings), in its recorded directory, on
-//     prd.sh's inbox model (Sonnet at low effort) whatever the record says, so
-//     a record from an older default never holds it there:
-//       cd <main> && <this checkout>/loops/prd.sh inbox --dir <dir> [--managed]
+//     the inbox command's model (Sonnet at low effort) whatever the record says, so
+//     a record from an older default never holds it there; --no-pin keeps this release:
+//       cd <main> && <this checkout>/bin/risa --no-pin inbox --dir <dir> [--managed]
 //
 // A session whose session.sh is still starting (its start claim, sessions.mjs pending,
 // RISA-1961) is refused, whatever its kind: its record shows no live pid until the exec.
@@ -40,7 +40,7 @@
 // as much as the rest, so a resume and a fresh start never run two orchestrators on one
 // worktree (RISA-2022).
 //
-// Every command but the inbox's (prd.sh inbox) and a headless resume (its saved
+// Every command but the inbox's (risa inbox) and a headless resume (its saved
 // options keep it) names its permission mode, --permission-mode <p> after the model:
 // the machine config's sessions.permissionMode, default auto (machine.mjs
 // permissionModeOf, RISA-1391), so a reopened session never takes whatever mode its
@@ -97,7 +97,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
 import { isHeadless } from "../headless.mjs";
@@ -351,7 +351,7 @@ export function chooseCommand({
 /**
  * A backlog, recovery, inbox, tender or coordinator session's command: always fresh, under its own
  * name; the main checkout on its recorded model, or the inbox's own directory
- * on prd.sh's inbox model. The tender: the main checkout, Remote Control name
+ * on the inbox command's model. The tender: the main checkout, Remote Control name
  * `tender`, on ENV's RISA_TENDER_MODEL (default sonnet), whatever its record says.
  * The coordinator: the main checkout, Remote Control name `coordinator (<PROJECT>)`
  * (PROJECT: risa.json's name, default the main checkout's folder name), on opus,
@@ -397,7 +397,7 @@ export function chooseMainCommand({
       auto: false,
       managed,
       command:
-        `cd ${sh(main)} && ${sh(join(dirname(wrapper), "prd.sh"))} inbox --dir ${sh(inboxDir ?? inboxDirOf(record))}` +
+        `cd ${sh(main)} && ${sh(resolve(dirname(wrapper), "..", "bin", "risa"))} --no-pin inbox --dir ${sh(inboxDir ?? inboxDirOf(record))}` +
         `${managed ? " --managed" : ""}`,
     };
   const tender = kind === "tender";
