@@ -194,36 +194,52 @@ export const FINDING_LEVELS = ["blocker", "follow-up", "test-pruning"];
 const FINDING_LINE = `${FINDING_LEVELS.join("|")} <file:line> [slice <n>:] <what>`;
 
 /**
- * Every finding line of a code skeptic's answer (FINDING_LINE, its place a path or file:line; a list marker, a number or bold
- * allowed), in order, after its verdict line and its why line (the second non-blank line, unless it
- * reads as a finding: an answer with no why loses none). An optional `slice <n>:` after the place
- * is the finding's slice; an old answer with none still parses (RISA-2117). Pure.
+ * A finding's place, a regex source: a path, so it holds a `/` or a file extension, with an
+ * optional `:line` or range and optional backticks (`only:` is no place).
+ */
+const PLACE = "`?(?:[^\\s`:]*/[^\\s`:]*|[^\\s`:/]*\\.[a-z]\\w*)`?(?::\\d+(?:-\\d+)?)?`?:?";
+
+/**
+ * Every finding line of a code skeptic's answer (FINDING_LINE, its place a path, PLACE; a list
+ * marker, a number or bold allowed), in order, after its verdict line. Every later line opening
+ * with a level word (FINDING_LEVELS by stem, any ending allowed, a hyphen read as a space or hyphen) is a
+ * finding line and reads whole or stops, the second non-blank one too: it is the why only when
+ * it doesn't open with one, so an answer with no why loses none (RISA-2755). An optional
+ * `slice <n>:` after the place is the finding's slice; an old answer with none still parses
+ * (RISA-2117). Pure.
  * @param {string} answer @returns {Finding[]}
  */
 export function parseFindings(answer) {
   const line = new RegExp(
-    `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(\\S*[.:/]\\S*)\\s+(?:slice\\s+(\\d+):\\s*)?(.*\\S)\\s*$`,
+    `^\\s*(?:(?:[-*]|\\d+[.)])\\s+)?\\**(${FINDING_LEVELS.join("|")})[*:]*\\s+(${PLACE})\\s+(?:slice\\s+(\\d+):\\s*)?(.*\\S)\\s*$`,
     "i",
   );
-  // A level word spelled near enough (blockers, follow up, test pruning) is a finding line too,
+  // A level word spelled near enough (blockers, follow up, test-prune, test pruned: its stem, the
+  // word less an -ing, -er or -e, then any ending) is a finding line too,
   // so a misspelt one fails below instead of dropping out.
-  const named = /^\W*(?:\d+[.)])?\W*(?:blockers?|follow[- ]?ups?|test[- ]?prun\w*)\b/i;
+  const words = FINDING_LEVELS.map(
+    (level) => `${level.replace(/(?:ing|er|e)$/, "").replaceAll("-", "[- ]?")}\\w*`,
+  ).join("|");
+  const named = new RegExp(`^\\W*(?:\\d+[.)])?\\W*(?:${words})\\b`, "i");
   const rest = answer
     .split("\n")
     .filter((l) => l.trim())
     .slice(1);
-  const lines = (rest.length && !line.test(rest[0]) ? rest.slice(1) : rest).filter((l) => named.test(l));
+  const lines = rest.filter((l) => named.test(l));
   const findings = lines.flatMap((l) => {
     const m = line.exec(l);
     if (!m) return [];
-    const where = m[2].replace(/^`|`$/g, "");
+    const where = m[2].replaceAll("`", "").replace(/:$/, "");
     const level = m[1].toLowerCase();
     return [m[3] ? { level, where, slice: Number(m[3]), what: m[4] } : { level, where, what: m[4] }];
   });
-  if (findings.length < lines.length)
+  if (findings.length < lines.length) {
+    const bad = lines.find((l) => !line.test(l));
+    const asWhy = bad === rest[0] ? " (a why line never opens with a level word)" : "";
     throw new SkepticError(
-      `${lines.length - findings.length} finding line(s) don't read as \`${FINDING_LINE}\`: ${lines.find((l) => !line.test(l))?.trim()}`,
+      `${lines.length - findings.length} finding line(s) don't read as \`${FINDING_LINE}\`${asWhy}: ${bad?.trim()}`,
     );
+  }
   return findings;
 }
 
@@ -1152,6 +1168,6 @@ ${capHints(evidence)}
 ${lastRound}
 ## Your answer
 
-The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`.${sliceNote} The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
+The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`.${sliceNote} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
 `;
 }
