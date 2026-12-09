@@ -5,7 +5,10 @@
 // repo root → how many silent catches that file may hold), a ceiling: over it every silent
 // catch is reported; under it nothing is, so a list made before the trunk lost a catch, or
 // a stale entry, never fails a branch and never needs regenerating to land (RISA-2941).
+// A listed file under its ceiling is held to its count at HEAD's merge-base with
+// origin/main, else main, too: a branch may not spend a slack main left (RISA-3056).
 import type { Rule } from "eslint";
+import { execFileSync } from "node:child_process";
 import { relative, sep } from "node:path";
 
 const MARK = /^\s*fallback:[ \t]*\S/;
@@ -53,6 +56,75 @@ const isSilentStatement = (node: any): boolean => {
   }
 };
 
+/** Whether the catch clause NODE is silent, COMMENTS being the comments inside its body. */
+const isSilentCatch = (node: any, comments: any[]): boolean =>
+  node.body.body.every(isSilentStatement) && !comments.some((c) => MARK.test(c.value));
+
+const TRUNK = "main";
+
+/** git ARGS in REPO, its stdout; throws on a failure. */
+const git = (repo: string, args: string[]): string =>
+  execFileSync("git", ["-C", repo, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+
+type Base = { sha: string; paths: Set<string> } | null;
+const bases = new Map<string, Base>();
+
+/** REPO's merge-base of HEAD with origin/main, else main, and the paths it holds; null with neither. */
+const baseOf = (repo: string): Base => {
+  if (bases.has(repo)) return bases.get(repo) ?? null;
+  let base: Base = null;
+  for (const ref of [`origin/${TRUNK}`, TRUNK]) {
+    try {
+      git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    } catch {
+      continue; // fallback: no such ref here, the next; with none the ceiling alone holds
+    }
+    const sha = git(repo, ["merge-base", ref, "HEAD"]).trim();
+    base = { sha, paths: new Set(git(repo, ["ls-tree", "-r", "-z", "--name-only", sha]).split("\0")) };
+    break;
+  }
+  bases.set(repo, base);
+  return base;
+};
+
+/** Every catch clause under NODE, in AST order. */
+const catchesIn = (node: any, out: any[] = []): any[] => {
+  if (node?.type === "CatchClause") out.push(node);
+  for (const [key, value] of Object.entries(node ?? {})) {
+    if (key === "parent" || !value || typeof value !== "object") continue;
+    for (const child of Array.isArray(value) ? value : [value]) if (child?.type) catchesIn(child, out);
+  }
+  return out;
+};
+
+/** PATH's silent catches at REPO's base, by CONTEXT's parser; null when the base or the file isn't there. */
+const countAtBase = (context: Rule.RuleContext, repo: string, path: string): number | null => {
+  const base = baseOf(repo);
+  if (!base?.paths.has(path)) return null;
+  const text = git(repo, ["cat-file", "blob", `${base.sha}:${path}`]);
+  const parser: any = context.languageOptions.parser;
+  const options = {
+    ecmaVersion: "latest",
+    sourceType: "module",
+    range: true,
+    loc: true,
+    comment: true,
+    tokens: true,
+  };
+  const ast = parser.parseForESLint ? parser.parseForESLint(text, options).ast : parser.parse(text, options);
+  const comments: any[] = ast.comments ?? [];
+  return catchesIn(ast).filter((node) =>
+    isSilentCatch(
+      node,
+      comments.filter((c) => c.range[0] >= node.body.range[0] && c.range[1] <= node.body.range[1]),
+    ),
+  ).length;
+};
+
 const silentCatch: Rule.RuleModule = {
   meta: {
     type: "problem",
@@ -61,7 +133,8 @@ const silentCatch: Rule.RuleModule = {
       silent:
         "rule 7, fail loudly: this catch drops the error. Log it, rethrow it, or mark it " +
         "`// fallback: <reason>` inside the catch (a moved or renamed file carries its " +
-        "exceptions entry to the new path at the same count)",
+        "exceptions entry to the new path at the same count; a listed file may not gain a " +
+        "silent catch over its count at the trunk's merge-base)",
     },
     schema: [{ type: "object", additionalProperties: { type: "integer", minimum: 1 } }],
   },
@@ -71,12 +144,13 @@ const silentCatch: Rule.RuleModule = {
     const found: any[] = [];
     return {
       CatchClause(node) {
-        if (!node.body.body.every(isSilentStatement)) return;
-        if (context.sourceCode.getCommentsInside(node.body).some((c) => MARK.test(c.value))) return;
-        found.push(node);
+        if (isSilentCatch(node, context.sourceCode.getCommentsInside(node.body))) found.push(node);
       },
       "Program:exit"() {
-        if (found.length > listed) for (const node of found) context.report({ node, messageId: "silent" });
+        let ceiling = listed;
+        if (found.length && found.length <= listed)
+          ceiling = Math.min(listed, countAtBase(context, context.cwd, path) ?? listed);
+        if (found.length > ceiling) for (const node of found) context.report({ node, messageId: "silent" });
       },
     };
   },
