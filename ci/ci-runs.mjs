@@ -8,7 +8,15 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor } from "./ci-io.mjs";
+import {
+  EXIT,
+  RUN_FIELDS,
+  VERDICT_ARTIFACT,
+  VERDICT_FILE,
+  WORKFLOW_NAME,
+  exitFor,
+  kindOf,
+} from "./ci-io.mjs";
 import { ciTiers } from "./tier-data.mjs";
 import { branchKinds, sharedNames, toolCmd } from "../loops/config.mjs";
 import { topicOfBranch } from "../loops/run-log.mjs";
@@ -31,7 +39,6 @@ const COMMIT_STATE = /** @type {Record<string, string>} */ ({
   flake: "success",
   file: "failure",
   brake: "failure",
-  time: "failure",
 });
 
 /** The remote SHA of a ref: a string (empty when absent), or null when unreachable. */
@@ -219,7 +226,7 @@ function writeCommitStatus(/** @type {Io} */ io, /** @type {any} */ v, /** @type
     "POST",
     `repos/{owner}/{repo}/statuses/${v.commit}`,
     "-f",
-    `state=${COMMIT_STATE[v.kind] ?? "error"}`,
+    `state=${COMMIT_STATE[kindOf(v)] ?? "error"}`,
     "-f",
     `context=${sharedNames().ciContext}/${v.tier}`,
     "-f",

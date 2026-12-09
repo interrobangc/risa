@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 
 import { keepsVerdict, syncTier } from "../loops/check-plan.mjs";
 import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
-import { DEFAULT_WAIT_MIN, EXIT, exitFor } from "./ci-io.mjs";
+import { DEFAULT_WAIT_MIN, EXIT, exitFor, kindOf } from "./ci-io.mjs";
 import { findTrunkVerdict, findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
 import { carries, decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
 import { TABLE_FILE } from "./test-times.mjs";
@@ -166,7 +166,7 @@ export async function gate(
   }
   // A gate on the trunk itself reads a trunk verdict: the brake notices it cleared go.
   if (branch === trunk) clearFixedNotices(io, verdict, trunk);
-  if (peek) return exitFor(verdict.kind);
+  if (peek) return exitFor(kindOf(verdict));
 
   /** @type {import("./gate.mjs").Blamed | null} */ let blamed = null;
   if (needsBlame(verdict, touched)) {
@@ -179,7 +179,7 @@ export async function gate(
   // With a carried verdict: the wave's tier, both runs (ci file files each one's
   // flakes), and a flake if either flaked.
   const prior = carried?.verdict;
-  const kind = prior?.kind === "flake" && verdict.kind === "green" ? "flake" : verdict.kind;
+  const kind = prior?.kind === "flake" && kindOf(verdict) === "green" ? "flake" : kindOf(verdict);
   const past = vouched.length ? ` (carried past ${vouched.map((v) => v.tip.slice(0, 8)).join(", ")})` : "";
   if (out)
     writeFileSync(

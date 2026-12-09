@@ -31,11 +31,20 @@ export const EXIT = {
   usage: 64,
   timeout: 75,
 };
-/** A verdict's exit code; a kind this version doesn't know is unknown, never green. */
-export const exitFor = (/** @type {string} */ kind) =>
-  kind !== "usage" && kind !== "timeout" && Object.hasOwn(EXIT, kind)
-    ? EXIT[/** @type {keyof typeof EXIT} */ (kind)]
+/**
+ * A stored verdict's kind as every reader takes it, the one place a kind reads as green:
+ * a `time` verdict (a green run with a tier over its seconds ceiling, from before
+ * RISA-2888) is green; its breaches only warn (RISA-2926).
+ * @param {any} v
+ */
+export const kindOf = (v) => (v?.kind === "time" ? "green" : v?.kind);
+/** A verdict's exit code, by kindOf; a kind this version doesn't know is unknown, never green. */
+export const exitFor = (/** @type {string} */ kind) => {
+  const k = kindOf({ kind });
+  return k !== "usage" && k !== "timeout" && Object.hasOwn(EXIT, k)
+    ? EXIT[/** @type {keyof typeof EXIT} */ (k)]
     : EXIT.unknown;
+};
 export const DEFAULT_WAIT_MIN = 30;
 export const RUN_FIELDS =
   "databaseId,headSha,headBranch,status,conclusion,createdAt,url,workflowName,attempt";

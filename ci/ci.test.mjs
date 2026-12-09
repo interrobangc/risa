@@ -2,11 +2,10 @@
 // ref for each tier, reuse and re-push, the wait's exit codes, when the ref goes,
 // and what reads as unknown. The verdict is read only as a file; how the
 // project's CI builds one is its own test (verdict.test.mjs).
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -247,7 +246,7 @@ describe("a verdict file", () => {
     expect(lines[0]).toMatch(/^verdict: time · unit · /);
     expect(lines).toContain("  time: unit-1 (unit) 400 s, fail");
     expect(lines).toContain("  time: components-2 (components) 330 s, warn, not armed");
-    expect(exitFor("time")).toBe(6);
+    expect(exitFor("time")).toBe(EXIT.green);
   });
 
   it("prints a time breach's detail lines under its line, in order", () => {
@@ -316,6 +315,19 @@ describe("ci run", () => {
       `git push --force-with-lease=refs/heads/${REF}:${SHA} origin :refs/heads/${REF}`,
     ]);
     expect(w.lines.join("\n")).toMatch(/verdict: green/);
+  });
+
+  it("reads a stored time verdict as green: exit 0 and a success commit status (RISA-2926)", async () => {
+    const status = (/** @type {any} */ w) => w.calls.find((c) => c.includes("/statuses/")) ?? "";
+    const time = world({ verdict: { ...green, kind: "time", time: { breaches: [] } } });
+    expect(await request(time)).toBe(EXIT.green);
+    expect(status(time)).toContain("state=success");
+    const failed = world({
+      verdict: { ...green, kind: "file", failed: { jobs: ["unit"], files: [], tests: [] } },
+      view: { status: "completed", conclusion: "failure" },
+    });
+    expect(await request(failed)).toBe(EXIT.file);
+    expect(status(failed)).toContain("state=failure");
   });
 
   it("exits by kind on a failed verdict, and still deletes the ref", async () => {
@@ -851,7 +863,7 @@ describe("a narrowed run", () => {
         const file = join(dir, String(i), name);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, text);
-        execFileSync(prettier, ["--check", "--no-config", file], { stdio: "pipe" });
+        expect(runGroup(prettier, ["--check", "--no-config", file], { stdio: "pipe" }).status).toBe(0);
       });
       expect(readFileSync(join(dir, "0", ".ci-narrowed.json"), "utf8")).toContain('"files": ["a.test.ts"]');
       expect(readFileSync(join(dir, "1", ".ci-narrowed.json"), "utf8")).toContain(`\n    "${long[0]}",\n`);
@@ -878,13 +890,12 @@ describe("a narrowed run", () => {
       expect(JSON.parse(text)).toEqual({ target: SHA, files });
       writeFileSync(join(dir, ".prettierrc"), rc);
       writeFileSync(join(dir, ".ci-narrowed.json"), text);
-      execFileSync(
+      const checked = runGroup(
         prettier,
         ["--check", "--config", join(dir, ".prettierrc"), join(dir, ".ci-narrowed.json")],
-        {
-          stdio: "pipe",
-        },
+        { stdio: "pipe" },
       );
+      expect(checked.status).toBe(0);
     } finally {
       removeTemp(dir);
     }
@@ -1048,6 +1059,11 @@ describe("ci gate and ci file", () => {
     expect(await main([...gateArgs, "--peek"], w.io)).toBe(EXIT.file);
     expect(w.pushes()).toEqual([]);
     expect(w.calls.filter((c) => c.includes("--branch"))).toEqual([]);
+  });
+
+  it("ci gate --peek reads a stored time verdict as green (RISA-2926)", async () => {
+    const w = branchWorld({ runs: [finished], verdict: { ...ranUnit, kind: "time" } });
+    expect(await main([...gateArgs, "--peek"], w.io)).toBe(EXIT.green);
   });
 
   it("ci gate after a dev sync requests a recheck at the tier dev brought and carries the wave's green", async () => {
