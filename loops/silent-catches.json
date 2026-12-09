@@ -103,7 +103,7 @@
   "loops/host.mjs": 10,
   "loops/hub-db.mjs": 1,
   "loops/hub-ops.mjs": 1,
-  "loops/hub-rotate.mjs": 5,
+  "loops/store/hub-rotate.mjs": 5,
   "loops/hub.mjs": 1,
   "loops/importer-tests.mjs": 1,
   "loops/install.mjs": 4,

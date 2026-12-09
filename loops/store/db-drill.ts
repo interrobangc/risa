@@ -59,7 +59,7 @@ import { OPS } from "../hub-ops.mjs";
 import { MARKER_FILE, parseMarker } from "../live-backend.mjs";
 import { configFor, loadMachineConfig } from "../machine.mjs";
 import { entries, outboxDir } from "../outbox.mjs";
-import { findPgTools, socketEnv, urlParts } from "../pg-tools.mjs";
+import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
 import { TTL_SEC, tenderFacts } from "../state-tender.mjs";
 
 /** Every scratch database's name begins so; nothing else is ever dropped. */

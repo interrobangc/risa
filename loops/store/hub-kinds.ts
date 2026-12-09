@@ -1,7 +1,7 @@
 // The hub-only record kinds (chore-automation): `releases`, `pin-bump` and `usage-notice`
 // rows in the hub's `records` table (loops/hub-ops.mjs records.put, records.list).
 //
-// Unlike loops/hub-records.mjs, these kinds have no git copy, so no cut-over marker is read:
+// Unlike loops/store/hub-records.mjs, these kinds have no git copy, so no cut-over marker is read:
 // every call goes to the hub. Each goes through viaHub for its one log line and its quiet
 // period, and viaHub's `down` answer (a HubDown or a HubOld) is thrown as HubDown. Nothing
 // stands in for a down hub: a writer fails (the ship's record phase) or skips its tick (the

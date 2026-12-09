@@ -23,7 +23,7 @@
 import { DEFAULT_CAPS, worktreeKind } from "./dispatch/dispatch-pick.mjs";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.mjs";
-import { listRecords } from "./hub-records.mjs";
+import { listRecords } from "./store/hub-records.mjs";
 
 /** The budgets file's store name. */
 export const BUDGET_FILE = "fleet-budget.json";
