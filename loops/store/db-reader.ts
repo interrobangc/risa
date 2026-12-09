@@ -11,18 +11,19 @@
 //
 // The steps: the role (created with a generated password; an existing one keeps its
 // password unless --rotate); its settings and grants (readerStatements, rerun safely); the
-// pg_hba.conf line readerHbaLine, naming the hub URL's database; a reload when that line was
-// added (never a restart); the URL (the hub URL with the reader's name and password) written to ~/.risa/hub-read-url,
+// pg_hba.conf line readerHbaLine, naming the hub URL's database (a `fleet_read` line naming
+// another database, an older reader's, is named in that step and never edited or removed);
+// a reload when that line was added (never a restart); the URL (the hub URL with the reader's name and password) written to ~/.risa/hub-read-url,
 // mode 0600. The password goes to psql on standard input, never in an argument or a line.
 // With the role there and the file gone, a line says so and names --rotate.
 //
 // Every command goes through RUN, so the tests run none.
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isHubHost } from "./db-dump.ts";
-import { appendHba, hbaHas, readerHbaLine, realRun } from "./db-setup.ts";
+import { appendHba, hbaLines, readerHbaLine, realRun, staleReaderLines } from "./db-setup.ts";
 import { READER, readerStatements } from "./hub-reader.ts";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "../pg-tools.mjs";
@@ -40,9 +41,19 @@ export type Facts = {
   grants: boolean;
   hbaFile: string;
   hba: boolean;
+  /** pg_hba.conf's fleet_read lines naming another database (staleReaderLines). */
+  staleHba: string[];
+  /** Why pg_hba.conf couldn't be read (its path and the error); absent when it was. */
+  hbaUnread?: string;
   urlFile: boolean;
 };
-export type Step = { id: "role" | "grants" | "hba" | "reload" | "url"; state: "ok" | "do"; say: string };
+/** STALE: the hba step's stale fleet_read lines, named and left in place. */
+export type Step = {
+  id: "role" | "grants" | "hba" | "reload" | "url";
+  state: "ok" | "do";
+  say: string;
+  stale?: string[];
+};
 
 /** A name as an SQL string literal (READER is a constant; a name never holds a quote). */
 const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -106,6 +117,15 @@ export function readFacts({
     q(`select pg_get_userbyid(nspowner) from pg_namespace where nspname = ${lit(READER)}`) || null;
   const role = q(`select 1 from pg_roles where rolname = ${lit(READER)}`) === "1";
   const hbaFile = q("show hba_file") ?? "";
+  // Read once: the presence check and the stale lines both come from this text. Unreadable:
+  // without the line and no stale lines to name, and the reason carried for reader to say.
+  let hbaText = "";
+  let hbaUnread: string | undefined;
+  try {
+    hbaText = hbaFile ? readFileSync(hbaFile, "utf8") : "";
+  } catch (e) {
+    hbaUnread = `can't read ${hbaFile}: ${e instanceof Error ? e.message : e}`;
+  }
   return {
     facts: {
       tools: dir,
@@ -115,7 +135,9 @@ export function readFacts({
       role,
       grants: role && owner !== null && q(GRANTS_SQL) === "t",
       hbaFile,
-      hba: hbaHas(hbaFile, readerHbaLine(db)),
+      hba: hbaLines(hbaText).includes(readerHbaLine(db)),
+      staleHba: staleReaderLines(hbaText, db),
+      ...(hbaUnread ? { hbaUnread } : {}),
       urlFile: existsSync(join(home, READ_URL_FILE)),
     },
   };
@@ -144,12 +166,15 @@ export function readerSteps(facts: Facts, { rotate = false }: { rotate?: boolean
       `${READER}'s settings and grants (read-only, 5 s, 8 connections, select on the schema ${READER})`,
       `set ${READER}'s settings and grants (read-only, 5 s, 8 connections, select on the schema ${READER})`,
     ),
-    step(
-      "hba",
-      facts.hba,
-      `pg_hba.conf has \`${readerHbaLine(facts.database)}\``,
-      `append \`${readerHbaLine(facts.database)}\` to ${facts.hbaFile || "pg_hba.conf"}`,
-    ),
+    {
+      ...step(
+        "hba",
+        facts.hba,
+        `pg_hba.conf has \`${readerHbaLine(facts.database)}\``,
+        `append \`${readerHbaLine(facts.database)}\` to ${facts.hbaFile || "pg_hba.conf"}`,
+      ),
+      ...(facts.staleHba.length ? { stale: facts.staleHba } : {}),
+    },
   ];
   if (!facts.hba)
     steps.push({ id: "reload", state: "do", say: "reload Postgres's settings (pg_reload_conf)" });
@@ -256,7 +281,12 @@ export async function reader({
       }
     },
   };
+  if (f.hbaUnread) out(`note: ${f.hbaUnread}`);
   for (const s of readerSteps(f, { rotate })) {
+    for (const l of s.stale ?? [])
+      out(
+        `note: pg_hba.conf's \`${l}\` admits ${READER} to another database than ${f.database}; left as it is: remove it by hand once the new line works`,
+      );
     if (s.state === "ok") out(`ok: ${s.say}`);
     else if (dryRun) out(`would: ${s.say}`);
     else {

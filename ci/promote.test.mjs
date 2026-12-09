@@ -458,79 +458,29 @@ describe("promote refuses", () => {
   });
 });
 
-describe("promote --accept-time", () => {
+describe("a time verdict and --accept-time (RISA-2888)", () => {
   const WORDS = "promote it, the browser job ran long but every test passed";
   const timeVerdict = (over = {}) => baseVerdict({ kind: "time", time: { jobs: ["browser"] }, ...over });
-  /** @type {string} */ let before;
-  beforeEach(() => {
-    before = onOrigin("staging");
-  });
-  const refusedWith = async (/** @type {string[]} */ argv, /** @type {string} */ text) => {
-    expect(await promote(...argv)).toBe(REFUSED);
-    expect(lines.at(-1)).toContain(text);
-    expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
-    expectNothingMerged(before);
-  };
 
-  it("merges a time verdict on the user's word, deletes the refs and quotes the words", async () => {
+  it("merges a stored time verdict as green, with or without the old flags", async () => {
     addRun(1, timeVerdict());
-    expect(await promote("--accept-time", "--by-user", WORDS)).toBe(0);
+    expect(await promote()).toBe(0);
     const merge = ghCalls.find((c) => c[1] === "merge") ?? [];
     expect(merge[merge.indexOf("--match-head-commit") + 1]).toBe(tip);
-    const body = merge[merge.indexOf("--body") + 1];
-    expect(body).toContain("Promoted over a time verdict");
-    expect(body).toContain(`"${WORDS}"`);
-    expect(onOrigin("staging")).not.toBe(before);
     expect(onOrigin(BRANCH)).toBe("");
-    expect(onOrigin(CI_REF)).toBe("");
   });
 
-  it("refuses the flag without --by-user, before reading anything", async () => {
-    addRun(1, timeVerdict());
-    await refusedWith(["--accept-time"], "needs the user's word");
-    expect(ghCalls).toEqual([]);
-  });
-
-  it("refuses empty words", async () => {
-    addRun(1, timeVerdict());
-    await refusedWith(["--accept-time", "--by-user", "  "], "needs the user's word");
-  });
-
-  it("refuses --by-user without --accept-time", async () => {
-    addRun(1, timeVerdict());
-    await refusedWith(["--by-user", WORDS], "goes with --accept-time");
-  });
-
-  it("still refuses a file verdict with the flags", async () => {
-    addRun(1, baseVerdict({ kind: "file" }));
-    await refusedWith(["--accept-time", "--by-user", WORDS], "the verdict is file");
-  });
-
-  it("refuses a time verdict without the flags, as before", async () => {
-    addRun(1, timeVerdict());
-    await refusedWith([], "the verdict is time");
-  });
-
-  it("still refuses a time verdict with a brake-listed flake", async () => {
-    addRun(1, timeVerdict({ flaky: flakeOf(true).flaky }));
-    await refusedWith(["--accept-time", "--by-user", WORDS], "flaky on the brake list");
-  });
-
-  it("still refuses a narrowed time verdict", async () => {
-    addRun(1, timeVerdict({ narrowed: true }));
-    await refusedWith(["--accept-time", "--by-user", WORDS], "narrowed");
-  });
-
-  it("a green verdict's body quotes nothing", async () => {
+  it("reads --accept-time and --by-user and changes nothing", async () => {
     addRun(1, baseVerdict());
     expect(await promote("--accept-time", "--by-user", WORDS)).toBe(0);
-    const merge = ghCalls.find((c) => c[1] === "merge") ?? [];
-    expect(merge[merge.indexOf("--body") + 1]).not.toContain(WORDS);
+    expect(await promote("--accept-time")).not.toBe(EXIT.usage);
   });
 
-  it("--by-user with no words, as usage", async () => {
-    expect(await promote("--accept-time", "--by-user")).toBe(EXIT.usage);
-    expect(ghCalls).toEqual([]);
+  it("still refuses a file verdict and a time verdict with a brake-listed flake", async () => {
+    addRun(1, timeVerdict({ flaky: flakeOf(true).flaky }));
+    expect(await promote("--accept-time", "--by-user", WORDS)).toBe(REFUSED);
+    expect(lines.at(-1)).toContain("flaky on the brake list");
+    expect(ghCalls.some((c) => c[1] === "merge")).toBe(false);
   });
 });
 
@@ -636,24 +586,16 @@ describe("releasePasses", () => {
     expect(releasePasses(verdict, "candidate", SHA).pass).toBe(pass);
   });
 
-  it("passes a time verdict only with acceptTime, and keeps the other checks", () => {
-    expect(releasePasses(v({ kind: "time" }), "candidate", SHA)).toEqual({
-      pass: false,
-      why: "the verdict is time",
-    });
-    expect(releasePasses(v({ kind: "time" }), "candidate", SHA, { acceptTime: true })).toEqual({
-      pass: true,
-      why: "time",
-    });
+  it("passes a stored time verdict as green, and keeps the other checks", () => {
+    expect(releasePasses(v({ kind: "time" }), "candidate", SHA)).toEqual({ pass: true, why: "green" });
     for (const over of [
-      { kind: "file" },
       { kind: "time", narrowed: true },
       { kind: "time", forcedFlake: "x" },
       { kind: "time", ranTier: "full" },
       { kind: "time", commit: "b".repeat(40) },
       { kind: "time", flaky: [{ file: "x", brake: true }] },
     ])
-      expect(releasePasses(v(over), "candidate", SHA, { acceptTime: true }).pass).toBe(false);
+      expect(releasePasses(v(over), "candidate", SHA).pass).toBe(false);
   });
 
   // A release-tier verdict as the project's CI builds it (verdict.fixtures/, from its

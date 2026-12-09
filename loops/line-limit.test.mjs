@@ -1,7 +1,7 @@
 // The line check on throwaway repos, through its CLI: a new code file over the limit
-// fails, committed or not, an existing one pushed past it warns, one already over is
-// left alone, Markdown is not counted, a repo with no trunk skips, and follow-ups names
-// only the pushed-past file. The limit is the default 600 (Risa's own config, which
+// warns and passes, committed or not, as does an existing one pushed past it; one already
+// over is left alone, Markdown is not counted, a repo with no trunk skips, and follow-ups
+// names the new and pushed-past files, never one already over. The limit is the default 600 (Risa's own config, which
 // sets none).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -54,18 +54,18 @@ const run = (repo, ...args) =>
   runGroup("node", [SCRIPT, ...args], { cwd: repo, encoding: "utf8", env: ENV, limit: 60 });
 
 describe("line-limit.mjs check", () => {
-  it("fails a new code file over the limit", () => {
+  it("warns on a new code file over the limit and passes", () => {
     const { repo } = repoWith({}, { "loops/big.mjs": lines(700) });
     const r = run(repo);
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(0);
     expect(r.stdout).toContain("loops/big.mjs: 700 lines");
   });
 
-  it("fails an untracked new file over the limit, not yet committed", () => {
+  it("warns on an untracked new file over the limit, not yet committed, and passes", () => {
     const { repo } = repoWith({}, { "notes.txt": "x\n" });
     writeFileSync(join(repo, "fresh.mjs"), lines(700));
     const r = run(repo);
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(0);
     expect(r.stdout).toContain("fresh.mjs: 700 lines");
   });
 
@@ -121,14 +121,14 @@ describe("line-limit.mjs check", () => {
 });
 
 describe("line-limit.mjs follow-ups", () => {
-  it("prints only the pushed-past path", () => {
+  it("prints the new and pushed-past paths, not one already over", () => {
     const { repo, base, head } = repoWith(
       { "loops/grow.mjs": lines(550), "loops/old.mjs": lines(900) },
       { "loops/grow.mjs": lines(650), "loops/old.mjs": lines(950), "loops/new.mjs": lines(700) },
     );
     const r = run(repo, "follow-ups", "--base", base, "--head", head, "--repo", repo);
     expect(r.status).toBe(0);
-    expect(r.stdout.trim().split("\n")).toEqual(["loops/grow.mjs"]);
+    expect(r.stdout.trim().split("\n").sort()).toEqual(["loops/grow.mjs", "loops/new.mjs"]);
   });
 });
 

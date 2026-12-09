@@ -118,8 +118,8 @@ describe("pinBumpBrief and pinRequestName", () => {
     expect(brief).toContain("`risaVersion`");
     expect(brief).toContain("~/.risa/releases/v0.2.0/CHANGELOG.md");
     expect(brief).toContain("0.1.0");
-    // RISA-2566: the golden is rewritten from the new release, not the running one.
-    expect(brief).toContain("`node ~/.risa/releases/v0.2.0/loops/project-check.mjs --pin-golden`");
+    // RISA-2879: the golden step is gone; six numbered steps, the last the report.
+    expect(brief.split("\n").filter((l) => /^\d+\. /.test(l))).toHaveLength(6);
   });
 
   it("names the request with dashes only", () => {

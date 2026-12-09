@@ -1,16 +1,16 @@
 // line-limit.mjs: the line check (RISA-2326). A code file (CODE: JS, TS and shell, tests
-// included) a change adds over the line limit fails it; one the change takes from at or
-// under the limit to over it is a warning, a split owed (risa land files it); one already
-// over at the base is never named. Markdown and JSON keep their own budgets.
+// included) a change adds over the line limit, or takes from at or under it to over it,
+// is a warning, a split owed (risa land files it); one already over at the base is never
+// named. The check never fails (RISA-2882). Markdown and JSON keep their own budgets.
 //   node loops/line-limit.mjs [check]
 //     HEAD against its merge-base with origin/main, else main (one skip line with
-//     neither); the limit is checks.lineLimit (600 when unset). Exit 1 on a failure.
+//     neither); the limit is checks.lineLimit (600 when unset). Exit 0, 2 on a git failure.
 //   node loops/line-limit.mjs follow-ups --base <sha> --head <sha> [--repo <dir>]
-//     the pushed-past paths between BASE and HEAD, one a line.
+//     the paths past the limit between BASE and HEAD (new or pushed), one a line.
 //   node loops/line-limit.mjs file-splits --base <sha> --head <sha> --topic <topic>
 //       [--repo <dir>] [--backlog <backlog.mjs>]
-//     the landing's step (land.sh splits): one `Split <path>` chore per pushed-past
-//     path, through the backlog command on the inherited RISA_CONFIG; a path an open
+//     the landing's step (land.sh splits): one `Split <path>` chore per path past the
+//     limit, through the backlog command on the inherited RISA_CONFIG; a path an open
 //     item already names for a split is skipped. Nothing in a repo with no lines:check
 //     script. Exit 1 when the backlog couldn't list or file.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -61,22 +61,20 @@ const changed = (repo, base, head) => {
 };
 
 /**
- * The line check between two commits: the new code files over LIMIT (failed) and the
- * existing ones at or under it at BASE and over it at HEAD (pushed), each with its
- * line count at HEAD. A file over at BASE is never named.
+ * The line check between two commits: the code files over LIMIT at HEAD that are new or
+ * were at or under it at BASE (pushed), each with its line count at HEAD. A file over at
+ * BASE is never named.
  * @param {{ repo: string, base: string, head: string, limit: number }} opts
- * @returns {{ failed: { path: string, lines: number }[], pushed: { path: string, lines: number }[] }}
+ * @returns {{ pushed: { path: string, lines: number }[] }}
  */
 export function lineCheck({ repo, base, head, limit }) {
-  const failed = [];
   const pushed = [];
   for (const { path, from } of changed(repo, base, head)) {
     const lines = linesAt(repo, head, path);
     if (lines <= limit) continue;
-    if (from === null) failed.push({ path, lines });
-    else if (linesAt(repo, base, from) <= limit) pushed.push({ path, lines });
+    if (from === null || linesAt(repo, base, from) <= limit) pushed.push({ path, lines });
   }
-  return { failed, pushed };
+  return { pushed };
 }
 
 /** Whether REPO runs the line check: its package.json has a lines:check script. */
@@ -98,7 +96,7 @@ const FINISHED = new Set(["landed", "staging", "live", "dropped"]);
  */
 
 /**
- * The landing's split items: for each code file BASE..HEAD pushed past LIMIT, one
+ * The landing's split items: for each code file BASE..HEAD new or pushed past LIMIT, one
  * `chore` "Split <path>: pushed past the line limit by <topic>", filed through RUN (the
  * backlog command's arguments), unless an open item's title already holds
  * `Split <path>` with the path whole: followed by `:`, whitespace or the title's end, so
@@ -137,8 +135,8 @@ export function fileSplits({ repo, base, head, limit, topic, run }) {
       continue;
     }
     const note =
-      `risa land filed this when ${topic} landed: ${path} went from at or under the ${limit}-line limit ` +
-      `to ${lines} lines. Split it into modules with one job each.`;
+      `risa land filed this when ${topic} landed: ${path} is ${lines} lines, past the ${limit}-line ` +
+      `limit (new, or at or under it before). Split it into modules with one job each.`;
     const r = run([
       "add",
       "chore",
@@ -199,16 +197,14 @@ const worktreeCheck = ({ repo, base, limit }) => {
   }
   for (const path of git(repo, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0"))
     if (path) files.push({ path, from: null });
-  const failed = [];
   const pushed = [];
   for (const { path, from } of files) {
     if (!CODE.test(path)) continue;
     const lines = linesOnDisk(repo, path);
     if (lines <= limit) continue;
-    if (from === null) failed.push({ path, lines });
-    else if (linesAt(repo, base, from) <= limit) pushed.push({ path, lines });
+    if (from === null || linesAt(repo, base, from) <= limit) pushed.push({ path, lines });
   }
-  return { failed, pushed };
+  return { pushed };
 };
 
 /**
@@ -225,20 +221,18 @@ const runCheck = () => {
   const base = git(repo, ["merge-base", trunk, "HEAD"]).trim();
   const limit = lineLimit(loadConfigOrExit("lines check").config);
   const dirty = git(repo, ["status", "--porcelain"]).trim() !== "";
-  const { failed, pushed } = dirty
+  const { pushed } = dirty
     ? worktreeCheck({ repo, base, limit })
     : lineCheck({ repo, base, head: "HEAD", limit });
-  for (const f of failed) console.log(`${f.path}: ${f.lines} lines, a new file over the ${limit}-line limit`);
   for (const f of pushed)
     console.log(
-      `${f.path}: ${f.lines} lines, pushed past the ${limit}-line limit (a warning: risa land files its split)`,
+      `${f.path}: ${f.lines} lines, past the ${limit}-line limit (a warning: risa land files its split)`,
     );
-  if (!failed.length && !pushed.length)
-    console.log(`lines check: no code file pushed past the ${limit}-line limit`);
-  return failed.length ? 1 : 0;
+  if (!pushed.length) console.log(`lines check: no code file pushed past the ${limit}-line limit`);
+  return 0;
 };
 
-/** The follow-ups form: the pushed-past paths between --base and --head. */
+/** The follow-ups form: the paths past the limit (new or pushed) between --base and --head. */
 const runFollowUps = (/** @type {string[]} */ argv) => {
   const opts = options(argv);
   const base = opts["--base"];

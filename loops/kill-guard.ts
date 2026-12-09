@@ -1,0 +1,274 @@
+// kill-guard.ts: the Bash commands a recorded session may not run because they kill by
+// pattern (RISA-2850). macOS pkill reads every word after the pattern as another pattern,
+// so `pkill -f "<x>" -n -U 501` matched every session on the machine. Refused: `pkill` or
+// `killall` as a command word, and `kill` fed by `pgrep` or `ps` (through `$(…)`,
+// backticks or `| xargs kill`). A heredoc body is data and is skipped. Plain `pgrep` and `kill <pid>` pass. The context hook
+// (context.mjs runHook) runs it as its own process on each PreToolUse Bash call and denies
+// what it refuses: no module a project runs from node_modules may reach a .ts file.
+//
+//   node kill-guard.ts        the refusal for the command on stdin, or nothing
+
+import { readFileSync } from "node:fs";
+import { isMain } from "./is-main.mjs";
+
+/** One command of a pipeline: its words (a substitution leaves a placeholder) and the inner text of each substitution or group in it. */
+interface Stage {
+  words: string[];
+  subs: string[];
+}
+
+/** The commands that kill by pattern, refused wherever they stand. */
+const BY_PATTERN = new Set(["pkill", "killall"]);
+/** The commands whose output names processes by a match. */
+const FINDERS = new Set(["pgrep", "ps"]);
+/** The shells whose `-c` text is a command of its own. */
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+/** Words that run the command after them (their own flags skipped). */
+const WRAPPERS = new Set([
+  "sudo",
+  "env",
+  "command",
+  "exec",
+  "nohup",
+  "time",
+  "nice",
+  "builtin",
+  "xargs",
+  "timeout",
+]);
+/** Flags of a wrapper that take the next word as their value. */
+const VALUE_FLAGS = new Set(["-n", "-I", "-P", "-L", "-s", "-E", "-d", "-J", "-R", "-u", "-g", "-k", "-S"]);
+
+const PLACEHOLDER = "\u0000";
+
+/** The index of the `)` closing the `(` before START in S, or S's length (heredoc bodies skipped). */
+function closeParen(s: string, start: number): number {
+  let depth = 1;
+  let heredocs: { delim: string; dash: boolean }[] = [];
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "\\") i++;
+    else if (ch === "<" && s[i + 1] === "<" && s[i + 2] !== "<") {
+      const doc = heredocWord(s, i + 2);
+      heredocs.push(doc);
+      i = doc.end - 1;
+    } else if (ch === "\n" && heredocs.length) {
+      for (const doc of heredocs) i = heredocEnd(s, i + 1, doc.delim, doc.dash);
+      heredocs = [];
+    } else if (ch === "'") {
+      const end = s.indexOf("'", i + 1);
+      i = end < 0 ? s.length : end;
+    } else if (ch === "(") depth++;
+    else if (ch === ")" && --depth === 0) return i;
+  }
+  return s.length;
+}
+
+/** The index of the backtick closing the one before START in S, or S's length. */
+function closeTick(s: string, start: number): number {
+  for (let i = start; i < s.length; i++) {
+    if (s[i] === "\\") i++;
+    else if (s[i] === "`") return i;
+  }
+  return s.length;
+}
+
+/** The heredoc after the `<<` ending before START in S: its delimiter, whether `<<-` strips tabs, and the index past its word. */
+function heredocWord(s: string, start: number): { delim: string; dash: boolean; end: number } {
+  let i = start;
+  const dash = s[i] === "-";
+  if (dash) i++;
+  while (s[i] === " " || s[i] === "\t") i++;
+  let delim = "";
+  for (; i < s.length && !/[\s;|&<>()]/.test(s[i]); i++) {
+    const ch = s[i];
+    if (ch === "\\") delim += s[++i] ?? "";
+    else if (ch === "'" || ch === '"') {
+      const end = s.indexOf(ch, i + 1);
+      const stop = end < 0 ? s.length : end;
+      delim += s.slice(i + 1, stop);
+      i = stop;
+    } else delim += ch;
+  }
+  return { delim, dash, end: i };
+}
+
+/** The index of the newline ending the line that closes a heredoc on DELIM, its body starting at START in S, or S's length. */
+function heredocEnd(s: string, start: number, delim: string, dash: boolean): number {
+  let at = start;
+  while (at < s.length) {
+    const nl = s.indexOf("\n", at);
+    const stop = nl < 0 ? s.length : nl;
+    const line = s.slice(at, stop);
+    if ((dash ? line.replace(/^\t+/, "") : line) === delim) return stop;
+    at = stop + 1;
+  }
+  return s.length;
+}
+
+/** COMMAND as pipelines (each a list of stages), split at `;`, `&&`, `||`, `&` and newlines. */
+function parse(command: string): Stage[][] {
+  const pipelines: Stage[][] = [];
+  let stages: Stage[] = [];
+  let stage: Stage = { words: [], subs: [] };
+  let word = "";
+  let inWord = false;
+  let quote: "" | '"' = "";
+  /** The heredocs opened on this line, whose bodies (data, not commands) start after its newline. */
+  let heredocs: { delim: string; dash: boolean }[] = [];
+  const endWord = () => {
+    if (inWord) stage.words.push(word);
+    word = "";
+    inWord = false;
+  };
+  const endStage = () => {
+    endWord();
+    if (stage.words.length || stage.subs.length) stages.push(stage);
+    stage = { words: [], subs: [] };
+  };
+  const endPipeline = () => {
+    endStage();
+    if (stages.length) pipelines.push(stages);
+    stages = [];
+  };
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    const next = command[i + 1];
+    if (ch === "\\") {
+      word += next ?? "";
+      inWord = true;
+      i++;
+    } else if (!quote && ch === "<" && next === "<" && command[i + 2] !== "<") {
+      endWord();
+      const doc = heredocWord(command, i + 2);
+      heredocs.push(doc);
+      i = doc.end - 1;
+    } else if ((ch === "$" || ch === "<" || ch === ">") && next === "(") {
+      const end = closeParen(command, i + 2);
+      stage.subs.push(command.slice(i + 2, end));
+      word += PLACEHOLDER;
+      inWord = true;
+      i = end;
+    } else if (ch === "`") {
+      const end = closeTick(command, i + 1);
+      stage.subs.push(command.slice(i + 1, end));
+      word += PLACEHOLDER;
+      inWord = true;
+      i = end;
+    } else if (quote) {
+      if (ch === '"') quote = "";
+      else word += ch;
+    } else if (ch === '"') {
+      quote = '"';
+      inWord = true;
+    } else if (ch === "'") {
+      const end = command.indexOf("'", i + 1);
+      const stop = end < 0 ? command.length : end;
+      word += command.slice(i + 1, stop);
+      inWord = true;
+      i = stop;
+    } else if (ch === "(" && !inWord) {
+      const end = closeParen(command, i + 1);
+      stage.subs.push(command.slice(i + 1, end));
+      i = end;
+    } else if (ch === "#" && !inWord) {
+      const end = command.indexOf("\n", i);
+      i = (end < 0 ? command.length : end) - 1;
+    } else if (ch === "|" && next !== "|") endStage();
+    else if (ch === ";" || ch === "\n" || (ch === "|" && next === "|") || (ch === "&" && next === "&")) {
+      endPipeline();
+      if (ch === "\n") {
+        for (const doc of heredocs) i = heredocEnd(command, i + 1, doc.delim, doc.dash);
+        heredocs = [];
+      } else if (ch !== ";") i++;
+    } else if (ch === "&" && next !== ">" && command[i - 1] !== ">") endPipeline();
+    else if (ch === " " || ch === "\t") endWord();
+    else {
+      word += ch;
+      inWord = true;
+    }
+  }
+  endPipeline();
+  return pipelines;
+}
+
+const base = (word: string) => word.slice(word.lastIndexOf("/") + 1);
+
+/** The commands STAGE runs, outermost first: its command word, then each a wrapper runs (`sudo pkill` gives sudo, pkill). */
+function commandWords(stage: Stage): string[] {
+  const out: string[] = [];
+  let i = 0;
+  const words = stage.words;
+  while (
+    i < words.length &&
+    (words[i] === "{" || words[i] === "}" || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))
+  )
+    i++;
+  while (i < words.length) {
+    const name = base(words[i]);
+    out.push(name);
+    if (!WRAPPERS.has(name)) break;
+    i++;
+    while (i < words.length && (words[i].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))) {
+      if (VALUE_FLAGS.has(words[i])) i++;
+      i++;
+    }
+    if (name === "timeout" && i < words.length && /^\d/.test(words[i])) i++;
+  }
+  return out;
+}
+
+/** The text a shell in STAGE runs with `-c`, or null. */
+function shellText(stage: Stage, names: string[]): string | null {
+  const shell = names.at(-1);
+  if (!shell || !SHELLS.has(shell)) return null;
+  const at = stage.words.indexOf("-c");
+  return at >= 0 && at + 1 < stage.words.length ? stage.words[at + 1] : null;
+}
+
+/** Whether COMMAND runs a finder (pgrep or ps) anywhere in it. */
+function finds(command: string, depth: number): boolean {
+  if (depth > 8) return false;
+  return parse(command).some((pipeline) =>
+    pipeline.some(
+      (stage) =>
+        commandWords(stage).some((n) => FINDERS.has(n)) || stage.subs.some((s) => finds(s, depth + 1)),
+    ),
+  );
+}
+
+function refusal(command: string, depth: number): string | null {
+  if (depth > 8) return null;
+  for (const pipeline of parse(command)) {
+    for (const [index, stage] of pipeline.entries()) {
+      const names = commandWords(stage);
+      const pattern = names.find((n) => BY_PATTERN.has(n));
+      if (pattern)
+        return `${pattern} kills by pattern, and a wide match ends every Claude session on the machine (macOS pkill reads each word after the pattern as another pattern): find the pid, check it, and kill that number`;
+      if (names.includes("kill")) {
+        const fed =
+          stage.subs.some((s) => finds(s, depth + 1)) ||
+          (names[0] === "xargs" &&
+            pipeline.slice(0, index).some((s) => commandWords(s).some((n) => FINDERS.has(n))));
+        if (fed)
+          return "kill fed by pgrep or ps kills whatever the match catches, Claude sessions included (their prompts match too): find the pid, check it, and kill that number";
+      }
+      const inner = shellText(stage, names);
+      for (const text of [...stage.subs, ...(inner === null ? [] : [inner])]) {
+        const why = refusal(text, depth + 1);
+        if (why) return why;
+      }
+    }
+  }
+  return null;
+}
+
+/** Why the Bash COMMAND is refused (it kills by pattern), or null when it may run. */
+export function killRefusal(command: string): string | null {
+  return refusal(command, 0);
+}
+
+if (isMain(import.meta.url)) {
+  const why = killRefusal(readFileSync(0, "utf8"));
+  if (why) process.stdout.write(why);
+}
