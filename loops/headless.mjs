@@ -8,7 +8,9 @@
 //
 //   - `claude --bg …` exits at once, printing `backgrounded · <id> · <name>`: the
 //     id is the session UUID's first 8 hex digits. An untrusted folder exits 1
-//     (`Workspace not trusted. …`).
+//     (`Workspace not trusted. …`). `--bg` picks the session's UUID itself and
+//     ignores `--session-id` ("--bg manages the session id", 2.1.340, RISA-3012),
+//     so the row is found by that printed id, never by an id passed in.
 //   - `claude agents --json` is one array of the config folder's live sessions; a
 //     background row has pid, id, sessionId, name, cwd, kind "background",
 //     startedAt, status, state. Interactive rows have no id and another kind.
@@ -37,30 +39,32 @@
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
 //       <loops>/job-agent.mjs stop-hook`, the job's result writer).
 //   parseBg(text)                 the background id in `--bg`'s output, or null
-//   rowFor(rows, { sessionId, name })  the background row with that sessionId,
-//       else (no sessionId match, NAME given) the one with that name; null
+//   rowFor(rows, { bgId, sessionId, name })  the background row whose id is BGID
+//       (`--bg`'s printed id, RISA-3012), else the one with that sessionId, else
+//       (NAME given) the one with that name; null
 //   recordFields(row, startedMs, configDir)  the record's fields: pid, started
 //       (ISO), sessionId, bgId, configDir
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
-//       makes the session's UUID, writes its settings file (a slice's and a
+//       makes the launch's UUID (launchId), writes its settings file (a slice's and a
 //       side's from the host layer's prd settings; with what its role drops, host.mjs dropsFor)
 //       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
 //       which every *.json there is taken for), runs `claude --bg --name <d>
-//       --session-id <uuid> --settings <file> <args…>` (no --name of its own
-//       when the args carry one) under the current CLAUDE_CONFIG_DIR, polls
-//       `agents --json` every second for the row, reads its pid's start, and
-//       prints the record's fields as key=value lines (pid, started, sessionId,
-//       bgId, configDir, launchId: the UUID it chose, which `--bg` may not keep as the
-//       sessionId, RISA-2577, settingsFile). On failure it stops any session it saw
+//       --settings <file> <args…>` (no --name of its own when the args carry one)
+//       under the current CLAUDE_CONFIG_DIR, polls `agents --json` every second for
+//       the row of the id `--bg` printed, reads its pid's start, and prints the
+//       record's fields as key=value lines (pid, started, sessionId and bgId: the
+//       row's, the ids `--bg` chose; configDir; launchId: the UUID it made, the
+//       env's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577; settingsFile). On failure it stops any session it saw
 //       start and exits 1 with one line on stderr.
 //   node headless.mjs launch <name> --resume -- "<prompt>"
 //       for a dead headless record: only `claude --bg --resume <sessionId>
-//       "<prompt>"` under the record's configDir, the row matched by that
-//       sessionId; prints the new pid and started (and the record's sessionId,
-//       launchId, bgId, configDir, settingsFile, kept). Exit 1 as above, and for a live
+//       "<prompt>"` under the record's configDir, the row matched by the id `--bg`
+//       printed, else that sessionId; prints the new pid and started, the row's
+//       sessionId and bgId (the record's when the row has none) and the record's
+//       launchId, configDir, settingsFile, kept. Exit 1 as above, and for a live
 //       record or one that isn't headless.
 //   node headless.mjs stop <name>
 //       `claude stop <bgId>` under the record's configDir, then the record's
@@ -167,17 +171,23 @@ export function parseBg(/** @type {string} */ text) {
  *   startedAt?: number, status?: string | null, state?: string, cwd?: string }} AgentRow
  */
 
+/** @typedef {{ bgId?: string | null, sessionId?: string, name?: string }} Want */
+
 /**
- * The background row of `agents --json` for SESSIONID, else for NAME; null. Pure.
+ * The background row of `agents --json` for BGID, else SESSIONID, else NAME; null. Pure.
  * @param {unknown} rows
- * @param {{ sessionId?: string, name?: string }} want
+ * @param {Want} want
  * @returns {AgentRow | null}
  */
-export function rowFor(rows, { sessionId, name }) {
+export function rowFor(rows, { bgId, sessionId, name }) {
   if (!Array.isArray(rows)) return null;
   const bg = /** @type {AgentRow[]} */ (rows).filter(
     (r) => r && typeof r === "object" && r.kind === "background",
   );
+  if (bgId) {
+    const byBg = bg.find((r) => typeof r.id === "string" && r.id.startsWith(bgId));
+    if (byBg) return byBg;
+  }
   if (sessionId) {
     const byId = bg.find((r) => r.sessionId === sessionId);
     if (byId) return byId;
@@ -259,10 +269,7 @@ const shWord = (/** @type {string} */ s) =>
 const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** Polls `agents --json` every second for the row, up to RISA_HEADLESS_WAIT seconds. */
-function waitRow(
-  /** @type {{ sessionId?: string, name?: string }} */ want,
-  /** @type {NodeJS.ProcessEnv} */ env,
-) {
+function waitRow(/** @type {Want} */ want, /** @type {NodeJS.ProcessEnv} */ env) {
   const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
   const deadline = Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
   for (;;) {
@@ -282,7 +289,7 @@ class Refusal extends Error {}
 function start(
   /** @type {string} */ name,
   /** @type {string[]} */ args,
-  /** @type {{ sessionId?: string, name?: string }} */ want,
+  /** @type {Want} */ want,
   /** @type {NodeJS.ProcessEnv} */ env,
 ) {
   const bg = claude(args, env);
@@ -296,7 +303,8 @@ function start(
       `${name} didn't start headless: ${firstLine(bg.out) || `claude --bg exited ${bg.code}`}`,
     );
   }
-  const row = waitRow(want, env);
+  // By the id --bg printed: it picks the session's UUID itself (RISA-3012).
+  const row = waitRow({ ...want, bgId }, env);
   if (!row) {
     stopIt(bgId ?? want.sessionId?.slice(0, 8));
     throw new Refusal(`${name} didn't start headless: no agents --json row for it; stopped`);
@@ -344,14 +352,15 @@ function launch(
   /** @type {string[]} */ rest,
 ) {
   const dir = defaultDir();
-  const sessionId = randomUUID();
+  // The launch's own id (launchId), the env's RISA_SESSION_ID; --bg picks the session's (RISA-3012).
+  const launchId = randomUUID();
   const env = {
     ...process.env,
     RISA_SESSION_NAME: name,
     RISA_SESSIONS_DIR: dir,
     RISA_CONTEXT_HOOK: join(HERE, "context.mjs"),
     RISA_CONTEXT_LINK: contextLink(HERE, process.env.PATH),
-    RISA_SESSION_ID: sessionId,
+    RISA_SESSION_ID: launchId,
   };
   const basePath = hostSettingsFor(baseKindOf(kind));
   // With what a managed session drops of Claude Code's unused load (RISA-1323).
@@ -366,18 +375,10 @@ function launch(
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
   const named = rest.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
-  const args = [
-    "--bg",
-    ...(named ? [] : ["--name", display]),
-    "--session-id",
-    sessionId,
-    "--settings",
-    file,
-    ...rest,
-  ];
-  // launchId: the id the env carries, which --bg may not keep (RISA-2577; heartbeat.mjs sessionPidFor).
-  const fields = start(name, args, { sessionId, name: named ? undefined : display }, env);
-  return { ...fields, launchId: sessionId, settingsFile: file };
+  const args = ["--bg", ...(named ? [] : ["--name", display]), "--settings", file, ...rest];
+  // The record's sessionId is the row's; launchId the env's (RISA-2577; heartbeat.mjs sessionPidFor).
+  const fields = start(name, args, { name: named ? undefined : display }, env);
+  return { ...fields, launchId, settingsFile: file };
 }
 
 /** A dead headless record woken with its saved options: `--bg --resume <id> "<prompt>"` only. */
@@ -399,9 +400,11 @@ function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
   return {
     pid: fields.pid,
     started: fields.started,
-    sessionId: record.sessionId,
-    launchId: record.launchId,
-    bgId: record.bgId ?? fields.bgId,
+    // The live row's ids (RISA-3012), the record's where it has none.
+    sessionId: fields.sessionId ?? record.sessionId,
+    // The env's id: a record from before launchId's had its launch's id as sessionId.
+    launchId: record.launchId ?? record.sessionId,
+    bgId: fields.bgId ?? record.bgId,
     configDir: record.configDir ?? fields.configDir,
     settingsFile: record.settingsFile,
   };

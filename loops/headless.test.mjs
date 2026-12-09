@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
+import { sessionPidFor } from "./heartbeat.mjs";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { skepticAgents } from "./skeptic-agents.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -43,9 +44,11 @@ const LOOPS_COPY = {
   extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
 };
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
+// The id the stub's fresh `--bg` picks, as Claude Code's does, whatever --session-id says (RISA-3012).
+const CHOSEN = "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 // The stub claude. STUB_BG=untrusted: `--bg` refused; STUB_ROW=never: no row;
-// STUB_PID: the row's pid.
+// STUB_PID: the row's pid; STUB_STALE: an older background row of the same name, listed first.
 const STUB = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 const S = process.env.STUB_STATE, a = process.argv.slice(2);
@@ -57,7 +60,7 @@ if (a[0] === "--bg") {
     console.error("Workspace not trusted. Run \`claude\` in " + process.cwd() + " once and accept the trust prompt, then retry.");
     process.exit(1);
   }
-  const sid = v("--session-id") ?? v("--resume"), id = sid.slice(0, 8), name = v("--name") ?? "woken";
+  const sid = v("--resume") ?? "${CHOSEN}", id = sid.slice(0, 8), name = v("--name") ?? "woken";
   console.log("Starting background service…");
   console.log("backgrounded · " + id + " · " + name);
   console.log("  claude agents          list sessions");
@@ -67,7 +70,11 @@ if (a[0] === "--bg") {
       kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", waitingFor: null, state: "working" }));
 } else if (a[0] === "agents") {
   const rows = [{ pid: 1, cwd: "/", kind: "interactive", startedAt: 0, sessionId: "0f0e0d0c-0000-4000-8000-000000000000", name: "plan-T (project)", status: "idle" }];
-  if (fs.existsSync(rowFile)) rows.push(JSON.parse(fs.readFileSync(rowFile, "utf8")));
+  if (fs.existsSync(rowFile)) {
+    const row = JSON.parse(fs.readFileSync(rowFile, "utf8"));
+    if (process.env.STUB_STALE) rows.push({ ...row, pid: Number(process.env.STUB_STALE), id: "5ca1ab1e", sessionId: "5ca1ab1e-0000-4000-8000-000000000000" });
+    rows.push(row);
+  }
   console.log(JSON.stringify(rows));
 } else if (a[0] === "stop") {
   fs.rmSync(rowFile, { force: true });
@@ -245,7 +252,8 @@ describe("rowFor", () => {
     kind: "interactive",
   };
 
-  it("prefers the session id, falls back to the name, ignores interactive rows", () => {
+  it("prefers the background id, then the session id, then the name; ignores interactive rows", () => {
+    expect(rowFor([other, bg], { bgId: "cefb5bdd", sessionId: other.sessionId, name: "x" })).toBe(bg);
     expect(rowFor([interactive, other, bg], { sessionId: SESSION_ID, name: "x" })).toBe(bg);
     expect(rowFor([interactive, other], { sessionId: SESSION_ID, name: "x" })).toBe(other);
     expect(rowFor([interactive], { sessionId: interactive.sessionId, name: "x" })).toBeNull();
@@ -290,8 +298,9 @@ describe("session.sh --headless", () => {
     expect(bg.args.filter((a) => a === "--name")).toHaveLength(1);
     expect(at("--name")).toMatch(/plan-T \(project\)$/);
     expect(at("--remote-control")).toBe(at("--name"));
-    const sessionId = at("--session-id");
-    expect(sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    // --bg ignores --session-id (RISA-3012): none passed.
+    expect(bg.args).not.toContain("--session-id");
+    const sessionId = CHOSEN;
     const settingsFile = at("--settings");
     expect(bg.args[0]).toBe("--bg");
     expect(at("--model")).toBe("opus");
@@ -302,7 +311,7 @@ describe("session.sh --headless", () => {
     expect(settings.statusLine).toBeTruthy();
     expect(settings.env).toMatchObject({
       RISA_SESSION_NAME: "plan-T",
-      RISA_SESSION_ID: sessionId,
+      RISA_SESSION_ID: record().launchId,
       RISA_SESSION_PID: "",
       RISA_SESSIONS_DIR: sessions,
       RISA_CONTEXT_HOOK: join(tool, "loops/context.mjs"),
@@ -328,6 +337,22 @@ describe("session.sh --headless", () => {
     expect(existsSync(join(sessions, "plan-T.settings.json"))).toBe(false);
   });
 
+  it("tracks the id --bg chose, not the launch's, past an older row of the same name (RISA-3012)", () => {
+    const r = launch({ STUB_STALE: String(pidB) });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const rec = record();
+    expect(rec).toMatchObject({ pid: pidA, sessionId: CHOSEN, bgId: CHOSEN.slice(0, 8) });
+    const own = JSON.parse(readFileSync(rec.settingsFile, "utf8")).env.RISA_SESSION_ID;
+    expect(rec.launchId).toBe(own);
+    expect(own).not.toBe(CHOSEN);
+    // The heartbeat's pid rule: the session's hooks carry --bg's id, its env the launch's.
+    expect(sessionPidFor({ RISA_SESSION_ID: own }, rec, { session_id: CHOSEN })).toBe(pidA);
+    expect(headless(["attach-line", "plan-T"]).stdout).toMatch(
+      new RegExp(`attach ${CHOSEN.slice(0, 8)}$`, "m"),
+    );
+  });
+
   it("exits 1 with claude's line when --bg is refused, and writes no live record", () => {
     const r = launch({ STUB_BG: "untrusted" });
     expect(r.status).toBe(1);
@@ -341,7 +366,7 @@ describe("session.sh --headless", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/no agents --json row/);
     const bg = calls().find((c) => c.args[0] === "--bg");
-    const id = bg.args[bg.args.indexOf("--session-id") + 1].slice(0, 8);
+    const id = CHOSEN.slice(0, 8);
     expect(calls().filter((c) => c.args[0] === "agents").length).toBeGreaterThanOrEqual(1);
     expect(calls().at(-1)).toEqual({ args: ["stop", id], configDir: "/acct/project" });
     expect(existsSync(join(sessions, "plan-T.json"))).toBe(false);

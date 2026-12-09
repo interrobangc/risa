@@ -34,9 +34,9 @@
 # no tab owns it) in place of claude in the foreground. The record then has
 # headless (the string "true"), pid (the session's own, from `agents --json`:
 # not this script's, which is gone at once), started (that pid's start, from
-# ps), sessionId (the row's: the UUID the launcher chose, --session-id, unless --bg
-# gave another), launchId (that chosen UUID, its env's RISA_SESSION_ID, RISA-2577), bgId (its
-# background id: the UUID's first 8 hex digits), configDir (the Claude config
+# ps), sessionId (the row's: the UUID --bg chose, RISA-3012), launchId (the UUID the
+# launcher made, its env's RISA_SESSION_ID, RISA-2577), bgId (its
+# background id: the sessionId's first 8 hex digits), configDir (the Claude config
 # folder it runs under) and settingsFile (its own settings, with Risa's hooks,
 # status line and an env block: the daemon's environment wins over this
 # script's; a slice's are the prd kind's plus its hand-off Stop hook and its
@@ -48,11 +48,12 @@
 # --resume: a dead headless record woken with its conversation and saved
 # options; the only claude arg is the prompt, this script adds no --settings,
 # --name or Remote Control name of its own (any other flag starts a copy
-# without the saved options), and the record keeps its sessionId, bgId,
-# settingsFile, model and remote, and gets reopened (the time of the resume, ISO,
-# RISA-1313): its command has no --continue or --resume of claude's, so this
-# marker is what tells the stuck watch (dispatch/dispatch-stuck.ts reopenedAtOf) it was
-# reopened. Every other start clears reopened.
+# without the saved options), and the record takes the woken row's sessionId and bgId
+# (its own where the row has none), keeps its settingsFile, model and remote,
+# and gets reopened (the time of the resume, ISO, RISA-1313): its command has
+# no --continue or --resume of claude's, so this marker is what tells the stuck
+# watch (dispatch/dispatch-stuck.ts reopenedAtOf) it was reopened. Every
+# other start clears reopened.
 #
 # claude is always given --permission-mode (RISA-1391): the args' own, else the
 # machine config's sessions.permissionMode (machine.mjs permission-mode, default
@@ -387,7 +388,7 @@ done
 # step fails or times out clears the record's (RISA-1974): the record merges, and
 # the last conversation's id left in it would have a reopen resume that one.
 claude_session="" clear_session=false prev=""
-# Headless, the launcher picks the id (headless.mjs launch: --session-id) and the record keeps it.
+# Headless, --bg picks the id and the record keeps the row's (headless.mjs launch, RISA-3012).
 if [[ $kind == hotfix ]] && ! $headless; then
   given=false
   for a in "$@"; do
