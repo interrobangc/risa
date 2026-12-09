@@ -555,8 +555,8 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
 
   it("every launcher reaches session.sh, whose claude-session step gets the session's folder", () => {
     const read = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
-    // open-session.ts's lines (and so the dispatcher's reopens through open-session.sh).
-    expect(read("sessions/open-session.ts")).toMatch(/new URL\("\.\.\/session\.sh"/);
+    // open-session.mjs's lines (and so the dispatcher's reopens through open-session.sh).
+    expect(read("open-session.mjs")).toMatch(/new URL\("\.\/session\.sh"/);
     // The dispatcher's fresh starts: tick.ts's line is base.ts's sessionLine on session.sh.
     expect(read("dispatch/tick.ts")).toMatch(/wrapper: join\(bin, "session\.sh"\)/);
     expect(read("dispatch/base.ts")).toMatch(/export function sessionLine/);

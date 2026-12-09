@@ -143,7 +143,7 @@
   "loops/new-modules.ts": 1,
   "loops/notice.mjs": 5,
   "loops/notices.mjs": 1,
-  "loops/sessions/open-session.ts": 4,
+  "loops/open-session.mjs": 4,
   "loops/outbox.mjs": 1,
   "loops/package-diff.mjs": 3,
   "loops/peers.mjs": 1,

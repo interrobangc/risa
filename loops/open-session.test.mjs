@@ -1,4 +1,4 @@
-// The session opener (`pnpm prd open`: open-session.sh, open-session.ts)
+// The session opener (`pnpm prd open`: open-session.sh, open-session.mjs)
 // against a throwaway repo with these scripts copied in, real git worktrees, a
 // temporary Claude projects folder (RISA_CLAUDE_PROJECTS), session records
 // in the repo's .loops/.sessions and a fake osascript that records its script
@@ -25,13 +25,13 @@ import {
   inboxUntrusted,
   projectFolder,
   runThrough,
-} from "./open-session.ts";
-import { namesOf } from "../flavor.mjs";
-import { requestLine } from "./session-requests.ts";
-import "../config-fixture.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-loops-files.mjs";
-import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
+} from "./open-session.mjs";
+import { namesOf } from "./flavor.mjs";
+import { requestLine } from "./sessions/session-requests.ts";
+import "./config-fixture.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
+import { SESSION_SH as SESSION_FILES, copyLoops } from "./test-loops-files.mjs";
+import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -174,7 +174,7 @@ beforeAll(() => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
-    roots: ["loops/sessions/open-session.ts", ...SESSION_FILES.roots],
+    roots: ["loops/open-session.mjs", ...SESSION_FILES.roots],
     extra: ["prd.sh", "open-session.sh", ...SESSION_FILES.extra],
   });
   mkdirSync(join(main, "backlog"));
@@ -674,7 +674,7 @@ describe("choosing the command", () => {
     const dir = "/w/.loops/old";
     const { command } = chooseCommand({ dir, branch: "prd/old", conversation: true, runThrough: false });
     const wrapper = /&& (\S+\/session\.sh) prd-old/.exec(command)?.[1];
-    expect(wrapper).toBe(fileURLToPath(new URL("../session.sh", import.meta.url)));
+    expect(wrapper).toBe(fileURLToPath(new URL("./session.sh", import.meta.url)));
     expect(wrapper.startsWith("/")).toBe(true);
     expect(wrapper.startsWith(dir)).toBe(false);
     const quoted = chooseCommand({

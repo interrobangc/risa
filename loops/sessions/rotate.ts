@@ -83,7 +83,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
 import { branchKinds } from "../config.mjs";
 import { contextDirOf, limitsFor, sizeRecord } from "../context.mjs";
-import { runThrough } from "./open-session.ts";
+import { runThrough } from "../open-session.mjs";
 import { defaultDir, readRecord } from "../sessions.mjs";
 import { sliceStates } from "../landed.mjs";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.mjs";

@@ -28,7 +28,7 @@
 #     (prd inbox): self-contained, so it reads no doc; it adds, rewords, moves and removes unfiled inbox lines, nothing else
 #   prompt.sh recover                  the recovery agent, in the main checkout (prd recover opens it)
 #   prompt.sh tidy                     the cleanup brief for a cheap session (haiku), in the main checkout
-#   prompt.sh tender                   the tender, in the main checkout (sessions/open-session.ts opens it): the
+#   prompt.sh tender                   the tender, in the main checkout (open-session.mjs opens it): the
 #     lanes kept moving on `tend`'s list, every act reported; it never talks to the user
 #   prompt.sh coordinator              the coordinator, in the main checkout: the mailbox, reports,
 #     self-healing, releases and row moves, every act reported; it never talks to the user

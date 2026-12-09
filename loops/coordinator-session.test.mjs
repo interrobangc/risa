@@ -20,7 +20,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
+import { chooseMainCommand, chooseMainFor } from "./open-session.mjs";
 import { writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";

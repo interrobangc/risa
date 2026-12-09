@@ -42,7 +42,7 @@ import { newWave } from "./lander-plan.ts";
 import { commands as startCommands } from "./lander-start.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
 import { tickAll } from "./lander.ts";
-import { chooseCommand } from "../sessions/open-session.ts";
+import { chooseCommand } from "../open-session.mjs";
 import { readRecord, writeRecord } from "../sessions.mjs";
 import { ROOT } from "../test-backlog-files.mjs";
 import { copyLoops } from "../test-loops-files.mjs";

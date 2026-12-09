@@ -88,10 +88,10 @@
 // Both headless launches carry `fallback`: today's fresh tab command, which the
 // opener opens when the headless one fails.
 //
-// CLI: node open-session.ts <worktree dir> [--carry-on]  → JSON {session, kind, topic, mode, auto, managed, command}
+// CLI: node open-session.mjs <worktree dir> [--carry-on]  → JSON {session, kind, topic, mode, auto, managed, command}
 //      (the main backlog session's adds title: its captain, the tab's title and Remote Control name;
 //      a headless launch adds headless: true and fallback)
-//      node open-session.ts --main <name> <main checkout>   the same, for a backlog, recovery, inbox, tender or coordinator record
+//      node open-session.mjs --main <name> <main checkout>   the same, for a backlog, recovery, inbox, tender or coordinator record
 // Env: the Claude folders' stand-ins for tests (host.mjs); RISA_INBOX_DIR (the inbox session's directory when its record has none;
 // default ~/.risa/inbox); RISA_TENDER_MODEL (the tender's model, default sonnet); RISA_SESSIONS_DIR (default .sessions beside the worktree).
 import { execFileSync } from "node:child_process";
@@ -99,17 +99,15 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
-import { CAPTAIN_SESSION, pickCaptain } from "../captain.mjs";
-import { plannerModelFor } from "./planner-model.ts";
-import { orchestratorModel } from "../dispatch/lander-model.ts";
-import { backlogText } from "../../backlog/backlog-home.mjs";
-import { parseRegistry } from "../../backlog/registry.mjs";
-import { isLive, pendingPid, processOf, readRecord } from "../sessions.mjs";
-import type { SessionRecord } from "../sessions.mjs";
-import type { Machine } from "../machine.mjs";
-import { branchKinds, configIn, loadConfig, toolCmd } from "../config.mjs";
-import { DEFAULT_PERMISSION_MODE, landerModelOf, loadMachineConfig, permissionModeOf } from "../machine.mjs";
+import { isMain } from "./is-main.mjs";
+import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
+import { plannerModelFor } from "./sessions/planner-model.ts";
+import { orchestratorModel } from "./dispatch/lander-model.ts";
+import { backlogText } from "../backlog/backlog-home.mjs";
+import { parseRegistry } from "../backlog/registry.mjs";
+import { isLive, pendingPid, processOf, readRecord } from "./sessions.mjs";
+import { branchKinds, configIn, loadConfig, toolCmd } from "./config.mjs";
+import { DEFAULT_PERMISSION_MODE, landerModelOf, loadMachineConfig, permissionModeOf } from "./machine.mjs";
 import {
   claudeChoiceFor,
   claudeEnv,
@@ -120,37 +118,38 @@ import {
   hasConversation,
   projectFolder,
   roleOfKind,
-} from "../host.mjs";
+} from "./host.mjs";
 
 export { projectFolder };
 
 /** The environment the claude of a session of KIND in MAIN's repo runs with (its config folder). */
-const claudeEnvOf = (kind: string, main: string | null) =>
+const claudeEnvOf = (/** @type {string} */ kind, /** @type {string | null} */ main) =>
   claudeEnv(process.env, claudeChoiceFor({ main, role: roleOfKind(kind) }));
 
 /** Whether a plan's _Status_ section records the run-through landing mode. */
-export function runThrough(planText: string) {
+export function runThrough(/** @type {string} */ planText) {
   const m = /^## Status[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(planText);
   if (!m) return false;
   return /landing mode:?\s*run (everything|it|all) through/i.test(m[1].replace(/[*_`]/g, ""));
 }
 
 /** A word safe in a shell line as is, else single-quoted. */
-const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+const sh = (/** @type {string} */ s) =>
+  /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** The wrapper beside this file: the opener's own checkout, which every worktree may not have yet. */
-const ownSessionSh = fileURLToPath(new URL("../session.sh", import.meta.url));
+const ownSessionSh = fileURLToPath(new URL("./session.sh", import.meta.url));
 
 /** The model orchestrator, backlog and hotfix sessions start on when none is recorded (prd.sh's agent_model). */
 const DEFAULT_MODEL = "opus";
 /** The recorded sessions with no worktree of their own, and the prompt.sh role each opens with. */
-const MAIN_PROMPTS: Record<string, string> = {
+const MAIN_PROMPTS = /** @type {Record<string, string>} */ ({
   backlog: "backlog",
   recovery: "recover",
   inbox: "inbox",
   tender: "tender",
   coordinator: "coordinator",
-};
+});
 
 /** The tender's session and Remote Control name, and its model when RISA_TENDER_MODEL names none. */
 const TENDER = "tender";
@@ -160,7 +159,7 @@ const COORDINATOR = "coordinator";
 const COORDINATOR_MODEL = "opus";
 
 /** The inbox session's directory: its record's, else RISA_INBOX_DIR, else ~/.risa/inbox (prd.sh's). */
-export function inboxDirOf(record: { dir?: string } | null | undefined, env = process.env) {
+export function inboxDirOf(/** @type {{ dir?: string } | null | undefined} */ record, env = process.env) {
   return record?.dir || env.RISA_INBOX_DIR || join(homedir(), ".risa", "inbox");
 }
 
@@ -172,7 +171,7 @@ export function inboxDirOf(record: { dir?: string } | null | undefined, env = pr
  * Both are only read.
  */
 export function inboxUntrusted(
-  dir: string,
+  /** @type {string} */ dir,
   {
     projects = claudeProjects(claudeEnvOf("inbox", ownMain())),
     config = claudeState(claudeEnvOf("inbox", ownMain())),
@@ -193,12 +192,10 @@ export function inboxUntrusted(
  * The first message of a continued prd or plan session: after a usage limit
  * (--carry-on, the default), else after any other reopen (a restart, a crash, a
  * closed tab), which also names whatever it was waiting on as stale. Pure.
+ * @param {"prd" | "plan" | "hotfix"} kind @param {string} topic
+ * @param {{ usageLimit?: boolean }} [why]
  */
-export function carryOnPrompt(
-  kind: "prd" | "plan" | "hotfix",
-  topic: string,
-  { usageLimit = true }: { usageLimit?: boolean } = {},
-) {
+export function carryOnPrompt(kind, topic, { usageLimit = true } = {}) {
   const head = usageLimit
     ? "This session stopped on a usage limit, and the limit has now reset."
     : "This session was reopened after it stopped (a restart, a crash or a closed tab). Any background command, job or notification from before is stale: do not wait on it.";
@@ -208,35 +205,26 @@ export function carryOnPrompt(
 }
 
 /** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). */
-export const isHeadless = (record: Record<string, unknown> | null | undefined) =>
+export const isHeadless = (/** @type {{ headless?: unknown } | null | undefined} */ record) =>
   record?.headless === true || record?.headless === "true";
 
 /**
  * A headless record's facts: whether its session is live, the config folder the
  * session would now get, and whether that folder has its conversation's transcript.
+ * @typedef {{ live: boolean, configDir: string | null, transcript: boolean, attachLine?: string }} HeadlessFacts
  */
-export type HeadlessFacts = {
-  live: boolean;
-  configDir: string | null;
-  transcript: boolean;
-  attachLine?: string;
-};
 
-/** What chooseCommand and chooseMainCommand choose. */
-export type Choice = {
-  session: string;
-  kind: string;
-  topic: string;
-  mode: "continue" | "fresh" | "attach" | "resume";
-  auto: boolean;
-  managed: boolean;
-  command: string;
-  title?: string;
-  headless?: true;
-  fallback?: string;
-};
-
-/** orchestrator: a prd session's model (orchestratorModelFor), else the record's, else opus */
+/**
+ * @param {{ dir: string, branch: string, conversation: boolean, runThrough: boolean,
+ *   record?: { auto?: boolean, managed?: boolean, rotating?: boolean, lander?: string, model?: string, session?: string,
+ *     headless?: unknown, sessionId?: string, configDir?: string } | null, wrapper?: string,
+ *   plannerModel?: string, orchestrator?: string, carryOn?: boolean, headless?: HeadlessFacts,
+ *   permissionMode?: string }} w
+ *   orchestrator: a prd session's model (orchestratorModelFor), else the record's, else opus
+ * @returns {{ session: string, kind: "prd" | "plan" | "hotfix", topic: string,
+ *   mode: "continue" | "fresh" | "attach" | "resume", auto: boolean, managed: boolean, command: string,
+ *   headless?: true, fallback?: string }}
+ */
 export function chooseCommand({
   dir,
   branch,
@@ -249,36 +237,14 @@ export function chooseCommand({
   carryOn = false,
   headless = undefined,
   permissionMode = DEFAULT_PERMISSION_MODE,
-}: {
-  dir: string;
-  branch: string;
-  conversation: boolean;
-  runThrough: boolean;
-  record?: {
-    auto?: boolean;
-    managed?: boolean;
-    rotating?: boolean;
-    lander?: string;
-    model?: string;
-    session?: string;
-    headless?: unknown;
-    sessionId?: string;
-    configDir?: string;
-  } | null;
-  wrapper?: string;
-  plannerModel?: string;
-  orchestrator?: string | undefined;
-  carryOn?: boolean;
-  headless?: HeadlessFacts | undefined;
-  permissionMode?: string;
-}): Choice {
+}) {
   const kindOf = branchKinds().kindOf(branch);
   const name = kindOf && kindOf !== "slice" ? branchKinds().nameOf(branch, kindOf) : null;
   if (!kindOf || !name)
     throw new Error(
       `${dir} is on ${branch || "no branch"}: only ${branchKinds().prefixes.prd}, ${branchKinds().prefixes.plan} and ${branchKinds().prefixes.hotfix} worktrees have sessions`,
     );
-  const kind = kindOf as "prd" | "plan" | "hotfix";
+  const kind = /** @type {"prd" | "plan" | "hotfix"} */ (kindOf);
   const topic = name;
   const session = `${kind}-${topic}`;
   const auto = statusAuto || record?.auto === true;
@@ -310,7 +276,7 @@ export function chooseCommand({
     const base = { session, kind, topic, auto, managed };
     if (headless?.live) {
       if (!headless.attachLine) throw new Error(`open: ${session} is live headless, but has no attach line`);
-      return { ...base, mode: "attach" as const, command: headless.attachLine };
+      return { ...base, mode: /** @type {const} */ ("attach"), command: headless.attachLine };
     }
     const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
     const own =
@@ -322,15 +288,15 @@ export function chooseCommand({
     if (own)
       return {
         ...base,
-        mode: "resume" as const,
-        headless: true as const,
+        mode: /** @type {const} */ ("resume"),
+        headless: /** @type {const} */ (true),
         command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --resume${flags} -- ${carryOn ? sh(carryOnPrompt(kind, topic)) : `"$(${prompt})"`}`,
         fallback: fresh,
       };
     return {
       ...base,
-      mode: "fresh" as const,
-      headless: true as const,
+      mode: /** @type {const} */ ("fresh"),
+      headless: /** @type {const} */ (true),
       command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless -- ${modelArg}--remote-control ${session} "$(${prompt})"`,
       fallback: fresh,
     };
@@ -359,6 +325,10 @@ export function chooseCommand({
  * The main backlog session (backlog) comes back under a new captain's name
  * (captain.mjs: CAPTAIN, else one unlike its record's remote), which is also
  * its tab's `title`; every other one keeps its recorded Remote Control name.
+ * @param {{ name: string, main: string,
+ *   record: { kind?: string, managed?: boolean, model?: string, remote?: string, dir?: string },
+ *   wrapper?: string, inboxDir?: string, captain?: string, env?: NodeJS.ProcessEnv,
+ *   permissionMode?: string, project?: string }} s
  */
 export function chooseMainCommand({
   name,
@@ -370,17 +340,7 @@ export function chooseMainCommand({
   env = process.env,
   permissionMode = DEFAULT_PERMISSION_MODE,
   project = basename(main),
-}: {
-  name: string;
-  main: string;
-  record: { kind?: string; managed?: boolean; model?: string; remote?: string; dir?: string };
-  wrapper?: string;
-  inboxDir?: string;
-  captain?: string;
-  env?: NodeJS.ProcessEnv;
-  permissionMode?: string;
-  project?: string;
-}): Choice {
+}) {
   const kind = record.kind ?? "";
   const role = MAIN_PROMPTS[kind];
   if (!role)
@@ -393,7 +353,7 @@ export function chooseMainCommand({
       session: name,
       kind,
       topic: "",
-      mode: "fresh" as const,
+      mode: /** @type {const} */ ("fresh"),
       auto: false,
       managed,
       command:
@@ -420,7 +380,7 @@ export function chooseMainCommand({
     ...(captained ? { title: remote } : {}),
     kind,
     topic: "",
-    mode: "fresh" as const,
+    mode: /** @type {const} */ ("fresh"),
     auto: false,
     managed,
     command:
@@ -430,7 +390,10 @@ export function chooseMainCommand({
 }
 
 /** Refuses a session that is still running: a second one would fight it for its name and checkout. */
-function refuseLive(name: string, r: SessionRecord | null) {
+function refuseLive(
+  /** @type {string} */ name,
+  /** @type {import("./sessions.mjs").SessionRecord | null} */ r,
+) {
   if (r && isLive(r, processOf(r.pid ?? 0))) throw new Error(`open: ${name} is already live (pid ${r.pid})`);
 }
 
@@ -438,7 +401,11 @@ function refuseLive(name: string, r: SessionRecord | null) {
  * Refuses a session whose wrapper is still starting (session.sh's start claim, RISA-1961): its
  * record shows nothing live until claude is exec'd, which a stalled wrapper may take minutes to reach.
  */
-export function refusePending(name: string, sessions: string, pending = pendingPid) {
+export function refusePending(
+  /** @type {string} */ name,
+  /** @type {string} */ sessions,
+  pending = pendingPid,
+) {
   const pid = pending(sessions, name);
   if (pid)
     throw new Error(
@@ -448,8 +415,8 @@ export function refusePending(name: string, sessions: string, pending = pendingP
 
 /** Reads a main-checkout session's record and chooses. */
 export function chooseMainFor(
-  name: string,
-  main: string,
+  /** @type {string} */ name,
+  /** @type {string} */ main,
   sessions = process.env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
 ) {
   refusePending(name, sessions);
@@ -473,9 +440,9 @@ export function chooseMainFor(
 
 /** The registry row of TOPIC in MAIN's backlog (backlog-home.mjs, a hub read time-limited), else null. */
 function registryRow(
-  topic: string,
-  main: string,
-  { config, env }: { config: Record<string, any>; env: Record<string, string | undefined> },
+  /** @type {string} */ topic,
+  /** @type {string} */ main,
+  /** @type {{ config: Record<string, any>, env: Record<string, string | undefined> }} */ { config, env },
 ) {
   const text = backlogText(config, main, { env });
   const registry = text === null ? null : parseRegistry(text);
@@ -483,7 +450,7 @@ function registryRow(
 }
 
 /** The project's config in MAIN, else ENV's (loadConfig), else null. */
-function configOrNull(main: string, env: NodeJS.ProcessEnv) {
+function configOrNull(/** @type {string} */ main, /** @type {NodeJS.ProcessEnv} */ env) {
   try {
     const file = configIn(main);
     return loadConfig(file ? { path: file, env } : { env }).config;
@@ -497,27 +464,17 @@ function configOrNull(main: string, env: NodeJS.ProcessEnv) {
  * (READROW) only when the answer can depend on it: never for a record with `landerBack`, never
  * when neither `lander.model` nor the machine's `sessions.landerModel` is set. A read that
  * throws gives today's answer: the record's model, else opus.
- * OPTS: config and machine default to the project's and the machine's.
+ * @param {string} topic @param {string} main
+ * @param {{ model?: string, landerBack?: number } | null} record
+ * @param {{ config?: Record<string, any> | null, machine?: import("./machine.mjs").Machine | null,
+ *   readRow?: (topic: string, main: string, o: { config: Record<string, any>, env: NodeJS.ProcessEnv }) => unknown,
+ *   env?: NodeJS.ProcessEnv }} [opts] config and machine: default the project's and the machine's
  */
 export function orchestratorModelFor(
-  topic: string,
-  main: string,
-  record: { model?: string; landerBack?: number } | null,
-  {
-    config,
-    machine,
-    readRow = registryRow,
-    env = process.env,
-  }: {
-    config?: Record<string, any> | null;
-    machine?: Machine | null;
-    readRow?: (
-      topic: string,
-      main: string,
-      o: { config: Record<string, any>; env: NodeJS.ProcessEnv },
-    ) => unknown;
-    env?: NodeJS.ProcessEnv;
-  } = {},
+  topic,
+  main,
+  record,
+  { config, machine, readRow = registryRow, env = process.env } = {},
 ) {
   if (record?.landerBack != null) return orchestratorModel({ record });
   const cfg = config === undefined ? configOrNull(main, env) : config;
@@ -539,7 +496,7 @@ export function orchestratorModelFor(
 }
 
 /** The main checkout of DIR's repository: its first worktree. */
-const mainOf = (dir: string) =>
+const mainOf = (/** @type {string} */ dir) =>
   execFileSync("git", ["-C", dir, "worktree", "list", "--porcelain"], { encoding: "utf8" })
     .split("\n")[0]
     .replace(/^worktree /, "");
@@ -559,20 +516,20 @@ const ownMain = () => {
  * (PROJECTS when given, the tests' stand-in); a live one's attach line from headless.mjs.
  */
 function headlessFacts(
-  name: string,
-  record: SessionRecord & { sessionId?: string; dir?: string },
-  dir: string,
-  kind: string,
-  main: string | null,
-  sessions: string,
-  projects: string | undefined,
-): HeadlessFacts {
+  /** @type {string} */ name,
+  /** @type {import("./sessions.mjs").SessionRecord & { sessionId?: string, dir?: string }} */ record,
+  /** @type {string} */ dir,
+  /** @type {string} */ kind,
+  /** @type {string | null} */ main,
+  /** @type {string} */ sessions,
+  /** @type {string | undefined} */ projects,
+) {
   const live = isLive(record, processOf(record.pid ?? 0));
   const env = claudeEnvOf(kind, main);
   const attachLine = live
     ? execFileSync(
         process.execPath,
-        [fileURLToPath(new URL("../headless.mjs", import.meta.url)), "attach-line", name],
+        [fileURLToPath(new URL("./headless.mjs", import.meta.url)), "attach-line", name],
         {
           encoding: "utf8",
           env: { ...process.env, RISA_SESSIONS_DIR: sessions },
@@ -590,8 +547,9 @@ function headlessFacts(
  * The branch a worktree's session reads as: BRANCH (`git branch --show-current`), or for a
  * detached `.loops/plan-<topic>` checkout (a store topic's planner, no branch) plan/<topic>,
  * as dispatch/dispatch-pick.mjs worktreeOf reads it. Anything else detached stays "" (no session).
+ * @param {string} dir @param {string} branch
  */
-export function sessionBranch(dir: string, branch: string) {
+export function sessionBranch(dir, branch) {
   if (branch) return branch;
   const name = basename(dir);
   const topic = basename(dirname(dir)) === ".loops" && name.startsWith("plan-") ? name.slice(5) : "";
@@ -600,8 +558,8 @@ export function sessionBranch(dir: string, branch: string) {
 
 /** Reads the worktree's facts (branch, transcript, plan, session record) and chooses. */
 export function chooseFor(
-  dir: string,
-  projects: string | undefined = undefined,
+  /** @type {string} */ dir,
+  projects = /** @type {string | undefined} */ (undefined),
   sessions = process.env.RISA_SESSIONS_DIR || join(dirname(dir), ".sessions"),
   { carryOn = false } = {},
 ) {
@@ -633,7 +591,7 @@ export function chooseFor(
     permissionMode: permissionModeOf(loadMachineConfig()),
     headless:
       kind !== "hotfix" && isHeadless(record)
-        ? headlessFacts(`${kind}-${topic}`, record as any, dir, kind, main, sessions, projects)
+        ? headlessFacts(`${kind}-${topic}`, /** @type {any} */ (record), dir, kind, main, sessions, projects)
         : undefined,
   });
 }
@@ -643,7 +601,7 @@ if (isMain(import.meta.url)) {
   const onMain = dir === "--main";
   const carryOn = !onMain && process.argv[3] === "--carry-on";
   if (!dir || (onMain && !(process.argv[3] && process.argv[4])) || (!onMain && process.argv[3] && !carryOn)) {
-    console.error("usage: open-session.ts <worktree dir> [--carry-on] | --main <name> <main checkout>");
+    console.error("usage: open-session.mjs <worktree dir> [--carry-on] | --main <name> <main checkout>");
     process.exit(2);
   }
   try {
