@@ -472,6 +472,7 @@ const isDir = (path) => {
   try {
     return statSync(path).isDirectory();
   } catch {
+    // fallback: no such path: not a folder
     return false;
   }
 };
@@ -513,6 +514,7 @@ export function ownConfigElsewhere(file, cwd) {
   try {
     return configIn(top);
   } catch {
+    // fallback: two configs there: the found one stands
     return null;
   }
 }
@@ -589,6 +591,7 @@ function isOwnConfig(file, env) {
   try {
     return real(configPath(env)) === real(file);
   } catch {
+    // fallback: no own config found: not the command's own, so quiet
     return false;
   }
 }
@@ -946,6 +949,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path: not run as a command
     return false;
   }
 };
