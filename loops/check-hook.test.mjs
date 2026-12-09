@@ -854,6 +854,37 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     expect(r.tested).toContain("src/q.test.mjs");
   });
 
+  it("runs a Check file's quarantined test, with a line, when the slice's Build can't be read", () => {
+    // The fixture's slice-fields.mjs fails --get build and passes the rest to the real one.
+    const real = join(q, "loops/slice-fields-real.mjs");
+    const wrapper = join(q, "loops/slice-fields.mjs");
+    const text = readFileSync(wrapper, "utf8");
+    writeFileSync(real, text);
+    writeFileSync(
+      wrapper,
+      [
+        'import { spawnSync } from "node:child_process";',
+        'export * from "./slice-fields-real.mjs";',
+        "const args = process.argv.slice(2);",
+        'if (process.argv[1]?.endsWith("/slice-fields.mjs")) {',
+        '  if (args.includes("build")) process.exit(1);',
+        '  const r = spawnSync(process.execPath, [new URL("./slice-fields-real.mjs", import.meta.url).pathname, ...args], { stdio: "inherit" });',
+        "  process.exit(r.status ?? 1);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    try {
+      const r = on(9, { STUB_FAILING: "src/q.test.mjs" });
+      expect(r.status).toBe(1);
+      expect(r.tested).toContain("src/q.test.mjs");
+      expect(r.out.split("\n").filter((l) => l.includes("--get build"))).toHaveLength(1);
+    } finally {
+      writeFileSync(wrapper, text);
+      rmSync(real);
+    }
+  });
+
   it("leaves a quarantined test the Check field doesn't name skipped", () => {
     const r = on(8, { STUB_FAILING: "src/p.test.mjs" });
     expect(r.status, r.err).toBe(0);
