@@ -19,6 +19,7 @@ import { LABEL, plist } from "./dispatch/autostart.ts";
 import { codeHash, codeTarget } from "./dispatch.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { createRequest } from "./sessions/session-requests.ts";
+import { processOf } from "./sessions.mjs";
 import { scaledWait } from "./test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 import {
@@ -1125,4 +1126,41 @@ describe("the services part (services PRD, slice 5)", () => {
     expect(ms).toBeGreaterThanOrEqual(SERVICES_HEALTH_MS - 500);
     expect(ms).toBeLessThan(SERVICES_HEALTH_MS + scaledWait(3000));
   }, 30_000);
+});
+
+describe("status --json (RISA-2904)", () => {
+  it("lists the live sessions with kind, topic and slice number, and leaves the text part as it was", async () => {
+    const dir = join(root, "json-sessions");
+    mkdirSync(dir);
+    // Live: this test's own process, started when ps says it did.
+    const started = new Date(processOf(process.pid).startedMs).toISOString();
+    const write = (name, fields) => writeFileSync(join(dir, `${name}.json`), JSON.stringify(fields));
+    write("slice-fixes-x-12", { pid: process.pid, kind: "slice", topic: "fixes-x", started });
+    write("prd-fixes-x", { pid: process.pid, kind: "prd", topic: "fixes-x", started });
+    write("slice-fixes-x-11", { pid: process.pid, kind: "slice", topic: "fixes-x", started, ended: started });
+    const env = { ...process.env, RISA_SESSIONS_DIR: dir, RISA_ASKS_DIR: join(root, "missing") };
+    const r = spawnSync(process.execPath, [join(HERE, "status-extra.mjs"), "--json"], {
+      encoding: "utf8",
+      env,
+      timeout: 60_000,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.skipped).toEqual([]);
+    expect(Array.isArray(out.workers)).toBe(true);
+    const byName = Object.fromEntries(out.sessions.map((s) => [s.name, s]));
+    expect(Object.keys(byName).sort()).toEqual(["prd-fixes-x", "slice-fixes-x-12"]);
+    expect(byName["slice-fixes-x-12"]).toMatchObject({ kind: "slice", topic: "fixes-x", slice: 12 });
+    expect(byName["prd-fixes-x"]).toMatchObject({ kind: "prd", topic: "fixes-x", slice: null });
+    expect(byName["prd-fixes-x"].context).toHaveProperty("limit");
+    // The text part: the same live rows in its table, no JSON.
+    const text = await boundedParts({ names: ["sessions"], env });
+    const rows = text.split("\n").slice(1).filter(Boolean);
+    expect(rows.map((l) => l.split(/\s+/)[0]).sort()).toEqual([
+      "prd-fixes-x",
+      "slice-fixes-x-11",
+      "slice-fixes-x-12",
+    ]);
+    expect(() => JSON.parse(text)).toThrow();
+  }, 60_000);
 });

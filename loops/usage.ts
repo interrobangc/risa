@@ -58,6 +58,8 @@ export function usage(n: Names): string {
     status --short            only the counts (PRD worktrees of the cap, slices in flight, sessions live), the
                               holds, the dispatcher's line and anything stuck or dead (a stuck session, a check
                               over its usual time, a RISA: flag)
+    status --json             one JSON object: the live recorded sessions (kind, topic, slice number, context size
+                              and limits) and the workers (age, usual time, state)
     status-watch [seconds]    status, redrawn every few seconds (default 5) until Ctrl-C
     watch [topic] [--json] [--wait [--timeout <s>]]   each slice agent's state (ok, slow, quiet, no-progress,
                               stopped, unknown) and the next action (none, nudge, restart, skeptic); --wait
