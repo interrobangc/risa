@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.19.1
+
 - **The console's needs-you view:** a new hub read view, `fleet_read.asks_needs_user` (open questions marked as needing the user), and `asks_needs_user()` in `types/hub-read`; it reaches the hub with the release that carries it. A project does nothing. (RISA-2610)
 
 ## v0.19.0
