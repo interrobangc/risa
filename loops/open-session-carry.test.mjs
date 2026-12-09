@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
-import { carryOnPrompt, chooseCommand, chooseFor, projectFolder } from "./open-session.mjs";
+import { carryOnPrompt, chooseCommand, chooseFor, projectFolder } from "./sessions/open-session.ts";
 import { testTempDir } from "./test-temp.mjs";
 
 const WRAP = "/o/loops/session.sh";
