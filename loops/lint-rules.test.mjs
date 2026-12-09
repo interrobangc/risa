@@ -68,3 +68,26 @@ tester.run("fixture-copy", plugin.rules["fixture-copy"], {
     },
   ],
 });
+
+tester.run("fixed-timeout", plugin.rules["fixed-timeout"], {
+  valid: [
+    `it("x", () => {}, scaledWait(BASE.testTimeout));`,
+    `beforeAll(() => {}, scaledWait(2 * BASE.hookTimeout));`,
+    `vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(60_000) });`,
+    `it("x", { timeout: scaledWait(BASE.testTimeout) }, () => {});`,
+    `it.each([1, 2])("x %s", () => {});`,
+    `setTimeout(() => {}, 60_000);`,
+    `until(() => done(), 10_000);`,
+  ],
+  invalid: [
+    { code: `it("x", () => {}, 60_000);`, errors: [{ messageId: "fixedTimeout" }] },
+    { code: `vi.setConfig({ testTimeout: 5000 });`, errors: [{ messageId: "fixedTimeout" }] },
+    { code: `afterEach(() => {}, 2 * 60_000);`, errors: [{ messageId: "fixedTimeout" }] },
+    { code: `it.each([1])("x %s", () => {}, 30_000);`, errors: [{ messageId: "fixedTimeout" }] },
+    { code: `it("x", { timeout: 150_000 }, () => {});`, errors: [{ messageId: "fixedTimeout" }] },
+    {
+      code: `const SLOW = { timeout: 40_000 }; describe("x", SLOW, () => {});`,
+      errors: [{ messageId: "fixedTimeout" }],
+    },
+  ],
+});

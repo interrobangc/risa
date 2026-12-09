@@ -56,7 +56,7 @@ export default [
   {
     files: TEST_FILES,
     plugins: { risa },
-    rules: { "risa/run-group": "error", "risa/fixture-copy": "error" },
+    rules: { "risa/run-group": "error", "risa/fixture-copy": "error", "risa/fixed-timeout": "error" },
   },
   // Rule 7: loops/silent-catches.json lists today's silent catches, a count that only shrinks.
   // Its files never meet TEST_FILES, so `risa` here and above never name two plugins for one file.

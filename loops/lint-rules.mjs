@@ -1,4 +1,4 @@
-// lint-rules.mjs: Risa's local ESLint plugin, two rules over test files
+// lint-rules.mjs: Risa's local ESLint plugin, three rules over test files
 // (eslint.config.mjs turns them on for *.test.mjs).
 //   risa/run-group: a test starts child processes through runGroup or
 //     spawnGroup (loops/test-temp.mjs), so nothing outlives a killed test; an
@@ -12,6 +12,13 @@
 //     dirname(fileURLToPath(import.meta.url)), directly or through a const) when
 //     the test sits in loops/ or backlog/ and the path doesn't climb out with ".."
 //     or enter sample-project/ or fixture-project/ (test data, not code).
+//   risa/fixed-timeout: a test's time limit scales with the machine's load
+//     (scaledWait, BASE in loops/test-limits.mjs), never a fixed clock: a number
+//     (or arithmetic of numbers only) as the timeout of it/test/describe (third
+//     argument, or `timeout` in an options object, directly or through a
+//     const) or a before*/after* hook
+//     (second argument), or as testTimeout/hookTimeout in vi.setConfig, is
+//     flagged (RISA-994, RISA-2883).
 // KNOWN_EXCEPTIONS lists the test files that broke each rule when it landed;
 // the config turns the rule off for them. The list only shrinks.
 
@@ -279,9 +286,111 @@ const fixtureCopy = {
   },
 };
 
-export const plugin = { rules: { "run-group": runGroup, "fixture-copy": fixtureCopy } };
+const TEST_CALLS = new Set(["it", "test", "describe"]);
+const HOOK_CALLS = new Set(["beforeAll", "beforeEach", "afterAll", "afterEach"]);
+const CONFIG_LIMITS = new Set(["testTimeout", "hookTimeout"]);
 
-/** @type {Record<"run-group" | "fixture-copy", string[]>} */
+/**
+ * Whether an expression is a fixed number: a numeric literal, or arithmetic
+ * over fixed numbers only (`2 * 60_000`). Anything naming a value (BASE, a
+ * scaledWait call) is not.
+ * @param {any} node
+ * @returns {boolean}
+ */
+const isFixedNumber = (node) => {
+  if (node?.type === "Literal") return typeof node.value === "number";
+  if (node?.type === "UnaryExpression") return isFixedNumber(node.argument);
+  if (node?.type === "BinaryExpression") return isFixedNumber(node.left) && isFixedNumber(node.right);
+  return false;
+};
+
+/**
+ * The identifier a test call is rooted at: `it` for it(…), it.skip(…),
+ * it.each(table)(…) and it.concurrent.each(table)(…).
+ * @param {any} callee
+ * @returns {string | undefined}
+ */
+const rootName = (callee) => {
+  let node = callee;
+  while (node?.type === "MemberExpression" || node?.type === "CallExpression")
+    node = node.type === "MemberExpression" ? node.object : node.callee;
+  return node?.type === "Identifier" ? node.name : undefined;
+};
+
+/**
+ * An object literal's non-computed properties named in NAMES.
+ * @param {any} node
+ * @param {Set<string>} names
+ * @returns {any[]}
+ */
+const namedProps = (node, names) =>
+  node?.type === "ObjectExpression"
+    ? node.properties.filter(
+        (/** @type {any} */ p) =>
+          p.type === "Property" &&
+          !p.computed &&
+          names.has(p.key.type === "Identifier" ? p.key.name : p.key.value),
+      )
+    : [];
+
+const fixedTimeout = {
+  meta: {
+    type: "problem",
+    docs: { description: "scale a test's time limit with the load, never a fixed clock" },
+    messages: {
+      fixedTimeout: "a fixed time limit: scale it with scaledWait (loops/test-limits.mjs), from BASE",
+    },
+    schema: [],
+  },
+  /** @param {any} context */
+  create(context) {
+    /** @param {any} node */
+    const check = (node) => {
+      if (isFixedNumber(node)) context.report({ node, messageId: "fixedTimeout" });
+    };
+    const TIMEOUT = new Set(["timeout"]);
+    return {
+      /** @param {any} node */
+      CallExpression(node) {
+        const args = node.arguments;
+        const callee = node.callee;
+        if (
+          callee.type === "MemberExpression" &&
+          !callee.computed &&
+          callee.object.type === "Identifier" &&
+          callee.object.name === "vi" &&
+          callee.property.name === "setConfig"
+        ) {
+          for (const p of namedProps(args[0], CONFIG_LIMITS)) check(p.value);
+          return;
+        }
+        const name = rootName(callee);
+        if (name && HOOK_CALLS.has(name)) check(args[1]);
+        if (!name || !TEST_CALLS.has(name)) return;
+        // it.each(table) itself, it.skipIf(cond): the table or condition, not a test.
+        if (
+          callee.type === "MemberExpression" &&
+          !callee.computed &&
+          /^(each|for|skipIf|runIf)$/.test(callee.property.name)
+        )
+          return;
+        check(args[2]);
+        const scope = context.sourceCode.getScope(node);
+        // An options object, as a literal or a const one level up (`const SLOW = { timeout: … }`).
+        const options = args.flatMap((/** @type {any} */ arg) =>
+          arg.type === "Identifier" ? constInit(scope, arg) : [arg],
+        );
+        for (const arg of options) for (const p of namedProps(arg, TIMEOUT)) check(p.value);
+      },
+    };
+  },
+};
+
+export const plugin = {
+  rules: { "run-group": runGroup, "fixture-copy": fixtureCopy, "fixed-timeout": fixedTimeout },
+};
+
+/** @type {Record<"run-group" | "fixture-copy" | "fixed-timeout", string[]>} */
 export const KNOWN_EXCEPTIONS = {
   "run-group": [
     "backlog/backlog-home.test.mjs",
@@ -624,5 +733,87 @@ export const KNOWN_EXCEPTIONS = {
     "loops/tender-session.test.mjs",
     "loops/tidy-cli.test.mjs",
     "loops/ts-hook.test.mjs",
+  ],
+  "fixed-timeout": [
+    "backlog/backlog-frozen.test.mjs",
+    "backlog/backlog-hub.test.mjs",
+    "backlog/backlog-to-hub.test.mjs",
+    "loops/arms-check.test.mjs",
+    "loops/arms-checkout.test.mjs",
+    "loops/arms-hotfix.test.mjs",
+    "loops/arms-logic.test.mjs",
+    "loops/arms-parity.test.mjs",
+    "loops/arms-plan.test.mjs",
+    "loops/arms-starts.test.mjs",
+    "loops/arms-sync.test.mjs",
+    "loops/arms-watch.test.mjs",
+    "loops/ask-queue.test.mjs",
+    "loops/asks-clear.test.mjs",
+    "loops/asks-hub.test.mjs",
+    "loops/asks-import.test.mjs",
+    "loops/asks-listen.test.mjs",
+    "loops/asks-move-tick.test.mjs",
+    "loops/asks-queue.test.mjs",
+    "loops/backlog-report-prompt.test.mjs",
+    "loops/browser-port.test.mjs",
+    "loops/browser.test.mjs",
+    "loops/check-tooling.test.mjs",
+    "loops/cli.test.mjs",
+    "loops/coordinator.test.mjs",
+    "loops/cost-import.test.mjs",
+    "loops/cost-items-churn.test.mjs",
+    "loops/cost-unpriced.test.mjs",
+    "loops/cost.test.mjs",
+    "loops/cost/hub-cost.test.mjs",
+    "loops/disk.test.mjs",
+    "loops/dispatch-backlog-outage.test.mjs",
+    "loops/dispatch-outage-check.test.mjs",
+    "loops/dispatch-outage.test.mjs",
+    "loops/dispatch-restart.test.mjs",
+    "loops/dispatch/dispatch-hold.test.mjs",
+    "loops/dispatch/lander-dispatch.test.mjs",
+    "loops/dispatch/lander-land.test.mjs",
+    "loops/dispatch/lander-measure.test.mjs",
+    "loops/dispatch/lander-plan.test.mjs",
+    "loops/dispatch/lander-review.test.mjs",
+    "loops/dispatch/lander-run.test.mjs",
+    "loops/dispatch/lander-start.test.mjs",
+    "loops/dispatch/lander-wake.test.mjs",
+    "loops/dispatch/queue.test.mjs",
+    "loops/fleet-drop.test.mjs",
+    "loops/fleet-outage-start.test.mjs",
+    "loops/help-every.test.mjs",
+    "loops/help-named.test.mjs",
+    "loops/help-subcommands.test.mjs",
+    "loops/home.test.mjs",
+    "loops/hub-answers.test.mjs",
+    "loops/hub-asks.test.mjs",
+    "loops/hub-backlog.test.mjs",
+    "loops/hub-digests.test.mjs",
+    "loops/hub-machines.test.mjs",
+    "loops/job.test.mjs",
+    "loops/landing/land-fence.test.mjs",
+    "loops/landing/land-retry.test.mjs",
+    "loops/landing/pin-bump.test.mjs",
+    "loops/lease-run.test.mjs",
+    "loops/lease.test.mjs",
+    "loops/ls.test.mjs",
+    "loops/message-outbox.test.mjs",
+    "loops/message-pickup-hub.test.mjs",
+    "loops/message-pickup-store.test.mjs",
+    "loops/message.test.mjs",
+    "loops/open-session.test.mjs",
+    "loops/prd-front.test.mjs",
+    "loops/prompt-render.test.mjs",
+    "loops/rm-ledger.test.mjs",
+    "loops/sessions/session-watch.test.mjs",
+    "loops/ship.test.mjs",
+    "loops/status-extra.test.mjs",
+    "loops/store/db-drill.test.mjs",
+    "loops/store/db-rotate.test.mjs",
+    "loops/test-temp.test.mjs",
+    "loops/tidy-asks.test.mjs",
+    "release/ship-install.test.mjs",
+    "release/ship-smoke.test.mjs",
   ],
 };
