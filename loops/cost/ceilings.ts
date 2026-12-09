@@ -1,16 +1,15 @@
 // The size and speed numbers RISA-2885 turned into warnings, for `risa cost report`
 // (RISA-2923): each generic role doc's bytes against its budget (loops/docs-budget.mjs's
 // BUDGETS), each CI test tier's seconds against its ceiling (ci/test-times.json, read by
-// ci/test-times.mjs's readTable, the tier totals by its tierMap and tierTotals over the
-// checkout's `vitest list`), and the prompt lengths. Reads only: the table and the prompt
+// ci/test-times.mjs's readTable, the tier totals by its readTierMap and tierTotals over
+// the checkout's `vitest list`), and the prompt lengths. Reads only: the table and the prompt
 // ceilings are never written here. A measure that can't be read is listed with its
 // reason (`why`) and null numbers, never as zero.
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUDGETS } from "../docs-budget.mjs";
-import { TABLE_FILE, readTable, tierMap, tierTotals } from "../../ci/test-times.mjs";
+import { BUDGETS, docSizes } from "../docs-budget.mjs";
+import { TABLE_FILE, readTable, readTierMap, tierTotals, vitestIn } from "../../ci/test-times.mjs";
 
 export type Measure = {
   kind: "doc-bytes" | "tier-seconds" | "prompt-length";
@@ -23,10 +22,10 @@ export type Measure = {
   why?: string;
 };
 
-export type VitestList = () => { ok: boolean; out: string };
+/** A vitest runner: its arguments to `{ ok, out }`, as test-times.mjs's vitestIn. */
+export type Vitest = (args: string[]) => { ok: boolean; out: string };
 
 const DOCS = join(dirname(fileURLToPath(import.meta.url)), "..", "docs");
-const LIST_ARGS = ["exec", "vitest", "list", "--filesOnly", "--json"];
 /** Where the prompt ceilings live: assertions in a test file, which no report reads. */
 const PROMPT_WHY = "the prompt length ceilings live only in loops/prompt-rules.test.mjs's assertions";
 
@@ -47,50 +46,29 @@ const measure = (
   ...(why ? { why } : {}),
 });
 
-/** Each role doc in DIR against BUDGET; an unreadable folder is one unknown measure. */
+/** Each role doc in DIR against BUDGETS (docs-budget.mjs's docSizes); an unreadable folder is one unknown measure. */
 export function docMeasures(dir: string = DOCS, budgets: Record<string, number> = BUDGETS): Measure[] {
-  let names: string[];
   try {
-    names = readdirSync(dir)
-      .filter((f) => f.endsWith(".md"))
-      .sort();
+    return docSizes(dir, budgets).map(({ name, bytes, budget }) =>
+      measure(
+        "doc-bytes",
+        name,
+        bytes,
+        budget ?? null,
+        budget === undefined ? "no budget in loops/docs-budget.mjs" : "",
+      ),
+    );
   } catch (e) {
     return [measure("doc-bytes", dir, null, null, `can't read the role docs: ${message(e)}`)];
   }
-  return names.map((name) => {
-    const budget = budgets[name];
-    let bytes: number | null = null;
-    let why = "";
-    try {
-      bytes = statSync(join(dir, name)).size;
-    } catch (e) {
-      why = `can't read it: ${message(e)}`;
-    }
-    if (budget === undefined) why ||= "no budget in loops/docs-budget.mjs";
-    return measure("doc-bytes", name, bytes, budget ?? null, why);
-  });
 }
-
-/** The checkout's `vitest list` (the file-to-tier map), as test-times.mjs runs it. */
-const vitestIn =
-  (root: string): VitestList =>
-  () => {
-    const r = spawnSync("pnpm", LIST_ARGS, {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      maxBuffer: 64 * 1024 * 1024,
-      timeout: 120_000,
-    });
-    return { ok: r.status === 0, out: r.stdout ?? "" };
-  };
 
 /**
  * Each tier of ROOT's durations table: its files' seconds summed by the file-to-tier map
- * (VITEST's list) against its ceiling. No table, an unreadable one or one without tiers
+ * (test-times.mjs's readTierMap through VITEST) against its ceiling. No table, an unreadable one or one without tiers
  * is one unknown measure; an unreadable map leaves each tier's value unknown.
  */
-export function tierMeasures(root: string, vitest: VitestList = vitestIn(root)): Measure[] {
+export function tierMeasures(root: string, vitest: Vitest = vitestIn(root)): Measure[] {
   const path = join(root, TABLE_FILE);
   if (!existsSync(path)) return [measure("tier-seconds", TABLE_FILE, null, null, `no ${TABLE_FILE}`)];
   let table: { files: Record<string, number>; tiers?: Record<string, { ceiling?: number }> };
@@ -104,9 +82,7 @@ export function tierMeasures(root: string, vitest: VitestList = vitestIn(root)):
   let totals: Record<string, number> | null = null;
   let why = "";
   try {
-    const r = vitest();
-    if (!r.ok) throw new Error("vitest list failed");
-    totals = tierTotals(table.files, tierMap(r.out, root));
+    totals = tierTotals(table.files, readTierMap({ vitest, root }));
   } catch (e) {
     why = `can't read the file-to-tier map: ${message(e)}`;
   }
@@ -126,7 +102,7 @@ export const promptMeasures = (): Measure[] => [measure("prompt-length", "prompt
 /** Every measure: the docs (DOCS), ROOT's tiers and the prompts. */
 export function ceilings(
   root: string,
-  { docs = DOCS, vitest }: { docs?: string; vitest?: VitestList } = {},
+  { docs = DOCS, vitest }: { docs?: string; vitest?: Vitest } = {},
 ): Measure[] {
   return [...docMeasures(docs), ...tierMeasures(root, vitest), ...promptMeasures()];
 }
