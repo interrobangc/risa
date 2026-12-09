@@ -4,7 +4,18 @@
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { T0, calls, deadRecord, loops, ok, root, scripts, useDispatchRepo } from "../dispatch-fixture.mjs";
+import {
+  T0,
+  calls,
+  deadRecord,
+  env,
+  loops,
+  ok,
+  root,
+  scripts,
+  useDispatchRepo,
+} from "../dispatch-fixture.mjs";
+import { tickProcesses } from "./facts.ts";
 
 useDispatchRepo();
 
@@ -26,10 +37,29 @@ const LANDER_STUB = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/lander.calls", process.argv.slice(2).join(" ") + "\\n");
 `;
 
+describe("tickProcesses", () => {
+  it("reads once and hands every later call the same table, or the same failure", () => {
+    let reads = 0;
+    const table = new Map([[7, { ppid: 1, args: "oven" }]]);
+    const processes = tickProcesses(() => (reads++, table));
+    expect([processes(), processes()]).toEqual([table, table]);
+    expect(reads).toBe(1);
+
+    let fails = 0;
+    const refused = tickProcesses(() => {
+      fails++;
+      throw new Error("ps refused");
+    });
+    expect(() => refused()).toThrow("ps refused");
+    expect(() => refused()).toThrow("ps refused");
+    expect(fails).toBe(1);
+  });
+});
+
 describe("a dispatch tick", () => {
   it("runs ps -A once, though the keep-alive, the requests and the finish all read the table", () => {
     // RISA_PROCESS_FILE unset: the keep-alive and the requests read the real table, as on a machine.
-    ok(["--once"], { PATH: `${psBin}:${process.env.PATH}`, RISA_PROCESS_FILE: "" });
+    ok(["--once"], { PATH: `${psBin}:${env.PATH}`, RISA_PROCESS_FILE: "" });
     expect(calls("ps").filter((l) => l.split(" ").includes("-A"))).toHaveLength(1);
   });
 
