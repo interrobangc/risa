@@ -3,7 +3,7 @@
 // test's stub pnpm. Split by theme so a slice check that names one file runs less
 // (RISA-1587): land-unsynced (the landing), -sync (land's and prd.sh's syncs),
 // -brake (CI verdicts and dev brakes) and -worktree (the worktree's state).
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { beforeEach, expect, vi } from "vitest";
@@ -48,6 +48,11 @@ exit 0
 `,
     );
     chmodSync(join(root, "bin", "pnpm"), 0o755);
+    // land's sync runs the launcher (bin/risa); the checkout gets the repo's when it has none.
+    if (!existsSync(join(root, "bin", "risa"))) {
+      cpSync(join(import.meta.dirname, "..", "..", "bin", "risa"), join(root, "bin", "risa"));
+      chmodSync(join(root, "bin", "risa"), 0o755);
+    }
   });
 }
 
