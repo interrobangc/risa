@@ -21,7 +21,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync 
 import { join } from "node:path";
 import { HubDown } from "./hub-db.mjs";
 import { hubCall } from "../hub.mjs";
-import { cacheDir, hubEnv } from "../live-backend.mjs";
+import { cacheDir, hubEnv } from "./live-backend.mjs";
 
 /** The state file and the marks folder, in the cache folder. */
 export const OUTAGE_FILE = "hub-outage.json";

@@ -175,7 +175,7 @@ describe("the ship's schema floor", () => {
     expect(await installFloor(install({ store: 7 }))).toBe(7);
   });
 
-  it("reads a flat loops/store/hub-db.mjs from an older release", async () => {
+  it("reads a flat loops/hub-db.mjs from an older release", async () => {
     expect(await installFloor(install({ ".": 5 }))).toBe(5);
   });
 

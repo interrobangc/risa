@@ -11,7 +11,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { HubDown } from "./store/hub-db.mjs";
 import { HOMES_FILE } from "./home.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { sentList } from "./message.mjs";
 import { pickupPass, watchLockOf } from "./message-pickup.mjs";
 import { appendQueue, listMessages, mailboxDir, parseQueue, storeFileFor } from "./messages.mjs";

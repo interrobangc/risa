@@ -14,7 +14,7 @@ import { OPS } from "../hub-ops.mjs";
 import { LEASE_MS } from "./land-queue.ts";
 import { main } from "./land-queue-cli.ts";
 import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.ts";
-import { MARKER_FILE, markerText } from "../live-backend.mjs";
+import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./land-queue-cli.ts", import.meta.url));

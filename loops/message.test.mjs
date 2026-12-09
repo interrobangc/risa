@@ -12,7 +12,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { CLAIMS_FILE } from "./fleet-claims.mjs";
 import { HOMES_FILE } from "./home.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { consoleTarget, namelessTest, routeFor } from "./message.mjs";
 import {
   MAX_TEXT,

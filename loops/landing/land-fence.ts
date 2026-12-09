@@ -27,7 +27,7 @@ import { isMain } from "../is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
 import { targetOf } from "../fleet-digest.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";
-import { defaultHub, liveBackend, thisMachine } from "../live-backend.mjs";
+import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.mjs";
 
 /** Whether E says the hub can't serve: HubDown or HubOld. */
 const unserved = (e: unknown) =>

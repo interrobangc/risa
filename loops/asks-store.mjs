@@ -55,7 +55,7 @@ import { dirname, join } from "node:path";
 import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.mjs";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "./config.mjs";
 import { hubCall } from "./hub.mjs";
-import { defaultHub, hubEnv, thisMachine } from "./live-backend.mjs";
+import { defaultHub, hubEnv, thisMachine } from "./store/live-backend.mjs";
 
 export class AskError extends Error {}
 

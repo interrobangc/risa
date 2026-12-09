@@ -52,7 +52,7 @@ import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet-machin
 import { ANSWERS_SUFFIX } from "../fleet.mjs";
 import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
-import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "../live-backend.mjs";
+import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.mjs";
 import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 
 /**
