@@ -1,4 +1,4 @@
-// The coordinator's notes (loops/coordinator.mjs, the hub's notes.* in loops/store/hub-ops.mjs):
+// The coordinator's notes (loops/sessions/coordinator.mjs, the hub's notes.* in loops/store/hub-ops.mjs):
 // the pure parts, the operations on one migrated PGlite, and the CLI as a child against a
 // `pglite:` hub folder, with a temp project (bakery, from the fixture config), a temp
 // .loops and a temp HOME. Each CLI run against the hub opens its PGlite folder (about 2 s). The projects (bakery, pantry) are fictional.
@@ -15,15 +15,15 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { coordinatorLive, formatNotes, lastResume } from "./coordinator.mjs";
-import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { OPS, notesSchema } from "./store/hub-ops.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { OPS, notesSchema } from "../store/hub-ops.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./coordinator.mjs", import.meta.url));
-const MESSAGE_CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+const MESSAGE_CLI = fileURLToPath(new URL("../message.mjs", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");

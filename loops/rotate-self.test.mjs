@@ -506,7 +506,7 @@ describe("pnpm prd rotate --self", () => {
   it("goes ahead with the old wording when the fresh session's name can't be worked out (RISA-1131)", async () => {
     // The namer broken in the throwaway repo; the session starts with no Remote Control name, so its
     // own start never asks it.
-    const namer = scripts("session-names.mjs");
+    const namer = scripts("sessions/session-names.mjs");
     const kept = readFileSync(namer, "utf8");
     writeFileSync(namer, "process.exit(1);\n");
     try {

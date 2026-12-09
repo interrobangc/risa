@@ -31,7 +31,7 @@ import { machineName } from "./home.mjs";
 import { roleOfKind } from "./host.mjs";
 import { HubDown } from "./store/hub-db.mjs";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./store/live-backend.mjs";
-import { readDisplayName } from "./session-names.mjs";
+import { readDisplayName } from "./sessions/session-names.mjs";
 import { defaultDir, isSessionName, readRecord } from "./sessions/sessions.mjs";
 
 /** The answers file's format version. */

@@ -46,7 +46,7 @@ const SCRIPTS = {
   roots: [
     "loops/dispatch/job.mjs",
     "loops/headless.mjs",
-    "loops/session-names.mjs",
+    "loops/sessions/session-names.mjs",
     "loops/account.mjs",
     "loops/machine.mjs",
     "loops/message-pickup.mjs",

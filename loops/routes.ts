@@ -210,7 +210,7 @@ export const routes: Route[] = [
   ts("check", "checks", "loops/arms-checkout.ts", { notices: true }),
   ts("sync", "commands", "loops/arms-checkout.ts", { notices: true }),
   node("tend", "sessions", "loops/sessions/tend.ts", { defaults: [asksDir], gone: true }),
-  node("coordinator", "sessions", "loops/coordinator.mjs", { main: "after" }),
+  node("coordinator", "sessions", "loops/sessions/coordinator.mjs", { main: "after" }),
   ts("ask", "asks", "loops/arms.ts", { gone: true }),
   ts("asks", "asks", "loops/arms.ts", { gone: true }),
   ts("answer", "asks", "loops/arms.ts", { gone: true }),
