@@ -229,7 +229,7 @@
       "name": "sessions",
       "purpose": "Recorded Claude sessions: opening, rotating and ending them, headless runs and their hooks, the context watch, activity, the coordinator and tender roles.",
       "modules": [
-        "loops/bye.mjs",
+        "loops/sessions/bye.ts",
         "loops/captain.mjs",
         "loops/context-link.sh",
         "loops/context.mjs",

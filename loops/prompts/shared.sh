@@ -112,7 +112,7 @@ mail_line="- **Your mail:** from your start, keep one \`$prd_cmd messages --wait
 # report_rule prints it as its second line, and the backlog's prompt carries it too, so
 # every session's prompt does.
 tmp_rule="- **Temp files go under \`\$TMPDIR\` only** (this session's own folder, which the Claude settings let you write; your scratchpad is there too): never write to \`/tmp\` or \`/private/tmp\` straight, where a write stops on a permission prompt nobody sees."
-# A message of just "bye" (prd bye, bye.mjs): the hand-over check, after the role doc's own checks;
+# A message of just "bye" (prd bye, sessions/bye.ts): the hand-over check, after the role doc's own checks;
 # its section is bye.
 bye_line() {
   section bye
