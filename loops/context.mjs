@@ -1109,6 +1109,7 @@ export function messagesWaitUnder(pid, table = processTable) {
   try {
     rows = table();
   } catch {
+    // fallback: no process table, no wait seen: the hook delivers (RISA-2493)
     return false;
   }
   /** @type {Map<number, number[]>} */
