@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   carryOnPrompt,
@@ -301,9 +301,9 @@ describe("backlog, recovery and hotfix sessions", () => {
     );
   });
 
-  it("the inbox session reopens through prd.sh inbox in its recorded directory, on prd.sh's model", () => {
-    const prd = wrapper.replace(/session\.sh$/, "prd.sh");
-    // A record from the old default (Opus) passes no --model: prd.sh's Sonnet at low effort takes over.
+  it("the inbox session reopens through the launcher's inbox (bin/risa --no-pin) in its recorded directory, on the inbox's own model", () => {
+    const prd = `${resolve(dirname(wrapper), "..", "bin", "risa")} --no-pin`;
+    // A record from the old default (Opus) passes no --model: the inbox command's Sonnet at low effort takes over.
     const record = { kind: "inbox", model: "opus", managed: true, dir: "/h/.risa/inbox" };
     expect(chooseMainCommand({ name: "inbox", main: "/m", wrapper, record })).toMatchObject({
       session: "inbox",
