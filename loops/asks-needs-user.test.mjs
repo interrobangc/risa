@@ -10,6 +10,8 @@ import {
   markPushed,
   markRelayed,
   needsUser,
+  formatRelay,
+  relayPlan,
   tidyAsks,
 } from "./asks.mjs";
 import { testTempDir } from "./test-temp.mjs";
@@ -148,5 +150,23 @@ describe("the tidy marks an overdue relay", () => {
     expect(getAsk(dir, relayed.id).needsUserAt).toBe(iso(T0 + MIN));
     // A second tidy finds nothing new to mark.
     expect(tidyAsks(dir, { now: T0 + 12 * MIN }).marked).toEqual([]);
+  });
+});
+
+describe("the mark on the relay list", () => {
+  it("carries the mark on each --relay row, in the JSON too (RISA-3106)", () => {
+    const dir = testTempDir("needs-user-");
+    const marked = q(dir, { defaults: false });
+    const plain = q(dir);
+    const live = relayPlan([getAsk(dir, marked.id), getAsk(dir, plain.id)], {}, T0);
+    const plan = JSON.parse(JSON.stringify(live));
+    const mark = Object.fromEntries(plan.questions.map((/** @type {any} */ a) => [a.id, a.needsUser]));
+    expect(mark).toEqual({ [marked.id]: true, [plain.id]: false });
+    const head = (/** @type {string} */ id) =>
+      formatRelay(live, T0)
+        .split("\n")
+        .find((l) => l.startsWith(`${id} `));
+    expect(head(marked.id)).toContain("needs you");
+    expect(head(plain.id)).not.toContain("needs you");
   });
 });

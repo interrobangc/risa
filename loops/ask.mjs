@@ -213,7 +213,7 @@ import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
 import { prdRows, secondCard } from "./card-gate.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { waitAsk, watchAsks } from "./asks-listen.mjs";
-import { coordinatorLiveIn } from "./coordinator-live.mjs";
+import { COORDINATOR, coordinatorLiveIn } from "./coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
@@ -945,6 +945,10 @@ async function move(dir) {
   for (const x of r.restart) console.log(x.line);
 }
 
+/** The caller's role from its session name: "coordinator", "backlog", else null (unknown). */
+const callerRole = (/** @type {string | undefined} */ name) =>
+  name === COORDINATOR ? "coordinator" : name && /^backlog(-|$)/.test(name) ? "backlog" : null;
+
 /**
  * `answer <id> <option…> [--settled]`: --settled is a triager's settle (asks.mjs answerAsk's
  * `settled`), refused on a question marked as needing the user.
@@ -954,7 +958,10 @@ function answer(argv) {
   const settled = argv.includes("--settled");
   const [id, ...words] = argv.filter((w) => w !== "--settled");
   if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
-  const a = answerAsk(dirOf(), id, words.join(" "), { now: nowOf(), ...(settled ? { settled } : {}) });
+  const a = answerAsk(dirOf(), id, words.join(" "), {
+    now: nowOf(),
+    ...(settled ? { settled, by: callerRole(process.env.RISA_SESSION_NAME) } : {}),
+  });
   console.log(`${a.id} ${settled ? "settled" : "answered"}: ${a.answer}`);
 }
 
