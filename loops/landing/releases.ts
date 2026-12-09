@@ -63,7 +63,7 @@ export function itemsBetween(
   const range = prevTag ? `${prevTag}..${tag}` : tag;
   const subjects = git(["log", "--reverse", "--format=%s", range, "--"]);
   const find = new RegExp(`\\b${ids.lookupPattern}\\b`, "gi");
-  const seen = new Set();
+  const seen = new Set<string>();
   for (const subject of subjects.split("\n"))
     for (const m of subject.matchAll(find)) seen.add(ids.normalize(m[0]));
   return [...seen];
