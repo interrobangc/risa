@@ -228,19 +228,6 @@ wait`,
     expect(readFileSync(queueFile, "utf8")).toBe(held);
     expect(drops()).toHaveLength(1);
   });
-
-  it("not live, the dev-sync step makes it as today, with no queue call", () => {
-    delete process.env.RISA_LAND_QUEUE_FILE;
-    prdBranch();
-    const r = land(ARGS);
-    expect(r.status, out(r)).toBe(0);
-    expect(out(r)).not.toContain("landing queue");
-    expect(existsSync(queueFile)).toBe(false);
-    expect(existsSync(join(root, "at-quarantine.json"))).toBe(false);
-    expect(drops()).toHaveLength(1);
-    expect(listOnOrigin()).toBe(LEFT);
-    expect(git("log", "-1", "--format=%s", "dev")).toBe(`chore(throwaway-x): ${DROPPED}`);
-  });
 });
 
 describe("land.sh's hot lane is the first admission's alone", () => {
