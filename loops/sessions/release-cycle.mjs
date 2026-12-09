@@ -36,11 +36,11 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ConfigError, configIn, loadConfig } from "./config.mjs";
-import { landingUnder } from "./dispatch/drain-core.mjs";
-import { canOpenTabs } from "./host.mjs";
-import { COORDINATOR_KIND, TENDER_KIND } from "./dispatch/keep-alive.mjs";
-import { listRecords as listLandings } from "./land-journal.mjs";
+import { ConfigError, configIn, loadConfig } from "../config.mjs";
+import { landingUnder } from "../dispatch/drain-core.mjs";
+import { canOpenTabs } from "../host.mjs";
+import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.mjs";
+import { listRecords as listLandings } from "../land-journal.mjs";
 import {
   binLink,
   compareVersions,
@@ -48,9 +48,9 @@ import {
   machineRepos,
   releasesDir,
   versionParts,
-} from "./link-check.mjs";
-import { workSwitch } from "./machine.mjs";
-import { isLive, processOf, processTable, readRecord, writeRecord } from "./sessions/sessions.mjs";
+} from "../link-check.mjs";
+import { workSwitch } from "../machine.mjs";
+import { isLive, processOf, processTable, readRecord, writeRecord } from "./sessions.mjs";
 
 /** The kinds a new release cycles. */
 export const CYCLED_KINDS = [TENDER_KIND, COORDINATOR_KIND];

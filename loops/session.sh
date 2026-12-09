@@ -639,7 +639,7 @@ if $headless; then
     launch=(launch "$name" "$kind" --display "${display:-$name}")
     kept=(model="$model" remote="$remote" reopened= handedOff= "$role_field" ${persona_field:+"$persona_field"})
   fi
-  printed=$(node "$bin/headless.mjs" "${launch[@]}" -- "$@") || exit 1
+  printed=$(node "$bin/sessions/headless.mjs" "${launch[@]}" -- "$@") || exit 1
   start_step "headless launch"
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"

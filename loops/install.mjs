@@ -483,7 +483,7 @@ export async function install(argv, tool, opts = {}) {
   // tender and coordinator on an older release is named; its dispatcher cycles it, pause
   // and usage respected (RISA-1559; release-cycle.mjs).
   console.log(await reinstallAutostart(folder, { env, job: opts.job, run: opts.step }));
-  const { cycleAfterRelink } = await import("./release-cycle.mjs");
+  const { cycleAfterRelink } = await import("./sessions/release-cycle.mjs");
   cycleAfterRelink(folder, env, (l) => console.log(l));
   return 0;
 }

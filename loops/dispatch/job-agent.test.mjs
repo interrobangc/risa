@@ -45,7 +45,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPTS = {
   roots: [
     "loops/dispatch/job.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/headless.mjs",
     "loops/sessions/session-names.mjs",
     "loops/account.mjs",
     "loops/machine.mjs",

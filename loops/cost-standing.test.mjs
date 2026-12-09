@@ -624,7 +624,7 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
         "loops/cost.mjs",
         "loops/store/hub-ops.mjs",
         "loops/context.mjs",
-        "loops/headless.mjs",
+        "loops/sessions/headless.mjs",
       ],
       extra: SESSION_SH.extra,
     });

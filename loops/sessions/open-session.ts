@@ -100,7 +100,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
-import { isHeadless } from "../headless.mjs";
+import { isHeadless } from "./headless.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
@@ -572,7 +572,7 @@ function headlessFacts(
   const attachLine = live
     ? execFileSync(
         process.execPath,
-        [fileURLToPath(new URL("../headless.mjs", import.meta.url)), "attach-line", name],
+        [fileURLToPath(new URL("./headless.mjs", import.meta.url)), "attach-line", name],
         {
           encoding: "utf8",
           env: { ...process.env, RISA_SESSIONS_DIR: sessions },

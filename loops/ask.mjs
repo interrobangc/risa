@@ -158,7 +158,7 @@
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
 import { readFileSync } from "node:fs";
-import { isHeadless } from "./headless.mjs";
+import { isHeadless } from "./sessions/headless.mjs";
 import {
   ARCHIVE_DAYS,
   AskError,
