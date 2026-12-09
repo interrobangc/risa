@@ -597,8 +597,20 @@ function readsHub(project, route, facts, env) {
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number,
  *   queued?: () => void }} args
  *   QUEUED is called once a hub-bound message is in the outbox (reply's, RISA-2455).
+ * @returns {string}
  */
-export function send({
+export function send(args) {
+  return sendResult(args).line;
+}
+
+/**
+ * send's work, its LINE beside where it went: ROUTE `outbox` (a signed envelope for the hub),
+ * `mailbox` (filed on this machine) or `store` (the inbox store's queue file), and HOME, the
+ * recipient's home machine (this one for a mailbox; null with none yet) (RISA-2879).
+ * @param {Parameters<typeof send>[0]} args
+ * @returns {{ line: string, route: "outbox" | "mailbox" | "store", home: string | null }}
+ */
+export function sendResult({
   main,
   project: named,
   text,
@@ -647,12 +659,16 @@ export function send({
       ...(inReplyTo ? { inReplyTo } : {}),
     };
     const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
-    return sendViaHub(message, home, { ...hubOpts, now, env });
+    return { line: sendViaHub(message, home, { ...hubOpts, now, env }), route: "outbox", home };
   }
   if (route.kind === "local" && to != null) {
     const dir = addressedBox(route.main, to, project === facts.self, env);
     const m = createMessage(dir, { from, to: project, text, session: to, inReplyTo });
-    return `sent ${m.id} to ${project} --to ${to} (this machine)`;
+    return {
+      line: `sent ${m.id} to ${project} --to ${to} (this machine)`,
+      route: "mailbox",
+      home: facts.machine,
+    };
   }
   if (route.kind === "local") {
     // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
@@ -666,7 +682,7 @@ export function send({
           ? backlogMailbox(route.main)
           : ownMailbox(route.main, env);
     const m = createMessage(dir, { from, to: project, text, inReplyTo });
-    return `sent ${m.id} to ${project} (this machine)`;
+    return { line: `sent ${m.id} to ${project} (this machine)`, route: "mailbox", home: facts.machine };
   }
   const file = storeFileFor(project);
   const now = hubOpts.now ?? Date.now();
@@ -684,7 +700,12 @@ export function send({
   const store = repo ? storeFor(repo, { env }) : /** @type {NonNullable<typeof facts.store>} */ (facts.store);
   store.write(file, (t) => appendQueue(t, message, file), `message: ${facts.self} to ${project}`);
   const where = repo ? `${project}'s inbox store` : "the inbox store";
-  return `sent to ${project} through ${where} (home: ${route.home ?? "no home yet"})`;
+  const home = route.home ?? null;
+  return {
+    line: `sent to ${project} through ${where} (home: ${home ?? "no home yet"})`,
+    route: "store",
+    home,
+  };
 }
 
 /**
