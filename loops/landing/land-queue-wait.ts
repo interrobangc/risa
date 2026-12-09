@@ -1,5 +1,5 @@
 // The landing queue's wait (landing-queue): land.sh reaches it through
-// loops/land-queue-cli.mjs, risa ship directly. Every call reaches the queue through CALL,
+// loops/landing/land-queue-cli.ts, risa ship directly. Every call reaches the queue through CALL,
 // a function with hubCall's shape (op, args) → result, or a promise of one: by default
 // the hub (live-backend.mjs defaultHub), or fileCall(env.RISA_LAND_QUEUE_FILE)
 // (loops/landing/land-queue-file.ts, a test seam) when that is set.

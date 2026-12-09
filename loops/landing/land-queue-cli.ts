@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The landing queue's command (landing-queue), for land.sh: the wait
-// (loops/landing/land-queue-wait.ts) a verb at a time. The project is the config's (RISA_CONFIG)
+// (land-queue-wait.ts) a verb at a time. The project is the config's (RISA_CONFIG)
 // store name, as landing/land-fence.ts and coordinator.mjs read it; the machine
 // live-backend.mjs thisMachine; the session RISA_SESSION_NAME.
 //
@@ -31,11 +31,11 @@
 // doesn't load: exit 2.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { ConfigError, loadConfig } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
-import { thisMachine } from "./live-backend.mjs";
-import { storeNameOf } from "./peers.mjs";
-import { HOT_BY, KINDS } from "./landing/land-queue.ts";
+import { ConfigError, loadConfig } from "../config.mjs";
+import { isMain } from "../is-main.mjs";
+import { thisMachine } from "../live-backend.mjs";
+import { storeNameOf } from "../peers.mjs";
+import { HOT_BY, KINDS } from "./land-queue.ts";
 import {
   QueueDown,
   QueueRefused,
@@ -50,18 +50,18 @@ import {
   place,
   queueLive,
   unserved,
-} from "./landing/land-queue-wait.ts";
+} from "./land-queue-wait.ts";
 
 /** The exit code for a hub that can't answer (EX_TEMPFAIL). */
 export const DOWN_EXIT = 75;
 
 const USAGE =
-  "usage: land-queue-cli.mjs enter --branch B [--kind land|ship] [--hot --by user|coordinator]" +
+  "usage: land-queue-cli.ts enter --branch B [--kind land|ship] [--hot --by user|coordinator]" +
   " [--keep-file F] | keep --id N --file F | hold --id N --pid P | place --id N | commit --id N | leave --id N | note <text…> | list" +
   " (any but note: [--project NAME])";
 
 /** One list line for entry E at PLACE, NOW in ms. */
-export function entryLine(e, place, now) {
+export function entryLine(e: any, place: number, now: number): string {
   const since = Date.parse(place === 0 ? (e.headAt ?? e.enqueuedAt) : e.enqueuedAt);
   const mins = Math.max(0, Math.floor((now - since) / 60_000));
   return [
@@ -75,7 +75,7 @@ export function entryLine(e, place, now) {
 }
 
 /** The kept place FILE holds for BRANCH, or null (none, another branch's, unreadable). */
-function readKeep(file, branch) {
+function readKeep(file: string, branch: string) {
   if (!file) return null;
   try {
     const k = JSON.parse(readFileSync(file, "utf8"));
@@ -88,26 +88,30 @@ function readKeep(file, branch) {
 }
 
 /** The local time of ISO, as HH:MM. */
-const clock = (iso) => {
+const clock = (iso: string) => {
   const d = new Date(iso);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-/**
- * The command; resolves to the exit code.
- * @param {string[]} argv
- * @param {{ env?: NodeJS.ProcessEnv, out?: (s: string) => void, err?: (s: string) => void,
- *   call?: Function, config?: Record<string, any>, store?: any, live?: boolean }} [io]
- * @returns {Promise<number>}
- */
-export async function main(argv, io = {}) {
+/** The command; resolves to the exit code. */
+export async function main(
+  argv: string[],
+  io: {
+    env?: NodeJS.ProcessEnv;
+    out?: (s: string) => void;
+    err?: (s: string) => void;
+    call?: Function;
+    config?: Record<string, any>;
+    store?: any;
+    live?: boolean;
+  } = {},
+): Promise<number> {
   const { env = process.env } = io;
-  const out = io.out ?? ((s) => void process.stdout.write(`${s}\n`));
-  const err = io.err ?? ((s) => void process.stderr.write(`${s}\n`));
+  const out = io.out ?? ((s: string) => void process.stdout.write(`${s}\n`));
+  const err = io.err ?? ((s: string) => void process.stderr.write(`${s}\n`));
   const [verb, ...rest] = argv;
-  /** @type {Record<string, string | true>} */
-  const opts = {};
-  const words = [];
+  const opts: Record<string, string | true> = {};
+  const words: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (verb !== "note" && a.startsWith("--")) {
@@ -116,13 +120,13 @@ export async function main(argv, io = {}) {
       else opts[k] = rest[++i] ?? "";
     } else words.push(a);
   }
-  const usage = (why = "") => {
+  const usage = (why: string = "") => {
     err(why ? `land-queue: ${why}\n${USAGE}` : USAGE);
     return 2;
   };
   if (!["enter", "keep", "hold", "place", "commit", "leave", "note", "list"].includes(verb)) return usage();
   if (verb !== "note" && words.length) return usage(`unexpected ${words.join(" ")}`);
-  const num = (k) => {
+  const num = (k: string) => {
     const n = Number(opts[k]);
     return typeof opts[k] === "string" && Number.isSafeInteger(n) && n > 0 ? n : null;
   };

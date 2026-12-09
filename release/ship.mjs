@@ -47,7 +47,7 @@
 //                     Where the landing queue is live (shipQueue, landing-queue), the
 //                     merge-back first migrates the hub (migrateForQueue), then runs
 //                     between the queue's enter (kind ship) and leave, commit before the
-//                     push, its entry kept by a hold child (land-queue-cli.mjs hold) from
+//                     push, its entry kept by a hold child (landing/land-queue-cli.ts hold) from
 //                     enter to leave; a place check before the push that finds it passed
 //                     (waiting) or dropped (gone) waits or joins again and redoes the
 //                     fetch and merge. Its refusals say to run the ship again and print no push, and
@@ -903,10 +903,10 @@ export async function migrateForQueue(dir, version, q, out = say) {
 /** How often a merge-back redoes its fetch and merge after losing the head before its push. */
 const REJOINS = 5;
 
-const HOLD_CLI = fileURLToPath(new URL("../loops/land-queue-cli.mjs", import.meta.url));
+const HOLD_CLI = fileURLToPath(new URL("../loops/landing/land-queue-cli.ts", import.meta.url));
 
 /**
- * The hold child for entry ID (landing-queue-2): land-queue-cli.mjs hold renewing it for as
+ * The hold child for entry ID (landing-queue-2): landing/land-queue-cli.ts hold renewing it for as
  * long as this process lives, in a process of its own since the merge-back's git calls are
  * synchronous and would starve an in-process timer.
  * @param {number} id @param {ReturnType<typeof shipQueue>} q

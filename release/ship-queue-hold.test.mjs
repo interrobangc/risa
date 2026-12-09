@@ -15,7 +15,7 @@ import { fileCall } from "../loops/landing/land-queue-file.ts";
 import { runGroup, spawnGroup, testTempDir } from "../loops/test-temp.mjs";
 import { ship } from "./ship.mjs";
 
-const CLI = fileURLToPath(new URL("../loops/land-queue-cli.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("../loops/landing/land-queue-cli.ts", import.meta.url));
 const PKG = (/** @type {string} */ v) =>
   `{\n  "name": "sample-tool",\n  "version": "${v}",\n  "private": true\n}\n`;
 const CHANGELOG = "# Changelog\n\n## Unreleased\n\n- A sample change.\n\n## v0.2.0\n\n- An older one.\n";
@@ -83,7 +83,7 @@ const slowCalls = () => (existsSync(gitLog) ? readFileSync(gitLog, "utf8").trim(
 const holds = () =>
   run("ps", ["-A", "-o", "args="])
     .split("\n")
-    .filter((l) => l.includes("land-queue-cli.mjs hold") && l.includes(`--pid ${process.pid} `));
+    .filter((l) => l.includes("land-queue-cli.ts hold") && l.includes(`--pid ${process.pid} `));
 
 /** The env of the ship's queue and of each child: the fast clock preloaded. */
 const envOf = () => ({
