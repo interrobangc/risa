@@ -12,6 +12,7 @@
 import { dirname } from "node:path";
 
 import { backlogIds, branchKinds } from "../loops/config.mjs";
+import { kindOf } from "./ci-io.mjs";
 import { findingKey, keyMark } from "./filing.mjs";
 import { isQuarantined } from "./ci-lists.mjs";
 import { ciFailureTopic } from "./release.mjs";
@@ -116,7 +117,7 @@ export function devRunPlan(failures, onDev, tiers = ciTiers()) {
  * @param {{ tier?: string, files: string[], whole: boolean }} run
  */
 export function devResultUsable(dev, devSha, run) {
-  if (!dev || !["green", "flake", "file", "brake"].includes(dev.kind)) return false;
+  if (!dev || !["green", "flake", "file", "brake"].includes(kindOf(dev))) return false;
   if ((dev.target ?? dev.commit) !== devSha || verdictFailures(dev).partial) return false;
   if (run.whole) return !dev.narrowed;
   if (!dev.narrowed) return !!run.tier && devVerdictCovers(dev, devSha, run);
@@ -134,7 +135,7 @@ export function devResultUsable(dev, devSha, run) {
  */
 export function devVerdictCovers(dev, devSha, run) {
   if (!dev || dev.narrowed || dev.forcedFlake || !run.tier) return false;
-  if (!["green", "flake", "file", "brake"].includes(dev.kind)) return false;
+  if (!["green", "flake", "file", "brake"].includes(kindOf(dev))) return false;
   if ((dev.target ?? dev.commit) !== devSha || verdictFailures(dev).partial) return false;
   const ran = ciTiers().TIERS.indexOf(dev.ranTier ?? dev.tier);
   const needed = ciTiers().TIERS.indexOf(/** @type {any} */ (run.tier));
@@ -405,7 +406,7 @@ function ranAndPassed(v, fails, target, key) {
 export function clearsBrakeNotice(notice, { commit, verdict, onTip, trunk = configTrunk() }) {
   const parsed = parseBrakeNotice(notice.text, trunk);
   if (!parsed || !commit || !verdict || verdict.forcedFlake) return false;
-  if (!["green", "flake", "file", "brake"].includes(verdict.kind)) return false;
+  if (!["green", "flake", "file", "brake"].includes(kindOf(verdict))) return false;
   const fails = verdictFailures(verdict);
   if (fails.partial) return false;
   const target = noticeTarget(parsed);
