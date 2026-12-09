@@ -392,9 +392,11 @@ export function usage(n: Names): string {
                               --to addresses backlog, coordinator or a session by name (console and risa refused);
                               orchestrator:<topic> or a bare registry topic reaches prd-<topic>; a name nothing
                               live or registered here answers is refused
-    message --reply <id> "<text>"   answer a message of this session's mailbox (done ones too): to its sender's
-                              address, linked to it; marked done only once the reply is sent (a console message's
-                              reply goes to the console, once the messages cutover has run)
+    message --reply <id> [--box project|own] "<text>"   answer a message of this session's mailbox (done ones
+                              too): to its sender's address, linked to it; marked done once the reply is sent or
+                              queued (a failed drain is said, and the same reply again sends the queued one, never
+                              a second); an id in both the project mailbox and this session's own folder needs
+                              --box (a console message's reply goes to the console, once the messages cutover has run)
     message --sent [--json]   this session's sent messages: queued, delivered, read or dropped (the hub down: the
                               outbox's, queued); needs the messages cutover
     message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the

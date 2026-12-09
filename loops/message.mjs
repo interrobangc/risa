@@ -9,10 +9,13 @@
 //                                                 session (send's); orchestrator:<topic>
 //                                                 or a bare registry topic is prd-<topic>,
 //                                                 an unknown name refused (resolveTo)
-//   message --reply <id> "<text>"                  answer one message of the caller's mailbox
+//   message --reply <id> [--box project|own] "<text>"
+//                                                 answer one message of the caller's mailbox
 //                                                 (done ones too): to its sender's address,
 //                                                 linked by `inReplyTo`; it is marked done
-//                                                 only once the reply is sent
+//                                                 only once the reply is sent or queued; an
+//                                                 id in both the project mailbox and the
+//                                                 session's own folder needs --box
 //   message --sent [--json]                       the caller's sent messages and their state
 //                                                 (messages on the hub only); one queued for
 //                                                 a project here whose pickup watcher isn't
@@ -578,7 +581,9 @@ function readsHub(project, route, facts, env) {
  * @param {{ main: string, project: string, text: string, session?: string | null,
  *   to?: string | null, inReplyTo?: string | null, resolve?: boolean,
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
- *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
+ *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number,
+ *   queued?: () => void }} args
+ *   QUEUED is called once a hub-bound message is in the outbox (reply's, RISA-2455).
  */
 export function send({
   main,
@@ -834,7 +839,7 @@ export function queueSigned(records, { outbox, stateDir, now = Date.now(), env =
  * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
  *   outbox?: string, stateDir?: string, now: number, env: Record<string, string | undefined> }} opts
  */
-function sendViaHub(message, home, { outbox, ...opts }) {
+function sendViaHub(message, home, { outbox, queued: onQueued, ...opts }) {
   const dir = outbox ?? outboxDir(opts.env);
   const queued = entries({ dir }).filter((e) => e.to === message.to);
   // appendQueue's checks (the text, the shape, MAX_QUEUED) over the outbox's queue.
@@ -842,12 +847,22 @@ function sendViaHub(message, home, { outbox, ...opts }) {
   const key = machineKey(opts.env);
   publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
   put(signEnvelope(message, key.privateKey), { dir });
-  // A sync hub call (send's) drains synchronously.
-  const r = /** @type {import("./outbox.mjs").DrainResult} */ (drain({ dir, ...opts }));
+  onQueued?.();
+  return drainLine(message.to, home, { dir, ...opts });
+}
+
+/**
+ * Drains the outbox DIR (a sync hub call drains synchronously) and says where a message to
+ * TO went: sent, or queued while the hub is down. Any other drain failure throws.
+ * @param {string} to @param {string | null} home
+ * @param {{ dir: string } & Record<string, any>} opts
+ */
+function drainLine(to, home, opts) {
+  const r = /** @type {import("./outbox.mjs").DrainResult} */ (drain(opts));
   const where = `(home: ${home ?? "no home yet"})`;
   return r.sent
-    ? `sent to ${message.to} through the inbox store ${where}`
-    : `queued to ${message.to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`;
+    ? `sent to ${to} through the inbox store ${where}`
+    : `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`;
 }
 
 // ---- replies and the sender's view (direct-messaging slice 8) ---------------------------
@@ -863,26 +878,45 @@ const beforeCutover = (what) =>
  * the caller's own folder (sessionMailbox of RISA_SESSION_NAME: the backlog session's, the
  * tender's, where a reply to its sends is filed), with the folder it is in. Ids are numbered
  * per folder, so an ID in both is refused, naming both, never guessed.
+ * BOX (`project` or `own`) reads that folder alone (RISA-2457).
  * Throws a MessageError when none or both.
  * @param {string} main @param {string} id @param {Record<string, string | undefined>} env
+ * @param {string | null} [box]
  * @returns {{ dir: string, message: any }}
  */
-export function findForReply(main, id, env) {
+export function findForReply(main, id, env, box = null) {
+  if (box != null && !BOXES.includes(box))
+    throw new MessageError(`not sent: --box takes ${BOXES.join(" or ")}, not ${box}`);
   const { dir } = readerOf(main, /** @type {NodeJS.ProcessEnv} */ (env));
   const name = callerSession(main, env) || "";
   const own = isSessionName(name) ? sessionMailbox(main, name, env) : null;
-  const dirs = own && resolve(own) !== resolve(dir) ? [dir, own] : [dir];
+  const split = !!own && resolve(own) !== resolve(dir);
+  if (box === "own" && !split)
+    throw new MessageError(
+      `not sent: this session has no own folder apart from the project mailbox; reply without --box`,
+    );
+  const dirs =
+    box === "own" ? [/** @type {string} */ (own)] : box === "project" || !split ? [dir] : [dir, own];
   const found = dirs.flatMap((d) => {
     const message = listMessages(d, { done: true }).find((m) => m.id === id);
     return message ? [{ dir: d, message }] : [];
   });
-  if (found.length > 1)
+  if (found.length > 1) {
+    const said = (/** @type {any} */ m) =>
+      `from ${m.from?.project ?? "?"}${m.from?.session ? `/${m.from.session}` : ""}: "${String(m.text ?? "").slice(0, 60)}"`;
     throw new MessageError(
-      `not sent: ${id} names a message in both the project mailbox (${found[0].dir}) and this session's own folder (${found[1].dir}); answer it with \`${toolCmd.prd} message <project> "<text>" --to <session>\``,
+      `not sent: ${id} names a message in both the project mailbox (${found[0].dir}, ${said(found[0].message)}) and this session's own folder (${found[1].dir}, ${said(found[1].message)}); name the one with \`${toolCmd.prd} message --reply ${id} --box project|own "<text>"\``,
     );
-  if (!found.length) throw new MessageError(`not sent: no message ${id} in this session's mailbox`);
+  }
+  if (!found.length)
+    throw new MessageError(
+      `not sent: no message ${id} in ${box === "own" ? "this session's own folder" : box === "project" ? "the project mailbox" : "this session's mailbox"}`,
+    );
   return found[0];
 }
+
+/** The folders `--reply --box` names: the project mailbox, or the session's own folder. */
+const BOXES = ["project", "own"];
 
 /**
  * Answers the message ID of the caller's mailbox (findForReply) with TEXT; returns the line
@@ -893,16 +927,60 @@ export function findForReply(main, id, env) {
  * console's id, through the outbox; refused before the messages cutover. A notice from
  * Risa (`from.session` RISA_SENDER) is refused. The original is marked done only after the
  * send returns (queued in the outbox counts: it is sent when the hub answers); a refused
- * send throws and leaves it undone. SESSION is the replier's, as send's.
- * @param {{ main: string, id: string, text: string, session?: string | null,
+ * send throws and leaves it undone. Once the reply is in the outbox the original is done,
+ * and a drain failing after that throws, saying so; the same reply again drains the queued
+ * one rather than sending a second (RISA-2455). BOX (`project` or `own`) names the folder
+ * findForReply reads (RISA-2457). SESSION is the replier's, as send's.
+ * @param {{ main: string, id: string, text: string, box?: string | null, session?: string | null,
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
  */
-export function reply({ main, id, text, session = null, env = process.env, ...hubOpts }) {
-  const { dir, message: m } = findForReply(main, id, env);
+export function reply({ main, id, text, box = null, session = null, env = process.env, ...hubOpts }) {
+  const { dir, message: m } = findForReply(main, id, env, box);
   if (m.from?.session === RISA_SENDER)
     throw new MessageError(`not sent: ${id} is a notice from Risa itself, and it takes no reply`);
+  const done = () => {
+    if (!listMessages(dir, { done: true }).find((x) => x.id === m.id)?.doneAt)
+      markDone(dir, m.id, hubOpts.now);
+  };
+  // Once the reply is in the outbox it is durable: the original is done then, and a drain
+  // that fails past that point is said, naming the queued reply a retry sends (RISA-2455).
+  let queuedReply = false;
+  const queued = () => {
+    queuedReply = true;
+    done();
+  };
+  const outbox = hubOpts.outbox ?? outboxDir(/** @type {NodeJS.ProcessEnv} */ (env));
+  const linked = m.via === "console" ? (m.console?.id ?? m.storeId ?? m.id) : (m.storeId ?? m.id);
+  // A retry of a reply whose drain failed: the one queued for this original with this text,
+  // not yet taken by the hub, is drained, never a second one sent.
+  const waiting = entries({ dir: outbox }).find(
+    (e) => e.inReplyTo === linked && e.text === text && !e.syncedAt,
+  );
   let line;
+  try {
+    if (waiting) {
+      queued();
+      line = drainLine(waiting.to, null, { dir: outbox, ...hubOpts, env });
+    } else line = sendReply(main, id, m, text, session, linked, { ...hubOpts, outbox, env, queued });
+  } catch (e) {
+    if (!queuedReply) throw e;
+    throw new MessageError(
+      `the reply to ${id} is queued in this machine's outbox and ${id} is done, but the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}; the reply is sent at the next drain, or by this same reply again`,
+    );
+  }
+  done();
+  return `${line}; ${id} done`;
+}
+
+/**
+ * Sends reply() TEXT to the message M (ID in its mailbox), linked as LINKED; returns send's
+ * line. QUEUED (in OPTS) is called once the reply is in the outbox.
+ * @param {string} main @param {string} id @param {any} m @param {string} text
+ * @param {string | null} session @param {string} linked
+ * @param {Record<string, any> & { env: Record<string, string | undefined> }} opts
+ */
+function sendReply(main, id, m, text, session, linked, { env, ...hubOpts }) {
   if (m.via === "console") {
     const facts = hubFacts(main, env);
     if (!facts.messagesOnHub)
@@ -915,29 +993,26 @@ export function reply({ main, id, text, session = null, env = process.env, ...hu
       text,
       sentAt: new Date(now).toISOString(),
       session: m.from?.session || "console",
-      inReplyTo: m.console?.id ?? m.storeId ?? m.id,
+      inReplyTo: linked,
     };
-    line = sendViaHub(answer, null, { ...hubOpts, now, env });
-  } else {
-    const project = m.from?.project;
-    if (typeof project !== "string" || !project)
-      throw new MessageError(`not sent: ${id} names no sending project to reply to`);
-    // One of the own project's with no sending session: send would file it as a note to the
-    // own project (the backlog's folder, from the coordinator: toBacklog), never to its sender
-    // (RISA-2624).
-    if (!m.from?.session && project === gather(main, env, { fetch: false }).self)
-      throw new MessageError(
-        `not sent: ${id} names no sending session; answer it with \`${toolCmd.prd} message ${project} --to <session> "<text>"\``,
-      );
-    const addressed = m.from?.session;
-    const to =
-      typeof addressed === "string" && isSessionName(addressed) && !NOT_SESSIONS.has(addressed)
-        ? addressed
-        : null;
-    line = send({ main, project, text, session, to, inReplyTo: m.storeId ?? m.id, env, ...hubOpts });
+    return sendViaHub(answer, null, { ...hubOpts, now, env });
   }
-  if (!m.doneAt) markDone(dir, m.id, hubOpts.now);
-  return `${line}; ${id} done`;
+  const project = m.from?.project;
+  if (typeof project !== "string" || !project)
+    throw new MessageError(`not sent: ${id} names no sending project to reply to`);
+  // One of the own project's with no sending session: send would file it as a note to the
+  // own project (the backlog's folder, from the coordinator: toBacklog), never to its sender
+  // (RISA-2624).
+  if (!m.from?.session && project === gather(main, env, { fetch: false }).self)
+    throw new MessageError(
+      `not sent: ${id} names no sending session; answer it with \`${toolCmd.prd} message ${project} --to <session> "<text>"\``,
+    );
+  const addressed = m.from?.session;
+  const to =
+    typeof addressed === "string" && isSessionName(addressed) && !NOT_SESSIONS.has(addressed)
+      ? addressed
+      : null;
+  return send({ main, project, text, session, to, inReplyTo: linked, env, ...hubOpts });
 }
 
 /**
@@ -1674,7 +1749,7 @@ function cliTo(project, text, given) {
 }
 
 function message(argv, main) {
-  const { opts, rest } = parse(argv, ["session", "to", "main", "reply"], ["console", "sent", "json"]);
+  const { opts, rest } = parse(argv, ["session", "to", "main", "reply", "box"], ["console", "sent", "json"]);
   // The sender's session: --session, else callerSession's (RISA_SESSION_NAME, the launchers'
   // and the reader's, else RISA_SESSION, else the live record of this checkout); a reply comes
   // back to it.
@@ -1690,8 +1765,10 @@ function message(argv, main) {
     return;
   }
   if (opts.reply != null) {
-    if (rest.length !== 1) fail(`usage: ${toolCmd.prd} message --reply <id> "<text>" (quote the text)`);
-    console.log(reply({ main, id: String(opts.reply), text: rest[0], session }));
+    if (rest.length !== 1)
+      fail(`usage: ${toolCmd.prd} message --reply <id> [--box project|own] "<text>" (quote the text)`);
+    const box = opts.box == null ? null : String(opts.box);
+    console.log(reply({ main, id: String(opts.reply), text: rest[0], box, session }));
     return;
   }
   if (opts.console) {
