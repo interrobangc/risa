@@ -15,6 +15,7 @@ import {
   KEEP_SETTLED_MS,
   backlogRemoteOf,
   createRequest,
+  fileRequest,
   pendingPart,
   readRequests,
   requestDecision,
@@ -243,6 +244,72 @@ describe("the store", () => {
     expect(part).toContain("SESSION REQUESTS: 1 pending");
     expect(part).toContain("backlog - two");
     expect(part).not.toContain("backlog - one");
+  });
+});
+
+describe("a plan-edit task (RISA-3098)", () => {
+  const plan = [
+    "# Fictional plan",
+    "",
+    "## Slice 1: the lanterns",
+    "",
+    "Stack: no · Tests: unit",
+    "",
+    "## Slice 11: the tide tables",
+    "",
+    "Stack: no · Model: opus",
+    "",
+    "Build: the harbour's tide table, read aloud.",
+    "",
+  ].join("\n");
+  const task = (line) => {
+    const brief = join(root, "plan-edit.md");
+    writeFileSync(brief, `Steps:\n\n- ${line}\n- Save it: risa backlog plans save tides.\n`);
+    return fileRequest(dir, { name: "tides-slice11", role: "task", brief }, (t) =>
+      t === "tides" ? plan : null,
+    );
+  };
+
+  it("files nothing for an edit the plan already holds, and says so", () => {
+    for (const line of [
+      "Plan edit: tides slice 11, Model: opus",
+      "Plan edit: tides slice 11 adds: `the harbour's tide table`",
+    ]) {
+      const r = task(line);
+      expect(r.held, line).toContain("tides");
+      expect(r.request).toBeUndefined();
+    }
+    expect(readRequests(dir)).toEqual([]);
+  });
+
+  it("files the task as before for an edit the plan lacks, or one it can't read", () => {
+    for (const line of [
+      "Plan edit: tides slice 1, Model: opus",
+      "Plan edit: tides slice 11, Model: sonnet",
+      "Plan edit: tides slice 1 adds: the harbour's tide table",
+      "Plan edit: reefs slice 11, Model: opus",
+      "Set slice 11's model to opus.",
+    ])
+      expect(task(line).request, line).toMatchObject({ role: "task", state: "pending" });
+    expect(readRequests(dir)).toHaveLength(5);
+  });
+
+  it("files the task when the plan can't be read, with one line naming the failure", () => {
+    const brief = join(root, "plan-edit.md");
+    writeFileSync(brief, "Steps:\n\n- Plan edit: tides slice 11, Model: opus\n");
+    const lines = [];
+    const r = fileRequest(
+      dir,
+      { name: "tides-slice11", role: "task", brief },
+      () => {
+        throw new Error("the planning store is unreachable");
+      },
+      (line) => lines.push(line),
+    );
+    expect(r.request).toMatchObject({ role: "task", state: "pending" });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("tides");
+    expect(lines[0]).toContain("the planning store is unreachable");
   });
 });
 

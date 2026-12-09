@@ -585,15 +585,41 @@ export function loadConfig({ path, env = process.env } = {}) {
  * Whether FILE is the config of the project the command runs in (configPath's), not
  * another fleet project's a command reads (a peer, the fleet's queue): only its own
  * config's ignored keys are told; another's are told by its own commands (RISA-3088).
+ * Own means the same repo (its common git dir), so the config of another worktree of
+ * the project's repo, or its main checkout's, is its own too (RISA-3102).
  * @param {string} file @param {Record<string, string | undefined>} env
  */
 function isOwnConfig(file, env) {
   try {
-    return real(configPath(env)) === real(file);
-  } catch {
-    // fallback: no own config found: not the command's own, so quiet
+    const own = configPath(env);
+    if (real(own) === real(file)) return true;
+    const ownRepo = repoOf(own);
+    return ownRepo !== null && ownRepo === repoOf(file);
+  } catch (e) {
+    process.stderr.write(
+      `${file}: could not tell whether it is this project's config (${e instanceof Error ? e.message : e}); its ignored keys go untold\n`,
+    );
     return false;
   }
+}
+
+/**
+ * The common git dir of the repo config FILE is in (a worktree's and its main
+ * checkout's are one), or null outside a checkout: that case is expected. No git call:
+ * the `.git` folder, or a worktree's `.git` file and its gitdir's `commondir`.
+ * @param {string} file
+ * @returns {string | null}
+ */
+function repoOf(file) {
+  const top = checkoutRoot(dirname(file));
+  if (!top) return null;
+  const dotGit = join(top, ".git");
+  if (isDir(dotGit)) return real(dotGit);
+  const line = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, "utf8"));
+  if (!line?.[1]) throw new Error(`${dotGit}: no gitdir line`);
+  const gitDir = resolve(top, line[1].trim());
+  const common = join(gitDir, "commondir");
+  return real(existsSync(common) ? resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir);
 }
 
 /** The config files already told their ignored keys, so a process says it once each. */
@@ -712,6 +738,20 @@ export function flatten(config) {
  * from `dump` (its `_ciListKeys` lines), so the shell's list can't drift (RISA-2717).
  */
 export const CI_LIST_KEYS = Object.freeze(["paths.brakeList", "paths.quarantine"]);
+
+/**
+ * The config keys naming the files sync's drift test skips (lib.sh's trunk_drift): the
+ * backlog's files, which backlog commits change on the trunk, and CI's lists. The one copy:
+ * lib.sh reads it from `dump` (its `_driftSkipKeys` lines), and land's carry check
+ * (codex-review's driftSkipped) treats a change to these alone as sync does: nothing to
+ * review (RISA-3065).
+ */
+export const DRIFT_SKIP_KEYS = Object.freeze([
+  "paths.backlog",
+  "paths.inbox",
+  "paths.archive",
+  ...CI_LIST_KEYS,
+]);
 
 export function getValue(config, key) {
   if (!shapeOf(key)) return { known: false };
@@ -985,10 +1025,12 @@ if (isMain()) {
   }
   if (verb === "dump") {
     // _path: the config's own file, for lib.sh's stack_hook; _root: the repo root its
-    // paths start from; _ciListKeys: CI_LIST_KEYS, for lib.sh's ci_lists (none a config key).
+    // paths start from; _ciListKeys: CI_LIST_KEYS, for lib.sh's ci_lists (none a config key);
+    // _driftSkipKeys: DRIFT_SKIP_KEYS, for lib.sh's trunk_drift.
     console.log(`_path=${loaded.path}`);
     console.log(`_root=${loaded.root}`);
     CI_LIST_KEYS.forEach((k, i) => console.log(`_ciListKeys.${i}=${k}`));
+    DRIFT_SKIP_KEYS.forEach((k, i) => console.log(`_driftSkipKeys.${i}=${k}`));
     for (const [k, v] of flatten(loaded.config)) console.log(`${k}=${v}`);
   } else if (verb === "get") {
     const got = getValue(loaded.config, key);

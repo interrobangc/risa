@@ -85,13 +85,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
+import { isHeadless } from "../headless.mjs";
 import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
 import { isLive, processOf, readRecord, readRecords, writeRecord } from "../sessions.mjs";
 import { handoffPath } from "../slice-handoff.mjs";
-import { mergedSlices } from "../skeptics.mjs";
+import { mergedSlices, rerunRevertSubject } from "../skeptics.mjs";
 import {
   codeBlockerBrief,
   REDO_WHYS,
@@ -195,9 +196,8 @@ export function stampAccount(
 /** Where the slice's hand-off file is (the hand-off writer's). Pure. */
 export { handoffPath };
 
-/** Whether RECORD is a headless session's (session.sh writes the string "true"). Pure. */
-export const isHeadless = (record: Record<string, any> | null | undefined) =>
-  record?.headless === true || record?.headless === "true";
+/** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). Pure. */
+export { isHeadless };
 
 /**
  * LINE, naming what the start waited on before it (WAITED, as new.sh says it), when it waited. Pure.
@@ -372,10 +372,16 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
     // A brief left from an earlier attempt never leads a later prompt.
     dropStored(w.main, w.name, "left there, a fresh start never reads it");
   }
+  // A brief this start leads with isn't named again: it goes once the session starts.
   const p = spawnSync(
     "bash",
     [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
-    { cwd: w.worktree, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: w.worktree,
+      env: fromRedo ? { ...process.env, RISA_REDO_BRIEF_LED: "1" } : process.env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
   );
   if (p.status !== 0 || !p.stdout.trim())
     throw new Failure(`prompt.sh slice ${topic} ${n}: ${lastLine(p.stderr) || `exit ${p.status}`}`);
@@ -515,7 +521,7 @@ function revertMerges(main: string, topic: string, n: string, prd: string, trunk
     .map((l) => l.slice(0, 40));
   if (!shas.length) return null;
   // A rerun cut short after its revert commit: that commit already covers every merge.
-  const subject = `revert(${topic}): slice ${n} reruns on opus`;
+  const subject = rerunRevertSubject(topic, n);
   const done = git(main, "log", "--first-parent", "--format=%H %s", base ? `${base}..${prd}` : prd)
     .split("\n")
     .find((l) => l.slice(41) === subject)
@@ -614,7 +620,9 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
     kept ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
     ...(reverted ? [`its merges are reverted on ${prd} (${reverted.slice(0, 7)})`] : []),
     ...(blockers
-      ? [`its brief, ${blockers.id}'s blockers, is ${briefFile} (a headless start leads with it)`]
+      ? [
+          `its brief, ${blockers.id}'s blockers, is ${briefFile} (a headless start leads with it, the slice prompt names it)`,
+        ]
       : []),
     `start it fresh: ${toolCommands().prd} slice ${topic} ${n}`,
   ].join("; ");

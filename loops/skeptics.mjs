@@ -61,6 +61,15 @@ const ID = /^s(\d+)$/;
 const ID_FILE = /^s(\d+)\.json$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
+/**
+ * The skeptic records' folder: RISA_SKEPTIC_DIR when set, else `<main>/.loops/.skeptic`. MAIN is
+ * the main checkout, or a function giving it, called only with no override (RISA-3101).
+ * routes.ts's and land.sh's shell defaults say the same.
+ * @param {string | (() => string)} main @param {Record<string, string | undefined>} [env]
+ */
+export const skepticDir = (main, env = process.env) =>
+  env.RISA_SKEPTIC_DIR || join(typeof main === "function" ? main() : main, ".loops", ".skeptic");
+
 /** How long a verdict counts, in minutes (RISA_SKEPTIC_MAX_MIN). */
 export const DEFAULT_MAX_MIN = 60;
 /** The verdicts each kind of skeptic can give. */
@@ -1261,6 +1270,30 @@ export function mergedSlices(subjects, topic) {
     for (const m of s.matchAll(branch)) out.add(Number(m[1]));
     const m = scoped.exec(s);
     if (m) out.add(Number(m[1]));
+  }
+  return out;
+}
+
+/**
+ * The subject of a redo's revert commit: sessions/slice-session.ts revertMerges writes it and
+ * finds it, revertedSlices reads it (RISA-3097). Pure.
+ * @param {string} topic @param {number | string} n
+ */
+export function rerunRevertSubject(topic, n) {
+  return `revert(${topic}): slice ${n} reruns on opus`;
+}
+
+/**
+ * The slice numbers a redo reverted, from subjects in rerunRevertSubject's form (RISA-3097). Pure.
+ * @param {string[]} subjects @param {string} topic
+ */
+export function revertedSlices(subjects, topic) {
+  const [head, tail] = rerunRevertSubject(topic, "\0").split("\0");
+  const out = new Set();
+  for (const s of subjects) {
+    if (!s.startsWith(head) || !s.endsWith(tail)) continue;
+    const n = s.slice(head.length, s.length - tail.length);
+    if (/^\d+$/.test(n)) out.add(Number(n));
   }
   return out;
 }

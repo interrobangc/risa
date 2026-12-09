@@ -23,12 +23,15 @@
 //       (brief-<n>.md): written by slice-session.ts redo, read by its fresh start
 //   codeBlockerBrief(main, topic, n, env)  that brief (async: skeptics.mjs, loaded only
 //       here): the topic's latest code review with blockers since its last landing
-//       (skeptics.mjs codeRecordsSince; RISA_SKEPTIC_DIR, else <main>/.loops/.skeptic), its
+//       (skeptics.mjs codeRecordsSince, in its skepticDir), its
 //       findings naming slice N (all of them when none names a slice), as the thing to fix,
 //       with the review id (RISA-3092). None recorded, or none naming slice N: RedoRefusal.
 //
 // CLI: node slice-redo.ts model <main> <topic> <n>   prints slice N's rerun model
 //     (redoModel), or nothing (new.sh's model line takes it first).
+//   node slice-redo.ts brief <main> <topic> <n>   prints slice N's code-blocker rerun
+//     brief file (redoBriefPath) when one is recorded, or nothing (prompts/slice.sh
+//     names it as the first read, RISA-3100).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../is-main.mjs";
@@ -125,8 +128,8 @@ export async function codeBlockerBrief(
   n: number | string,
   env: Env = process.env,
 ): Promise<{ id: string; text: string }> {
-  const { codeRecordsSince } = await import("../skeptics.mjs");
-  const dir = env.RISA_SKEPTIC_DIR || join(main, ".loops", ".skeptic");
+  const { codeRecordsSince, skepticDir } = await import("../skeptics.mjs");
+  const dir = skepticDir(main, env);
   const slice = Number(n);
   const review = codeRecordsSince(dir, topic).findLast((r: { verdict?: string }) => r.verdict === "blockers");
   if (!review)
@@ -154,9 +157,12 @@ export async function codeBlockerBrief(
 
 if (isMain(import.meta.url)) {
   const [cmd, main, topic, n] = process.argv.slice(2);
-  if (cmd !== "model" || !main || !topic || !n) {
-    console.error("usage: slice-redo.ts model <main> <topic> <n>");
+  if ((cmd !== "model" && cmd !== "brief") || !main || !topic || !n) {
+    console.error("usage: slice-redo.ts model|brief <main> <topic> <n>");
     process.exitCode = 1;
+  } else if (cmd === "brief") {
+    const file = redoBriefPath(main, topic, n);
+    if (existsSync(file)) console.log(file);
   } else {
     const model = redoModel(main, topic, n);
     if (model) console.log(model);

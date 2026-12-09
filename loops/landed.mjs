@@ -31,9 +31,14 @@
 //     below it is a row status-trim moved out), or null when _Status_ has no
 //     slice table to read. A row's Slice cell is read by its leading number
 //     (`5 Shell and poll hook` is slice 5).
-//   - planLeft(repo, branch, trunk, planText): slicesLeft, but a plan with no
-//     slice table reads as finished ([]) once a landing of the branch brought
-//     code (RISA-1197), else null: what landedTopics and rm both read (RISA-1205).
+//   - planLeft(repo, branch, trunk, planText): slicesLeft, less each slice a
+//     landing of the branch brought the trunk (skeptics.mjs mergedSlices over
+//     its subjects, oldest first, less one a redo's revert took back out since:
+//     RISA-3097, a trimmed row's heading read as unlisted; the history file is
+//     never read), but a
+//     plan with no slice table reads as finished ([]) once a landing of the
+//     branch brought code (RISA-1197), else null: what landedTopics and rm both
+//     read (RISA-1205).
 //   - doneFlags(rows, topic): the flags rm and land write to mark TOPIC done
 //     (its flags plus done, less hold and replan: done wins), or why they write none: no row, a
 //     standing topic, or already done. (sessions/rotate.ts re-exports both.)
@@ -75,6 +80,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { branchKinds, loadConfig, planningStore } from "./config.mjs";
+import { mergedSlices, revertedSlices } from "./skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
@@ -250,14 +256,41 @@ function landedCode(repo, branch, t) {
 }
 
 /**
- * The slices the branch's plan still has to run, as slicesLeft reads them; with no
- * slice table, [] (finished) once a landing of the branch brought code, else null.
+ * The slice numbers the branch's landings brought the trunk: the commits of each landing
+ * (`<merge>^1..<merge>`), oldest first, a slice merge (skeptics.mjs mergedSlices) adding
+ * its slice and a redo's revert (revertedSlices) taking it back out until a later merge.
+ * @param {string} repo @param {string} branch @param {string} topic @param {ReturnType<typeof trunkFacts>} t
+ */
+function landedSlices(repo, branch, topic, t) {
+  const own = ownLine(repo, branch, t);
+  /** @type {Set<number>} */
+  const out = new Set();
+  for (const parts of [...t.merges].reverse()) {
+    if (!parts.slice(2).some((p) => own.has(p))) continue;
+    const range = `${parts[0]}^1..${parts[0]}`;
+    for (const s of lines(tryGit(repo, ["log", "--reverse", "--format=%s", range, "--"]))) {
+      for (const n of mergedSlices([s], topic)) out.add(n);
+      for (const n of revertedSlices([s], topic)) out.delete(n);
+    }
+  }
+  return out;
+}
+
+/**
+ * The slices the branch's plan still has to run, as slicesLeft reads them, less those
+ * a landing of the branch brought the trunk whatever the plan says (RISA-3097: a slice
+ * whose row status-trim moved out reads as unlisted); with no slice table, [] (finished)
+ * once a landing of the branch brought code, else null.
  * @param {string} repo @param {string} branch @param {string} trunk @param {string} planText
  * @param {ReturnType<typeof trunkFacts>} [t]
  * @returns {string[] | null}
  */
 export function planLeft(repo, branch, trunk, planText, t = trunkFacts(repo, trunk)) {
-  return slicesLeft(planText) ?? (landedCode(repo, branch, t) ? [] : null);
+  const left = slicesLeft(planText);
+  if (!left) return landedCode(repo, branch, t) ? [] : null;
+  if (!left.length) return left;
+  const landed = landedSlices(repo, branch, branch.slice(branch.lastIndexOf("/") + 1), t);
+  return left.filter((n) => !landed.has(Number(n)));
 }
 
 /**
