@@ -121,4 +121,15 @@ describe("the silent-catch list on a branch (RISA-2941)", () => {
     write(repo, { "z.mjs": SILENT + SILENT });
     expect(await failing(repo)).toEqual(["z.mjs"]);
   });
+
+  it("fails a branch spending a listed file's slack, and passes one removing a catch (RISA-3056)", async () => {
+    const repo = folder({});
+    git(repo, "init", "-q", "-b", "main");
+    write(repo, { "a.mjs": SILENT, "silent-catches.json": '{\n  "a.mjs": 2\n}\n' });
+    git(repo, "checkout", "-qb", "slice");
+    write(repo, { "a.mjs": SILENT + SILENT });
+    expect(await failing(repo)).toEqual(["a.mjs"]);
+    write(repo, { "a.mjs": "g();\n" });
+    expect(await failing(repo)).toEqual([]);
+  });
 });
