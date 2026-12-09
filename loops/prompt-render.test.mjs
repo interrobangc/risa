@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { renderPrompts } from "./prompt-render.mjs";
+import { renderPrompts, renderSections } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
@@ -122,5 +122,19 @@ describe("a slice's commit subjects (RISA-2644)", () => {
     const out = renderPrompts(SAMPLE_CONFIG, { cases: [["slice", "fixes-x", "1"]] });
     expect(out).toContain(`(slice 1, ${prefix}-20)`);
     expect(out).not.toContain(`(slice 1, ${prefix}-10)`);
+  }, 30_000);
+});
+
+describe("the sections a prompt chose (RISA-2879)", () => {
+  it("names the run-through block for --auto only, the kind alone with no flags, and leaves the text as it was", () => {
+    const cases = [["orchestrator", "T"], ["orchestrator", "T", "--auto"], ["tidy"]];
+    const [plain, auto, tidy] = renderSections(SAMPLE_CONFIG, { cases });
+    expect(plain.sections[0]).toBe("orchestrator");
+    expect(auto.sections[0]).toBe("orchestrator");
+    expect(auto.sections).toContain("run-through");
+    expect(plain.sections).not.toContain("run-through");
+    expect(auto.sections).not.toEqual(plain.sections);
+    expect(tidy.sections).toEqual(["tidy"]);
+    expect([plain, auto, tidy].map((c) => c.text).join("")).toBe(renderPrompts(SAMPLE_CONFIG, { cases }));
   }, 30_000);
 });

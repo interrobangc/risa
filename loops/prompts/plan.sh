@@ -51,6 +51,9 @@ checklist_line=""
 plan_checklist=$(RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/skeptic.mjs" checklist plan 2>/dev/null || true)
 [[ -z $plan_checklist ]] || checklist_line="- **Write to this checklist, the one the plan skeptic judges by:**
 $plan_checklist"$'\n'
+[[ -z $auto ]] || section run-through
+[[ -z $checklist_line ]] || section checklist
+[[ -z $store_topic ]] || section store-topic
 cat <<EOF
 You are the planning agent for "$topic".
 
