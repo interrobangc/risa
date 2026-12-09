@@ -341,6 +341,53 @@ describe("read and write", () => {
     expect(lost).toThrow(/couldn't fetch the inbox store \(.*\): (fatal|error): .*; nothing was written/);
   });
 
+  it("offline, an edit that fails on the last copy is named, and the caller's input printed whole (RISA-3110)", () => {
+    const a = store();
+    a.write(FILE, add("kept"), "m");
+    renameSync(remote, `${remote}-gone`);
+    /** @type {string[]} */
+    const logged = [];
+    const lost = () =>
+      a.write(
+        FILE,
+        () => {
+          throw new Error("B-9: no such item");
+        },
+        "note on B-9",
+        { ...fast, log: (line) => logged.push(line), input: "the user's note on B-9" },
+      );
+    expect(lost).toThrow(
+      /couldn't fetch .*; nothing was written; the edit failed on the last fetched copy too \(B-9: no such item\), so the input is printed above/,
+    );
+    expect(logged).toContain("--- the unwritten input:\nthe user's note on B-9");
+  });
+
+  it("names the fs error when a failed write's edit can't be saved, and prints it whole (RISA-3110)", () => {
+    store().write(FILE, add("base"), "base");
+    const clones = join(root, "clones-c");
+    const stalled = storeFor(remote, {
+      env: { RISA_INBOX_STORE: clones },
+      exec: /** @type {any} */ (
+        (cmd, args, opts) => {
+          if (args.includes("hash-object")) {
+            writeFileSync(join(clones, "unwritten"), "a file where the folder goes");
+            throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
+          }
+          return execFileSync(cmd, args, opts);
+        }
+      ),
+    });
+    /** @type {string[]} */
+    const logged = [];
+    const lost = () =>
+      stalled.write(FILE, add("the user's note"), "note", { ...fast, log: (l) => logged.push(l) });
+    expect(lost).toThrow(/at git hash-object.*couldn't be saved, so it is printed above/);
+    expect(logged.some((l) => /couldn't save the unwritten edit in .*: .*(ENOTDIR|EEXIST)/.test(l))).toBe(
+      true,
+    );
+    expect(logged).toContain(`--- ${FILE}:\n${HEAD}- base\n- the user's note\n`);
+  });
+
   it("forgets the old tip when the remote is found empty: no stale read, and a write starts the branch", () => {
     const a = store();
     a.write(FILE, add("old"), "m");
