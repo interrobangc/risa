@@ -4,10 +4,10 @@
 import { copyFileSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { codeHash, codeTarget, followsLink, linkedRoot, staleness } from "./dispatch.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { codeHash, codeTarget, followsLink, linkedRoot, staleness } from "../dispatch.mjs";
+import { tempDir, removeTemp } from "../test-temp.mjs";
 
-const RISA = new URL("../bin/risa", import.meta.url).pathname;
+const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 
 let root, home, bin, env;
 /** A tool folder at DIR: bin/risa (the real one) and one code file per CODE_DIRS. */
