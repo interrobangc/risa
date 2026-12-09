@@ -10,6 +10,9 @@
 //     rows merged with the live transcripts (collect); no hub configured or a down hub is
 //     an error, never a partial report. Its last line names each ledger file whose topic
 //     has no hub rows yet (notImported).
+//     The report (not --items, nor another project's) ends with this checkout's size and
+//     speed numbers (cost/ceilings.ts, RISA-2923): doc bytes, CI tier seconds and prompt
+//     lengths against their ceilings, over or under, unknown with a reason (--json's ceilings).
 //   node loops/cost.mjs report ... --project <name> | --all   another project's rows, or each
 //     project's with rows (costProjects) under a `== <project> ==` line (RISA-1895): hub rows
 //     only for any project but this checkout's (`cost: <project>: hub rows only`), since the
@@ -91,6 +94,7 @@ import { costProjects, costRows, costTopics, putCostRows } from "./cost/hub-cost
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
 import { tokensOf, unpricedModels } from "./cost/token-price.ts";
+import { ceilings, formatCeilings } from "./cost/ceilings.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -1091,6 +1095,8 @@ function printReport(mainDir, topic, f, current, { env, hub }) {
     process.exit(1);
   }
   const rows = reports.flatMap((r) => r.got.rows);
+  // This checkout's size and speed numbers (RISA-2923), never another project's.
+  const sizes = f.items || (f.project && f.project !== current) ? null : ceilings(mainDir);
   const hubOnly = (/** @type {string} */ project) => `cost: ${project}: hub rows only`;
   if (f.json) {
     const bodies = reports.map((r) => ({
@@ -1098,7 +1104,8 @@ function printReport(mainDir, topic, f, current, { env, hub }) {
       ...reportBody(mainDir, topic, f, r.got).json,
     }));
     const body = f.all ? { projects: bodies } : bodies[0];
-    console.log(JSON.stringify({ ...range, ...body, notImported: missing }, null, 2));
+    const extra = sizes ? { ceilings: sizes } : {};
+    console.log(JSON.stringify({ ...range, ...body, notImported: missing, ...extra }, null, 2));
     return rows;
   }
   const lines = reports.flatMap((r) => [
@@ -1108,6 +1115,7 @@ function printReport(mainDir, topic, f, current, { env, hub }) {
   ]);
   if (f.all && !reports.length) lines.push("cost: no projects with cost rows on the hub");
   if (missing.length) lines.push(`not in the hub yet: ${missing.join(", ")} (risa cost import)`);
+  if (sizes) lines.push(...formatCeilings(sizes));
   console.log(lines.join("\n"));
   return rows;
 }

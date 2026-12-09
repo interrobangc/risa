@@ -296,7 +296,7 @@ function runTimes(/** @type {Deps} */ deps, /** @type {string} */ id) {
 }
 
 /** The table at PATH; a missing one is empty; throws on an unreadable one. */
-function readTable(/** @type {string} */ path) {
+export function readTable(/** @type {string} */ path) {
   if (!existsSync(path)) return { ceiling: DEFAULT_CEILING, files: {} };
   const t = JSON.parse(readFileSync(path, "utf8"));
   if (!Number.isFinite(t?.ceiling) || typeof t?.files !== "object" || t.files === null) {
