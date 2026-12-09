@@ -56,7 +56,14 @@ const report = {
 };
 const answered = { ...question, id: "a3", answer: "spelt", answeredAt: "2026-11-29T11:55:00.000Z" };
 const defaulted = { ...question, id: "a4", answer: "rye", answeredAt: question.defaultAt, defaulted: true };
-const d = digest([question, report, answered, defaulted]);
+const settled = {
+  ...question,
+  id: "a5",
+  answer: "spelt",
+  answeredAt: "2026-11-29T11:56:00.000Z",
+  settled: true,
+};
+const d = digest([question, report, answered, defaulted, settled]);
 const empty = parseAnswers(null);
 const add = (/** @type {any} */ answers, /** @type {Record<string, any>} */ e) =>
   addAnswer(answers, d, { kind: "answer", reply: "1", by: BY, now: NOW, project: "bakery", ...e });
@@ -154,12 +161,16 @@ describe("the answers codec", () => {
       ),
     ).toMatch(/^no digest for bakery in the inbox store/);
     expect(refused(() => add(empty, { id: "a9" }))).toBe(
-      "bakery's digest lists no ask a9 (it lists a1, a2, a3, a4)",
+      "bakery's digest lists no ask a9 (it lists a1, a2, a3, a4, a5)",
     );
     expect(refused(() => add(empty, { id: "a2" }))).toBe("bakery a2 is a report: it takes --done only");
     expect(refused(() => add(empty, { id: "a3" }))).toBe("bakery a3 is already answered: spelt");
     expect(refused(() => add(empty, { id: "a4" }))).toMatch(
       /^bakery a4 already took its default "rye" at .*: too late/,
+    );
+    // RISA-3095: a triager-settled answer is shown as settled, not as the user's own.
+    expect(refused(() => add(empty, { id: "a5" }))).toMatch(
+      /^bakery a5 was already settled by a triager with "spelt" at .*: too late/,
     );
     const one = add(empty, { id: "a1" });
     expect(refused(() => add(one, { id: "a1", reply: "spelt", now: NOW + 120_000 }))).toBe(

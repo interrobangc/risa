@@ -186,7 +186,7 @@ answer line: \`${cmd} fleet answer <project> <ask id> <option number>\` (a repor
 \`${cmd} fleet answer <project> <ask id> --done\`).
 
 ## Decided for you
-Asks that took their default (an answer marked defaulted), and the model ranks (a rank whose
+Asks that took their default or a triager settled (an answer marked defaulted or settled), and the model ranks (a rank whose
 source is opus or fable), each with its why.
 
 ## Changed
