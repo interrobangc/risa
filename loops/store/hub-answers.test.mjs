@@ -9,18 +9,18 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { createAsk, getAsk, listAsks } from "./asks.mjs";
-import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "./fleet-asks.mjs";
-import { digestOf, digestText, statusFileFor } from "./fleet-digest.mjs";
-import { fleetOf } from "./fleet.mjs";
-import { connect, migrate } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
-import { HUB_STATE, MARKER_FILE, markerText } from "./store/live-backend.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { createAsk, getAsk, listAsks } from "../asks.mjs";
+import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet-asks.mjs";
+import { digestOf, digestText, statusFileFor } from "../fleet-digest.mjs";
+import { fleetOf } from "../fleet.mjs";
+import { connect, migrate } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-temp.mjs";
 
-const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("../fleet.mjs", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const NOW = Date.parse("2026-12-01T09:00:00.000Z");

@@ -5,9 +5,9 @@
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { OPS, backlogSchema, runOp } from "./store/hub-ops.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { OPS, backlogSchema, runOp } from "./hub-ops.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 const root = tempDir("hub-backlog-");
 /** @type {any} */
