@@ -245,8 +245,8 @@ export function parseFindings(answer) {
 
 /**
  * Findings ride only on a code go or blockers, and agree with it: blockers lists one, a go none.
- * When the brief listed slices (SLICES, their numbers), each blocker names one of them, and no
- * finding names another (RISA-2117).
+ * When the brief listed slices (SLICES, their numbers), each blocker names one of them
+ * (RISA-2117); any other finding keeps whatever slice it names (RISA-2878).
  * @param {string} kind @param {string} verdict @param {Finding[]} findings @param {number[] | null} slices
  */
 function checkFindings(kind, verdict, findings, slices) {
@@ -265,7 +265,7 @@ function checkFindings(kind, verdict, findings, slices) {
     throw new SkepticError(
       `the brief listed slices, so each blocker names its slice (\`blocker <file:line> slice <n>: <what>\`), and this one doesn't: ${bare.where} ${bare.what}`,
     );
-  const stray = findings.find((f) => f.slice != null && !slices.includes(f.slice));
+  const stray = findings.find((f) => f.level === "blocker" && !slices.includes(f.slice));
   if (stray)
     throw new SkepticError(
       `${stray.where} names slice ${stray.slice}, and the brief listed slices ${slices.join(", ")}`,
