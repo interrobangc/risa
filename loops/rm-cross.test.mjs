@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { stubHookConfig } from "./config-fixture.mjs";
-import { markerPath, writeMarker } from "./cross.mjs";
+import { markerPath, writeMarker } from "./landing/cross.ts";
 import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "./rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).

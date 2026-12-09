@@ -36,14 +36,14 @@ fields=$(node "$fields_cli" "$n" <<<"$plan_text" 2>/dev/null | sed 's/^/  - /')
 warnings=$(node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | sed 's/^warning: slice [0-9]*: //' | paste -sd ';' - | sed 's/;/; /g')
 stack=$(node "$fields_cli" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
 # Where the slice works: this repo's worktree and branches; for a slice whose Repo
-# names another configured project (a side, cross.mjs), the side's slice worktree
+# names another configured project (a side, landing/cross.ts), the side's slice worktree
 # and branches, run with this worktree's own command (plain risa there runs the
 # subproject's pinned release), and the side's check, formatter and stack port.
 # A lookup that refuses prints its line and exits 1. No Repo: today's names.
 wt=$loops/$topic-$n slice_branch=$slice_prefix$topic/$n prd_branch=$prd_prefix$topic
 side_line="" side_config="" scope=$topic
 note_cmd="$backlog_cmd note ${backlog_id_prefix}<n> \"...\""
-cross_cli=$(dirname "$0")/cross.mjs
+cross_cli=$(dirname "$0")/landing/cross.ts
 repo=$(node "$cross_cli" repo "$n" <<<"$plan_text") || exit 1
 if [[ -n $repo && $repo != "$project_name" ]]; then
   side_project=$(node "$cross_cli" project "$repo") || exit 1

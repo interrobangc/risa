@@ -35,7 +35,7 @@ beforeAll(() => {
     roots: [
       "loops/config.mjs",
       "loops/is-main.mjs",
-      "loops/cross.mjs",
+      "loops/landing/cross.ts",
       "loops/machine.mjs",
       "loops/flavor.mjs",
     ],

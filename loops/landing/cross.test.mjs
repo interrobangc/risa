@@ -1,4 +1,4 @@
-// The cross module (cross.mjs): a subproject found by name on this machine, a
+// The cross module (landing/cross.ts): a subproject found by name on this machine, a
 // slice's Repo field, a side's names from its own prefixes, the markers, and the
 // command line. Two throwaway repos, `home` and `side`, listed in a temp machine
 // config named by RISA_MACHINE_CONFIG; none is the machine's own.
@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import {
   dropMarker,
   markerFor,
@@ -18,11 +18,11 @@ import {
   sideRepos,
   sliceRepo,
   writeMarker,
-} from "./cross.mjs";
-import { tempDir } from "./test-temp.mjs";
+} from "./cross.ts";
+import { tempDir } from "../test-temp.mjs";
 
-const CLI = new URL("./cross.mjs", import.meta.url).pathname;
-const FIELDS_CLI = new URL("./slice-fields.mjs", import.meta.url).pathname;
+const CLI = new URL("./cross.ts", import.meta.url).pathname;
+const FIELDS_CLI = new URL("../slice-fields.mjs", import.meta.url).pathname;
 
 let tmp = "";
 let home = "";

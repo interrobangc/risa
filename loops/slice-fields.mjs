@@ -20,7 +20,7 @@
 // left out; any other model is an error, and the command exits 1); leaving any
 // of them out is fine here (check-plan.mjs's planBudget warns on a missing
 // Check). An optional `Repo: <project name>` names the configured project
-// whose code the slice changes (cross.mjs; left out, the topic's own repo): a
+// whose code the slice changes (landing/cross.ts; left out, the topic's own repo): a
 // lowercase slug, else an error as a bad Model. (`doc planner`.) The first line
 // after the fields line(s) may be `Opus because: <test number>: <evidence>`, the
 // slice rules' test an Opus slice fails and the proof (opusReason; check-plan.mjs

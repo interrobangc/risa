@@ -157,7 +157,7 @@ beforeAll(() => {
   copyLoops(main, {
     roots: [
       "loops/slice-brief.mjs",
-      "loops/cross.mjs",
+      "loops/landing/cross.ts",
       "loops/skeptic.mjs",
       "loops/dispatch/slice-budget.ts",
     ],

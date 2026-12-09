@@ -52,7 +52,7 @@
   "loops/cost.mjs": 10,
   "loops/cost/token-price.ts": 1,
   "loops/cross-gate.mjs": 2,
-  "loops/cross.mjs": 1,
+  "loops/landing/cross.ts": 1,
   "loops/dev-brought.mjs": 2,
   "loops/dispatch/autostart.ts": 6,
   "loops/dispatch/base.ts": 2,
