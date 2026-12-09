@@ -117,7 +117,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.mjs";
 import { parseAt, tick } from "./job-tick.mjs";
-import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mjs";
+import { declare, live as liveWait, sameWatch, told } from "./dispatch/job-watch-rules.mjs";
 const require = createRequire(import.meta.url);
 /**
  * The tooling run's record (tooling-record.mjs, which reads the config), loaded when a

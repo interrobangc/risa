@@ -81,7 +81,7 @@ import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { awaitsAnswer, holdsTopic } from "../asks.mjs";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
 import { jobState } from "../job.mjs";
-import { live } from "../job-watch-rules.mjs";
+import { live } from "./job-watch-rules.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
 
 /** The `session` of the stuck questions and reports: apart from the reopen and context ones. */

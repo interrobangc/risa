@@ -771,16 +771,16 @@ const waitLines = (waits, now) =>
     : [];
 
 /**
- * Whether a message is a local wait's: job-watch-rules.mjs waitMessage over the jobs
+ * Whether a message is a local wait's: dispatch/job-watch-rules.mjs waitMessage over the jobs
  * folder (RISA_JOBS_DIR, else MAIN's .loops/.jobs). Loaded when first used (only with mail
  * waiting); a copy of the scripts without it, or a folder it can't read, has none.
  * @param {string} main @param {NodeJS.ProcessEnv} env @returns {(m: any) => boolean}
  */
 function localWaitOf(main, env) {
-  /** @type {typeof import("./job-watch-rules.mjs")} */
+  /** @type {typeof import("./dispatch/job-watch-rules.mjs")} */
   let rules;
   try {
-    rules = require("./job-watch-rules.mjs");
+    rules = require("./dispatch/job-watch-rules.mjs");
   } catch {
     return noWait;
   }
