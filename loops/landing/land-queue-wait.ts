@@ -30,7 +30,7 @@
 //   asked.
 import { loadConfig } from "../config.mjs";
 import { targetOf } from "../fleet-digest.mjs";
-import { HubDown, HubOld } from "../hub-db.mjs";
+import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { fileCall } from "./land-queue-file.ts";
 import { keepMs } from "./land-queue.ts";
 import { defaultHub, liveBackend } from "../live-backend.mjs";

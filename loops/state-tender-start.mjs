@@ -15,7 +15,7 @@ import { closeSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { versionBelow } from "./hub-db.mjs";
+import { versionBelow } from "./store/hub-db.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig, repoEntry } from "./machine.mjs";
 import { LOCK_FILE, LOG_FILE, lockHolder, releaseOf } from "./state-tender.mjs";

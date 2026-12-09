@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { CLAIMS_FILE, renderClaims } from "./fleet-claims.mjs";
 import { cacheNote, claimsListed } from "./fleet.mjs";
-import { HubDown } from "./hub-db.mjs";
+import { HubDown } from "./store/hub-db.mjs";
 import { CLAIMS_CACHE, MARKER_FILE, cacheDir, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";

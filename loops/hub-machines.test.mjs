@@ -18,7 +18,7 @@ import {
   machinesNow,
 } from "./fleet-machine.mjs";
 import { machineFiles } from "./fleet.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";

@@ -10,7 +10,7 @@
 // from RISA_HUB_URL in ENV (default: this process's environment).
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HubDown, HubOld } from "./hub-db.mjs";
+import { HubDown, HubOld } from "./store/hub-db.mjs";
 
 const HUB_OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));
 /** How long one call may take, connect included. */

@@ -37,7 +37,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "../dispatch-fixture.mjs";
-import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import { commands as startCommands } from "./lander-start.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";

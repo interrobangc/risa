@@ -3,7 +3,7 @@
 // real hub is; the statements then run as the server's owner, as `risa db reader` runs them.
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, migrate } from "../hub-db.mjs";
+import { connect, migrate } from "./hub-db.mjs";
 import { READER, readerState, readerStatements, schemaOwner } from "./hub-reader.ts";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 

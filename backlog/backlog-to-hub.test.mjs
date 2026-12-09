@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
 import { loadConfig } from "../loops/config.mjs";
-import { HubDown, HubOld, connect, migrate } from "../loops/hub-db.mjs";
+import { HubDown, HubOld, connect, migrate } from "../loops/store/hub-db.mjs";
 import { hubCall } from "../loops/hub.mjs";
 import { copyBacklog } from "../loops/test-backlog-files.mjs";
 import { copyLoops } from "../loops/test-loops-files.mjs";

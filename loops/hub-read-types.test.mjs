@@ -5,7 +5,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createReader } from "../types/hub-read.mjs";
-import { migrate } from "./hub-db.mjs";
+import { migrate } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { publishFacts } from "./state-facts.mjs";
 import { declaredFields, fieldDrift } from "./test-support/test-type-fields.mjs";

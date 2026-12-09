@@ -26,7 +26,7 @@ import {
 } from "./fleet-digest.mjs";
 import { basisOf } from "./fleet-brief.mjs";
 import { machineRecordOf, machineStep } from "./fleet-machine.mjs";
-import { HubDown } from "./hub-db.mjs";
+import { HubDown } from "./store/hub-db.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { formatFleet } from "./fleet.mjs";
 import { env as fixtureEnv, main, rowsFile, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";

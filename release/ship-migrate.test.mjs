@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../loops/hub-db.mjs";
+import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../loops/store/hub-db.mjs";
 import { runGroup, testTempDir } from "../loops/test-temp.mjs";
 import { Refusal, installFloor, migrateHub, readHubSchema } from "./ship.mjs";
 
@@ -175,7 +175,7 @@ describe("the ship's schema floor", () => {
     expect(await installFloor(install({ store: 7 }))).toBe(7);
   });
 
-  it("reads a flat loops/hub-db.mjs from an older release", async () => {
+  it("reads a flat loops/store/hub-db.mjs from an older release", async () => {
     expect(await installFloor(install({ ".": 5 }))).toBe(5);
   });
 

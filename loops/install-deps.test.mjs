@@ -251,9 +251,9 @@ describe("hub-db's HubDown", () => {
   it("names `risa install <version>`, then the same command and folder, when a copy with no node_modules connects to a postgres URL", () => {
     const dir = realpathSync(testTempDir("install-deps-bare-"));
     mkdirSync(join(dir, "loops"));
-    copyLoops(dir, { roots: ["loops/hub-db.mjs"] });
+    copyLoops(dir, { roots: ["loops/store/hub-db.mjs"] });
     copyFileSync(join(ROOT, "package.json"), join(dir, "package.json"));
-    const script = `import("./loops/hub-db.mjs").then((m) => m.connect("postgres://fleet:secret@127.0.0.1:1/fleet")).then(
+    const script = `import("./loops/store/hub-db.mjs").then((m) => m.connect("postgres://fleet:secret@127.0.0.1:1/fleet")).then(
       () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
     const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
       cwd: dir,

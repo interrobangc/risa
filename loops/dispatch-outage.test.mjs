@@ -25,7 +25,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { connect, migrate } from "./hub-db.mjs";
+import { connect, migrate } from "./store/hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { ROOT } from "./test-backlog-files.mjs";

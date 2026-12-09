@@ -19,7 +19,7 @@
 // Nothing reads this state to decide what to do: it is a notice only. Imports no package.
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "./hub-db.mjs";
 import { hubCall } from "../hub.mjs";
 import { cacheDir, hubEnv } from "../live-backend.mjs";
 
