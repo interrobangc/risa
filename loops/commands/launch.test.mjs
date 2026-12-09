@@ -1,10 +1,12 @@
 // What `risa <argument>…` runs (RISA-1939): decide's branches, the config-loading shell a
 // front plan starts, and the entry's NUL-ended output.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { findRoute, recordOf } from "../route.ts";
+import { copyLoops } from "../test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 import { decide } from "./launch.ts";
 
@@ -35,8 +37,8 @@ describe("decide", () => {
 
   it("fails open to this release when the pinned command isn't executable", () => {
     expect(plan({ args: ["nope"], pin: { ...pinned, executable: false } })).toEqual([
-      "bash",
-      "/tool/loops/prd.sh",
+      "node",
+      "/tool/loops/cli.ts",
       "nope",
     ]);
   });
@@ -57,8 +59,8 @@ describe("decide", () => {
     expect(plan({ args: ["db", "migrate", "--db=url"], route: db })[1]).toBe("/tool/loops/cli.ts");
   });
 
-  it("hands an unknown word to prd.sh", () => {
-    expect(plan({ args: ["nope", "a b", ""] })).toEqual(["bash", "/tool/loops/prd.sh", "nope", "a b", ""]);
+  it("hands an unknown word to the front door, as typed", () => {
+    expect(plan({ args: ["nope", "a b", ""] })).toEqual(["node", "/tool/loops/cli.ts", "nope", "a b", ""]);
   });
 
   it("starts a front route's file, the word dropped unless its record passes it", () => {
@@ -79,15 +81,12 @@ describe("decide", () => {
     ]);
   });
 
-  it("starts any other route at the front door on Node 24, through prd.sh on 22", () => {
+  it("starts any other route at the front door on Node 24, no plan on 22", () => {
     const r = route("pass");
     const tail = ["--route", recordOf(r), "word"];
     expect(plan({ args: ["word"], route: r })).toEqual(["node", "/tool/loops/cli.ts", ...tail]);
-    expect(plan({ args: ["word"], route: r, nodeMajor: 22 })).toEqual([
-      "bash",
-      "/tool/loops/prd.sh",
-      ...tail,
-    ]);
+    expect(plan({ args: ["word"], route: r, nodeMajor: 22 })).toBeNull();
+    expect(plan({ args: ["nope"], nodeMajor: 22 })).toBeNull();
   });
 });
 
@@ -134,8 +133,34 @@ describe("the entry", () => {
   it("prints an unknown word's plan, each item ended by a NUL, and says nothing", () => {
     expect(run(["nope", "two\nlines"])).toEqual({
       code: 0,
-      out: ["bash", join(tool, "loops/prd.sh"), "nope", "two\nlines", ""].join("\0"),
+      out: ["node", join(tool, "loops/cli.ts"), "nope", "two\nlines", ""].join("\0"),
       err: "",
+    });
+  });
+
+  it("takes a leading --no-pin: no pin followed, the flag out of the plan", () => {
+    const home = testTempDir("risa-launch-home-");
+    const release = join(home, ".risa", "releases", "v0.2.0");
+    copyLoops(release, { roots: ["loops/commands/launch.ts", "loops/pin.mjs"], shell: false });
+    const project = testTempDir("risa-launch-project-");
+    mkdirSync(join(project, ".git"));
+    const raw = { ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), risaVersion: "0.1.0" };
+    writeFileSync(join(project, "risa.json"), `${JSON.stringify(raw)}\n`);
+    const go = (/** @type {string[]} */ args) => {
+      const env = { ...process.env, HOME: home };
+      for (const k of Object.keys(env)) if (k.startsWith("RISA_")) delete env[k];
+      const r = runGroup("node", [join(release, "loops/commands/launch.ts"), ...args], {
+        cwd: project,
+        env,
+        encoding: "utf8",
+        limit: 30,
+      });
+      return { code: r.status, out: String(r.stdout) };
+    };
+    expect(go(["nope"]).code).toBe(2);
+    expect(go(["--no-pin", "nope"])).toEqual({
+      code: 0,
+      out: ["node", join(release, "loops/cli.ts"), "nope", ""].join("\0"),
     });
   });
 
