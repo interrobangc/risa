@@ -16,10 +16,11 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   TABLE_FILE,
+  claimWorkers,
   estimateSeconds,
   loadGate,
   parseLoad,
@@ -235,8 +236,10 @@ describe("the scripts that wait or warn", () => {
   };
   const busy = () => setLoad("9 9 9\n");
   const quiet = () => setLoad("1 1 1\n");
+  // A slice removed, and the slot claims its starts held on until it was live (RISA-2913).
   const fresh = (name) => {
     rmSync(join(loops, name), { recursive: true, force: true });
+    rmSync(join(loops, ".slice-queue", ".claims"), { recursive: true, force: true });
     git(main, "worktree", "prune");
   };
 
@@ -589,5 +592,41 @@ describe("the scripts that wait or warn", () => {
       rmSync(join(loops, ".prd-cap"), { force: true });
       for (const n of ["k1", "k2"]) fresh(n);
     }
+  });
+});
+
+// RISA-2837: five check leases each sized their Vitest pool alone (7 workers on 16 cores), so
+// together they ran up to 35 workers and a load near 80; each run now takes its share.
+describe("claimWorkers", () => {
+  const sleeper = () => spawnGroup("sleep", ["60"], { stdio: "ignore", limit: 60 });
+
+  it("keeps the workers of N live runs within the cores less one, each at least 2; a lone run as before", () => {
+    const dir = join(tempDir("risa-workers-"), "workers");
+    const now = Date.now();
+    expect(claimWorkers({ own: 7, cores: 16, dir, pid: sleeper().pid, now }).workers).toBe(7);
+    expect(
+      claimWorkers({ own: null, cores: 16, dir: join(dir, "x"), pid: sleeper().pid, now }).workers,
+    ).toBeNull();
+    let total = 7;
+    for (let n = 2; n <= 5; n++) {
+      const { workers, others } = claimWorkers({ own: 7, cores: 16, dir, pid: sleeper().pid, now });
+      expect(others).toBe(total);
+      expect(workers).toBeGreaterThanOrEqual(2);
+      total += /** @type {number} */ (workers);
+      expect(total).toBeLessThanOrEqual(Math.max(15, others + 2));
+    }
+    expect(total).toBeLessThan(5 * 7);
+  });
+
+  it("drops a dead run's workers from the share", async () => {
+    const dir = join(tempDir("risa-workers-"), "workers");
+    const gone = sleeper();
+    claimWorkers({ own: 7, cores: 16, dir, pid: /** @type {number} */ (gone.pid) });
+    // Its exit event comes once it is reaped (a blocking wait here would leave it a zombie, alive to kill -0).
+    const reaped = new Promise((resolve) => gone.once("exit", resolve));
+    gone.stopGroup();
+    await reaped;
+    expect(claimWorkers({ own: 7, cores: 16, dir, pid: sleeper().pid }).workers).toBe(7);
+    expect(readdirSync(dir)).toHaveLength(1);
   });
 });
