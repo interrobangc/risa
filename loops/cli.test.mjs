@@ -24,6 +24,7 @@ import { recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
+import { startLines } from "./test-support/start-lines.ts";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 import { commandUsage } from "./usage.ts";
 
@@ -219,34 +220,6 @@ function runAll(f, /** @type {string[][]} */ runs) {
     );
   }
   return results;
-}
-
-/**
- * What pass entry R's stub prints when started as WORD with ARGS, from the route table: its
- * file, the command word (passWord), its fixed words, --main around the arguments, and the
- * RISA_* variables sorted (the test's own, RISA_MAIN, and the entry's defaults), the temp
- * root written <root>.
- */
-function startLines(
-  /** @type {import("./routes.ts").Route} */ r,
-  /** @type {string} */ word,
-  /** @type {string[]} */ args,
-) {
-  const main = "<root>/repo";
-  const argv = [
-    ...(r.passWord ? [word] : []),
-    ...r.words,
-    ...(r.main === "before" ? ["--main", main] : []),
-    ...args,
-    ...(r.main === "after" ? ["--main", main] : []),
-  ];
-  const env = [
-    "RISA_MACHINE_CONFIG=",
-    `RISA_MAIN=${main}`,
-    "RISA_NO_PIN=1",
-    ...r.defaults.map((d) => `${d.name}=${main}/.loops/${d.dir}`),
-  ].sort();
-  return `${[`file ${r.file}`, ...argv.map((a) => `arg ${a}`), ...env.map((e) => `env ${e}`)].join("\n")}\n`;
 }
 
 /** F's stub log as lines ([] when nothing wrote it). */
