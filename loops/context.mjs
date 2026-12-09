@@ -68,7 +68,9 @@
 //                          from), urgentOverAt (past urgent), hardOverAt (past
 //                          hard), nudgeAt (a nudge is waiting), nudgeDeliveredAt,
 //                          keep { reason, until }, swapToldAt (the swap whose
-//                          hand-off line it was given).
+//                          hand-off line it was given), told (this call's reason
+//                          when it spoke of the size, hookDecision's; gone when quiet),
+//                          toldMail (the last note's message ids by heading, noteGroups).
 //                          One whose pid isn't the live session's is stale and
 //                          ignored.
 //   .agents/<name>/<id>.json   the same for one subagent of that session, with
@@ -484,6 +486,8 @@ export function hookDecision(
   /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string | (() => string) } | null }} */ facts,
 ) {
   const { record, reason } = sizeDecision(current, facts);
+  if (reason) record.told = { ...reason };
+  else delete record.told;
   const message = reasonMessage(reason, facts);
   const swap = facts.loop ? null : facts.swap;
   if (!swap || record.swapToldAt === swap.at) return { record, reason, message };
@@ -805,9 +809,9 @@ function localWaitOf(main, env) {
  * @param {number} [now] @param {Buffer | null} [key] the console key (readConsoleKey's)
  */
 export function messagesNote(list, more, now = Date.now(), key = null, isWait = noWait, done = false) {
-  const waits = list.filter((m) => isWait(m));
-  const user = list.filter((m) => !isWait(m) && speakerOf(m, key) === "user");
-  const peers = list.filter((m) => !isWait(m) && speakerOf(m, key) !== "user");
+  const { waits, user } = groupsOf(list, key, isWait, false);
+  // A claim is listed among the peers' advice, marked so, in the list's order.
+  const peers = list.filter((m) => !waits.includes(m) && !user.includes(m));
   const userLines = user.map(
     (m) => `- ${m.id} from the user (console), ${age(m.sentAt, now)} ago: ${m.text}`,
   );
@@ -844,6 +848,49 @@ export function messagesNote(list, more, now = Date.now(), key = null, isWait = 
   ].join("\n");
 }
 
+/**
+ * The headings a note puts LIST's messages under: `user` (a console message that verifies
+ * under KEY), `waits` (a local wait's), `claims` (an unverified console claim; for a
+ * session's note, also any other mail naming no project) and `peers` (another project's or
+ * session's). SESSION: sessionNote's split, else messagesNote's. Pure.
+ * @param {any[]} list @param {Buffer | null} key @param {(m: any) => boolean} isWait @param {boolean} session
+ */
+function groupsOf(list, key, isWait, session) {
+  /** @type {{ user: any[], waits: any[], claims: any[], peers: any[] }} */
+  const g = { user: [], waits: [], claims: [], peers: [] };
+  for (const m of list) {
+    if (isWait(m)) g.waits.push(m);
+    else if (session && isPeerMail(m)) g.peers.push(m);
+    else {
+      const speaker = speakerOf(m, key);
+      if (speaker === "user") g.user.push(m);
+      else if (speaker === "claim" || session) g.claims.push(m);
+      else g.peers.push(m);
+    }
+  }
+  return g;
+}
+
+/**
+ * What a note (messagesNote, or sessionNote with SESSION) tells of LIST: each heading's
+ * message ids, the peers' whose signature was checked at pickup (`checked`, a session's
+ * note only) and how many more wait. Pure; the hook keeps it in the record (`toldMail`).
+ * @param {any[]} list @param {number} more @param {Buffer | null} [key]
+ * @param {(m: any) => boolean} [isWait] @param {boolean} [session]
+ */
+export function noteGroups(list, more, key = null, isWait = noWait, session = false) {
+  const g = groupsOf(list, key, isWait, session);
+  const ids = (/** @type {any[]} */ ms) => ms.map((m) => m.id);
+  return {
+    user: ids(g.user),
+    waits: ids(g.waits),
+    claims: ids(g.claims),
+    peers: ids(g.peers),
+    checked: session ? ids(g.peers.filter((m) => m.verified === true)) : [],
+    more: Math.max(0, more),
+  };
+}
+
 /** How a session answers a peer's message (message.mjs reply): linked to it, the original done once sent. */
 const replyLine = () =>
   `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\` (linked to it, and marked done once the reply is sent).`;
@@ -856,11 +903,7 @@ const replyLine = () =>
  * @param {number} more how many more wait @param {number} [now] @param {Buffer | null} [key]
  */
 export function sessionNote(list, more, now = Date.now(), key = null, isWait = noWait) {
-  const waits = list.filter((m) => isWait(m));
-  const peers = list.filter((m) => !isWait(m) && isPeerMail(m));
-  const rest = list.filter((m) => !isWait(m) && !isPeerMail(m));
-  const user = rest.filter((m) => speakerOf(m, key) === "user");
-  const claims = rest.filter((m) => speakerOf(m, key) !== "user");
+  const { waits, user, claims, peers } = groupsOf(list, key, isWait, true);
   const consoleMail = waits.length + user.length + claims.length > 0;
   return [
     ...(user.length
@@ -1037,7 +1080,7 @@ function ownSessionMessages(
   }
 }
 
-/** Stamp the messages delivered and shown to WHO (markShown; and done, for a session's own or the backlog's folder); the note for those this call stamped (another reader may have), or null. */
+/** Stamp the messages delivered and shown to WHO (markShown; and done, for a session's own or the backlog's folder); the note for those this call stamped (another reader may have) and what it tells (noteGroups), or null. */
 function deliverMessages(
   /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, session?: boolean, done?: boolean } | null} */ mail,
   /** @type {number} */ now,
@@ -1055,7 +1098,9 @@ function deliverMessages(
     );
     const list = mail.list.filter((m) => stamped.has(m.id));
     if (!list.length) return null;
-    if (!mail.session && !mail.done) return messagesNote(list, mail.more, now, mail.key, mail.isWait);
+    const groups = noteGroups(list, mail.more, mail.key, mail.isWait, Boolean(mail.session));
+    if (!mail.session && !mail.done)
+      return { note: messagesNote(list, mail.more, now, mail.key, mail.isWait), groups };
     for (const m of list) {
       try {
         markDone(mail.dir, m.id, now);
@@ -1063,8 +1108,8 @@ function deliverMessages(
         /* another reader finished it */
       }
     }
-    if (mail.done) return messagesNote(list, mail.more, now, mail.key, mail.isWait, true);
-    return sessionNote(list, mail.more, now, mail.key, mail.isWait);
+    if (mail.done) return { note: messagesNote(list, mail.more, now, mail.key, mail.isWait, true), groups };
+    return { note: sessionNote(list, mail.more, now, mail.key, mail.isWait), groups };
   } catch {
     return null;
   }
@@ -1115,7 +1160,18 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   } catch (e) {
     if (!mail) throw e;
   }
-  const additionalContext = [reminder, deliverMessages(mail, now, who)].filter(Boolean).join("\n\n");
+  const told = deliverMessages(mail, now, who);
+  if (told) {
+    try {
+      updateRecord(join(contextDirOf(sessions), `${name}.json`), (current) => ({
+        ...current,
+        toldMail: told.groups,
+      }));
+    } catch {
+      // fallback: the record never hurts delivery
+    }
+  }
+  const additionalContext = [reminder, told?.note].filter(Boolean).join("\n\n");
   if (!additionalContext) return "";
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
 }
