@@ -256,10 +256,11 @@ if [[ $kind == slice ]]; then
   die "rotate-into: the fresh start of $name failed (${why:-exit $code}); pid $old was stopped: ${prd_cmd} slice $topic $slice_n --restart starts it again"
 fi
 if [[ $kind == inbox ]]; then
-  # prd.sh inbox checks the bare directory, gives its model, settings and prompt.
+  # The launcher (bin/risa --no-pin, the release this script sits in) starts the front door:
+  # inbox checks the bare directory, gives its model, settings and prompt.
   args=(inbox)
   [[ -z $(field "$before" dir) ]] || args+=(--dir "$(field "$before" dir)")
-  exec "$bin/prd.sh" "${args[@]}" ${managed:+--managed}
+  exec "$(cd "$bin/.." && pwd)/bin/risa" --no-pin "${args[@]}" ${managed:+--managed}
 fi
 if [[ $kind == backlog ]]; then
   model=$(field "$before" model) remote=$(field "$before" remote)
