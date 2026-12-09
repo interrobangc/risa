@@ -76,8 +76,6 @@ describe("createAsk", () => {
       askedAt: "2026-11-21T10:00:00.000Z",
       blocks: "now",
       relayedAt: null,
-      needsUser: true,
-      needsUserAt: "2026-11-21T10:00:00.000Z",
       answer: null,
       answeredAt: null,
       defaulted: false,
@@ -812,11 +810,7 @@ describe("the tidy: expiry and the archive (asks-relay-2)", () => {
     const first = tidyAsks(dir, { now: T, reportDays: 2, archiveDays: 1 });
     expect(first.expired.map((a) => a.id)).toEqual([old.id]);
     expect(first.archived.map((a) => a.id)).toEqual([answered.id]);
-    expect(tidyAsks(dir, { now: T, reportDays: 2, archiveDays: 1 })).toEqual({
-      expired: [],
-      archived: [],
-      marked: [],
-    });
+    expect(tidyAsks(dir, { now: T, reportDays: 2, archiveDays: 1 })).toEqual({ expired: [], archived: [] });
     // The expired report moves a day after it expired.
     expect(tidyAsks(dir, { now: T + day + hour }).archived.map((a) => a.id)).toEqual([old.id]);
   });
@@ -824,7 +818,7 @@ describe("the tidy: expiry and the archive (asks-relay-2)", () => {
   it("skips an ask whose lock is held, and takes it the next time", () => {
     const old = rep(T - 5 * day);
     writeFileSync(join(dir, `.${old.id}.lock`), `${process.pid} held`);
-    expect(tidyAsks(dir, { now: T, lockWaitMs: 50 })).toEqual({ expired: [], archived: [], marked: [] });
+    expect(tidyAsks(dir, { now: T, lockWaitMs: 50 })).toEqual({ expired: [], archived: [] });
     expect(getAsk(dir, old.id).doneAt).toBeNull();
     rmSync(join(dir, `.${old.id}.lock`));
     expect(tidyAsks(dir, { now: T }).expired.map((a) => a.id)).toEqual([old.id]);
