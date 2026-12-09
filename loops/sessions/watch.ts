@@ -439,32 +439,16 @@ export function decide({
       since: s.since === null ? null : iso(s.since),
     });
 
-    const h = w.handoff;
-    // A handed-off headless slice idle with a message unread past the unread age (RISA-3078),
-    // merged or not (a fix message after its wave merged); only a hand-off not yet raised is first.
-    const handedOff =
-      h?.final === true || w.branchMerged || Boolean(w.status && /handed off|merged/i.test(w.status));
-    const unraised =
-      h?.final === true && ms(h.at) !== null && (ms(handoffsRaised[w.n]) ?? -Infinity) < (ms(h.at) ?? 0);
-    const unreadAt = ms(w.unreadSince);
-    if (w.headless && handedOff && !unraised && unreadAt !== null && !busy.length && !w.wait) {
-      const unreadFor = now - unreadAt;
-      const nudged = (marks[w.n] ?? []).some((m) => m.mark === "nudged" && (ms(m.at) ?? 0) >= unreadAt);
-      if (unreadFor >= settings.unreadMin * MIN)
-        return nudged
-          ? result("none", `nudged for its message unread ${ago(unreadFor)}`)
-          : result("nudge", `handed off and idle, a message unread for ${ago(unreadFor)}`);
-    }
-
     // A final hand-off newer than the one last raised comes before anything else.
+    const h = w.handoff;
+    let resend = false;
     if (h?.final === true) {
       const hAt = ms(h.at);
       const before = ms(handoffsRaised[w.n]);
       const fresh = hAt !== null && (before === null || hAt > before);
       // A re-send (RISA-1443): its head is in the PRD branch and it was raised already or its
       // branch merged. A fresh one is raised though its head is in: a no-op slice (RISA-2532).
-      if (w.handoffMerged && (w.branchMerged || !fresh))
-        return result("none", `hand-off of ${String(h.head ?? "?").slice(0, 7)} already merged`);
+      resend = w.handoffMerged && (w.branchMerged || !fresh);
       // A fix round's interim stop (RISA-2645): newer than a hand-off acted on, no hand-off line.
       // Acted on: raised or read, the branch merged, or a mark set after the slice's first
       // final hand-off (RISA-2666; a nudge while it worked is no act on a hand-off).
@@ -479,12 +463,27 @@ export function decide({
       // doesn't, as its interim stops can't be told from it.
       const ownLine = h.via === "handback" || isFinal(h.text, w.n);
       const interim = !ownLine && hAt !== null && hAt > acted && Number.isFinite(acted);
-      if (fresh && !interim)
+      if (!resend && fresh && !interim)
         return {
           ...result("handoff", `its final hand-off is in (${h.at}): ${toolCmd.prd} watch --handoff ${w.n}`),
           handoffAt: h.at,
         };
     }
+
+    // A handed-off headless slice idle with a message unread past the unread age (RISA-3078):
+    // merged, a re-send or a fix round's interim stop alike; only a hand-off raised above is first.
+    const handedOff =
+      h?.final === true || w.branchMerged || Boolean(w.status && /handed off|merged/i.test(w.status));
+    const unreadAt = ms(w.unreadSince);
+    if (w.headless && handedOff && unreadAt !== null && !busy.length && !w.wait) {
+      const unreadFor = now - unreadAt;
+      const nudged = (marks[w.n] ?? []).some((m) => m.mark === "nudged" && (ms(m.at) ?? 0) >= unreadAt);
+      if (unreadFor >= settings.unreadMin * MIN)
+        return nudged
+          ? result("none", `nudged for its message unread ${ago(unreadFor)}`)
+          : result("nudge", `handed off and idle, a message unread for ${ago(unreadFor)}`);
+    }
+    if (resend) return result("none", `hand-off of ${String(h?.head ?? "?").slice(0, 7)} already merged`);
 
     if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
     if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");

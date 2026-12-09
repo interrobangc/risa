@@ -189,6 +189,29 @@ describe("a message waiting for a handed-off headless slice (RISA-3078)", () => 
     expect(run(merged({}), raised).workers[0].action).toBe("none");
   });
 
+  it("a fix round's plain-text stop after a raised hand-off, merged or not, still reads as nudge", () => {
+    const f = facts({ heartbeats: [sessionBeat(20)], records: [headlessRecord()] });
+    const stop = { ...final(20), firstFinalAt: at(60), text: "Fixed the blocker." };
+    const read = (unread, merged) =>
+      run(
+        watchFacts({
+          topic: "T",
+          facts: f,
+          plan: {},
+          asks: [],
+          handoffs: { 2: stop },
+          handoffsMerged: { 2: merged },
+          branchesMerged: { 2: merged },
+          unread,
+        }).workers,
+        { handoffsRaised: { 2: at(60) } },
+      ).workers[0].action;
+    for (const merged of [false, true]) {
+      expect(read({ 2: at(15) }, merged)).toBe("nudge");
+      expect(read({}, merged)).toBe("none");
+    }
+  });
+
   it("with no unread message it reads as before", () => {
     expect(run(idle(headlessRecord(), {}), raised).workers[0]).toMatchObject({
       state: "quiet",
