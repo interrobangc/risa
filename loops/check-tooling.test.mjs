@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
+  CONFIG_CAP,
   diffHunks,
   diffTests,
   helpCommands,
@@ -378,18 +379,19 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     const modules = [
       { file: "loops/context-map.mjs", text: `export const MAP_PATH = "docs/context-map.json";` },
     ];
-    expect(diffTests(["loops/lint-rules.mjs"], tests, { guards: GUARDS })).toEqual({
-      mode: "narrow",
-      tests: ["loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"],
-    });
+    expect(diffTests(["loops/lint-rules.mjs"], tests, { guards: GUARDS, cap: 2 }).tests).toEqual([
+      "loops/is-main-guards.test.mjs",
+      "loops/lint-rules.test.mjs",
+    ]);
     // test-purge-2's slice 1: a module's map entry beside the lint change ran every test.
     // RISA-2444: the context map is docs, pulling in no tests (the static step's context check reads it).
     expect(
-      diffTests(["loops/lint-rules.mjs", "docs/context-map.json"], tests, { guards: GUARDS, modules }),
-    ).toEqual({
-      mode: "narrow",
-      tests: ["loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"],
-    });
+      diffTests(["loops/lint-rules.mjs", "docs/context-map.json"], tests, {
+        guards: GUARDS,
+        modules,
+        cap: 2,
+      }).tests,
+    ).toEqual(["loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"]);
     expect(diffTests(["docs/context-map.json"], tests, { guards: GUARDS, modules })).toEqual({
       mode: "narrow",
       tests: [],
@@ -399,6 +401,43 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     expect(
       diffTests(["docs/other-data.json"], [...tests, dataTest], { guards: GUARDS, modules: data }),
     ).toEqual({ mode: "narrow", tests: ["loops/data.test.mjs"] });
+  });
+
+  // RISA-2396: a one-line tsconfig.json change ran the whole tooling suite (536 files) and
+  // stopped the slice check at its budget. A fictional suite of 40 tests, each timed.
+  it("selects for a root config or lint-rule change its readers and the cheapest tests up to the cap, naming the rest left to CI", () => {
+    const filler = Array.from({ length: 40 }, (_, i) => ({
+      file: `loops/f${String(i).padStart(2, "0")}.test.mjs`,
+      text: `import { f } from "./f${i}.mjs";`,
+    }));
+    const tests = [
+      ...filler,
+      { file: "loops/typecheck.test.mjs", text: `readFileSync("tsconfig.json")` },
+      { file: "loops/skip.test.mjs", text: `import { skip } from "./skip-list.mjs";` },
+      { file: "loops/lint-rules.test.mjs", text: `import { plugin } from "./lint-rules.mjs";` },
+    ];
+    const modules = [{ file: "loops/skip-list.mjs", text: `read("tsconfig.json")` }];
+    /** @type {Record<string, number>} */
+    const seconds = Object.fromEntries(tests.map((t, i) => [t.file, 100 - i]));
+    const all = tests.map((t) => t.file);
+    const config = (/** @type {string} */ f, /** @type {string[]} */ readers) => {
+      const r = diffTests([f], tests, { guards: [], modules, seconds });
+      if (r.mode !== "narrow") throw new Error(`${f} went ${r.mode}`);
+      expect(r.tests.length).toBe(CONFIG_CAP);
+      expect(r.tests).toEqual(expect.arrayContaining(readers));
+      // The sample: the cheapest of the rest by the durations table.
+      expect(r.tests).toContain("loops/f39.test.mjs");
+      expect(r.tests).not.toContain("loops/f00.test.mjs");
+      expect([...r.tests, ...(r.left ?? [])].sort()).toEqual([...all].sort());
+      expect(r.left?.some((t) => r.tests.includes(t))).toBe(false);
+    };
+    config("tsconfig.json", ["loops/typecheck.test.mjs", "loops/skip.test.mjs"]);
+    config("loops/lint-rules.mjs", ["loops/lint-rules.test.mjs"]);
+    // A tooling module itself selects as before: its importers, nothing left unnamed.
+    expect(diffTests(["loops/f3.mjs"], tests, { guards: [], modules, seconds })).toEqual({
+      mode: "narrow",
+      tests: ["loops/f03.test.mjs"],
+    });
   });
 
   it("places a JSON file under loops/ by the tests reading it by a relative name, not by one naming its path", () => {
