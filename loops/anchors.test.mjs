@@ -343,6 +343,24 @@ describe("checkAnchors", () => {
     ).toEqual([{ slice: 1, kind: "symbol", path: "loops/db-dump.mjs", symbol: "dumpGone" }]);
   });
 
+  it("passes a key the slice adds beside a path and a prose word after one, but misses a real absent symbol (RISA-3075)", () => {
+    const files = {
+      "tsconfig.json": '{ "checkJsSkip": [] }\n',
+      "loops/check-plan.mjs": "export function planBudget() {}\n",
+    };
+    for (const body of [
+      "Add to `tsconfig.json` a `strictContexts` list; `tsconfig.json` `strictContexts` names them.",
+      "`tsconfig.json` `strictContexts` (new) lists the strict contexts.",
+      "`tsconfig.json` `strictContexts`, new; the check reads it.",
+      "`loops/check-plan.mjs` skips anything under `node_modules` when it walks.",
+    ])
+      expect(checkAnchors({ planText: plan(body), base: fakeBase(files) }).misses).toEqual([]);
+    expect(
+      checkAnchors({ planText: plan("Read `tsconfig.json` `strictContexts`."), base: fakeBase(files) })
+        .misses,
+    ).toEqual([{ slice: 1, kind: "symbol", path: "tsconfig.json", symbol: "strictContexts" }]);
+  });
+
   it("skips a slice with no table row that a merge subject for its topic names", () => {
     const planText = `${plan("`scripts/loops/gone.mjs`", 3)}\n### Slice 4: other\n\n\`scripts/loops/gone.mjs\`\n`;
     const subjects = "feat(t): thing (slice 3, RISA-9)\nfeat(u): theirs (slice 4)\n";
