@@ -1,11 +1,11 @@
-// The landing queue: its pure rules (loops/land-queue.mjs) directly, and the hub's
+// The landing queue: its pure rules (loops/landing/land-queue.ts) directly, and the hub's
 // landing.edit and landing.list (loops/hub-ops.mjs) on a PGlite migrated from the real
 // folder.
 import { copyFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { NOTE_MAX, OPS, landingSchema } from "./hub-ops.mjs";
+import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../hub-db.mjs";
+import { NOTE_MAX, OPS, landingSchema } from "../hub-ops.mjs";
 import {
   KEEP_MINUTES,
   LEASE_MS,
@@ -17,8 +17,8 @@ import {
   order,
   renew,
   sweep,
-} from "./land-queue.mjs";
-import { testTempDir } from "./test-temp.mjs";
+} from "./land-queue.ts";
+import { testTempDir } from "../test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const at = (ms) => new Date(T0 + ms).toISOString();

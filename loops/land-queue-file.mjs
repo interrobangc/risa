@@ -4,13 +4,13 @@
 // doc, prompt or config names it.
 //
 //   fileCall(file) → (op, args) answers as hubCall does for landing.edit, landing.list and
-//   notes.add, running loops/land-queue.mjs's sweep and edits as loops/hub-ops.mjs does,
+//   notes.add, running loops/landing/land-queue.ts's sweep and edits as loops/hub-ops.mjs does,
 //   synchronously, under a lock directory beside FILE (`<file>.lock`). The file:
 //   { seq, entries, notes }: ids from SEQ, each sweep note and notes.add appended to NOTES
 //   ({ id, project, text, at }). A missing file is an empty queue.
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { NOTE_MAX } from "./hub-ops.mjs";
-import { EDITS, capMs, noteText, order, sweep } from "./land-queue.mjs";
+import { EDITS, capMs, noteText, order, sweep } from "./landing/land-queue.ts";
 
 /** A lock older than this is a dead holder's, and is taken over. */
 const STALE_MS = 30_000;

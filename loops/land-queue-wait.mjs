@@ -14,7 +14,7 @@
 //     joins again (at the back). One LOG line on each join (the place and the head's
 //     branch), one on becoming the head. → { id } (not live: { id: null }). A join
 //     refused (the branch queued from another machine) throws QueueRefused. KEEP (a
-//     keepPlace answer) makes every join ask for that kept place (land-queue.mjs join).
+//     keepPlace answer) makes every join ask for that kept place (landing/land-queue.ts join).
 //   hold({ id, pid, sleep }): renews on the same poll for as long as PID lives, whatever
 //     the place; PID gone: leaves and answers { gone: false }; the entry gone: { gone: true }
 //     at once. A hub that can't answer is tried again next poll.
@@ -32,7 +32,7 @@ import { loadConfig } from "./config.mjs";
 import { targetOf } from "./fleet-digest.mjs";
 import { HubDown, HubOld } from "./hub-db.mjs";
 import { fileCall } from "./land-queue-file.mjs";
-import { keepMs } from "./land-queue.mjs";
+import { keepMs } from "./landing/land-queue.ts";
 import { defaultHub, liveBackend } from "./live-backend.mjs";
 
 /** The default poll, in seconds. */
