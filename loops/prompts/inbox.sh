@@ -14,6 +14,7 @@
 # project root. Without one, the trunk inbox's prompt, unchanged.
 (($# == 1)) || die "prompt: inbox takes no topic or options"
 if store_repo=$(config_get inbox.repo 2>/dev/null); then
+  section store
   store_cli=${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/inbox-store.mjs
   s="node $(printf %q "$store_cli")"
   listed=$(node "$store_cli" projects) || die "prompt: inbox couldn't list the inbox store's projects"

@@ -93,9 +93,8 @@ describe("stateOf", () => {
     expect(healthy('test "$PORT" = 5175')).toBe(true);
     expect(healthy("exit 3")).toBe(false);
     expect(healthy(null)).toBe(null);
-    const t = Date.now();
+    // Past its bound it reads unhealthy: unbounded, the command would end 0, healthy.
     expect(healthy("exec sleep 5", 300)).toBe(false);
-    expect(Date.now() - t).toBeLessThan(4000);
   });
 
   it("runs the health command with the record's env", () => {

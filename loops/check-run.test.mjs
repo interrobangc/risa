@@ -738,35 +738,24 @@ describe("check-run.sh and the time gate", () => {
     { step: "tooling", seconds: 165 },
   ];
 
-  it("fails a quiet 400 s quick check that passed when the measure is armed, naming its steps and slowest files", () => {
-    const r = timed("quick", { extra: { RISA_CONFIG: armedConfig } });
-    expect(r.status).toBe(125);
-    expect(r.stderr).toContain(
-      "Time gate quick: 6m40s (400 s); aim 5m00s, cutoff 6m00s (load 1 at the start, 1 at the end): FAIL, 40 s past the cutoff.",
-    );
-    // The tooling step's seconds count: it is one of the steps named, the slowest.
-    expect(r.stderr).toContain("  steps: tooling 165 s, unit 150 s, static 80 s, typegen 5 s");
-    expect(r.stderr).toMatch(/120 s {2}scripts\/loops\/fictional-slow\.test\.mjs/);
-    expect(r.stderr).toContain("A time breach, not a test failure");
-    expect(lastRun()).toMatchObject({
-      reason: "gate quick",
-      seconds: 400,
-      exit: 125,
-      failedStep: "",
-      breach: "",
-      verdict: "fail",
-      stepTimes: STEPS,
-    });
-  });
-
-  it("warns, saying not armed, and passes when the measure isn't armed", () => {
-    const r = timed("slice");
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain(
-      "Time gate quick: 6m40s (400 s); aim 5m00s, cutoff 6m00s (load 1 at the start, 1 at the end): WARN, 40 s past the cutoff, not armed.",
-    );
-    expect(r.stdout).toContain("  steps: tooling 165 s");
-    expect(lastRun()).toMatchObject({ exit: 0, verdict: "warn", stepTimes: STEPS });
+  // RISA-2910: a time breach warns and never fails a check whose steps passed.
+  it("passes a quiet 400 s check past its cutoff, armed or not, logging a warning and its measure", () => {
+    for (const [mode, extra] of [
+      ["quick", { RISA_CONFIG: armedConfig }],
+      ["slice", {}],
+    ]) {
+      const r = timed(mode, { extra });
+      expect(r.status).toBe(0);
+      expect(lastRun()).toMatchObject({
+        reason: `gate ${mode}`,
+        seconds: 400,
+        exit: 0,
+        failedStep: "",
+        breach: "",
+        verdict: "warn",
+        stepTimes: STEPS,
+      });
+    }
   });
 
   it("prints a passing slice check's budget and gate lines, and no digest", () => {
@@ -785,11 +774,9 @@ describe("check-run.sh and the time gate", () => {
         end: `echo "99999 99999 99999" > "${sysload}"`,
         extra: { RISA_CONFIG: armedConfig },
       });
-      expect(r.status).toBe(125);
-      expect(r.stderr).toContain(
-        "Time gate quick: 6m40s (400 s); aim 5m00s, cutoff 6m00s (load 1 at the start, 99999 at the end): FAIL, 40 s past the cutoff.",
-      );
-      expect(lastRun()).toMatchObject({ exit: 125, verdict: "fail", stepTimes: STEPS });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("(load 1 at the start, 99999 at the end)");
+      expect(lastRun()).toMatchObject({ exit: 0, verdict: "warn", stepTimes: STEPS });
     } finally {
       writeFileSync(sysload, "1 1 1\n");
     }

@@ -296,7 +296,7 @@ function runTimes(/** @type {Deps} */ deps, /** @type {string} */ id) {
 }
 
 /** The table at PATH; a missing one is empty; throws on an unreadable one. */
-function readTable(/** @type {string} */ path) {
+export function readTable(/** @type {string} */ path) {
   if (!existsSync(path)) return { ceiling: DEFAULT_CEILING, files: {} };
   const t = JSON.parse(readFileSync(path, "utf8"));
   if (!Number.isFinite(t?.ceiling) || typeof t?.files !== "object" || t.files === null) {
@@ -346,8 +346,11 @@ function report(
   return 0;
 }
 
-/** The checkout's file-to-tier map, through DEPS' vitest; throws when it can't be read. */
-function readTierMap(/** @type {Deps} */ deps) {
+/**
+ * The checkout's file-to-tier map, through DEPS' vitest; throws when it can't be read.
+ * @param {Pick<Deps, "vitest" | "root">} deps
+ */
+export function readTierMap(deps) {
   if (!deps.vitest) throw new Error("the table has tiers, but no vitest runner to read the file-to-tier map");
   const r = deps.vitest(LIST_ARGS);
   if (!r.ok) throw new Error(`vitest ${LIST_ARGS.join(" ")} failed`);
@@ -431,21 +434,26 @@ export function main(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
   }
 }
 
+/** A vitest runner in ROOT (`pnpm exec vitest <args>`), the file-to-tier map's. */
+export const vitestIn =
+  (root = ROOT) =>
+  (/** @type {string[]} */ args) => {
+    const r = spawnSync("pnpm", ["exec", "vitest", ...args], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 300_000,
+    });
+    return { ok: r.status === 0, out: r.stdout ?? "" };
+  };
+
 if (isMain(import.meta.url)) {
   const io = realIo();
   process.exitCode = main(process.argv.slice(2), {
     git: (args) => io.git(args),
     gh: (args, ms) => io.gh(args, ms),
-    vitest: (args) => {
-      const r = spawnSync("pnpm", ["exec", "vitest", ...args], {
-        cwd: ROOT,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        maxBuffer: 64 * 1024 * 1024,
-        timeout: 300_000,
-      });
-      return { ok: r.status === 0, out: r.stdout ?? "" };
-    },
+    vitest: vitestIn(ROOT),
     log: (line) => console.log(line),
     root: ROOT,
   });

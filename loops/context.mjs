@@ -455,34 +455,13 @@ export function loopHardReminder(/** @type {number} */ size) {
   return `Context watch: this agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(LOOP_HARD)} (\`${toolCmd.prd} context\` shows your orchestrator's size, not yours). Hand off now: commit any changes you were asked to make, start no check, and write your hand-off as your final message, with your size, which checks did not run and any unfinished fix. If this is a slice, tell your orchestrator to continue it with a fresh \`--continue\` agent.`;
 }
 
-/** A subagent's reminder for its size, or null; updates its record. */
-function loopMessage(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
-  if (size <= LOOP_SOFT) {
-    for (const k of ["firstOverAt", "remindedAt", "remindedSize"]) delete record[k];
-    return null;
-  }
-  record.firstOverAt ??= at;
-  if (size <= LOOP_HARD && record.remindedSize !== undefined && size < record.remindedSize + LOOP_REPEAT) {
-    // Shrunk between the limits: the next reminder counts from here.
-    record.remindedSize = Math.min(record.remindedSize, size);
-    return null;
-  }
-  record.remindedAt = at;
-  record.remindedSize = size;
-  return size > LOOP_HARD ? loopHardReminder(size) : loopSoftReminder(size);
-}
-
-/** A soft reminder for SIZE, or null inside the repeat; updates the record's size mark. */
-function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
-  if (record.remindedSize !== undefined && size < record.remindedSize + SOFT_REPEAT) {
-    // Shrunk since the last reminder: the next one counts from here.
-    record.remindedSize = Math.min(record.remindedSize, size);
-    return false;
-  }
-  record.remindedAt = at;
-  record.remindedSize = size;
-  return true;
-}
+/**
+ * Why the hook speaks: `kind` the step (`soft`, `urgent`, `hard`, or `nudge`, the
+ * dispatcher's second notice), `to` whose words, `size` the size, `limit` the limit passed
+ * (a backlog or inbox nudge's: the urgent one when past it, else the soft one) and `hard` the
+ * hard limit its words name (none for a backlog or inbox session).
+ * @typedef {{ kind: "soft" | "urgent" | "hard" | "nudge", to: "loop" | "orchestrator" | "planner" | "backlog" | "inbox" | "tender" | "side" | "coordinator", size: number, limit: number, hard: number | null }} Reason
+ */
 
 /**
  * What the hook does with a new size. Pure. `limit` is the soft limit, `urgent` the urgent
@@ -498,18 +477,89 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
  *   `plan`: a planner's topic and whether it is a store topic (called only for a message); its reminders are a planner's
  *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
  *   null; its line leads the message once, until another swap's `at`
- * @returns {{ record: any, message: string | null }}
+ * @returns {{ record: any, reason: Reason | null, message: string | null }}
  */
 export function hookDecision(
   current,
   /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string | (() => string) } | null }} */ facts,
 ) {
-  const d = sizeDecision(current, facts);
+  const { record, reason } = sizeDecision(current, facts);
+  const message = reasonMessage(reason, facts);
   const swap = facts.loop ? null : facts.swap;
-  if (!swap || d.record.swapToldAt === swap.at) return d;
-  d.record.swapToldAt = swap.at;
+  if (!swap || record.swapToldAt === swap.at) return { record, reason, message };
+  record.swapToldAt = swap.at;
   const line = typeof swap.line === "function" ? swap.line() : swap.line;
-  return { record: d.record, message: [line, d.message].filter(Boolean).join("\n\n") };
+  return { record, reason, message: [line, message].filter(Boolean).join("\n\n") };
+}
+
+/**
+ * A reason's words, or null for none. A planner's store flag is read only here.
+ * @param {Reason | null} reason @param {Parameters<typeof sizeDecision>[1]} facts
+ */
+function reasonMessage(reason, { limit: soft, urgent, inbox = "", side = "", plan = null }) {
+  if (!reason) return null;
+  const { kind, to, size, limit } = reason;
+  const hard = /** @type {number} */ (reason.hard);
+  if (to === "loop") return kind === "hard" ? loopHardReminder(size) : loopSoftReminder(size);
+  if (to === "backlog" || to === "inbox") {
+    if (kind === "nudge") return backlogNudge(size, soft, urgent, inbox);
+    return kind === "urgent"
+      ? backlogUrgentReminder(size, limit, inbox)
+      : backlogReminder(size, limit, inbox);
+  }
+  if (to === "tender")
+    return kind === "soft" ? tenderSoftReminder(size, limit, hard) : tenderReminder(size, hard);
+  if (to === "side")
+    return kind === "soft" ? sideSoftReminder(size, limit, hard, side) : sideReminder(size, hard, side);
+  if (to === "coordinator") {
+    if (kind === "soft") return coordinatorSoftReminder(size, limit, hard);
+    return kind === "urgent" ? coordinatorUrgentReminder(size, limit, hard) : coordinatorReminder(size, hard);
+  }
+  if (to === "planner" && plan) {
+    const store = plan.store?.() ?? false;
+    if (kind === "soft") return plannerSoftReminder(size, limit, hard, plan.topic, store);
+    if (kind === "urgent") return plannerUrgentReminder(size, limit, hard, plan.topic, store);
+    return plannerReminder(size, hard, plan.topic, store);
+  }
+  if (kind === "soft") return orchestratorSoftReminder(size, limit, hard);
+  if (kind === "urgent") return orchestratorUrgentReminder(size, limit, hard);
+  return kind === "nudge" ? orchestratorNudge(size, hard) : orchestratorReminder(size, hard);
+}
+
+/** A subagent's reason for its size, or null; updates its record. */
+function loopReason(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
+  if (size <= LOOP_SOFT) {
+    for (const k of ["firstOverAt", "remindedAt", "remindedSize"]) delete record[k];
+    return null;
+  }
+  record.firstOverAt ??= at;
+  if (size <= LOOP_HARD && record.remindedSize !== undefined && size < record.remindedSize + LOOP_REPEAT) {
+    // Shrunk between the limits: the next reminder counts from here.
+    record.remindedSize = Math.min(record.remindedSize, size);
+    return null;
+  }
+  record.remindedAt = at;
+  record.remindedSize = size;
+  const over = size > LOOP_HARD;
+  return /** @type {Reason} */ ({
+    kind: over ? "hard" : "soft",
+    to: "loop",
+    size,
+    limit: over ? LOOP_HARD : LOOP_SOFT,
+    hard: LOOP_HARD,
+  });
+}
+
+/** A soft reminder for SIZE, or null inside the repeat; updates the record's size mark. */
+function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
+  if (record.remindedSize !== undefined && size < record.remindedSize + SOFT_REPEAT) {
+    // Shrunk since the last reminder: the next one counts from here.
+    record.remindedSize = Math.min(record.remindedSize, size);
+    return false;
+  }
+  record.remindedAt = at;
+  record.remindedSize = size;
+  return true;
 }
 
 /**
@@ -517,7 +567,7 @@ export function hookDecision(
  * @param {any} current
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
  *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, side?: string, plan?: { topic: string, store?: () => boolean } | null }} facts
- * @returns {{ record: any, message: string | null }}
+ * @returns {{ record: any, reason: Reason | null }}
  */
 function sizeDecision(
   current,
@@ -541,7 +591,8 @@ function sizeDecision(
   const at = new Date(now).toISOString();
   const record = { ...(current?.pid === pid ? current : {}), pid, size, readAt: at };
   if (record.keep && !(Date.parse(record.keep.until) > now)) delete record.keep;
-  if (loop) return { record, message: loopMessage(record, size, at) };
+  if (loop) return { record, reason: loopReason(record, size, at) };
+  const quiet = { record, reason: null };
   if (size <= limit) {
     for (const k of [
       "firstOverAt",
@@ -553,10 +604,28 @@ function sizeDecision(
       "nudgeDeliveredAt",
     ])
       delete record[k];
-    return { record, message: null };
+    return quiet;
   }
   // A backlog or inbox session: no hard limit of its own; it asks the user.
   const asks = backlog || Boolean(inbox);
+  /** @type {Reason["to"]} */
+  const to = asks
+    ? inbox
+      ? "inbox"
+      : "backlog"
+    : tender
+      ? "tender"
+      : side
+        ? "side"
+        : coordinator
+          ? "coordinator"
+          : plan
+            ? "planner"
+            : "orchestrator";
+  const say = (/** @type {Reason["kind"]} */ kind, /** @type {number} */ passed) => ({
+    record,
+    reason: /** @type {Reason} */ ({ kind, to, size, limit: passed, hard: asks ? null : hard }),
+  });
   record.firstOverAt ??= at;
   // The dispatcher's follow-up watches the hard limit, for a backlog or inbox session too.
   const overHard = size > Math.max(hard, limit);
@@ -566,58 +635,26 @@ function sizeDecision(
   const overUrgent = !tender && !side && urgent !== undefined && size > urgent;
   if (overUrgent) record.urgentOverAt ??= at;
   else delete record.urgentOverAt;
-  if (record.keep) return { record, message: null };
+  if (record.keep) return quiet;
   if (record.nudgeAt && !record.nudgeDeliveredAt) {
     record.nudgeDeliveredAt = at;
     record.remindedAt = at;
-    if (asks) return { record, message: backlogNudge(size, limit, overUrgent ? urgent : undefined, inbox) };
-    if (tender) return { record, message: tenderReminder(size, hard) };
-    if (side) return { record, message: sideReminder(size, hard, side) };
-    if (coordinator) return { record, message: coordinatorReminder(size, hard) };
-    if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.store?.() ?? false) };
-    return { record, message: orchestratorNudge(size, hard) };
+    return say("nudge", asks ? (overUrgent ? /** @type {number} */ (urgent) : limit) : hard);
   }
   // Past urgent and not past hard (a backlog or inbox session has no hard limit of its
   // own): at the crossing, then every remindMs.
   if (overUrgent && (asks || !overHard)) {
     const crossed = record.urgentOverAt === at;
-    if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs)
-      return { record, message: null };
+    if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs) return quiet;
     record.remindedAt = at;
-    const u = /** @type {number} */ (urgent);
-    if (asks) return { record, message: backlogUrgentReminder(size, u, inbox) };
-    if (coordinator) return { record, message: coordinatorUrgentReminder(size, u, hard) };
-    if (plan)
-      return { record, message: plannerUrgentReminder(size, u, hard, plan.topic, plan.store?.() ?? false) };
-    return { record, message: orchestratorUrgentReminder(size, u, hard) };
+    return say("urgent", /** @type {number} */ (urgent));
   }
-  if (asks)
-    return { record, message: softMessage(record, size, at) ? backlogReminder(size, limit, inbox) : null };
-  if (!overHard)
-    return {
-      record,
-      message: !softMessage(record, size, at)
-        ? null
-        : tender
-          ? tenderSoftReminder(size, limit, hard)
-          : side
-            ? sideSoftReminder(size, limit, hard, side)
-            : coordinator
-              ? coordinatorSoftReminder(size, limit, hard)
-              : plan
-                ? plannerSoftReminder(size, limit, hard, plan.topic, plan.store?.() ?? false)
-                : orchestratorSoftReminder(size, limit, hard),
-    };
+  if (asks || !overHard) return softMessage(record, size, at) ? say("soft", limit) : quiet;
   // Past hard: at the crossing, then every remindMs.
   const crossed = record.hardOverAt === at;
-  if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs)
-    return { record, message: null };
+  if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs) return quiet;
   record.remindedAt = at;
-  if (tender) return { record, message: tenderReminder(size, hard) };
-  if (side) return { record, message: sideReminder(size, hard, side) };
-  if (coordinator) return { record, message: coordinatorReminder(size, hard) };
-  if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.store?.() ?? false) };
-  return { record, message: orchestratorReminder(size, hard) };
+  return say("hard", hard);
 }
 
 const readJson = (/** @type {string} */ file) => {
@@ -1087,7 +1124,8 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
  * A PreToolUse Bash call that kills by pattern (kill-guard.ts): the hook's deny decision,
  * or "" (RISA-2850). The guard runs as its own process: a module backlog.mjs reaches
  * imports no .ts, and a copy of the scripts without it has none. A guard that fails
- * allows the call and says so on stderr.
+ * allows the call and says so on stderr, which context-link.sh shows the session as
+ * the hook's systemMessage (RISA-2928).
  * @param {string} raw
  */
 function killDenial(raw) {

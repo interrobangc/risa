@@ -114,6 +114,8 @@ describe("agentTranscript", () => {
 describe("hookDecision", () => {
   const facts = { pid: PID, now: NOW, limit: 160_000, remindMs: 10 * MIN };
   const iso = (t) => new Date(t).toISOString();
+  /** The reason a decision gives: its step, whose words, the size, the limit passed and the hard limit. */
+  const why = (kind, to, size, limit, hard) => ({ kind, to, size, limit, hard });
 
   it("is silent under the soft limit, and clears the watch once back under it", () => {
     const d = hookDecision(
@@ -127,50 +129,42 @@ describe("hookDecision", () => {
       },
       { ...facts, size: 160_000 },
     );
+    expect(d.reason).toBeNull();
     expect(d.message).toBeNull();
     expect(d.record).toEqual({ pid: PID, size: 160_000, readAt: iso(NOW) });
   });
 
-  it("tells an orchestrator to rotate at the next wave boundary past soft, then only every further 25k, whatever the time", () => {
+  it("tells an orchestrator its soft step past soft, then only every further 25k, whatever the time", () => {
     const first = hookDecision(null, { ...facts, size: 170_000 });
-    expect(first.message).toContain("170k");
-    expect(first.message).toContain("soft limit of 160k");
-    expect(first.message).toContain("hard limit is 225k");
-    expect(first.message).toContain("Rotate unasked between waves only: at the next wave boundary");
-    expect(first.message).toContain("write _Status_ as the brief");
-    expect(first.message).toContain("run `pnpm prd rotate`, without asking");
-    expect(first.message).toContain("Not mid-wave");
-    expect(first.message).not.toContain('--mid-wave --reason "context"');
-    expect(first.message).not.toContain("Judge");
+    expect(first.reason).toEqual(why("soft", "orchestrator", 170_000, 160_000, 225_000));
     expect(first.record.hardOverAt).toBeUndefined();
     const quiet = hookDecision(first.record, { ...facts, size: 194_999, now: NOW + 60 * MIN });
-    expect(quiet.message).toBeNull();
+    expect(quiet.reason).toBeNull();
     expect(quiet.record.firstOverAt).toBe(iso(NOW));
-    expect(hookDecision(quiet.record, { ...facts, size: 195_000 }).message).toContain("195k");
+    expect(hookDecision(quiet.record, { ...facts, size: 195_000 }).reason).toEqual(
+      why("soft", "orchestrator", 195_000, 160_000, 225_000),
+    );
   });
 
-  it("tells an orchestrator to rotate past hard at the crossing, then only after the repeat time", () => {
+  it("tells an orchestrator its hard step past hard at the crossing, then only after the repeat time", () => {
     const soft = hookDecision(null, { ...facts, size: 220_000 });
     const first = hookDecision(soft.record, { ...facts, size: 226_000, now: NOW + MIN });
-    expect(first.message).toContain("past the hard limit of 225k");
-    expect(first.message).toContain('pnpm prd rotate --mid-wave --reason "context"');
-    expect(first.message).toContain('pnpm prd context --keep "<why>"');
-    expect(first.message).not.toContain("Judge");
+    expect(first.reason).toEqual(why("hard", "orchestrator", 226_000, 225_000, 225_000));
     expect(first.record.hardOverAt).toBe(iso(NOW + MIN));
     const soon = hookDecision(first.record, { ...facts, size: 260_000, now: NOW + 10 * MIN });
-    expect(soon.message).toBeNull();
+    expect(soon.reason).toBeNull();
     const later = hookDecision(soon.record, { ...facts, size: 261_000, now: NOW + 11 * MIN });
-    expect(later.message).toContain("261k");
+    expect(later.reason).toEqual(why("hard", "orchestrator", 261_000, 225_000, 225_000));
     expect(later.record.hardOverAt).toBe(iso(NOW + MIN));
   });
 
-  it("takes the hard limit it is given, never below the soft one", () => {
-    expect(hookDecision(null, { ...facts, size: 205_000, hard: 200_000 }).message).toContain(
-      "hard limit of 200k",
+  it("takes the hard limit it is given, watching it never below the soft one", () => {
+    expect(hookDecision(null, { ...facts, size: 205_000, hard: 200_000 }).reason).toEqual(
+      why("hard", "orchestrator", 205_000, 200_000, 200_000),
     );
     const below = hookDecision(null, { ...facts, size: 170_000, hard: 100_000 });
-    expect(below.message).toContain("hard limit of 100k");
-    expect(hookDecision(null, { ...facts, size: 150_000, hard: 100_000 }).message).toBeNull();
+    expect(below.reason).toEqual(why("hard", "orchestrator", 170_000, 100_000, 100_000));
+    expect(hookDecision(null, { ...facts, size: 150_000, hard: 100_000 }).reason).toBeNull();
   });
 
   it("drops the hard watch and any nudge once back between the limits", () => {
@@ -178,7 +172,7 @@ describe("hookDecision", () => {
     const d = hookDecision(hard, { ...facts, size: 200_000 });
     expect(d.record.hardOverAt).toBeUndefined();
     expect(d.record.nudgeAt).toBeUndefined();
-    expect(d.message).toContain("soft limit");
+    expect(d.reason).toEqual(why("soft", "orchestrator", 200_000, 160_000, 225_000));
   });
 
   it("delivers a waiting nudge once and marks it", () => {
@@ -190,28 +184,28 @@ describe("hookDecision", () => {
       nudgeAt: iso(NOW),
     };
     const d = hookDecision(waiting, { ...facts, size: 240_000 });
-    expect(d.message).toContain("second notice");
-    expect(d.message).toContain("hard limit of 225k");
+    expect(d.reason).toEqual(why("nudge", "orchestrator", 240_000, 225_000, 225_000));
     expect(d.record.nudgeDeliveredAt).toBe(iso(NOW));
-    expect(hookDecision(d.record, { ...facts, size: 240_000, now: NOW + MIN }).message).toBeNull();
+    expect(hookDecision(d.record, { ...facts, size: 240_000, now: NOW + MIN }).reason).toBeNull();
   });
 
   it("is silent while kept, and reminds once the keep has expired", () => {
     const kept = { pid: PID, keep: { reason: "landing", until: iso(NOW + MIN) }, nudgeAt: iso(NOW) };
     const d = hookDecision(kept, { ...facts, size: 240_000 });
-    expect(d.message).toBeNull();
+    expect(d.reason).toBeNull();
     expect(d.record.nudgeDeliveredAt).toBeUndefined();
     const after = hookDecision(d.record, { ...facts, size: 240_000, now: NOW + 2 * MIN });
-    expect(after.message).toContain("second notice");
+    expect(after.reason?.kind).toBe("nudge");
     expect(after.record.keep).toBeUndefined();
   });
 
-  it("starts clean for a new session under the name, and gives a loop its own words", () => {
+  it("starts clean for a new session under the name, and gives a loop its own limits", () => {
     const old = { pid: 1, remindedAt: iso(NOW), keep: { reason: "x", until: iso(NOW + MIN) } };
-    expect(hookDecision(old, { ...facts, size: 170_000 }).message).toContain("this session");
+    expect(hookDecision(old, { ...facts, size: 170_000 }).reason).toEqual(
+      why("soft", "orchestrator", 170_000, 160_000, 225_000),
+    );
     const loop = hookDecision(null, { ...facts, size: 180_000, loop: true });
-    expect(loop.message).toContain("this agent");
-    expect(loop.message).toContain("fresh `--continue` agent");
+    expect(loop.reason).toEqual(why("soft", "loop", 180_000, 175_000, 300_000));
   });
 
   describe("a subagent's soft and hard limits", () => {
@@ -219,45 +213,41 @@ describe("hookDecision", () => {
       hookDecision(current, { ...facts, size, loop: true, ...extra });
 
     it("ignores the session limit, and is silent up to the soft limit", () => {
-      expect(loop(null, 175_000).message).toBeNull();
-      expect(loop(null, 100_000, { limit: 1000 }).message).toBeNull();
+      expect(loop(null, 175_000).reason).toBeNull();
+      expect(loop(null, 100_000, { limit: 1000 }).reason).toBeNull();
     });
 
-    it("asks it to judge past soft, then only every further 25k, whatever the time", () => {
+    it("gives its soft step past soft, then only every further 25k, whatever the time", () => {
       const first = loop(null, 180_000);
-      expect(first.message).toContain("soft limit of 175k");
-      expect(first.message).toContain("Say which you chose");
-      expect(first.message).toContain("commit any changes you were asked to make");
+      expect(first.reason).toEqual(why("soft", "loop", 180_000, 175_000, 300_000));
       const quiet = loop(first.record, 204_999, { now: NOW + 60 * MIN });
-      expect(quiet.message).toBeNull();
-      expect(loop(quiet.record, 205_000).message).toContain("205k");
+      expect(quiet.reason).toBeNull();
+      expect(loop(quiet.record, 205_000).reason).toEqual(why("soft", "loop", 205_000, 175_000, 300_000));
     });
 
-    it("says hand off past hard on every call, even straight from under soft or with a keep", () => {
+    it("gives its hard step on every call past hard, even straight from under soft or with a keep", () => {
       const first = loop({ pid: PID, size: 170_000 }, 310_000);
-      expect(first.message).toContain("hard limit of 300k");
-      expect(first.message).toContain("start no check");
-      expect(first.message).toContain("any unfinished fix");
-      expect(loop(first.record, 310_001).message).toContain("Hand off now");
+      expect(first.reason).toEqual(why("hard", "loop", 310_000, 300_000, 300_000));
+      expect(loop(first.record, 310_001).reason?.kind).toBe("hard");
       const kept = { ...first.record, keep: { reason: "x", until: iso(NOW + MIN) } };
-      expect(loop(kept, 310_002).message).toContain("Hand off now");
+      expect(loop(kept, 310_002).reason?.kind).toBe("hard");
     });
 
     it("lowers the mark on a shrink between the limits, and clears it under soft", () => {
       const high = loop(null, 274_000);
       const lower = loop(high.record, 200_000);
-      expect(lower.message).toBeNull();
+      expect(lower.reason).toBeNull();
       expect(lower.record.remindedSize).toBe(200_000);
-      expect(loop(lower.record, 225_000).message).toContain("225k");
+      expect(loop(lower.record, 225_000).reason).toEqual(why("soft", "loop", 225_000, 175_000, 300_000));
       const under = loop(high.record, 95_000);
       expect(under.record.remindedSize).toBeUndefined();
-      expect(loop(under.record, 180_000).message).toContain("soft limit");
+      expect(loop(under.record, 180_000).reason?.kind).toBe("soft");
     });
 
     it("handles a record from the old hook: no size mark, and no time throttle", () => {
       const old = { pid: PID, firstOverAt: iso(NOW), remindedAt: iso(NOW) };
-      expect(loop(old, 180_000).message).toContain("soft limit");
-      expect(loop(old, 310_000).message).toContain("hard limit");
+      expect(loop(old, 180_000).reason?.kind).toBe("soft");
+      expect(loop(old, 310_000).reason?.kind).toBe("hard");
     });
   });
 
@@ -265,55 +255,31 @@ describe("hookDecision", () => {
     const backlog = (current, size, extra = {}) =>
       hookDecision(current, { ...facts, size, backlog: true, ...extra });
 
-    it("asks it to tell the user and let them choose, never to hand off unasked", () => {
-      const first = backlog(null, 170_000);
-      expect(first.message).toContain("170k");
-      expect(first.message).toContain("soft limit of 160k");
-      expect(first.message).toContain("never hand off on your own");
-      expect(first.message).toContain("tell them the size and ask whether to hand off or keep going");
-      expect(first.message).toContain("if they don't answer, keep going");
-      expect(first.message).toContain("never in the middle of a question");
-      expect(first.message).toContain("Only on their word to hand off");
-      expect(first.message).toContain("pnpm prd rotate --self --brief <that file>");
-      expect(first.message).not.toContain("without asking");
-      expect(first.message).not.toContain("hard limit");
+    it("gives its soft step past soft, naming no hard limit", () => {
+      expect(backlog(null, 170_000).reason).toEqual(why("soft", "backlog", 170_000, 160_000, null));
     });
 
-    it("repeats only every further 25k, and never turns into a hand-off past the orchestrator's hard limit", () => {
+    it("repeats only every further 25k, and never turns into a hard step past the orchestrator's hard limit", () => {
       const first = backlog(null, 170_000);
-      expect(backlog(first.record, 194_999, { now: NOW + 60 * MIN }).message).toBeNull();
+      expect(backlog(first.record, 194_999, { now: NOW + 60 * MIN }).reason).toBeNull();
       const far = backlog(first.record, 400_000);
-      expect(far.message).toContain("ask whether to hand off or keep going");
-      expect(far.message).not.toContain("without asking");
+      expect(far.reason).toEqual(why("soft", "backlog", 400_000, 160_000, null));
       expect(far.record.hardOverAt).toBe(iso(NOW));
     });
 
-    it("gets a nudge that still leaves the choice to the user", () => {
+    it("gets a nudge past the soft limit under urgent", () => {
       const waiting = { ...backlog(null, 240_000).record, nudgeAt: iso(NOW) };
-      const nudge = backlog(waiting, 245_000);
-      expect(nudge.message).toContain("second notice");
-      expect(nudge.message).toContain("Never hand off on your own");
-      expect(nudge.message).toContain("if they don't answer, keep going");
-      expect(nudge.message).toContain("leaves the session running");
-      expect(nudge.message).not.toContain("rotated if they don't answer");
-      expect(nudge.message).not.toContain("--mid-wave");
+      expect(backlog(waiting, 245_000).reason).toEqual(why("nudge", "backlog", 245_000, 160_000, null));
     });
 
-    it("gets a nudge that says hand off unasked once past urgent, and the old one under it", () => {
+    it("gets a nudge past the urgent limit once over it, and past soft under it", () => {
       const waiting = { ...backlog(null, 240_000, { urgent: 200_000 }).record, nudgeAt: iso(NOW) };
       const nudge = backlog(waiting, 245_000, { urgent: 200_000 });
-      expect(nudge.message).toContain("second notice");
-      expect(nudge.message).toContain("past the urgent limit of 200k");
-      expect(nudge.message).toContain("AskUserQuestion on every step");
-      expect(nudge.message).toContain(
-        "If no one is talking with you: hand off without asking at the next pause",
-      );
-      expect(nudge.message).toContain("pnpm prd rotate --self --brief <that file>");
-      expect(nudge.message).not.toContain("Never hand off on your own");
+      expect(nudge.reason).toEqual(why("nudge", "backlog", 245_000, 200_000, null));
       expect(nudge.record.nudgeDeliveredAt).toBe(iso(NOW));
-      // An urgent limit set above the size: the nudge keeps the user's choice.
+      // An urgent limit set above the size: the nudge is the soft one.
       const under = backlog(waiting, 245_000, { urgent: 300_000 });
-      expect(under.message).toContain("Never hand off on your own");
+      expect(under.reason).toEqual(why("nudge", "backlog", 245_000, 160_000, null));
     });
   });
 
@@ -328,65 +294,42 @@ describe("hookDecision", () => {
         ...extra,
       });
 
-    it("tells it to head for landing past soft, then only every further 25k, never an orchestrator's rotate", () => {
-      expect(planner(null, 150_000).message).toBeNull();
+    it("gives a planner's soft step past soft, then only every further 25k", () => {
+      expect(planner(null, 150_000).reason).toBeNull();
       const first = planner(null, 170_000);
-      expect(first.message).toContain("planning session is at 170k");
-      expect(first.message).toContain("past the soft limit of 160k");
-      expect(first.message).toContain("Head for landing");
-      expect(first.message).toContain("_Hand-over_");
-      expect(first.message).not.toContain("rotate`");
-      expect(first.message).not.toContain("wave");
-      expect(planner(first.record, 194_999, { now: NOW + 60 * MIN }).message).toBeNull();
-      expect(planner(first.record, 195_000).message).toContain("195k");
+      expect(first.reason).toEqual(why("soft", "planner", 170_000, 160_000, 250_000));
+      expect(planner(first.record, 194_999, { now: NOW + 60 * MIN }).reason).toBeNull();
+      expect(planner(first.record, 195_000).reason).toEqual(
+        why("soft", "planner", 195_000, 160_000, 250_000),
+      );
     });
 
-    it("tells it to land or hand over past hard, at the crossing and after the repeat time", () => {
-      expect(planner(null, 240_000).message).not.toContain("hard limit of");
+    it("gives its hard step past hard, at the crossing and after the repeat time", () => {
+      expect(planner(null, 240_000).reason?.kind).toBe("soft");
       const first = planner(null, 260_000);
-      expect(first.message).toContain("past the hard limit of 250k");
-      expect(first.message).toContain("hand over now");
-      expect(first.message).toContain(`\`${toolCmd.prd} rotate --self --brief-path\``);
-      expect(first.message).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
-      expect(planner(first.record, 261_000, { now: NOW + MIN }).message).toBeNull();
-      expect(planner(first.record, 261_000, { now: NOW + 11 * MIN }).message).toContain("hand over now");
+      expect(first.reason).toEqual(why("hard", "planner", 260_000, 250_000, 250_000));
+      expect(planner(first.record, 261_000, { now: NOW + MIN }).reason).toBeNull();
+      expect(planner(first.record, 261_000, { now: NOW + 11 * MIN }).reason?.kind).toBe("hard");
     });
 
-    it("has each planner reminder, attended or not, hand over by rotate --self --brief, never plan --open or end", () => {
-      for (const auto of [false, true]) {
-        const plan = { plan: { topic: "t", auto } };
-        for (const m of [
-          planner(null, 170_000, plan).message,
-          planner(null, 210_000, { ...plan, urgent: 200_000 }).message,
-          planner(null, 260_000, plan).message,
-        ]) {
-          expect(m).toContain(`\`${toolCmd.prd} rotate --self --brief-path\``);
-          expect(m).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
-          expect(m).not.toContain("--open");
-          expect(m).not.toContain(`\`${toolCmd.prd} end`);
-          expect(m).not.toContain("--report");
-        }
-      }
-    });
-
-    it("has a store topic's planner save with plans save, never commit on or push plan/<topic>; a repo topic's commit there", () => {
-      const messages = (/** @type {boolean} */ store) => [
-        planner(null, 170_000, { plan: { topic: "t", store: () => store } }).message,
-        planner(null, 210_000, { plan: { topic: "t", store: () => store }, urgent: 200_000 }).message,
-        planner(null, 260_000, { plan: { topic: "t", store: () => store } }).message,
-        planCarryOnLine("t", "main", "work", store),
-        handOffLine("plan", "t", "main", "work", { store }),
+    it("reads a planner's store flag only when it speaks, and its words follow the flag", () => {
+      let reads = 0;
+      const store = (/** @type {boolean} */ s) => () => {
+        reads++;
+        return s;
+      };
+      expect(planner(null, 150_000, { plan: { topic: "t", store: store(true) } }).reason).toBeNull();
+      expect(reads).toBe(0);
+      const messages = (/** @type {boolean} */ s) => [
+        planner(null, 170_000, { plan: { topic: "t", store: store(s) } }).message,
+        planner(null, 210_000, { plan: { topic: "t", store: store(s) }, urgent: 200_000 }).message,
+        planner(null, 260_000, { plan: { topic: "t", store: store(s) } }).message,
+        planCarryOnLine("t", "main", "work", s),
+        handOffLine("plan", "t", "main", "work", { store: s }),
       ];
-      for (const m of messages(true)) {
-        expect(m).toContain(`\`${toolCmd.backlog} plans save t -m`);
-        expect(m).toContain("_Hand-over_");
-        expect(m).not.toContain("as they stand on plan/t");
-        expect(m).not.toContain("push the branch");
-      }
-      for (const m of messages(false)) {
-        expect(m).toMatch(/commit the PRD and plan as they stand on plan\/t/i);
-        expect(m).not.toContain("plans save");
-      }
+      const [inStore, inRepo] = [messages(true), messages(false)];
+      expect(reads).toBe(6);
+      inStore.forEach((m, i) => expect(m).not.toBe(inRepo[i]));
     });
   });
 
@@ -397,49 +340,35 @@ describe("hookDecision", () => {
       backlog: { limit: 160_000, urgent: 200_000, hard: 225_000, backlog: true },
       inbox: { limit: 160_000, urgent: 200_000, hard: 225_000, inbox: inboxRotate("/m") },
     };
-    const words = {
-      orchestrator: ["Start no new slice", "once the slices in flight are merged", "`pnpm prd rotate`"],
-      planner: [
-        "Hand over at your next commit",
-        "_Hand-over_",
-        `\`${toolCmd.prd} rotate --self --brief <that file>\``,
-      ],
-      backlog: [
-        "AskUserQuestion on every step",
-        "hand off without asking at the next pause",
-        "pnpm prd rotate --self --brief <that file>",
-      ],
-      inbox: ["AskUserQuestion on every step", "hand off without asking at the next pause", "`cd /m && "],
-    };
 
     for (const [kind, k] of Object.entries(kinds)) {
       const at = (current, size, now = NOW) => hookDecision(current, { ...facts, ...k, size, now });
       const a = kind === "orchestrator" ? "an" : "a";
+      const hard = kind === "backlog" || kind === "inbox" ? null : k.hard;
 
       it(`reminds ${a} ${kind} at the crossing and every remindMs past it, and clears the mark back under it`, () => {
         const soft = at(null, k.urgent - 5000, NOW - MIN);
-        expect(soft.message).toContain("soft limit");
+        expect(soft.reason?.kind).toBe("soft");
         const first = at(soft.record, k.urgent + 1000);
-        expect(first.message).toContain(`past the urgent limit of ${k.urgent / 1000}k`);
-        for (const w of words[kind]) expect(first.message).toContain(w);
-        expect(first.message).not.toContain("--mid-wave --reason");
+        expect(first.reason).toEqual(why("urgent", kind, k.urgent + 1000, k.urgent, hard));
         expect(first.record.urgentOverAt).toBe(iso(NOW));
         expect(first.record.hardOverAt).toBeUndefined();
         const soon = at(first.record, k.urgent + 2000, NOW + 9 * MIN);
-        expect(soon.message).toBeNull();
+        expect(soon.reason).toBeNull();
         const later = at(soon.record, k.urgent + 3000, NOW + 10 * MIN);
-        expect(later.message).toContain("past the urgent limit");
+        expect(later.reason).toEqual(why("urgent", kind, k.urgent + 3000, k.urgent, hard));
         expect(later.record.urgentOverAt).toBe(iso(NOW));
         const back = at(later.record, k.urgent - 1000, NOW + 11 * MIN);
         expect(back.record.urgentOverAt).toBeUndefined();
-        expect(back.message ?? "").not.toContain("urgent");
+        expect(back.reason?.kind).not.toBe("urgent");
       });
 
       it(`leaves ${a} ${kind}'s soft reminders as they were between soft and urgent`, () => {
         const without = { ...facts, ...k, urgent: undefined };
         for (const size of [k.limit + 10_000, k.urgent - 1]) {
           const d = at(null, size);
-          expect(d.message).toBe(hookDecision(null, { ...without, size }).message);
+          expect(d.reason).toEqual(why("soft", kind, size, k.limit, hard));
+          expect(d.reason).toEqual(hookDecision(null, { ...without, size }).reason);
           expect(d.record.urgentOverAt).toBeUndefined();
         }
       });
@@ -447,11 +376,10 @@ describe("hookDecision", () => {
 
     it("leaves an orchestrator's and a planner's hard reminders past hard", () => {
       const o = hookDecision(null, { ...facts, ...kinds.orchestrator, size: 230_000 });
-      expect(o.message).toContain("past the hard limit of 225k");
+      expect(o.reason).toEqual(why("hard", "orchestrator", 230_000, 225_000, 225_000));
       expect(o.record.urgentOverAt).toBe(iso(NOW));
       const p = hookDecision(null, { ...facts, ...kinds.planner, size: 255_000 });
-      expect(p.message).toContain("past the hard limit of 250k");
-      expect(p.message).toContain("hand over now");
+      expect(p.reason).toEqual(why("hard", "planner", 255_000, 250_000, 250_000));
     });
   });
 
@@ -488,46 +416,31 @@ describe("hookDecision", () => {
     });
 
     for (const kind of ["backlog", "inbox"]) {
-      it(`asks a ${kind} session past soft, and past urgent asks on every step when talking with the user, else hands off`, () => {
-        expect(at(kind, null, 89_000).message).toBeNull();
+      it(`gives a ${kind} session its soft step past soft and its urgent step past urgent, never a hard one`, () => {
+        expect(at(kind, null, 89_000).reason).toBeNull();
         const soft = at(kind, null, 100_000);
-        expect(soft.message).toContain("soft limit of 90k");
-        expect(soft.message).toContain("ask whether to hand off or keep going");
-        expect(soft.message).not.toContain("without asking");
+        expect(soft.reason).toEqual(why("soft", kind, 100_000, 90_000, null));
         const urgent = at(kind, soft.record, 130_000);
-        const m = urgent.message ?? "";
-        expect(m).toContain("past the urgent limit of 125k (there is no hard limit)");
-        expect(m).toContain("If you are talking with the user");
-        expect(m).toContain("AskUserQuestion on every step");
-        expect(m).toContain("until they allow the reset");
-        expect(m).toContain("If no one is talking with you: hand off without asking at the next pause");
-        expect(m).toContain(kind === "inbox" ? "`cd /m && " : "rotate --self --brief <that file>");
-        // Far past: still the urgent words, never a hard limit's.
-        const far = at(kind, null, 400_000);
-        expect(far.message).toContain("AskUserQuestion on every step");
-        expect(far.message).not.toContain("hard limit of");
+        expect(urgent.reason).toEqual(why("urgent", kind, 130_000, 125_000, null));
+        // Far past: still the urgent step, never a hard limit's.
+        expect(at(kind, null, 400_000).reason).toEqual(why("urgent", kind, 400_000, 125_000, null));
       });
     }
 
-    it("tells the tender past soft to hand off once the items in hand are taken, and past hard now, unasked, by bye", () => {
-      expect(at("tender", null, 59_000).message).toBeNull();
+    it("gives the tender its soft step past soft and its hard step past hard, with no urgent step", () => {
+      expect(at("tender", null, 59_000).reason).toBeNull();
       const soft = at("tender", null, 65_000);
-      expect(soft.message).toContain("past the soft limit of 60k (the hard limit is 90k)");
-      expect(soft.message).toContain(`\`${toolCmd.prd} bye\``);
-      expect(soft.message).not.toMatch(/AskUserQuestion|rotate|wave/);
-      expect(at("tender", soft.record, 70_000).message).toBeNull();
+      expect(soft.reason).toEqual(why("soft", "tender", 65_000, 60_000, 90_000));
+      expect(at("tender", soft.record, 70_000).reason).toBeNull();
       const hard = at("tender", soft.record, 95_000);
-      expect(hard.message).toContain("past the hard limit of 90k");
-      expect(hard.message).toContain("Hand off now, without asking");
-      expect(hard.message).toContain(`\`${toolCmd.prd} bye\``);
-      expect(hard.message).not.toMatch(/AskUserQuestion|rotate/);
+      expect(hard.reason).toEqual(why("hard", "tender", 95_000, 90_000, 90_000));
       expect(hard.record.urgentOverAt).toBeUndefined();
-      expect(at("tender", hard.record, 96_000, { now: NOW + MIN }).message).toBeNull();
-      expect(at("tender", hard.record, 96_000, { now: NOW + 11 * MIN }).message).toContain("Hand off now");
+      expect(at("tender", hard.record, 96_000, { now: NOW + MIN }).reason).toBeNull();
+      expect(at("tender", hard.record, 96_000, { now: NOW + 11 * MIN }).reason?.kind).toBe("hard");
     });
   });
 
-  describe("the coordinator at 60k/90k/110k: it notes its threads and ends by bye, never rotates", () => {
+  describe("the coordinator at 60k/90k/110k: soft, urgent and hard steps of its own", () => {
     const none = { env: {}, config: null };
     const l = limitsFor("coordinator", none);
     const at = (current, size, extra = {}) =>
@@ -540,8 +453,6 @@ describe("hookDecision", () => {
         size,
         ...extra,
       });
-    const bye = `\`${toolCmd.prd} bye\``;
-    const note = `\`${toolCmd.prd} coordinator note`;
 
     it("gives the coordinator 60k soft, 90k urgent and 110k hard; its role's config and env override them", () => {
       expect(l).toEqual({ soft: 60_000, urgent: 90_000, hard: 110_000 });
@@ -556,51 +467,32 @@ describe("hookDecision", () => {
       expect(limitsFor("coordinator", { env, config }).soft).toBe(40_000);
     });
 
-    it("past soft: finish the message in hand, note, bye; again one SOFT_REPEAT later", () => {
-      expect(at(null, 59_000).message).toBeNull();
+    it("past soft: its soft step; again one SOFT_REPEAT later", () => {
+      expect(at(null, 59_000).reason).toBeNull();
       const soft = at(null, 61_000);
-      expect(soft.message).toContain("past the soft limit of 60k (the hard limit is 110k)");
-      expect(soft.message).toContain("finish the message in hand");
-      expect(soft.message).toContain(note);
-      expect(soft.message).toContain(bye);
-      expect(at(soft.record, 85_000).message).toBeNull();
+      expect(soft.reason).toEqual(why("soft", "coordinator", 61_000, 60_000, 110_000));
+      expect(at(soft.record, 85_000).reason).toBeNull();
       // One SOFT_REPEAT (25k) past the last reminder, still under urgent.
-      const again = at(soft.record, 86_000);
-      expect(again.message).toContain("past the soft limit of 60k");
-      expect(again.message).toContain(bye);
+      expect(at(soft.record, 86_000).reason).toEqual(why("soft", "coordinator", 86_000, 60_000, 110_000));
     });
 
-    it("past urgent: take no new message, note and bye now; repeated after the repeat time", () => {
+    it("past urgent: its urgent step, repeated after the repeat time", () => {
       const soft = at(null, 65_000);
       const urgent = at(soft.record, 95_000);
-      expect(urgent.message).toContain("past the urgent limit of 90k (the hard limit is 110k)");
-      expect(urgent.message).toContain("Take no new message");
-      expect(urgent.message).toContain(note);
-      expect(urgent.message).toContain(bye);
+      expect(urgent.reason).toEqual(why("urgent", "coordinator", 95_000, 90_000, 110_000));
       expect(urgent.record.urgentOverAt).toBeDefined();
-      expect(at(urgent.record, 96_000, { now: NOW + MIN }).message).toBeNull();
-      expect(at(urgent.record, 96_000, { now: NOW + 11 * MIN }).message).toContain("Take no new message");
+      expect(at(urgent.record, 96_000, { now: NOW + MIN }).reason).toBeNull();
+      expect(at(urgent.record, 96_000, { now: NOW + 11 * MIN }).reason?.kind).toBe("urgent");
     });
 
-    it("past hard: bye at once, noting only what is unsaved; and a waiting nudge gives the same", () => {
+    it("past hard: its hard step; and a waiting nudge names the hard limit", () => {
       const hard = at(null, 115_000);
-      expect(hard.message).toContain("past the hard limit of 110k");
-      expect(hard.message).toContain("at once");
-      expect(hard.message).toContain("only what is not yet saved");
-      expect(hard.message).toContain(bye);
-      expect(at(hard.record, 116_000, { now: NOW + MIN }).message).toBeNull();
+      expect(hard.reason).toEqual(why("hard", "coordinator", 115_000, 110_000, 110_000));
+      expect(at(hard.record, 116_000, { now: NOW + MIN }).reason).toBeNull();
       const nudged = at({ ...hard.record, nudgeAt: new Date(NOW).toISOString() }, 116_000, {
         now: NOW + MIN,
       });
-      expect(nudged.message).toContain("past the hard limit of 110k");
-    });
-
-    it("names bye in every text and rotate, a brief's file or AskUserQuestion in none", () => {
-      const texts = [at(null, 65_000), at(null, 95_000), at(null, 115_000)].map((d) => d.message ?? "");
-      for (const m of texts) {
-        expect(m).toContain(bye);
-        expect(m).not.toMatch(/rotate|--brief|AskUserQuestion|wave/);
-      }
+      expect(nudged.reason).toEqual(why("nudge", "coordinator", 116_000, 110_000, 110_000));
     });
   });
 
@@ -608,20 +500,15 @@ describe("hookDecision", () => {
     // The fixture project's command is a package script (`pnpm prd`): it needs main as its cwd.
     expect(inboxRotate("/m")).toBe(`cd /m && ${toolCmd.prd} rotate --self`);
     expect(inboxRotate("/m", "acme")).toBe("cd /m && acme rotate --self");
-    expect(inboxRotate("/m", "acme")).not.toMatch(/pnpm|prd/);
   });
 
-  it("gives the inbox session its own words: its hand-off command, no brief", () => {
+  it("gives the inbox session its own steps: soft, then a nudge it marks", () => {
     const inbox = inboxRotate("/m");
     const first = hookDecision(null, { ...facts, size: 170_000, inbox });
-    expect(first.message).toContain("170k");
-    expect(first.message).toContain("fresh inbox session takes over");
-    expect(first.message).toContain(`\`${inbox}\``);
-    expect(first.message).not.toMatch(/--brief|--mid-wave|_Status_/);
+    expect(first.reason).toEqual(why("soft", "inbox", 170_000, 160_000, null));
     const waiting = { ...first.record, nudgeAt: iso(NOW) };
     const nudge = hookDecision(waiting, { ...facts, size: 240_000, inbox });
-    expect(nudge.message).toContain("second notice");
-    expect(nudge.message).toContain(`\`${inbox}\``);
+    expect(nudge.reason).toEqual(why("nudge", "inbox", 240_000, 160_000, null));
     expect(nudge.record.nudgeDeliveredAt).toBe(iso(NOW));
   });
 
@@ -631,10 +518,10 @@ describe("hookDecision", () => {
     for (const kind of ["plan", undefined]) expect(soft(kind)).toBe(160_000);
     for (const kind of ["inbox", "backlog"]) expect(soft(kind)).toBe(90_000);
     const at125 = { ...facts, size: 125_000 };
-    const orchestrator = hookDecision(null, { ...at125, limit: soft("prd") });
-    expect(orchestrator.message).toContain("at the next wave boundary");
-    expect(orchestrator.message).toContain("Not mid-wave");
-    expect(hookDecision(null, { ...at125, limit: soft("plan"), loop: true }).message).toBeNull();
+    expect(hookDecision(null, { ...at125, limit: soft("prd") }).reason).toEqual(
+      why("soft", "orchestrator", 125_000, 120_000, 225_000),
+    );
+    expect(hookDecision(null, { ...at125, limit: soft("plan"), loop: true }).reason).toBeNull();
     expect(limitsFor("prd", { env: {}, config: null }).hard).toBe(225_000);
   });
 });

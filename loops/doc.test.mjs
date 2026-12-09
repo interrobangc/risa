@@ -4,6 +4,8 @@
 // doc with its additions merged in (a ## section naming a generic one at its end), and the sections the prompts and docs name in the
 // generic docs (loops/docs/) are in the merged text. This repo's own role
 // docs are the project-data check's (project-check.mjs) and its own tests'.
+// Assertions are on what the command resolves (the role, the headings and sections
+// found, the exit code), never on a doc's wording (RISA-2879).
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -15,8 +17,10 @@ import { LAST_HEADINGS, lastHeading } from "./docs-headings.mjs";
 import {
   DocError,
   GENERIC_DIR,
+  additionsSection,
   dropPointer,
   fillNames,
+  headingsOf,
   knownRoles,
   mergeAdditions,
   roleDoc,
@@ -30,11 +34,16 @@ const FIXTURE_PROJECT = fileURLToPath(new URL("./fixture-project/risa.json", imp
 const tmp = realpathSync(tempDir("doc-"));
 afterAll(() => removeTemp(tmp));
 
+/** A doc's headings outside fences, each as its #s and text. @param {string} text */
+const heads = (text) =>
+  headingsOf(text.split("\n")).flatMap((h) => (h ? [`${"#".repeat(h.level)} ${h.text}`] : []));
+
 const GENERIC_PLANNER =
   "# Planner\n\nGeneric intro.\n\n## Shape\n\nGeneric shape.\n\n### Detail\n\nDeep.\n\n## Fields\n\nGeneric fields.\n";
 const ADDITIONS = "## Sample's rules\n\nThe sample's own.\n\n```sh\n# not a heading\n```\n";
 const MACHINERY = "# Machinery\n\nThe generic machinery.\n";
 const SLICE = "# Slice\n\nThe sample's slice doc, whole.\n";
+const PLANNER_HEADS = ["# Planner", "## Shape", "### Detail", "## Fields"];
 
 const repo = join(tmp, "sample");
 makeRepo(repo, {
@@ -45,6 +54,7 @@ makeRepo(repo, {
     "handbook/roles/slice.md": SLICE,
   },
 });
+const sampleDocs = join(repo, "loops/docs");
 
 const doc = (/** @type {string[]} */ ...args) => {
   const env = { ...process.env };
@@ -103,19 +113,19 @@ describe("prd doc on the sample project", () => {
   });
 
   it("prints a generic doc alone when the config names nothing for the role", () => {
-    expect(ok("machinery")).toBe(MACHINERY);
+    expect(ok("machinery")).toBe(readFileSync(join(sampleDocs, "machinery.md"), "utf8"));
   });
 
   it("prints the generic doc, then the additions", () => {
-    expect(ok("planner")).toBe(`${GENERIC_PLANNER}\n${ADDITIONS}`);
+    expect(heads(ok("planner"))).toEqual([...PLANNER_HEADS, "## Sample's rules"]);
   });
 
   it("leaves out an additions file's opening comment, a pointer for its direct reader", () => {
     const config = { roles: { planner: { additions: "pointed.md" } } };
     writeFileSync(join(repo, "pointed.md"), `<!-- Read it whole: risa doc planner. -->\n\n${ADDITIONS}`);
-    expect(roleDoc("planner", { config, root: repo, genericDir: join(repo, "loops/docs") })).toBe(
-      `${GENERIC_PLANNER}\n${ADDITIONS}`,
-    );
+    const text = roleDoc("planner", { config, root: repo, genericDir: sampleDocs });
+    expect(heads(text)).toEqual([...PLANNER_HEADS, "## Sample's rules"]);
+    expect(text).not.toContain("<!--");
   });
 
   it("leaves out an additions file's pointer back to this command, keeping its title", () => {
@@ -124,13 +134,14 @@ describe("prd doc on the sample project", () => {
       join(repo, "pointer.md"),
       "# The sample's planner additions\n\nRead after the generic planner doc (`risa doc planner`).\n\n## Fields\n\nThe sample's fields.\n",
     );
-    const text = roleDoc("planner", { config, root: repo, genericDir: join(repo, "loops/docs") });
-    expect(text).not.toMatch(/Read after/);
-    expect(text).toMatch(/The sample's fields\.\n\n# The sample's planner additions\n$/);
+    const text = roleDoc("planner", { config, root: repo, genericDir: sampleDocs });
+    expect(text).not.toContain("risa doc planner");
+    expect(heads(text)).toEqual([...PLANNER_HEADS, "# The sample's planner additions"]);
     // A paragraph naming another role's doc, or more than a line, is the reader's: it stays.
     const other = "# T\n\nSee `risa doc loop` too.\n\n## A\n";
     expect(dropPointer(other, "planner")).toBe(other);
-    expect(dropPointer(other, "loop")).toBe("# T\n\n## A\n");
+    expect(dropPointer(other, "loop")).not.toContain("risa doc loop");
+    expect(heads(dropPointer(other, "loop"))).toEqual(["# T", "## A"]);
     const long = "# T\n\nRead after `risa doc loop`,\nthen act.\n";
     expect(dropPointer(long, "loop")).toBe(long);
   });
@@ -141,52 +152,51 @@ describe("prd doc on the sample project", () => {
       join(repo, "targeted.md"),
       "Headless first.\n\n## Fields\n\nThe sample's fields.\n\n## Nowhere\n\nUnmatched.\n\n## Shape\n\nThe sample's shape.\n\n```sh\n## Fields\n```\n",
     );
-    expect(roleDoc("planner", { config, root: repo, genericDir: join(repo, "loops/docs") })).toBe(
-      "# Planner\n\nGeneric intro.\n\n## Shape\n\nGeneric shape.\n\n### Detail\n\nDeep.\n\nThe sample's shape.\n\n```sh\n## Fields\n```\n\n" +
-        "## Fields\n\nGeneric fields.\n\nThe sample's fields.\n\nHeadless first.\n\n## Nowhere\n\nUnmatched.\n",
-    );
-    expect(
-      roleDoc("planner", { config, root: repo, genericDir: join(repo, "loops/docs"), section: "Shape" }),
-    ).toMatch(/^## Shape\n[\s\S]*The sample's shape\.[\s\S]*```\n$/);
+    const text = roleDoc("planner", { config, root: repo, genericDir: sampleDocs });
+    expect(heads(text)).toEqual([...PLANNER_HEADS, "## Nowhere"]);
+    const shape = /** @type {string} */ (sectionOf(text, "Shape"));
+    const fields = /** @type {string} */ (sectionOf(text, "Fields"));
+    expect(shape.indexOf("Deep.")).toBeLessThan(shape.indexOf("The sample's shape."));
+    expect(fields.indexOf("Generic fields.")).toBeLessThan(fields.indexOf("The sample's fields."));
+    expect(fields.indexOf("The sample's fields.")).toBeLessThan(fields.indexOf("Headless first."));
+    expect(roleDoc("planner", { config, root: repo, genericDir: sampleDocs, section: "Shape" })).toBe(shape);
   });
 
   it("mergeAdditions leaves the generic doc whole when every part is merged", () => {
-    expect(mergeAdditions("# T\n\n## A\n\na\n\n## B\n\nb\n", "## A\n\nmore a\n")).toBe(
-      "# T\n\n## A\n\na\n\nmore a\n\n## B\n\nb\n",
-    );
-    expect(mergeAdditions("# T\n\n## A\n\na\n", "## B\n\nb\n")).toBe("# T\n\n## A\n\na\n\n## B\n\nb\n");
+    const merged = mergeAdditions("# T\n\n## A\n\na\n\n## B\n\nb\n", "## A\n\nmore a\n");
+    expect(heads(merged)).toEqual(["# T", "## A", "## B"]);
+    expect(sectionOf(merged, "A")).toContain("more a");
+    expect(heads(mergeAdditions("# T\n\n## A\n\na\n", "## B\n\nb\n"))).toEqual(["# T", "## A", "## B"]);
   });
 
   it("prints a replacement alone, byte for byte", () => {
-    expect(ok("loop")).toBe(SLICE);
+    expect(ok("loop")).toBe(readFileSync(join(repo, "handbook/roles/slice.md"), "utf8"));
   });
 
   it("prints one section of the merged doc, its subsections with it", () => {
-    expect(ok("planner", "Shape")).toBe("## Shape\n\nGeneric shape.\n\n### Detail\n\nDeep.\n");
-    expect(ok("planner", "Detail")).toBe("### Detail\n\nDeep.\n");
-    expect(ok("planner", "Sample's rules")).toBe(ADDITIONS);
-    expect(ok("planner", "Fields")).toBe("## Fields\n\nGeneric fields.\n");
+    expect(heads(ok("planner", "Shape"))).toEqual(["## Shape", "### Detail"]);
+    expect(heads(ok("planner", "Detail"))).toEqual(["### Detail"]);
+    expect(heads(ok("planner", "Sample's rules"))).toEqual(["## Sample's rules"]);
+    expect(heads(ok("planner", "Fields"))).toEqual(["## Fields"]);
   });
 
-  it("refuses an unknown role, naming the roles", () => {
-    expect(fails("nope")).toMatch(
-      /no role "nope" \(the roles: backlog, hotfix, hub, inbox, loop, machinery,/,
-    );
+  it("refuses an unknown role, naming it and the roles", () => {
+    const err = fails("nope");
+    expect(err).toContain('"nope"');
+    expect(err).toContain("machinery");
   });
 
   it("refuses an unknown section, and a fenced line is no heading", () => {
-    expect(fails("planner", "Nope")).toMatch(/the planner doc has no section "Nope"/);
-    expect(fails("planner", "not a heading")).toMatch(/no section/);
+    expect(fails("planner", "Nope")).toContain('"Nope"');
+    fails("planner", "not a heading");
   });
 
-  it("refuses a named file that is missing", () => {
-    expect(fails("backlog")).toMatch(
-      /the backlog role's replacement, handbook\/roles\/backlog.md, is missing/,
-    );
+  it("refuses a named file that is missing, naming it", () => {
+    expect(fails("backlog")).toContain("handbook/roles/backlog.md");
   });
 
-  it("with no role, prints the usage and the roles", () => {
-    expect(fails()).toMatch(/usage: risa doc <role> \[section\][\s\S]*machinery/);
+  it("with no role, exits 2 naming the roles", () => {
+    expect(fails()).toContain("machinery");
   });
 
   it("names the configured command in its usage and errors, never prd", () => {
@@ -205,11 +215,11 @@ describe("prd doc on the sample project", () => {
     };
     const usage = run();
     expect(usage.status).toBe(2);
-    expect(run("--help").stdout).toMatch(/^usage: samplectl doc <role> \[section\]/);
-    expect(usage.stderr).toMatch(/^usage: samplectl doc <role> \[section\]/);
+    expect(run("--help").stdout).toContain("samplectl doc");
+    expect(usage.stderr).toContain("samplectl doc");
     const unknown = run("nosuchrole");
     expect(unknown.status).toBe(2);
-    expect(unknown.stderr).toMatch(/^samplectl doc: /);
+    expect(unknown.stderr).toContain("samplectl doc");
     expect(usage.stderr + unknown.stderr).not.toMatch(/\bprd doc\b/);
   });
 });
@@ -221,7 +231,7 @@ describe("doc help", () => {
       const r = doc(...args);
       expect(r.status).toBe(0);
       expect(r.stderr).toBe("");
-      expect(r.stdout).toMatch(/^usage: .* doc <role> \[section\]\n {2}the roles: .*planner/);
+      expect(r.stdout).toContain("planner");
     },
   );
   it("no argument stays exit 2", () => {
@@ -233,9 +243,7 @@ describe("roleDoc's other errors", () => {
   const empty = mkdtempSync(join(tmp, "generic-"));
   it("refuses additions without a generic doc", () => {
     const config = { roles: { planner: { additions: "handbook/roles/planner.md" } } };
-    expect(() => roleDoc("planner", { config, root: repo, genericDir: empty })).toThrow(
-      /the planner role's generic doc is missing/,
-    );
+    expect(() => roleDoc("planner", { config, root: repo, genericDir: empty })).toThrow(DocError);
   });
 
   it("refuses a role naming both", () => {
@@ -252,15 +260,15 @@ describe("roleDoc's other errors", () => {
     const doc = "## A\n\n~~~\n```\n## B\n~~~\n\n````\n```\n## C\n````\n\nx\n\n## D\n\ny\n";
     expect(sectionOf(doc, "B")).toBeUndefined();
     expect(sectionOf(doc, "C")).toBeUndefined();
-    expect(sectionOf(doc, "A")).toBe(doc.slice(0, doc.indexOf("## D")).replace(/\n*$/, "\n"));
-    expect(sectionOf(doc, "D")).toBe("## D\n\ny\n");
+    expect(heads(/** @type {string} */ (sectionOf(doc, "A")))).toEqual(["## A"]);
+    expect(heads(/** @type {string} */ (sectionOf(doc, "D")))).toEqual(["## D"]);
   });
 
   it("sectionOf strips a heading's closing #s and ends at its own level or above", () => {
     const doc = "# Top\n\n## A ##\n\na\n\n### Sub\n\ns\n\n## B\n\nb\n";
-    expect(sectionOf(doc, "A")).toBe("## A ##\n\na\n\n### Sub\n\ns\n");
-    expect(sectionOf(doc, "Sub")).toBe("### Sub\n\ns\n");
-    expect(sectionOf("## C#\n\nc\n", "C#")).toBe("## C#\n\nc\n");
+    expect(heads(/** @type {string} */ (sectionOf(doc, "A")))).toEqual(["## A", "### Sub"]);
+    expect(heads(/** @type {string} */ (sectionOf(doc, "Sub")))).toEqual(["### Sub"]);
+    expect(sectionOf("## C#\n\nc\n", "C#")).toBeDefined();
   });
 });
 
@@ -282,24 +290,28 @@ describe("the fixture project's roles", () => {
     );
   });
 
-  it("the fixture's skeptic-pass and what-to-ask additions end the generic sections; its title follows the doc", () => {
-    const text = roleDoc("planner", { config, root });
-    expect(roleDoc("planner", { config, root, section: "The skeptic pass" })).toMatch(
-      /\*\*Redesign\*\*[\s\S]*A skeptic reads the plan and its items cold before anything lands\.\n$/,
-    );
-    expect(text.match(/^## The skeptic pass$/gm)).toHaveLength(1);
-    expect(text.match(/^## What to ask$/gm)).toHaveLength(1);
-    expect(roleDoc("planner", { config, root, section: "What to ask" })).toMatch(
-      /^## What to ask\n\nOnly what is costly[\s\S]*\*\*Unattended\*\* runs take the recommendation\.\n$/,
-    );
-    expect(text).toMatch(/\n# The fixture project's planner additions\n$/);
+  it.each(["The skeptic pass", "What to ask"])(
+    "the fixture's %s additions end that generic section, which stays one heading",
+    (heading) => {
+      const text = roleDoc("planner", { config, root });
+      expect(heads(text).filter((h) => h === `## ${heading}`)).toHaveLength(1);
+      const added = /** @type {string} */ (additionsSection("planner", heading, { config, root }));
+      const body = fillNames(added.slice(added.indexOf("\n")), config).trim();
+      expect(body).not.toBe("");
+      expect(/** @type {string} */ (sectionOf(text, heading)).trimEnd().endsWith(body)).toBe(true);
+    },
+  );
+
+  it("the fixture's additions title follows the merged doc", () => {
+    const additions = readFileSync(join(root, config.roles.planner.additions), "utf8");
+    const title = heads(additions).find((h) => h.startsWith("# "));
+    expect(title).toBeDefined();
+    expect(heads(roleDoc("planner", { config, root })).at(-1)).toBe(title);
   });
 
-  it("the loop doc's rules-across-PRDs reference names the config's tool.prd", () => {
+  it("the loop doc's section reference names the config's tool.prd", () => {
     expect(config.tool.prd).toBe("pnpm prd");
-    expect(roleDoc("loop", { config, root })).toContain(
-      `(migrations, seeds, registries, hot files; \`pnpm prd doc orchestrator "Rules across PRDs"\`)`,
-    );
+    expect(roleDoc("loop", { config, root })).toContain(`pnpm prd doc orchestrator "Rules across PRDs"`);
   });
 
   it("each merged doc opens with its title and intro, the generic one first", () => {
@@ -310,16 +322,17 @@ describe("the fixture project's roles", () => {
   });
 
   it.each([
-    ["loop", "Loop rules", /- \*\*A fix request is only:\*\*/],
-    ["loop", "Hand-off", /^## Hand-off\n\nYour final message:/],
-    ["orchestrator", "Models", /^## Models\n\n\*\*Coding goes to opus/],
-    ["orchestrator", "Recovery", /\*\*Resuming as orchestrator:\*\*/],
-    ["planner", "What to ask", /^## What to ask\n[\s\S]*\*\*Unattended\*\*/],
-    ["planner", "The skeptic pass", /^## The skeptic pass\n[\s\S]*\*\*Redesign\*\*/],
-    ["backlog", "Deciding what's next", /Orchestrators check in with it/],
-    ["machinery", "Worktrees and leases", /\*\*`pnpm prd tidy`\*\*/],
-  ])("%s's %s section, which prompts and docs name, is in the merged text", (role, heading, want) => {
-    expect(roleDoc(role, { config, root, section: heading })).toMatch(want);
+    ["loop", "Loop rules"],
+    ["loop", "Hand-off"],
+    ["orchestrator", "Models"],
+    ["orchestrator", "Recovery"],
+    ["planner", "What to ask"],
+    ["planner", "The skeptic pass"],
+    ["backlog", "Deciding what's next"],
+    ["machinery", "Worktrees and leases"],
+  ])("%s's %s section, which prompts and docs name, is in the merged text", (role, heading) => {
+    const part = roleDoc(role, { config, root, section: heading });
+    expect(heads(part)[0]).toMatch(new RegExp(`^#+ ${heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
   });
 
   it("no core file outside the tests names a docs/agents/ path", () => {
@@ -340,23 +353,19 @@ describe("the fixture project's roles", () => {
 describe("the principles doc", () => {
   const RISA = fileURLToPath(new URL("..", import.meta.url));
   const generic = readFileSync(join(GENERIC_DIR, "principles.md"), "utf8");
-  /** Each numbered rule in a section: its bold name and its Why line. @param {string} text */
-  const rules = (text) => [...text.matchAll(/^\d+\. \*\*[^*]+\*\* .+\n {3}Why: .+$/gm)];
 
   it("knownRoles lists it, and with no additions it prints the global doc alone", () => {
     expect(knownRoles({})).toContain("principles");
     const text = roleDoc("principles", { config: { roles: {} }, root: RISA });
     expect(text).toBe(fillNames(generic, {}));
-    expect(rules(sectionOf(text, "Global code") ?? "")).toHaveLength(9);
-    expect(rules(sectionOf(text, "Global planning") ?? "")).toHaveLength(3);
+    expect(heads(text)).toEqual(expect.arrayContaining(["## Global code", "## Global planning"]));
   });
 
-  it("with Risa's additions it prints the global doc, then the Risa section, its pointer left out", () => {
+  it("with Risa's additions it prints the global doc, then the Risa section", () => {
     const config = { roles: { principles: { additions: "docs/principles.md" } } };
     const text = roleDoc("principles", { config, root: RISA });
     expect(text.startsWith(fillNames(generic, config))).toBe(true);
-    expect(rules(sectionOf(text, "Risa") ?? "")).toHaveLength(4);
-    expect(text).not.toMatch(/Read after/);
+    expect(heads(text)).toEqual([...heads(generic), "# Risa's principles additions", "## Risa"]);
   });
 });
 
@@ -364,26 +373,15 @@ describe("a denied command in the loop and orchestrator docs (RISA-1702)", () =>
   const read = (/** @type {string} */ name) => readFileSync(join(GENERIC_DIR, name), "utf8");
 
   it.each([
-    ["loop.md", /hand-off or orchestrator/],
-    ["orchestrator.md", /to the coordinator or user[\s\S]*Brief slice agents the same\./],
-  ])(
-    "%s says a denied command ends that line of work, is reported and never reached another way",
-    (name, reportTo) => {
-      const rule = read(name)
-        .split("\n")
-        .find((l) => l.startsWith("- **A denied command ends that line of work:**"));
-      expect(rule, name).toBeDefined();
-      expect(rule).toMatch(reportTo);
-      expect(rule).toMatch(/report it/);
-      expect(rule).toMatch(
-        /never reach it another way \(another tool or command, an exact path after a denied wildcard\)/,
-      );
-      expect(rule).toMatch(/only a refused chain is split/i);
-    },
-  );
-
-  it("loop.md no longer gives 'never loosen a permission' as the whole rule", () => {
-    expect(read("loop.md")).not.toContain("never loosen a permission");
+    ["loop.md", "Reads and turns"],
+    ["orchestrator.md", "Starting and steering"],
+  ])("%s has the denied-command rule under %s", (name, heading) => {
+    const part = sectionOf(read(name), heading);
+    expect(part, `${name} has no "${heading}" section`).toBeDefined();
+    const leads = /** @type {string} */ (part)
+      .split("\n")
+      .flatMap((l) => /^- \*\*([^*]+)\*\*/.exec(l)?.[1] ?? []);
+    expect(leads).toContain("A denied command ends that line of work:");
   });
 
   it("both docs stay within their budgets and keep their last headings", () => {
@@ -409,7 +407,9 @@ describe("the slice rules doc, append-only (RISA-2117)", () => {
     );
     const part = roleDoc("slice-rules", { config, root: repo, section: "No-go areas" });
     const genericPart = /** @type {string} */ (sectionOf(generic, "No-go areas"));
-    expect(part).toBe(`${genericPart.replace(/\n*$/, "")}\n\n- the ledger.\n`);
+    expect(heads(part)).toEqual(heads(genericPart));
+    expect(part.startsWith(genericPart.trimEnd())).toBe(true);
+    expect(part.indexOf("- the ledger.")).toBeGreaterThan(genericPart.trimEnd().length);
     expect(roleDoc("slice-rules", { config, root: repo, section: "Done referees" })).toBe(
       sectionOf(generic, "Done referees"),
     );
@@ -419,9 +419,10 @@ describe("the slice rules doc, append-only (RISA-2117)", () => {
     writeFileSync(join(repo, "rules-whole.md"), "# Mine\n\nNo rules.\n");
     const config = { roles: { "slice-rules": { replacement: "rules-whole.md" } } };
     expect(() => roleDoc("slice-rules", { config, root: repo })).toThrow(DocError);
-    expect(() => roleDoc("slice-rules", { config, root: repo })).toThrow(/slice-rules.*additions only/);
     const other = { roles: { machinery: { replacement: "rules-whole.md" } } };
-    expect(roleDoc("machinery", { config: other, root: repo })).toBe("# Mine\n\nNo rules.\n");
+    expect(roleDoc("machinery", { config: other, root: repo })).toBe(
+      readFileSync(join(repo, "rules-whole.md"), "utf8"),
+    );
   });
 
   it("a section under a new heading follows the generic doc under the project's title", () => {
@@ -430,7 +431,7 @@ describe("the slice rules doc, append-only (RISA-2117)", () => {
       "# The sample's slice rules\n\n## No-go areas\n\n- the ledger.\n\n## Pilot areas\n\n- i18n sweeps.\n",
     );
     const text = roleDoc("slice-rules", { config, root: repo });
-    expect(text).toMatch(/\n# The sample's slice rules\n\n## Pilot areas\n\n- i18n sweeps\.\n$/);
+    expect(heads(text)).toEqual([...heads(generic), "# The sample's slice rules", "## Pilot areas"]);
     for (const heading of ["Sonnet's four tests", "Done referees", "Code checks"])
       expect(sectionOf(text, heading), heading).toBe(sectionOf(generic, heading));
   });

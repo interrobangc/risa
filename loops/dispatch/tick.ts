@@ -716,15 +716,33 @@ export function tick(
         .filter((r: { held?: unknown }) => r.held)
         .map((r: { topic: string; held?: { date: string; why: string } }) => [r.topic, heldText(r)]),
     );
+    const heldOf = new Map(
+      pickFacts.rows
+        .filter((r: { held?: unknown }) => r.held)
+        .map((r: { topic: string; held: { date: string; why: string } }) => [r.topic, r.held]),
+    );
     choice = {
       ...choice,
       reasons: choice.reasons.map((r) =>
         r.topic && since.has(r.topic) && r.why.startsWith("on hold")
-          ? { ...r, why: `on hold since ${since.get(r.topic)}${r.why.slice("on hold".length)}` }
+          ? {
+              ...r,
+              why: `on hold since ${since.get(r.topic)}${r.why.slice("on hold".length)}`,
+              held: heldOf.get(r.topic),
+            }
           : r,
       ),
     };
   }
+  // The tick's result as fields (`dispatch --json`): the pick and the facts that shaped it.
+  const summary = {
+    pick: { action: choice.action, topic: choice.topic, session: choice.session, reasons: choice.reasons },
+    caps: { prds: pickFacts.caps?.prds, fixesMin: pickFacts.caps?.fixesMin },
+    busy: g.gate.busy ? { load: g.gate.load ?? null, threshold: g.gate.threshold } : null,
+    work: facts.work ?? null,
+    drain: (facts.drain?.state ?? "normal") as string,
+    swap: auto?.decision ? { to: auto.decision.swap.name, from: auto.auto.current.name } : null,
+  };
   const head = formatPick(choice);
   // A dry run names each triaged item whose topic has no row: nothing picks it up (RISA-1291).
   if (dryRun) {
@@ -914,7 +932,7 @@ export function tick(
     requested(true);
     out("(dry run: nothing written, nothing opened)");
     for (const l of lines) say(l);
-    return { lines, action: choice.action, acted: false, mail, laneCare };
+    return { lines, action: choice.action, acted: false, mail, laneCare, summary };
   }
 
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
@@ -1400,7 +1418,7 @@ export function tick(
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);
-        return { lines, action: "tidy", acted: true, mail, laneCare };
+        return { lines, action: "tidy", acted: true, mail, laneCare, summary };
       }
   }
   tabs.finish(out);
@@ -1411,5 +1429,6 @@ export function tick(
     acted: choice.action !== "none" || watched || keptActed,
     mail,
     laneCare,
+    summary,
   };
 }

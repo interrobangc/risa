@@ -72,6 +72,7 @@ function isDir(path: string): boolean {
   try {
     return statSync(path).isDirectory();
   } catch {
+    // fallback: a path that can't be read is no folder, as `[[ -d ]]` reads it
     return false;
   }
 }
@@ -81,6 +82,7 @@ function readLink(path: string): string {
   try {
     return readlinkSync(path);
   } catch {
+    // fallback: not a link (or gone) reads as no target, as `readlink` prints none
     return "";
   }
 }
@@ -91,6 +93,7 @@ function link(target: string, path: string): boolean {
     symlinkSync(target, path);
     return true;
   } catch {
+    // fallback: a failed link is the answer (the reservation is taken), as `ln -s` exits non-zero
     return false;
   }
 }
@@ -101,6 +104,7 @@ function rmdirQuiet(path: string): boolean {
     rmdirSync(path);
     return true;
   } catch {
+    // fallback: `rmdir 2>/dev/null`: a folder that won't go is reported by the return value
     return false;
   }
 }
@@ -112,6 +116,7 @@ function alive(pid: string): boolean {
     process.kill(Number(pid), 0);
     return true;
   } catch {
+    // fallback: `kill -0` failing means the process is gone (or not ours): not alive
     return false;
   }
 }

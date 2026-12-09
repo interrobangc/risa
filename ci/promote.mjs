@@ -162,7 +162,7 @@ function promote(/** @type {Io} */ io, /** @type {Deps} */ deps) {
 const USAGE = `usage: ${toolCmd.prd} ci promote [--accept-time --by-user "<the user's words>"]`;
 
 /** `--accept-time` and `--by-user <words>`, read and ignored (RISA-2888); anything else is a usage error. */
-function parseArgs(/** @type {string[]} */ argv) {
+export function parseArgs(/** @type {string[]} */ argv) {
   let acceptTime = false;
   /** @type {string | null} */ let byUser = null;
   for (let i = 0; i < argv.length; i++) {

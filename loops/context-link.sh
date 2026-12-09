@@ -10,7 +10,12 @@
 # name, that file runs instead: relinking `risa` to a new release moves every running
 # session's hook (and so its limits) with it. No link (a dev checkout, a pin, no
 # `risa` on PATH), a link that resolves nowhere, or a release without the file: FILE
-# itself runs. Never fails: any error is swallowed, exit 0.
+# itself runs. Never fails: exit 0 whatever the file does.
+#
+# A hook (ARGS start `hook`) that writes nothing to stdout but leaves a failure on
+# stderr (context.mjs's kill guard that couldn't run, RISA-2928, or a hook that wouldn't
+# load) prints its line (`context: …`, else an `Error` line) as the hook's systemMessage,
+# once per call, so the session sees why; the call still goes ahead. Other stderr is dropped.
 #
 #   sh context-link.sh <file> <args...>   node <file or the linked one> <args...>
 h=${1:-}
@@ -25,5 +30,21 @@ if [ -n "${RISA_CONTEXT_LINK:-}" ]; then
       ;;
   esac
 fi
-node "$h" "$@" 2> /dev/null || true
+if [ "${1:-}" != hook ]; then
+  node "$h" "$@" 2> /dev/null || true
+  exit 0
+fi
+e=$(mktemp "${TMPDIR:-/tmp}/risa-hook.XXXXXX" 2> /dev/null) || e=/dev/null
+out=$(node "$h" "$@" 2> "$e") || true
+if [ -n "$out" ]; then
+  printf '%s\n' "$out"
+elif [ -s "$e" ]; then
+  # The `context:` line, else the error's own line; a warning alone says nothing.
+  node -e '
+const l = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n");
+const line = l.find((x) => /^context:/.test(x)) ?? l.find((x) => /\bError\b/.test(x));
+if (line) process.stdout.write(JSON.stringify({ systemMessage: `risa: the context hook failed open: ${line}` }) + "\n");
+' "$e" 2> /dev/null || true
+fi
+[ "$e" = /dev/null ] || rm -f "$e"
 exit 0

@@ -28,7 +28,11 @@
 // runs another release's watchdog (RISA-1436), a check over its usual time, a `RISA:`
 // flag line and a part skipped at its bound (shortStatus).
 //
-//   node status-extra.mjs [--short "<counts>"]
+// `--json` (RISA-2904, `status --json`) prints one JSON object instead (jsonStatus): the
+// live recorded sessions (sessionRows: kind, topic, slice, context size and limits) and
+// the workers (workerRows), from the functions the text parts use.
+//
+//   node status-extra.mjs [--short "<counts>" | --json]
 //                              RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
 //                              the dispatcher's files are in the main checkout's .loops
 //                              (RISA_DISPATCH_MAIN names another main checkout); the
@@ -42,7 +46,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
-import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "./context.mjs";
 import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
 import {
   codeHash,
@@ -311,10 +315,6 @@ export function prdCommands(table, sessions) {
   return out;
 }
 
-/** "usual 9m" from a usualTime answer, or "usual -" with no samples. */
-const usualNote = (/** @type {ReturnType<typeof usualTime> | null} */ u) =>
-  u?.medianSeconds != null ? `usual ${span(u.medianSeconds * 1000)}` : "usual -";
-
 /** "slow" past the slowest usual sample (with at least three), else "". Pure. */
 export function againstUsual(
   /** @type {number | null} */ seconds,
@@ -332,15 +332,19 @@ const callNote = (/** @type {any} */ c) =>
   );
 
 /**
- * The workers part. Pure.
+ * The workers part's rows as data (`status --json`'s workers, RISA-2904): each lease,
+ * `prd` command and slice agent with what it is, whose, what it does, its age and usual
+ * time in seconds (null when unknown) and its state ("slow" appended past its slowest
+ * usual time). Pure.
  * @param {{ facts: ReturnType<typeof workerFacts>, leases: ReturnType<typeof readLeases>,
  *   commands: ReturnType<typeof prdCommands>, usual: (q: Parameters<typeof usualTime>[1]) => ReturnType<typeof usualTime> | null,
  *   now: number }} input `leases`: every live lease, `facts` the worktrees
- * @returns {string} the part ending in a blank line, or ""
+ * @returns {{ what: string, who: string, doing: string, ageSeconds: number | null,
+ *   usualSeconds: number | null, state: string }[]}
  */
-export function workersPart({ facts, leases, commands, usual, now }) {
+export function workerRows({ facts, leases, commands, usual, now }) {
   const byName = new Map(facts.map((f) => [f.name, f]));
-  /** @type {string[][]} */
+  /** @type {ReturnType<typeof workerRows>} */
   const rows = [];
   const row = (
     /** @type {string} */ what,
@@ -351,14 +355,14 @@ export function workersPart({ facts, leases, commands, usual, now }) {
     /** @type {string} */ state,
   ) => {
     const slow = againstUsual(secs, u);
-    rows.push([
+    rows.push({
       what,
       who,
-      shorten(doing, 50),
-      secs === null ? "?" : span(secs * 1000),
-      usualNote(u),
-      [state, slow].filter(Boolean).join(", "),
-    ]);
+      doing,
+      ageSeconds: secs,
+      usualSeconds: u?.medianSeconds ?? null,
+      state: [state, slow].filter(Boolean).join(", "),
+    });
   };
   const secsSince = (/** @type {string | null | undefined} */ t) => {
     const ms = Date.parse(t ?? "");
@@ -423,6 +427,23 @@ export function workersPart({ facts, leases, commands, usual, now }) {
     }
   }
 
+  return rows;
+}
+
+/**
+ * The workers part. Pure.
+ * @param {Parameters<typeof workerRows>[0]} input
+ * @returns {string} the part ending in a blank line, or ""
+ */
+export function workersPart(input) {
+  const rows = workerRows(input).map((r) => [
+    r.what,
+    r.who,
+    shorten(r.doing, 50),
+    r.ageSeconds === null ? "?" : span(r.ageSeconds * 1000),
+    r.usualSeconds != null ? `usual ${span(r.usualSeconds * 1000)}` : "usual -",
+    r.state,
+  ]);
   if (!rows.length) return "";
   const w = [0, 1, 2, 3, 4].map((i) => Math.max(...rows.map((r) => r[i].length)));
   const lines = ["WORKERS (age, usual time, state)"];
@@ -437,11 +458,30 @@ export function workersPart({ facts, leases, commands, usual, now }) {
 }
 
 /**
- * The workers part, gathered: the worktrees in LOOPS, the heartbeats, leases and
- * processes, and the usual times from the logs. Any failure is no part.
+ * The workers part, gathered (gatherWorkerRows). Any failure is no part.
  * @param {string} sessionsDir @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
  */
-export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env } = {}) {
+export function gatherWorkers(sessionsDir, opts = {}) {
+  const input = gatherWorkerInput(sessionsDir, opts);
+  return input ? workersPart(input) : "";
+}
+
+/**
+ * The workers part's rows, gathered: the worktrees in LOOPS, the heartbeats, leases and
+ * processes, and the usual times from the logs; [] with none.
+ * @param {string} sessionsDir @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
+ */
+export function gatherWorkerRows(sessionsDir, opts = {}) {
+  const input = gatherWorkerInput(sessionsDir, opts);
+  return input ? workerRows(input) : [];
+}
+
+/**
+ * What workerRows reads, gathered; null with no lease, command or slice worktree.
+ * @param {string} sessionsDir @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
+ * @returns {Parameters<typeof workerRows>[0] | null}
+ */
+function gatherWorkerInput(sessionsDir, { now = Date.now(), env = process.env } = {}) {
   const loops = dirname(sessionsDir);
   /** @type {Map<number, string>} */
   const live = new Map();
@@ -468,12 +508,38 @@ export function gatherWorkers(sessionsDir, { now = Date.now(), env = process.env
   const leases = readLeases(leaseRoot, { browserRoot }).filter((l) => l.live);
   const commands = table ? prdCommands(table, live) : [];
   if (!leases.length && !commands.length && !facts.some((f) => branchKinds().is(f.branch, "slice")))
-    return "";
+    return null;
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),
   });
-  return workersPart({ facts, leases, commands, usual: (q) => usualTime(data, q), now });
+  return { facts, leases, commands, usual: (q) => usualTime(data, q), now };
+}
+
+/**
+ * The live recorded sessions as data (`status --json`, RISA-2904), from liveSizes
+ * (context.mjs): name, kind, topic (or null), slice (the number of a `slice-<topic>-<n>`
+ * record of kind `slice`, else null), pid, model and the context size and limits.
+ * A subagent slice has no record of its own, so it is never listed here: it shows only
+ * among the workers (a slice worktree's agent).
+ * @param {string} sessionsDir @param {{ now?: number }} [opts]
+ */
+export function sessionRows(sessionsDir, { now = Date.now() } = {}) {
+  const records = new Map(readRecords(sessionsDir).map(({ name, record }) => [name, record]));
+  return liveSizes(sessionsDir, { now }).map((s) => {
+    const record = records.get(s.name) ?? {};
+    const kind = record.kind ?? null;
+    const n = kind === "slice" ? /^slice-.+-(\d+)$/.exec(s.name)?.[1] : undefined;
+    return {
+      name: s.name,
+      kind,
+      topic: record.topic ?? null,
+      slice: n === undefined ? null : Number(n),
+      pid: s.pid ?? null,
+      model: s.model,
+      context: { size: s.size, limit: s.limit, hard: s.hard, over: s.over, overHard: s.overHard },
+    };
+  });
 }
 
 /**
@@ -660,12 +726,49 @@ export function shortStatus({ counts = "", full, short }) {
 }
 
 /**
+ * The parts only `status --json` prints (RISA-2904), each a JSON text, gathered as PARTS' are.
+ * @type {Record<string, (env: NodeJS.ProcessEnv) => string>}
+ */
+export const JSON_PARTS = {
+  "json-sessions": (env) => JSON.stringify(sessionRows(/** @type {string} */ (env.RISA_SESSIONS_DIR))),
+  "json-workers": (env) =>
+    JSON.stringify(gatherWorkerRows(/** @type {string} */ (env.RISA_SESSIONS_DIR), { env })),
+};
+
+/**
+ * `status --json`'s object from JSON_PARTS' texts in their order: the live sessions and
+ * the workers, each null when its part failed or was skipped at its bound (named in
+ * `skipped`). Pure.
+ * @param {string[]} texts
+ */
+export function jsonStatus(texts) {
+  const names = Object.keys(JSON_PARTS);
+  const parsed = texts.map((t) => {
+    try {
+      return JSON.parse(t);
+    } catch {
+      // fallback: a part that failed or hit its bound prints no JSON; it is named in `skipped`
+      return null;
+    }
+  });
+  return {
+    sessions: parsed[0] ?? null,
+    workers: parsed[1] ?? null,
+    skipped: names.filter((_, i) => parsed[i] === null),
+  };
+}
+
+/** Which part set NAME is in. */
+const partsOf = (/** @type {string} */ name) =>
+  [PARTS, SHORT_PARTS, JSON_PARTS].find((p) => Object.hasOwn(p, name));
+
+/**
  * One part's text, or "" when it fails (no git, an unreadable store).
  * @param {string} name @param {NodeJS.ProcessEnv} [env]
  */
 export function partText(name, env = process.env) {
   try {
-    return (Object.hasOwn(PARTS, name) ? PARTS : SHORT_PARTS)[name](env);
+    return /** @type {Record<string, (env: NodeJS.ProcessEnv) => string>} */ (partsOf(name))[name](env);
   } catch {
     return "";
   }
@@ -680,10 +783,19 @@ export const skippedLine = (/** @type {string} */ name, /** @type {number} */ se
  * another: a part still running at BOUND seconds is killed with its process group (a
  * hung ps, lsof or git under it goes too) and prints skippedLine instead (RISA-1031).
  * @param {{ bound?: number, env?: NodeJS.ProcessEnv, script?: string, names?: string[] }} [opts]
- *   names: the parts to run (PARTS' or SHORT_PARTS' names), PARTS' by default
+ *   names: the parts to run (PARTS', SHORT_PARTS' or JSON_PARTS' names), PARTS' by default
  * @returns {Promise<string>} the parts in NAMES' order
  */
-export async function boundedParts({
+export async function boundedParts(opts = {}) {
+  return (await boundedTexts(opts)).join("");
+}
+
+/**
+ * boundedParts' texts, one per name, not joined.
+ * @param {Parameters<typeof boundedParts>[0]} [opts]
+ * @returns {Promise<string[]>}
+ */
+export async function boundedTexts({
   bound = PART_BOUND_S,
   env = process.env,
   script = fileURLToPath(import.meta.url),
@@ -718,8 +830,7 @@ export async function boundedParts({
         finish(skippedLine(name, bound));
       }, bound * 1000);
     });
-  const texts = await Promise.all(names.map(run));
-  return texts.join("");
+  return Promise.all(names.map(run));
 }
 
 if (isMain(import.meta.url)) {
@@ -733,14 +844,17 @@ if (isMain(import.meta.url)) {
   if (at > 0) {
     // One part, for boundedParts.
     const name = process.argv[at + 1] ?? "";
-    if (!Object.hasOwn(PARTS, name) && !Object.hasOwn(SHORT_PARTS, name)) process.exit(2);
+    if (!partsOf(name)) process.exit(2);
     process.stdout.write(partText(name));
   } else {
     const n = Number(process.env.RISA_STATUS_BOUND);
     const bound = Number.isFinite(n) && n > 0 ? n : PART_BOUND_S;
     const brief = process.argv.indexOf("--short");
     let text;
-    if (brief > 0) {
+    if (process.argv.includes("--json")) {
+      const texts = await boundedTexts({ bound, names: Object.keys(JSON_PARTS) });
+      text = `${JSON.stringify(jsonStatus(texts))}\n`;
+    } else if (brief > 0) {
       const [full, short] = await Promise.all([
         boundedParts({ bound }),
         boundedParts({ bound, names: Object.keys(SHORT_PARTS) }),

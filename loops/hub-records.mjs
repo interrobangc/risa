@@ -15,8 +15,15 @@
 // kind, so a tick reading one kind twice makes one hub call; a put or a drop forgets its
 // kind's. OPTS inject the hub call, the logger, the cache folder (viaHub's state), the
 // clock, FRESH and the env; callers pass none.
+//
+// mirrorRecord (RISA-2933) is the writers' step before the cutover: while MARKERKIND isn't
+// in the marker, the store file stays the record, and the same row is put on the hub too
+// when one is configured (RISA_HUB_URL, else the machine's hub.url), so the console, which
+// reads the hub only, sees it. Best effort: a hub that can't serve is viaHub's one line
+// and { mirrored: false }; any other failure is thrown for the caller's line.
 import { HubDown } from "./hub-db.mjs";
-import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
+import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "./live-backend.mjs";
+import { HUB_VAR } from "./machine.mjs";
 
 /** How long a list is remembered in memory. */
 export const FRESH_MS = 5_000;
@@ -61,6 +68,42 @@ export function putRecord({ store, markerKind, kind, key, record, at, ...opts })
   const hub = opts.hub ?? defaultHub(opts.env);
   onHub(() => hub("records.put", { kind, key, record, at }), markerKind, opts);
   return { written: true };
+}
+
+/**
+ * Put one record on the hub as well while MARKERKIND isn't in the marker (the store file is
+ * the caller's own write). { mirrored: false } when the marker lists it (putRecord's case),
+ * no hub is configured (no URL in ENV or the machine config) or the hub can't
+ * serve (viaHub logs it); else { mirrored: true }.
+ * @param {{ store: Store, markerKind: string, kind: string, key: string, record: any, at?: string } & RecordOpts} args
+ * @returns {{ mirrored: boolean }}
+ */
+export function mirrorRecord({ store, markerKind, kind, key, record, at, ...opts }) {
+  if (liveBackend(store, markerKind) === "hub") return { mirrored: false };
+  if (!hubEnv(opts.env ?? process.env)[HUB_VAR]) return { mirrored: false };
+  memo.delete(memoKey(store, kind));
+  const hub = opts.hub ?? defaultHub(opts.env);
+  try {
+    onHub(() => hub("records.put", { kind, key, record, at }), markerKind, opts);
+  } catch (e) {
+    if (e instanceof HubDown) return { mirrored: false };
+    throw e;
+  }
+  return { mirrored: true };
+}
+
+/**
+ * The mirror's lines for ROW (mirrorRecord's arguments): one when it was put on the hub,
+ * one naming a failed put, none when it wasn't tried or the hub can't serve (viaHub logged
+ * that). The store write stands either way.
+ * @param {Parameters<typeof mirrorRecord>[0]} row @param {string} file
+ */
+export function mirrorLines(row, file) {
+  try {
+    return mirrorRecord(row).mirrored ? [`fleet: put ${file} on the hub too`] : [];
+  } catch (e) {
+    return [`fleet: couldn't put ${file} on the hub (${e instanceof Error ? e.message : e})`];
+  }
 }
 
 /**
