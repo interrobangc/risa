@@ -145,3 +145,14 @@ describe("the briefs that reach another session", () => {
     expect(unwatched).toEqual([]);
   });
 });
+
+// The planner's skeptic passes (RISA-3037): each spawn of the plan skeptic names its agent type.
+it("every plan-skeptic spawn in the planner brief names risa-plan-skeptic", () => {
+  for (const args of PLANS) {
+    const text = rendered[["plan", ...args].join(" ")] ?? "";
+    const spawns = text.match(/(?:prompt skeptic plan|--earlier)[^\n]*?one fresh agent/g) ?? [];
+    const names = text.match(/subagent_type: "risa-plan-skeptic"/g) ?? [];
+    expect(spawns.length).toBeGreaterThanOrEqual(2);
+    expect(names).toHaveLength(spawns.length);
+  }
+});
