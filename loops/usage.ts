@@ -337,8 +337,9 @@ export function usage(n: Names): string {
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
     asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 15, min)
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
-    answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
-                              refused once defaulted)
+    answer <id> <n|text> [--settled]   answer a question by its option's number or in words (wakes its
+                              --wait; refused once defaulted); --settled: a triager settles it, refused
+                              on a question marked as needing the user
     card <topic> [--ask <id> | --show]   attach the topic's card (its newest ask --card, answered with a go,
                               or unanswered and filed --no-wait on a no-card-wait row) to its PRD in this worktree
                               as a ## Card section; --ask: a question the user answered with a go, archived or not;

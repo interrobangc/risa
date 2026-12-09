@@ -498,9 +498,11 @@ export function answerAsk(dir, id, reply, { now, lockWaitMs, settled } = {}) {
       if (!text) throw new AskError("an answer needs a number or some text");
       const answer =
         /^\d+$/.test(text) && ask.options[Number(text) - 1] != null ? ask.options[Number(text) - 1] : text;
-      if (settled && needsUser(ask))
+      // A card and a question that won't default are always the user's: one filed before the
+      // mark existed may carry none.
+      if (settled && (needsUser(ask) || ask.card === true || ask.defaults === false))
         throw new AskError(
-          `${id} is marked as needing the user: it can't be settled; relay it with ${toolCmd.prd} asks --relayed ${id}`,
+          `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; relay it with ${toolCmd.prd} asks --relayed ${id}`,
         );
       return { ...ask, answer, answeredAt: nowIso(now), ...(settled ? { settled: true } : {}) };
     },

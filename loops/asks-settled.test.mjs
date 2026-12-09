@@ -70,9 +70,9 @@ describe("decided for you", () => {
     settleAsk(dir, d.id, { now: T0 + 3_600_000_000 });
     const both = [getAsk(dir, s.id), getAsk(dir, d.id)];
     expect(both.every(decidedForYou)).toBe(true);
+    // No open question: the line's numbers are its counts alone, reports then decided.
     const nums = (formatAsksShort(both, T0).match(/\d+/g) ?? []).map(Number);
-    expect(nums).toContain(2);
-    expect(formatAsksShort(both, T0)).toMatch(/No open questions/);
+    expect(nums).toEqual([0, 2]);
     const [open, group] = formatAsks(both, T0).split(/DECIDED FOR YOU/);
     expect(open).not.toContain(s.id);
     expect(group).toContain(s.id);
