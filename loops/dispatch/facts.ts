@@ -17,6 +17,7 @@ import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../host.mjs";
+import { isHeadless } from "../headless.mjs";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
 import {
@@ -88,7 +89,7 @@ export function supersededOf(
     heartbeats: { session: string; pid: number; running?: Record<string, { tool?: string }> }[];
   },
 ): { end: { pid: number; headless: boolean }[]; busy: { pid: number; tool: string }[] } {
-  const headless = live && (record?.headless === true || record?.headless === "true");
+  const headless = live && isHeadless(record);
   const pids = new Set(live && Number(record?.pid) > 0 ? [Number(record?.pid)] : []);
   const roots = [record?.dir, main]
     .filter((d) => typeof d === "string" && d)

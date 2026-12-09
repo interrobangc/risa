@@ -44,6 +44,11 @@
 //       (NAME given) the one with that name; null
 //   recordFields(row, startedMs, configDir)  the record's fields: pid, started
 //       (ISO), sessionId, bgId, configDir
+//   isHeadless(record)            whether RECORD is a headless session's (session.sh
+//       --headless writes the string "true"): the one copy (RISA-3103), here because a
+//       .mjs reached from node_modules can't import slice-session.ts
+//   restartLine(topic, n, tool)   a headless slice's restart command, `<tool> slice
+//       <topic> <n> --restart` (TOOL: toolCmd.prd by default)
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
@@ -81,6 +86,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
+import { toolCmd } from "./config.mjs";
 import {
   claudeBin,
   claudeEnv,
@@ -269,6 +275,19 @@ export function recordFields(row, startedMs, configDir) {
     configDir,
   };
 }
+
+/**
+ * Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure.
+ * @param {{ headless?: unknown } | null | undefined} record
+ */
+export const isHeadless = (record) => record?.headless === true || record?.headless === "true";
+
+/** A headless slice's restart command: `<tool> slice <topic> <n> --restart`. Pure. */
+export const restartLine = (
+  /** @type {string} */ topic,
+  /** @type {string | number} */ n,
+  /** @type {string} */ tool = toolCmd.prd,
+) => `${tool} slice ${topic} ${n} --restart`;
 
 /** Claude Code's default config folder. */
 const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");

@@ -20,6 +20,7 @@ import { isMain } from "../is-main.mjs";
 import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "../context.mjs";
 import { recordHeartbeat, sessionPidFor } from "../heartbeat.mjs";
 import { claudeInput } from "../host.mjs";
+import { isHeadless } from "../headless.mjs";
 import { readRecord } from "../sessions.mjs";
 import { toolCmd } from "../config.mjs";
 
@@ -37,7 +38,7 @@ export function sliceReminder(size: number) {
 
 /** True for a headless slice's session record. Pure. */
 export const isHeadlessSlice = (record: any) =>
-  Boolean(record) && record.kind === "slice" && (record.headless === true || record.headless === "true");
+  Boolean(record) && record.kind === "slice" && isHeadless(record);
 
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, now = Date.now()) {
