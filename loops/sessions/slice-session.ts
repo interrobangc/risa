@@ -372,10 +372,16 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
     // A brief left from an earlier attempt never leads a later prompt.
     dropStored(w.main, w.name, "left there, a fresh start never reads it");
   }
+  // A brief this start leads with isn't named again: it goes once the session starts.
   const p = spawnSync(
     "bash",
     [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
-    { cwd: w.worktree, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: w.worktree,
+      env: fromRedo ? { ...process.env, RISA_REDO_BRIEF_LED: "1" } : process.env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
   );
   if (p.status !== 0 || !p.stdout.trim())
     throw new Failure(`prompt.sh slice ${topic} ${n}: ${lastLine(p.stderr) || `exit ${p.status}`}`);
@@ -614,7 +620,9 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
     kept ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
     ...(reverted ? [`its merges are reverted on ${prd} (${reverted.slice(0, 7)})`] : []),
     ...(blockers
-      ? [`its brief, ${blockers.id}'s blockers, is ${briefFile} (a headless start leads with it)`]
+      ? [
+          `its brief, ${blockers.id}'s blockers, is ${briefFile} (a headless start leads with it, the slice prompt names it)`,
+        ]
       : []),
     `start it fresh: ${toolCommands().prd} slice ${topic} ${n}`,
   ].join("; ");

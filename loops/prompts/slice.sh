@@ -119,12 +119,22 @@ if [[ -n $test_file ]]; then
 else
   slice_tests="every unit test and only the integration and component test files you added or edited"
 fi
+# A code-blocker rerun's brief (sessions/slice-redo.ts redoBriefPath, RISA-3100): the
+# first thing the agent reads, while one is recorded for the slice; a headless fresh
+# start that leads with its text (RISA_REDO_BRIEF_LED) doesn't name it again.
+redo_brief_line=""
+if [[ -z ${RISA_REDO_BRIEF_LED:-} ]]; then
+  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$main" "$topic" "$n" 2>/dev/null || true)
+  [[ -z $redo_brief ]] ||
+    redo_brief_line=$'\n'"- **Read $redo_brief first, before anything else:** this slice reruns on opus after a code review's blockers, and that file names them. Build the slice so each is fixed."
+fi
 [[ -z $side_line ]] || section side
+[[ -z $redo_brief_line ]] || section redo-brief
 [[ -z $test_file ]] || section test-file
 cat <<EOF
 You are the agent for slice $n of the "$topic" PRD.
 
-- Your worktree is $wt, on branch $slice_branch (from $prd_branch). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. $no_enter_worktree$side_line
+- Your worktree is $wt, on branch $slice_branch (from $prd_branch). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. $no_enter_worktree$side_line$redo_brief_line
 - $agents_doc (the core) is already in your context (CLAUDE.md loads it); Read it only if it isn't. $read_line A Reads entry that names a role's doc (loop, planner, machinery, …), even by its file, means \`$prd_cmd doc <role>\`. $agents_doc's _Area index_ finds any other rule you need.
 - This slice's fields, from the plan:
 $fields
