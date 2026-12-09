@@ -75,18 +75,18 @@ import {
   spawnRunner,
   unknownOption,
   writeRecord,
-} from "./job.mjs";
+} from "../job.mjs";
 
 // machine.mjs and sessions.mjs (and what they import) load only when a function here
 // needs them: job.mjs imports this module, and the tick (dispatch/job-tick.mjs) runs where only
 // the job modules are copied (dispatch-fixture.mjs).
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("./machine.mjs")} */
-const machineMod = () => require("./machine.mjs");
-/** @returns {typeof import("./sessions.mjs")} */
-const sessionsMod = () => require("./sessions.mjs");
-/** @returns {typeof import("./host.mjs")} */
-const hostMod = () => require("./host.mjs");
+/** @returns {typeof import("../machine.mjs")} */
+const machineMod = () => require("../machine.mjs");
+/** @returns {typeof import("../sessions.mjs")} */
+const sessionsMod = () => require("../sessions.mjs");
+/** @returns {typeof import("../host.mjs")} */
+const hostMod = () => require("../host.mjs");
 
 // A side session's stop, step by step; all of it (about 9 s) fits inside `risa job stop`'s
 // grace (job.mjs RISA_JOB_KILL_GRACE, 10 s), so the runner is never killed halfway.
@@ -195,7 +195,7 @@ export function tabLine({ loops, cwd, id, session, label, model, jobs, sessions,
   };
   if (machineConfig !== undefined) vars.RISA_MACHINE_CONFIG = machineConfig;
   const env = Object.entries(vars).map(([k, v]) => `${k}=${sq(v)}`);
-  const prompt = `"$(node ${sq(join(loops, "job-agent.mjs"))} prompt ${sq(jobs)} ${sq(id)})"`;
+  const prompt = `"$(node ${sq(join(loops, "dispatch", "job-agent.mjs"))} prompt ${sq(jobs)} ${sq(id)})"`;
   return [
     `cd ${sq(cwd)} &&`,
     "env",
@@ -274,7 +274,7 @@ export function workAlive(env, cwd) {
  */
 export function stopSession(record, env) {
   const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
-  const r = spawnSync("bash", [join(HERE, "end-session.sh"), record.session], {
+  const r = spawnSync("bash", [join(HERE, "..", "end-session.sh"), record.session], {
     cwd,
     env: { ...env, RISA_SESSIONS_DIR: sessionsDirOf(env, cwd) },
     encoding: "utf8",
@@ -567,7 +567,7 @@ export function superviseAgent(record, env) {
   const configDir = record.configDir || join(env.HOME || homedir(), ".claude");
   let launching = true;
   const line = tabLine({
-    loops: HERE,
+    loops: join(HERE, ".."),
     cwd,
     id,
     session: record.session,
@@ -581,7 +581,7 @@ export function superviseAgent(record, env) {
   const launcher = spawn(
     "bash",
     [
-      join(HERE, "open-session.sh"),
+      join(HERE, "..", "open-session.sh"),
       "--command",
       line,
       "--title",

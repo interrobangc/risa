@@ -292,7 +292,7 @@
     "loops/inventory.test.mjs": 0,
     "loops/is-main-guards.test.mjs": 0.1,
     "loops/is-main.test.mjs": 0.1,
-    "loops/job-agent.test.mjs": 21.5,
+    "loops/dispatch/job-agent.test.mjs": 21.5,
     "loops/job-then.test.mjs": 2.7,
     "loops/job.test.mjs": 14.6,
     "loops/json-types-fleet.test.mjs": 0.2,

@@ -15,11 +15,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { alive, removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { copyBacklog } from "../test-backlog-files.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { alive, removeTemp, runGroup, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import {
   agentPrompt,
   CLEAN_END_WAIT,
@@ -33,8 +33,8 @@ import {
   outsideName,
   OUTSIDE_NAME_MAX,
 } from "./job-agent.mjs";
-import { readRecords } from "./job.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { readRecords } from "../job.mjs";
+import { BASE, scaledWait } from "../test-limits.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -186,9 +186,14 @@ describe("the job modules alone", () => {
   it("load and run with no other module beside them (the dispatch fixture copies only these)", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
-      for (const f of ["job.mjs", "dispatch/job-tick.mjs", "job-agent.mjs", "dispatch/job-watch-rules.mjs"]) {
+      for (const f of [
+        "job.mjs",
+        "dispatch/job-tick.mjs",
+        "dispatch/job-agent.mjs",
+        "dispatch/job-watch-rules.mjs",
+      ]) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });
-        copyFileSync(join(HERE, f), join(dir, f));
+        copyFileSync(join(HERE, "..", f), join(dir, f));
       }
       const jobs = join(dir, "jobs");
       mkdirSync(jobs);
@@ -240,11 +245,11 @@ describe("risa job agent", () => {
     mkdirSync(join(tool, "loops"));
     copyLoops(tool, SCRIPTS);
     copyBacklog(tool, PICKUP_BACKLOG);
-    cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
+    cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
     // The fake tool: the same loops/, its opener the case's FAKE_OPENER script.
     copyLoops(fakeTool, SCRIPTS);
     copyBacklog(fakeTool, PICKUP_BACKLOG);
-    cpSync(join(HERE, "prompts"), join(fakeTool, "loops/prompts"), { recursive: true });
+    cpSync(join(HERE, "..", "prompts"), join(fakeTool, "loops/prompts"), { recursive: true });
     writeFileSync(join(fakeTool, "loops/open-session.sh"), 'exec bash "$FAKE_OPENER" "$@"\n');
     // A fake wrapper (a script named session.sh: `session.sh <name>` in ps) over a stub
     // claude, which ends with it; and a detacher that prints the pid it started.

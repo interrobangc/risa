@@ -47,7 +47,7 @@
 //                                          `watch.stopAsked` first, and stamped and signalled
 //                                          again while a re-arm slipped in under the stop
 //   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
-//                                          (job-agent.mjs) side work as a side session
+//                                          (dispatch/job-agent.mjs) side work as a side session
 //                                          (side-<id>, model default opus) in a terminal tab
 //                                          with Remote Control, under a runner; prints the id:
 //                                          wait for its result with `risa job wait <id>` (its
@@ -115,7 +115,7 @@ import {
 import { constants } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.mjs";
+import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./dispatch/job-agent.mjs";
 import { parseAt, tick } from "./dispatch/job-tick.mjs";
 import { declare, live as liveWait, sameWatch, told } from "./dispatch/job-watch-rules.mjs";
 const require = createRequire(import.meta.url);
@@ -1010,7 +1010,7 @@ const stoppedRecord = (r, signal) => ({
 /**
  * `stop`: TERM to the runner (which passes it to the job's group), KILL to the group
  * after the grace; a lost job's group is signalled here (a lost agent job's side session stopped,
- * job-agent.mjs stopLostAgent) and its record written. A wait
+ * dispatch/job-agent.mjs stopLostAgent) and its record written. A wait
  * goes through `stopWatch`. HOOKS.afterSignal runs once after the first signal (tests).
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
  * @param {{ afterSignal?: () => void }} [hooks]
