@@ -243,7 +243,9 @@ function fillsFromFinder(pipelines: Stage[][], depth: number): boolean {
   return pipelines.some((pipeline) =>
     pipeline.some((stage, index) => {
       const first = commandWords(stage)[0] ?? "";
-      const assigns = stage.words.some((w) => /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=.*\u0000/.test(w));
+      const assigns = stage.words.some(
+        (w) => /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/.test(w) && w.includes(PLACEHOLDER),
+      );
       if ((assigns || READERS.has(first)) && stage.subs.some((s) => finds(s, depth + 1))) return true;
       return (
         READERS.has(first) &&
