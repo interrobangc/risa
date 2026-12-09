@@ -1,7 +1,7 @@
 // The orchestrator's prompt for a lander topic (fix-lander slice 9, PRD _The orchestrator's
 // part_): the flag read from `prd show` puts the four-case block before the wave bullets; a
 // marker on this machine with no flag read puts the hold in their place; neither leaves the
-// prompt as before (the sample project's golden holds that, with no backlog to read). Each
+// prompt as before (the other prompt tests check that, with no backlog to read). Each
 // case runs prompt.sh in a throwaway repo on the sample project, with a fake backlog that
 // answers `prd show` from FAKE_PRD_SHOW (flags, comma-separated, or "fail").
 import { mkdirSync, realpathSync, rmSync } from "node:fs";

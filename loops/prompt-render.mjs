@@ -1,5 +1,5 @@
 // Every prompt kind and flag (prompt.sh and its parts in prompts/), rendered on a
-// project config into one text: what the sample's prompt golden holds. A throwaway
+// project config into one text. A throwaway
 // repo on the config (sample-project/repo.mjs's makeRepo), with the plans the cases read,
 // runs each case and the outputs are joined, each under its `===== <args> (exit n)`
 // line. A render is the prompt alone: stdout. What a case writes to stderr (a usage
@@ -16,9 +16,9 @@
 //     (prompts/shared.sh's section, through RISA_PROMPT_SECTIONS; RISA-2879), so a
 //     test checks a prompt's structure, never its wording
 //
-// Its users are tests, all on the sample project: prompt-golden.test.mjs (against its
-// golden) and the prompt tests that check a kind's text or sections (role-prompts,
-// coordinator-prompt, prompt-rules, backlog-report-prompt, help-named).
+// Its users are tests, all on the sample project: the prompt tests that check a kind's
+// text or sections (role-prompts, coordinator-prompt, prompt-rules, backlog-report-prompt,
+// inbox-prompt, help-named).
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
