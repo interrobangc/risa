@@ -183,6 +183,7 @@ import {
 } from "./sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./coordinator.mjs";
 import { launchInFlight } from "./headless.mjs";
+import { isHeadless } from "./sessions/slice-session.ts";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -474,10 +475,10 @@ function addressFacts(main, own, env) {
   const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
   const ended = (/** @type {string} */ name) => {
     const r = records.find((x) => x.name === name && !x.live);
-    // slice-session.ts isHeadless: a record session.sh --headless wrote.
-    const headless = r?.record?.headless === true || r?.record?.headless === "true";
     const m = /^slice-(.+)-(\d+)$/.exec(name);
-    return r && headless && m ? `${toolCmd.prd} slice ${r.record.topic || m[1]} ${m[2]} --restart` : null;
+    return r && isHeadless(r.record) && m
+      ? `${toolCmd.prd} slice ${r.record.topic || m[1]} ${m[2]} --restart`
+      : null;
   };
   const topics = () => {
     const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
