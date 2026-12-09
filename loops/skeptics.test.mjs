@@ -104,6 +104,26 @@ describe("the store", () => {
     expect(listRecords(dir, { topic: "other" })).toEqual([]);
   });
 
+  it("refuses an unlisted or missing slice on a code blocker only (RISA-2878)", () => {
+    const finding = (level, slice) => ({ level, where: "loops/a.mjs:3", what: "x", slice });
+    const code = (verdict, findings) =>
+      recordVerdict(dir, {
+        kind: "code",
+        verdict,
+        why: "x",
+        topic: "t",
+        tip: TIP,
+        round: 1,
+        findings,
+        slices: [3, 4],
+      });
+    const others = [finding("follow-up", 9), finding("test-pruning", 9)];
+    expect(code("go", others).findings).toEqual(others);
+    expect(() => code("blockers", [finding("blocker", 9)])).toThrow(SkepticError);
+    expect(() => code("blockers", [finding("blocker")])).toThrow(SkepticError);
+    expect(listRecords(dir)).toHaveLength(1);
+  });
+
   it("never repeats an id", () => {
     const ids = Array.from({ length: 12 }, () => plan().id);
     expect(new Set(ids).size).toBe(12);
