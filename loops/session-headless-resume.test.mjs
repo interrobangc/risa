@@ -22,8 +22,8 @@ const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPTS = {
   roots: [
     "sessions/sessions.mjs",
-    "session-names.mjs",
-    "captain.mjs",
+    "sessions/session-names.mjs",
+    "sessions/captain.mjs",
     "host.mjs",
     "machine.mjs",
     "config.mjs",

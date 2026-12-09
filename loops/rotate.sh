@@ -129,7 +129,7 @@ refuse() {
 # session.sh's draw will; the draw itself is session.sh's, unchanged.
 shown() {
   local d
-  d=$(node "$bin/session-names.mjs" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
+  d=$(node "$bin/sessions/session-names.mjs" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
   [[ -z $d || $d == *$'\n'* ]] || printf ' as "%s" on Remote Control' "$d"
 }
 # record_remote NAME → the Remote Control name NAME's record keeps, or "".
@@ -339,7 +339,7 @@ if [[ -n $self ]]; then
       title=""
       if [[ $self_name == backlog ]]; then
         # The main backlog session's next one is a new captain (captain.mjs): its Remote Control name and tab title.
-        title=$(node "$bin/captain.mjs" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
+        title=$(node "$bin/sessions/captain.mjs" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
         line+=" --captain $title"
       fi
       # rotate-into.sh's Remote Control name: the captain drawn for the main one, else the record's.

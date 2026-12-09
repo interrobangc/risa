@@ -37,9 +37,9 @@ const ROOTS = [
   "config.mjs",
   "sessions/sessions.mjs",
   "host.mjs",
-  "captain.mjs",
+  "sessions/captain.mjs",
   "machine.mjs",
-  "session-names.mjs",
+  "sessions/session-names.mjs",
 ].map((f) => `loops/${f}`);
 const EXTRA = ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash

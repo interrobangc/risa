@@ -34,7 +34,7 @@ import { copyLoops } from "./test-loops-files.mjs";
 const PLAN_P = "repo/.loops/plan-p";
 const RELEASE = "home/.risa/releases/v9.9.9";
 /** @type {[string, string]} */
-const RAN_CAPTAIN = ["captain.mjs", "repo"];
+const RAN_CAPTAIN = ["sessions/captain.mjs", "repo"];
 /** @type {[string, string]} */
 const RAN_BACKLOG_PROMPT = ["prompt.sh", "repo"];
 /** @type {[string, string]} */
@@ -115,7 +115,7 @@ function stubTool(/** @type {string} */ tool) {
   put("prompt.sh", PROMPT);
   put("open-session.sh", START);
   put("session.sh", START);
-  put("captain.mjs", CAPTAIN);
+  put("sessions/captain.mjs", CAPTAIN);
   put("sessions/planner-model.ts", PLANNER);
 }
 
@@ -353,7 +353,7 @@ const PLAN = [
     want: {
       code: 0,
       launch: ["session", "repo", "backlog", "opus"],
-      ran: [["captain.mjs", "repo/.loops/t"], RAN_BACKLOG_PROMPT],
+      ran: [["sessions/captain.mjs", "repo/.loops/t"], RAN_BACKLOG_PROMPT],
     },
     args: ["plan"],
     at: "wt",

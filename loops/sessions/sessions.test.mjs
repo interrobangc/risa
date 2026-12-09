@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config.mjs";
 import { namesOf } from "../flavor.mjs";
-import { displayName } from "../session-names.mjs";
+import { displayName } from "./session-names.mjs";
 import {
   ancestorClaude,
   claimPending,
@@ -431,8 +431,8 @@ beforeAll(() => {
     roots: [
       "sessions/sessions.mjs",
       "message-pickup.mjs",
-      "session-names.mjs",
-      "captain.mjs",
+      "sessions/session-names.mjs",
+      "sessions/captain.mjs",
       "host.mjs",
       "machine.mjs",
       "config.mjs",

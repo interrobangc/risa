@@ -266,7 +266,7 @@ if [[ $kind == backlog ]]; then
   model=$(field "$before" model) remote=$(field "$before" remote)
   if [[ $name == backlog ]]; then
     # A new session, a new captain; with none drawn, Remote Control backlog rather than no session.
-    remote=${captain:-$(node "$bin/captain.mjs" next 2>/dev/null || echo backlog)}
+    remote=${captain:-$(node "$bin/sessions/captain.mjs" next 2>/dev/null || echo backlog)}
   fi
   # The prompt names the captain (prompts/backlog.sh); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote

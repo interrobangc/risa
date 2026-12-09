@@ -31,8 +31,8 @@ import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { isMain } from "../is-main.mjs";
 import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "../context.mjs";
 import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
-import { machineFlavor } from "../captain.mjs";
-import { sessionLabel } from "../session-names.mjs";
+import { machineFlavor } from "./captain.mjs";
+import { sessionLabel } from "./session-names.mjs";
 import { defaultDir, isLive, processOf, readRecords } from "./sessions.mjs";
 
 const USAGE = "usage: risa activity [--json] [--session <name>]";

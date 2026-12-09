@@ -448,7 +448,7 @@ if [[ -n $remote ]]; then
   # Past its bound the plain qualified name stands, with no persona (RISA-1963).
   rc=0
   bounded session-names "it goes by $remote ($project_name), with no persona" \
-    node "$bin/session-names.mjs" start "$name" "$kind" "$remote" "$project_name" "$role" || rc=$?
+    node "$bin/sessions/session-names.mjs" start "$name" "$kind" "$remote" "$project_name" "$role" || rc=$?
   case $rc in
     0) named=$bounded_out ;;
     124) named="$remote ($project_name)" ;;

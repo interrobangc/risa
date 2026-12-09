@@ -16,7 +16,7 @@
 //     with a coordinator live (`line`: the `message` to the project telling it), else, and
 //     for the coordinator's own wait, `to-user` (`line`: the question the tender asks). A
 //     new waitingAt is a new key.
-import { COORDINATOR } from "../coordinator-live.mjs";
+import { COORDINATOR } from "./coordinator-live.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 
