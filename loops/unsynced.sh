@@ -55,11 +55,11 @@ unsynced_clear() {
 # be linted, else empty, and the fifth `N first` when the merge takes N Markdown
 # files both sides changed (dev-brought's sharedMarkdown), else empty. Read fields
 # past the third with cut: `read` collapses an empty field between tabs. It goes ahead only on `answered && drift && !refusal`; empty or unreadable output from
-# dev-brought.mjs is a refusal. The tool's path is resolved because its main guard
+# landing/dev-brought.ts is a refusal. The tool's path is resolved because its main guard
 # compares it with import.meta.url, which has symlinks resolved.
 unsynced_verdict() {
   local tool out
-  tool="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/dev-brought.mjs"
+  tool="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/landing/dev-brought.ts"
   out=$(node "$tool" --repo "$main" --dev "$1" --tip "$2" 2>/dev/null) || out=""
   node -e '
     let v = null;

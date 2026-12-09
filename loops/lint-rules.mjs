@@ -466,7 +466,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/cost-unpriced.test.mjs",
     "loops/cost.test.mjs",
     "loops/landing/cross.test.mjs",
-    "loops/dev-brought.test.mjs",
+    "loops/landing/dev-brought.test.mjs",
     "loops/dev-sync.test.mjs",
     "loops/disk.test.mjs",
     "loops/dispatch-code.test.mjs",

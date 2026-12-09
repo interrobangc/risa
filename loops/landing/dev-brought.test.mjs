@@ -1,4 +1,4 @@
-// What dev brought since the last sync (dev-brought.mjs), over throwaway repositories,
+// What dev brought since the last sync (dev-brought.ts), over throwaway repositories,
 // with the sample project's check plan rules, its command line on the fixture project's
 // (a project's own risky kinds: scripts/project/check-plan-rules.test.mjs).
 import { execFileSync, spawnSync } from "node:child_process";
@@ -13,11 +13,11 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { checkPlanFor } from "./check-plan.mjs";
-import { loadConfig } from "./config.mjs";
-import { devBrought as brought } from "./dev-brought.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { checkPlanFor } from "../check-plan.mjs";
+import { loadConfig } from "../config.mjs";
+import { devBrought as brought } from "./dev-brought.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG });
 // The sample, with CI's two lists named.
@@ -360,9 +360,9 @@ describe("a risky rule that says unsynced: lint", () => {
 
 describe("the command line", () => {
   // On the fixture project's config and rules, never the checkout's.
-  const env = { ...process.env, RISA_CONFIG: join(HERE, "fixture-project/risa.json") };
+  const env = { ...process.env, RISA_CONFIG: join(HERE, "../fixture-project/risa.json") };
   const cli = (...args) =>
-    spawnSync(process.execPath, [join(HERE, "dev-brought.mjs"), ...args], { encoding: "utf8", env });
+    spawnSync(process.execPath, [join(HERE, "dev-brought.ts"), ...args], { encoding: "utf8", env });
 
   it("prints the verdict as JSON and exits 0, a refusal included", () => {
     on("branch");

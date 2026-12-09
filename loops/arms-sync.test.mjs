@@ -4,7 +4,7 @@
 // branch, and the trunk and branch histories the case's outcome needs, every commit on its own
 // fixed date); the two must give the same. Nothing sync runs is a stub: the bash library and the
 // unsynced-merge script, the plan-files module (backlog/plan-sync.mjs, on a temp bare store), the
-// changelog rebuild (sync-changelog.mjs), what dev brought (dev-brought.mjs) and the types relink
+// changelog rebuild (sync-changelog.mjs), what dev brought (landing/dev-brought.ts) and the types relink
 // (types-link.mjs) run as they are; only the notice board is silenced. Each case checks what it
 // did, as data: the exit code, where the worktree's branch went (its tip before, the trunk's tip,
 // or a new commit, its parents and subject), the worktree's status and the files it wrote (the
@@ -75,7 +75,7 @@ function installTool(/** @type {string} */ dir) {
       "loops/machine.mjs",
       "loops/config.mjs",
       "loops/host.mjs",
-      "loops/dev-brought.mjs",
+      "loops/landing/dev-brought.ts",
       "loops/sync-changelog.mjs",
       "loops/types-link.mjs",
     ],
@@ -83,7 +83,7 @@ function installTool(/** @type {string} */ dir) {
   });
   copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.mjs"] });
   // What the check plan imports from ci/ (what dev brought reads the plan's rules).
-  for (const rel of underDir(reachable(["loops/dev-brought.mjs"]), join(ROOT, "ci"))) {
+  for (const rel of underDir(reachable(["loops/landing/dev-brought.ts"]), join(ROOT, "ci"))) {
     mkdirSync(dirname(join(dir, "ci", rel)), { recursive: true });
     copyFileSync(join(ROOT, "ci", rel), join(dir, "ci", rel));
   }
