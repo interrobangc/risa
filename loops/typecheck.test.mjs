@@ -48,7 +48,7 @@ describe("judgeStrict", () => {
   it("fails a strict error in a listed context's .ts file, naming it", () => {
     expect(judgeStrict(errs("loops/a/x.ts"), ["a"], ctx, ["a", "b"])).toEqual({
       failing: ["loops/a/x.ts"],
-      unmarked: [],
+      unmarked: ["b"],
       unknown: [],
     });
   });
@@ -57,7 +57,7 @@ describe("judgeStrict", () => {
     expect(judgeStrict(errs("loops/a/x.mjs"), ["a"], ctx, ["a"]).failing).toEqual([]);
     expect(judgeStrict(errs("loops/b/y.ts"), ["a"], ctx, ["a", "b"])).toEqual({
       failing: [],
-      unmarked: [],
+      unmarked: ["a"],
       unknown: [],
     });
   });
