@@ -39,6 +39,7 @@ describe("needs-you mark at filing", () => {
     expect(needsUser(q(dir, { for: "tender" }))).toBe(false);
     const decided = q(dir, {
       chose: "a",
+      recommended: null,
       defaults: false,
       skeptic: { id: "s1", verdict: "decide", why: "clear" },
     });
