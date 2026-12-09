@@ -20,6 +20,8 @@ export const PRD_SH = "loops/prd.sh";
 export const ROUTE_FILES = [
   "loops/routes.ts",
   "loops/route.ts",
+  // what bin/risa runs (ddd-shell-tools-6b)
+  "loops/commands/launch.ts",
   // the front door, the facts it reads and the map of converted commands (ddd-command-router-1-2)
   "loops/cli.ts",
   "loops/here.ts",

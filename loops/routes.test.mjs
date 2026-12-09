@@ -1,8 +1,9 @@
 // The route table and its lookup (RISA-1902): the table held to this checkout's
-// loops/prd.sh and bin/risa, read as text (every case label has an entry, and bin/risa's
-// exceptions are named and are its only command words), the lookup's pure part, the record as
-// bash's `read` splits it, and the lookup run as a command; the ts entries held to the map
-// of their functions (loops/commands.ts), and `help`, the first, run end to end.
+// loops/prd.sh, bin/risa and loops/commands/launch.ts, read as text (every case label has
+// an entry, and the exceptions bin/risa and the launch decide are named and are their only
+// command words), the lookup's pure part, the record as bash's `read` splits it, and the
+// lookup run as a command; the ts entries held to the map of their functions
+// (loops/commands.ts), and `help`, the first, run end to end.
 import {
   chmodSync,
   copyFileSync,
@@ -29,6 +30,7 @@ import { NAME_ORDER, usage as usageText } from "./usage.ts";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PRD = readFileSync(join(ROOT, "loops/prd.sh"), "utf8");
 const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");
+const LAUNCH = readFileSync(join(ROOT, "loops/commands/launch.ts"), "utf8");
 
 /**
  * bin/risa's lines that are not routes of the table: a word with no arguments for one
@@ -56,12 +58,18 @@ function caseLabels() {
   return labels;
 }
 
-/** bin/risa's chain: each `${1:-} == <word>` test, and whether its line reads more arguments. */
+/**
+ * bin/risa's chain and the launch's (loops/commands/launch.ts): each `${1:-} == <word>` and
+ * `args[0] === "<word>"` test, and whether its line reads more arguments.
+ */
 function chainWords() {
   const out = [];
   for (const line of BIN.split("\n"))
     for (const m of line.matchAll(/\$\{1:-\} == ([^\s\]]+)/g))
       out.push({ word: m[1], args: /\$\{[2-9*@]|\$[*@2-9]/.test(line) });
+  for (const line of LAUNCH.split("\n"))
+    for (const m of line.matchAll(/args\[0\] === "([^"]+)"/g))
+      out.push({ word: m[1], args: /args\[[1-9]\]|args\.slice\(/.test(line) });
   return out;
 }
 
@@ -359,13 +367,20 @@ describe("bin/risa's start (RISA-2585)", () => {
     // itself, so the front door asks it its version once (here.ts nodeDir); a real node
     // on PATH is known without. Before: the pin, the lookup, prd.sh's and the front door's
     // `node -v` too.
-    expect(pass.starts).toEqual(["route.ts", "cli.ts", "-v", "message.mjs"]);
+    expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.mjs"]);
     const front = f.risa("report", "a", "b");
     expect(JSON.parse(front.stdout)).toEqual(["loops/report.mjs", "a", "b"]);
-    expect(front.starts).toEqual(["route.ts", "report.mjs"]);
+    expect(front.starts).toEqual(["launch.ts", "report.mjs"]);
     const help = f.risa("--help");
     expect(help.status).toBe(0);
-    expect(help.starts).toEqual(["route.ts", "cli.ts"]);
+    expect(help.starts).toEqual(["launch.ts", "cli.ts"]);
+  });
+
+  it("passes an argument holding a space and a newline to the command intact (RISA-1939)", () => {
+    const f = startFixture();
+    const r = f.risa("report", "a b\nc", "");
+    expect(r.stderr).toBe("");
+    expect(JSON.parse(r.stdout)).toEqual(["loops/report.mjs", "a b\nc", ""]);
   });
 
   it("fails open on a broken pin check, saying so in one line", () => {

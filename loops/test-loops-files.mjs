@@ -8,7 +8,8 @@
 //   from the repo root) through relative imports, the same walk as backlogFiles
 //   (reachable), plus opts.extra: the files no import reaches that a fixture names
 //   itself (shell scripts, JSON, a module a command spawns). An extra naming prd.sh
-//   brings the front door (cli.ts) it starts and what that imports (RISA-1902). A file
+//   brings the front door (cli.ts) it starts, the launch bin/risa runs (commands/launch.ts)
+//   and what they import (RISA-1902, RISA-1939). A file
 //   in a subfolder keeps its path (dispatch/base.ts); one under node_modules never counts.
 //   A shell script in the set is followed too (RISA-2875): a module it runs or a script it
 //   sources by a loops/ path (`node "$(dirname "$0")/sessions/slice-redo.ts"`,
@@ -52,8 +53,11 @@ export const SESSION_SH = {
   extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
-/** The front door prd.sh starts on every command; its imports (the lookup, the table, the help text) follow. */
-const PRD_SH_ROOTS = ["loops/cli.ts"];
+/**
+ * The front door prd.sh starts on every command, and the launch bin/risa runs first (RISA-1939);
+ * their imports (the lookup, the table, the help text) follow.
+ */
+const PRD_SH_ROOTS = ["loops/cli.ts", "loops/commands/launch.ts"];
 
 /**
  * Whether a fixture copying loops/ by listing it keeps NAME: a non-test module

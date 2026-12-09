@@ -1,5 +1,5 @@
 // land.sh on an unsynced tip, the worktree's state: restored after a refusal or an
-// interrupt, a merge a killed landing left, a lease, dirty or missing (land-unsynced-fixture.mjs).
+// interrupt, a merge a killed landing left, a lease, dirty or missing (test-support/land-unsynced-fixture.mjs).
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +21,7 @@ import {
   leftover,
   syncIt,
   useUnsyncedRepo,
-} from "./land-unsynced-fixture.mjs";
+} from "./test-support/land-unsynced-fixture.mjs";
 
 useUnsyncedRepo();
 
