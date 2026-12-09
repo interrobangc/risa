@@ -284,6 +284,7 @@
         "loops/recover-fixture.mjs",
         "loops/rotate-fixture.mjs",
         "loops/test-support/second-repo-gh.sh",
+        "loops/test-support/start-lines.ts",
         "loops/test-backlog-files.mjs",
         "loops/test-db.mjs",
         "loops/test-env.mjs",
