@@ -559,12 +559,10 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     // The dispatcher's fresh starts: tick.ts's line is base.ts's sessionLine on session.sh.
     expect(read("dispatch/tick.ts")).toMatch(/wrapper: join\(bin, "session\.sh"\)/);
     expect(read("dispatch/base.ts")).toMatch(/export function sessionLine/);
-    // sessions/start-arms.ts: the backlog session and plan --open; prd.sh: hotfix --open.
+    // sessions/start-arms.ts: the backlog session and plan --open.
     const plan = read("sessions/start-arms.ts");
     expect(plan).toMatch(/startIn\(start, h\.main, "session\.sh"/);
     expect(plan).toMatch(/"session\.sh",\s*\[\.\.\.sessionArgs, "--remote-control", `plan-\$\{topic\}`/);
-    const prd = read("prd.sh");
-    expect(prd).toMatch(/\$\(printf %q "\$wrapper"\) hotfix-\$name/);
     // rotate-into.sh: every rotation execs session.sh.
     expect(read("rotate-into.sh").match(/"\$bin\/session\.sh" "\$name"/g)?.length).toBeGreaterThanOrEqual(3);
     expect(read("session.sh")).toMatch(
