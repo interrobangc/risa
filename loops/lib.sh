@@ -995,7 +995,7 @@ trunk_drift() {
 # trunk_lists BRANCH [REF] → CI's two lists that dev (or REF) changed since
 # BRANCH last merged it and BRANCH itself didn't, or only took a copy of dev's
 # (trunk_list_taken) older than dev's own: what `sync` brings in. A list both sides
-# changed is shared, so dev-brought.mjs refuses and sync merges instead.
+# changed is shared, so landing/dev-brought.ts refuses and sync merges instead.
 trunk_lists() {
   local base f ref=${2:-$trunk}
   base=$(git -C "$main" merge-base "$1" "$ref") || return 0
