@@ -273,7 +273,7 @@ describe("reports retire with their topic", () => {
         env: { ...env, ...KNOBS, RISA_ASKS_DIR: asks },
         encoding: "utf8",
       });
-      expect(JSON.parse(out)).toEqual({ expired: ["a1", "a3"], archived: [] });
+      expect(JSON.parse(out)).toEqual({ expired: ["a1", "a3"], archived: [], marked: [] });
       expect(askFile("a2").doneAt).toBeNull();
       expect(askFile("a4").doneAt).toBeNull();
       expect(askFile("a5").doneAt).toBeNull();
