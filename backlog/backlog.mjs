@@ -190,6 +190,10 @@
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
 //   backlog prd set <topic> flags=… after=… hot=… notes=…   comma-separated; — clears
+//                                            hot=context:<name> claims a whole context of the repo's
+//                                            context map, its folder and listed modules (RISA-1908);
+//                                            an unknown name is refused; --json rows add hotPaths, the
+//                                            claims as paths, worked out when listed, never stored
 //   backlog prd set <topic> flags+=hold | flags-=hold   adds or removes flags, keeping the others
 //   backlog prd set <topic> flags+=hold why="<reason>"   a hold with its reason and today's date
 //                                            (list prints it under the row); clearing the hold clears it
@@ -223,6 +227,7 @@ import {
   toolCmd,
 } from "../loops/config.mjs";
 import { quarantineCheckHook } from "../loops/hooks.mjs";
+import { MAP_PATH, hotPrefixes, loadMapOrNull, unknownAreas } from "../loops/context-map.mjs";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
@@ -1882,6 +1887,27 @@ function refuseFiling(preamble, items) {
   }
 }
 
+/** The repo's context map (context-map.mjs), read once when first asked; null with none (RISA-1908). */
+let contextMap;
+const repoMap = () => (contextMap === undefined ? (contextMap = loadMapOrNull(mainCheckout)) : contextMap);
+
+/**
+ * Refuses PAIRS' hot= claims naming a context the repo's map doesn't define (RISA-1908),
+ * before anything is written.
+ * @param {string[]} pairs
+ */
+function refuseUnknownAreas(pairs) {
+  const hot = pairs.filter((p) => p.startsWith("hot=")).flatMap((p) => reg.parseList(p.slice(4)));
+  if (!hot.some((h) => h.startsWith("context:"))) return;
+  const map = repoMap();
+  const bad = unknownAreas(hot, map);
+  if (!bad.length) return;
+  const names = map ? `its contexts: ${map.contexts.map((c) => c.name).join(", ")}` : "this repo has none";
+  throw new fmt.BacklogError(
+    `hot=${bad.join(",")}: ${bad.length === 1 ? "names a context" : "name contexts"} ${MAP_PATH} doesn't define (${names})`,
+  );
+}
+
 /** One locked write of the registry: `edit` gets the rows and returns the new ones. */
 function writeRegistry(tool, text, edit) {
   write(tool, { ids: [], text }, (b) => {
@@ -1911,6 +1937,8 @@ function prd(pos, opts) {
         ...r,
         // A row written before RISA-2806 may still hold a path no topic holds: left out.
         hot: liveHot(r.hot),
+        // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
+        hotPaths: liveHot(hotPrefixes(r.hot, r.hot.some((h) => h.startsWith("context:")) ? repoMap() : null)),
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
         waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
@@ -1968,6 +1996,7 @@ function prd(pos, opts) {
     }
     case "add": {
       const p = position(opts, { last: true });
+      refuseUnknownAreas(pairs);
       writeRegistry("prd add", `prd add ${topic}`, (rows) =>
         reg.addRow(rows, topic, pairs, p, { today: today(), archived: archivedRows().map((r) => r.topic) }),
       );
@@ -2025,6 +2054,7 @@ function prd(pos, opts) {
     }
     case "set":
       if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd set <topic> key=value…`);
+      refuseUnknownAreas(pairs);
       write("prd set", { ids: [], text: `prd set ${topic}: ${pairs.join(", ")}` }, (b) => {
         const rows = reg.rowsOf(b.preamble);
         const next = reg.updateRow(rows, topic, pairs, { today: today() });

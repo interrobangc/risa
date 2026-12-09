@@ -8,11 +8,15 @@ import {
   MAP_PATH,
   contextOf,
   draftMap,
+  hotPrefixes,
   loadMap,
+  loadMapOrNull,
   mapProblems,
   moduleFiles,
   routeContextProblems,
+  unknownAreas,
 } from "./context-map.mjs";
+import { hotCollision } from "./dispatch/dispatch-pick.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 /** Git in REPO through a process group of its own; a failure throws. */
@@ -177,5 +181,53 @@ describe("loadMap", () => {
     expect(() => loadMap(root)).toThrow(ContextMapError);
     write(root, { [MAP_PATH]: JSON.stringify({ contexts: [{ name: "a", modules: "loops/a.mjs" }] }) });
     expect(() => loadMap(root)).toThrow(ContextMapError);
+  });
+});
+
+describe("a context claimed as hot (RISA-1908)", () => {
+  const map = mapOf({
+    landing: ["loops/land.mjs", "release/"],
+    store: ["backlog/", "loops/landing/odd.mjs"],
+  });
+
+  it("expands a claim to the context's folder and listed modules, keeping a path as written", () => {
+    expect(hotPrefixes(["context:landing", "docs/x.md"], map).sort()).toEqual(
+      ["docs/x.md", "loops/land.mjs", "loops/landing/", "release/"].sort(),
+    );
+  });
+
+  it("over-claims a module another context lists in the claimed context's folder", () => {
+    const paths = hotPrefixes(["context:landing"], map);
+    expect(hotCollision(paths, ["loops/landing/odd.mjs"])).toBe("loops/landing/odd.mjs");
+    expect(hotCollision(hotPrefixes(["context:store"], map), ["loops/landing/odd.mjs"])).toBe(
+      "loops/landing/odd.mjs",
+    );
+  });
+
+  it("names an unknown context, which expands to nothing", () => {
+    expect(unknownAreas(["context:gone", "context:store", "loops/a.mjs"], map)).toEqual(["context:gone"]);
+    expect(hotPrefixes(["context:gone", "loops/a.mjs"], map)).toEqual(["loops/a.mjs"]);
+  });
+
+  it("names every claim with no map, and keeps only the paths", () => {
+    expect(unknownAreas(["context:store", "loops/a.mjs", "context:landing"], null)).toEqual([
+      "context:store",
+      "context:landing",
+    ]);
+    expect(hotPrefixes(["context:store", "loops/a.mjs"], null)).toEqual(["loops/a.mjs"]);
+  });
+
+  it("makes two rows claiming one context collide", () => {
+    const a = hotPrefixes(["context:landing"], map);
+    const b = hotPrefixes(["docs/y.md", "context:landing"], map);
+    expect(hotCollision(a, b)).not.toBeNull();
+    expect(hotCollision(a, ["backlog/x.mjs"])).toBeNull();
+  });
+
+  it("reads no map from a repo that has none", () => {
+    const root = testTempDir("risa-context-map-");
+    expect(loadMapOrNull(root)).toBeNull();
+    write(root, { [MAP_PATH]: JSON.stringify(mapOf({ a: [] })) });
+    expect(loadMapOrNull(root)?.contexts[0].name).toBe("a");
   });
 });

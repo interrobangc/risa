@@ -151,6 +151,65 @@ export function contextOf(map, path) {
   return best;
 }
 
+/** A hot-list entry claiming a whole context: `context:<name>` (RISA-1908). */
+const CONTEXT_CLAIM = "context:";
+
+/** The context a hot-list entry claims, or undefined for a path. @param {string} entry */
+const claimedContext = (entry) =>
+  entry.startsWith(CONTEXT_CLAIM) ? entry.slice(CONTEXT_CLAIM.length) : undefined;
+
+/**
+ * The map in ROOT, or null when the repo has no map (a project other than Risa); a map
+ * that's there but broken still throws ContextMapError.
+ * @param {string} root
+ * @returns {ContextMap | null}
+ */
+export function loadMapOrNull(root) {
+  if (!existsSync(join(root, MAP_PATH))) return null;
+  return loadMap(root);
+}
+
+/**
+ * A row's hot list as path prefixes (RISA-1908): each `context:<name>` the map defines
+ * becomes its own folder (contextFolder) and its listed modules, the rest kept as written.
+ * An unknown name, or any claim with a null map, gives nothing. A module another context
+ * lists stays under its folder's prefix too: an over-claim, the safe direction. Pure.
+ * @param {string[]} hot
+ * @param {ContextMap | null} map
+ * @returns {string[]}
+ */
+export function hotPrefixes(hot, map) {
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const entry of hot) {
+    const name = claimedContext(entry);
+    if (name === undefined) {
+      out.add(entry);
+      continue;
+    }
+    const c = map?.contexts.find((x) => x.name === name);
+    if (!c) continue;
+    out.add(contextFolder(c.name));
+    for (const m of c.modules) out.add(m);
+  }
+  return [...out];
+}
+
+/**
+ * The `context:<name>` entries of HOT whose name the map doesn't define: all of them
+ * with a null map. Pure.
+ * @param {string[]} hot
+ * @param {ContextMap | null} map
+ * @returns {string[]}
+ */
+export function unknownAreas(hot, map) {
+  const defined = new Set(map?.contexts.map((c) => c.name) ?? []);
+  return hot.filter((e) => {
+    const name = claimedContext(e);
+    return name !== undefined && !defined.has(name);
+  });
+}
+
 /**
  * The routes naming a context the map doesn't define (RISA-2444), a line each.
  * @param {ContextMap} map
