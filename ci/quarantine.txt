@@ -21,3 +21,4 @@ loops/dispatch/dispatch-stuck-tick.test.mjs	the stuck tick a tick gap resets the
 loops/rotate-into.test.mjs	rotate-into.sh carries the record's model over, and passes opus when none was recorded (RISA-1109)	RISA-2858
 loops/dispatch.test.mjs	the load gate and the rules through a tick starts a fixes topic at the wave minimum: 3 by default, RISA_FIXES_MIN, or --wave-min over both (RISA-1658)	RISA-2897
 loops/sessions/tend.test.mjs	tend through prd.sh --stop-stuck takes a stuck dispatcher that is already a zombie for stopped (RISA-2295)	RISA-2968
+release/ship-queue-hold.test.mjs	the ship's merge-back holds its place waits when a hot entry passes it before the push, then merges again and pushes once	RISA-2978
