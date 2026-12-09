@@ -8,19 +8,19 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck follow-ups, pickup, hourly `tidy`; asks tidy retires done topics', landed reports; `--pause --until RISA-n` lifts on release.
+- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics', landed reports; `--pause --until RISA-n` lifts on release.
 - **Draft rows:** never start or get a finish ask; `plan` again.
-- **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a newer release changed.
+- **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator a newer release's prompt changed.
 - **Asks waits:** hub notices (60 s); files poll.
 - **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to coordinator (hub).
 - **Fixes lanes:** 3 waiting (`RISA_FIXES_MIN`), cap - 1 lanes, `fixes-urgent` first (lone: `hotfix-urgent-<n>`; `--wave-go --by --why`: a wave); idle end.
-- **Stuck watch:** one ask per stuck orchestrator: quiet 30m, unhandled action, notice unread 10 min.
+- **Stuck watch:** one ask per stuck orchestrator: quiet 30m, unhandled action, notice unread 10m.
 - **Fleet,** home: answers, ranks, budget, claims shape picks; starts claim/offer; inbox keeper per machine. Away: claimed lanes rotate/reopen/resume; offers.
-- **A start's account:** most headroom; dry: moves. **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); a gone unmarked pid: crashed.
+- **A start's account:** most headroom. **Stop mark:** `--stop`/`--restart` set `stopped` (`.dispatch.json`); a gone unmarked pid: crashed.
 
 ## The route table
 
-`loops/routes.ts`: each command's kind, help, gone, notice. `prd.sh` hands off to `cli.ts`: `pass` execs, `ts` to `commands.ts` (`arms*.ts`, `sessions/*-arm*.ts`; `arms-checkout.ts` runs lib.sh; `arms-record.ts` pins). No `bash` command is left. `--help`/`-h` before `--`: help, exit 0, no config; `risa --help`: short list.
+`loops/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `cli.ts`; Node < 24: exit 1 (bin/risa retries); `--no-pin`: no pin. `cli.ts`: `pass` execs, `ts` to `commands.ts` (`arms*.ts`, `sessions/*-arm*.ts`; `arms-checkout.ts` runs lib.sh; `arms-record.ts` pins). No `bash` command is left. `--help`/`-h` before `--`: help, exit 0, no config.
 
 ## The load gate
 
@@ -32,9 +32,7 @@ A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` startin
 
 **Starts:** a tab runs a launcher (`.launch` → `.ran`); confirmed (live 60 s) in 3 min, one retry, else failed.
 
-**`{{prd}} activity --json`**: state, jobs, `userAt`.
-
-**`{{prd}} cost --items`**: spend per landed item by day, kind, lane-hour, fix hour, topic, churn.
+**`{{prd}} activity --json`**: state, jobs, `userAt`. **`{{prd}} cost --items`**: spend per landed item (day, kind, lane-hour, topic, churn).
 
 ### Allowed commands
 
