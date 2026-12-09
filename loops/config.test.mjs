@@ -80,6 +80,16 @@ describe("the loader", () => {
     for (const p of paths) expect(existsSync(join(root, p)), p).toBe(true);
   });
 
+  it("loads a config naming the retired prompt golden, dropping it with one stderr line (RISA-2879)", () => {
+    const file = join(tmp, "golden.json");
+    writeFileSync(file, JSON.stringify(changed((c) => (c.paths.promptGolden = "tools/prompt-golden.txt"))));
+    const r = cli(["check"], { RISA_CONFIG: file });
+    expect(r.status).toBe(0);
+    expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    expect(r.stderr).toContain("paths.promptGolden");
+    expect(cli(["get", "paths.promptGolden"], { RISA_CONFIG: file }).status).toBe(1);
+  });
+
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
     expect(configPath({})).toBe(join(ROOT, CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");

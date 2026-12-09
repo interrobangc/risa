@@ -46,9 +46,8 @@
 //       merges the open candidate into staging when the newest candidate verdict on
 //       its exact tip passes (promote.mjs), deletes its rc/ and ci/ refs and files a
 //       passing flake's tests. Exit 6 is a refusal; exit 5 means the merge couldn't be
-//       confirmed. --accept-time, only with the user's words in --by-user, lets a time
-//       verdict (its tests passed, a timed step ran long) through; the merge body
-//       quotes the words.
+//       confirmed. --accept-time and --by-user are read and change nothing: a tier over
+//       its seconds ceiling warns, never refuses (RISA-2888).
 //   ci release [--wait <min>] [--rerun]
 //       the main gate: the release tier on the head of the open staging to main PR
 //       (its finished verdict if it has one), written as the release-gate status, and

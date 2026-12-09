@@ -232,6 +232,22 @@ describe("the pure part", () => {
       expect(handOverGo(next, "fixes-urgent", LONE)).toBeNull();
     });
 
+    it("closes a standing one under a dispatcher pause, unless its items are claimed (RISA-2859)", () => {
+      const paused = { at: "2027-01-15T08:00:00Z", why: "usage limit" };
+      const rows = [fx({ waiting: 4 }), row("other")];
+      const facts = { rows, worktrees: wts, caps };
+      // Runnable with a free lane: rotates unpaused, closes paused, the reason carrying the pause's why.
+      expect(standingClose(facts, "fx")).toBeNull();
+      const why = standingClose(facts, "fx", { paused });
+      expect(why).toEqual(expect.any(String));
+      expect(why).toContain(paused.why);
+      expect(standingClose(facts, "fx", { paused: null })).toBeNull();
+      // Its claimed items are a wave in flight: no close.
+      expect(standingClose(facts, "fx", { paused, claimed: ["RISA-9"] })).toBeNull();
+      // A non-standing topic: never.
+      expect(standingClose(facts, "other", { paused })).toBeNull();
+    });
+
     it("rotates one with a runnable item, as now", () => {
       expect(close([fx({ waiting: 3 }), row("other")])).toBeNull();
       expect(close([fx({ waiting: 3 }), row("other", { state: "hold" })])).toBeNull();

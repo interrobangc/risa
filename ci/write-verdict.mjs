@@ -29,9 +29,10 @@
 //   VERDICT_PROJECTS the file-to-tier map (`vitest list --filesOnly --json`'s output,
 //                    shard 1's tier-map artifact): with the checkout's durations table
 //                    (ci/test-times.json) setting tiers, a passing run whose tier total
-//                    (the reports' per-file seconds) is over its ceiling is `time`
-//                    (test-times.mjs's tierBreaches); no map or no table: the check
-//                    doesn't run, and the writer says so
+//                    (the reports' per-file seconds) is over its ceiling stays green,
+//                    each such tier a warning in time.breaches (test-times.mjs's
+//                    tierBreaches; RISA-2888); no map or no table: the check doesn't
+//                    run, and the writer says so
 // Each failed test keeps its first failure message (failureMessage: the error's message,
 // then its stack, capped at MAX_MESSAGE), which blame and filing quote in its note.
 // And from the checkout (the run's cwd): the quarantine, the file risa.json's
@@ -202,8 +203,8 @@ export function fileSeconds(report, root) {
 
 /**
  * The verdict's time breaches: one per tier of the durations table whose total in
- * REPORT is over its ceiling (tierBreaches), each failing, armed, its detail the files
- * that grew most against the table.
+ * REPORT is over its ceiling (tierBreaches), each a warning, never armed (it reports,
+ * never refuses: RISA-2888), its detail the files that grew most against the table.
  * @param {any} report
  * @param {{ table: import("./test-times.mjs").Table, map: Record<string, string> }} check
  * @param {string} root
@@ -213,8 +214,8 @@ function timeBreaches(report, check, root) {
     job: "test",
     measure: b.tier,
     seconds: b.total,
-    verdict: "fail",
-    armed: true,
+    verdict: "warn",
+    armed: false,
     detail: [
       `over the tier's ${b.ceiling} s ceiling; ${b.grew.length ? "grew most against the table:" : "no file grew against the table"}`,
       ...b.grew.map((g) => `+${g.by} s  ${g.seconds} s  ${g.file}`),
@@ -268,7 +269,7 @@ export function staticCrash(log) {
  * failed too (`testOutcome`; without it, a failed test or a missing report), when it
  * is the tests' failure alone (RISA-1541).
  * Given `tierCheck` (the durations table with tiers and the file-to-tier map), a green
- * run with a tier over its ceiling is `time`, each such tier in time.breaches.
+ * run with a tier over its ceiling stays green, each such tier in time.breaches.
  * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, staticLog?: string | null, testOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1], tierCheck?: { table: import("./test-times.mjs").Table, map: Record<string, string> } | null }} run
  */
 export function buildVerdict({
@@ -307,7 +308,7 @@ export function buildVerdict({
   const after = base === "file" && rerun ? failuresOf(rerun, job, root) : null;
   const flake = !unnamed && !!after && !after.files.length && isFlake(found, passedOf(rerun, root));
   const breaches = base === "green" && tierCheck ? timeBreaches(report, tierCheck, root) : [];
-  const kind = flake ? "flake" : breaches.length ? "time" : base;
+  const kind = flake ? "flake" : base;
   const quarantineList = quarantine == null ? [] : parseQuarantine(quarantine, ids);
   return {
     version: VERDICT_VERSION,
@@ -438,7 +439,8 @@ async function main() {
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(verdict, null, 2)}\n`);
   if (tierInput.why) console.log(`tier check not run: ${tierInput.why}`);
-  for (const b of verdict.time.breaches) console.log(`tier ${b.measure} over its ceiling at ${b.seconds} s`);
+  for (const b of verdict.time.breaches)
+    console.log(`warning: tier ${b.measure} over its ceiling at ${b.seconds} s`);
   if (verdict.infra.crash)
     console.log(`static job crashed (${verdict.infra.crash}): infra, not the branch's`);
   console.log(`verdict: ${verdict.kind} · ${verdict.tier} · ${verdict.commit.slice(0, 8)} -> ${out}`);

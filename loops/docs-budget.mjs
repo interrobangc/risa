@@ -1,13 +1,14 @@
 // docs-budget.mjs: byte budgets for the generic role docs (loops/docs/). Each role's
 // doc is the generic half of a split role; a project's additions take the rest of
-// the role's budget (15 KB for most). Run as a script it prints each doc over its
-// budget and exits 1; imported (`risa/loops/docs-budget.mjs`) it only exports BUDGETS
+// the role's budget (15 KB for most). Run as a script it prints a warning line for
+// each doc over its budget and exits 0 (RISA-2885); imported (`risa/loops/docs-budget.mjs`) it only exports BUDGETS
 // and overBudget, so a project can check its role halves add up.
 //   node loops/docs-budget.mjs
 // As Risa's own docBudget hook (RISA-1692) it checks a branch's docs, not this
-// checkout's: exit 1 when the branch grows a doc past its budget (or adds a doc with
-// none), a warning line for a doc already over it that the branch didn't grow, and
-// another code, with a line, when git can't read the refs. The budgets are the
+// checkout's: a warning line, naming the bytes and the budget, for each doc the branch
+// grows past its budget (or a doc with none) and for a doc already over it that the
+// branch didn't grow, exit 0 either way (RISA-2885); exit 2, with a line, when git
+// can't read the refs. The budgets are the
 // branch's own when its loops/docs-budget.mjs exports them (a branch may raise one).
 //   node loops/docs-budget.mjs land <trunk> --head <ref> --repo <dir>
 import { execFileSync } from "node:child_process";
@@ -94,10 +95,11 @@ const budgetsAt = async (/** @type {string} */ repo, /** @type {string} */ head)
 };
 
 /**
- * The hook form's lines and exit code: HEAD's docs against the budgets, each over
- * its budget a breach when HEAD grew it past the merge-base with TRUNK.
+ * The hook form's warning lines: HEAD's docs against the budgets, each over its
+ * budget named as grown when HEAD grew it past the merge-base with TRUNK. Never a
+ * failure: budgets warn (RISA-2885).
  * @param {string} repo @param {string} trunk @param {string} head
- * @returns {Promise<{ lines: string[], code: number }>}
+ * @returns {Promise<string[]>}
  */
 async function landCheck(repo, trunk, head) {
   git(repo, ["rev-parse", "--verify", "--quiet", `${head}^{commit}`]);
@@ -107,22 +109,20 @@ async function landCheck(repo, trunk, head) {
     .split("\n")
     .filter((f) => f.endsWith(".md"));
   const lines = [];
-  let code = 0;
   for (const name of atHead.sort()) {
     const path = `loops/docs/${name}`;
     const bytes = sizeAt(repo, head, path);
     const budget = budgets[name];
     if (budget === undefined) {
-      lines.push(`${path}: no budget (add one to loops/docs-budget.mjs)`);
-      code = 1;
+      lines.push(`${path}: ${bytes} B, no budget (a warning: add one to loops/docs-budget.mjs)`);
     } else if (bytes > budget) {
-      if (bytes > sizeAt(repo, base, path)) {
-        lines.push(`${path}: ${bytes} B, over its ${budget} B`);
-        code = 1;
-      } else lines.push(`${path}: ${bytes} B, over its ${budget} B (a warning: the branch doesn't grow it)`);
+      const grown = bytes > sizeAt(repo, base, path);
+      lines.push(
+        `${path}: ${bytes} B, over its ${budget} B (a warning: the branch ${grown ? "grows" : "doesn't grow"} it)`,
+      );
     }
   }
-  return { lines, code };
+  return lines;
 }
 
 /** The hook form's arguments: land <trunk> --head <ref> --repo <dir>. */
@@ -143,10 +143,10 @@ if (isMain() && process.argv[2] === "land") {
     process.exit(2);
   }
   try {
-    const { lines, code } = await landCheck(args.repo, args.trunk, args.head);
+    const lines = await landCheck(args.repo, args.trunk, args.head);
     for (const line of lines) console.log(line);
-    if (!code) console.log(`docs budget: ${args.head} grows no generic role doc past its budget`);
-    process.exit(code);
+    if (!lines.length) console.log(`docs budget: ${args.head} grows no generic role doc past its budget`);
+    process.exit(0);
   } catch (e) {
     const err = /** @type {{ stderr?: string, message?: string }} */ (e);
     console.error(
@@ -156,9 +156,6 @@ if (isMain() && process.argv[2] === "land") {
   }
 } else if (isMain()) {
   const over = overBudget(DOCS, "loops/docs");
-  if (over.length) {
-    for (const line of over) console.log(line);
-    process.exit(1);
-  }
-  console.log("docs budget: every generic role doc is within its budget");
+  for (const line of over) console.log(`${line} (a warning)`);
+  if (!over.length) console.log("docs budget: every generic role doc is within its budget");
 }

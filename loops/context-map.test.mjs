@@ -67,6 +67,27 @@ describe("contextOf", () => {
   });
 });
 
+describe("a context's own folder (RISA-2881)", () => {
+  const map = mapOf({ dispatch: ["loops/x.mjs"], landing: ["loops/dispatch/odd.mjs"], store: ["backlog/"] });
+
+  it("maps a new file in loops/<context>/ with no entry, an exact listing elsewhere winning", () => {
+    expect(contextOf(map, "loops/dispatch/new.mjs")).toBe("dispatch");
+    expect(contextOf(map, "loops/dispatch/deep/new.ts")).toBe("dispatch");
+    expect(contextOf(map, "loops/dispatch/odd.mjs")).toBe("landing");
+    expect(contextOf(map, "loops/nocontext/y.mjs")).toBeUndefined();
+  });
+
+  it("leaves a module outside any context folder with no entry unmapped", () => {
+    const files = ["loops/x.mjs", "loops/dispatch/new.mjs", "loops/dispatch/odd.mjs", "loops/loose.mjs"];
+    expect(mapProblems(map, files, { folders: ["backlog/"] })).toEqual({
+      unmapped: ["loops/loose.mjs"],
+      twice: [],
+      missing: [],
+      unknownContext: [],
+    });
+  });
+});
+
 describe("mapProblems", () => {
   it("names an unmapped module, one listed twice, a listed path that's gone and an undefined context", () => {
     const map = mapOf({

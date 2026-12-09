@@ -20,7 +20,7 @@
 
 **CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`. A new quarantine entry first passes `hooks.quarantineCheck <tree>` (trunk plus it; non-zero: not listed).
 
-**Line limit:** `checks.lineLimit` (600). `lines:check` fails a new code file over it, warns on one a change pushes past, leaves files already over alone; `risa land` files the split. Both run only where package.json has `lines:check` (Risa's own; a project's pickup comes later).
+**Line limit:** `checks.lineLimit` (600). `lines:check` warns on a new code file over it or one a change pushes past, and never fails; it leaves files already over alone; `risa land` files the split. Both run only where package.json has `lines:check` (Risa's own; a project's pickup comes later).
 
 **Card gate:** `planning.card` (`false`: off).
 

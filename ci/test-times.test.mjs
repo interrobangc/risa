@@ -141,12 +141,12 @@ describe("readReports and mergeTimes", () => {
 });
 
 describe("refresh", () => {
-  it("writes the table, then exits 3 when a file is over the ceiling", () => {
+  it("writes the table, then warns and exits 0 when a file is over the ceiling", () => {
     const root = repo(["src/a.test.mjs", "src/b.test.mjs"], { ceiling: 120, files: { "src/b.test.mjs": 4 } });
     const dir = testTempDir("test-times-from-");
     put(dir, { "reports/vitest-1.json": vitestReport({ "src/a.test.mjs": 130 }) });
     const m = machine(root, []);
-    expect(main(["refresh", "--from", dir], m.deps)).toBe(3);
+    expect(main(["refresh", "--from", dir], m.deps)).toBe(0);
     expect(JSON.parse(readFileSync(join(root, "ci/test-times.json"), "utf8"))).toEqual({
       ceiling: 120,
       files: { "src/a.test.mjs": 130, "src/b.test.mjs": 4 },
@@ -166,13 +166,13 @@ describe("refresh", () => {
     expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
   });
 
-  it("--check reports a file over the ceiling with exit 3 and leaves the table byte for byte", () => {
+  it("--check reports a file over the ceiling with exit 0 and leaves the table byte for byte", () => {
     const root = repo(["src/a.test.mjs"], { ceiling: 120, files: { "src/a.test.mjs": 4 } });
     const before = readFileSync(join(root, "ci/test-times.json"), "utf8");
     const dir = testTempDir("test-times-from-");
     put(dir, { "reports/vitest-1.json": vitestReport({ "src/a.test.mjs": 200 }) });
     const m = machine(root, []);
-    expect(main(["refresh", "--from", dir, "--check"], m.deps)).toBe(3);
+    expect(main(["refresh", "--from", dir, "--check"], m.deps)).toBe(0);
     expect(m.lines.join("\n")).toContain("200s  src/a.test.mjs");
     expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
   });
@@ -323,7 +323,7 @@ describe("tiers", () => {
     expect(tierBreaches({ ceiling: 120, files }, MAP, times)).toEqual([]);
   });
 
-  it("refresh ratchets the tiers through the injected vitest list, and --check on a tier over its ceiling exits 3 and writes nothing", () => {
+  it("refresh ratchets the tiers through the injected vitest list, and --check on a tier over its ceiling warns, exits 0 and writes nothing", () => {
     const table = {
       ceiling: 120,
       files: { "src/a.test.mjs": 10, "src/b.test.mjs": 10 },
@@ -348,7 +348,7 @@ describe("tiers", () => {
     const slow = testTempDir("test-times-from-");
     put(slow, { "reports/vitest-1.json": vitestReport({ "src/b.test.mjs": 90 }) });
     const over = machine(root, []);
-    expect(main(["refresh", "--from", slow, "--check"], { ...over.deps, vitest: () => list(root) })).toBe(3);
+    expect(main(["refresh", "--from", slow, "--check"], { ...over.deps, vitest: () => list(root) })).toBe(0);
     expect(over.lines.join("\n")).toContain("src/b.test.mjs");
     expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
   });

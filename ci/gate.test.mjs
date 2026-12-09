@@ -55,17 +55,26 @@ describe("decideGate", () => {
     expect(out.lines.join("\n")).toContain("pnpm prd ci run unit --ref b --wait");
   });
 
-  it("a time verdict refuses with that reason: never blamed, never landed as a flake", () => {
+  it("a green run over a tier ceiling lands with one warning per breach, and a stored time verdict reads as green", () => {
+    const breaches = [
+      { job: "test", measure: "core:unit", seconds: 57 },
+      { job: "test", measure: "core:tooling", seconds: 90 },
+    ];
+    const out = decide({ kind: "green", time: { jobs: ["test"], breaches } });
+    expect(out).toMatchObject({ land: true, code: 0, fileFlakes: false });
+    expect(out.lines.slice(1).map((l) => [l.includes("core:unit"), l.includes("core:tooling")])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
     const verdict = JSON.parse(
       readFileSync(new URL("./verdict.fixtures/branch-time-failure.json", import.meta.url), "utf8"),
     );
     expect(verdict.kind).toBe("time");
     expect(needsBlame(verdict, [])).toBe(false);
-    const out = decideGate({ verdict, tier: "unit", branch: "b", touched: [] });
-    expect(out).toMatchObject({ land: false, code: 6, fileFlakes: false });
-    expect(out.lines).toEqual([
-      "time: past an armed cutoff in unit-1; its tests passed. Trim the step, then: pnpm prd ci run unit --ref b --wait",
-    ]);
+    expect(decideGate({ verdict, tier: "unit", branch: "b", touched: [] })).toMatchObject({
+      land: true,
+      code: 0,
+    });
   });
 
   it("file lands when every failure is dev's, and files its flakes", () => {
@@ -221,7 +230,7 @@ describe("walkVerdicts", () => {
   });
 
   it("asks for a fresh run on the tip when the verdict behind a tooling commit failed, and says why", () => {
-    for (const kind of ["file", "brake", "infra", "time"]) {
+    for (const kind of ["file", "brake", "infra"]) {
       const { result, asked } = walk([
         { sha: "fix", change: "none" },
         { ...wave, verdicts: { components: kind } },

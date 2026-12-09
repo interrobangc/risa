@@ -157,18 +157,21 @@ export const heldSlices = (planText: string) =>
  * Call it only after a landing: no slice in flight, not mid-wave, nothing but docs past the
  * branch's last landing (rotate.sh checks those).
  * @param facts the dispatcher's (dispatch.mjs's gather)
- * @param more `claimed`: the ids of its items in-progress under its prd/ branch
+ * @param more `claimed`: the ids of its items in-progress under its prd/ branch;
+ *   `paused`: the dispatcher's pause (its state's `paused`), when paused
  */
 export function standingClose(
   facts: PickFacts,
   topic: string,
-  { claimed = [] }: { claimed?: string[] } = {},
+  { claimed = [], paused = null }: { claimed?: string[]; paused?: { why?: string } | null } = {},
 ): string | null {
   const rows = facts.rows ?? [];
   const row = rows.find((r) => r.topic === topic);
   if (!row?.flags?.includes("standing")) return null;
   // A wave's items are in-progress once claimed (not counted as waiting): until they land, it isn't idle.
   if (claimed.length) return null;
+  // Paused, the dispatcher starts nothing: a fresh session would hold the lane idle (RISA-2859).
+  if (paused) return `${PAUSED_WHY} (${paused.why || "by hand"})`;
   const waiting = row.waiting ?? 0;
   if (!waiting) return "no waiting items";
   // One urgent item left and no go: a hotfix takes it at the next tick, not a one-item wave.
@@ -229,6 +232,9 @@ export function standingClose(
     ? `${cuttableOf(row)} waiting${cuttableOf(row) < waiting ? ` (${waiting - cuttableOf(row)} more a feature)` : ""}, under the wave minimum of ${caps.fixesMin ?? DEFAULT_CAPS.fixesMin}`
     : null;
 }
+
+/** standingClose's reason, before the pause's why, when the dispatcher is paused. */
+export const PAUSED_WHY = "the dispatcher is paused";
 
 /** standingClose's reason when the urgent topic has one item left. */
 export const LONE_URGENT_WHY = "one urgent item left: it goes to a hotfix";
@@ -398,10 +404,11 @@ if (isMain(import.meta.url)) {
       const claimed = claimedItems(more[0] ?? "", arg ?? "");
       if (claimed.length) process.exit(1);
       import("../dispatch.mjs")
-        .then(({ gather, pathsOf }) => {
+        .then(async ({ gather, pathsOf }) => {
           const p = pathsOf(more[0] ?? "");
           const { facts } = gather(p);
-          const why = standingClose(facts, arg ?? "", { claimed });
+          const { readState } = await import("../dispatch/state.ts");
+          const why = standingClose(facts, arg ?? "", { claimed, paused: readState(p.state).paused });
           // A rotation below the wave minimum, or on the urgent topic's one item, is its go's
           // one wave: spent, and logged with who and why.
           const spend = handOverGo(facts, arg ?? "", why);
