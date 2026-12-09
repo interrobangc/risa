@@ -2,7 +2,7 @@
 // pattern (RISA-2850). macOS pkill reads every word after the pattern as another pattern,
 // so `pkill -f "<x>" -n -U 501` matched every session on the machine. Refused: `pkill` or
 // `killall` as a command word, and `kill` fed by `pgrep` or `ps` (through `$(…)`,
-// backticks or `| xargs kill`). Plain `pgrep` and `kill <pid>` pass. The context hook
+// backticks or `| xargs kill`). A heredoc body is data and is skipped. Plain `pgrep` and `kill <pid>` pass. The context hook
 // (context.mjs runHook) runs it as its own process on each PreToolUse Bash call and denies
 // what it refuses: no module a project runs from node_modules may reach a .ts file.
 //
@@ -41,13 +41,21 @@ const VALUE_FLAGS = new Set(["-n", "-I", "-P", "-L", "-s", "-E", "-d", "-J", "-R
 
 const PLACEHOLDER = "\u0000";
 
-/** The index of the `)` closing the `(` before START in S, or S's length. */
+/** The index of the `)` closing the `(` before START in S, or S's length (heredoc bodies skipped). */
 function closeParen(s: string, start: number): number {
   let depth = 1;
+  let heredocs: { delim: string; dash: boolean }[] = [];
   for (let i = start; i < s.length; i++) {
     const ch = s[i];
     if (ch === "\\") i++;
-    else if (ch === "'") {
+    else if (ch === "<" && s[i + 1] === "<" && s[i + 2] !== "<") {
+      const doc = heredocWord(s, i + 2);
+      heredocs.push(doc);
+      i = doc.end - 1;
+    } else if (ch === "\n" && heredocs.length) {
+      for (const doc of heredocs) i = heredocEnd(s, i + 1, doc.delim, doc.dash);
+      heredocs = [];
+    } else if (ch === "'") {
       const end = s.indexOf("'", i + 1);
       i = end < 0 ? s.length : end;
     } else if (ch === "(") depth++;
@@ -65,6 +73,39 @@ function closeTick(s: string, start: number): number {
   return s.length;
 }
 
+/** The heredoc after the `<<` ending before START in S: its delimiter, whether `<<-` strips tabs, and the index past its word. */
+function heredocWord(s: string, start: number): { delim: string; dash: boolean; end: number } {
+  let i = start;
+  const dash = s[i] === "-";
+  if (dash) i++;
+  while (s[i] === " " || s[i] === "\t") i++;
+  let delim = "";
+  for (; i < s.length && !/[\s;|&<>()]/.test(s[i]); i++) {
+    const ch = s[i];
+    if (ch === "\\") delim += s[++i] ?? "";
+    else if (ch === "'" || ch === '"') {
+      const end = s.indexOf(ch, i + 1);
+      const stop = end < 0 ? s.length : end;
+      delim += s.slice(i + 1, stop);
+      i = stop;
+    } else delim += ch;
+  }
+  return { delim, dash, end: i };
+}
+
+/** The index of the newline ending the line that closes a heredoc on DELIM, its body starting at START in S, or S's length. */
+function heredocEnd(s: string, start: number, delim: string, dash: boolean): number {
+  let at = start;
+  while (at < s.length) {
+    const nl = s.indexOf("\n", at);
+    const stop = nl < 0 ? s.length : nl;
+    const line = s.slice(at, stop);
+    if ((dash ? line.replace(/^\t+/, "") : line) === delim) return stop;
+    at = stop + 1;
+  }
+  return s.length;
+}
+
 /** COMMAND as pipelines (each a list of stages), split at `;`, `&&`, `||`, `&` and newlines. */
 function parse(command: string): Stage[][] {
   const pipelines: Stage[][] = [];
@@ -73,6 +114,8 @@ function parse(command: string): Stage[][] {
   let word = "";
   let inWord = false;
   let quote: "" | '"' = "";
+  /** The heredocs opened on this line, whose bodies (data, not commands) start after its newline. */
+  let heredocs: { delim: string; dash: boolean }[] = [];
   const endWord = () => {
     if (inWord) stage.words.push(word);
     word = "";
@@ -95,6 +138,11 @@ function parse(command: string): Stage[][] {
       word += next ?? "";
       inWord = true;
       i++;
+    } else if (ch === "<" && next === "<" && command[i + 2] !== "<") {
+      endWord();
+      const doc = heredocWord(command, i + 2);
+      heredocs.push(doc);
+      i = doc.end - 1;
     } else if ((ch === "$" || ch === "<" || ch === ">") && next === "(") {
       const end = closeParen(command, i + 2);
       stage.subs.push(command.slice(i + 2, end));
@@ -129,9 +177,12 @@ function parse(command: string): Stage[][] {
     } else if (ch === "|" && next !== "|") endStage();
     else if (ch === ";" || ch === "\n" || (ch === "|" && next === "|") || (ch === "&" && next === "&")) {
       endPipeline();
-      if (ch !== ";" && ch !== "\n") i++;
+      if (ch === "\n") {
+        for (const doc of heredocs) i = heredocEnd(command, i + 1, doc.delim, doc.dash);
+        heredocs = [];
+      } else if (ch !== ";") i++;
     } else if (ch === "&" && next !== ">" && command[i - 1] !== ">") endPipeline();
-    else if (ch === " " || ch === "\t" || ch === "{" || ch === "}") endWord();
+    else if (ch === " " || ch === "\t") endWord();
     else {
       word += ch;
       inWord = true;
@@ -148,7 +199,11 @@ function commandWords(stage: Stage): string[] {
   const out: string[] = [];
   let i = 0;
   const words = stage.words;
-  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i++;
+  while (
+    i < words.length &&
+    (words[i] === "{" || words[i] === "}" || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))
+  )
+    i++;
   while (i < words.length) {
     const name = base(words[i]);
     out.push(name);
