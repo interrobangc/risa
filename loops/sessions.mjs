@@ -648,6 +648,40 @@ export function releasePending(
   }
 }
 
+/**
+ * A headless session NAME's settings file (headless.mjs launch): in `.headless/` under DIR, not
+ * beside the records, which every *.json there is taken for. Written before `claude --bg`, its
+ * env block carrying the launch's id (RISA_SESSION_ID, the record's launchId).
+ */
+export const headlessSettingsFile = (/** @type {string} */ dir, /** @type {string} */ name) => {
+  if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
+  return join(dir, ".headless", `${name}.settings.json`);
+};
+
+/**
+ * Whether the headless launch LAUNCHID of NAME is still in flight (RISA-3063): its session may
+ * already run while its record isn't written yet (session.sh writes it only once headless.mjs
+ * has seen the agents row). True while a live wrapper holds NAME's start claim (pendingPid)
+ * and NAME's settings file carries LAUNCHID: the session's own launch, never a later one's.
+ */
+export function launchInFlight(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {string} */ launchId,
+  procOf = processOf,
+  now = Date.now(),
+) {
+  if (!launchId || pendingPid(dir, name, procOf, now) === null) return false;
+  try {
+    return (
+      JSON.parse(readFileSync(headlessSettingsFile(dir, name), "utf8"))?.env?.RISA_SESSION_ID === launchId
+    );
+  } catch {
+    // fallback: no settings file, or one not yet whole, is no launch of LAUNCHID in flight.
+    return false;
+  }
+}
+
 /** Every record in DIR, by name. */
 export function readRecords(/** @type {string} */ dir) {
   if (!existsSync(dir)) return [];
