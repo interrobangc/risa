@@ -15,13 +15,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { branchKinds } from "./config.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { topicFolders } from "./cost.mjs";
-import { folderTrusted, hasConversation, projectFolder } from "./host.mjs";
-import { loadMachineConfig } from "./machine.mjs";
-import { testTempDir } from "./test-temp.mjs";
-import { migratePlan, runSteps } from "./workspace-steps.mjs";
+import { branchKinds } from "../config.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { topicFolders } from "../cost.mjs";
+import { folderTrusted, hasConversation, projectFolder } from "../host.mjs";
+import { loadMachineConfig } from "../machine.mjs";
+import { testTempDir } from "../test-temp.mjs";
+import { migratePlan, runSteps } from "./workspace-steps.ts";
 
 const write = (/** @type {string} */ file, /** @type {unknown} */ value) => {
   mkdirSync(join(file, ".."), { recursive: true });
