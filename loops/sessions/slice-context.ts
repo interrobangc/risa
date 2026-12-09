@@ -17,8 +17,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
-import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "../context.mjs";
-import { recordHeartbeat, sessionPidFor } from "../heartbeat.mjs";
+import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.mjs";
+import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { claudeInput } from "../host.mjs";
 import { isHeadless } from "./headless.mjs";
 import { readRecord } from "./sessions.mjs";
@@ -95,7 +95,7 @@ if (isMain(import.meta.url)) {
     }
     process.exit(0);
   }
-  const r = spawnSync(process.execPath, [new URL("../context.mjs", import.meta.url).pathname, ...args], {
+  const r = spawnSync(process.execPath, [new URL("./context.mjs", import.meta.url).pathname, ...args], {
     stdio: "inherit",
   });
   process.exit(r.status ?? 1);

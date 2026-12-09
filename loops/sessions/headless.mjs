@@ -435,7 +435,7 @@ function launch(
     ...process.env,
     RISA_SESSION_NAME: name,
     RISA_SESSIONS_DIR: dir,
-    RISA_CONTEXT_HOOK: join(HERE, "..", "context.mjs"),
+    RISA_CONTEXT_HOOK: join(HERE, "context.mjs"),
     RISA_CONTEXT_LINK: contextLink(join(HERE, ".."), process.env.PATH),
     RISA_SESSION_ID: launchId,
   };

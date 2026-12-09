@@ -22,7 +22,7 @@ import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messa
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CONTEXT = join(HERE, "context.mjs");
+const CONTEXT = join(HERE, "sessions", "context.mjs");
 const CLI = join(HERE, "message.mjs");
 const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test

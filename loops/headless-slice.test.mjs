@@ -66,7 +66,7 @@ const env = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "slice-T-2",
   RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
   RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
 };
 const handoffHook = (/** @type {any} */ entry) =>
@@ -93,7 +93,7 @@ describe("settingsFor a slice", () => {
   it("gives a prd neither, and still refuses a backlog", () => {
     const s = settingsFor("prd", base, env);
     expect(s.hooks).toEqual(base.hooks);
-    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/context.mjs");
+    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.mjs");
     expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice, side and hotfix/);
   });
 });

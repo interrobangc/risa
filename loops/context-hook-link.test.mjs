@@ -12,15 +12,15 @@ import { runGroup, testTempDir } from "./test-temp.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const settings = (/** @type {string} */ f) => JSON.parse(readFileSync(join(HERE, f), "utf8"));
 
-/** A fake release under ROOT: bin/risa, loops/context-link.sh, and hooks that log their release. */
+/** A fake release under ROOT: bin/risa, loops/sessions/context-link.sh, and hooks that log their release. */
 function release(/** @type {string} */ root, /** @type {string} */ tag, /** @type {string} */ log) {
   const dir = join(root, "releases", tag);
   mkdirSync(join(dir, "bin"), { recursive: true });
   mkdirSync(join(dir, "loops"), { recursive: true });
   writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\n", { mode: 0o755 });
-  copyFileSync(join(HERE, "context-link.sh"), join(dir, "loops", "context-link.sh"));
   mkdirSync(join(dir, "loops", "sessions"), { recursive: true });
-  for (const f of ["context.mjs", "sessions/slice-context.ts", "usage.mjs"])
+  copyFileSync(join(HERE, "sessions", "context-link.sh"), join(dir, "loops", "sessions", "context-link.sh"));
+  for (const f of ["sessions/context.mjs", "sessions/slice-context.ts", "usage.mjs"])
     writeFileSync(
       join(dir, "loops", f),
       `import { appendFileSync, readFileSync } from "node:fs";\n` +
@@ -69,7 +69,7 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     // At session start the link names A, the release the session runs from.
     const start = contextLink(join(a, "loops"), `${join(root, "bin")}:/usr/bin:/bin`);
     expect(start).toBe(l);
-    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "context.mjs"), RISA_CONTEXT_LINK: start };
+    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "context.mjs"), RISA_CONTEXT_LINK: start };
     expect(run(hookCommand, env, '{"n":1}').status).toBe(0);
     link(root, b);
     expect(run(hookCommand, env, '{"n":2}').status).toBe(0);
@@ -78,8 +78,8 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     const slice = { ...env, RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "slice-context.ts") };
     expect(run(hookCommand, slice, '{"n":3}').status).toBe(0);
     expect(logOf(log)).toEqual([
-      'v0.5.4 context.mjs hook {"n":1}',
-      'v0.5.6 context.mjs hook {"n":2}',
+      'v0.5.4 sessions/context.mjs hook {"n":1}',
+      'v0.5.6 sessions/context.mjs hook {"n":2}',
       "v0.5.6 usage.mjs statusline {}",
       'v0.5.6 sessions/slice-context.ts hook {"n":3}',
     ]);
@@ -96,7 +96,7 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     const log = join(root, "log");
     const a = release(root, "v0.5.4", log);
     const b = release(root, "v0.5.6", log);
-    const hook = join(a, "loops", "context.mjs");
+    const hook = join(a, "loops", "sessions", "context.mjs");
     expect(run(hookCommand, { RISA_CONTEXT_HOOK: hook }).status).toBe(0);
     expect(run(hookCommand, { RISA_CONTEXT_HOOK: hook, RISA_CONTEXT_LINK: "" }).status).toBe(0);
     expect(run(hookCommand, { RISA_CONTEXT_HOOK: hook, RISA_CONTEXT_LINK: join(root, "gone") }).status).toBe(
@@ -108,10 +108,10 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
       0,
     );
     // A release without the hook's file.
-    rmSync(join(b, "loops", "context.mjs"));
+    rmSync(join(b, "loops", "sessions", "context.mjs"));
     const l = link(root, b);
     expect(run(hookCommand, { RISA_CONTEXT_HOOK: hook, RISA_CONTEXT_LINK: l }).status).toBe(0);
-    expect(logOf(log)).toEqual(Array(5).fill("v0.5.4 context.mjs hook {}"));
+    expect(logOf(log)).toEqual(Array(5).fill("v0.5.4 sessions/context.mjs hook {}"));
   });
 
   it("a broken target exits 0", () => {
@@ -119,16 +119,16 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     const log = join(root, "log");
     const a = release(root, "v0.5.4", log);
     const b = release(root, "v0.5.6", log);
-    writeFileSync(join(b, "loops", "context.mjs"), "throw new Error('broken');\n");
+    writeFileSync(join(b, "loops", "sessions", "context.mjs"), "throw new Error('broken');\n");
     const l = link(root, b);
-    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "context.mjs"), RISA_CONTEXT_LINK: l };
+    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "context.mjs"), RISA_CONTEXT_LINK: l };
     const r = run(hookCommand, env);
     expect(r.status).toBe(0);
     expect(r.stderr).toBe("");
     // A link to a release folder that's gone.
     rmSync(b, { recursive: true, force: true });
     expect(run(hookCommand, env).status).toBe(0);
-    expect(logOf(log)).toEqual(["v0.5.4 context.mjs hook {}"]);
+    expect(logOf(log)).toEqual(["v0.5.4 sessions/context.mjs hook {}"]);
   });
 });
 
@@ -138,10 +138,13 @@ describe("a hook under loops/sessions/ (RISA-2084)", () => {
     const dir = release(root, tag, join(root, "log"));
     if (sessions) {
       mkdirSync(join(dir, "loops", "sessions"), { recursive: true });
-      copyFileSync(join(dir, "loops", "context.mjs"), join(dir, "loops", "sessions", "x.ts"));
+      copyFileSync(join(dir, "loops", "sessions", "context.mjs"), join(dir, "loops", "sessions", "x.ts"));
       writeFileSync(
         join(dir, "loops", "sessions", "x.ts"),
-        readFileSync(join(dir, "loops", "context.mjs"), "utf8").replace("context.mjs", "sessions/x.ts"),
+        readFileSync(join(dir, "loops", "sessions", "context.mjs"), "utf8").replace(
+          "sessions/context.mjs",
+          "sessions/x.ts",
+        ),
       );
     }
     return dir;
@@ -171,7 +174,7 @@ describe("a hook under loops/sessions/ (RISA-2084)", () => {
     const root = testTempDir("hook-link-");
     const a = withHook(root, "v0.5.4");
     // Stand-ins that print what they were called with.
-    writeFileSync(join(a, "loops", "context-link.sh"), 'echo "link $*"\n');
+    writeFileSync(join(a, "loops", "sessions", "context-link.sh"), 'echo "link $*"\n');
     const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "x.ts") };
     for (const f of ["context-settings.json", "inbox-settings.json"]) {
       const s = settings(f);
@@ -190,8 +193,11 @@ describe("a hook under loops/sessions/ (RISA-2084)", () => {
 describe("the kill guard's failure reaches the session", () => {
   /** A copy of the context hook and its kill guard in REPO/loops; returns the hook. */
   const hookIn = (/** @type {string} */ repo) => {
-    copyLoops(repo, { roots: ["loops/context.mjs", "loops/kill-guard.ts"], extra: ["context-link.sh"] });
-    return join(repo, "loops", "context.mjs");
+    copyLoops(repo, {
+      roots: ["loops/sessions/context.mjs", "loops/kill-guard.ts"],
+      extra: ["sessions/context-link.sh"],
+    });
+    return join(repo, "loops", "sessions", "context.mjs");
   };
   const pre = JSON.stringify({
     hook_event_name: "PreToolUse",

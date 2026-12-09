@@ -603,7 +603,7 @@ describe("the commands", () => {
       });
     expect(run({}).stdout).toBe("");
     expect(files(dir)).toEqual([]);
-    const r = run({ RISA_CONTEXT_HOOK: join(HERE, "context.mjs") });
+    const r = run({ RISA_CONTEXT_HOOK: join(HERE, "sessions", "context.mjs") });
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("5h 5%\n");
     expect(files(dir)).toEqual(["prd-a.json"]);

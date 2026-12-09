@@ -67,7 +67,7 @@ const env = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "side-x-1",
   RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
   RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
   RISA_JOB_ID: "x-1",
 };
@@ -91,7 +91,7 @@ describe("settingsFor a side", () => {
     expect(s.env).toMatchObject({
       RISA_JOB_ID: "x-1",
       RISA_SESSION_NAME: "side-x-1",
-      RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+      RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
       RISA_SESSION_PID: "",
     });
     // The base itself is left as it was.

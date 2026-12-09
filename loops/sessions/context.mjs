@@ -101,19 +101,12 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "../is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
-import {
-  defaultDir,
-  isLive,
-  processOf,
-  processTable,
-  readRecord,
-  readRecords,
-} from "./sessions/sessions.mjs";
-import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
-import { age, tenderLive } from "./asks.mjs";
+import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../host.mjs";
+import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
+import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
+import { age, tenderLive } from "../asks.mjs";
 import {
   REPORT_MIN,
   backlogMailbox,
@@ -127,9 +120,9 @@ import {
   readConsoleKey,
   sessionMailbox,
   speakerOf,
-} from "./messages.mjs";
-import { machineFlavor } from "./sessions/captain.mjs";
-import { sessionLabel } from "./sessions/session-names.mjs";
+} from "../messages.mjs";
+import { machineFlavor } from "./captain.mjs";
+import { sessionLabel } from "./session-names.mjs";
 
 const require = createRequire(import.meta.url);
 /** This module's folder (loops/): the kill guard beside it. */
@@ -357,8 +350,8 @@ export function sideReminder(
   /** @type {string} */ id,
 ) {
   // Loaded only now: the hook runs on every tool call, and this message is rare.
-  /** @type {typeof import("./dispatch/job-agent.mjs")} */
-  const { failedLine } = require("./dispatch/job-agent.mjs");
+  /** @type {typeof import("../dispatch/job-agent.mjs")} */
+  const { failedLine } = require("../dispatch/job-agent.mjs");
   return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. A side job never rotates: stop now, starting no new step, and write your final message: its first line \`Job result: ${id}\`, its second line \`${failedLine(`past the context hard limit of ${kilo(hard)}`)}\`, then what is done, what is left and anything changed but not committed. That line fails the job; its starter decides what follows.`;
 }
 
@@ -784,10 +777,10 @@ const waitLines = (waits, now) =>
  * @param {string} main @param {NodeJS.ProcessEnv} env @returns {(m: any) => boolean}
  */
 function localWaitOf(main, env) {
-  /** @type {typeof import("./dispatch/job-watch-rules.mjs")} */
+  /** @type {typeof import("../dispatch/job-watch-rules.mjs")} */
   let rules;
   try {
-    rules = require("./dispatch/job-watch-rules.mjs");
+    rules = require("../dispatch/job-watch-rules.mjs");
   } catch {
     return noWait;
   }
@@ -962,10 +955,10 @@ const isMail = (/** @type {any} */ m) => typeof m?.id === "string" && typeof m?.
  * waiting), as slice-handoff.mjs is; a copy of the scripts without it has none.
  */
 function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */ now) {
-  /** @type {typeof import("./sessions/coordinator-live.mjs")} */
+  /** @type {typeof import("./coordinator-live.mjs")} */
   let mod;
   try {
-    mod = require("./sessions/coordinator-live.mjs");
+    mod = require("./coordinator-live.mjs");
   } catch {
     return false;
   }
@@ -1206,8 +1199,8 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
     // when first used, as account.mjs is: a copy of the scripts without it has none.
     if (input?.hook_event_name === "SubagentStop") {
-      /** @type {typeof import("./sessions/slice-handoff.mjs")} */
-      const { runSubagentHandoff } = require("./sessions/slice-handoff.mjs");
+      /** @type {typeof import("./slice-handoff.mjs")} */
+      const { runSubagentHandoff } = require("./slice-handoff.mjs");
       runSubagentHandoff(input, session, name, sessions, now);
     }
   } catch {
@@ -1256,7 +1249,7 @@ function killDenial(raw) {
   if (typeof command !== "string") return "";
   let why;
   try {
-    why = execFileSync(process.execPath, [join(HERE, "kill-guard.ts")], {
+    why = execFileSync(process.execPath, [join(HERE, "..", "kill-guard.ts")], {
       input: command,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
@@ -1363,7 +1356,7 @@ export function storeTopic(topic, env = process.env) {
       const { loadConfig } = await import(configMod);
       const { planHome } = await import(homeMod);
       process.stdout.write(planHome(loadConfig().config, topic, { fetch: false }));`;
-    const homeMod = join(here, "..", "backlog", "plan-home.mjs");
+    const homeMod = join(here, "..", "..", "backlog", "plan-home.mjs");
     const home = execFileSync(
       process.execPath,
       [
@@ -1372,7 +1365,7 @@ export function storeTopic(topic, env = process.env) {
         code,
         // The topic first: a module path there would run config.mjs's own command (isMain).
         topic,
-        join(here, "config.mjs"),
+        join(here, "..", "config.mjs"),
         homeMod,
       ],
       { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },
@@ -1406,10 +1399,10 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
   try {
     // Loaded when first used, as host.mjs does: a copy of the scripts without them (a
     // test's) has no accounts.
-    /** @type {typeof import("./account.mjs")} */
-    const { accountStatePath, currentAccountOf, handOffLine, readAccountState } = require("./account.mjs");
-    /** @type {typeof import("./machine.mjs")} */
-    const { accountsOf, loadMachineConfig } = require("./machine.mjs");
+    /** @type {typeof import("../account.mjs")} */
+    const { accountStatePath, currentAccountOf, handOffLine, readAccountState } = require("../account.mjs");
+    /** @type {typeof import("../machine.mjs")} */
+    const { accountsOf, loadMachineConfig } = require("../machine.mjs");
     const machine = loadMachineConfig({ env });
     const accounts = accountsOf(machine);
     // A record's own account (the lane's, RISA-1194) is the one it opens on, told once per

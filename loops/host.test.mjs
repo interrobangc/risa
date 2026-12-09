@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { agentTranscript } from "./context.mjs";
+import { agentTranscript } from "./sessions/context.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,

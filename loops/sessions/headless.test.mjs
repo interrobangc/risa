@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
-import { sessionPidFor } from "../heartbeat.mjs";
+import { sessionPidFor } from "./heartbeat.mjs";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { skepticAgents } from "../skeptic-agents.ts";
 import { BASE, scaledWait } from "../test-limits.mjs";
@@ -186,7 +186,7 @@ describe("settingsFor", () => {
     CLAUDE_CONFIG_DIR: "/acct/project",
     RISA_SESSION_NAME: "plan-T",
     RISA_SESSIONS_DIR: "/tmp/s",
-    RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+    RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
     RISA_SESSION_ID: SESSION_ID,
     RISA_SESSION_PID: "4242",
     RISA_FLEET_NOTE: "kept",
@@ -202,7 +202,7 @@ describe("settingsFor", () => {
       PATH: "/usr/bin:/bin",
       RISA_SESSION_NAME: "plan-T",
       RISA_SESSIONS_DIR: "/tmp/s",
-      RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+      RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
       RISA_SESSION_ID: SESSION_ID,
       RISA_SESSION_PID: "",
       RISA_FLEET_NOTE: "kept",
@@ -319,7 +319,7 @@ describe("session.sh --headless", () => {
       RISA_SESSION_ID: record().launchId,
       RISA_SESSION_PID: "",
       RISA_SESSIONS_DIR: sessions,
-      RISA_CONTEXT_HOOK: join(tool, "loops/context.mjs"),
+      RISA_CONTEXT_HOOK: join(tool, "loops/sessions/context.mjs"),
     });
     const rec = record();
     expect(rec).toMatchObject({

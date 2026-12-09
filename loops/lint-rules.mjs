@@ -456,7 +456,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/config-folder.test.mjs",
     "loops/config-rules.test.mjs",
     "loops/config.test.mjs",
-    "loops/context.test.mjs",
+    "loops/sessions/context.test.mjs",
     "loops/coordinator-prompt.test.mjs",
     "loops/coordinator-session.test.mjs",
     "loops/sessions/coordinator.test.mjs",

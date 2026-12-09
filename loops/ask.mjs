@@ -225,7 +225,7 @@ import {
   readRecord,
   readRecords,
 } from "./sessions/sessions.mjs";
-import { lastPrompt } from "./heartbeat.mjs";
+import { lastPrompt } from "./sessions/heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
 /** What `ask` prints under a queued ask's id (asks-queue.mjs). */
