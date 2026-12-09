@@ -96,7 +96,7 @@ const projectFiles = (repo: string): string[] =>
     maxBuffer: 64 * 1024 * 1024,
   })
     .split("\0")
-    .filter((file) => file && existsSync(join(repo, file)));
+    .filter((file: string) => file && existsSync(join(repo, file)));
 
 /**
  * Risa's file checks on the configured project REPO (CONFIG, valid): runtime dependencies,
@@ -135,7 +135,7 @@ export async function projectChecks(
 /** The project checks on the current directory's configured project. */
 const runProject = async (): Promise<number> => {
   const repo = process.cwd();
-  const { config } = loadConfigOrExit("rules check", { path: configIn(repo) ?? undefined });
+  const { config } = loadConfigOrExit("rules check", { path: configIn(repo) ?? undefined })!;
   const { failures, skipped } = await projectChecks(repo, config as ProjectConfig);
   for (const { check, why } of skipped) console.log(`${check}: skipped: ${why}`);
   for (const { check, path, why } of failures) console.log(`${check}: ${path}: ${why}`);
@@ -153,7 +153,7 @@ const runCheck = (): number => {
   // A tracked file deleted in the working tree is no test any more.
   const files = tracked
     .split("\0")
-    .filter((file) => file && !RISA_EXCEPTIONS.includes(file) && existsSync(join(repo, file)));
+    .filter((file: string) => file && !RISA_EXCEPTIONS.includes(file) && existsSync(join(repo, file)));
   const found = [
     ...runtimeDeps(JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as Package),
     ...testsBeside(repo, files),

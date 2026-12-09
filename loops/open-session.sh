@@ -13,7 +13,7 @@
 #                                      --session names the session it starts, to
 #                                      wait for as a named one's (hotfix --open's)
 #
-# open-session.mjs chooses the command, started through session.sh so it is
+# sessions/open-session.ts chooses the command, started through session.sh so it is
 # recorded: `claude --continue --remote-control <session>` when the worktree has
 # a saved Claude conversation (and its record isn't marked rotating), else a
 # fresh session with the resume prompt (prompt.sh orchestrator <topic> --resume,
@@ -30,7 +30,7 @@
 # orchestrators on one worktree (RISA-2022).
 #
 # --carry-on (the dispatcher's resume after a usage limit) gives a continued prd or
-# plan session the carry-on prompt as its first message (open-session.mjs).
+# plan session the carry-on prompt as its first message (sessions/open-session.ts).
 #
 # It opens the command in a new iTerm2 tab, else a tmux window (the host layer, host.mjs) and
 # writes it to that tab as `exec`, so the tab closes when the session ends: in
@@ -42,7 +42,7 @@
 # prints the command instead, to paste into a terminal: the host layer says
 # where it looked.
 #
-# A headless record (RISA-438; open-session.mjs chooses): a live one is attached
+# A headless record (RISA-438; sessions/open-session.ts chooses): a live one is attached
 # to, its attach line (headless.mjs attach-line) opened in a tab like any other
 # command, or printed with --print. A dead one comes back headless in the calling
 # shell, with no tab, --print or not: resuming its conversation (session.sh
@@ -117,9 +117,9 @@ else
   [[ -z $wait_for ]] || die "open: --session goes with --command"
   dir=$loops/$name
   if [[ -d $dir ]]; then
-    choice=$(node "$bin/open-session.mjs" "$dir" ${carry[@]+"${carry[@]}"}) || exit 1
+    choice=$(node "$bin/sessions/open-session.ts" "$dir" ${carry[@]+"${carry[@]}"}) || exit 1
   else
-    choice=$(node "$bin/open-session.mjs" --main "$name" "$main") || exit 1
+    choice=$(node "$bin/sessions/open-session.ts" --main "$name" "$main") || exit 1
   fi
   field() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$choice" "$1"; }
   session=$(field session) mode=$(field mode) command=$(field command)

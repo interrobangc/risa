@@ -1014,7 +1014,7 @@ describe("backlog CLI: a broken project config", () => {
     writeFileSync(cfg, "{ not json");
     for (const [script, who] of [
       ["../loops/sessions/planner-model.ts", "planner-model"],
-      ["../loops/open-session.mjs", "open-session"],
+      ["../loops/sessions/open-session.ts", "open-session"],
     ]) {
       const r = spawnSync("node", [new URL(script, import.meta.url).pathname, "x", dir], {
         cwd: dir,
