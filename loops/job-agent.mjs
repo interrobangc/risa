@@ -78,7 +78,7 @@ import {
 } from "./job.mjs";
 
 // machine.mjs and sessions.mjs (and what they import) load only when a function here
-// needs them: job.mjs imports this module, and the tick (job-tick.mjs) runs where only
+// needs them: job.mjs imports this module, and the tick (dispatch/job-tick.mjs) runs where only
 // the job modules are copied (dispatch-fixture.mjs).
 const require = createRequire(import.meta.url);
 /** @returns {typeof import("./machine.mjs")} */
