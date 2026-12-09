@@ -401,6 +401,8 @@ export const KNOWN_EXCEPTIONS = {
     "backlog/inbox-move.test.mjs",
     "backlog/inbox-store-cli.test.mjs",
     "backlog/inbox-store-fetch-race.test.mjs",
+    "backlog/inbox-store-notes.test.mjs",
+    "backlog/inbox-store-write.test.mjs",
     "backlog/inbox-store.test.mjs",
     "backlog/index-lock.test.mjs",
     "backlog/lock.test.mjs",
