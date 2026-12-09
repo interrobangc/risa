@@ -8,7 +8,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 /**
  * The Claude state file (.claude.json) every test reads in place of the machine's own
  * (host.mjs claudeState, as RISA_CLAUDE_CONFIG): a path that never exists, so no plan
- * (drain.mjs planOf: today's 95% line) and no trusted folders, whatever the developer's
+ * (dispatch/drain-core.mjs planOf: today's 95% line) and no trusted folders, whatever the developer's
  * subscription. A test that reads a temp folder's .claude.json unsets it or sets its own.
  */
 export const NO_CLAUDE_STATE = join(dirname(FIXTURE_CONFIG), "no-claude-state", ".claude.json");

@@ -6,7 +6,7 @@
 //             99% of the weekly, on every plan; the machine config's `usage.drain` moves
 //             either, machine.mjs USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
 //             no start, plan or reopen (`dispatch --resume` doesn't override it),
-//             and a new slice worktree is refused (new.sh slice runs `drain.mjs check`);
+//             and a new slice worktree is refused (new.sh slice runs `drain-core.mjs check`);
 //   limited   a plan window at its stop line or more (99.5% of either by default; the
 //             machine config's `usage.stop`; RISA_USAGE_STOP, when set, is both), a reading showing overage
 //             (a plan window at 100%: extra usage, if it's on, is being spent), or a session
@@ -16,7 +16,7 @@
 //             and a side agent (kind `side`: JOB_KINDS, a job agent's session, in a tab
 //             since RISA-1926 or headless) are ended as managed ones, though their records
 //             aren't managed (its orchestrator restarts a slice; a side's job fails). Hand-opened sessions, and backlog and inbox
-//             sessions (the kept kinds: dispatch/keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
+//             sessions (the kept kinds: keep-alive.mjs), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
 //             reading's reset time. With a usable backup account (`backup`: account.mjs
@@ -40,29 +40,29 @@
 // one): each managed prd/plan session still on the old account (its live pid's reading names
 // neither the current account nor its expected one) holds the tick as draining; past RISA_SWAP_GRACE_MIN
 // (15) after the swap each is ended (a landing first finishes), marked stalled with error
-// "swap", which the resume (dispatch/resume-decision.ts) takes as reset at once; a headless slice
+// "swap", which the resume (resume-decision.ts) takes as reset at once; a headless slice
 // (slice-<topic>-<n>) is held and ended as one, its expected account its prd-<topic>'s;
 // backlog, inbox, side and hand-opened ones on the old account are named in one report per
 // swap, never ended.
 // landingUnder (pure): whether a session runs a landing (land.sh, or a landing journal's pid,
 // among its descendants).
 //
-//   node drain.mjs [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
+//   node drain-core.mjs [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
 //                             lines ("drain lines 5h 98%, 7d 99%; stop lines 5h 99.5%, 7d 99.5%")
-//   node drain.mjs check [<topic> [<allow-file>]]
+//   node drain-core.mjs check [<topic> [<allow-file>]]
 //                             new.sh slice's gate: exit 3 with the reason while draining (unless
 //                             TOPIC is the allowance in ALLOW-FILE) or limited; else 0 (and 0 on
 //                             any error: watching never hurts the work)
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { span } from "./asks.mjs";
-import { toolCmd } from "./config.mjs";
-import { claudeAccount, claudeState } from "./host.mjs";
-import { isMain } from "./is-main.mjs";
-import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./dispatch/keep-alive.mjs";
-import { loadMachineConfig, usageLinesOf } from "./machine.mjs";
-import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "./usage.mjs";
+import { span } from "../asks.mjs";
+import { toolCmd } from "../config.mjs";
+import { claudeAccount, claudeState } from "../host.mjs";
+import { isMain } from "../is-main.mjs";
+import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.mjs";
+import { loadMachineConfig, usageLinesOf } from "../machine.mjs";
+import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "../usage.mjs";
 
 /** A session sent TERM this long ago and still live is sent KILL (as `end` does). */
 export const END_WAIT_MS = 10_000;
@@ -261,7 +261,7 @@ export function drainHolds(drain, topic) {
 
 /**
  * The drain state. Pure.
- * @param {ReturnType<typeof import("./usage.mjs").mergeReadings>} usage
+ * @param {ReturnType<typeof import("../usage.mjs").mergeReadings>} usage
  * @param {{ drain: number, stop: number, lines?: UsageLines, off?: boolean, now: number, staleMs: number,
  *   sessions?: { live: boolean, startedMs?: number | null }[], timeZone?: string,
  *   allow?: string | null, line?: string | null, backup?: boolean }} opts
@@ -449,8 +449,8 @@ export function sessionDrains(
 
 /**
  * The sessions whose stall mark still holds at NOW (its reset ahead): a dead one is never
- * reopened by the pick (dispatch/dispatch-pick.mjs `stalled`), only resumed after its reset
- * (dispatch/resume-decision.ts), so a session ended on its own limited account isn't reopened at once. Pure.
+ * reopened by the pick (dispatch-pick.mjs `stalled`), only resumed after its reset
+ * (resume-decision.ts), so a session ended on its own limited account isn't reopened at once. Pure.
  * @param {any[]} readings @param {number} now
  */
 export function stalledSessions(readings, now) {
@@ -722,7 +722,7 @@ if (isMain(import.meta.url)) {
     process.stdout.write(`${JSON.stringify({ ...d, plan, lines, line: said }, null, 2)}\n`);
   else if (cmd === "") process.stdout.write(`Drain: ${d.state}: ${d.why}\nLine: ${said}\n`);
   else {
-    console.error("usage: drain.mjs [--json] | check [<topic> [<allow-file>]]");
+    console.error("usage: drain-core.mjs [--json] | check [<topic> [<allow-file>]]");
     process.exit(2);
   }
 }

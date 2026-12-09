@@ -43,7 +43,7 @@
 // `usage` (optional, top level; RISA-1402): the dispatcher's usage lines, in percent of each
 // plan window, `{ "drain": { "fiveHour": 98, "weekly": 99 }, "stop": { "fiveHour": 99.5,
 // "weekly": 99.5 } }`, any part left out taking USAGE_LINES' (those values): at a drain line
-// nothing new starts, at a stop line the managed lanes end (drain.mjs). Each a number over 0,
+// nothing new starts, at a stop line the managed lanes end (dispatch/drain-core.mjs). Each a number over 0,
 // up to 100, a drain line never above its window's stop line. The dispatcher reads them every
 // tick (usageLinesOf), so an edit counts at the next one; RISA_USAGE_DRAIN and
 // RISA_USAGE_STOP override them for both windows. `usage.notice` (RISA-1503), the same shape

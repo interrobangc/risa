@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { drainSettings, planOf } from "../drain.mjs";
+import { drainSettings, planOf } from "./drain-core.mjs";
 import { accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../machine.mjs";
 import { CONFIG_DIR_VAR, accountKey } from "../host.mjs";
 import { runningRelease } from "../pin.mjs";

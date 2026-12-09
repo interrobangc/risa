@@ -1,4 +1,4 @@
-// The drain (drain.mjs): the decision at the lines, the limited tick's actions and the
+// The drain (drain-core.mjs): the decision at the lines, the limited tick's actions and the
 // landing test, pure; the pick holding starts, plans and reopens; and new.sh refusing a
 // slice worktree while draining, against a throwaway repo with the stub stack hook and
 // fake pnpm, lsof and nvm. Every reading here is made up; nothing reads the real .loops.
@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { pick } from "./dispatch/dispatch-pick.mjs";
+import { pick } from "./dispatch-pick.mjs";
 import {
   END_WAIT_MS,
   SWAP_ERROR,
@@ -38,14 +38,14 @@ import {
   stalledSessions,
   swapActions,
   swapGraceMs,
-} from "./drain.mjs";
-import { resumeDecision } from "./dispatch/resume-decision.ts";
-import { markStalled, mergeReadings, readReadings } from "./usage.mjs";
-import { stubHookConfig } from "./config-fixture.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+} from "./drain-core.mjs";
+import { resumeDecision } from "./resume-decision.ts";
+import { markStalled, mergeReadings, readReadings } from "../usage.mjs";
+import { stubHookConfig } from "../config-fixture.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
+import { tempDir, removeTemp } from "../test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
 const STALE = 15 * MIN;
