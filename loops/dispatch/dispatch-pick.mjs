@@ -297,7 +297,7 @@ export function spentRow(row, worktrees = []) {
 }
 
 /**
- * The asks that hold a topic (the pick's questionOf; land-idle.mjs's too): questions that
+ * The asks that hold a topic (the pick's questionOf; landing/land-idle.ts's too): questions that
  * await an answer (a defaulted one has its answer), less a card filed unwaited (asks.mjs
  * holdsTopic) and the keep-alive's own.
  * @template {{ kind?: string, session?: string }} A @param {A[]} asks @returns {A[]}

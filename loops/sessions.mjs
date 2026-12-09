@@ -24,7 +24,7 @@
 //     latest started of one kind; a live record of another claude there, or
 //     candidates of two kinds, are refused.
 //   - liveIn(dir, { table, cwdOf, claude }): the live claude pids whose working
-//     directory is DIR or under it, recorded or not (finish.mjs, tidy).
+//     directory is DIR or under it, recorded or not (landing/finish.ts, tidy).
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, default .loops/.sessions of
 // the main checkout):

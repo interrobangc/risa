@@ -16,7 +16,7 @@
 //     `land-retry:<last step>` (source `land`), its what naming only that step, the
 //     evidence the count and each attempt's step and exit.
 //   node landing/land-retry.ts rescue <command> [--evidence "<text>"]
-//     land.sh's `--resume` (land-resume); finish.mjs's acting CLI runs recordRescue
+//     land.sh's `--resume` (land-resume); finish.ts's acting CLI runs recordRescue
 //     (finish) itself.
 //
 // Both always exit 0, as a signal never fails its caller. The run log is RISA_RUN_LOG,

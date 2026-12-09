@@ -1,7 +1,7 @@
 // Retried landings and repeated rescues (landing/land-retry.ts): landRetries, pure, over made-up
 // run-log events; then its command line on each test's own run log from a fictional
 // project's checkout whose backlog session can't be reached (no session record), so a
-// due signal shows as one `signal` run-log event; then `prd finish` (finish.mjs) on a
+// due signal shows as one `signal` run-log event; then `prd finish` (landing/finish.ts) on a
 // fictional landed topic in a throwaway repo, as finish-cli.test.mjs sets one up, with
 // no session. Nothing reads ~/.risa or the real .loops.
 import { execFileSync } from "node:child_process";
@@ -174,12 +174,12 @@ describe("the command line", () => {
 });
 
 /**
- * What `prd finish` runs: finish.mjs, landing/land-retry.ts (its rescue record) and ask.mjs
+ * What `prd finish` runs: landing/finish.ts, landing/land-retry.ts (its rescue record) and ask.mjs
  * (its report), and rm.sh and end-session.sh with the modules they name.
  */
 const FINISH_LOOPS = {
   roots: [
-    "finish.mjs",
+    "landing/finish.ts",
     "landing/land-retry.ts",
     "ask.mjs",
     "sessions.mjs",
@@ -230,7 +230,7 @@ describe("prd finish", () => {
   /** @type {string} */ let main;
   /** @type {Record<string, string | undefined>} */ let env;
   const finish = (/** @type {string[]} */ args) =>
-    runGroup(process.execPath, [join(main, "loops/finish.mjs"), ...args], {
+    runGroup(process.execPath, [join(main, "loops/landing/finish.ts"), ...args], {
       cwd: main,
       encoding: "utf8",
       env,

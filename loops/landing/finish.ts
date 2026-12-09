@@ -33,7 +33,7 @@
 //     reported), and an act that failed at this tip (failedKey in reported).
 //     None while paused or draining.
 //   - idleOf(heartbeats, now, idleMs): the idle reading finishDecision waits on, shared
-//     with land-idle.mjs: the running call in any record, else the minutes since the
+//     with land-idle.ts: the running call in any record, else the minutes since the
 //     last event; idle when no call runs and that event is at least the window old.
 //   - landedWithCode(repo, topics, trunk): the topics whose last landing is in
 //     the trunk and with code past it (landed.mjs's tailOf `code`): { [topic]:
@@ -42,7 +42,7 @@
 //     records, the process table (sessions.mjs liveIn), the heartbeat folder and
 //     the landing journals.
 //
-// CLI: node finish.mjs <topic> [--dry-run] [--json]   (prd finish)
+// CLI: node landing/finish.ts <topic> [--dry-run] [--json]   (prd finish)
 //   acts on the decision: end-session.sh for each recorded session, then rm.sh
 //   <topic> from the main checkout (never --force), then one report (session
 //   `finish`) naming what it ended and rm's lines, or what it kept and why.
@@ -65,10 +65,10 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { branchKinds, loadConfig, planningStore, toolCmd } from "./config.mjs";
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { listRecords } from "./land-journal.mjs";
+import { isMain } from "../is-main.mjs";
+import { branchKinds, loadConfig, planningStore, toolCmd } from "../config.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { listRecords } from "../land-journal.mjs";
 import {
   blockedOf,
   doneFlags,
@@ -80,69 +80,86 @@ import {
   planLeft,
   tailOf,
   workItemsLeft,
-} from "./landed.mjs";
-import { claudeName, cwdOf, isLive, liveIn, processOf, processTable, readRecords } from "./sessions.mjs";
+} from "../landed.mjs";
+import { claudeName, cwdOf, isLive, liveIn, processOf, processTable, readRecords } from "../sessions.mjs";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** A recorded session is idle once its last heartbeat event is this many minutes old. */
 export const IDLE_MIN = 10;
 
-/**
- * @typedef {{ running?: Record<string, { tool?: string, at?: string }>, firstAt?: string | null,
- *   lastStart?: string | null, lastEnd?: string | null, stoppedAt?: string | null, agent?: string | null }} Heartbeat
- * @typedef {object} FinishFacts
- * @property {string} topic
- * @property {boolean} landed            in landedTopics or landedWithCode
- * @property {string | null} [sha]       the landing merge
- * @property {string | null} [tail]      landed.mjs's tail kind
- * @property {number} [tailCommits]
- * @property {string | null} [branch]
- * @property {string | null} [tip]       the branch's tip
- * @property {{ name: string, dir: string, dirty: boolean } | null} [worktree]
- * @property {string | null} [slot]      the slot its worktree's name holds
- * @property {string[]} [sliceWorktrees]
- * @property {{ topic: string, flags: string[] } | null} [row]   null: no row
- * @property {string} [registryError]   why the registry couldn't be read
- * @property {string[] | null} [slicesLeft]  the plan's slices still to run (planLeft; null: no
- *   slice table to read); left out: none
- * @property {string[] | null} [itemsLeft]   the topic's items not landed (null: unreadable); left out: none
- * @property {string[]} [itemsInProgress]   those of them in-progress, which rm's close-out sweep
- *   lands once no slice is left (RISA-1293); left out: none
- * @property {string[]} [itemsBlocked]   those of them blocked (RISA-1268): with no slice left, not
- *   work left, but the topic isn't marked done; left out: none
- * @property {{ name: string, pid: number, heartbeats: Heartbeat[] }[]} [sessions]   the recorded live ones
- * @property {number[]} [unrecorded]     live claude pids in the worktree no record names
- * @property {{ branch: string, step?: string } | null} [journal]
- * @property {number} [now]
- * @property {number} [idleMin]
- * @property {string[]} [reported]      the report keys already filed
- *
- * @typedef {{ reason: string, why: string, line?: string }} Reason
- * @typedef {{ kind: "running" | "clean", topic: string, why: string }
- *   | { kind: "wait", topic: string, why: string, waits: string[] }
- *   | { kind: "report", topic: string, why: string, reasons: Reason[], key: string }
- *   | { kind: "act", topic: string, why: string, end: string[], rm: true }} FinishDecision
- */
+export type Heartbeat = {
+  running?: Record<string, { tool?: string; at?: string }>;
+  firstAt?: string | null;
+  lastStart?: string | null;
+  lastEnd?: string | null;
+  stoppedAt?: string | null;
+  agent?: string | null;
+};
+export type FinishFacts = {
+  topic: string;
+  /** in landedTopics or landedWithCode */
+  landed: boolean;
+  /** the landing merge */
+  sha?: string | null;
+  /** landed.mjs's tail kind */
+  tail?: string | null;
+  tailCommits?: number;
+  branch?: string | null;
+  /** the branch's tip */
+  tip?: string | null;
+  worktree?: { name: string; dir: string; dirty: boolean } | null;
+  /** the slot its worktree's name holds */
+  slot?: string | null;
+  sliceWorktrees?: string[];
+  /** null: no row */
+  row?: { topic: string; flags: string[] } | null;
+  /** why the registry couldn't be read */
+  registryError?: string;
+  /** the plan's slices still to run (planLeft; null: no slice table to read); left out: none */
+  slicesLeft?: string[] | null;
+  /** the topic's items not landed (null: unreadable); left out: none */
+  itemsLeft?: string[] | null;
+  /** those of them in-progress, which rm's close-out sweep lands once no slice is left (RISA-1293); left out: none */
+  itemsInProgress?: string[];
+  /** those of them blocked (RISA-1268): with no slice left, not work left, but the topic isn't marked done; left out: none */
+  itemsBlocked?: string[];
+  /** the recorded live ones */
+  sessions?: { name: string; pid: number; heartbeats: Heartbeat[] }[];
+  /** live claude pids in the worktree no record names */
+  unrecorded?: number[];
+  journal?: { branch: string; step?: string } | null;
+  now?: number;
+  idleMin?: number;
+  /** the report keys already filed */
+  reported?: string[];
+};
+
+export type Reason = { reason: string; why: string; line?: string };
+export type FinishDecision =
+  | { kind: "running" | "clean"; topic: string; why: string }
+  | { kind: "wait"; topic: string; why: string; waits: string[] }
+  | { kind: "report"; topic: string; why: string; reasons: Reason[]; key: string }
+  | { kind: "act"; topic: string; why: string; end: string[]; rm: true };
 
 /** The key a report is filed under: once per topic, reasons and tip. */
-export const reportKey = (
-  /** @type {string} */ topic,
-  /** @type {string[]} */ reasons,
-  /** @type {string | null | undefined} */ tip,
-) => `${topic}\t${reasons.join("+")}\t${tip || "-"}`;
+export const reportKey = (topic: string, reasons: string[], tip: string | null | undefined) =>
+  `${topic}\t${reasons.join("+")}\t${tip || "-"}`;
 
 /** The key a failed act is filed under, so the dispatcher tries it once per tip. */
-export const failedKey = (/** @type {string} */ topic, /** @type {string | null | undefined} */ tip) =>
-  reportKey(topic, ["failed"], tip);
+export const failedKey = (topic: string, tip: string | null | undefined) => reportKey(topic, ["failed"], tip);
 
-/**
- * @template {{ topic: string, standing?: boolean, tip?: string | null, decision: FinishDecision | null }} C
- * @param {C[]} candidates in row order
- * @param {{ paused?: boolean, draining?: boolean, reported?: string[] }} [opts]
- * @returns {C | null}
- */
-export function finishPick(candidates, { paused = false, draining = false, reported = [] } = {}) {
+/** CANDIDATES in row order. */
+export function finishPick<
+  C extends { topic: string; standing?: boolean; tip?: string | null; decision: FinishDecision | null },
+>(
+  candidates: C[],
+  {
+    paused = false,
+    draining = false,
+    reported = [],
+  }: { paused?: boolean; draining?: boolean; reported?: string[] } = {},
+): C | null {
   if (paused || draining) return null;
   for (const c of candidates) {
     const d = c.decision;
@@ -153,10 +170,10 @@ export function finishPick(candidates, { paused = false, draining = false, repor
   return null;
 }
 
-const plural = (/** @type {number} */ n, /** @type {string} */ word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** The newest event in a session's heartbeat records, in ms (0: none). @param {Heartbeat[]} hb */
-const lastEvent = (hb) =>
+/** The newest event in a session's heartbeat records, in ms (0: none). */
+const lastEvent = (hb: Heartbeat[]) =>
   Math.max(
     0,
     ...hb.flatMap((r) =>
@@ -165,23 +182,22 @@ const lastEvent = (hb) =>
   );
 
 /**
- * The idle reading of one session's heartbeat records (finishDecision's, and land-idle.mjs's):
+ * The idle reading of one session's heartbeat records (finishDecision's, and land-idle.ts's):
  * the running call in any of them, else how long since the last event. Idle: no call running
  * and the last event at least IDLE_MS old.
- * @param {Heartbeat[]} hb @param {number} now @param {number} idleMs
- * @returns {{ call: { tool?: string, at?: string } | null, ago: number, minutes: number, idle: boolean }}
  */
-export function idleOf(hb, now, idleMs) {
+export function idleOf(
+  hb: Heartbeat[],
+  now: number,
+  idleMs: number,
+): { call: { tool?: string; at?: string } | null; ago: number; minutes: number; idle: boolean } {
   const call = hb.flatMap((r) => Object.values(r.running ?? {}))[0] ?? null;
   const ago = now - lastEvent(hb);
   return { call, ago, minutes: Math.max(0, Math.floor(ago / 60_000)), idle: !call && ago >= idleMs };
 }
 
-/**
- * @param {FinishFacts} facts
- * @returns {FinishDecision | null} null: a report already filed for this key
- */
-export function finishDecision(facts) {
+/** null: a report already filed for this key. */
+export function finishDecision(facts: FinishFacts): FinishDecision | null {
   const { topic } = facts;
   const branch = facts.branch ?? branchKinds().branch("prd", topic);
   if (facts.row?.flags?.includes("standing"))
@@ -203,7 +219,7 @@ export function finishDecision(facts) {
       why: `${topic}'s items can't be read`,
       waits: [`${topic}'s items can't be read (${toolCmd.backlog} list --all --prd ${topic})`],
     };
-  /** @type {string[]} */ const left = [];
+  const left: string[] = [];
   if (facts.slicesLeft === null) left.push(`plans/${topic}-plan.md has no _Status_ slice table to read`);
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
   // No slice left: the in-progress items are the close-out sweep's (rm.sh), not work left (RISA-1293).
@@ -229,7 +245,7 @@ export function finishDecision(facts) {
   const now = facts.now ?? Date.now();
   const idleMs = (facts.idleMin ?? IDLE_MIN) * 60_000;
   const sessions = facts.sessions ?? [];
-  /** @type {string[]} */ const waits = [];
+  const waits: string[] = [];
   if (facts.journal)
     waits.push(
       `a landing of ${facts.journal.branch} is in flight (its journal is at ${facts.journal.step ?? "?"}; if it was cut off: ${toolCmd.prd} land --resume ${facts.journal.branch})`,
@@ -243,7 +259,7 @@ export function finishDecision(facts) {
   }
   if (waits.length) return { kind: "wait", topic, why: waits.join("; "), waits };
 
-  /** @type {Reason[]} */ const reasons = [];
+  const reasons: Reason[] = [];
   if (facts.tail === "code")
     reasons.push({
       reason: "code",
@@ -319,7 +335,7 @@ export function finishDecision(facts) {
   };
 }
 
-const tryGit = (/** @type {string} */ repo, /** @type {string[]} */ args) => {
+const tryGit = (repo: string, args: string[]) => {
   try {
     return execFileSync("git", ["--no-optional-locks", "-C", repo, ...args], {
       encoding: "utf8",
@@ -331,14 +347,13 @@ const tryGit = (/** @type {string} */ repo, /** @type {string[]} */ args) => {
   }
 };
 
-/**
- * The topics whose last landing is in the trunk with code past it. Never throws.
- * @param {string} repo @param {string[]} topics @param {string} [trunk]
- * @returns {Record<string, { sha: string }>}
- */
-export function landedWithCode(repo, topics, trunk) {
-  /** @type {Record<string, { sha: string }>} */
-  const out = {};
+/** The topics whose last landing is in the trunk with code past it. Never throws. */
+export function landedWithCode(
+  repo: string,
+  topics: string[],
+  trunk?: string,
+): Record<string, { sha: string }> {
+  const out: Record<string, { sha: string }> = {};
   try {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
@@ -354,7 +369,7 @@ export function landedWithCode(repo, topics, trunk) {
   return out;
 }
 
-const real = (/** @type {string} */ p) => {
+const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -362,10 +377,9 @@ const real = (/** @type {string} */ p) => {
   }
 };
 
-/** `git worktree list --porcelain` as { path, branch } rows. @param {string} main */
-function worktreeList(main) {
-  /** @type {{ path: string, branch: string }[]} */
-  const out = [];
+/** `git worktree list --porcelain` as { path, branch } rows. */
+function worktreeList(main: string) {
+  const out: { path: string; branch: string }[] = [];
   for (const block of (tryGit(main, ["worktree", "list", "--porcelain"]) ?? "").split("\n\n")) {
     const path = /^worktree (.+)$/m.exec(block)?.[1];
     const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? "";
@@ -374,16 +388,21 @@ function worktreeList(main) {
   return out;
 }
 
-/**
- * The facts finishDecision reads, for TOPIC in the main checkout MAIN.
- * @param {string} topic
- * @param {{ main: string, env?: NodeJS.ProcessEnv, now?: number, reported?: string[],
- *   table?: Map<number, { ppid: number, args: string }>, cwdOf?: (pid: number) => string | null,
- *   claude?: string, rows?: { topic: string, flags: string[] }[] | null,
- *   items?: (topic: string) => { id: string, status: string }[] | null }} opts   items: a stand-in for itemsOf
- * @returns {FinishFacts}
- */
-export function gatherFinish(topic, opts) {
+/** The facts finishDecision reads, for TOPIC in the main checkout MAIN. opts.items: a stand-in for itemsOf. */
+export function gatherFinish(
+  topic: string,
+  opts: {
+    main: string;
+    env?: NodeJS.ProcessEnv;
+    now?: number;
+    reported?: string[];
+    table?: Map<number, { ppid: number; args: string }>;
+    cwdOf?: (pid: number) => string | null;
+    claude?: string;
+    rows?: { topic: string; flags: string[] }[] | null;
+    items?: (topic: string) => { id: string; status: string }[] | null;
+  },
+): FinishFacts {
   const { main, env = process.env, now = Date.now(), reported = [] } = opts;
   const kinds = branchKinds();
   const trunk = env.TRUNK || kinds.trunk;
@@ -391,8 +410,7 @@ export function gatherFinish(topic, opts) {
   const branch = kinds.branch("prd", topic);
   const tip = tryGit(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) || null;
 
-  /** @type {Partial<FinishFacts>} */
-  let reg = {};
+  let reg: Partial<FinishFacts> = {};
   let rows = opts.rows;
   if (rows === undefined) {
     const r = spawnSync(process.execPath, [join(HERE, "../backlog/backlog.mjs"), "prd", "list", "--json"], {
@@ -415,8 +433,7 @@ export function gatherFinish(topic, opts) {
   const code = !standing && tip && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
   const tail = tip && (plain || code) ? tailOf(main, branch, trunk, topic) : null;
   // What's left of a landed topic's work (RISA-1248): its plan's slices and its items.
-  /** @type {Partial<FinishFacts>} */
-  let work = {};
+  let work: Partial<FinishFacts> = {};
   if (tip && (plain || code)) {
     let planning = false;
     try {
@@ -444,7 +461,7 @@ export function gatherFinish(topic, opts) {
 
   const slotName = worktree?.name ?? topic;
   const slots = join(loops, ".slots");
-  let slot = null;
+  let slot: string | null = null;
   if (existsSync(slots))
     for (const n of readdirSync(slots)) {
       let holder = "";
@@ -505,8 +522,8 @@ export function gatherFinish(topic, opts) {
   };
 }
 
-/** The decision as text lines. @param {FinishDecision | null} d @param {string} topic */
-export function formatDecision(d, topic) {
+/** The decision as text lines. */
+export function formatDecision(d: FinishDecision | null, topic: string) {
   if (!d) return [`finish ${topic}: reported already (this tip, these reasons): nothing to do`];
   const head = `finish ${topic}: ${d.kind}: ${d.why}`;
   if (d.kind === "report")
@@ -518,23 +535,25 @@ export function formatDecision(d, topic) {
 
 /**
  * Applies an act or report decision: ends the sessions, runs rm.sh, files the
- * report. Returns what it did. @param {FinishDecision} d
- * @param {{ main: string, env?: NodeJS.ProcessEnv, name?: string }} opts the worktree's name for rm
+ * report. Returns what it did. opts.name: the worktree's name for rm.
  */
-export function applyFinish(d, { main, env = process.env, name = d.topic }) {
-  const bash = (/** @type {string} */ script, /** @type {string[]} */ args) => {
+export function applyFinish(
+  d: FinishDecision,
+  { main, env = process.env, name = d.topic }: { main: string; env?: NodeJS.ProcessEnv; name?: string },
+) {
+  const bash = (script: string, args: string[]) => {
     const r = spawnSync("bash", [join(HERE, script), ...args], { cwd: main, env, encoding: "utf8" });
     return {
       ok: r.status === 0,
       lines: `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => l.trim()),
     };
   };
-  /** @type {string[]} */ const ended = [];
-  /** @type {string[]} */ let text;
+  const ended: string[] = [];
+  let text: string[];
   let ok = true;
   if (d.kind === "act") {
-    /** @type {string | null} */ let failed = null;
-    /** @type {string[]} */ let failLines = [];
+    let failed: string | null = null;
+    let failLines: string[] = [];
     for (const s of d.end) {
       const r = bash("end-session.sh", [s]);
       if (!r.ok) {
@@ -578,10 +597,10 @@ export function applyFinish(d, { main, env = process.env, name = d.topic }) {
 }
 
 /** The dispatcher's state file in MAIN (dispatch.mjs pathsOf `state`). */
-const stateFile = (/** @type {string} */ main) => join(main, ".loops", ".dispatch.json");
+const stateFile = (main: string) => join(main, ".loops", ".dispatch.json");
 
 /** The report keys filed so far: the dispatcher's `finish.reported`, [] when unreadable. */
-export function readReported(/** @type {string} */ main) {
+export function readReported(main: string) {
   try {
     const r = JSON.parse(readFileSync(stateFile(main), "utf8"))?.finish?.reported;
     return Array.isArray(r) ? r.filter((k) => typeof k === "string") : [];
@@ -591,9 +610,9 @@ export function readReported(/** @type {string} */ main) {
 }
 
 /** Adds KEY to the dispatcher's `finish.reported` (re-read, then a temp file and a rename). */
-export function addReported(/** @type {string} */ main, /** @type {string} */ key) {
+export function addReported(main: string, key: string) {
   const file = stateFile(main);
-  /** @type {any} */ let s = {};
+  let s: any = {};
   try {
     s = JSON.parse(readFileSync(file, "utf8")) ?? {};
   } catch {
@@ -612,7 +631,7 @@ async function main() {
   const argv = process.argv.slice(2);
   let dry = false;
   let json = false;
-  /** @type {string | null} */ let topic = null;
+  let topic: string | null = null;
   const usage = `usage: ${toolCmd.prd} finish <topic> [--dry-run] [--json]`;
   for (const a of argv) {
     if (a === "--dry-run" || a === "-n") dry = true;
@@ -642,7 +661,7 @@ async function main() {
   // Loaded only here (it reaches backlog/ through report.mjs); a rescue record never breaks finish.
   if (d.kind === "act")
     try {
-      const { recordRescue } = await import("./landing/land-retry.ts");
+      const { recordRescue } = await import("./land-retry.ts");
       recordRescue("finish", { evidence: `finish ${topic}`, cwd: mainDir });
     } catch {
       // a signal never fails its caller

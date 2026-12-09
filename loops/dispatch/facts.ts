@@ -11,7 +11,7 @@ import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from ".
 import { live as liveWait } from "../job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { workSwitch } from "../machine.mjs";
-import { idleOf } from "../finish.mjs";
+import { idleOf } from "../landing/finish.ts";
 import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
@@ -76,7 +76,7 @@ export const staleProcesses = (processes: () => ProcessTable) =>
  * project's checkout (a reopen the record doesn't name, or one left running after its
  * worktree went): its cwd under the record's dir or MAIN (the main checkout, its `.loops/`
  * worktrees within), so another project's session of the same name is never ended
- * (RISA-1506). One running a call (finish.mjs idleOf) is `busy`: never ended mid-call, the
+ * (RISA-1506). One running a call (landing/finish.ts idleOf) is `busy`: never ended mid-call, the
  * launch waits a tick. Pure.
  */
 export function supersededOf(

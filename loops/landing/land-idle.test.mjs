@@ -1,11 +1,11 @@
-// land-idle.mjs's pure decision, and finish.mjs's idleOf (the idle reading both share).
+// land-idle.ts's pure decision, and finish.ts's idleOf (the idle reading both share).
 // gatherLandIdle on a temp run log and session folder: no real session, no dispatcher.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { finishDecision, idleOf } from "./finish.mjs";
-import { gatherLandIdle, landIdleDecide, landIdleMin, standingIdleWhy } from "./land-idle.mjs";
+import { finishDecision, idleOf } from "./finish.ts";
+import { gatherLandIdle, landIdleDecide, landIdleMin, standingIdleWhy } from "./land-idle.ts";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
 const ago = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();

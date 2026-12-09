@@ -62,7 +62,7 @@
 // nothing more for that stall.
 //
 // An idle standing topic (RISA-1124): its stall's question, when the land-idle
-// backstop's test (land-idle.mjs standingIdleWhy: a standing row, no slice
+// backstop's test (landing/land-idle.ts standingIdleWhy: a standing row, no slice
 // worktree, none of its items claimed, nothing runnable) holds for it, says it is
 // idle and holding a lane, and offers STUCK_IDLE_OPTIONS: "close it out" runs
 // rotate.sh <topic> (no --mid-wave), whose standing close removes it (rm.sh) and
@@ -476,7 +476,7 @@ export function stallOf(
  *   session's topic, topicJob, counts as running, RISA-1469); `asks`: every ask; `watch`: each topic's watch state and marks,
  *   and `live`, its slice numbers with a worktree (unset: every action counts); `gates`: what stops
  *   a rotation on this machine (rotationGate); `idleWhy`: why a standing topic sits idle
- *   (land-idle.mjs standingIdleWhy), or null; asked only for a question about to be filed
+ *   (landing/land-idle.ts standingIdleWhy), or null; asked only for a question about to be filed
  */
 export function stuckDecision({
   sessions,

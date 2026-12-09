@@ -12,9 +12,9 @@ import {
   finishPick,
   gatherFinish,
   landedWithCode,
-} from "../finish.mjs";
+} from "../landing/finish.ts";
 import { doneFlags, landedTopics } from "../landed.mjs";
-import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../land-idle.mjs";
+import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../landing/land-idle.ts";
 import { workOffWhy } from "./keep-alive.mjs";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import {
@@ -39,7 +39,7 @@ import type { pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
 import type { Drain } from "../drain.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
-import type { LandIdleAction } from "../land-idle.mjs";
+import type { LandIdleAction } from "../landing/land-idle.ts";
 import type { PinMark } from "../landing/pin-bump.ts";
 import type { Release } from "../landing/releases.ts";
 import type { ResumeDecision, ResumeJournal } from "./resume-decision.ts";

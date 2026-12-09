@@ -25,7 +25,7 @@
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
 // and lost 3; this sets one for all; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
-// finish.mjs (landedTopics, landedWithCode), the live claudes from `ps` and
+// landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
 // each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
 // (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
@@ -50,7 +50,7 @@ import { isMain } from "./is-main.mjs";
 import { quarantineLines } from "../ci/ci-lists.mjs";
 import { describeRun, isTopicRun, outstandingRuns } from "../ci/outstanding.mjs";
 import { collectFacts, parentOf } from "./inventory-facts.mjs";
-import { landedWithCode } from "./finish.mjs";
+import { landedWithCode } from "./landing/finish.ts";
 import { landedTopics } from "./landed.mjs";
 import {
   claudeName,
@@ -781,7 +781,7 @@ export function collectTidyFacts({
   const prdWorktree = (/** @type {string} */ topic) =>
     worktrees.find((w) => w.branch === kinds.branch("prd", topic))?.name ?? null;
   const topics = [...new Set([...(registry ?? []).map((r) => r.topic), ...(prdWorktrees ?? [])])];
-  // The configured trunk, as finish.mjs reads it.
+  // The configured trunk, as landing/finish.ts reads it.
   const landTrunk = env.TRUNK || kinds.trunk;
   const plain = landedTopics(main, topics, landTrunk);
   const code = landedWithCode(
