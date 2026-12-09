@@ -3,7 +3,7 @@
 // its tip, in place of Codex. The throwaway repo is land-fixture.mjs's; the CI gate
 // reads a green verdict on the tip from the fake gh, and Codex has said nothing.
 import { join } from "node:path";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, landWith, GH_CI, usePreparedLandRepo } from "./land-fixture.mjs";
@@ -173,9 +173,37 @@ describe("land's code-review gate on a topic wave", () => {
   it("joins the queue and lands when the sync carries the go", () => {
     // Dev's change is outside the PR's hunk context: the go carries to the synced tip.
     const { reviewed, env } = hunkCase(10);
-    const r = landOn([], env);
-    expect(r.stdout, out(r)).toContain("land syncs prd/throwaway-x");
+    // Past the seam: the landing merges, so a failure after the head's code gate fails here.
+    // The synced tip's CI run, which the head requests, is green.
+    const fixture = join(root, "synced.json");
+    const green = {
+      version: 1,
+      commit: "",
+      runId: "902",
+      tier: "components",
+      ranTier: "components",
+      kind: "green",
+    };
+    writeFileSync(
+      fixture,
+      JSON.stringify({
+        byCommit: {},
+        requested: {
+          ...green,
+          flaky: [],
+          brake: { jobs: [], tests: [], files: [] },
+          failed: { tests: [], files: [], jobs: [], unnamedJobs: [] },
+        },
+      }),
+    );
+    const merges = join(root, "merges.log");
+    const r = landOn([], { ...env, GH_CI_FIXTURE: fixture, RISA_PR_THROWAWAY: "", GH_MERGE_LOG: merges });
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stderr).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
+    expect(r.stdout).toContain("land syncs prd/throwaway-x");
     expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
+    expect(readFileSync(merges, "utf8").trim()).toBe("merged");
+    expect(git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0]).toBe(tipOf());
   });
 
   it("never carries an older go past a newer blockers verdict", () => {
