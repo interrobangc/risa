@@ -19,6 +19,13 @@
 //       rows) stand in for transcriptRows (tests).
 //   redoModel(main, topic, n, env)      "opus" once recorded, else null
 //   redoCount(main, topic, env)         the number of reruns
+//   redoBriefPath(main, topic, n, env)  a code-blocker rerun's brief, beside the log
+//       (brief-<n>.md): written by slice-session.ts redo, read by its fresh start
+//   codeBlockerBrief(main, topic, n, env)  that brief (async: skeptics.mjs, loaded only
+//       here): the topic's latest code review with blockers since its last landing
+//       (skeptics.mjs codeRecordsSince; RISA_SKEPTIC_DIR, else <main>/.loops/.skeptic), its
+//       findings naming slice N (all of them when none names a slice), as the thing to fix,
+//       with the review id (RISA-3092). None recorded, or none naming slice N: RedoRefusal.
 //
 // CLI: node slice-redo.ts model <main> <topic> <n>   prints slice N's rerun model
 //     (redoModel), or nothing (new.sh's model line takes it first).
@@ -101,6 +108,49 @@ export const redoModel = (main: string, topic: string, n: number | string, env: 
 /** How many of the topic's slices have rerun. */
 export const redoCount = (main: string, topic: string, env: Env = process.env) =>
   readRedos(main, topic, env).length;
+
+/** A code-blocker rerun's brief file: brief-<n>.md beside the topic's rerun log. */
+export const redoBriefPath = (main: string, topic: string, n: number | string, env: Env = process.env) =>
+  join(dirname(redoPath(main, topic, env)), `brief-${Number(n)}.md`);
+
+type Finding = { level: string; where: string; what: string; slice?: number };
+
+/**
+ * Slice N's code-blocker rerun brief: the latest blockers code review's findings for it, and
+ * the review id; refuses (RedoRefusal) with no blockers recorded or none for slice N.
+ */
+export async function codeBlockerBrief(
+  main: string,
+  topic: string,
+  n: number | string,
+  env: Env = process.env,
+): Promise<{ id: string; text: string }> {
+  const { codeRecordsSince } = await import("../skeptics.mjs");
+  const dir = env.RISA_SKEPTIC_DIR || join(main, ".loops", ".skeptic");
+  const slice = Number(n);
+  const review = codeRecordsSince(dir, topic).findLast((r: { verdict?: string }) => r.verdict === "blockers");
+  if (!review)
+    throw new RedoRefusal(
+      `${topic} has no code review with blockers recorded since its last landing: no code-blocker rerun of slice ${slice}`,
+    );
+  const findings: Finding[] = review.findings ?? [];
+  const named = findings.some((f) => f.slice != null);
+  const mine = named ? findings.filter((f) => f.slice === slice) : findings;
+  if (!mine.length)
+    throw new RedoRefusal(
+      `code review ${review.id} (${topic}'s latest with blockers) names no finding on slice ${slice}: no code-blocker rerun`,
+    );
+  const text = [
+    `## The code review's blockers (${review.id})`,
+    "",
+    `This slice reruns on opus because code review ${review.id} found blockers in its first attempt, whose merges are reverted. Build the slice so these are fixed: don't reapply the reverted work as it was.${review.why ? ` The review's why: ${review.why}` : ""}`,
+    "",
+    ...mine.map((f) => `- ${f.level} \`${f.where}\`: ${f.what}`),
+    "",
+    `Your hand-off says, for each blocker of ${review.id}, how this attempt fixes it.`,
+  ].join("\n");
+  return { id: review.id, text: `${text}\n` };
+}
 
 if (isMain(import.meta.url)) {
   const [cmd, main, topic, n] = process.argv.slice(2);
