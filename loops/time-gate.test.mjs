@@ -1,4 +1,4 @@
-// time-gate.mjs: each verdict, the quiet rule, unarmed fails, a breach's lines,
+// time-gate.mjs: each verdict, the quiet rule, a breach that only warns, its lines,
 // the gates' data and the CLI. Fictional file names and times only.
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,18 +47,12 @@ describe("timeGate", () => {
       }
   });
 
-  it("fails past the cutoff when armed", () => {
-    const r = timeGate({ measure: "unit", seconds: 390, limits: armed });
-    expect(r.verdict).toBe("fail");
-    expect(r.lines[0]).toBe(
-      "Time gate unit: 6m30s (390 s); aim 5m00s, cutoff 6m00s: FAIL, 30 s past the cutoff.",
-    );
-  });
-
-  it("warns past the cutoff when not armed, and says so", () => {
-    const r = timeGate({ measure: "unit", seconds: 390, limits: unarmed });
-    expect(r).toMatchObject({ verdict: "warn", armed: false });
-    expect(r.lines[0]).toContain("WARN, 30 s past the cutoff, not armed.");
+  // RISA-2910: a breach is a warning, never a failure; the check's exit comes from its steps.
+  it("warns past the cutoff, armed or not, on every measure", () => {
+    for (const limits of [armed, unarmed])
+      for (const measure of ["unit", "components"])
+        expect(timeGate({ measure, seconds: 390, limits }).verdict).toBe("warn");
+    expect(timeGate({ measure: "quick", seconds: 900, limits: armed, loads: quiet }).verdict).toBe("warn");
   });
 
   it("names at most the ten slowest files, slowest first", () => {
@@ -83,7 +77,7 @@ describe("timeGate", () => {
       ],
       slowest: files(2),
     });
-    expect(r.verdict).toBe("fail");
+    expect(r.verdict).toBe("warn");
     expect(r.lines[1]).toBe("  steps: tooling 250 s, static 90 s, unit 80 s");
     expect(r.lines.slice(2)).toEqual([
       "  slowest files:",
@@ -95,12 +89,12 @@ describe("timeGate", () => {
   it("judges the local measure on a quiet start, whatever the end load", () => {
     const at = (start, end, seconds = 400) =>
       timeGate({ measure: "quick", seconds, limits: armed, loads: { start, end, cores: 10 } });
-    expect(at(10, 10).verdict).toBe("fail"); // at most the core count is quiet
+    expect(at(10, 10).verdict).toBe("warn"); // at most the core count is quiet
     // The end load counts the check's own work: a busy or unread end still judges.
     for (const end of [25, 99, null, undefined]) {
       expect(at(4, end, 200)).toMatchObject({ verdict: "ok", quiet: true });
       expect(at(4, end, 330)).toMatchObject({ verdict: "warn", quiet: true });
-      expect(at(4, end, 400)).toMatchObject({ verdict: "fail", quiet: true });
+      expect(at(4, end, 400)).toMatchObject({ verdict: "warn", quiet: true });
     }
     expect(at(4, 25, 200).lines).toEqual([
       "Time gate quick: 3m20s (200 s); aim 5m00s, cutoff 6m00s (load 4 at the start, 25 at the end): ok.",
@@ -109,7 +103,7 @@ describe("timeGate", () => {
       "Time gate quick: 5m30s (330 s); aim 5m00s, cutoff 6m00s (load 4 at the start, 25 at the end): WARN, 30 s past the aim.",
     );
     expect(at(4, null).lines[0]).toContain(
-      "(load 4 at the start, unread at the end): FAIL, 40 s past the cutoff.",
+      "(load 4 at the start, unread at the end): WARN, 40 s past the cutoff.",
     );
   });
 
@@ -144,7 +138,7 @@ describe("timeGate", () => {
     const r = timeGate({ measure: "unit", seconds: 100, limits: armed, loads });
     expect(r).toMatchObject({ verdict: "ok", quiet: null });
     expect(r.lines).toEqual(["Time gate unit: 1m40s (100 s); aim 5m00s, cutoff 6m00s: ok."]);
-    expect(timeGate({ measure: "components", seconds: 390, limits: armed, loads }).verdict).toBe("fail");
+    expect(timeGate({ measure: "components", seconds: 390, limits: armed, loads }).verdict).toBe("warn");
   });
 });
 
@@ -291,15 +285,16 @@ describe("the CLI", () => {
     );
   });
 
-  it("gives one JSON object with --json, an armed fail included", () => {
+  it("gives one JSON object with --json, an armed breach a warning with exit 0", () => {
     const gates = gatesFrom({ measures: { components: { armed: true } } });
     const r = runCli(["--measure", "components", "--seconds", "400", "--json"], io({}, gates));
     expect(JSON.parse(r.out)).toMatchObject({
       measure: "components",
       seconds: 400,
-      verdict: "fail",
+      verdict: "warn",
       armed: true,
     });
+    expect(r.code).toBe(0);
   });
 
   it.each([
