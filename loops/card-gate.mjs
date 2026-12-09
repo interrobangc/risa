@@ -17,9 +17,9 @@
 //   - asksDir(env, cwd): the asks folder every asks reader uses: RISA_ASKS_DIR first (as
 //     ask.mjs reads it), else the main checkout's `.loops/.asks` (the first entry of
 //     `git worktree list`, as landing/plan-finish.ts finds its skeptic folder).
-//   - isGo(ask): the user's go: a question answered, not defaulted, its answer not starting
-//     _Steer_, _Don't build it_ or _Stop here_. Whether words of the user's own are a go stays
-//     the planner's and the plan skeptic's call.
+//   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager,
+//     its answer not starting _Steer_, _Don't build it_ or _Stop here_. Whether words of the
+//     user's own are a go stays the planner's and the plan skeptic's call.
 //   - verifyCard(prdText, { dir, topic, unwaitedOk }): the PRD's `## Card` section against the
 //     asks in DIR (archived ones too): { ok: true, ask } or { ok: false, reason }, the reason
 //     naming what to run. It writes nothing.
@@ -57,6 +57,7 @@ export function isGo(ask) {
     ask.kind === "question" &&
     Boolean(ask.answeredAt) &&
     ask.defaulted !== true &&
+    ask.settled !== true &&
     typeof ask.answer === "string" &&
     !NO_GO.some((re) => re.test(ask.answer.trim()))
   );
