@@ -24,6 +24,7 @@ import {
   carried,
   ciListPaths,
   carryRefusal,
+  carryReport,
   isCodex,
   outOfCreditsAt,
   verdict,
@@ -419,11 +420,58 @@ describe("a clean verdict carried over dev merges", () => {
     expect(codeGo(store, "x", bent, "dev", repo).ok).toBe(false);
   });
 
-  it("doesn't carry the code skeptic's go when dev's change in a shared file reaches the PR's hunk", () => {
-    const head = mergeDev({ "mine.txt": lines(3) });
-    expect(carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true })).toBe(
-      "the PR's diff against dev changed",
+  // a2086 (RISA-2947): a clean sync merge that only shifts a reviewed hunk's context lines (m1882:
+  // main added an import beside the branch's line) carries the code go; RISA-2606 refused it.
+  it("carries the code skeptic's go past a clean sync merge that only shifts the PR's hunk context (a2086)", () => {
+    const store = testTempDir("code-go-");
+    recordVerdict(store, {
+      kind: "code",
+      verdict: "go",
+      why: "holds up",
+      topic: "x",
+      tip: reviewed,
+      round: 1,
+    });
+    const beside = lines().replace("line 2\n", "line 2\nimport by dev\n");
+    const head = mergeDev({ "mine.txt": beside });
+    expect(carryReport(repo, "dev", reviewed, head, undefined, { overlap: true })).toMatchObject({
+      why: null,
+      context: true,
+    });
+    expect(codeGo(store, "x", head, "dev", repo)).toMatchObject({
+      ok: true,
+      line: expect.stringContaining("past a clean sync merge"),
+    });
+    // The branch's own commit after it still needs its own review.
+    const more = commit({ "mine.txt": beside.replace("line 1", "line 1 again") }, "more work");
+    expect(carryRefusal(repo, "dev", reviewed, more, undefined, { overlap: true })).toBe(
+      `${more.slice(0, 7)} isn't a merge of dev`,
     );
+    expect(codeGo(store, "x", more, "dev", repo).ok).toBe(false);
+  });
+
+  it("doesn't carry the code skeptic's go past a merge whose result changes the PR's + line (a2086)", () => {
+    const store = testTempDir("code-go-");
+    recordVerdict(store, {
+      kind: "code",
+      verdict: "go",
+      why: "holds up",
+      topic: "x",
+      tip: reviewed,
+      round: 1,
+    });
+    git("checkout", "-q", "dev");
+    commit({ "mine.txt": lines().replace("line 2\n", "line 2\nimport by dev\n") }, "dev work");
+    git("checkout", "-q", "prd/x");
+    git("merge", "-q", "--no-ff", "--no-commit", "dev");
+    const evil = commit(
+      { "mine.txt": readFileSync(join(repo, "mine.txt"), "utf8").replace("changed", "bent") },
+      "merge dev",
+    );
+    expect(carryRefusal(repo, "dev", reviewed, evil, undefined, { overlap: true })).toMatch(
+      /isn't a plain merge of dev/,
+    );
+    expect(codeGo(store, "x", evil, "dev", repo).ok).toBe(false);
   });
 
   it("doesn't carry over a merge with a conflict resolved", () => {
