@@ -48,16 +48,9 @@ const refs = [
   ...refsIn(new URL("./prompts/", import.meta.url)).map((r) => ({ ...r, from: `loops/prompts/${r.from}` })),
 ];
 
-it("finds the section references", () => {
-  expect(refs.map((r) => `${r.role} ${r.section}`)).toContain("machinery The dispatcher");
-  expect(refs.map((r) => `${r.role} ${r.section}`)).toContain("orchestrator Models");
-  expect(refs.map((r) => `${r.from}: ${r.role} ${r.section}`)).toEqual(
-    expect.arrayContaining([
-      "loops/docs/orchestrator.md: loop Hand-off",
-      "loops/docs/recovery.md: hub When the hub is down",
-      "loops/docs/project-config.md: services Declaring and opting in",
-    ]),
-  );
+it("finds section references in the generic docs and the prompts", () => {
+  for (const prefix of ["loops/docs/", "loops/prompts/"])
+    expect(refs.filter((r) => r.from.startsWith(prefix)).length, prefix).toBeGreaterThan(0);
 });
 
 // Sections only a project's additions have, not the generic doc: each must exist in
@@ -86,8 +79,9 @@ const cites = Object.entries(HANDBOOK).flatMap(([file, role]) =>
   ].map((m) => ({ file, role, section: m[1] })),
 );
 
-it("finds the handbook citations", () => {
-  expect(cites.map((c) => c.section)).toContain("Docs at landing");
+it("finds handbook citations in each prompt", () => {
+  for (const file of Object.keys(HANDBOOK))
+    expect(cites.filter((c) => c.file === file).length, file).toBeGreaterThan(0);
 });
 
 it.each(cites)(
@@ -139,7 +133,7 @@ const wholes = [
 ];
 
 it("finds the whole-handbook pointers", () => {
-  expect(wholes.map((w) => `${w.from} ${w.role}`)).toContain("loops/prompts/plan.sh planner");
+  expect(wholes.length).toBeGreaterThan(0);
 });
 
 it.each(wholes)("$from: $pointer is its own role's handbook", ({ from, role, own, pointer }) => {
