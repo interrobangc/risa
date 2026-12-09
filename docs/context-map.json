@@ -194,7 +194,6 @@
         "loops/run-log.mjs",
         "loops/sync-changelog.mjs",
         "loops/unsynced.sh",
-        "loops/workspace.mjs",
         "release/"
       ]
     },

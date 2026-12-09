@@ -20,16 +20,16 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { jobMainOf, LABEL, plist } from "./dispatch/autostart.ts";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { folderTrusted, hasConversation, projectFolder } from "./host.mjs";
-import { loadMachineConfig } from "./machine.mjs";
-import { processTable } from "./sessions.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
-import { FLEET_DOC_MARKER, main } from "./workspace.mjs";
-import { autostartState, journalPath, migratePlan } from "./landing/workspace-steps.ts";
+import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { folderTrusted, hasConversation, projectFolder } from "../host.mjs";
+import { loadMachineConfig } from "../machine.mjs";
+import { processTable } from "../sessions.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
+import { FLEET_DOC_MARKER, main } from "./workspace.ts";
+import { autostartState, journalPath, migratePlan } from "./workspace-steps.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OWN_LOOPS = join(ROOT, "loops");
 
 const write = (/** @type {string} */ file, /** @type {unknown} */ value) => {

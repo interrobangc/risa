@@ -150,7 +150,7 @@ export const routes: Route[] = [
   front("job", "dispatch", "loops/job.mjs", { help: "lines" }),
   front("service", "config", "loops/service-cli.mjs"),
   front("report", "asks", "loops/report.mjs", { help: "lines" }),
-  front("workspace", "landing", "loops/workspace.mjs", { help: "lines" }),
+  front("workspace", "landing", "loops/landing/workspace.ts", { help: "lines" }),
   front("rules", "checks", "loops/rule-checks.ts", { words: ["--project"], help: "lines" }),
   // prd.sh's case
   script("status", "commands", "loops/ls.sh", { spellings: ["ls"], gone: true }),
