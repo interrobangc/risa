@@ -180,7 +180,6 @@
       "modules": [
         "loops/codex-review.mjs",
         "loops/cross-gate.mjs",
-        "loops/cross.mjs",
         "loops/dev-brought.mjs",
         "loops/finish.mjs",
         "loops/install.mjs",

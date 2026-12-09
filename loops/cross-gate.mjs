@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// The land gates of a topic with sides (cross.mjs): what `land` asks after its
+// The land gates of a topic with sides (landing/cross.ts): what `land` asks after its
 // sync refusal and before its CI gate, so a topic never lands half working and a
 // side never pins a release without the topic's Risa change.
 //
 //   - homeGate({ homeMain, topic, planText }): the home's prd/ branch, in a
 //     `tool.self` repo, of a plan whose slices name sides. For each side (in plan
-//     order): it is found on this machine (cross.mjs projectNamed), its topic
+//     order): it is found on this machine (landing/cross.ts projectNamed), its topic
 //     branch exists, its topic worktree is there and clean, and the branch
 //     contains the side's trunk. No full local check: each side lands by its own
 //     PR, whose CI runs its tests. Otherwise one line naming the side and the
@@ -36,7 +36,7 @@ import { dirname, join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "./config.mjs";
 import { configFor } from "./machine.mjs";
-import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./cross.mjs";
+import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./landing/cross.ts";
 import { lastLanding } from "./landed.mjs";
 import { planText as planOf } from "../backlog/plan-home.mjs";
 

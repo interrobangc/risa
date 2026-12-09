@@ -36,7 +36,7 @@
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
 # Between the two, the cross-repo gates (cross-gate.mjs): the tool's own prd/
-# branch of a plan with sides (cross.mjs) refuses until each side's topic branch
+# branch of a plan with sides (landing/cross.ts) refuses until each side's topic branch
 # is clean, synced with its trunk and fully checked on its tip; a side's branch
 # (one with a marker) until the home landed and its risaVersion names an installed
 # release whose tag carries that landing. --force keeps them; --force --by-user
