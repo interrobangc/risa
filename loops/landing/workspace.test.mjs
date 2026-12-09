@@ -14,14 +14,14 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { loadMachineConfig } from "./machine.mjs";
-import { processTable } from "./sessions.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
-import { blockers, dryRunLines, main, otherMentions } from "./workspace.mjs";
-import { editJsonFile, migratePlan } from "./landing/workspace-steps.ts";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { loadMachineConfig } from "../machine.mjs";
+import { processTable } from "../sessions.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
+import { blockers, dryRunLines, main, otherMentions } from "./workspace.ts";
+import { editJsonFile, migratePlan } from "./workspace-steps.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** A git checkout at DIR, with a config named NAME (none when NAME is null). */
 function checkout(/** @type {string} */ dir, /** @type {string | null} */ name) {
