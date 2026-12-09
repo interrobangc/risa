@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, landWith, GH_CI, usePreparedLandRepo } from "./land-fixture.mjs";
 import { codeGo } from "./landing/land-skeptic.ts";
-import { recordVerdict } from "./skeptics.mjs";
+import { FIX_FIRST, recordVerdict } from "./skeptics.mjs";
 
 // Every case's start, made once per file: the stub runs and the branch with its own change.
 usePreparedLandRepo(() => {
@@ -396,7 +396,7 @@ process.exit(Number(process.env.STUB_RC));
     expect(git("merge-base", "--is-ancestor", BRANCH, "dev")).toBe("");
   });
 
-  it("names the round the gate needs next: 2 after round-1 blockers, 3 after two round-2 blockers, none past round 3 (RISA-2975)", () => {
+  it("names the round the gate needs next: 2 after round-1 blockers, none at two round-2 blockers' tip and 3 on a fix, none past round 3 (RISA-2975, RISA-3137)", () => {
     const roundOf = () => codeGo(store(), TOPIC, tipOf(), "dev", repo).round;
     const fix = (n) => {
       git("checkout", "-q", BRANCH);
@@ -411,7 +411,10 @@ process.exit(Number(process.env.STUB_RC));
     expect(roundOf()).toBe(2);
     fix(2);
     record("blockers", tipOf(), 2);
-    expect(roundOf()).toBe(3);
+    // At the blockers' own tip no round runs: the refusal asks for a fix first.
+    const atTip = codeGo(store(), TOPIC, tipOf(), "dev", repo);
+    expect(atTip.round).toBe(0);
+    expect(atTip.line).toContain(FIX_FIRST);
     fix(3);
     expect(roundOf()).toBe(3);
     record("blockers", tipOf(), 3);
