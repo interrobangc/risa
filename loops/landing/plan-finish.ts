@@ -31,8 +31,7 @@
 //       refusal, 2 on a usage or read failure.
 //   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
 //       (skeptics.mjs markPlanStart).
-// The skeptic dir is --skeptic-dir, else RISA_SKEPTIC_DIR, else the main checkout's
-// .loops/.skeptic; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
+// The skeptic dir is --skeptic-dir, else skeptics.mjs's skepticDir for the main checkout; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -42,7 +41,7 @@ import { NO_CARD_WAIT, sectionOf } from "../card-section.mjs";
 import { loadConfig, planningStore, toolCmd } from "../config.mjs";
 import { isMain } from "../is-main.mjs";
 import { planHome, planText as savedPlanText } from "../../backlog/plan-home.mjs";
-import { SkepticError, markPlanStart, planVerdict } from "../skeptics.mjs";
+import { SkepticError, markPlanStart, planVerdict, skepticDir as defaultSkepticDir } from "../skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
@@ -219,10 +218,10 @@ export function finishPlan({
   return { ok: true, cleared: true, verdict, card: card?.ask ?? null };
 }
 
-/** The main checkout's .loops/.skeptic, from the worktree list of the current directory. */
-const mainSkepticDir = () => {
+/** The main checkout, from the worktree list of the current directory. */
+const mainCheckout = () => {
   const out = execFileSync("git", ["worktree", "list", "--porcelain"], { encoding: "utf8" });
-  return join(out.split("\n")[0].replace(/^worktree /, ""), ".loops", ".skeptic");
+  return out.split("\n")[0].replace(/^worktree /, "");
 };
 
 function main(argv: string[]) {
@@ -238,7 +237,7 @@ function main(argv: string[]) {
       start: { type: "string" },
     },
   });
-  const skepticDir = values["skeptic-dir"] || process.env.RISA_SKEPTIC_DIR || mainSkepticDir();
+  const skepticDir = values["skeptic-dir"] || defaultSkepticDir(mainCheckout);
   if (values.start) {
     markPlanStart(skepticDir, values.start);
     return 0;
