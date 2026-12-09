@@ -28,6 +28,7 @@ import {
   configPath,
   configProblems,
   CI_LIST_KEYS,
+  DRIFT_SKIP_KEYS,
   flatten,
   getValue,
   inboxStore,
@@ -695,11 +696,15 @@ describe("config get", () => {
   it("dumps its file, then every set value as key=value, a list one item a line", () => {
     const [path, root, ...rest] = cli(["dump"]).stdout.trimEnd().split("\n");
     // First the config's own file (_path, for lib.sh's stack_hook), its repo root and
-    // CI's list keys (lib.sh's ci_lists), then the values.
+    // CI's list keys (lib.sh's ci_lists) and the drift test's skipped keys (trunk_drift),
+    // then the values.
     expect(path).toMatch(/^_path=\/.+\.json$/);
     expect(root).toBe(`_root=${dirname(FILE)}`);
-    const n = CI_LIST_KEYS.length;
-    expect(rest.slice(0, n)).toEqual(CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`));
+    const n = CI_LIST_KEYS.length + DRIFT_SKIP_KEYS.length;
+    expect(rest.slice(0, n)).toEqual([
+      ...CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`),
+      ...DRIFT_SKIP_KEYS.map((k, i) => `_driftSkipKeys.${i}=${k}`),
+    ]);
     const lines = rest.slice(n);
     expect(lines).toEqual(flatten(config).map(([k, v]) => `${k}=${v}`));
     expect(lines).toContain("branches.protected.0=main");

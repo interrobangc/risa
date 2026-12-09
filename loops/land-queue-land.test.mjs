@@ -593,7 +593,8 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     it("refuses a synced tip its go doesn't carry to, naming the round", () => {
       const wt = join(repo, ".loops", TOPIC);
       go(prdBranch(TOPIC, { [SHARED]: LINES.replace("a\n", "x\n") }));
-      commit({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change");
+      // dev's code beside it too: a resolution leaving the reviewed tree whole carries (RISA-3065).
+      commit({ [SHARED]: LINES.replace("a\n", "o\n"), "elsewhere.txt": "dev\n" }, "a conflicting change");
       git("push", "-q", "origin", "dev");
       spawnSync("git", ["-C", wt, "merge", "-q", "dev"]);
       writeFileSync(join(wt, SHARED), LINES.replace("a\n", "x\n"));
