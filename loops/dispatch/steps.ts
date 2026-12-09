@@ -236,6 +236,8 @@ export function contextStep(
               ],
               { cwd: p.main },
             );
+      // The rotation may have ended the session, even one refused part way: later steps read ps again.
+      g.processes.stale();
       const reported = entries[a.session]?.reported === true;
       setEntry(a.session, { triedAt: now, gated: undefined, ...(r.ok ? {} : { reported: true }) });
       if (r.ok) out(`context: ${a.session} rotating`);
@@ -553,6 +555,8 @@ export function stuckStep(
           cwd: p.main,
         },
       );
+      // The rotation or close may have ended the session: later steps read ps again (RISA-3046).
+      g.processes.stale();
       const reported = entries[a.session]?.reported === true;
       setStuck((st) => {
         const e = st.sessions?.[a.session];
