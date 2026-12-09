@@ -1153,6 +1153,7 @@ lease_results() {
       awk -F '\t' '{
         if ($9 == 0) o = "passed"
         else if ($9 == 124) o = "stopped at its " ($16 == "" ? "limit" : $16) " (a hang)"
+        else if ($9 == 125) o = "a time breach (its tests passed)"
         else o = "failed (exit " $9 ")"
         o = o ": the " $4 " check \"" $5 "\", " $6 " s, started " $1
         if ($13 != "") o = o "; step " $13
