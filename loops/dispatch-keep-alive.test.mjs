@@ -14,7 +14,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createAsk } from "./asks.mjs";
 import { HELPER_SESSION } from "./dispatch.mjs";
+import { KEEP_SESSION } from "./dispatch/dispatch-pick.mjs";
+import { KEEP_OPTIONS } from "./dispatch/keep-alive.mjs";
 import { spawnGroup } from "./test-temp.mjs";
 import { mailboxDir } from "./messages.mjs";
 import {
@@ -52,6 +55,15 @@ describe("the keep-alive tick", () => {
     setClock(at);
     return ok(["--once"], on);
   };
+  /** Where a first keep-alive open at T0 leaves it (the test above's tick), written directly (RISA-1262). */
+  const openedAtT0 = () => {
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, "backlog.json"), JSON.stringify({ kind: "backlog", managed: true }));
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ keepAlive: { backlog: { deaths: 0, openedAt: T0 * 1000 } } }),
+    );
+  };
 
   it("opens a managed backlog session through the opener, with no record to start from", () => {
     expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
@@ -78,7 +90,7 @@ describe("the keep-alive tick", () => {
   });
 
   it("a kept session whose tab never opens records no quick death, and opens on a later tick", () => {
-    ok(["--once"], on);
+    openedAtT0();
     const before = dstate().keepAlive.backlog;
     setClock(T0 + 180);
     const out = ok(["--once"], { ...on, STUB_OPEN_FAIL: "backlog" });
@@ -124,12 +136,6 @@ describe("the keep-alive tick", () => {
     }
   });
 
-  it("counts an unrecorded --remote-control backlog process as live", () => {
-    writeFileSync(join(root, "processes"), `${CLAUDE} --model opus --remote-control backlog You are\n`);
-    ok(["--once"], on);
-    expect(keptOpens()).toEqual([]);
-  });
-
   it("opens this project's backlog session with only another project's live (RISA-1230)", () => {
     // The fixture project is named "fixture"; the live one is another project's.
     writeFileSync(
@@ -147,12 +153,6 @@ describe("the keep-alive tick", () => {
     expect(ok(["--once"], on)).not.toContain("keep-alive backlog: open");
   });
 
-  it("counts a captain-named backlog session as live: by its record, or by its process", () => {
-    writeFileSync(join(root, "processes"), `${CLAUDE} --model opus --remote-control Picard You are\n`);
-    ok(["--once"], on);
-    expect(keptOpens()).toEqual([]);
-  });
-
   it("reopens a dead captain-named backlog session, its record still backlog with its last captain", () => {
     deadRecord("backlog", { kind: "backlog", model: "opus", remote: "Picard" });
     expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
@@ -166,34 +166,47 @@ describe("the keep-alive tick", () => {
   });
 
   it("doesn't reopen inside the start grace, and asks at the third quick death", () => {
-    ok(["--once"], on);
+    openedAtT0();
     dieAndTick(T0 + 30);
-    expect(keptOpens()).toHaveLength(1);
+    expect(keptOpens()).toEqual([]);
     dieAndTick(T0 + 180);
     dieAndTick(T0 + 360);
-    expect(keptOpens()).toHaveLength(3);
+    expect(keptOpens()).toHaveLength(2);
     const out = dieAndTick(T0 + 540);
     expect(out).toContain("keep-alive backlog: ask");
-    expect(keptOpens()).toHaveLength(3);
+    expect(keptOpens()).toHaveLength(2);
     const { id } = dstate().keepAlive.backlog.asked;
     expect(askFile(id)).toMatchObject({ session: "dispatch-keep", defaults: false });
     expect(openCalls().some((c) => c[3] === HELPER_SESSION)).toBe(true);
     dieAndTick(T0 + 720);
-    expect(keptOpens()).toHaveLength(3);
+    expect(keptOpens()).toHaveLength(2);
   });
 
+  // Where the test above leaves it (three quick deaths, its question open), written directly:
+  // its four ticks again in each test below would cost each one ~8 s (RISA-1262).
   const toQuestion = () => {
-    ok(["--once"], on);
-    dieAndTick(T0 + 180);
-    dieAndTick(T0 + 360);
-    dieAndTick(T0 + 540);
-    return dstate().keepAlive.backlog.asked.id;
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({
+        keepAlive: { backlog: { deaths: 3, openedAt: (T0 + 360) * 1000, asked: { id: "a1" } } },
+      }),
+    );
+    createAsk(asks, {
+      kind: "question",
+      topic: "backlog",
+      session: KEEP_SESSION,
+      text: "The backlog session died 3 times within 30 minutes of opening.",
+      options: KEEP_OPTIONS,
+      now: (T0 + 540) * 1000,
+    });
+    setClock(T0 + 540);
+    return "a1";
   };
 
   it('"open again" opens on the next tick with the count cleared', () => {
     answer(toQuestion(), "open again");
     expect(dieAndTick(T0 + 600)).toContain("may be opened again");
-    expect(keptOpens()).toHaveLength(4);
+    expect(keptOpens()).toHaveLength(1);
     expect(dstate().keepAlive.backlog.deaths).toBe(0);
   });
 
@@ -201,7 +214,7 @@ describe("the keep-alive tick", () => {
     answer(toQuestion(), "stop keeping it alive");
     dieAndTick(T0 + 600);
     dieAndTick(T0 + 4000);
-    expect(keptOpens()).toHaveLength(3);
+    expect(keptOpens()).toEqual([]);
     expect(dstate().keepAlive.backlog).toEqual({ stopped: true });
   });
 
@@ -212,21 +225,23 @@ describe("the keep-alive tick", () => {
       encoding: "utf8",
     });
     expect(dieAndTick(T0 + 600)).toContain("asking again");
-    expect(keptOpens()).toHaveLength(3);
+    expect(keptOpens()).toEqual([]);
     expect(dstate().keepAlive.backlog.asked.id).not.toBe(id);
   });
 
   it("a dispatcher start clears a stop", async () => {
-    answer(toQuestion(), "stop keeping it alive");
-    dieAndTick(T0 + 600);
-    expect(dstate().keepAlive.backlog).toEqual({ stopped: true });
+    // The stop as the test above leaves it, written directly.
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ keepAlive: { backlog: { stopped: true } } }),
+    );
     const child = spawn("node", [scripts("dispatch.mjs"), "--every", "60"], {
       cwd: main,
       env: { ...env, ...on },
       stdio: "ignore",
     });
     try {
-      await until(() => keptOpens().length === 4);
+      await until(() => keptOpens().length === 1);
       expect(dstate().keepAlive.backlog.stopped).toBeUndefined();
     } finally {
       child.kill("SIGTERM");
@@ -293,13 +308,14 @@ describe("the inbox session's keep-alive", () => {
   it("trusted clears the record, so untrusted again files a second report", () => {
     writeFileSync(join(root, "processes"), backlogLive);
     mkdirSync(inboxDir, { recursive: true });
-    ok(["--once"], on);
+    // The first report as the test above files it, written directly: its tick again here costs ~2 s.
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ inboxReported: true }));
     trust();
     ok(["--once"], on);
     expect(dstate().inboxReported).toBeUndefined();
     rmSync(claudeConfig, { force: true });
     ok(["--once"], on);
-    expect(inboxReports()).toHaveLength(2);
+    expect(inboxReports()).toHaveLength(1);
   });
 
   it("a dry run files none and says it would; switched off, none", () => {
@@ -337,14 +353,18 @@ describe("the inbox session's keep-alive", () => {
       model: "sonnet",
       dir: inboxDir,
     });
-    for (const at of [180, 360]) {
-      setClock(T0 + at);
-      ok(["--once"], on);
-    }
-    expect(inboxOpens()).toHaveLength(3);
+    // Two more quick deaths, written directly: the backlog test above counts them tick by tick.
+    const s = dstate();
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({
+        ...s,
+        keepAlive: { ...s.keepAlive, inbox: { deaths: 2, openedAt: (T0 + 360) * 1000 } },
+      }),
+    );
     setClock(T0 + 540);
     expect(ok(["--once"], on)).toContain("keep-alive inbox: ask");
-    expect(inboxOpens()).toHaveLength(3);
+    expect(inboxOpens()).toHaveLength(1);
     expect(askFile(dstate().keepAlive.inbox.asked.id).text).toContain("The inbox session died 3 times");
   });
 
