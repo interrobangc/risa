@@ -26,7 +26,7 @@ import { connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "./live-backend.mjs";
-import { consoleTo, send } from "./message.mjs";
+import { consoleTo, send, sendResult } from "./message.mjs";
 import { MAX_QUEUED, MessageError, consoleSig, storeFileFor } from "./messages.mjs";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
@@ -151,10 +151,17 @@ function sender(
 describe("send with no marker", () => {
   it("writes the store's queue file as today and makes no outbox file", () => {
     const s = sender(null);
-    const r = s.run("tell me when the fix ships", { RISA_HUB_URL: DEAD });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("sent to faraway through the inbox store (home: mac-b)");
+    /** @type {string[]} */
+    const logged = [];
+    const r = sendResult({
+      main: s.main,
+      project: "faraway",
+      text: "tell me when the fix ships",
+      env: { ...s.env, RISA_HUB_URL: DEAD },
+      log: (l) => logged.push(l),
+    });
+    expect(logged).toEqual([]);
+    expect(r).toMatchObject({ route: "store", home: "mac-b" });
     expect(JSON.parse(s.probe() ?? "[]")).toMatchObject([
       { to: "faraway", text: "tell me when the fix ships" },
     ]);
@@ -169,7 +176,6 @@ describe("send with messages in the marker", () => {
     const r = s.run("the oven timer is back");
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("sent to faraway through the inbox store (home: mac-b)");
     expect(s.head()).toBe(before);
     expect(s.probe()).toBeNull();
     // Stamped synced (never sent): the hub's row is the record without it.
@@ -295,7 +301,7 @@ describe("the signed send, messages on the hub", () => {
     const s = sender(markerText(["messages"]), {
       bakery: { machine: "mac-a", since: "2026-11-28T10:00:00Z" },
     });
-    const line = send({
+    const r = sendResult({
       main: s.main,
       project: "bakery",
       text: "the flour order is in",
@@ -303,7 +309,7 @@ describe("the signed send, messages on the hub", () => {
       env: s.env,
       log: () => {},
     });
-    expect(line).toBe("sent to bakery through the inbox store (home: mac-a)");
+    expect(r).toMatchObject({ route: "outbox", home: "mac-a" });
     expect(entries({ dir: s.outbox })).toMatchObject([
       { to: "bakery", session: "backlog", text: "the flour order is in", sig: expect.any(String) },
     ]);
@@ -314,14 +320,14 @@ describe("the signed send, messages on the hub", () => {
   it("files a send to a same-machine peer with no inbox store in its mailbox, not the outbox", () => {
     const peer = peerCheckout("pantry");
     const s = sender(markerText(["messages"]), {}, () => [peer]);
-    const line = send({
+    const r = sendResult({
       main: s.main,
       project: "pantry",
       text: "the yeast is low",
       env: s.env,
       log: () => {},
     });
-    expect(line).toMatch(/^sent \S+ to pantry \(this machine\)$/);
+    expect(r).toMatchObject({ route: "mailbox", home: "mac-a" });
     expect(readdirSync(join(peer, ".loops", ".messages")).length).toBeGreaterThan(0);
     expect(entries({ dir: s.outbox })).toEqual([]);
   });
@@ -333,14 +339,14 @@ describe("the signed send, messages on the hub", () => {
       (remote) => [peerCheckout("pantry", remote)],
       false,
     );
-    const line = send({
+    const r = sendResult({
       main: s.main,
       project: "bakery",
       text: "the flour order is in",
       env: s.env,
       log: () => {},
     });
-    expect(line).toMatch(/^sent \S+ to bakery \(this machine\)$/);
+    expect(r).toMatchObject({ route: "mailbox", home: "mac-a" });
     expect(readdirSync(s.env.RISA_MESSAGES_DIR ?? "").length).toBeGreaterThan(0);
     expect(entries({ dir: s.outbox })).toEqual([]);
     // The fallback store is the live one: a send through it goes to the hub.
@@ -521,8 +527,7 @@ describe("the signed send, messages on the hub", () => {
       sentAt: "2026-12-06T09:00:00.000Z",
     };
     const signed = { ...fields, sig: consoleSig(consoleKey, fields) };
-    const line = consoleTo(s.main, JSON.stringify(signed), { env: s.env, log: () => {} });
-    expect(line).toContain("queued console message console-oven-1 for slice-oven-2");
+    consoleTo(s.main, JSON.stringify(signed), { env: s.env, log: () => {} });
     const [entry] = entries({ dir: s.outbox });
     expect(entry).toMatchObject({ to: "bakery", session: "slice-oven-2", via: "console", console: signed });
     expect(entry.console.sig).toBe(consoleSig(consoleKey, entry.console));
