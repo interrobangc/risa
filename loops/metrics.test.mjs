@@ -94,7 +94,7 @@ const WHY_CAUSES = {
     "the landing queue couldn't ask the hub for prd/garden's merge",
   ],
   queue: [
-    "prd/garden couldn't join the landing queue (land-queue-cli.mjs enter, exit 1): nothing landed",
+    "prd/garden couldn't join the landing queue (landing/land-queue-cli.ts enter, exit 1): nothing landed",
     "couldn't fetch origin/main at the landing queue's head: nothing landed",
     "dev-sync stopped at the landing queue's head: fix what it says, then land again; nothing landed",
     "prd/garden lost the landing queue's lock before its merge: nothing landed; land again (it lost it 3 times)",

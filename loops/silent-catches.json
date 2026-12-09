@@ -120,7 +120,6 @@
   "loops/land-fixture.mjs": 1,
   "loops/land-idle.mjs": 2,
   "loops/land-journal.mjs": 2,
-  "loops/land-queue-cli.mjs": 1,
   "loops/landed.mjs": 5,
   "loops/landing/codex-credits.ts": 2,
   "loops/landing/land-quarantine.ts": 1,
