@@ -61,7 +61,6 @@
     "loops/codex-review.mjs",
     "loops/context.mjs",
     "loops/cost.mjs",
-    "loops/cross-gate.mjs",
     "loops/dev-brought.mjs",
     "loops/fleet-asks.mjs",
     "loops/fleet-claims.mjs",

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// The land gates of a topic with sides (landing/cross.ts): what `land` asks after its
+// The land gates of a topic with sides (cross.ts): what `land` asks after its
 // sync refusal and before its CI gate, so a topic never lands half working and a
 // side never pins a release without the topic's Risa change.
 //
 //   - homeGate({ homeMain, topic, planText }): the home's prd/ branch, in a
 //     `tool.self` repo, of a plan whose slices name sides. For each side (in plan
-//     order): it is found on this machine (landing/cross.ts projectNamed), its topic
+//     order): it is found on this machine (cross.ts projectNamed), its topic
 //     branch exists, its topic worktree is there and clean, and the branch
 //     contains the side's trunk. No full local check: each side lands by its own
 //     PR, whose CI runs its tests. Otherwise one line naming the side and the
@@ -24,7 +24,7 @@
 //   marker passes both untouched. Both only read: the cross module and landed.mjs
 //   are read, never changed.
 //
-//   node cross-gate.mjs check --branch <b> [--main <main checkout>]
+//   node landing/cross-gate.ts check --branch <b> [--main <main checkout>]
 //       the gates for the repo whose config this process loads (RISA_CONFIG, as
 //       land.sh's lib.sh sets it): exit 0, or 1 with the refusal on stdout; 2 on
 //       a usage error or a config that doesn't load. --main defaults to the
@@ -33,15 +33,15 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { isMain } from "./is-main.mjs";
-import { ConfigError, branchKinds, loadConfig } from "./config.mjs";
-import { configFor } from "./machine.mjs";
-import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./landing/cross.ts";
-import { lastLanding } from "./landed.mjs";
-import { planText as planOf } from "../backlog/plan-home.mjs";
+import { isMain } from "../is-main.mjs";
+import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
+import { configFor } from "../machine.mjs";
+import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./cross.ts";
+import { lastLanding } from "../landed.mjs";
+import { planText as planOf } from "../../backlog/plan-home.mjs";
 
-/** git in REPO: its trimmed output, or null when it fails. @param {string} repo @param {string[]} args */
-const git = (repo, args) => {
+/** git in REPO: its trimmed output, or null when it fails. */
+const git = (repo: string, args: string[]): string | null => {
   try {
     return execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
@@ -51,25 +51,35 @@ const git = (repo, args) => {
     return null;
   }
 };
-/** Whether git in REPO exits 0. @param {string} repo @param {string[]} args */
-const gitOk = (repo, args) => git(repo, args) !== null;
-const hasBranch = (/** @type {string} */ repo, /** @type {string} */ b) =>
+/** Whether git in REPO exits 0. */
+const gitOk = (repo: string, args: string[]) => git(repo, args) !== null;
+const hasBranch = (repo: string, b: string) =>
   gitOk(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${b}`]);
 
-/** A project's config, from its main checkout. @param {string} main @param {Record<string, string | undefined>} env */
-const configAt = (main, env) => loadConfig({ path: configFor({ top: main, main }), env }).config;
+/** A project's config, from its main checkout. */
+const configAt = (main: string, env: Record<string, string | undefined>) =>
+  loadConfig({ path: configFor({ top: main, main }), env }).config;
 
-/** The home's Risa command, from its topic worktree. @param {string} homeMain @param {string} topic */
-export const homeRisa = (homeMain, topic) => join(homeMain, ".loops", topic, "bin", "risa");
+/** The home's Risa command, from its topic worktree. */
+export const homeRisa = (homeMain: string, topic: string) => join(homeMain, ".loops", topic, "bin", "risa");
 
 /**
- * The home gate: null, or the refusal line.
- * @param {{ homeMain: string, topic: string, planText: string, homeConfig?: Record<string, any>,
- *   env?: Record<string, string | undefined> }} facts HOMECONFIG: the home's config
- *   (default: its main checkout's)
- * @returns {string | null}
+ * The home gate: null, or the refusal line. HOMECONFIG: the home's config
+ * (default: its main checkout's).
  */
-export function homeGate({ homeMain, topic, planText, homeConfig, env = process.env }) {
+export function homeGate({
+  homeMain,
+  topic,
+  planText,
+  homeConfig,
+  env = process.env,
+}: {
+  homeMain: string;
+  topic: string;
+  planText: string;
+  homeConfig?: Record<string, any>;
+  env?: Record<string, string | undefined>;
+}): string | null {
   let sides;
   try {
     sides = sideRepos(planText ?? "");
@@ -82,7 +92,7 @@ export function homeGate({ homeMain, topic, planText, homeConfig, env = process.
   const risa = homeRisa(homeMain, topic);
   for (const name of sides) {
     const p = projectNamed(name, { env, who: "land" });
-    if (!p.ok) return p.refusal;
+    if (!p.ok) return (p as { ok: false; refusal: string }).refusal;
     const names = sideNames(home.name, topic, p.config);
     const trunk = branchKinds(p.config).trunk;
     const wt = join(p.main, names.worktree);
@@ -99,11 +109,8 @@ export function homeGate({ homeMain, topic, planText, homeConfig, env = process.
   return null;
 }
 
-/**
- * The `risaVersion` in a branch's config file at its tip, or null.
- * @param {string} main @param {string} branch
- */
-export function risaVersionAt(main, branch) {
+/** The `risaVersion` in a branch's config file at its tip, or null. */
+export function risaVersionAt(main: string, branch: string): string | null {
   for (const file of [".risa/config.json", "risa.json"]) {
     const text = git(main, ["show", `${branch}:${file}`]);
     if (text === null) continue;
@@ -118,13 +125,22 @@ export function risaVersionAt(main, branch) {
 }
 
 /**
- * The side gate: null, or the refusal line.
- * @param {{ sideMain: string, branch: string, releasesDir?: string, sideConfig?: Record<string, any>,
- *   env?: Record<string, string | undefined> }} facts SIDECONFIG: the side's config
- *   (default: its main checkout's)
- * @returns {string | null}
+ * The side gate: null, or the refusal line. SIDECONFIG: the side's config
+ * (default: its main checkout's).
  */
-export function sideGate({ sideMain, branch, releasesDir, sideConfig, env = process.env }) {
+export function sideGate({
+  sideMain,
+  branch,
+  releasesDir,
+  sideConfig,
+  env = process.env,
+}: {
+  sideMain: string;
+  branch: string;
+  releasesDir?: string;
+  sideConfig?: Record<string, any>;
+  env?: Record<string, string | undefined>;
+}): string | null {
   const marker = markerFor(sideMain, branch, sideConfig ?? configAt(sideMain, env));
   if (!marker) return null;
   const dir = releasesDir ?? env.RISA_RELEASES_DIR ?? join(env.HOME || homedir(), ".risa", "releases");
@@ -157,26 +173,23 @@ export function sideGate({ sideMain, branch, releasesDir, sideConfig, env = proc
   return null;
 }
 
-/** The main checkout of the checkout CWD is in. @param {string} cwd */
-const mainOf = (cwd) => {
+/** The main checkout of the checkout CWD is in. */
+const mainOf = (cwd: string) => {
   const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   return common ? dirname(common) : resolve(cwd);
 };
 
-/**
- * The CLI: what it prints and its exit code.
- * @param {string[]} argv
- * @param {{ env?: Record<string, string | undefined>, cwd?: string }} [io]
- * @returns {{ out: string, code: number }}
- */
-export function run(argv, { env = process.env, cwd = process.cwd() } = {}) {
+/** The CLI: what it prints and its exit code. */
+export function run(
+  argv: string[],
+  { env = process.env, cwd = process.cwd() }: { env?: Record<string, string | undefined>; cwd?: string } = {},
+): { out: string; code: number } {
   const [verb, ...rest] = argv;
-  /** @type {Record<string, string>} */
-  const opts = {};
+  const opts: Record<string, string> = {};
   for (let i = 0; i < rest.length; i++)
     if (rest[i].startsWith("--")) opts[rest[i].slice(2)] = rest[++i] ?? "";
   if (verb !== "check" || !opts.branch)
-    return { out: "usage: cross-gate.mjs check --branch <b> [--main <main checkout>]\n", code: 2 };
+    return { out: "usage: landing/cross-gate.ts check --branch <b> [--main <main checkout>]\n", code: 2 };
   let config;
   try {
     config = loadConfig({ env }).config;

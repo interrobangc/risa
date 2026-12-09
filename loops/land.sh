@@ -35,7 +35,7 @@
 # It refuses unless the branch already contains dev's work (`sync`;
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
-# Between the two, the cross-repo gates (cross-gate.mjs): the tool's own prd/
+# Between the two, the cross-repo gates (landing/cross-gate.ts): the tool's own prd/
 # branch of a plan with sides (landing/cross.ts) refuses until each side's topic branch
 # is clean, synced with its trunk and fully checked on its tip; a side's branch
 # (one with a marker) until the home landed and its risaVersion names an installed
@@ -945,17 +945,17 @@ if [[ -z $resume ]]; then
   if [[ -d $dir ]]; then
     [[ -z $(git -C "$dir" status --porcelain) ]] || { refuse_cause=precondition; die "uncommitted changes in $dir"; }
   fi
-  # The cross-repo gates (cross-gate.mjs): the tool's own prd/ branch of a plan
+  # The cross-repo gates (landing/cross-gate.ts): the tool's own prd/ branch of a plan
   # with sides lands once each side is synced and fully checked; a side's branch
   # (one with a marker) once the home landed and its risaVersion's release carries
   # that. A branch with neither passes untouched. --force keeps them; --force
   # --by-user skips them, and the report says so.
   cross_rc=0
-  cross_line=$(node "$(dirname "$0")/cross-gate.mjs" check --branch "$branch" --main "$main" 2>&1) || cross_rc=$?
+  cross_line=$(node "$(dirname "$0")/landing/cross-gate.ts" check --branch "$branch" --main "$main" 2>&1) || cross_rc=$?
   if ((cross_rc)); then
     [[ -n $force && -n $byuser ]] || {
       refuse_cause=ci
-      die "${cross_line:-the cross-repo gate (cross-gate.mjs) failed (exit $cross_rc)}"
+      die "${cross_line:-the cross-repo gate (landing/cross-gate.ts) failed (exit $cross_rc)}"
     }
     cross_skipped="the cross-repo gate was skipped (--force --by-user): ${cross_line:-exit $cross_rc}"
     echo "$cross_skipped"
