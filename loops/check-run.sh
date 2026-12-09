@@ -5,7 +5,9 @@
 # leave out the wait for a lease. First it waits while the machine is busy (the
 # load gate: load_gate_wait in lib.sh, at most RISA_LOAD_WAIT, 600 s, then
 # it goes ahead and says so); the seconds leave that out too, and the log
-# records it.
+# records it. A check whose lease take queued (RISA_LEASE_QUEUED=1, lease.sh
+# run) skips it: it took a slot another check freed, adding no load, and a
+# gate waited inside the lease holds the slot idle (RISA-2611).
 #
 # The budget and the silence limit (check-budget.mjs): the budget from the
 # usual time of passing checks like this one, scaled for load, between 10
@@ -19,7 +21,13 @@
 # machine asleep: it counts against neither limit, nor in the seconds logged.
 # Time a step spends queued for a lease (lease.sh's take, e.g. browser.sh's
 # browser lease) isn't silence: the take rewrites $RISA_CHECK_STATE/lease-wait
-# at each poll, and a change there counts as output (RISA-1209).
+# at each poll, and a change there counts as output (RISA-1209). Nor does it
+# count against the budget or in the seconds logged (RISA-3066): each beat,
+# "<pid> <kind> <seconds waited>", says how long that take has waited, and the
+# check leaves out the sum over its takes, at most twice the hard limit; it prints
+# the wait on its own line after the command. The take's own wait limit
+# (--wait, else RISA_<KIND>_WAIT, 1200 s) bounds it: past it the take gives up
+# naming the holders, and a take that stops beating stops pausing the budget.
 # RISA_CLOCK_FILE (tests): epoch seconds to read instead of the clock;
 # RISA_CHECK_BUDGET_LOAD (tests): the load the limits scale for;
 # RISA_CHECK_POLL (tests): the seconds between two readings of the command's
@@ -128,7 +136,10 @@ stop_tree() {
 # A check whose test files' ci/test-times.json seconds are small doesn't wait
 # at all (load-gate.mjs, RISA_LOAD_CHECK_LIST; RISA-2714).
 if [[ -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then export RISA_LOAD_CHECK_LIST=$RISA_CHECK_FILES_LIST; fi
-if [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=light load_gate_wait "the check"; fi
+if [[ ${RISA_LEASE_QUEUED:-} == 1 ]]; then
+  echo "The check queued for its lease and took a slot another check freed: no load gate wait (RISA-2611)."
+elif [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=light load_gate_wait "the check"; fi
+unset RISA_LEASE_QUEUED
 unset RISA_LOAD_CHECK_LIST
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
@@ -190,6 +201,20 @@ cleanup() { rm -rf "$state" "$counts"; }
 trap 'stop_tree "$child"; tees_done; cleanup; exit 143' TERM
 trap 'stop_tree "$child"; tees_done; cleanup; exit 130' INT
 breach="" slept=0 last=$t0 heard=$t0 size=0 beat="" lw="" st="" now_step="" step_at=0
+# The lease waits: the takes done (seconds), the current take's key and seconds,
+# the kinds waited for, and the seconds the budget leaves out.
+w_done=0 w_key="" w_cur=0 w_kinds="" paused=0
+lease_beat() {
+  local p k s
+  read -r p k s <<< "$1"
+  [[ $s =~ ^[0-9]+$ && -n $k ]] || return 0
+  if [[ "$p $k" == "$w_key" ]] && ((s >= w_cur)); then w_cur=$s; else
+    w_done=$((w_done + w_cur)) w_key="$p $k" w_cur=$s
+  fi
+  [[ " $w_kinds " == *" $k "* ]] || w_kinds+="${w_kinds:+ }$k"
+  paused=$((w_done + w_cur))
+  ((paused <= 2 * hard)) || paused=$((2 * hard))
+}
 while kill -0 "$child" 2>/dev/null; do
   t=$(now)
   # A long gap between two readings: the machine slept (or the clock jumped).
@@ -201,8 +226,8 @@ while kill -0 "$child" 2>/dev/null; do
   st=""; [[ ! -f $state/step ]] || read -r st < "$state/step" 2>/dev/null
   if [[ -n $st && $st != "$now_step" ]]; then [[ -z $now_step ]] || step_at=$size; now_step=$st; fi
   lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/null
-  if [[ -n $lw && $lw != "$beat" ]]; then beat=$lw; heard=$t; fi
-  if ((t - t0 - slept >= budget)); then breach=budget; break; fi
+  if [[ -n $lw && $lw != "$beat" ]]; then beat=$lw; heard=$t; lease_beat "$lw"; fi
+  if ((t - t0 - slept - paused >= budget)); then breach=budget; break; fi
   if ((t - heard > silence)); then breach=silence; break; fi  # whole seconds: over, not at
   sleep "$poll"
 done
@@ -211,6 +236,10 @@ wait "$child" 2>/dev/null
 code=$?
 tees_done
 trap - TERM INT
+# A last beat the loop missed (the take ended between two readings).
+lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/null
+[[ -z $lw || $lw == "$beat" ]] || lease_beat "$lw"
+((paused == 0)) || echo "Waited $(fmt_secs "$paused") for a ${w_kinds// /, } lease; the budget and the silence limit left it out."
 step=$(cat "$state/step" 2>/dev/null || true)
 top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 last_log=$top/.loops/.check-last.log
@@ -247,7 +276,7 @@ read -r crun call < "$counts" 2>/dev/null || true; rm -f "$counts"
 estimate=$to_run
 ((!hook_picks)) || estimate=""
 files_run=${RISA_CHECK_FILES_RUN:-${crun:-$estimate}}; files_all=${RISA_CHECK_FILES_ALL:-${call:-}}
-secs=$(($(now) - t0 - slept)); ((secs >= 0)) || secs=0; l1=$(load5)
+secs=$(($(now) - t0 - slept - paused)); ((secs >= 0)) || secs=0; l1=$(load5)
 verdict=""
 if [[ -z $breach ]] && ((code == 0)); then
   gate_args=(--mode "$mode" --seconds "$secs" --load-start "$l0" --load-end "$l1" --steps "$steps_file")

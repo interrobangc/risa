@@ -723,6 +723,7 @@ describe("claimWorkers", () => {
     writeFileSync(join(dir, "12.tmp"), "{");
     const own = sleeper().pid;
     expect(claimWorkers({ own: 7, cores: 16, dir, pid: own }).workers).toBe(7);
-    expect(readdirSync(dir).sort()).toEqual(["12.tmp", String(own)]);
+    // Both sides sorted: a pid sorts either side of "12.tmp" (RISA-3114).
+    expect(readdirSync(dir).sort()).toEqual(["12.tmp", String(own)].sort());
   });
 });
