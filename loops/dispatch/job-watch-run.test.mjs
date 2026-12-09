@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "../job.mjs";
 import { tick, tickActions } from "./job-tick.mjs";
 import { declare } from "./job-watch.ts";
-import { workAlive } from "../job-agent.mjs";
+import { workAlive } from "./job-agent.mjs";
 import { listMessages, sessionMailbox } from "../messages.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
 

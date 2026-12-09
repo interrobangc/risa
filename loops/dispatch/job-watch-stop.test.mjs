@@ -20,7 +20,7 @@ import {
 } from "../job.mjs";
 import { tick, tickActions } from "./job-tick.mjs";
 import { declare } from "./job-watch.ts";
-import { workAlive } from "../job-agent.mjs";
+import { workAlive } from "./job-agent.mjs";
 import { listMessages, sessionMailbox } from "../messages.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-temp.mjs";
 
