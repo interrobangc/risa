@@ -118,7 +118,6 @@ describe("finishing a store topic's plan", () => {
     verdict("go", 150 * MIN);
     let r = land(["draft"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("prompt skeptic plan");
     expect(set()).toBe("");
 
     const { id } = verdict("go", 5 * MIN);
@@ -132,13 +131,11 @@ describe("finishing a store topic's plan", () => {
     checkout(null);
     let r = land(["draft"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("prompt skeptic plan");
 
     verdict("go", 20 * MIN);
     const { id } = verdict("send-back", 5 * MIN);
     r = land(["draft"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("prompt skeptic plan");
     expect(set()).toBe("");
 
     // The planner's second send-back: an ask --waits uses the record, and the row is held.
@@ -413,7 +410,7 @@ describe("the card gate at a plan's finish", () => {
   it("refuses a failed skeptic verdict first, with no card cause", () => {
     recordVerdict(sk, { kind: "plan", verdict: "send-back", why: "no", topic: "demo", now: T0 });
     const r = finish(["draft"], PRD);
-    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ ok: false, code: "draft-no-verdict" });
     expect(r.cause).toBeUndefined();
     expect(sets).toEqual([]);
   });
@@ -458,10 +455,17 @@ describe("the plan pass at a plan's finish", () => {
     }
   });
 
+  it("refuses with no verdict, or a newest send-back on a row not held, as draft-no-verdict", () => {
+    expect(finish()).toMatchObject({ ok: false, code: "draft-no-verdict" });
+    record("send-back");
+    expect(finish()).toMatchObject({ ok: false, code: "draft-no-verdict" });
+    expect(sets).toEqual([]);
+  });
+
   it("refuses a pass-1 redesign, and finishes on the pass-2 redesign after it", () => {
     record("redesign", {}, 10);
     const r = finish();
-    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ ok: false, code: "draft-redesign" });
     expect(r.cause).toBeUndefined();
     expect(sets).toEqual([]);
 

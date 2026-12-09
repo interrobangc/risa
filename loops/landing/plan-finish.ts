@@ -91,13 +91,20 @@ export type FinishInput = {
   now?: number;
 };
 
-/** finishPlan's result: ok with cleared, verdict and card, or a refusal with its reason and cause. */
+/**
+ * A draft refusal's code (RISA-2983): the plan skeptic's pass 1 said redesign, or no
+ * passing verdict since the draft began. Callers branch on it, never on the reason's words.
+ */
+export type DraftRefusal = "draft-redesign" | "draft-no-verdict";
+
+/** finishPlan's result: ok with cleared, verdict and card, or a refusal with its reason, code and cause. */
 export type FinishResult = {
   ok: boolean;
   cleared?: boolean;
   verdict?: Record<string, any> | null;
   card?: Record<string, any> | null;
   reason?: string;
+  code?: DraftRefusal;
   cause?: "card";
 };
 
@@ -146,6 +153,7 @@ export function finishPlan({
     if (verdict?.verdict === "redesign")
       return {
         ok: false,
+        code: "draft-redesign",
         reason: `${topic}'s plan is a draft: the plan skeptic's pass 1 (${verdict.id}) said redesign. Redesign, then run the narrow second pass (\`${toolCmd.prd} prompt skeptic plan --earlier <file>\`) and record its verdict with --pass 2, then land`,
       };
     const said = !verdict
@@ -153,6 +161,7 @@ export function finishPlan({
       : `the plan skeptic's newest verdict is ${verdict.id}'s ${verdict.verdict}, and the row isn't held`;
     return {
       ok: false,
+      code: "draft-no-verdict",
       reason: `${topic}'s plan is a draft: ${said}. Run the plan pass (\`${toolCmd.prd} prompt skeptic plan\`) and record its verdict, then land`,
     };
   }
