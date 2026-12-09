@@ -47,13 +47,13 @@
 //                                          `watch.stopAsked` first, and stamped and signalled
 //                                          again while a re-arm slipped in under the stop
 //   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
-//                                          (dispatch/job-agent.mjs) side work as a side session
+//                                          (job-agent.mjs) side work as a side session
 //                                          (side-<id>, model default opus) in a terminal tab
 //                                          with Remote Control, under a runner; prints the id:
 //                                          wait for its result with `risa job wait <id>` (its
 //                                          final message, in the log). Refused where no tab opens
 //   risa job watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]
-//                                          a wait (RISA-1708, dispatch/job-watch.ts declares it): a
+//                                          a wait (RISA-1708, job-watch.ts declares it): a
 //                                          re-arm job whose command polls the condition and
 //                                          whose follow-up tells the role; runs from the main
 //                                          checkout (its id named after the declarer's
@@ -65,7 +65,7 @@
 //   risa job watch --stop-from <worktree>  stops each live wait declared in WORKTREE (its
 //                                          record's `checkout`, exactly); rm.sh runs both
 //   risa job tick [--drain <state>] [--dry-run]
-//                                          (dispatch/job-tick.mjs) re-arms a waiting job whose runner is
+//                                          (job-tick.mjs) re-arms a waiting job whose runner is
 //                                          gone and a lost --rearm one, reports a lost one (a
 //                                          lost agent job's side session stopped first); one
 //                                          line an action (the dispatcher runs it each tick);
@@ -115,9 +115,9 @@ import {
 import { constants } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./dispatch/job-agent.mjs";
-import { parseAt, tick } from "./dispatch/job-tick.mjs";
-import { declare, live as liveWait, sameWatch, told } from "./dispatch/job-watch-rules.mjs";
+import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.mjs";
+import { parseAt, tick } from "./job-tick.mjs";
+import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.mjs";
 const require = createRequire(import.meta.url);
 /**
  * The tooling run's record (tooling-record.mjs, which reads the config), loaded when a
@@ -125,10 +125,10 @@ const require = createRequire(import.meta.url);
  * and then nothing records; a module there that won't load throws (RISA-2432). Required,
  * not imported at the top: context.mjs requires the job modules, which a top-level await
  * would refuse.
- * @returns {typeof import("./tooling-record.mjs") | null}
+ * @returns {typeof import("../tooling-record.mjs") | null}
  */
 const toolingRecordModule = () => {
-  const file = fileURLToPath(new URL("./tooling-record.mjs", import.meta.url));
+  const file = fileURLToPath(new URL("../tooling-record.mjs", import.meta.url));
   return existsSync(file) ? require(file) : null;
 };
 
@@ -210,7 +210,7 @@ export function newId(owner, now, hex = randomBytes(2).toString("hex")) {
  * A new record, before its runner starts; THEN, a follow-up, is kept as `then.cmd`; AT
  * (an ISO time) writes it `waiting` until then; REARM lets `tick` start it again once.
  * HEAD is the checkout's commit at start (null outside a repo), so a twin is one made
- * at the same commit (RISA-1488). WATCH and TOPIC, a wait's (dispatch/job-watch.ts declare), are kept.
+ * at the same commit (RISA-1488). WATCH and TOPIC, a wait's (job-watch.ts declare), are kept.
  * @param {{ id: string, label: string, cmd: string[], cwd: string, owner: string, now: Date, then?: string, at?: string | null, rearm?: boolean, head?: string | null, watch?: object | null, topic?: string | null }} o
  */
 export const newRecord = ({
@@ -520,7 +520,7 @@ function branchOf(cwd) {
 }
 
 /**
- * `watch`: a wait (dispatch/job-watch.ts `declare`). Attaches to a live twin (`sameWatch`: same
+ * `watch`: a wait (job-watch.ts `declare`). Attaches to a live twin (`sameWatch`: same
  * condition, role and note, also one whose runner is lost), else writes the record (its
  * id, owner and checkout the declarer's, as `start`'s; its `cwd` the main checkout) and
  * starts its runner there, so removing the declarer's worktree leaves the wait running.
@@ -706,7 +706,7 @@ function runCommand(id, env, dir, log, record, close) {
   // A module that won't load fails the job, named in its log (RISA-2432); the record's
   // own words go to the log too: the runner has no stderr.
   const say = (/** @type {string} */ line) => writeFileSync(log, `${line}\n`, { flag: "a" });
-  /** @type {typeof import("./tooling-record.mjs") | null} */ let toolingRecord = null;
+  /** @type {typeof import("../tooling-record.mjs") | null} */ let toolingRecord = null;
   try {
     toolingRecord = record.watch ? null : toolingRecordModule();
   } catch (e) {
@@ -1010,7 +1010,7 @@ const stoppedRecord = (r, signal) => ({
 /**
  * `stop`: TERM to the runner (which passes it to the job's group), KILL to the group
  * after the grace; a lost job's group is signalled here (a lost agent job's side session stopped,
- * dispatch/job-agent.mjs stopLostAgent) and its record written. A wait
+ * job-agent.mjs stopLostAgent) and its record written. A wait
  * goes through `stopWatch`. HOOKS.afterSignal runs once after the first signal (tests).
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd @param {(s: string) => void} out
  * @param {{ afterSignal?: () => void }} [hooks]

@@ -33,7 +33,7 @@ import {
   outsideName,
   OUTSIDE_NAME_MAX,
 } from "./job-agent.mjs";
-import { readRecords } from "../job.mjs";
+import { readRecords } from "./job.mjs";
 import { BASE, scaledWait } from "../test-limits.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -44,7 +44,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 // scripts and settings they read.
 const SCRIPTS = {
   roots: [
-    "loops/job.mjs",
+    "loops/dispatch/job.mjs",
     "loops/headless.mjs",
     "loops/session-names.mjs",
     "loops/account.mjs",
@@ -187,7 +187,7 @@ describe("the job modules alone", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
       for (const f of [
-        "job.mjs",
+        "dispatch/job.mjs",
         "dispatch/job-tick.mjs",
         "dispatch/job-agent.mjs",
         "dispatch/job-watch-rules.mjs",
@@ -199,7 +199,7 @@ describe("the job modules alone", () => {
       mkdirSync(jobs);
       writeFileSync(join(jobs, "x-1.result.json"), JSON.stringify({ at: "2026-01-02T03:04:05Z", text: "t" }));
       for (const args of [["list", "--all"], ["tick"]]) {
-        const r = runGroup("node", [join(dir, "job.mjs"), ...args], {
+        const r = runGroup("node", [join(dir, "dispatch/job.mjs"), ...args], {
           cwd: dir,
           encoding: "utf8",
           env: { ...process.env, RISA_JOBS_DIR: jobs },
@@ -353,7 +353,7 @@ describe("risa job agent", () => {
       ...extra,
     };
     const cli = (/** @type {string[]} */ args) => {
-      const r = runGroup("node", [join(at, "loops/job.mjs"), ...args], {
+      const r = runGroup("node", [join(at, "loops/dispatch/job.mjs"), ...args], {
         cwd: project,
         encoding: "utf8",
         env,

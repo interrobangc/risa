@@ -4,7 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { newRecord, readRecord, writeRecord } from "../job.mjs";
+import { newRecord, readRecord, writeRecord } from "./job.mjs";
 import {
   declare,
   live,
