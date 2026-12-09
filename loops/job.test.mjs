@@ -116,10 +116,12 @@ describe("ownerOf and newId", () => {
 
 describe("risa job", () => {
   it("starts at once, and wait prints the log and exits with the job's code", () => {
-    const t = Date.now();
-    const id = startJob(["--", "bash", "-c", "echo hi; sleep 0.5; exit 3"]);
-    expect(Date.now() - t).toBeLessThan(5000);
+    // The job ends only on the go file: start returning while it runs is starting at once.
+    const go = join(dir, "go");
+    const id = startJob(["--", "bash", "-c", `echo hi; until [ -e "${go}" ]; do sleep 0.05; done; exit 3`]);
     expect(id).toMatch(/-\d{8}-\d{6}-[0-9a-f]{4}$/);
+    expect(readRecord(dir, id).state).toBe("running");
+    writeFileSync(go, "");
     const w = cli(["wait", id]);
     expect(w.out).toBe("hi\n");
     expect(w.status).toBe(3);
@@ -143,10 +145,12 @@ describe("risa job", () => {
     expect(readRecord(dir, id)).toMatchObject({ state: "done", exit: 0 });
   });
 
-  it("reads lost once its runner is killed, and wait exits 1", () => {
+  it("reads lost once its runner is killed, and wait exits 1", async () => {
     const id = startJob(["--", "sleep", "30"]);
-    process.kill(readRecord(dir, id).runnerPid, "SIGKILL");
-    spawnSync("sleep", ["0.2"]);
+    const record = readRecord(dir, id);
+    process.kill(record.runnerPid, "SIGKILL");
+    // Lost once the runner is gone, not after a fixed pause (RISA-2874).
+    await until(() => !runnerAlive(record));
     const jobs = JSON.parse(cli(["list", "--json"]).out);
     expect(jobs.find((j) => j.id === id).state).toBe("lost");
     const w = cli(["wait", id]);
@@ -157,11 +161,12 @@ describe("risa job", () => {
   it("stop ends the job and its children within the grace", () => {
     const id = startJob(["--", "bash", "-c", "sleep 30 & sleep 30; wait"]);
     const { pid } = readRecord(dir, id);
-    const t = Date.now();
-    expect(cli(["stop", id]).status).toBe(0);
-    expect(Date.now() - t).toBeLessThan(2000 + 1500);
+    const r = cli(["stop", id]);
+    expect(r.status).toBe(0);
+    expect(r.out).toBe(`job ${id}: stopped\n`);
     expect(live(-pid)).toBe(false);
-    expect(readRecord(dir, id).state).toBe("stopped");
+    // Ended on the TERM it was passed, not the KILL after the grace.
+    expect(readRecord(dir, id)).toMatchObject({ state: "stopped", signal: "SIGTERM" });
   });
 
   it("wait --timeout says a running job still runs and exits 75; an ended one as before (RISA-1450)", () => {
