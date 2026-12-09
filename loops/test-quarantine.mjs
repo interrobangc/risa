@@ -6,7 +6,7 @@
 // RISA_CONFIG: the hermetic environment points that at the fixture project. A missing
 // key or file skips nothing. A file RISA_QUARANTINE_RUN names (space-separated, relative
 // to the repo root) has none of its tests skipped: a slice check sets it to the quarantined
-// files its slice's Check field names, the slice being their fix (check-hook.sh, RISA-1409).
+// files its slice's Check field names that the slice fixes (check-hook.sh, RISA-1409, RISA-3054).
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
