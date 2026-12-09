@@ -23,6 +23,9 @@
 //   messages [--json]                             the undone messages, oldest first, but
 //                                                 the reports left to the tender
 //   messages --done <id>                          mark one done (a held report too)
+//   messages --held [--json]                      the reports the tender holds (marking
+//                                                 nothing); --json: id, from, sentAt,
+//                                                 ageSec, holder, handOverAt each, [] for none
 //   messages --wait                               block until an undelivered one is here
 //                                                 (a held report is not), print them, mark
 //                                                 them delivered, exit 0
@@ -1340,6 +1343,22 @@ export function heldReports(list, main, env, now = Date.now()) {
   return { shown, held };
 }
 
+/**
+ * The console's rows for the HELD reports (heldReports' `held`, RISA-2903): each one's id,
+ * sender (`from`), `sentAt`, age in seconds, holder (the tender) and hand-over time
+ * (reportWindowEnd, ISO), when it becomes the coordinator's. Pure.
+ * @param {any[]} held @param {number} reportMin @param {number} now
+ */
+export const heldRows = (held, reportMin, now) =>
+  held.map((m) => ({
+    id: m.id,
+    from: m.from,
+    sentAt: m.sentAt,
+    ageSec: Math.max(0, Math.floor((now - Date.parse(m.sentAt)) / 1000)),
+    holder: "tender",
+    handOverAt: new Date(reportWindowEnd(m, reportMin)).toISOString(),
+  }));
+
 /** The plain listing's closing line for N held reports. @param {number} n */
 export const heldLine = (n) => `${n} reports with the tender`;
 
@@ -1614,8 +1633,10 @@ export function takeOwn(own, now = Date.now()) {
 }
 
 async function messages(argv, main) {
-  const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait"]);
+  const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait", "held"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
+  if (opts.held && (opts.wait || opts.done != null))
+    fail(`usage: ${toolCmd.prd} messages --held [--json] (not with --wait or --done)`);
   const { dir, name, who } = readerOf(main, process.env);
   // The main backlog session's own folder (backlogMailbox) is its alone: read beside the project's.
   const own = isMainBacklog(main, process.env) ? backlogMailbox(main) : null;
@@ -1658,6 +1679,12 @@ async function messages(argv, main) {
   const now = Date.now();
   const listed = [...listMessages(dir, { now }), ...(own ? listMessages(own, { now }) : [])];
   const { shown, held } = heldReports(listed, main, process.env, now);
+  if (opts.held) {
+    if (opts.json) console.log(JSON.stringify(heldRows(held, reportMinOf(process.env), now), null, 2));
+    else
+      console.log(held.length ? formatMessages(held, now, readConsoleKey()) : "no reports with the tender");
+    return;
+  }
   if (opts.json) {
     console.log(JSON.stringify(shown, null, 2));
     return;
