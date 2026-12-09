@@ -61,7 +61,7 @@ let root, main, loops, sessions, asks, state, env, dispatchEnv;
 /** @type {{ child: import("node:child_process").ChildProcess, pid: number }[]} */
 const started = [];
 const finish = (args) =>
-  spawnSync(process.execPath, [join(main, "loops/landing/finish.ts"), ...args], {
+  spawnSync(process.execPath, [join(main, "loops/landing", "finish.ts"), ...args], {
     cwd: main,
     encoding: "utf8",
     env,
