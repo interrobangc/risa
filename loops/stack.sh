@@ -7,7 +7,9 @@
 #                            its env files, starts it, migrates and seeds); on a
 #                            worktree that has a stopped stack, start it again
 #   stack.sh down [name]     take the stack down (the hook removes it, its data
-#                            and its env files) and release the slot lease
+#                            and its env files) and release the slot lease;
+#                            --if-up: silent when there's none (the hand-off's
+#                            read, risa watch --handoff, runs it; RISA-3108)
 #   stack.sh status [name]   the stack's facts, key=value lines (none: no stack)
 #   stack.sh ready [name]    the same, exit 0 only when the stack runs
 #
@@ -21,7 +23,7 @@
 # --help (or -h) anywhere in the arguments prints this and exits 0, before any
 # lease, hook, docker, migrate or seed (RISA-1357).
 set -euo pipefail
-stack_usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+stack_usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 for arg in "$@"; do
   case $arg in -h | --help) stack_usage; exit 0 ;; esac
 done
@@ -29,7 +31,11 @@ done
 source "$(dirname "$0")/stack-lib.sh"
 
 cmd=${1:-}; (($#)) && shift
-name=${1:-$(here_name)}
+if_up="" args=()
+for arg in "$@"; do
+  if [[ $arg == --if-up ]]; then if_up=1; else args+=("$arg"); fi
+done
+name=${args[0]:-$(here_name)}
 [[ -n $name ]] || die "stack $cmd: give a worktree name, or run it inside a .loops worktree"
 dir=$loops/$name
 [[ -d $dir ]] || die "no worktree at $dir"
@@ -63,13 +69,17 @@ case $cmd in
     # No stackDown hook: there's no stack to take down; a lease is still ours (RISA-991).
     if ! has_hook stackDown; then
       release_slot "$name"
-      echo "$name has no stack"
+      [[ -n $if_up ]] || echo "$name has no stack"
+      exit 0
+    fi
+    # --if-up: no lease and no stack the status hook knows is a quiet no-op.
+    if [[ -n $if_up ]] && ! leased_by "$name" && [[ -z $(fact project "$(stack_hook stackStatus "$dir" 2>/dev/null || true)") ]]; then
       exit 0
     fi
     facts=$(stack_hook stackDown "$dir" --base "$(parent_of "$branch")") || die "stack down failed for $name"
     release_slot "$name"
     proj=$(fact project "$facts")
-    [[ -n $proj ]] || { echo "$name has no stack"; exit 0; }
+    [[ -n $proj ]] || { [[ -n $if_up ]] || echo "$name has no stack"; exit 0; }
     echo "Stack down for $name: $proj removed, slot released ($prd stack up $name brings it back)"
     ;;
   status | ready)

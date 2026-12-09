@@ -29,7 +29,7 @@ Each turn costs its whole context:
 - **Past 175k** a hook asks: continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.
 - **The check:** format, commit, then in the foreground (Bash timeout 200000) `{{prd}} job run … --timeout 170`; on 75, `{{prd}} job wait <id> --timeout 170`; no other wait. Failed: fix, rerun what its digest names, then one check (`.loops/.check-last.log` if short); no plan, PRD or handbook re-read. Other work past 2 min: background `job run`. Never end a turn before the hand-off.
 - **Load tests:** `{{prd}} lease run --expect <s> -- <cmd>`: at most `$RISA_FREE_CORES` workers, killed by an EXIT trap.
-- **Hand off** after `{{prd}} stack down`, then wait: CI may fail.
+- **Hand off**, then wait: CI may fail. Its read takes your stack down.
 - **Bye** (just 'bye'): hand-off ready; then `{{prd}} bye`; send your orchestrator what it lists.
 - **A fix request is only:** one `--no-ff` merge of `prd/<topic>`, a new commit, its check, a new hand-off.
 - **Headless** (your prompt says so): open the final hand-off with `Hand-off: slice <n>`; past 300k, commit, then `{{prd}} rotate --self --brief <file>`, not an unfinished hand-off.
