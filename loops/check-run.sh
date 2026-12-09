@@ -5,7 +5,9 @@
 # leave out the wait for a lease. First it waits while the machine is busy (the
 # load gate: load_gate_wait in lib.sh, at most RISA_LOAD_WAIT, 600 s, then
 # it goes ahead and says so); the seconds leave that out too, and the log
-# records it.
+# records it. A check whose lease take queued (RISA_LEASE_QUEUED=1, lease.sh
+# run) skips it: it took a slot another check freed, adding no load, and a
+# gate waited inside the lease holds the slot idle (RISA-2611).
 #
 # The budget and the silence limit (check-budget.mjs): the budget from the
 # usual time of passing checks like this one, scaled for load, between 10
@@ -134,7 +136,10 @@ stop_tree() {
 # A check whose test files' ci/test-times.json seconds are small doesn't wait
 # at all (load-gate.mjs, RISA_LOAD_CHECK_LIST; RISA-2714).
 if [[ -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then export RISA_LOAD_CHECK_LIST=$RISA_CHECK_FILES_LIST; fi
-if [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=light load_gate_wait "the check"; fi
+if [[ ${RISA_LEASE_QUEUED:-} == 1 ]]; then
+  echo "The check queued for its lease and took a slot another check freed: no load gate wait (RISA-2611)."
+elif [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=light load_gate_wait "the check"; fi
+unset RISA_LEASE_QUEUED
 unset RISA_LOAD_CHECK_LIST
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
