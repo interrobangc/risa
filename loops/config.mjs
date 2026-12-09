@@ -63,9 +63,6 @@ export const liveHot = (hot = []) => hot.filter((h) => !NEVER_HOT.includes(h));
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
 const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
 
-/** The Risa checks a project can switch off (`checks.off`). */
-export const CHECK_NAMES = Object.freeze(["line-limit", "runtime-deps", "tests-beside", "silent-catch"]);
-
 /** @param {unknown} v */
 const oneLine = (v) => typeof v === "string" && /^\S(.*\S)?$/.test(v) && !/[\n\r\t]/.test(v);
 
@@ -109,10 +106,6 @@ const TYPES = {
     want: "an id prefix (capitals: B, RISA)",
   },
   flag: { ok: (v) => typeof v === "boolean", want: "true or false" },
-  check: {
-    ok: (v) => typeof v === "string" && CHECK_NAMES.includes(v),
-    want: `one of Risa's check names (${CHECK_NAMES.join(", ")})`,
-  },
   count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
   version: {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
@@ -230,8 +223,6 @@ export const SHAPE = [
   // The line limit for a code file (lineLimit below; 600 when unset): lines:check fails a new
   // file over it and warns on one a change pushes past it.
   ["checks.lineLimit", "count?"],
-  // Risa's checks the project switches off (CHECK_NAMES): `risa rules` skips each one named.
-  ["checks.off", "check[]?"],
   // The env file a stack keeps the dev server's port in (WEB_PORT), which the slice prompt names.
   ["stack.portEnv", "path?"],
   // A worktree's check build (a production build the browser checks run on), which
@@ -373,8 +364,7 @@ export function configProblems(raw) {
         problems.push(`${key}: must be a list of at least one: ${type.want}`);
       else {
         value.forEach((v, i) => {
-          if (!type.ok(v))
-            problems.push(`${key}.${i}: must be ${type.want}${type === TYPES.check ? ` (not ${v})` : ""}`);
+          if (!type.ok(v)) problems.push(`${key}.${i}: must be ${type.want}`);
         });
         if (new Set(value).size !== value.length) problems.push(`${key}: lists a value twice`);
       }

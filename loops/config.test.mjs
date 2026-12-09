@@ -170,7 +170,7 @@ describe("the loader", () => {
     expect(new Set(keys).size).toBe(keys.length);
     for (const [key, type] of SHAPE)
       expect(type, key).toMatch(
-        /^(slug|text|command|path|branch|prefix|heading|item|idPrefix|flag|check|count|minutes|version)(\[\])?\??$/,
+        /^(slug|text|command|path|branch|prefix|heading|item|idPrefix|flag|count|minutes|version)(\[\])?\??$/,
       );
   });
 

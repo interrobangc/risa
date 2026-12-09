@@ -3,21 +3,12 @@
 //   node loops/rule-checks.ts
 //     Both on the current checkout (its tracked files), one `<check>: <path>: <why>`
 //     line per failure. Exit 1 on a failure, 2 when the repo can't be read.
-//   node loops/rule-checks.ts --project
-//     The current directory's configured project: both checks (no exceptions) and the
-//     line limit, each skipped when its name is in checks.off. Exit 2 on a config problem.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
-import { checkRepo } from "./line-limit.mjs";
 
-export type Failure = {
-  check: "runtime-deps" | "tests-beside" | "line-limit";
-  path: string;
-  why: string;
-};
+export type Failure = { check: "runtime-deps" | "tests-beside"; path: string; why: string };
 
 type Package = {
   dependencies?: Record<string, string>;
@@ -77,49 +68,6 @@ export function testsBeside(repo: string, files: readonly string[]): Failure[] {
     .map((path) => ({ check: "tests-beside", path, why: "names no other file of its own folder" }));
 }
 
-/** The files of REPO git tracks or could add (untracked, not ignored), those on disk. */
-const projectFiles = (repo: string): string[] =>
-  execFileSync("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  })
-    .split("\0")
-    .filter((file) => file && existsSync(join(repo, file)));
-
-/** Risa's file checks on the configured project REPO, each skipped when `checks.off` names it. */
-export function projectChecks(
-  repo: string,
-  config: { checks?: { off?: string[]; lineLimit?: number } } & Record<string, unknown>,
-): Failure[] {
-  const off = new Set(config.checks?.off ?? []);
-  const found: Failure[] = [];
-  if (!off.has("runtime-deps")) {
-    const file = join(repo, "package.json");
-    if (existsSync(file)) found.push(...runtimeDeps(JSON.parse(readFileSync(file, "utf8")) as Package));
-  }
-  if (!off.has("tests-beside")) found.push(...testsBeside(repo, projectFiles(repo)));
-  if (!off.has("line-limit")) {
-    const limit = lineLimit(config);
-    for (const f of checkRepo(repo, limit).pushed)
-      found.push({
-        check: "line-limit",
-        path: f.path,
-        why: `${f.lines} lines, past the ${limit}-line limit`,
-      });
-  }
-  return found;
-}
-
-/** The project checks on the current directory's configured project. */
-const runProject = (): number => {
-  const repo = process.cwd();
-  const { config } = loadConfigOrExit("rules check", { path: configIn(repo) ?? undefined });
-  const found = projectChecks(repo, config);
-  for (const { check, path, why } of found) console.log(`${check}: ${path}: ${why}`);
-  if (!found.length) console.log("rules check: no failure");
-  return found.length ? 1 : 0;
-};
-
 /** Both checks on the current checkout, Risa's exceptions skipped. */
 const runCheck = (): number => {
   const repo = process.cwd();
@@ -143,7 +91,7 @@ const runCheck = (): number => {
 if (isMain(import.meta.url)) {
   let code;
   try {
-    code = process.argv.includes("--project") ? runProject() : runCheck();
+    code = runCheck();
   } catch (e) {
     console.error(`rules check: could not run: ${(e as Error).message}`);
     code = 2;
