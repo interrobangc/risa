@@ -23,3 +23,4 @@ loops/sessions/tend.test.mjs	tend through prd.sh --stop-stuck takes a stuck disp
 release/ship-queue-hold.test.mjs	the ship's merge-back holds its place waits when a hot entry passes it before the push, then merges again and pushes once	RISA-2978
 loops/lease.test.mjs	waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait) waits for a check that runs no test files, which holds no lease, and prints its own result (RISA-2949)	RISA-3080
 loops/sessions.test.mjs	the pure part a lookup whose one ps fails probes each pid alone and says so once	RISA-3081
+backlog/backlog-queue.test.mjs	the queue's entries a drain that files an entry right after its link leaves it filed once, under the number put returns	RISA-3104

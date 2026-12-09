@@ -45,7 +45,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
-import { age, awaitsAnswer, listAsks, shorten, span } from "./asks.mjs";
+import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "./asks.mjs";
 import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "./context.mjs";
 import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
 import {
@@ -262,7 +262,7 @@ export function asksPart(asksDir, { now = Date.now() } = {}) {
   if (asks.length) {
     // Questions awaiting an answer, reports, and the questions decided for you, counted apart.
     const awaiting = asks.filter(awaitsAnswer);
-    const defaulted = asks.filter((a) => a.defaulted);
+    const defaulted = asks.filter(decidedForYou);
     const reports = asks.filter((a) => a.kind === "report");
     const counts = [
       [awaiting.length, `question${awaiting.length === 1 ? "" : "s"} awaiting an answer`],

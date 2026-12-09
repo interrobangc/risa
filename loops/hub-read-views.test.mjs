@@ -46,6 +46,21 @@ const GOLDEN = {
     ["applied", JSONB],
     ["at", TIME],
   ],
+  asks_needs_user: [
+    ["project", TEXT],
+    ["id", TEXT],
+    ["topic", TEXT],
+    ["session", TEXT],
+    ["text", TEXT],
+    ["options", JSONB],
+    ["recommended", TEXT],
+    ["blocks", TEXT],
+    ["card", "boolean"],
+    ["asked_at", TIME],
+    ["default_at", TIME],
+    ["needs_user_at", TIME],
+    ["machine", TEXT],
+  ],
   claims: [
     ["project", TEXT],
     ["topic", TEXT],
@@ -428,6 +443,34 @@ describe("the read views", () => {
       by_session: null,
       asked_at: null,
     });
+  });
+
+  it("asks_needs_user reads only the open marked question, through the reader", async () => {
+    const q = (extra) => ({
+      kind: "question",
+      askedAt: T0,
+      topic: "ovens",
+      text: "t",
+      options: ["a", "b"],
+      ...extra,
+    });
+    const mark = { needsUser: true, needsUserAt: T1 };
+    const make = async (ask) =>
+      (await OPS["asks.create"](db, { project: "pantry", machine: "galley", ask })).id;
+    const open = await make(q({ ...mark, card: true, defaultAt: T1 }));
+    await make(q({}));
+    await make(q({ ...mark, answeredAt: T1 }));
+    await make(q({ ...mark, doneAt: T1 }));
+    const archived = await make(q({ ...mark }));
+    await OPS["asks.archive"](db, { project: "pantry", ids: [archived] });
+    const { createReader } = await import("../types/hub-read.mjs");
+    const got = await createReader((text) => db.query(text))
+      .asks_needs_user()
+      .then((r) => r.filter((x) => x.project === "pantry"));
+    expect(got.map((r) => r.id)).toEqual([open]);
+    expect(got[0].card).toBe(true);
+    expect(Array.isArray(got[0].options)).toBe(true);
+    expect(got[0].needs_user_at).toBeTruthy();
   });
 
   it("adds nothing to public", async () => {
