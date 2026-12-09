@@ -16,8 +16,8 @@
 // first appearance in the block, its short form <name:short>; epoch seconds read <epoch>,
 // mktemp's suffix <rand>, the running Node's version <node>, prd.sh's line number in bash's own
 // messages <n>, and each of a case's marks its marker. A case with a terminal runs under script(1).
-// runs() gives the same runs as data (Seen: the stubs' starts parsed by startsIn(), the session
-// starts by launches()), for the tests that check what a case did instead of its text.
+// runs() gives the runs as data (Seen: the stubs' starts parsed by startsIn(), the session starts
+// by launches()), which the tests check; a block's text serves only to compare the two doors.
 import {
   chmodSync,
   copyFileSync,
@@ -587,12 +587,6 @@ async function both(
     .filter((b) => b.risa.block !== b["prd.sh"].block)
     .map((b) => `bin/risa:\n${b.risa.block}\nprd.sh:\n${b["prd.sh"].block}`);
   return { runs: got.map((b) => b.risa), differ };
-}
-
-/** Runs each [group, case] through both doors, POOL at once: the blocks, in order, and what differed. */
-export async function record(cases: [string, Case][]): Promise<{ blocks: string[]; differ: string[] }> {
-  const { runs, differ } = await both(cases);
-  return { blocks: runs.map((r) => r.block), differ };
 }
 
 /** Runs each [group, case] through both doors, POOL at once: bin/risa's runs as data, in order, and what differed. */
