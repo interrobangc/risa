@@ -109,12 +109,12 @@ const wakeUp = await Promise.all([import("../loops/live-backend.mjs"), import(".
   absent,
 );
 
-/** A store that can't be cloned, fetched for a write, or pushed to. */
 /**
  * @typedef {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number,
  *   input?: string }} WriteOpts
  */
 
+/** A store that can't be cloned, fetched for a write, or pushed to. */
 export class StoreError extends Error {
   /** @param {string} message */
   constructor(message) {
