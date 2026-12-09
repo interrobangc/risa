@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "./config.mjs";
-import { fileCall } from "./land-queue-file.mjs";
+import { fileCall } from "./landing/land-queue-file.ts";
 import { storeNameOf } from "./peers.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { recordVerdict } from "./skeptics.mjs";
@@ -316,7 +316,7 @@ describe("land.sh in the landing queue: a conflict at the head keeps its place (
 ${until(`grep -q "throwaway-x joined" "$R/x.out" 2>/dev/null`)}
 git -C "$R/elsewhere" push -q origin HEAD:dev
 node --input-type=module -e '
-const { fileCall } = await import(process.cwd() + "/loops/land-queue-file.mjs");
+const { fileCall } = await import(process.cwd() + "/loops/landing/land-queue-file.ts");
 fileCall(process.env.RISA_LAND_QUEUE_FILE)("landing.edit", { project: process.env.P, edit: "leave", args: { id: Number(process.env.Q) } });
 '
 wait`,
@@ -340,7 +340,7 @@ wait`,
       `(${prd("throwaway-x")}) &
 ${until(`grep -q "throwaway-x joined" "$R/x.out" 2>/dev/null`)}
 node --input-type=module -e '
-const { fileCall } = await import(process.cwd() + "/loops/land-queue-file.mjs");
+const { fileCall } = await import(process.cwd() + "/loops/landing/land-queue-file.ts");
 const { writeFileSync } = await import("node:fs");
 const c = fileCall(process.env.RISA_LAND_QUEUE_FILE), project = process.env.P;
 const all = c("landing.list", { project });

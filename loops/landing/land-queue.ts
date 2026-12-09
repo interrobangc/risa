@@ -25,7 +25,7 @@
 //     (hot: among the hot ones, ahead of a head that has not begun its merge); the same
 //     branch again from the same machine gets its entry back, renewed; from another machine
 //     it is refused, naming the holder. Result { id, place } (id null for a new entry) or
-//     { refused, holder }. A kept place (RISA-2274; land-queue-wait.mjs keepPlace): with
+//     { refused, holder }. A kept place (RISA-2274; land-queue-wait.ts keepPlace): with
 //     since (the enqueuedAt of an entry that left the head on a conflict) and keptUntil,
 //     both ISO, since before NOW and NOW not past keptUntil, the new entry's enqueuedAt is
 //     since, but never before the earliest entry not hot (the head, or the head a hot

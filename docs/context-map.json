@@ -188,8 +188,6 @@
         "loops/land-idle.mjs",
         "loops/land-journal.mjs",
         "loops/land-queue-cli.mjs",
-        "loops/land-queue-file.mjs",
-        "loops/land-queue-wait.mjs",
         "loops/land.sh",
         "loops/landed.mjs",
         "loops/link-check.mjs",

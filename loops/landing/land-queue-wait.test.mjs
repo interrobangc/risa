@@ -1,4 +1,4 @@
-// The landing queue's wait (loops/land-queue-wait.mjs) and its command
+// The landing queue's wait (loops/landing/land-queue-wait.ts) and its command
 // (loops/land-queue-cli.mjs main) in one process, the queue calls given as the hub's OPS on
 // a PGlite migrated from the real folder, under a clock running SPEED times fast so a lease
 // passes in about a second; and the command as child processes on the file seam
@@ -7,17 +7,17 @@ import { readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { loadConfig } from "./config.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
-import { LEASE_MS } from "./landing/land-queue.ts";
-import { main } from "./land-queue-cli.mjs";
-import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { loadConfig } from "../config.mjs";
+import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
+import { LEASE_MS } from "./land-queue.ts";
+import { main } from "../land-queue-cli.mjs";
+import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.ts";
+import { MARKER_FILE, markerText } from "../live-backend.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
-const CLI = fileURLToPath(new URL("./land-queue-cli.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("../land-queue-cli.mjs", import.meta.url));
 const SPEED = 100;
 const LEASE_REAL = LEASE_MS / SPEED;
 const POLL = "0.05";

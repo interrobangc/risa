@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The landing queue's command (landing-queue), for land.sh: the wait
-// (loops/land-queue-wait.mjs) a verb at a time. The project is the config's (RISA_CONFIG)
+// (loops/landing/land-queue-wait.ts) a verb at a time. The project is the config's (RISA_CONFIG)
 // store name, as landing/land-fence.ts and coordinator.mjs read it; the machine
 // live-backend.mjs thisMachine; the session RISA_SESSION_NAME.
 //
@@ -9,7 +9,7 @@
 //                     stderr; not live: prints nothing. Exit 0; 1 refused. F, when it
 //                     exists and names B, is the place a keep left: asked for on the join,
 //                     the file removed once the entry is the head.
-//   keep --id N --file F  the entry's kept place (RISA-2274; land-queue-wait.mjs keepPlace)
+//   keep --id N --file F  the entry's kept place (RISA-2274; landing/land-queue-wait.ts keepPlace)
 //                         written to F ({ branch, since, until }); prints the refusal's
 //                         clause naming it and until when; gone or not live: nothing
 //   hold --id N --pid P   renews while P lives, then leaves: exit 0, or 1 when the entry is gone;
@@ -50,7 +50,7 @@ import {
   place,
   queueLive,
   unserved,
-} from "./land-queue-wait.mjs";
+} from "./landing/land-queue-wait.ts";
 
 /** The exit code for a hub that can't answer (EX_TEMPFAIL). */
 export const DOWN_EXIT = 75;

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "./config.mjs";
-import { fileCall } from "./land-queue-file.mjs";
+import { fileCall } from "./landing/land-queue-file.ts";
 import { storeNameOf } from "./peers.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
