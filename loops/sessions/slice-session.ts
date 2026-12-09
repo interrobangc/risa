@@ -92,7 +92,7 @@ import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
 import { isLive, processOf, readRecord, readRecords, writeRecord } from "../sessions.mjs";
 import { handoffPath } from "../slice-handoff.mjs";
-import { mergedSlices } from "../skeptics.mjs";
+import { mergedSlices, rerunRevertSubject } from "../skeptics.mjs";
 import {
   codeBlockerBrief,
   REDO_WHYS,
@@ -521,7 +521,7 @@ function revertMerges(main: string, topic: string, n: string, prd: string, trunk
     .map((l) => l.slice(0, 40));
   if (!shas.length) return null;
   // A rerun cut short after its revert commit: that commit already covers every merge.
-  const subject = `revert(${topic}): slice ${n} reruns on opus`;
+  const subject = rerunRevertSubject(topic, n);
   const done = git(main, "log", "--first-parent", "--format=%H %s", base ? `${base}..${prd}` : prd)
     .split("\n")
     .find((l) => l.slice(41) === subject)
