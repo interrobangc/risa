@@ -7,9 +7,11 @@
 // taken: new.sh refreshes it at each slow step of its start (the worktree, the install, the
 // load wait), so a slow start keeps its slot. When new.sh ends well it hands the claim on
 // (`untilLive`): the claim holds past new.sh's exit, so a slice whose agent an orchestrator
-// spawns after new.sh returns keeps its slot in between; the first claim taken once the slice
-// is live removes it. A start that fails gives it back; one abandoned (its agent never
-// spawned) frees the slot once the bound passes.
+// spawns after new.sh returns keeps its slot in between. A claim is spent once its slice has
+// started since the claim was first taken (its session record or its subagent's first heartbeat
+// is newer, live or ended, RISA-2987): the slice holds its slot itself while live, and an ended
+// one frees it at once, on whichever count reads next. A start that fails gives it back; one
+// abandoned (its agent never spawned) frees the slot once the bound passes.
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -31,10 +33,22 @@ export const CLAIM_MS = 15 * 60_000;
 
 /**
  * A start's claim on a slot: its slice worktree's path, its last sign of progress (ms) and how
- * long it holds past it; `untilLive` once its start has ended well (the first claim taken with
- * the slice live removes it).
+ * long it holds past it; `since`, when it was first taken (ms; `at` when missing); `untilLive`
+ * once its start has ended well.
  */
-export type Claim = { path: string; at: number; ms: number; untilLive?: boolean };
+export type Claim = { path: string; at: number; ms: number; since?: number; untilLive?: boolean };
+
+/**
+ * Each slice's latest start (ms), by its worktree path as `slicePath` gives it: its session
+ * record's `started` or its subagent's first heartbeat, live or ended.
+ */
+export type Starts = Record<string, number>;
+
+/** Whether C is spent (RISA-2987): its slice started since C was first taken. Pure. */
+export const spent = (c: Claim, starts: Starts = {}) => {
+  const t = starts[c.path];
+  return t !== undefined && t >= (c.since ?? c.at);
+};
 
 /** P with its links resolved, or as given when it does not exist. */
 export const real = (p: string) => {
@@ -51,22 +65,26 @@ export const slicePath = (p: string) => join(real(dirname(p)), basename(p));
 /**
  * Whether SLICE may take a slot (RISA-2779): "held" when it is a holder or has a claim in force
  * (a restart keeps its slot and never counts twice), else "ok" below the budget and "full" at
- * it. `count`: the slots taken, holders and claims in force together, each slice once. Pure.
+ * it. `count`: the slots taken, holders and claims in force together, each slice once; a claim
+ * whose slice has started since it was taken (`starts`) counts none (RISA-2987). Pure.
  */
 export function claimState({
   held,
   claims,
   slice,
   budget,
+  starts = {},
   now = Date.now(),
 }: {
   held: string[];
   claims: Claim[];
   slice: string;
   budget: number;
+  starts?: Starts;
   now?: number;
 }): { state: "held" | "ok" | "full"; count: number } {
-  const taken = new Set([...held, ...claims.filter((c) => now - c.at < c.ms).map((c) => c.path)]);
+  const inForce = claims.filter((c) => now - c.at < c.ms && !spent(c, starts));
+  const taken = new Set([...held, ...inForce.map((c) => c.path)]);
   if (taken.has(slice)) return { state: "held", count: taken.size };
   return { state: taken.size >= budget ? "full" : "ok", count: taken.size };
 }
@@ -105,7 +123,13 @@ export function readClaims(dir: string, now = Date.now()): Claim[] {
     try {
       const c = JSON.parse(readFileSync(file, "utf8"));
       if (typeof c.path === "string" && Number.isFinite(c.at) && Number.isFinite(c.ms) && now - c.at < c.ms) {
-        out.push({ path: c.path, at: c.at, ms: c.ms, ...(c.untilLive === true ? { untilLive: true } : {}) });
+        out.push({
+          path: c.path,
+          at: c.at,
+          ms: c.ms,
+          ...(Number.isFinite(c.since) ? { since: c.since } : {}),
+          ...(c.untilLive === true ? { untilLive: true } : {}),
+        });
         continue;
       }
       // An expired claim is routine (its start ended without giving it back): removed quietly.
@@ -173,29 +197,35 @@ export function withSlotLock<T>(dir: string, fn: () => T, { waitMs = 60_000, sta
  * budget (state and holders' paths), then take a claim when the slice holds one already or a
  * slot is free. A full budget takes none: the start keeps waiting. An off or unread budget
  * (never full) takes none either. `holdMs`: how long the claim holds past its last progress.
- * A handed-on claim (`untilLive`) whose slice is now a holder is removed first: its slice
- * holds the slot itself (RISA-2913).
+ * A spent claim (its slice started since it was taken, READ's `starts`: live, it holds the
+ * slot itself; ended, the slot is free; RISA-2987), or a handed-on one (`untilLive`) whose slice
+ * is now a holder (RISA-2913), is removed first.
  */
 export function claimSlot(
   dir: string,
   slice: string,
-  read: () => { state: string; budget: number; held: string[] },
+  read: () => { state: string; budget: number; held: string[]; starts?: Starts },
   { now = () => Date.now(), holdMs = CLAIM_MS }: { now?: () => number; holdMs?: number } = {},
 ) {
   const path = slicePath(slice);
   return withSlotLock(dir, () => {
     const r = read();
     const held = r.held.map(slicePath);
+    const starts: Starts = {};
+    for (const [p, t] of Object.entries(r.starts ?? {})) starts[slicePath(p)] = t;
     const live = new Set(held);
     const claims = readClaims(dir, now()).filter((c) => {
-      if (!c.untilLive || !live.has(c.path)) return true;
+      if (!spent(c, starts) && !(c.untilLive && live.has(c.path))) return true;
       rmSync(claimFile(dir, c.path), { force: true });
       return false;
     });
     if (r.state !== "ok" && r.state !== "full")
       return { state: r.state, count: null, budget: r.budget, claims };
-    const c = claimState({ held, claims, slice: path, budget: r.budget, now: now() });
-    if (c.state !== "full") writeClaim(dir, { path, at: now(), ms: holdMs });
+    const c = claimState({ held, claims, slice: path, budget: r.budget, starts, now: now() });
+    // A claim taken again (each poll of a waiting start) keeps when it was first taken.
+    const prior = claims.find((x) => x.path === path);
+    const since = prior ? (prior.since ?? prior.at) : now();
+    if (c.state !== "full") writeClaim(dir, { path, at: now(), ms: holdMs, since });
     return { ...c, budget: r.budget, claims };
   });
 }
