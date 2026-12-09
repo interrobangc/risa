@@ -573,8 +573,24 @@ export function loadConfig({ path, env = process.env } = {}) {
   const problems = configProblems(raw);
   if (problems.length) throw new ConfigError(problems.map((p) => `${file}: ${p}`));
   const root = rootOf(file);
-  const config = withTrunkInbox(withoutIgnored(raw, file));
+  const config = withTrunkInbox(
+    withoutIgnored(raw, file, () => path === undefined || isOwnConfig(file, env)),
+  );
   return { config: root === dirname(file) ? config : withRuleFiles(config, root), path: file, root };
+}
+
+/**
+ * Whether FILE is the config of the project the command runs in (configPath's), not
+ * another fleet project's a command reads (a peer, the fleet's queue): only its own
+ * config's ignored keys are told; another's are told by its own commands (RISA-3088).
+ * @param {string} file @param {Record<string, string | undefined>} env
+ */
+function isOwnConfig(file, env) {
+  try {
+    return real(configPath(env)) === real(file);
+  } catch {
+    return false;
+  }
 }
 
 /** The config files already told their ignored keys, so a process says it once each. */
@@ -582,13 +598,14 @@ const toldIgnored = new Set();
 
 /**
  * A valid config without the keys read and ignored (paths.promptGolden, RISA-2879), as a
- * copy, with one stderr line per file the first time: the key is still valid, so a
- * project that sets it loads.
+ * copy, with one stderr line per file the first time when TELL says it is the command's
+ * own config: the key is still valid, so a project that sets it loads.
  * @param {Record<string, any>} raw a valid config @param {string} file its path
+ * @param {() => boolean} tell
  */
-function withoutIgnored(raw, file) {
+function withoutIgnored(raw, file, tell) {
   if (raw.paths.promptGolden === undefined) return raw;
-  if (!toldIgnored.has(file)) {
+  if (!toldIgnored.has(file) && tell()) {
     toldIgnored.add(file);
     process.stderr.write(
       `${file}: paths.promptGolden is ignored: the prompt golden check is gone (RISA-2879); remove the key\n`,
