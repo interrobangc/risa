@@ -29,6 +29,9 @@
 //
 // CLI: node slice-redo.ts model <main> <topic> <n>   prints slice N's rerun model
 //     (redoModel), or nothing (new.sh's model line takes it first).
+//   node slice-redo.ts brief <main> <topic> <n>   prints slice N's code-blocker rerun
+//     brief file (redoBriefPath) when one is recorded, or nothing (prompts/slice.sh
+//     names it as the first read, RISA-3100).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../is-main.mjs";
@@ -154,9 +157,12 @@ export async function codeBlockerBrief(
 
 if (isMain(import.meta.url)) {
   const [cmd, main, topic, n] = process.argv.slice(2);
-  if (cmd !== "model" || !main || !topic || !n) {
-    console.error("usage: slice-redo.ts model <main> <topic> <n>");
+  if ((cmd !== "model" && cmd !== "brief") || !main || !topic || !n) {
+    console.error("usage: slice-redo.ts model|brief <main> <topic> <n>");
     process.exitCode = 1;
+  } else if (cmd === "brief") {
+    const file = redoBriefPath(main, topic, n);
+    if (existsSync(file)) console.log(file);
   } else {
     const model = redoModel(main, topic, n);
     if (model) console.log(model);
