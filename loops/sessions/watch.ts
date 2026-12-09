@@ -439,8 +439,24 @@ export function decide({
       since: s.since === null ? null : iso(s.since),
     });
 
-    // A final hand-off newer than the one last raised comes before anything else.
     const h = w.handoff;
+    // A handed-off headless slice idle with a message unread past the unread age (RISA-3078),
+    // merged or not (a fix message after its wave merged); only a hand-off not yet raised is first.
+    const handedOff =
+      h?.final === true || w.branchMerged || Boolean(w.status && /handed off|merged/i.test(w.status));
+    const unraised =
+      h?.final === true && ms(h.at) !== null && (ms(handoffsRaised[w.n]) ?? -Infinity) < (ms(h.at) ?? 0);
+    const unreadAt = ms(w.unreadSince);
+    if (w.headless && handedOff && !unraised && unreadAt !== null && !busy.length && !w.wait) {
+      const unreadFor = now - unreadAt;
+      const nudged = (marks[w.n] ?? []).some((m) => m.mark === "nudged" && (ms(m.at) ?? 0) >= unreadAt);
+      if (unreadFor >= settings.unreadMin * MIN)
+        return nudged
+          ? result("none", `nudged for its message unread ${ago(unreadFor)}`)
+          : result("nudge", `handed off and idle, a message unread for ${ago(unreadFor)}`);
+    }
+
+    // A final hand-off newer than the one last raised comes before anything else.
     if (h?.final === true) {
       const hAt = ms(h.at);
       const before = ms(handoffsRaised[w.n]);
@@ -470,18 +486,6 @@ export function decide({
         };
     }
 
-    // A handed-off headless slice idle with a message unread past the unread age (RISA-3078).
-    const handedOff =
-      h?.final === true || w.branchMerged || Boolean(w.status && /handed off|merged/i.test(w.status));
-    const unreadAt = ms(w.unreadSince);
-    if (w.headless && handedOff && unreadAt !== null && !busy.length && !w.wait) {
-      const unreadFor = now - unreadAt;
-      const nudged = (marks[w.n] ?? []).some((m) => m.mark === "nudged" && (ms(m.at) ?? 0) >= unreadAt);
-      if (unreadFor >= settings.unreadMin * MIN)
-        return nudged
-          ? result("none", `nudged for its message unread ${ago(unreadFor)}`)
-          : result("nudge", `handed off and idle, a message unread for ${ago(unreadFor)}`);
-    }
     if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
     if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");
     if (w.handoffMissing) {
@@ -906,14 +910,11 @@ export function reading({
     const rec = records.find((r) => r.name === `slice-${s.name}` && r.live);
     if (!rec) continue;
     const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
-    try {
-      const oldest = listMessages(sessionMailbox(dirname(loops), rec.name, env), { now }).find(
-        (m: any) => !isShownTo(m, who),
-      );
-      if (oldest?.sentAt) unreadMail[s.n] = oldest.sentAt;
-    } catch {
-      // fallback: no mailbox or an unreadable one reads as none unread
-    }
+    // A missing mailbox lists none (messages.mjs); any other failure fails the reading (rule 7).
+    const oldest = listMessages(sessionMailbox(dirname(loops), rec.name, env), { now }).find(
+      (m: any) => !isShownTo(m, who),
+    );
+    if (oldest?.sentAt) unreadMail[s.n] = oldest.sentAt;
   }
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
