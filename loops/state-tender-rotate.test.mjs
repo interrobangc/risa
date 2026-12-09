@@ -21,7 +21,7 @@ import {
   stagedFingerprint,
   stagedUrl,
   withPassword,
-} from "./hub-rotate.mjs";
+} from "./store/hub-rotate.mjs";
 import { hubUrlOf, loadMachineConfig } from "./machine.mjs";
 import { listFacts } from "./state-facts.mjs";
 import { LOG_FILE, releaseOf, run } from "./state-tender.mjs";

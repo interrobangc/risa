@@ -67,7 +67,7 @@
     "loops/git-init.mjs",
     "loops/heartbeat.mjs",
     "loops/host.mjs",
-    "loops/hub-records.mjs",
+    "loops/store/hub-records.mjs",
     "loops/install.mjs",
     "loops/inventory.mjs",
     "loops/job-agent.mjs",

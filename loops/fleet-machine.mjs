@@ -36,7 +36,7 @@
 // naming the file.
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { listRecords, mirrorLines, putRecord } from "./hub-records.mjs";
+import { listRecords, mirrorLines, putRecord } from "./store/hub-records.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 
 /** The record's format version. */

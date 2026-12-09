@@ -1334,9 +1334,14 @@ export async function readHubSchema(/** @type {string} */ url) {
   }
 }
 
-/** The lowest schema the install at DIR needs: its hub-db.mjs's LOWEST_SCHEMA (0 without one). */
+/**
+ * The lowest schema the install at DIR needs: its hub-db.mjs's LOWEST_SCHEMA, read from
+ * `loops/store/hub-db.mjs` when that exists, else `loops/hub-db.mjs` (an older release),
+ * else 0.
+ */
 export async function installFloor(/** @type {string} */ dir) {
-  const file = join(dir, "loops", "hub-db.mjs");
+  const stored = join(dir, "loops", "store", "hub-db.mjs");
+  const file = existsSync(stored) ? stored : join(dir, "loops", "hub-db.mjs");
   if (!existsSync(file)) return 0;
   return Number((await import(pathToFileURL(file).href)).LOWEST_SCHEMA ?? 0);
 }
