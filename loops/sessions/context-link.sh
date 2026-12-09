@@ -1,7 +1,7 @@
 #!/bin/sh
 # A session's hook through the release `risa` links to now (RISA-1315). The settings
 # files (context-settings.json, inbox-settings.json) run every context hook and usage
-# command through here: `sh <release>/loops/context-link.sh <file> <args...>`, FILE the
+# command through here: `sh <release>/loops/sessions/context-link.sh <file> <args...>`, FILE the
 # hook RISA_CONTEXT_HOOK named at session start (or usage.mjs beside it).
 #
 # RISA_CONTEXT_LINK is the `risa` on PATH when the session started, set only when it

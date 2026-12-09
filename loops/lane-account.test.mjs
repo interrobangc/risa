@@ -9,7 +9,7 @@ import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./config-fixture.mjs";
 import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./account.mjs";
-import { hookDecision, swapNotice } from "./context.mjs";
+import { hookDecision, swapNotice } from "./sessions/context.mjs";
 import { claudeChoiceFor } from "./host.mjs";
 import { processOf } from "./sessions/sessions.mjs";
 

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { gitInit, withOldGit } from "./git-init.mjs";
+import { gitInit, withOldGit } from "../git-init.mjs";
 import {
   agentTranscript,
   backlogUrgentReminder,
@@ -38,14 +38,14 @@ import {
   parseQueue,
   renderQueue,
   sessionMailbox,
-} from "./messages.mjs";
-import { toolCmd } from "./config.mjs";
-import { handOffLine } from "./account.mjs";
-import { processOf } from "./sessions/sessions.mjs";
-import { label, personaFor } from "./flavor.mjs";
-import { spawnGroup, tempDir } from "./test-temp.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { storeFor } from "../backlog/inbox-store.mjs";
+} from "../messages.mjs";
+import { toolCmd } from "../config.mjs";
+import { handOffLine } from "../account.mjs";
+import { processOf } from "./sessions.mjs";
+import { label, personaFor } from "../flavor.mjs";
+import { spawnGroup, tempDir } from "../test-temp.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
 // The test sessions' pid: past any pid the OS hands out (macOS 99999, Linux at most
@@ -868,7 +868,7 @@ describe("the hook as a command", () => {
     );
     // A project naming its own command (the sample project's `risa`) is handed that.
     writeFileSync(join(context, "inbox.json"), "{}");
-    const sample = new URL("./sample-project/risa.json", import.meta.url).pathname;
+    const sample = new URL("../sample-project/risa.json", import.meta.url).pathname;
     const own = hook({ transcript_path: transcript }, { ...asInbox, RISA_CONFIG: sample });
     expect(contextOf(own.stdout).additionalContext).toBe(
       backlogUrgentReminder(170_001, 125_000, inboxRotate(dirname(root), "risa")),

@@ -2,8 +2,8 @@
 // from fixture hook input in temporary folders: no real session, transcript or .loops.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { activityOf } from "./sessions/activity.ts";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
+import { activityOf } from "./activity.ts";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   applyHeartbeat,
@@ -438,7 +438,7 @@ describe("the user's prompts", () => {
   });
 
   it("the sessions' settings run the context hook on UserPromptSubmit and Notification", () => {
-    const settings = JSON.parse(readFileSync(new URL("./context-settings.json", import.meta.url), "utf8"));
+    const settings = JSON.parse(readFileSync(new URL("../context-settings.json", import.meta.url), "utf8"));
     const command = (event) => settings.hooks[event]?.flatMap((m) => m.hooks.map((h) => h.command));
     for (const event of ["UserPromptSubmit", "Notification"]) {
       expect(command(event)).toEqual(command("PreToolUse"));
@@ -447,7 +447,7 @@ describe("the user's prompts", () => {
   });
 
   it("the sessions' settings allow Risa's own lifecycle commands and nothing else (RISA-1208)", () => {
-    const settings = JSON.parse(readFileSync(new URL("./context-settings.json", import.meta.url), "utf8"));
+    const settings = JSON.parse(readFileSync(new URL("../context-settings.json", import.meta.url), "utf8"));
     const allow = settings.permissions?.allow ?? [];
     expect(allow).toEqual(
       expect.arrayContaining([

@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, StoreError, storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
-import { runHook } from "./context.mjs";
+import { runHook } from "./sessions/context.mjs";
 import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {
   BACKOFF_MAX_SEC,

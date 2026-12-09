@@ -761,7 +761,7 @@ describe("liveness", () => {
     );
     expect(readFileSync(join(state, "env"), "utf8").trim()).toBe("none none");
     expect(run("session.sh", ["prd-t", "--", "go"], { RISA_CLAUDE_BIN: shown }).status).toBe(0);
-    expect(readFileSync(join(state, "env"), "utf8").trim()).toBe(`prd-t ${scripts("context.mjs")}`);
+    expect(readFileSync(join(state, "env"), "utf8").trim()).toBe(`prd-t ${scripts("sessions/context.mjs")}`);
   });
 
   it("gives a backlog session the context hook, a named one too", () => {
@@ -1197,7 +1197,7 @@ describe("the inbox session", () => {
 
   it("exports the context hook to the inbox session, as to a backlog session", () => {
     expect(inbox().status).toBe(0);
-    expect(readFileSync(join(state, "hook"), "utf8").trim()).toBe(`inbox ${scripts("context.mjs")}`);
+    expect(readFileSync(join(state, "hook"), "utf8").trim()).toBe(`inbox ${scripts("sessions/context.mjs")}`);
   });
 
   it("the settings file holds the context hook, low effort and fast mode off, and nothing else", () => {

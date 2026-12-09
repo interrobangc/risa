@@ -31,7 +31,7 @@
 // dispatcher's state; its asks carry the session CONTEXT_SESSION, so the reopen
 // question's matching (session "dispatch") never sees them.
 import { awaitsAnswer } from "../asks.mjs";
-import { kilo } from "../context.mjs";
+import { kilo } from "../sessions/context.mjs";
 
 /** The `session` of the context questions: not DISPATCH_SESSION, so a reopen never reads one. */
 export const CONTEXT_SESSION = "dispatch-context";

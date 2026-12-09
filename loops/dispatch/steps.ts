@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { dismissAsk, getAsk, listAsks, markPushed, pushText, toPush } from "../asks.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
-import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../context.mjs";
+import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import {
@@ -20,7 +20,7 @@ import {
   stuckWatched,
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
-import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
