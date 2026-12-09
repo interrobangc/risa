@@ -60,18 +60,18 @@ const SLICE_KEPT = [
 
 /**
  * The slice variants the record renders: each one's arguments and its length before the trim.
- * T's and W's rose by 100 for the stderr line saying why the topic's backlog items couldn't be
- * read (the throwaway repo has no backlog/: slice.sh, RISA-2776); fixes-x 1's had the room. Each
- * --continue rose by that line and by its mailbox-first bullet (386 for T, 401 for fixes-x, RISA-2823).
+ * Each --continue rose by its mailbox-first bullet (286 for T, 301 for fixes-x, RISA-2823). The
+ * 100 the stderr line about the topic's backlog items once added (RISA-2776) is gone: a render
+ * keeps stderr apart (RISA-2934).
  */
 const SLICES = [
-  [["T", "1"], 7065],
-  [["T", "1", "--continue"], 8558],
-  [["T", "2"], 6875],
-  [["T", "3"], 7235],
-  [["W", "2"], 7073],
+  [["T", "1"], 6965],
+  [["T", "1", "--continue"], 8458],
+  [["T", "2"], 6775],
+  [["T", "3"], 7135],
+  [["W", "2"], 6973],
   [["fixes-x", "1"], 7083],
-  [["fixes-x", "1", "--continue"], 8694],
+  [["fixes-x", "1", "--continue"], 8594],
 ];
 
 // The hotfix prompt's rules (ddd-command-router-1-5-2, slice 3): in every render, then the ask-first
