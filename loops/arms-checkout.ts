@@ -206,6 +206,8 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
         RISA_CHECK_FILES: files,
         RISA_LEASE_EXPECT: expect,
         RISA_LEASE_PRIORITY: p.priority,
+        // No test files to run: no check lease to queue for (RISA-2939).
+        RISA_LEASE_NO_TESTS: files === "0" ? "1" : "",
       },
       stdio: "inherit",
     });
