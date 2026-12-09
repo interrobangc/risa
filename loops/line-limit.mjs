@@ -208,22 +208,32 @@ const worktreeCheck = ({ repo, base, limit }) => {
 };
 
 /**
- * The check form: HEAD against the trunk's merge-base in the current checkout, and with
+ * The check form on REPO: HEAD against its merge-base with origin/main, else main, and with
  * uncommitted changes the working tree too, so a new file not yet committed counts.
+ * `failed`: a file is pushed past LIMIT; `skipped`: neither trunk ref exists (nothing read).
+ * Throws on a failed git call.
+ * @param {string} repo @param {number} limit
+ * @returns {{ failed: boolean, pushed: { path: string, lines: number }[], skipped: boolean }}
  */
-const runCheck = () => {
-  const repo = process.cwd();
+export function checkRepo(repo, limit) {
   const trunk = firstRef(repo, ["origin/main", "main"]);
-  if (!trunk) {
-    console.log("lines check: skipped, no origin/main or main to compare HEAD with");
-    return 0;
-  }
+  if (!trunk) return { failed: false, pushed: [], skipped: true };
   const base = git(repo, ["merge-base", trunk, "HEAD"]).trim();
-  const limit = lineLimit(loadConfigOrExit("lines check").config);
   const dirty = git(repo, ["status", "--porcelain"]).trim() !== "";
   const { pushed } = dirty
     ? worktreeCheck({ repo, base, limit })
     : lineCheck({ repo, base, head: "HEAD", limit });
+  return { failed: pushed.length > 0, pushed, skipped: false };
+}
+
+/** The check form's CLI on the current checkout: a warning per file, never a failure. */
+const runCheck = () => {
+  const limit = lineLimit(loadConfigOrExit("lines check").config);
+  const { pushed, skipped } = checkRepo(process.cwd(), limit);
+  if (skipped) {
+    console.log("lines check: skipped, no origin/main or main to compare HEAD with");
+    return 0;
+  }
   for (const f of pushed)
     console.log(
       `${f.path}: ${f.lines} lines, past the ${limit}-line limit (a warning: risa land files its split)`,

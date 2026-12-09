@@ -1,0 +1,68 @@
+// rule-checks.ts --project: Risa's file checks on a configured project (RISA-2328).
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { configProblems } from "./config.mjs";
+import { projectChecks } from "./rule-checks.ts";
+import { runGroup, testTempDir } from "./test-temp.mjs";
+
+const CLI = new URL("./rule-checks.ts", import.meta.url).pathname;
+const FIXTURE = new URL("./fixture-project/risa.json", import.meta.url).pathname;
+
+/** The fixture project's config, with CHECKS as its checks group when given. */
+const configWith = (checks) => {
+  const config = JSON.parse(readFileSync(FIXTURE, "utf8"));
+  if (checks) config.checks = checks;
+  return config;
+};
+
+/**
+ * A temp git project on `main` (CHECKS in its config) with a dependency committed, then
+ * uncommitted: a test naming nothing beside it and a new 700-line file.
+ */
+const project = (checks) => {
+  const dir = testTempDir("rules-project-");
+  writeFileSync(join(dir, "risa.json"), JSON.stringify(configWith(checks)));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { left: "1.0.0" } }));
+  const git = (...args) => runGroup("git", ["-C", dir, ...args], { encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base");
+  writeFileSync(join(dir, "alone.test.mjs"), "export {};\n");
+  writeFileSync(join(dir, "big.mjs"), "x\n".repeat(700));
+  return dir;
+};
+
+const run = (dir) => runGroup("node", [CLI, "--project"], { cwd: dir, encoding: "utf8" });
+
+const ALL = ["runtime-deps", "tests-beside", "line-limit"];
+
+describe("rule-checks --project", () => {
+  it("fails each of the three checks, and the command exits 1", () => {
+    const dir = project();
+    const { failures } = projectChecks(dir, configWith());
+    expect(failures.map((f) => [f.check, f.path]).sort()).toEqual([
+      ["line-limit", "big.mjs"],
+      ["runtime-deps", "package.json"],
+      ["tests-beside", "alone.test.mjs"],
+    ]);
+    expect(run(dir).status).toBe(1);
+  });
+
+  it("skips every check checks.off names, and the command exits 0", () => {
+    const dir = project({ off: ALL });
+    const { failures, skipped } = projectChecks(dir, configWith({ off: ALL }));
+    expect(failures).toEqual([]);
+    expect(skipped.map((s) => s.check).sort()).toEqual([...ALL].sort());
+    expect(run(dir).status).toBe(0);
+  });
+
+  it("makes an unknown name in checks.off a config problem naming it", () => {
+    const problems = configProblems(configWith({ off: ["nope"] }));
+    expect(problems.filter((p) => p.startsWith("checks.off.0:") && p.includes("nope"))).toHaveLength(1);
+    expect(configProblems(configWith({ off: ["silent-catch", ...ALL] }))).toEqual([]);
+    const r = run(project({ off: ["nope"] }));
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("nope");
+  });
+});
