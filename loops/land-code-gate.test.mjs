@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, landWith, GH_CI, usePreparedLandRepo } from "./land-fixture.mjs";
+import { codeGo } from "./landing/land-skeptic.ts";
 import { recordVerdict } from "./skeptics.mjs";
 
 // Every case's start, made once per file: the stub runs and the branch with its own change.
@@ -393,5 +394,28 @@ process.exit(Number(process.env.STUB_RC));
     const r = landOn(["--local"]);
     expect(r.status, out(r)).toBe(0);
     expect(git("merge-base", "--is-ancestor", BRANCH, "dev")).toBe("");
+  });
+
+  it("names the round the gate needs next: 2 after round-1 blockers, 3 after two round-2 blockers, none past round 3 (RISA-2975)", () => {
+    const roundOf = () => codeGo(store(), TOPIC, tipOf(), "dev", repo).round;
+    const fix = (n) => {
+      git("checkout", "-q", BRANCH);
+      commit({ "web/b.ts": `fix ${n}` }, `fix ${n}`);
+      git("checkout", "-q", "dev");
+    };
+    expect(roundOf()).toBe(1);
+    record("blockers", tipOf(), 1);
+    expect(roundOf()).toBe(2);
+    fix(1);
+    record("blockers", tipOf(), 2);
+    expect(roundOf()).toBe(2);
+    fix(2);
+    record("blockers", tipOf(), 2);
+    expect(roundOf()).toBe(3);
+    fix(3);
+    expect(roundOf()).toBe(3);
+    record("blockers", tipOf(), 3);
+    fix(4);
+    expect(roundOf()).toBe(4);
   });
 });

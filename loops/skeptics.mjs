@@ -723,6 +723,22 @@ export function codeRound(dir, topic, tip, repo) {
 }
 
 /**
+ * The round TIP's next code review runs, as land's refusal names it (RISA-2975): 4 (none:
+ * NO_ROUND_4, the user's call) at or past round-3 blockers; 3 once round 2 is spent (two
+ * round-2 blockers since the topic's last landing, codeBriefRefusal) on a tip at or past one
+ * of them, so a fix's next review is round 3; else codeRound.
+ * @param {string} dir @param {string} topic @param {string} tip @param {string} repo
+ * @returns {1 | 2 | 3 | 4}
+ */
+export function codeNextRound(dir, topic, tip, repo) {
+  const blocked = codeRecordsSince(dir, topic).filter((r) => r.verdict === "blockers");
+  const below = blocked.filter((r) => isAncestor(repo, r.tip, tip));
+  if (below.some((r) => r.round === 3)) return 4;
+  if (blocked.filter((r) => r.round === 2).length >= 2 && below.some((r) => r.round === 2)) return 3;
+  return codeRound(dir, topic, tip, repo);
+}
+
+/**
  * Where TIP's round-1 code brief starts: the tip of the newest code record since the topic's
  * last landing on a tip TIP descends from, when that record was a go on another tip not yet
  * on the trunk (TRUNK, a ref in REPO); else null, and the brief starts from the trunk
