@@ -3,10 +3,10 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { hubCall } from "./hub.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
