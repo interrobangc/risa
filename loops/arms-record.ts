@@ -16,6 +16,8 @@
 // first appearance in the block, its short form <name:short>; epoch seconds read <epoch>,
 // mktemp's suffix <rand>, the running Node's version <node>, prd.sh's line number in bash's own
 // messages <n>, and each of a case's marks its marker. A case with a terminal runs under script(1).
+// runs() gives the same runs as data (Seen: the stubs' starts parsed by startsIn(), the session
+// starts by launches()), for the tests that check what a case did instead of its text.
 import {
   chmodSync,
   copyFileSync,
@@ -445,15 +447,103 @@ function normal(f: Project, names: Map<string, string>, text: string): string {
 
 const quote = (a: string) => (/^[\w./=@:-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);
 
+/** One start a stub printed or logged: its file, arguments, folder, RISA_* and TRUNK, CDPATH, PATH. */
+export interface Start {
+  file: string;
+  args: string[];
+  pwd: string;
+  env: Record<string, string>;
+  /** CDPATH was set in the start's environment */
+  cdpath: boolean;
+  /** the folder put first on PATH, or "" (PATH as given) or "other" */
+  first: string;
+}
+
+/** TEXT's stub starts in order, and its other lines (an argument holding a newline kept whole). */
+export function startsIn(text: string): { starts: Start[]; lines: string[] } {
+  const starts: Start[] = [];
+  const lines: string[] = [];
+  let cur: Start | null = null;
+  let inArgs = false;
+  for (const l of text.split("\n")) {
+    const m = /^(file|arg|pwd|env|cdpath|path) (.*)$/.exec(l);
+    if (m?.[1] === "file") {
+      cur = { file: m[2], args: [], pwd: "", env: {}, cdpath: false, first: "" };
+      starts.push(cur);
+      inArgs = true;
+    } else if (cur && m?.[1] === "arg" && inArgs) cur.args.push(m[2]);
+    else if (cur && !m && inArgs && cur.args.length) cur.args[cur.args.length - 1] += `\n${l}`;
+    else if (cur && m?.[1] === "pwd") {
+      cur.pwd = m[2];
+      inArgs = false;
+    } else if (cur && m?.[1] === "env") {
+      const at = m[2].indexOf("=");
+      cur.env[m[2].slice(0, at)] = m[2].slice(at + 1);
+    } else if (cur && m?.[1] === "cdpath") cur.cdpath = m[2] === "set";
+    else if (cur && m?.[1] === "path") {
+      cur.first = m[2] === "same" ? "" : m[2].startsWith("first ") ? m[2].slice(6) : "other";
+      cur = null;
+    } else {
+      cur = null;
+      if (l) lines.push(l);
+    }
+  }
+  return { starts, lines };
+}
+
+/** A door's run as data, its paths and commits as markers: the starts, printed and logged, apart. */
+export interface Seen {
+  code: number | string;
+  out: string;
+  err: string;
+  log: string;
+  after: string;
+  /** the starts stdout printed (a stub started in the foreground) */
+  started: Start[];
+  /** the starts the log holds (helpers started in the background or read) */
+  logged: Start[];
+  /** stdout's lines that are no start's */
+  lines: string[];
+}
+
+/** R's parts in F as SEEN, each through normal() and the case's marks. */
+function seenOf(f: Project, names: Map<string, string>, c: Case, r: Run, after: string): Seen {
+  const mark = (s: string) => {
+    let t = normal(f, names, s);
+    for (const [from, to] of c.marks?.() ?? [])
+      t = t.replace(new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g"), to);
+    return t;
+  };
+  const [out, err, log] = [r.out, r.err, r.log].map(mark);
+  const printed = startsIn(out);
+  return {
+    code: r.code,
+    out,
+    err,
+    log,
+    after: mark(after),
+    started: printed.starts,
+    logged: startsIn(log).starts,
+    lines: printed.lines,
+  };
+}
+
 /** C's block from one door's run R in F: its header, stdout, stderr, the log, then C's after. */
-function blockOf(f: Project, names: Map<string, string>, group: string, c: Case, r: Run): string {
+function blockOf(
+  f: Project,
+  names: Map<string, string>,
+  group: string,
+  c: Case,
+  r: Run,
+  after: string,
+): string {
   const parts = [
     `===== ${group}: ${c.name}\nrisa ${c.args.map(quote).join(" ")}  ·  in ${c.at ?? "main"}  ·  exit ${r.code}\n`,
   ];
   if (r.out) parts.push(`--- stdout\n${r.out}`);
   if (r.err) parts.push(`--- stderr\n${r.err}`);
   if (r.log) parts.push(`--- log\n${r.log}`);
-  if (c.after) parts.push(`--- after\n${c.after(f)}`);
+  if (c.after) parts.push(`--- after\n${after}`);
   // The case's marks after the harness's, so a pid never meets a number normal() reads (RISA-2849).
   let text = normal(
     f,
@@ -465,32 +555,123 @@ function blockOf(f: Project, names: Map<string, string>, group: string, c: Case,
   return text;
 }
 
-/** C through DOOR in a fresh project of its own: the block. */
-async function caseBlock(group: string, c: Case, door: string): Promise<string> {
+/** C through DOOR in a fresh project of its own: the block, and the run as data. */
+async function caseRun(group: string, c: Case, door: string): Promise<{ block: string; seen: Seen }> {
   const f = project({ config: c.config, origin: c.origin });
   try {
     c.setup?.(f);
     const names = shaNames(f);
-    return blockOf(f, names, group, c, await runDoor(f, c, door));
+    const r = await runDoor(f, c, door);
+    const after = c.after ? c.after(f) : "";
+    return { block: blockOf(f, names, group, c, r, after), seen: seenOf(f, names, c, r, after) };
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
 }
 
-/** Runs each [group, case] through both doors, POOL at once: the blocks, in order, and what differed. */
-export async function record(cases: [string, Case][]): Promise<{ blocks: string[]; differ: string[] }> {
+/** Runs each [group, case] through both doors, POOL at once: bin/risa's runs, in order, and what differed. */
+async function both(
+  cases: [string, Case][],
+): Promise<{ runs: { block: string; seen: Seen }[]; differ: string[] }> {
   const jobs = cases.flatMap(([g, c], i) => ["risa", "prd.sh"].map((door) => ({ i, g, c, door })));
-  const got: Record<string, string>[] = cases.map(() => ({}));
+  const got: Record<string, { block: string; seen: Seen }>[] = cases.map(() => ({}));
   let next = 0;
   const worker = async () => {
     while (next < jobs.length) {
       const j = jobs[next++];
-      got[j.i][j.door] = await caseBlock(j.g, j.c, j.door);
+      got[j.i][j.door] = await caseRun(j.g, j.c, j.door);
     }
   };
   await Promise.all(Array.from({ length: POOL }, worker));
   const differ = got
-    .filter((b) => b.risa !== b["prd.sh"])
-    .map((b) => `bin/risa:\n${b.risa}\nprd.sh:\n${b["prd.sh"]}`);
-  return { blocks: got.map((b) => b.risa), differ };
+    .filter((b) => b.risa.block !== b["prd.sh"].block)
+    .map((b) => `bin/risa:\n${b.risa.block}\nprd.sh:\n${b["prd.sh"].block}`);
+  return { runs: got.map((b) => b.risa), differ };
+}
+
+/** Runs each [group, case] through both doors, POOL at once: the blocks, in order, and what differed. */
+export async function record(cases: [string, Case][]): Promise<{ blocks: string[]; differ: string[] }> {
+  const { runs, differ } = await both(cases);
+  return { blocks: runs.map((r) => r.block), differ };
+}
+
+/** Runs each [group, case] through both doors, POOL at once: bin/risa's runs as data, in order, and what differed. */
+export async function runs(cases: [string, Case][]): Promise<{ seen: Seen[]; differ: string[] }> {
+  const got = await both(cases);
+  return { seen: got.runs.map((r) => r.seen), differ: got.differ };
+}
+
+/**
+ * A session start as data: how (session: session.sh started; open: open-session.sh given its
+ * command; hint: the command line printed for the user), the folder it runs in, session.sh's path,
+ * the session's name, its flags before `--`, the model and permission mode Claude is given, and
+ * the prompt's arguments (from the command, or the prompt.sh start the log holds).
+ */
+export interface Launch {
+  how: "session" | "open" | "hint";
+  dir: string;
+  script: string;
+  name: string;
+  flags: string[];
+  model: string;
+  perm: string;
+  prompt: string[];
+}
+
+/** The value after FLAG in ARGS, or "". */
+const valueAfter = (args: string[], flag: string) =>
+  args.includes(flag) ? args[args.indexOf(flag) + 1] : "";
+
+/** A launch from session.sh's arguments. */
+function launchArgs(
+  how: Launch["how"],
+  dir: string,
+  script: string,
+  args: string[],
+  prompt: string[],
+): Launch {
+  const cut = args.indexOf("--");
+  const claude = args.slice(cut + 1);
+  return {
+    how,
+    dir,
+    script,
+    name: args[0],
+    flags: args.slice(1, cut),
+    model: valueAfter(claude, "--model"),
+    perm: valueAfter(claude, "--permission-mode"),
+    prompt,
+  };
+}
+
+/** The words of a shell line, as bash reads them (the line is a test's own, fictional). */
+function words(line: string): string[] {
+  const r = runGroup("bash", ["-c", `printf '%s\\0' ${line}`], { encoding: "utf8", limit: 30 });
+  return String(r.stdout).split("\0").slice(0, -1);
+}
+
+/** A printed or given command line `cd DIR && SESSION.SH NAME … -- … "$(PROMPT.SH …)"` as a launch. */
+export function launchLine(how: Launch["how"], line: string): Launch | null {
+  const m = /^\s*cd (\S+) && (\S+session\.sh) (.*) "\$\(\S+prompt\.sh ?(.*)\)"$/s.exec(line);
+  return m ? launchArgs(how, m[1], m[2], words(m[3]), words(m[4])) : null;
+}
+
+/** SEEN's session starts, in order: session.sh's (printed, then logged), open-session.sh's, the printed hints. */
+export function launches(seen: Seen): Launch[] {
+  const all = [...seen.started, ...seen.logged];
+  const prompts = seen.logged.filter((s) => s.file.endsWith("/prompt.sh"));
+  const prompt = prompts.length ? prompts[prompts.length - 1].args : [];
+  const got: Launch[] = [];
+  for (const s of all) {
+    if (s.file.endsWith("/loops/session.sh")) got.push(launchArgs("session", s.pwd, s.file, s.args, prompt));
+    if (s.file.endsWith("/loops/open-session.sh")) {
+      const l = launchLine("open", valueAfter(s.args, "--command"));
+      if (l) got.push(l);
+    }
+  }
+  for (const line of seen.lines) {
+    const l = launchLine("hint", line);
+    if (l) got.push(l);
+  }
+  return got;
 }
