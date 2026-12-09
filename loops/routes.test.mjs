@@ -20,7 +20,8 @@ import { describe, expect, it } from "vitest";
 
 import { commands } from "./commands.ts";
 import { loadMap } from "./context-map.mjs";
-import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf } from "./route.ts";
+import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
+import { skepticDir } from "./skeptics.mjs";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
@@ -220,6 +221,20 @@ describe("the lookup", () => {
       flag(x.config),
     ]);
     expect(String(r.stdout).split("\n").slice(0, -1)).toEqual(want);
+  });
+
+  it("starts a skeptic-reading command in skepticDir's folder, with and without RISA_SKEPTIC_DIR (RISA-3117)", () => {
+    const main = "/x/main";
+    const readers = routes.filter((r) => r.defaults.some((d) => d.name === "RISA_SKEPTIC_DIR"));
+    expect(readers.map((r) => r.name)).toEqual(expect.arrayContaining(["prompt", "fleet"]));
+    for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
+      for (const r of readers) {
+        /** @type {Record<string, string | undefined>} */
+        const env = { ...given };
+        setDefaults(parseRecord(recordOf(r)).defaults, env, join(main, ".loops"));
+        expect(env.RISA_SKEPTIC_DIR).toBe(skepticDir(main, given));
+      }
+    }
   });
 });
 

@@ -584,14 +584,16 @@ describe("pnpm prd asks", () => {
     // Past both thresholds: the report (2 days) expires, the answered question (1 day) archives.
     const r = prd(["asks", "--tidy"], at(4 * DAY));
     expect(r.status).toBe(0);
-    expect(r.stdout).toBe("Tidied: 1 reports expired (a1), 1 asks archived (a2).\n");
+    expect(r.stdout).toBe(
+      "Tidied: 1 reports expired (a1), 1 asks archived (a2), 0 questions marked as needing you ().\n",
+    );
     expect(stored("a1")).toMatchObject({ expired: true });
     expect(typeof stored("a1").doneAt).toBe("string");
     expect(existsSync(join(dir, "a2.json"))).toBe(false);
     expect(existsSync(join(dir, "archive", "a2.json"))).toBe(true);
     // A minute later the just-expired report isn't a day past its expiry: it stays.
     expect(prd(["asks", "--tidy", "--json"], at(4 * DAY + 60)).stdout).toBe(
-      JSON.stringify({ expired: [], archived: [] }, null, 2) + "\n",
+      JSON.stringify({ expired: [], archived: [], marked: [] }, null, 2) + "\n",
     );
     expect(existsSync(join(dir, "a1.json"))).toBe(true);
     // An archived ask is still found by id, and read-only.
@@ -603,6 +605,7 @@ describe("pnpm prd asks", () => {
     expect(JSON.parse(prd(["asks", "--tidy", "--json"], at(5 * DAY + 60)).stdout)).toEqual({
       expired: [],
       archived: ["a1"],
+      marked: [],
     });
     for (const k of ["RISA_ASK_REPORT_DAYS", "RISA_ASK_ARCHIVE_DAYS"]) {
       const bad = prd(["asks", "--tidy"], { [k]: "x" });
@@ -812,8 +815,8 @@ describe("the go-between (asks-relay)", () => {
       ...fields,
     });
   const goBetween = () => live("backlog", "backlog");
-  /** File the question as session NAME (its record's), past a skeptic's ask verdict. */
-  const fileAs = (name, more = [], extra = {}) => {
+  /** File the question as session NAME (its record's), past a skeptic's ask verdict; CLASS waits or defaults. */
+  const fileAs = (name, more = [], extra = {}, askerClass = "waits") => {
     const id = recordVerdict(skepticDir, {
       kind: "ask",
       verdict: "ask",
@@ -821,7 +824,7 @@ describe("the go-between (asks-relay)", () => {
       topic: "demo",
       question: "Land wave 1 now?",
       offers: ["yes", "after the check"],
-      askerClass: "waits",
+      askerClass,
     }).id;
     return raw(
       [
@@ -836,7 +839,7 @@ describe("the go-between (asks-relay)", () => {
         "after the check",
         "--recommend",
         "yes",
-        "--waits",
+        `--${askerClass}`,
         "--skeptic",
         id,
         "--session",
@@ -901,6 +904,19 @@ describe("the go-between (asks-relay)", () => {
     expect(typeof stored("a1").pushedAt).toBe("string");
     const again = start(["ask", "--wait", "a1", "--timeout", "1"]);
     expect(await again.exit).toBe(75);
+  });
+
+  it("asks --tidy --json lists a question past the relay clock under marked (RISA-3087)", () => {
+    tab();
+    goBetween();
+    const f = fileAs("prd-demo", [], {}, "defaults"); // one that defaults isn't marked at filing
+    expect(f.status, f.stderr).toBe(0);
+    expect(stored("a1")).toMatchObject({ push: "go-between" });
+    expect(stored("a1").needsUser).toBeUndefined();
+    const r = raw(["asks", "--tidy", "--json"], { RISA_ASK_RELAY_MIN: "0" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout).marked).toEqual(["a1"]);
+    expect(stored("a1").needsUser).toBe(true);
   });
 
   it("a headless asker's --wait never exits 76", async () => {

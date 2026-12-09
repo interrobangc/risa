@@ -134,14 +134,14 @@ describe("the loader", () => {
       git("-c", "user.name=Sample", "-c", "user.email=sample@example.test", "commit", "-qm", "sample");
     }
     execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "wt", worktree], { stdio: "ignore" });
-    const load = (path) =>
+    const load = (path, times = 1) =>
       spawnSync(
         process.execPath,
         [
           "--input-type=module",
           "-e",
           `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config.mjs"))});
-           loadConfig({ path: ${JSON.stringify(path)} });`,
+           for (let i = 0; i < ${times}; i++) loadConfig({ path: ${JSON.stringify(path)} });`,
         ],
         { cwd: worktree, encoding: "utf8", env: env({ RISA_CONFIG: join(worktree, CONFIG_NAME) }) },
       );
@@ -150,10 +150,11 @@ describe("the loader", () => {
     expect(self.status).toBe(0);
     expect(self.stderr).toContain(`${ownMain}: paths.promptGolden is ignored`);
     expect(load(join(peer, CONFIG_NAME)).stderr).toBe("");
-    // An unreadable `.git` file is no expected not-a-repo case: one line, still quiet on the key.
+    // An unreadable `.git` file is no expected not-a-repo case: one line per process, however
+    // many loads (RISA-3118), still quiet on the key.
     rmSync(join(peer, ".git"), { recursive: true, force: true });
     writeFileSync(join(peer, ".git"), "not a gitdir line\n");
-    const broken = load(join(peer, CONFIG_NAME));
+    const broken = load(join(peer, CONFIG_NAME), 2);
     expect(broken.status).toBe(0);
     expect(broken.stderr.trim().split("\n")).toHaveLength(1);
     expect(broken.stderr).not.toContain("paths.promptGolden is ignored");

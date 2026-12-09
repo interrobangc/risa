@@ -19,6 +19,9 @@
 // runningRelease of its own folder; null from a checkout), which `backlog to-hub` reads.
 // An older reader ignores the key: parseDigest checks `v` alone.
 //
+// An ask's `answer` is `{ text, at, defaulted, settled }` or null: `defaulted` when it took
+// its default, `settled` when a triager settled it (RISA-3095); a user's answer has neither.
+//
 // `offer` (RISA-1194): the start the home's pick chose but couldn't run (the load gate
 // busy, or the machine's lane cap full), `{ topic, at, needs }`, or null; an urgent part.
 //
@@ -184,7 +187,12 @@ export function digestOf({
     askedAt: a.askedAt ?? null,
     defaultAt: a.defaultAt ?? null,
     answer: a.answeredAt
-      ? { text: a.answer ?? null, at: a.answeredAt, defaulted: a.defaulted === true }
+      ? {
+          text: a.answer ?? null,
+          at: a.answeredAt,
+          defaulted: a.defaulted === true,
+          settled: a.settled === true,
+        }
       : null,
   }));
   const open = (items ?? []).filter((i) => !CLOSED.has(i.status));
