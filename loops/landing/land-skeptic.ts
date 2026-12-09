@@ -23,7 +23,7 @@ import { isMain } from "../is-main.mjs";
 
 import { CONTEXT_MAP, carryReport, TEST_TIMES, withTestTimes } from "../codex-review.mjs";
 import { toolCmd } from "../config.mjs";
-import { NO_ROUND_4, checkRecord, codeNextRound, getRecord, listRecords } from "../skeptics.mjs";
+import { FIX_FIRST, NO_ROUND_4, checkRecord, codeNextRound, getRecord, listRecords } from "../skeptics.mjs";
 
 const markFile = (dir: string, topic: string) => join(dir, `.landed-${encodeURIComponent(topic)}`);
 
@@ -162,7 +162,8 @@ export function codeGo(
     return { ok: true, record: found, line: `code review: go on ${short(tip)} (${found.id})${from}` };
   if (found?.verdict === "override")
     return { ok: true, record: found, line: `code review: override ${found.id}: ${found.why}${from}` };
-  // The round the gate needs next: 3 once round 2 is spent, none past round-3 blockers (RISA-2975).
+  // The round the gate needs next: 3 on a fix once round 2 is spent, none at its blockers'
+  // tip (a fix first: RISA-3137) or past round-3 blockers (RISA-2975).
   const round = codeNextRound(dir, topic, tip, repo);
   const why = found
     ? `${found.id} found blockers${carried ? ` on ${short(carried)}, and ${since} came since` : ""}`
@@ -170,7 +171,9 @@ export function codeGo(
   const next =
     round > 3
       ? NO_ROUND_4
-      : `Review it: \`${toolCmd.prd} prompt skeptic code --topic ${topic} --tip ${tip} --round ${round} --evidence <diff file>\`, then record the verdict`;
+      : round === 0
+        ? FIX_FIRST
+        : `Review it: \`${toolCmd.prd} prompt skeptic code --topic ${topic} --tip ${tip} --round ${round} --evidence <diff file>\`, then record the verdict`;
   return {
     ok: false,
     record: found,
@@ -223,11 +226,12 @@ function main([cmd, ...argv]: string[]): number {
     return result.ok ? 0 : 1;
   }
   // The code review round a tip descending from TIP needs next (codeNextRound; none past
-  // round-3 blockers): land names it before a sync it can't make itself (RISA-2723).
+  // round-3 blockers): land names it before a sync it can't make itself (RISA-2723). A
+  // merge on a spent round-2 blockers tip is past it: round 3 (RISA-3137).
   if (cmd === "round") {
     if (!tip || !repo) throw new Error("land-skeptic: round needs --tip and --repo");
     const round = codeNextRound(dir, topic, tip, repo);
-    if (round <= 3) console.log(round);
+    if (round <= 3) console.log(round || 3);
     return 0;
   }
   if (cmd === "declines") {

@@ -341,6 +341,10 @@ const roundError = (round) =>
 export const NO_ROUND_4 =
   "there is no round 4: a fix past round-3 blockers is the user's call. Ask the user: land it with --no-review on their word, or close the topic for a replan";
 
+/** Round 2 is spent and the tip is its blockers' own: a fix comes before round 3 (RISA-3137). */
+export const FIX_FIRST =
+  "round 2 is spent and this tip is its blockers' own: fix the blockers first, commit the fix on top, then review that commit with --round 3";
+
 /**
  * Record a verdict; returns the stored record.
  * @param {string} dir
@@ -718,21 +722,25 @@ export function codeRound(dir, topic, tip, repo) {
 
 /**
  * The round TIP's next code review runs, as land's refusal names it (RISA-2975): 4 (none:
- * NO_ROUND_4, the user's call) at or past round-3 blockers; 3 once round 2 is spent (two
- * round-2 blockers since the topic's last landing, codeBriefRefusal) on a tip at or past one
- * of them, so a fix's next review is round 3; else codeRound.
+ * NO_ROUND_4, the user's call) at or past round-3 blockers; once round 2 is spent (two
+ * round-2 blockers since the topic's last landing, codeBriefRefusal), 0 (none: FIX_FIRST)
+ * at the newest round-2 blockers tip itself, where no fix is on top yet, and 3 on a tip
+ * past it (RISA-3137); else codeRound.
  * @param {string} dir @param {string} topic @param {string} tip @param {string} repo
- * @returns {1 | 2 | 3 | 4}
+ * @returns {0 | 1 | 2 | 3 | 4}
  */
 export function codeNextRound(dir, topic, tip, repo) {
   // Read from the refusals themselves, never a copy of their rules: round 4 is what
   // codeRoundRefusal refuses at any --round; round 3 once codeBriefRefusal refuses round 2.
   if (codeRoundRefusal(dir, topic, tip, repo, 1)?.code === "round-4") return 4;
-  const below2 = codeRecordsSince(dir, topic).some(
+  const records = codeRecordsSince(dir, topic);
+  const below2 = records.some(
     (r) => r.verdict === "blockers" && r.round === 2 && isAncestor(repo, r.tip, tip),
   );
-  if (codeBriefRefusal(dir, topic) && below2) return 3;
-  return codeRound(dir, topic, tip, repo);
+  if (!codeBriefRefusal(dir, topic) || !below2) return codeRound(dir, topic, tip, repo);
+  // Round 3 reviews a fix: at the blockers tip itself there is none yet (RISA-3137).
+  const last = records.findLast((r) => isAncestor(repo, r.tip, tip));
+  return last?.verdict === "blockers" && last.round === 2 && last.tip === tip ? 0 : 3;
 }
 
 /**
