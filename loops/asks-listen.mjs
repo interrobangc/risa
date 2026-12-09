@@ -204,6 +204,7 @@ const QUEUED_ID = /^q\d+$/;
 
 /**
  * `ask --wait <id>`: print the answer once there is one (0); a due default applied, then said;
+ * a triager's settle (answer --settled) said the same way (RISA-3096);
  * 76 after the asker's own push; fail at the timeout (75) or for no ask, a report or a dismissal.
  * @param {string} dir @param {string} id
  * @param {{ timeout?: string | number | null, fail: (msg: string, code?: number) => never,
@@ -280,6 +281,10 @@ export async function waitAsk(
           else if (a.defaulted)
             print(
               `(defaulted: no answer in ${span(Date.parse(a.defaultAt) - Date.parse(a.askedAt))}, so it took the recommendation at ${clock(a.answeredAt)}; the user sees it under "decided for you")`,
+            );
+          else if (a.settled)
+            print(
+              `(settled: a triager answered it at ${clock(a.answeredAt)}, not the user; the user sees it under "decided for you")`,
             );
           return 0;
         }

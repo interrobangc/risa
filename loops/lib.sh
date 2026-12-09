@@ -1413,8 +1413,8 @@ push_trunk() {
   with_backlog_lock _push_trunk
 }
 # land_push_trunk → push_trunk for a landing, just before its merge. The landing's
-# checks saw dev as it was, so a pickup that brings anything but the backlog files
-# and CI's two lists refuses (nothing has landed; a sync and rerun judge it) unless
+# checks saw dev as it was, so a pickup that brings anything but the files
+# trunk_drift skips (drift_skipped) refuses (nothing has landed; a sync and rerun judge it) unless
 # land.sh's land_pickup_ok passes the picked-up dev through an unsynced landing's
 # refusals and its merge's typecheck (RISA-1519).
 land_push_trunk() {
@@ -1423,7 +1423,7 @@ land_push_trunk() {
   push_trunk
   after=$(git -C "$main" rev-parse "refs/heads/$trunk")
   [[ $before != "$after" ]] || return 0
-  moved=$(git -C "$main" diff --name-only "$before" "$after" | not_files "${backlog_files[@]}" ${ci_lists[@]+"${ci_lists[@]}"})
+  moved=$(git -C "$main" diff --name-only "$before" "$after" | not_files ${drift_skipped[@]+"${drift_skipped[@]}"})
   [[ -n $moved ]] || return 0
   if declare -F land_pickup_ok >/dev/null && land_pickup_ok "$after"; then
     echo "origin/$trunk brought changes this landing's checks didn't see (${moved%%$'\n'*}…): $branch takes them as an unsynced landing would (its merge's checks passed), landing on"

@@ -176,6 +176,57 @@ describe("read and write", () => {
     onRemote("config", "core.hooksPath", join(remote, "hooks"));
   };
 
+  it("gives no git call a stdin pipe to wait on, so a write completes (RISA-3110)", () => {
+    // The hang: git hash-object -w --stdin never returned. A pipe stands in as the hang.
+    const piped = storeFor(remote, {
+      env: { RISA_INBOX_STORE: join(root, "clones-a") },
+      exec: /** @type {any} */ (
+        (cmd, args, opts) => {
+          if (opts.stdio?.[0] === "pipe" || opts.input !== undefined)
+            throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
+          return execFileSync(cmd, args, opts);
+        }
+      ),
+    });
+    piped.writeFiles(["research/a.md"], () => ({ "research/a.md": "# A\n" }), "a note", fast);
+    piped.write(FILE, add("the note"), "note", fast);
+    piped.write("research/a.md", () => REMOVE, "drop", fast);
+    expect(onRemote("show", `${BRANCH}:${FILE}`)).toBe(`${HEAD}- the note`);
+    expect(piped.readMany([FILE, "research/a.md"])).toEqual({
+      [FILE]: `${HEAD}- the note\n`,
+      "research/a.md": null,
+    });
+  });
+
+  it("keeps a failed write's text in a file its error names, with the step it failed at (RISA-3110)", () => {
+    store().write(FILE, add("base"), "base");
+    const clones = join(root, "clones-b");
+    const stalled = storeFor(remote, {
+      env: { RISA_INBOX_STORE: clones },
+      exec: /** @type {any} */ (
+        (cmd, args, opts) => {
+          if (args.includes("hash-object"))
+            throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
+          return execFileSync(cmd, args, opts);
+        }
+      ),
+    });
+    const before = onRemote("rev-parse", BRANCH);
+    let message = "";
+    try {
+      stalled.write(FILE, add("the user's note"), "note on B-1", fast);
+    } catch (e) {
+      expect(e).toBeInstanceOf(StoreError);
+      message = /** @type {Error} */ (e).message;
+    }
+    expect(message).toMatch(/at git hash-object/);
+    const saved = /saved in (\S+) \(sample\.md\)/.exec(message)?.[1] ?? "";
+    expect(saved.startsWith(join(clones, "unwritten"))).toBe(true);
+    expect(readFileSync(join(saved, FILE), "utf8")).toBe(`${HEAD}- base\n- the user's note\n`);
+    expect(readFileSync(join(saved, "commit-message.txt"), "utf8")).toBe("note on B-1\n");
+    expect(onRemote("rev-parse", BRANCH)).toBe(before);
+  });
+
   it("gives up after TRIES refused pushes, naming git's last push error, with nothing written", () => {
     const a = store();
     a.write(FILE, add("base"), "base");
@@ -288,6 +339,53 @@ describe("read and write", () => {
     const lost = () => a.write(FILE, add("lost"), "m");
     expect(lost).toThrow(StoreError);
     expect(lost).toThrow(/couldn't fetch the inbox store \(.*\): (fatal|error): .*; nothing was written/);
+  });
+
+  it("offline, an edit that fails on the last copy is named, and the caller's input printed whole (RISA-3110)", () => {
+    const a = store();
+    a.write(FILE, add("kept"), "m");
+    renameSync(remote, `${remote}-gone`);
+    /** @type {string[]} */
+    const logged = [];
+    const lost = () =>
+      a.write(
+        FILE,
+        () => {
+          throw new Error("B-9: no such item");
+        },
+        "note on B-9",
+        { ...fast, log: (line) => logged.push(line), input: "the user's note on B-9" },
+      );
+    expect(lost).toThrow(
+      /couldn't fetch .*; nothing was written; the edit failed on the last fetched copy too \(B-9: no such item\), so the input is printed above/,
+    );
+    expect(logged).toContain("--- the unwritten input:\nthe user's note on B-9");
+  });
+
+  it("names the fs error when a failed write's edit can't be saved, and prints it whole (RISA-3110)", () => {
+    store().write(FILE, add("base"), "base");
+    const clones = join(root, "clones-c");
+    const stalled = storeFor(remote, {
+      env: { RISA_INBOX_STORE: clones },
+      exec: /** @type {any} */ (
+        (cmd, args, opts) => {
+          if (args.includes("hash-object")) {
+            writeFileSync(join(clones, "unwritten"), "a file where the folder goes");
+            throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
+          }
+          return execFileSync(cmd, args, opts);
+        }
+      ),
+    });
+    /** @type {string[]} */
+    const logged = [];
+    const lost = () =>
+      stalled.write(FILE, add("the user's note"), "note", { ...fast, log: (l) => logged.push(l) });
+    expect(lost).toThrow(/at git hash-object.*couldn't be saved, so it is printed above/);
+    expect(logged.some((l) => /couldn't save the unwritten edit in .*: .*(ENOTDIR|EEXIST)/.test(l))).toBe(
+      true,
+    );
+    expect(logged).toContain(`--- ${FILE}:\n${HEAD}- base\n- the user's note\n`);
   });
 
   it("forgets the old tip when the remote is found empty: no stale read, and a write starts the branch", () => {
@@ -511,7 +609,14 @@ describe("a folder of notes (research)", () => {
             cmd,
             args,
             args.includes("--batch")
-              ? { ...opts, input: opts.input.replace("research/no_such.md", "research/no such.md") }
+              ? {
+                  ...opts,
+                  input: readFileSync(opts.stdio[0], "utf8").replace(
+                    "research/no_such.md",
+                    "research/no such.md",
+                  ),
+                  stdio: ["pipe", "pipe", "pipe"],
+                }
               : opts,
           )
       ),

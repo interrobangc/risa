@@ -240,12 +240,12 @@ unsynced_tip_brake() {
 }
 
 # unsynced_commits BASE DEV → how many of dev's first-parent commits since BASE
-# changed something other than the backlog files and CI's two lists (trunk_drift).
+# changed something other than the files trunk_drift skips (drift_skipped).
 unsynced_commits() {
   local c n=0
   for c in $(git -C "$main" rev-list --first-parent "$1..$2"); do
     if [[ -n $(git -C "$main" diff --name-only --no-renames "$c^1" "$c" |
-      not_files "${backlog_files[@]}" ${ci_lists[@]+"${ci_lists[@]}"}) ]]; then
+      not_files ${drift_skipped[@]+"${drift_skipped[@]}"}) ]]; then
       n=$((n + 1))
     fi
   done

@@ -477,6 +477,13 @@ function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new S
 
 const CHANGELOG = "CHANGELOG.md";
 
+/** A failed git call's own words: its stderr's first line, else the error's message's. */
+function gitError(err) {
+  const e = /** @type {{ stderr?: string | Buffer, message?: string }} */ (err);
+  const text = String(e?.stderr ?? "").trim() || String(e?.message ?? err).trim();
+  return text.split("\n")[0];
+}
+
 /**
  * carryRefusal's answer, { why, merges, docs, lists, map, context }: why is the refusal or null;
  * merges and docs count the plain trunk merges and docs-only commits since; lists
@@ -501,7 +508,7 @@ function carryCheck(
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
       input,
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 1 << 28,
     });
   const git = (...args) => run(args).trim();
@@ -516,16 +523,24 @@ function carryCheck(
   const counts = { merges: 0, docs: 0, lists: /** @type {string[]} */ ([]), map: false, context: false };
   // Set once both commits are known and the head builds on the reviewed one.
   let sameCode = () => false;
+  // Whether the head's code is the reviewed code; git's error, when it couldn't compare,
+  // goes into the refusal that then stands (RISA-3115).
+  let carryError = "";
   const carries = () => {
     try {
       return sameCode();
-    } catch {
-      // fallback: git couldn't compare: the refusal stands
+    } catch (err) {
+      carryError = gitError(err);
       return false;
     }
   };
   const refuse = (why) => ({
-    why: why && carries() ? null : why,
+    why:
+      why && carries()
+        ? null
+        : why && carryError
+          ? `${why} (git couldn't check for the reviewed code: ${carryError})`
+          : why,
     ...counts,
     lists: [...new Set(counts.lists)],
   });
