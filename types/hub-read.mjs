@@ -28,6 +28,7 @@ export function createReader(query) {
     sessions: () => rows("sessions", "v.machine, v.pid"),
     accounts: () => rows("accounts", "v.machine, v.name"),
     console_replies: () => rows("console_replies", "v.seq"),
+    asks_needs_user: () => rows("asks_needs_user", "v.project, v.asked_at, v.id"),
     console_activity: () => rows("console_activity", "v.machine, v.key"),
   };
 }

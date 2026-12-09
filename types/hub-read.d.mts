@@ -37,6 +37,23 @@ export interface MessageRow {
   taken_at: string | null;
 }
 
+/** An open question marked as needing the user (`fleet_read.asks_needs_user`). */
+export interface AsksNeedsUserRow {
+  project: string;
+  id: string;
+  topic: string | null;
+  session: string | null;
+  text: string | null;
+  options: unknown[] | null;
+  recommended: string | null;
+  blocks: string | null;
+  card: boolean;
+  asked_at: string | null;
+  default_at: string | null;
+  needs_user_at: string | null;
+  machine: string;
+}
+
 /** A project's latest digest (`fleet_read.digests`). */
 export interface DigestRow {
   project: string;
@@ -140,6 +157,7 @@ export interface HubReader {
   accounts(): Promise<AccountRow[]>;
   console_replies(): Promise<ConsoleReplyRow[]>;
   console_activity(): Promise<ConsoleActivityRow[]>;
+  asks_needs_user(): Promise<AsksNeedsUserRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;
