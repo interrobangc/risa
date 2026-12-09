@@ -263,6 +263,17 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
   };
   const tip = () => tryRun(["rev-parse", "--verify", "--quiet", TRACKING]) || null;
   /**
+   * The inbox files at AT (a tip, or null for none): each `.md` but the readme, sorted, in
+   * one ls-tree (`files` and `view` list by it).
+   * @param {string | null} at @returns {string[]}
+   */
+  const inboxFiles = (at) => {
+    const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
+    return (names ? names.split("\n") : [])
+      .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
+      .sort();
+  };
+  /**
    * Fetches when DOFETCH; with STRICT, a failed fetch with no fetched tip to fall back
    * on throws (the store couldn't be read), where a plain read sees no file.
    */
@@ -494,13 +505,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       }
       refresh(doFetch, false);
       const at = tip();
-      const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
-      return {
-        texts: showMany(at, files),
-        files: (names ? names.split("\n") : [])
-          .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
-          .sort(),
-      };
+      return { texts: showMany(at, files), files: inboxFiles(at) };
     },
     /**
      * The store's files at its tip (a project's inbox each: `<project>.md`), sorted; none
@@ -515,11 +520,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
         ensure();
       }
       if (doFetch) fetch();
-      const at = tip();
-      const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
-      return (names ? names.split("\n") : [])
-        .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
-        .sort();
+      return inboxFiles(tip());
     },
     /**
      * The `.md` files in FOLDER at the store's tip (the research notes), sorted, each
