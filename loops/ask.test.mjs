@@ -854,20 +854,19 @@ describe("the go-between (asks-relay)", () => {
     expect(stored("a1").push).toBeUndefined();
   });
 
-  for (const [how, extra] of [["RISA_SESSIONS_DIR unset", unset]])
-    it(`with a live backlog session a question prints the relay line, push go-between (${how})`, () => {
-      tab();
-      live("backlog-triage", "backlog"); // a task backlog session is no go-between
-      expect(fileAs("prd-demo", [], extra).stdout).toMatch(/\nNow send a PushNotification: /);
-      expect(stored("a1").push).toBeUndefined();
-      expect(raw(["asks", "--go-between"], extra).stdout).toBe("none\n");
-      goBetween();
-      const r = fileAs("prd-demo", [], extra);
-      expect(r.status, r.stderr).toBe(0);
-      expect(lines(r)).toEqual(["a2", RELAY_LINE, "Then wait in the background: pnpm prd ask --wait a2"]);
-      expect(stored("a2").push).toBe("go-between");
-      expect(raw(["asks", "--go-between"], extra).stdout).toBe("live\n");
-    });
+  it("with a live backlog session a question prints the relay line, push go-between (RISA_SESSIONS_DIR unset)", () => {
+    tab();
+    live("backlog-triage", "backlog"); // a task backlog session is no go-between
+    expect(fileAs("prd-demo", [], unset).stdout).toMatch(/\nNow send a PushNotification: /);
+    expect(stored("a1").push).toBeUndefined();
+    expect(raw(["asks", "--go-between"], unset).stdout).toBe("none\n");
+    goBetween();
+    const r = fileAs("prd-demo", [], unset);
+    expect(r.status, r.stderr).toBe(0);
+    expect(lines(r)).toEqual(["a2", RELAY_LINE, "Then wait in the background: pnpm prd ask --wait a2"]);
+    expect(stored("a2").push).toBe("go-between");
+    expect(raw(["asks", "--go-between"], unset).stdout).toBe("live\n");
+  });
 
   it("a headless asker's question goes to a live go-between too: push go-between, the relay line", () => {
     headless();
