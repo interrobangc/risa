@@ -1,4 +1,4 @@
-// land.sh on an unsynced tip, on CI's verdicts and dev's brakes (land-unsynced-fixture.mjs).
+// land.sh on an unsynced tip, on CI's verdicts and dev's brakes (test-support/land-unsynced-fixture.mjs).
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,7 +6,15 @@ import { describe, expect, it } from "vitest";
 import { brakeNotice } from "../ci/blame.mjs";
 import { createNotice, withdrawNotice } from "./notices.mjs";
 import { root, git, commit } from "./land-fixture.mjs";
-import { OWN, steps, go, toDev, started, atTip, useUnsyncedRepo } from "./land-unsynced-fixture.mjs";
+import {
+  OWN,
+  steps,
+  go,
+  toDev,
+  started,
+  atTip,
+  useUnsyncedRepo,
+} from "./test-support/land-unsynced-fixture.mjs";
 
 useUnsyncedRepo();
 

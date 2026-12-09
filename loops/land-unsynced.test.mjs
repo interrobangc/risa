@@ -1,5 +1,5 @@
 // land.sh on an unsynced tip, the landing itself (land.test.mjs has the rest): the
-// throwaway repo and helpers are land-unsynced-fixture.mjs's. Its syncs are in
+// throwaway repo and helpers are test-support/land-unsynced-fixture.mjs's. Its syncs are in
 // land-unsynced-sync and land-unsynced-sync-instead, CI verdicts and dev brakes in land-unsynced-brake, and the
 // worktree's state (restored, left over, missing) in land-unsynced-worktree.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -17,7 +17,16 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch } from "./land-fixture.mjs";
-import { OWN, steps, go, toDev, started, atTip, env, useUnsyncedRepo } from "./land-unsynced-fixture.mjs";
+import {
+  OWN,
+  steps,
+  go,
+  toDev,
+  started,
+  atTip,
+  env,
+  useUnsyncedRepo,
+} from "./test-support/land-unsynced-fixture.mjs";
 import { runGroup } from "./test-temp.mjs";
 
 useUnsyncedRepo();
