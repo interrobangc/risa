@@ -452,8 +452,8 @@ describe("the pickup of session-addressed messages", () => {
     const hub = (op, args) => {
       calls.push([op, args]);
       if (op === "keys.get") return { keys: { "mac-b": publicKeyOf(privateKey) } };
-      // Dropped before: no notice (message-drops.test.mjs sends one).
-      if (op === "messages.drop") return { dropped: false };
+      if (op === "messages.drop") return { dropped: true };
+      if (op === "keys.publish" || op === "messages.sync") return {};
       return op === "messages.untaken" ? { records: rows } : { taken: args.ids.length };
     };
     const lines = [];
@@ -462,7 +462,7 @@ describe("the pickup of session-addressed messages", () => {
       project: PROJECT,
       dryRun: false,
       out: (l) => lines.push(l),
-      env: env(),
+      env: { ...env(), RISA_MACHINE_KEY: join(root, "machine.key"), RISA_MACHINE_NAME: "mac-a" },
       hub,
       stateDir: join(root, "state"),
       live: new Set(["prd-alpha"]),
@@ -471,7 +471,10 @@ describe("the pickup of session-addressed messages", () => {
     expect(r.removed).toEqual(["r-alpha", "r-backlog"]);
     expect(r.dropped).toEqual(["r-old"]);
     expect(calls.find(([op]) => op === "messages.drop")?.[1]).toMatchObject({ id: "r-old" });
-    expect(calls.at(-1)).toEqual(["messages.taken", { ids: ["r-alpha", "r-backlog"] }]);
+    expect(calls.find(([op]) => op === "messages.taken")).toEqual([
+      "messages.taken",
+      { ids: ["r-alpha", "r-backlog"] },
+    ]);
     expect(
       listMessages(sessionMailbox(main, "prd-alpha"), { now }).map((m) => [
         m.storeId,
@@ -483,6 +486,75 @@ describe("the pickup of session-addressed messages", () => {
     expect(lines.filter((l) => /dropped/.test(l))).toEqual([
       "pickup: r-old from console on mac-b for prd-beta is dropped: no machine took it within 24 hours",
     ]);
+  });
+
+  /** An unknown-key row R from mac-b; HUB stubbed: rows R, no keys, each call in CALLS, DROP's answer. */
+  const hubOf =
+    (/** @type {any[]} */ rows, /** @type {any[]} */ calls, drop = () => ({ dropped: true })) =>
+    (/** @type {string} */ op, /** @type {any} */ args) => {
+      calls.push([op, args]);
+      if (op === "messages.untaken") return { records: rows };
+      if (op === "keys.get") return { keys: {} };
+      if (op === "messages.drop") return drop();
+      if (op === "messages.sync") return { taken: args.entries.map((/** @type {any} */ e) => e.id) };
+      return {};
+    };
+  const unknownKeyRow = (/** @type {string} */ sentAt) => ({
+    id: "r-far",
+    from: { project: "other", machine: "mac-b", session: "backlog" },
+    to: PROJECT,
+    text: "is the fictional wave landed?",
+    sentAt,
+    sig: "not-checked-with-no-key",
+  });
+  const pickAt = (/** @type {any} */ hub, /** @type {number} */ now, lines = /** @type {string[]} */ ([])) =>
+    pickupFromHub({
+      main,
+      project: PROJECT,
+      dryRun: false,
+      out: (l) => lines.push(l),
+      env: { ...env(), RISA_MACHINE_KEY: join(root, "machine.key"), RISA_MACHINE_NAME: "mac-a" },
+      hub,
+      stateDir: join(root, "state"),
+      live: new Set(),
+      now,
+    });
+
+  it("queues a drop's notice before the drop: a throw between them loses none, and a repeat sends it once (RISA-2474)", () => {
+    const now = Date.parse("2026-11-30T12:00:00Z");
+    const rows = [unknownKeyRow(new Date(now - SESSION_KEEP_MS - 60_000).toISOString())];
+    const calls = [];
+    const crash = new Error("the fictional process died mid-pickup");
+    expect(() =>
+      pickAt(
+        hubOf(rows, calls, () => {
+          throw crash;
+        }),
+        now,
+      ),
+    ).toThrow(crash);
+    expect(existsSync(join(root, "state", "outbox", "r-far-dropped.json"))).toBe(true);
+    const again = [];
+    expect(pickAt(hubOf(rows, again), now + 60_000).dropped).toEqual(["r-far"]);
+    const sent = again
+      .filter(([op]) => op === "messages.sync")
+      .flatMap(([, a]) => a.entries.map((e) => e.id));
+    expect(sent).toEqual(["r-far-dropped"]);
+    expect(existsSync(join(root, "state", "outbox", "r-far-dropped.json"))).toBe(false);
+  });
+
+  it("keeps an unknown-key row dated 30 minutes ahead, dropping it only past 24 hours of this machine's time (RISA-2477)", () => {
+    const now = Date.parse("2026-11-30T12:00:00Z");
+    const rows = [unknownKeyRow(new Date(now + 30 * 60_000).toISOString())];
+    const drops = (/** @type {number} */ at) => {
+      const calls = [];
+      pickAt(hubOf(rows, calls), at);
+      return calls.filter(([op]) => op === "messages.drop").length;
+    };
+    expect(drops(now)).toBe(0);
+    expect(drops(now + 60 * 60_000)).toBe(0);
+    expect(drops(now + SESSION_KEEP_MS - 60_000)).toBe(0);
+    expect(drops(now + SESSION_KEEP_MS + 60_000)).toBe(1);
   });
 });
 
