@@ -11,6 +11,7 @@ import { relativeImports } from "./test-backlog-files.mjs";
 import { runGroup } from "./test-temp.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
 import {
+  HELPER_SESSION,
   PICKUP_EVERY_S,
   TIDY_EVERY_MS,
   answerAction,
@@ -94,10 +95,18 @@ describe("the pure parts", () => {
     expect(sessionLine({ kind: "prd", topic: "t", dir: "/l/t", wrapper: "/b/session.sh" })).toBe(
       `cd /l/t && /b/session.sh prd-t --auto --managed -- --model opus --remote-control prd-t "$(/b/prompt.sh orchestrator t --auto)"`,
     );
-    const h = helperLine({ main: "/m", claude: "claude", line: "a: it's dead" });
-    expect(h).toMatch(/^cd \/m && claude --model haiku --remote-control dispatch-push '/);
-    expect(h).toContain("PushNotification");
-    expect(h).toContain("pnpm prd end");
+    // The push session by its fields: its folder, claude, model and session name, then one
+    // quoted prompt carrying the line it pushes; never the prompt's wording.
+    const line = "a: it's dead";
+    const head = `cd /m && claude --model haiku --remote-control ${HELPER_SESSION} `;
+    const h = helperLine({ main: "/m", claude: "claude", line });
+    expect(h.startsWith(head)).toBe(true);
+    const quoted = h.slice(head.length);
+    expect(quoted).toMatch(/^'.*'$/s);
+    expect(quoted.slice(1, -1).replaceAll(`'\\''`, "'")).toContain(JSON.stringify(line));
+    expect(helperLine({ main: "/m", claude: "claude", line, prefix: "X=1 " })).toBe(
+      `cd /m && X=1 ${h.slice("cd /m && ".length)}`,
+    );
   });
 });
 

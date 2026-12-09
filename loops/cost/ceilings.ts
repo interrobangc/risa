@@ -2,9 +2,9 @@
 // (RISA-2923): each generic role doc's bytes against its budget (loops/docs-budget.mjs's
 // BUDGETS), each CI test tier's seconds against its ceiling (ci/test-times.json, read by
 // ci/test-times.mjs's readTable, the tier totals by its readTierMap and tierTotals over
-// the checkout's `vitest list`), and the prompt lengths. Reads only: the table and the prompt
-// ceilings are never written here. A measure that can't be read is listed with its
-// reason (`why`) and null numbers, never as zero.
+// the checkout's `vitest list`). Reads only: the table is never written here. The prompt
+// lengths have no ceiling anywhere (RISA-2955), so they aren't listed. A measure that can't
+// be read is listed with its reason (`why`) and null numbers, never as zero.
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import { BUDGETS, docSizes } from "../docs-budget.mjs";
 import { TABLE_FILE, readTable, readTierMap, tierTotals, vitestIn } from "../../ci/test-times.mjs";
 
 export type Measure = {
-  kind: "doc-bytes" | "tier-seconds" | "prompt-length";
+  kind: "doc-bytes" | "tier-seconds";
   name: string;
   value: number | null;
   ceiling: number | null;
@@ -26,8 +26,6 @@ export type Measure = {
 export type Vitest = (args: string[]) => { ok: boolean; out: string };
 
 const DOCS = join(dirname(fileURLToPath(import.meta.url)), "..", "docs");
-/** Where the prompt ceilings live: assertions in a test file, which no report reads. */
-const PROMPT_WHY = "the prompt length ceilings live only in loops/prompt-rules.test.mjs's assertions";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -37,25 +35,27 @@ const measure = (
   value: number | null,
   ceiling: number | null,
   why = "",
+  over: boolean | null = value === null || ceiling === null ? null : value > ceiling,
 ) => ({
   kind,
   name,
   value,
   ceiling,
-  over: value === null || ceiling === null ? null : value > ceiling,
+  over,
   ...(why ? { why } : {}),
 });
 
-/** Each role doc in DIR against BUDGETS (docs-budget.mjs's docSizes); an unreadable folder is one unknown measure. */
+/** Each role doc in DIR against BUDGETS, over as docs-budget.mjs's docSizes says; an unreadable folder is one unknown measure. */
 export function docMeasures(dir: string = DOCS, budgets: Record<string, number> = BUDGETS): Measure[] {
   try {
-    return docSizes(dir, budgets).map(({ name, bytes, budget }) =>
+    return docSizes(dir, budgets).map(({ name, bytes, budget, over }) =>
       measure(
         "doc-bytes",
         name,
         bytes,
         budget ?? null,
         budget === undefined ? "no budget in loops/docs-budget.mjs" : "",
+        budget === undefined ? null : over,
       ),
     );
   } catch (e) {
@@ -96,19 +96,16 @@ export function tierMeasures(root: string, vitest: Vitest = vitestIn(root)): Mea
   });
 }
 
-/** The prompt lengths: unknown until their ceilings leave the test (PROMPT_WHY). */
-export const promptMeasures = (): Measure[] => [measure("prompt-length", "prompts", null, null, PROMPT_WHY)];
-
-/** Every measure: the docs (DOCS), ROOT's tiers and the prompts. */
+/** Every measure: the docs (DOCS) and ROOT's tiers. */
 export function ceilings(
   root: string,
   { docs = DOCS, vitest }: { docs?: string; vitest?: Vitest } = {},
 ): Measure[] {
-  return [...docMeasures(docs), ...tierMeasures(root, vitest), ...promptMeasures()];
+  return [...docMeasures(docs), ...tierMeasures(root, vitest)];
 }
 
-const UNIT = { "doc-bytes": "B", "tier-seconds": "s", "prompt-length": "B" } as const;
-const LABEL = { "doc-bytes": "doc", "tier-seconds": "tier", "prompt-length": "prompt" } as const;
+const UNIT = { "doc-bytes": "B", "tier-seconds": "s" } as const;
+const LABEL = { "doc-bytes": "doc", "tier-seconds": "tier" } as const;
 
 /** The report's section: a heading, then a line per measure. */
 export function formatCeilings(list: Measure[]): string[] {

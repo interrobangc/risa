@@ -12,10 +12,13 @@
 # `risa` on PATH), a link that resolves nowhere, or a release without the file: FILE
 # itself runs. Never fails: exit 0 whatever the file does.
 #
-# A hook (ARGS start `hook`) that writes nothing to stdout but leaves a failure on
-# stderr (context.mjs's kill guard that couldn't run, RISA-2928, or a hook that wouldn't
-# load) prints its line (`context: …`, else an `Error` line) as the hook's systemMessage,
-# once per call, so the session sees why; the call still goes ahead. Other stderr is dropped.
+# A hook (ARGS start `hook`) that leaves a failure on stderr (context.mjs's kill guard
+# that couldn't run, RISA-2928, or a hook that wouldn't load) shows its line (`context: …`,
+# else an `Error` line) as the hook's systemMessage, once per call, so the session sees
+# why; the call still goes ahead. Claude Code reads the hook's stdout as one JSON object,
+# so beside output (the size step's reminder) the line joins that object's systemMessage
+# (RISA-2956). A capture file mktemp couldn't make says so the same way. Other stderr is
+# dropped.
 #
 #   sh context-link.sh <file> <args...>   node <file or the linked one> <args...>
 h=${1:-}
@@ -34,17 +37,41 @@ if [ "${1:-}" != hook ]; then
   node "$h" "$@" 2> /dev/null || true
   exit 0
 fi
-e=$(mktemp "${TMPDIR:-/tmp}/risa-hook.XXXXXX" 2> /dev/null) || e=/dev/null
+lost=
+e=$(mktemp "${TMPDIR:-/tmp}/risa-hook.XXXXXX" 2> /dev/null) || {
+  e=/dev/null
+  lost=1
+}
 out=$(node "$h" "$@" 2> "$e") || true
-if [ -n "$out" ]; then
-  printf '%s\n' "$out"
-elif [ -s "$e" ]; then
+if [ -z "$lost" ] && [ ! -s "$e" ]; then
+  [ -z "$out" ] || printf '%s\n' "$out"
+else
   # The `context:` line, else the error's own line; a warning alone says nothing.
-  node -e '
-const l = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n");
-const line = l.find((x) => /^context:/.test(x)) ?? l.find((x) => /\bError\b/.test(x));
-if (line) process.stdout.write(JSON.stringify({ systemMessage: `risa: the context hook failed open: ${line}` }) + "\n");
-' "$e" 2> /dev/null || true
+  m=$(printf '%s' "$out" | node -e '
+const fs = require("fs");
+const [file, lost] = process.argv.slice(1);
+const out = fs.readFileSync(0, "utf8").trim();
+let note = "";
+if (lost) note = "risa: the context hook ran with its stderr uncaptured (no temp file under TMPDIR), so a failure would go unseen";
+else {
+  const l = fs.readFileSync(file, "utf8").trim().split("\n");
+  const line = l.find((x) => /^context:/.test(x)) ?? l.find((x) => /\bError\b/.test(x));
+  if (line) note = `risa: the context hook failed open: ${line}`;
+}
+let obj = out ? null : {};
+try {
+  if (out) obj = JSON.parse(out);
+} catch {}
+if (note && obj && typeof obj === "object" && !Array.isArray(obj)) {
+  obj.systemMessage = obj.systemMessage ? `${obj.systemMessage}\n${note}` : note;
+  process.stdout.write(JSON.stringify(obj) + "\n");
+} else if (out) process.stdout.write(out + "\n");
+' "$e" "$lost" 2> /dev/null) || m=
+  if [ -n "$m" ]; then
+    printf '%s\n' "$m"
+  elif [ -n "$out" ]; then
+    printf '%s\n' "$out"
+  fi
 fi
 [ "$e" = /dev/null ] || rm -f "$e"
 exit 0
