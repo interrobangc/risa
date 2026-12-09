@@ -212,10 +212,11 @@ describe("rounds and the brief, in a repo", () => {
     wave2 = commit("wave2.txt");
   });
 
-  it("a fix tip after a go is round 2, and --round 1 on it is refused by record and brief", () => {
+  it("a fix tip after blockers is round 2, and --round 1 on it is refused by record and brief", () => {
     expect(codeRound(dir, "t", wave1, repo)).toBe(1);
     expect(record(wave1, 2).err).toMatch(/round 1, not 2/);
-    expect(record(wave1, 1).code).toBe(0);
+    const answer = evidence("blockers\nwhy\nblocker loops/x.mjs:1 slice 1: ONE\n");
+    expect(record(wave1, 1, "blockers", answer).code).toBe(0);
     expect(codeRound(dir, "t", fix, repo)).toBe(2);
     const refused = record(fix, 1);
     expect(refused.code).toBe(1);
@@ -271,7 +272,7 @@ describe("rounds and the brief, in a repo", () => {
   });
 
   it("the next wave's tip after the topic lands is round 1", () => {
-    code({ tip: wave1, round: 1 });
+    code({ tip: wave1, round: 1, verdict: "blockers" });
     expect(codeRound(dir, "t", wave2, repo)).toBe(2);
     markLanded(dir, "t", Date.now() + 1);
     expect(codeRound(dir, "t", wave2, repo)).toBe(1);

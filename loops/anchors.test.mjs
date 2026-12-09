@@ -361,6 +361,19 @@ describe("checkAnchors", () => {
     ).toEqual([{ slice: 1, kind: "symbol", path: "tsconfig.json", symbol: "strictContexts" }]);
   });
 
+  it("keeps the where-word guard after 'add to' and reads only a bare '(new)' after a symbol (RISA-3077)", () => {
+    const files = { "loops/x.mjs": "export function other() {}\n" };
+    const misses = (body) => checkAnchors({ planText: plan(body), base: fakeBase(files) }).misses;
+    expect(misses("Add to `loops/x.mjs` a branch in `realFn`.")).toEqual([
+      { slice: 1, kind: "symbol", path: "loops/x.mjs", symbol: "realFn" },
+    ]);
+    expect(misses("`loops/x.mjs` `fn` (new test case) covers it.")).toEqual([
+      { slice: 1, kind: "symbol", path: "loops/x.mjs", symbol: "fn" },
+    ]);
+    expect(misses("Add to `loops/x.mjs` `newFn`.")).toEqual([]);
+    expect(misses("`loops/x.mjs` `fn` (new) covers it.")).toEqual([]);
+  });
+
   it("skips a slice with no table row that a merge subject for its topic names", () => {
     const planText = `${plan("`scripts/loops/gone.mjs`", 3)}\n### Slice 4: other\n\n\`scripts/loops/gone.mjs\`\n`;
     const subjects = "feat(t): thing (slice 3, RISA-9)\nfeat(u): theirs (slice 4)\n";
