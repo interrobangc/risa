@@ -11,7 +11,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
-import { LEASE_MS } from "./land-queue.mjs";
+import { LEASE_MS } from "./landing/land-queue.ts";
 import { main } from "./land-queue-cli.mjs";
 import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";

@@ -50,7 +50,7 @@ One queue per project: `asks` rows by project and filing machine. No hub or not 
 
 ## The landing queue
 
-With `claims` on the hub, every writer to `main` takes one lock (`land-queue.mjs`): every `risa land` (`--force` too) and `risa ship`'s merge-back, not a backlog-only push or `--resume` (bar a quarantine commit). Order: a merging head, hot (`risa land --hot --by-user|--by-coordinator`, on first admission), arrival. Leases: 120 s, renewed every `RISA_LAND_QUEUE_POLL` (15 s) by a `hold` child (the ship's too); past `RISA_LAND_QUEUE_CAP` min (30) a renewed head stays, the coordinator told; `risa land --queue` prints it.
+With `claims` on the hub, every writer to `main` takes one lock (`landing/land-queue.ts`): every `risa land` (`--force` too) and `risa ship`'s merge-back, not a backlog-only push or `--resume` (bar a quarantine commit). Order: a merging head, hot (`risa land --hot --by-user|--by-coordinator`, on first admission), arrival. Leases: 120 s, renewed every `RISA_LAND_QUEUE_POLL` (15 s) by a `hold` child (the ship's too); past `RISA_LAND_QUEUE_CAP` min (30) a renewed head stays, the coordinator told; `risa land --queue` prints it.
 
 ## When the hub is down
 

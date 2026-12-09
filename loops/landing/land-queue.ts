@@ -62,8 +62,7 @@ export function capMs(env = process.env) {
 
 /** A queue edit's arguments that can't be read. */
 export class QueueError extends Error {
-  /** @param {string} message */
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "QueueError";
   }
@@ -96,9 +95,8 @@ function heads(ordered, stamp) {
 
 /**
  * Drop the expired entries; stamp the head; note one past the cap.
- * @param {any[]} entries @param {number | string | Date} now @param {{ cap?: number }} [opts]
  */
-export function sweep(entries, now, { cap = capMs() } = {}) {
+export function sweep(entries: any[], now: number | string | Date, { cap = capMs() }: { cap?: number } = {}) {
   const t = ms(now);
   const stamp = isoOf(t);
   const dropped = [];
@@ -262,9 +260,8 @@ const REASON = {
 
 /**
  * The coordinator's note for a sweep's note, cut to MAX characters.
- * @param {{ entry: any, why: string, next?: any, max: number }} n
  */
-export function noteText({ entry, why, next, max }) {
+export function noteText({ entry, why, next, max }: { entry: any; why: string; next?: any; max: number }) {
   const line =
     `landing queue: ${entry.project}'s ${entry.branch} (${entry.kind ?? "land"}) on ${holderName(entry)} ` +
     `${REASON[why] ?? why}` +
