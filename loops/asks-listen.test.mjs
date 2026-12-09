@@ -143,7 +143,7 @@ const fail = (/** @type {string} */ msg, code = 1) => {
 };
 
 /** A temp asks folder (files) with one question; T0 its filing time. */
-function folder({ defaults = false, waitMin = 30, t0 = Date.now() } = {}) {
+function folder({ defaults = false, waitMin = 30, t0 = Date.now(), push = undefined } = {}) {
   const dir = join(testTempDir("asks-listen-"), ".loops", ".asks");
   const q = createAsk(dir, {
     kind: "question",
@@ -154,6 +154,7 @@ function folder({ defaults = false, waitMin = 30, t0 = Date.now() } = {}) {
     recommended: defaults ? "1" : null,
     defaults,
     waitMin,
+    ...(push ? { push } : {}),
     now: t0,
   });
   return { dir, id: q.id, q };
@@ -182,6 +183,30 @@ describe("waitAsk", () => {
     expect(out).toEqual(["blue"]);
     expect(w.calls).toEqual([SAFETY_SEC * 1000, SAFETY_SEC * 1000]);
     expect(w.closed).toBe(true);
+  });
+
+  it("wakes on a triager's settle and says it was settled (RISA-3096)", async () => {
+    const { dir, id } = folder({ defaults: true, push: "go-between" });
+    /** @type {string[]} */ const out = [];
+    const w = scripted([
+      "listening",
+      () => {
+        answerAsk(dir, id, "2", { settled: true });
+        return "notified";
+      },
+    ]);
+    const code = await waitAsk(dir, id, {
+      fail,
+      print: (l) => out.push(l),
+      headless: () => true,
+      label: () => "",
+      waiter: w,
+      store: onHubForm,
+    });
+    expect(code).toBe(0);
+    expect(out[0]).toBe("blue");
+    expect(out[1]).toMatch(/^\(settled: /);
+    expect(w.calls).toEqual([SAFETY_SEC * 1000, SAFETY_SEC * 1000]);
   });
 
   it("with only timeouts still settles a due default at its defaultAt", async () => {
