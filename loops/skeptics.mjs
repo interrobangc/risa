@@ -1275,17 +1275,25 @@ export function mergedSlices(subjects, topic) {
 }
 
 /**
- * The slice numbers a redo reverted, from subjects: sessions/slice-session.ts revertMerges
- * writes `revert(<topic>): slice <n> reruns on opus` (RISA-3097). Pure.
+ * The subject of a redo's revert commit: sessions/slice-session.ts revertMerges writes it and
+ * finds it, revertedSlices reads it (RISA-3097). Pure.
+ * @param {string} topic @param {number | string} n
+ */
+export function rerunRevertSubject(topic, n) {
+  return `revert(${topic}): slice ${n} reruns on opus`;
+}
+
+/**
+ * The slice numbers a redo reverted, from subjects in rerunRevertSubject's form (RISA-3097). Pure.
  * @param {string[]} subjects @param {string} topic
  */
 export function revertedSlices(subjects, topic) {
-  const esc = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const revert = new RegExp(`^revert\\(${esc}\\)!?: slice (\\d+) reruns\\b`);
+  const [head, tail] = rerunRevertSubject(topic, "\0").split("\0");
   const out = new Set();
   for (const s of subjects) {
-    const m = revert.exec(s);
-    if (m) out.add(Number(m[1]));
+    if (!s.startsWith(head) || !s.endsWith(tail)) continue;
+    const n = s.slice(head.length, s.length - tail.length);
+    if (/^\d+$/.test(n)) out.add(Number(n));
   }
   return out;
 }
