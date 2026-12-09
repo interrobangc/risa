@@ -197,6 +197,6 @@ describe("--help after a subcommand prints its lines", () => {
     expect(rank.status, rank.err).toBe(0);
     expect(rank.out).toBe(commandUsage(NAMES, "fleet"));
     expect(run.out).toBe("");
-    expect(logOf(f)).toEqual(["started loops/job.mjs"]);
+    expect(logOf(f)).toEqual(["started loops/dispatch/job.mjs"]);
   }, 60_000);
 });

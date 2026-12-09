@@ -7,14 +7,14 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "../job.mjs";
+import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "./job.mjs";
 import { tick, tickActions } from "./job-tick.mjs";
 import { declare } from "./job-watch.ts";
 import { workAlive } from "./job-agent.mjs";
 import { listMessages, sessionMailbox } from "../messages.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
 
-const CLI = new URL("../job.mjs", import.meta.url).pathname;
+const CLI = new URL("./job.mjs", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;

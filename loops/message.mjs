@@ -549,7 +549,7 @@ function toBacklog(main, env) {
 
 /**
  * Whether the sender belongs to the backlog session (RISA-2211): it runs in a job
- * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (job.mjs
+ * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (dispatch/job.mjs
  * callerOwner: a side session the backlog session started, or one of its jobs), or it is
  * a backlog task session (its record in SESSIONS of kind backlog with role task, the
  * session a `session request task` opens).

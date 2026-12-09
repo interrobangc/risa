@@ -2,9 +2,9 @@
 // shell commands as jobs (no Claude session, no real records).
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
 import { join } from "node:path";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   exitOf,
@@ -21,7 +21,7 @@ import {
 } from "./job.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
-const RISA = new URL("../bin/risa", import.meta.url).pathname;
+const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 
 /** @type {string} */ let dir;
 /** @type {Record<string, string | undefined>} */ let env;
@@ -420,8 +420,8 @@ describe("risa job", () => {
 describe("the tooling record's module (RISA-2432)", () => {
   it("a broken one fails the job, naming it; a missing one runs the job unrecorded", () => {
     const repo = join(dir, "copy");
-    copyLoops(repo, { roots: ["loops/job.mjs"] });
-    const job = join(repo, "loops", "job.mjs");
+    copyLoops(repo, { roots: ["loops/dispatch/job.mjs"] });
+    const job = join(repo, "loops", "dispatch", "job.mjs");
     writeFileSync(join(repo, "loops", "tooling-record.mjs"), "export const broken = ;\n");
     const broken = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env });
     expect(broken.status, broken.stderr).not.toBe(0);
@@ -470,7 +470,7 @@ describe("job list --id (RISA-2159)", () => {
   });
 
   it("the lander reads only the jobs its wave names through it, and records them for the prune", async () => {
-    const { defaultDeps, namedJobIds } = await import("./dispatch/lander.ts");
+    const { defaultDeps, namedJobIds } = await import("./lander.ts");
     const ids = ended(400);
     const lander = join(dir, "lander");
     const at = { mainDir: dir, env: { ...env, RISA_CONFIG: "", RISA_LANDER_DIR: lander } };

@@ -75,7 +75,7 @@ import {
   spawnRunner,
   unknownOption,
   writeRecord,
-} from "../job.mjs";
+} from "./job.mjs";
 
 // machine.mjs and sessions.mjs (and what they import) load only when a function here
 // needs them: job.mjs imports this module, and the tick (dispatch/job-tick.mjs) runs where only

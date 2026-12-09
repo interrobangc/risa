@@ -148,7 +148,7 @@
         "loops/dispatch/job-agent.mjs",
         "loops/dispatch/job-tick.mjs",
         "loops/dispatch/job-watch-rules.mjs",
-        "loops/job.mjs"
+        "loops/dispatch/job.mjs"
       ]
     },
     {
