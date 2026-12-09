@@ -35,7 +35,7 @@
   "loops/asks-listen.mjs": 2,
   "loops/asks-store.mjs": 2,
   "loops/asks.mjs": 3,
-  "loops/bye.mjs": 3,
+  "loops/sessions/bye.ts": 3,
   "loops/captain.mjs": 3,
   "loops/check-budget.mjs": 1,
   "loops/check-digest.mjs": 1,

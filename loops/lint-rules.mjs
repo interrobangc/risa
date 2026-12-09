@@ -441,7 +441,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/branch-prefixes.test.mjs",
     "loops/browser-port.test.mjs",
     "loops/browser.test.mjs",
-    "loops/bye.test.mjs",
+    "loops/sessions/bye.test.mjs",
     "loops/captain.test.mjs",
     "loops/card.test.mjs",
     "loops/check-budget.test.mjs",
