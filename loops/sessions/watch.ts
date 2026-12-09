@@ -912,7 +912,7 @@ export function reading({
       );
       if (oldest?.sentAt) unreadMail[s.n] = oldest.sentAt;
     } catch {
-      /* no mailbox or unreadable: none unread */
+      // fallback: no mailbox or an unreadable one reads as none unread
     }
   }
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
