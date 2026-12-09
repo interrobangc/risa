@@ -21,7 +21,6 @@ import { accountsOf, loadMachineConfig } from "../machine.mjs";
 import { listRecords as listLandings } from "../land-journal.mjs";
 import { holdLifts } from "./dispatch-hold.ts";
 import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../host.mjs";
-import { processTable } from "../sessions.mjs";
 import { markStalled, readReadings, readUsage, staleMsOf } from "../usage.mjs";
 import { toolCmd } from "../config.mjs";
 import { HERE, HOLD_SESSION } from "./base.ts";
@@ -210,7 +209,7 @@ export function swapOf(
   }));
   let table: Map<number, { ppid: number; args: string }> | null = null;
   try {
-    table = processTable();
+    table = g.processes();
   } catch {
     /* nothing ended below */
   }
@@ -356,7 +355,7 @@ export function drainStep(
   if (limited) {
     let table: Map<number, { ppid: number; args: string }> | null = null;
     try {
-      table = processTable();
+      table = g.processes();
     } catch {
       /* held below */
     }

@@ -325,6 +325,27 @@ describe("the slice budget", () => {
     expect(refreshClaim(dir, a, clock)).toBe(false);
   });
 
+  // RISA-2987: a handed-on claim was cleared only by a claim taken while its slice was live, so a
+  // slice that went live and ended between two polls held its slot for up to CLAIM_MS.
+  it("counts no slot for a claim whose slice started since and ended; one still starting counts", () => {
+    const dir = testTempDir("slice-spent-");
+    const loops = join(dir, ".loops");
+    const [a, b, c] = [join(loops, "m-1"), join(loops, "m-2"), join(loops, "m-3")];
+    let t = 1_000_000;
+    const clock = { now: () => t };
+    let starts = { [a]: t - 60_000 };
+    const read = () => ({ state: "ok", budget: 1, held: [], starts });
+    // A restart: its old session started before the claim, so the claim holds.
+    expect(claimSlot(dir, a, read, clock).state).toBe("ok");
+    t += 1000;
+    expect(refreshClaim(dir, a, { ...clock, untilLive: true })).toBe(true);
+    t += 1000;
+    expect(claimSlot(dir, b, read, clock).state).toBe("full");
+    // Its new session started and ended before any poll: the next read frees the slot.
+    starts = { [a]: t - 500 };
+    expect(claimSlot(dir, c, read, clock)).toMatchObject({ state: "ok", count: 0 });
+  });
+
   it("reads a mail wait only bare, after set-up", () => {
     const wait = (command) => isMailWait({ command });
     expect(wait("risa messages --wait")).toBe(true);

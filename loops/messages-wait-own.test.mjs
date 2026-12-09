@@ -5,10 +5,11 @@
 // child (runGroup) on a temp main checkout, mailbox and sessions folder; the live
 // coordinator is a sleeping child under its record. No sleeps: a preload files the own
 // message once the wait has watched the folder, after its first pass.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { waitForMessages, waitedSessionLive } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages } from "./messages.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -211,6 +212,54 @@ syncBuiltinESMExports();
       expect(own?.deliveredAt).toBeNull();
     } finally {
       s.live.stop();
+    }
+  });
+});
+
+// RISA-2985 (m2082: ~90 idle waits stood, of sessions long gone): a wait checks its session on
+// each poll. In process, on a 10 ms poll, the session a live sleep under its record.
+describe("a wait whose session ends", () => {
+  /** A record named slice-x for a live process; WAIT, its wait on an empty mailbox. */
+  function waiting() {
+    const s = setup();
+    const proc = liveProcess();
+    s.write("slice-x", "slice", proc.pid);
+    const env = { RISA_SESSIONS_DIR: join(s.root, ".loops", ".sessions"), RISA_MESSAGES_POLL_MS: "10" };
+    const live = waitedSessionLive(s.root, env, { session: "slice-x" });
+    expect(live?.()).toBe(true);
+    let polls = 0;
+    /** Counts each poll's check, and runs AT once it reaches 3. @param {() => void} [at] */
+    const wait = (at) =>
+      waitForMessages(s.box, env, s.root, null, null, null, null, "slice-x", () => {
+        if (++polls === 3) at?.();
+        return Boolean(live?.());
+      });
+    return { ...s, proc, wait };
+  }
+
+  it("exits on the poll after its session's record ends, taking none of the mail that came with it", async () => {
+    const s = waiting();
+    try {
+      const file = join(s.root, ".loops", ".sessions", "slice-x.json");
+      const how = s.wait(() => {
+        const record = JSON.parse(readFileSync(file, "utf8"));
+        writeFileSync(file, JSON.stringify({ ...record, ended: new Date().toISOString() }));
+        s.send(s.box, "mail after the end");
+      });
+      expect(await how).toBe("ended");
+      expect(listMessages(s.box)[0].deliveredAt).toBeNull();
+    } finally {
+      s.proc.stop();
+    }
+  });
+
+  it("a live one keeps waiting past empty polls and takes the next message", async () => {
+    const s = waiting();
+    try {
+      expect(await s.wait(() => s.send(s.box, "mail for the live one"))).toBe("taken");
+      expect(listMessages(s.box)[0].deliveredAt).toBeTruthy();
+    } finally {
+      s.proc.stop();
     }
   });
 });

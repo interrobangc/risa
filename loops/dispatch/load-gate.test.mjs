@@ -12,13 +12,16 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
-import { removeTemp, spawnGroup, tempDir } from "../test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CLAIM_MAX_MS,
+  LOCK,
   TABLE_FILE,
   claimWorkers,
   estimateSeconds,
@@ -639,5 +642,45 @@ describe("claimWorkers", () => {
     writeFileSync(join(dir, String(process.ppid)), "{");
     expect(workersInUse(dir)).toBe(0);
     expect(readdirSync(dir)).toEqual([`${process.ppid}.tmp`]);
+  });
+
+  // RISA-2986: runs starting together each read the registry before either wrote, so each saw
+  // no others and took the whole share; the lock makes the second read the first's claim.
+  it("claims started together see each other: one takes the budget, the rest the floor", () => {
+    const dir = join(tempDir("risa-workers-"), "workers");
+    const at = Date.now() + 1500;
+    const child =
+      `import { claimWorkers } from ${JSON.stringify(join(HERE, "load-gate.mjs"))};` +
+      `while (Date.now() < ${at});` +
+      `const r = claimWorkers({ own: null, cores: 16, dir: ${JSON.stringify(dir)} });` +
+      `console.log(JSON.stringify(r));` +
+      `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${at + 2000} - Date.now());`;
+    const one = `node --input-type=module -e '${child}'`;
+    const r = runGroup("bash", ["-c", `${one} & ${one} & ${one} & ${one} & wait`], {
+      encoding: "utf8",
+      limit: 30,
+    });
+    const shares = String(r.stdout)
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l).workers ?? 15);
+    expect(shares.sort((a, b) => a - b)).toEqual([2, 2, 2, 15]);
+  });
+
+  it("breaks a dead holder's lock and sweeps a stale claim temp file, keeping a fresh one", async () => {
+    const dir = join(tempDir("risa-workers-"), "workers");
+    const gone = sleeper();
+    const reaped = new Promise((resolve) => gone.once("exit", resolve));
+    gone.stopGroup();
+    await reaped;
+    mkdirSync(join(dir, LOCK), { recursive: true });
+    writeFileSync(join(dir, LOCK, "owner"), JSON.stringify({ pid: gone.pid, at: Date.now() }));
+    const old = new Date(Date.now() - CLAIM_MAX_MS - 60_000);
+    writeFileSync(join(dir, "11.tmp"), "{");
+    utimesSync(join(dir, "11.tmp"), old, old);
+    writeFileSync(join(dir, "12.tmp"), "{");
+    const own = sleeper().pid;
+    expect(claimWorkers({ own: 7, cores: 16, dir, pid: own }).workers).toBe(7);
+    expect(readdirSync(dir).sort()).toEqual(["12.tmp", String(own)]);
   });
 });

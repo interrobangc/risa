@@ -41,7 +41,8 @@ import {
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
-import { isLive, processOf, processTable, readPending } from "../sessions.mjs";
+import { isLive, processOf, processTable, readPending, readRecords } from "../sessions.mjs";
+import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
 import { send } from "../message.mjs";
 import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
@@ -49,7 +50,7 @@ import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
 import { noPushWhy, pushLineOf } from "./facts.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
-import type { gather } from "./facts.ts";
+import type { ProcessTable, gather } from "./facts.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
 /** Gathers the context facts and applies the decision. Returns whether it did anything. */
@@ -88,7 +89,7 @@ export function contextStep(
   if (Object.values(entries).some((e) => e.askId)) {
     let table = null;
     try {
-      table = processTable();
+      table = g.processes();
     } catch {
       /* held below */
     }
@@ -384,7 +385,7 @@ export function stuckStep(
   if (watched.length) {
     let table = null;
     try {
-      table = processTable();
+      table = g.processes();
     } catch {
       /* held below */
     }
@@ -576,11 +577,14 @@ export function stuckStep(
   return acted;
 }
 
-/** Every process's command line, or null when they can't be read. RISA_PROCESS_FILE stands in (tests). */
-export function processLines(env = process.env) {
+/**
+ * Every process's command line from PROCESSES (the tick's table, facts.ts tickProcesses), or null
+ * when they can't be read. RISA_PROCESS_FILE stands in (tests).
+ */
+export function processLines(env = process.env, processes: () => ProcessTable = processTable) {
   try {
     if (env.RISA_PROCESS_FILE) return readFileSync(env.RISA_PROCESS_FILE, "utf8").split("\n").filter(Boolean);
-    return [...processTable().values()].map((r) => r.args);
+    return [...processes().values()].map((r) => r.args);
   } catch {
     return null;
   }
@@ -833,7 +837,7 @@ export function requestStep(
       rotating: r.record.rotating === true,
       rotatingAt: r.rotatingAt,
     })),
-    processes: processLines(env),
+    processes: processLines(env, g.processes),
     // The tender and the coordinator are no backlog sessions: their opens never count toward the limit.
     starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
     paused: Boolean(state.paused),
@@ -998,7 +1002,9 @@ export const LANDER_TIMEOUT_MS = 90_000;
  * --dry-run on a dry tick) of this release, in the main checkout, with its own limit
  * (TIMEOUT, LANDER_TIMEOUT_MS), each line it prints logged as `lander: <line>`; one that fails
  * or runs past its limit is one line, never the tick's failure. With no marker and no session
- * record marked `running` it prints nothing.
+ * record marked `running` (lander-store.ts landerWork) no child is spawned: its load alone costs
+ * most of a second a tick (RISA-3006). A failed read of either is one line, and the child runs
+ * as before: it says what failed.
  */
 export function landerStep(
   p: ReturnType<typeof pathsOf>,
@@ -1010,6 +1016,15 @@ export function landerStep(
     timeout = LANDER_TIMEOUT_MS,
   }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; timeout?: number },
 ) {
+  let due = true;
+  try {
+    due = landerWork(readRecords(p.sessions), { env, cwd: p.main });
+  } catch (e) {
+    out(
+      `lander: the lander's marker or records couldn't be read (${e instanceof Error ? e.message : e}); the lander tick runs`,
+    );
+  }
+  if (!due) return;
   const args = [
     join(HERE, "dispatch", "lander.ts"),
     "tick",
