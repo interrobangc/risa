@@ -1,0 +1,113 @@
+// launch.ts: what `risa <argument>…` runs (RISA-1939). `decide` is the pure part: from the
+// arguments, this release's root, the pin's answer, the route and Node's major version to a
+// plan, the program and its arguments, which bin/risa `exec`s (never evaluates).
+//
+// Run as a command:
+//   node loops/commands/launch.ts [<word> [<argument>…]]
+//                                bin/risa's own arguments (no word: help). The pin and the
+//                                lookup run in this process; the plan goes to stdout, each
+//                                item ended by a NUL, exit 0. A missing pinned release
+//                                prints its refusal, exit 2; a lookup failure exits 1.
+import { accessSync, constants } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isMain } from "../is-main.mjs";
+import { lookup, recordOf } from "../route.ts";
+import type { Route } from "../routes.ts";
+
+/** The pin's answer: none to follow, or another release and whether its bin/risa runs. */
+export type Pin = { kind: "none" } | { kind: "run"; root: string; executable: boolean };
+
+export type Inputs = {
+  /** bin/risa's arguments, as given. */
+  args: string[];
+  /** The folder of the release running. */
+  root: string;
+  pin: Pin;
+  /** The lookup's route; undefined for an unknown word. */
+  route: Route | undefined;
+  nodeMajor: number;
+};
+
+// A front command with the backlog's config: backlog_config exports it (the function
+// lib.sh's backlog_run uses too), then the route file takes this shell's place.
+const WITH_CONFIG = [
+  "set -euo pipefail",
+  'source "$1/loops/backlog-config.sh"',
+  'backlog_config "$1" || exit 2',
+  "shift",
+  'exec node "$@"',
+].join("\n");
+
+/**
+ * Whether ARGS is `db migrate … --db <url>`: it builds a project CI's test hub database from
+ * that URL alone, reading no machine config, pin store or hub, so it goes ahead of the route
+ * (the table routes no subcommands).
+ */
+function isDbMigrate(args: string[]): boolean {
+  return args[0] === "db" && args[1] === "migrate" && ` ${args.slice(2).join(" ")} `.includes(" --db ");
+}
+
+/** The program and arguments to run for the line. */
+export function decide({ args, root, pin, route, nodeMajor }: Inputs): string[] {
+  // A pinned folder whose command isn't one to run fails open: this release, no pin.
+  if (pin.kind === "run" && pin.executable) return [join(pin.root, "bin", "risa"), ...args];
+  // The folder this command runs from: a dispatcher run from a release asks it between
+  // ticks where `risa` now points.
+  if (args[0] === "--root") return ["printf", "%s\n", root];
+  const tool = (file: string) => join(root, file);
+  if (isDbMigrate(args)) return ["node", tool("loops/store/db-cli.ts"), ...args.slice(1)];
+  // An unknown word: prd.sh answers it.
+  if (!route) return ["bash", tool("loops/prd.sh"), ...args];
+  if (route.kind === "front") {
+    const rest = route.passWord ? args : args.slice(1);
+    if (route.config) return ["bash", "-c", WITH_CONFIG, "risa", root, tool(route.file), ...rest];
+    return ["node", tool(route.file), ...rest];
+  }
+  // The front door, given the record so it doesn't look it up again (an argument, never a
+  // variable, which would reach every `risa` the command starts). A Node under 24 goes
+  // through prd.sh, which finds one.
+  const door = nodeMajor >= 24 ? ["node", tool("loops/cli.ts")] : ["bash", tool("loops/prd.sh")];
+  return [...door, "--route", recordOf(route), ...args];
+}
+
+/** Whether FILE is one this user can execute. */
+function executable(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    // fallback: a command that can't be run is the answer, and decide fails open on it
+    return false;
+  }
+}
+
+/** The entry: the pin first, then the lookup, then the plan on stdout. */
+async function launch(args: string[]): Promise<void> {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const word = args[0] || "help";
+  let pin: Pin = { kind: "none" };
+  let warning = "";
+  try {
+    const { pinTarget } = await import("../pin.mjs");
+    const t = pinTarget({ toolRoot: root, command: word });
+    if (t.kind === "run")
+      pin = { kind: "run", root: t.root, executable: executable(join(t.root, "bin", "risa")) };
+    if (t.kind === "missing") {
+      process.stderr.write(`${t.line}\n`);
+      process.exit(2);
+    }
+  } catch (e) {
+    // Fails open: no pin followed, said in one line.
+    const why = (e instanceof Error ? e.message : String(e)).split("\n")[0];
+    warning = `risa: the pin check failed (${why}): running this release\n`;
+  }
+  const route = lookup(word, args.slice(1));
+  // Said only for a line that takes its route: an unknown word, `--root` and `db migrate`
+  // print what they run prints and nothing more.
+  if (warning && route && !isDbMigrate(args)) process.stderr.write(warning);
+  const plan = decide({ args, root, pin, route, nodeMajor: Number(process.versions.node.split(".")[0]) });
+  process.stdout.write(plan.map((item) => `${item}\0`).join(""));
+}
+
+if (isMain(import.meta.url)) await launch(process.argv.slice(2));

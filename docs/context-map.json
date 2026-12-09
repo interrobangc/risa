@@ -74,6 +74,7 @@
         "loops/browser.sh",
         "loops/cli.ts",
         "loops/commands.ts",
+        "loops/commands/launch.ts",
         "loops/down.sh",
         "loops/gc.sh",
         "loops/here.ts",
