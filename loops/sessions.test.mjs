@@ -132,6 +132,24 @@ describe("the pure part", () => {
     }
   });
 
+  // RISA-3093: macOS's ps, given one pid past 99999, prints nothing and exits 1.
+  it("drops a pid past the platform's limit so the live ones in its batch still read", () => {
+    const now = Date.parse("2026-12-09T12:00:00Z");
+    /** @param {string[]} args */
+    const ps = (args) => {
+      const asked = args[args.length - 1].split(",").map(Number);
+      if (asked.some((p) => p > 99_999))
+        throw Object.assign(new Error("process id too large"), { status: 1, stdout: "" });
+      return asked.map((p) => `${p} Ss 00:10`).join("\n");
+    };
+    expect([...(processesOf([42, 99_999, 100_000], now, ps, 99_999)?.keys() ?? [])]).toEqual([42, 99_999]);
+    // Any other ps failure stays a failure, never "all gone".
+    const broken = () => {
+      throw Object.assign(new Error("ps: killed"), { status: null, signal: "SIGKILL", stdout: "" });
+    };
+    expect(processesOf([42], now, broken, 99_999)).toBeNull();
+  });
+
   it("a lookup whose one ps fails probes each pid alone and says so once", () => {
     /** @type {string[]} */
     const said = [];
