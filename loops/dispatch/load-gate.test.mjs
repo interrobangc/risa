@@ -18,7 +18,7 @@ import {
 import { dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CLAIM_MAX_MS,
   LOCK,
@@ -597,6 +597,34 @@ describe("the scripts that wait or warn", () => {
 
 // RISA-2837: five check leases each sized their Vitest pool alone (7 workers on 16 cores), so
 // together they ran up to 35 workers and a load near 80; each run now takes its share.
+describe("the stale tmp sweep (RISA-3043)", () => {
+  it("names a stale tmp it can't remove with its code, is silent for a vanished one and still removes the rest", () => {
+    const dir = join(tempDir("risa-workers-"), "workers");
+    mkdirSync(dir);
+    const old = new Date(Date.now() - 24 * 3600 * 1000);
+    const stuck = join(dir, "11.tmp");
+    mkdirSync(stuck);
+    writeFileSync(join(stuck, "f"), "x");
+    chmodSync(stuck, 0o500); // its file can't be unlinked (the code is the platform's)
+    utimesSync(stuck, old, old);
+    writeFileSync(join(dir, "12.tmp"), "{");
+    utimesSync(join(dir, "12.tmp"), old, old);
+    const errs = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((m) => void errs.push(String(m)));
+    try {
+      workersInUse(dir, { self: 1 });
+    } finally {
+      spy.mockRestore();
+      chmodSync(stuck, 0o700);
+    }
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/11\.tmp: [A-Z]+$/);
+    expect(readdirSync(dir)).toEqual(["11.tmp"]);
+    // a vanished one stays silent
+    expect(() => workersInUse(join(dir, "gone"))).not.toThrow();
+  });
+});
+
 describe("claimWorkers", () => {
   const sleeper = () => spawnGroup("sleep", ["60"], { stdio: "ignore", limit: 60 });
 
