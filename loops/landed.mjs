@@ -31,9 +31,13 @@
 //     below it is a row status-trim moved out), or null when _Status_ has no
 //     slice table to read. A row's Slice cell is read by its leading number
 //     (`5 Shell and poll hook` is slice 5).
-//   - planLeft(repo, branch, trunk, planText): slicesLeft, but a plan with no
-//     slice table reads as finished ([]) once a landing of the branch brought
-//     code (RISA-1197), else null: what landedTopics and rm both read (RISA-1205).
+//   - planLeft(repo, branch, trunk, planText): slicesLeft, less each slice a
+//     landing of the branch brought the trunk (a subject scoped to the topic
+//     naming `(slice <n>`, or a merged slice/<topic>/<n>: RISA-3097, a trimmed
+//     row's heading read as unlisted; the history file is never read), but a
+//     plan with no slice table reads as finished ([]) once a landing of the
+//     branch brought code (RISA-1197), else null: what landedTopics and rm both
+//     read (RISA-1205).
 //   - doneFlags(rows, topic): the flags rm and land write to mark TOPIC done
 //     (its flags plus done, less hold and replan: done wins), or why they write none: no row, a
 //     standing topic, or already done. (sessions/rotate.ts re-exports both.)
@@ -250,14 +254,44 @@ function landedCode(repo, branch, t) {
 }
 
 /**
- * The slices the branch's plan still has to run, as slicesLeft reads them; with no
- * slice table, [] (finished) once a landing of the branch brought code, else null.
+ * The slice numbers the branch's landings brought the trunk: a commit of a landing
+ * (`<merge>^1..<merge>`) whose subject is scoped to TOPIC and names `(slice <n>`, or
+ * that merged a `slice/<topic>/<n>` branch (never one merged into).
+ * @param {string} repo @param {string} branch @param {string} topic @param {ReturnType<typeof trunkFacts>} t
+ */
+function landedSlices(repo, branch, topic, t) {
+  const own = ownLine(repo, branch, t);
+  const esc = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const merged = new RegExp(`(?<!into ['"]?)\\bslice/${esc}/(\\d+)\\b`, "g");
+  const scoped = new RegExp(`^\\w+\\(${esc}\\)!?:.*\\(slice (\\d+)\\b`);
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const parts of t.merges) {
+    if (!parts.slice(2).some((p) => own.has(p))) continue;
+    for (const s of lines(tryGit(repo, ["log", "--format=%s", `${parts[0]}^1..${parts[0]}`, "--"]))) {
+      for (const m of s.matchAll(merged)) out.add(String(Number(m[1])));
+      const m = scoped.exec(s);
+      if (m) out.add(String(Number(m[1])));
+    }
+  }
+  return out;
+}
+
+/**
+ * The slices the branch's plan still has to run, as slicesLeft reads them, less those
+ * a landing of the branch brought the trunk whatever the plan says (RISA-3097: a slice
+ * whose row status-trim moved out reads as unlisted); with no slice table, [] (finished)
+ * once a landing of the branch brought code, else null.
  * @param {string} repo @param {string} branch @param {string} trunk @param {string} planText
  * @param {ReturnType<typeof trunkFacts>} [t]
  * @returns {string[] | null}
  */
 export function planLeft(repo, branch, trunk, planText, t = trunkFacts(repo, trunk)) {
-  return slicesLeft(planText) ?? (landedCode(repo, branch, t) ? [] : null);
+  const left = slicesLeft(planText);
+  if (!left) return landedCode(repo, branch, t) ? [] : null;
+  if (!left.length) return left;
+  const landed = landedSlices(repo, branch, branch.slice(branch.lastIndexOf("/") + 1), t);
+  return left.filter((n) => !landed.has(String(Number(n))));
 }
 
 /**

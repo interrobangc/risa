@@ -480,6 +480,8 @@ export function finishStep(
   if (c?.decision) {
     const d = c.decision;
     const did = applyFinish(d, { main: p.main, env: { ...env, RISA_ASKS_DIR: p.asks }, name: c.name });
+    // An act ends sessions and removes the worktree: later steps read ps again (RISA-3046).
+    if (d.kind === "act") g.processes.stale();
     if (d.kind === "report" && did.filed) filed.push(d.key);
     if (d.kind === "act" && !did.ok) filed.push(failedKey(d.topic, c.tip));
     const [first, ...rest] = (did.report ?? "").split("\n");
@@ -574,6 +576,7 @@ export function landIdleStep(
         cwd: p.main,
         env,
       });
+      g.processes.stale();
       const first =
         (r.out || r.err).split("\n")[0]?.trim() || (r.ok ? "done" : `exit ${r.code ?? "timeout"}`);
       if (!r.ok) {

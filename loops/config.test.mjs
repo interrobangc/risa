@@ -28,6 +28,7 @@ import {
   configPath,
   configProblems,
   CI_LIST_KEYS,
+  DRIFT_SKIP_KEYS,
   flatten,
   getValue,
   inboxStore,
@@ -116,6 +117,46 @@ describe("the loader", () => {
     expect(self.status).toBe(0);
     expect(self.stderr).toContain(`${other}: paths.promptGolden is ignored`);
     expect(load(other, other).stderr).toContain("paths.promptGolden");
+  });
+
+  it("tells the own repo's ignored key by explicit path from another worktree, and traces a failed own-config check (RISA-3102)", () => {
+    const fleet = join(tmp, "fleet-3102");
+    const main = join(fleet, "sample-app");
+    const peer = join(fleet, "sample-peer");
+    const worktree = join(fleet, "sample-app-wt");
+    const golden = JSON.stringify(changed((c) => (c.paths.promptGolden = "tools/prompt-golden.txt")));
+    for (const dir of [main, peer]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, CONFIG_NAME), golden);
+      const git = (...args) => execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });
+      git("init", "-q");
+      git("add", CONFIG_NAME);
+      git("-c", "user.name=Sample", "-c", "user.email=sample@example.test", "commit", "-qm", "sample");
+    }
+    execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "wt", worktree], { stdio: "ignore" });
+    const load = (path) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config.mjs"))});
+           loadConfig({ path: ${JSON.stringify(path)} });`,
+        ],
+        { cwd: worktree, encoding: "utf8", env: env({ RISA_CONFIG: join(worktree, CONFIG_NAME) }) },
+      );
+    const ownMain = join(main, CONFIG_NAME);
+    const self = load(ownMain);
+    expect(self.status).toBe(0);
+    expect(self.stderr).toContain(`${ownMain}: paths.promptGolden is ignored`);
+    expect(load(join(peer, CONFIG_NAME)).stderr).toBe("");
+    // An unreadable `.git` file is no expected not-a-repo case: one line, still quiet on the key.
+    rmSync(join(peer, ".git"), { recursive: true, force: true });
+    writeFileSync(join(peer, ".git"), "not a gitdir line\n");
+    const broken = load(join(peer, CONFIG_NAME));
+    expect(broken.status).toBe(0);
+    expect(broken.stderr.trim().split("\n")).toHaveLength(1);
+    expect(broken.stderr).not.toContain("paths.promptGolden is ignored");
   });
 
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
@@ -723,11 +764,15 @@ describe("config get", () => {
   it("dumps its file, then every set value as key=value, a list one item a line", () => {
     const [path, root, ...rest] = cli(["dump"]).stdout.trimEnd().split("\n");
     // First the config's own file (_path, for lib.sh's stack_hook), its repo root and
-    // CI's list keys (lib.sh's ci_lists), then the values.
+    // CI's list keys (lib.sh's ci_lists) and the drift test's skipped keys (trunk_drift),
+    // then the values.
     expect(path).toMatch(/^_path=\/.+\.json$/);
     expect(root).toBe(`_root=${dirname(FILE)}`);
-    const n = CI_LIST_KEYS.length;
-    expect(rest.slice(0, n)).toEqual(CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`));
+    const n = CI_LIST_KEYS.length + DRIFT_SKIP_KEYS.length;
+    expect(rest.slice(0, n)).toEqual([
+      ...CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`),
+      ...DRIFT_SKIP_KEYS.map((k, i) => `_driftSkipKeys.${i}=${k}`),
+    ]);
     const lines = rest.slice(n);
     expect(lines).toEqual(flatten(config).map(([k, v]) => `${k}=${v}`));
     expect(lines).toContain("branches.protected.0=main");

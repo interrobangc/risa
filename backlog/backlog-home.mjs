@@ -195,14 +195,14 @@ export const backlogText = (config, main, opts = {}) => textOf(config, main, "ba
 export const archiveText = (config, main, opts = {}) => textOf(config, main, "archive", opts);
 
 /**
- * The backlog's and archive's texts together: on the hub from one read (one state, one
- * call); else backlogText's, then archiveText's with no second fetch.
- * @param {Record<string, any>} config a valid config
- * @param {string} main the project's main checkout
- * @param {HubOpts} [opts]
+ * The backlog's and archive's texts: on the hub from one read (one state, one call), whose
+ * failure throws; else backlogText's, whose failure throws, then the archive's with no
+ * second fetch, read through READ (it gets the read and may answer for its failure).
+ * @param {Record<string, any>} config @param {string} main @param {HubOpts} opts
+ * @param {(read: () => string | null) => string | null} read
  * @returns {{ backlog: string | null, archive: string | null }}
  */
-export function backlogTexts(config, main, { fetch = true, env = process.env, hub } = {}) {
+function textsOf(config, main, { fetch = true, env = process.env, hub }, read) {
   if (planningStore(config)) {
     const s = switchOf(config, { fetch, env });
     if (s.value) {
@@ -210,32 +210,42 @@ export function backlogTexts(config, main, { fetch = true, env = process.env, hu
       return rowsModule().toTexts(rowsOf(hubRead(hubOf(config, env, hub), project, true)));
     }
   }
-  return {
-    backlog: textOf(config, main, "backlog", { fetch, env, hub }),
-    archive: textOf(config, main, "archive", { fetch: false, env, hub }),
-  };
+  const backlog = textOf(config, main, "backlog", { fetch, env, hub });
+  return { backlog, archive: read(() => textOf(config, main, "archive", { fetch: false, env, hub })) };
 }
 
 /**
+ * The backlog's and archive's texts together: on the hub from one read (one state, one
+ * call); else backlogText's, then archiveText's with no second fetch.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} main the project's main checkout
+ * @param {HubOpts} [opts]
+ * @returns {{ backlog: string | null, archive: string | null }}
+ */
+export const backlogTexts = (config, main, opts = {}) => textsOf(config, main, opts, (read) => read());
+
+/**
  * backlogTexts for a reader that ranks by the rows (the asks relay: ask.mjs openRows,
- * RISA-2985): one read as backlogTexts makes; a failed read retries the backlog alone, whose
- * failure throws, and the archive is null, WARN told why: an unreadable archive marks no topic
- * archived, never hides the backlog's rows.
+ * RISA-2985): the same reads, but a failed read of the archive alone gives a null archive,
+ * WARN told why: an unreadable archive marks no topic archived, never hides the backlog's
+ * rows. A failure of the hub, the switch or the backlog throws with its own cause, and
+ * nothing is read again (RISA-3044).
  * @param {Record<string, any>} config a valid config
  * @param {string} main the project's main checkout
  * @param {HubOpts & { warn?: (line: string) => void }} [opts]
  * @returns {{ backlog: string | null, archive: string | null }}
  */
 export function backlogTextsOrNoArchive(config, main, { warn = (l) => console.error(l), ...opts } = {}) {
-  try {
-    return backlogTexts(config, main, opts);
-  } catch (e) {
-    const backlog = backlogText(config, main, opts);
-    warn(
-      `the backlog's archive can't be read (${e instanceof Error ? e.message : e}): no topic read as archived`,
-    );
-    return { backlog, archive: null };
-  }
+  return textsOf(config, main, opts, (read) => {
+    try {
+      return read();
+    } catch (e) {
+      warn(
+        `the backlog's archive can't be read (${e instanceof Error ? e.message : e}): no topic read as archived`,
+      );
+      return null;
+    }
+  });
 }
 
 /**
