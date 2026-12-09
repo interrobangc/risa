@@ -4,9 +4,9 @@ import { execFileSync, spawn } from "node:child_process";
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, getAsk } from "./asks.mjs";
-import { HELPER_SESSION, REOPEN_RESET_MS } from "./dispatch.mjs";
-import { REOPEN_OPTIONS } from "./dispatch/dispatch-pick.mjs";
+import { createAsk, getAsk } from "../asks.mjs";
+import { HELPER_SESSION, REOPEN_RESET_MS } from "../dispatch.mjs";
+import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
 import {
   git,
   main,
@@ -28,7 +28,7 @@ import {
   answer,
   askFile,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
+} from "../dispatch-fixture.mjs";
 
 useDispatchRepo();
 

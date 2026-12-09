@@ -43,6 +43,7 @@ export const RISA_EXCEPTIONS: readonly string[] = [
   "backlog/origin.test.mjs",
   "loops/dispatch/dispatch-backlog-outage.test.mjs",
   "loops/dispatch/dispatch-code.test.mjs",
+  "loops/dispatch/dispatch-drain.test.mjs",
   "loops/dispatch/dispatch-headless.test.mjs",
   "loops/dispatch/dispatch-home.test.mjs",
   "loops/dispatch/dispatch-items-landed.test.mjs",
