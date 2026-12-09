@@ -90,7 +90,16 @@ import {
   settingsFor as hostSettingsFor,
   withSettings,
 } from "./host.mjs";
-import { defaultDir, isLive, liveDirRefusal, processOf, readRecord, writeRecord } from "./sessions.mjs";
+import {
+  defaultDir,
+  isLive,
+  isSessionName,
+  liveDirRefusal,
+  pendingPid,
+  processOf,
+  readRecord,
+  writeRecord,
+} from "./sessions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -99,6 +108,53 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * hotfixes (an agent's, when iTerm2 won't open its tab: RISA-2298).
  */
 export const HEADLESS_KINDS = /** @type {const} */ (["plan", "prd", "slice", "side", "hotfix"]);
+
+/**
+ * A headless session NAME's settings file (launch): in `.headless/` under DIR, the records'
+ * folder, not beside the records, which every *.json there is taken for. Written before
+ * `claude --bg`, its env block carrying the launch's id (RISA_SESSION_ID, the record's launchId).
+ */
+export const headlessSettingsFile = (/** @type {string} */ dir, /** @type {string} */ name) => {
+  if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
+  return join(dir, ".headless", `${name}.settings.json`);
+};
+
+/**
+ * Whether the headless launch LAUNCHID of NAME is still in flight (RISA-3063): its session may
+ * already run while its record isn't written (session.sh writes it only once launch has seen
+ * the agents row). True while a live wrapper holds NAME's start claim (sessions.mjs pendingPid)
+ * and NAME's settings file carries LAUNCHID: the session's own launch, never a later one's. No
+ * settings file is no launch; one that can't be read or parsed is said on WARN and read as none.
+ * @param {string} dir @param {string} name @param {string} launchId
+ * @param {{ warn?: (line: string) => void, procOf?: typeof processOf, now?: number }} [opts]
+ */
+export function launchInFlight(
+  dir,
+  name,
+  launchId,
+  { warn = (l) => console.error(l), procOf = processOf, now = Date.now() } = {},
+) {
+  if (!launchId || pendingPid(dir, name, procOf, now) === null) return false;
+  const file = headlessSettingsFile(dir, name);
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e)?.code === "ENOENT") return false;
+    warn(
+      `headless: can't read ${file}: ${/** @type {Error} */ (e)?.message ?? e}; no launch of ${name} taken as in flight`,
+    );
+    return false;
+  }
+  try {
+    return JSON.parse(text)?.env?.RISA_SESSION_ID === launchId;
+  } catch (e) {
+    warn(
+      `headless: ${file} isn't JSON (${/** @type {Error} */ (e)?.message ?? e}); no launch of ${name} taken as in flight`,
+    );
+    return false;
+  }
+}
 
 /** The kinds as words: `plan, prd, slice, side and hotfix`. */
 export const kindsWords = (/** @type {readonly string[]} */ kinds = HEADLESS_KINDS) =>
@@ -373,7 +429,9 @@ function launch(
   const settings = settingsFor(kind, base, env);
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
-  const file = join(dir, ".headless", `${name}.settings.json`);
+  // Before --bg: its launchId tells the session's own first wait its launch is in flight
+  // until session.sh writes the record (launchInFlight, RISA-3063).
+  const file = headlessSettingsFile(dir, name);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
   const named = rest.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
