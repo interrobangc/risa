@@ -129,7 +129,6 @@ function stateIn(body) {
   try {
     return JSON.parse(STATE_LINE.exec(body ?? "")?.[1] ?? "null")?.code_review ?? null;
   } catch {
-    // fallback: no state line, or one that isn't JSON: no state
     return null;
   }
 }
@@ -315,7 +314,6 @@ export function mapOn(repo, trunk) {
     execFileSync("git", ["-C", repo, "cat-file", "-e", `${trunk}:${CONTEXT_MAP}`], { stdio: "ignore" });
     return true;
   } catch {
-    // fallback: no map at the trunk: the project has none
     return false;
   }
 }
@@ -451,7 +449,6 @@ function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new S
     try {
       return git("rev-parse", "-q", "--verify", `${rev}:${file}`);
     } catch {
-      // fallback: the file isn't at that commit
       return "";
     }
   };
@@ -466,7 +463,6 @@ function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new S
     try {
       return run(["show", `${rev}:${CHANGELOG}`]);
     } catch {
-      // fallback: no changelog at that commit: the merge isn't a rebuilt one
       return "";
     }
   };
@@ -511,7 +507,6 @@ function carryCheck(
       run(args);
       return true;
     } catch {
-      // fallback: git's exit is the answer
       return false;
     }
   };
@@ -668,7 +663,6 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
       return `${other[0]}${other.length > 1 ? ` and ${other.length - 1} more` : ""} changed since, not only docs`;
     return null;
   } catch {
-    // fallback: the refusal names it
     return "git couldn't compare the commits";
   }
 }
