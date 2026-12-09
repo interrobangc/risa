@@ -33,14 +33,16 @@ const ORCHESTRATOR_KEPT = [
  * fixes-x's rose by 175 for the left-unsliced items' blocked-or-dropped rule (topic.sh fix_line, RISA-2759).
  * Every ceiling rose by 215 for the code review's `--redo` lines, run as printed (RISA-2117),
  * and by the rendered bytes (159 for T, 165 for fixes-x) for a `rerun on opus` hand-off's --redo (RISA-2117).
+ * Every ceiling rose by the rendered bytes (423 for T, 441 for fixes-x) for a fix request to an
+ * ended headless slice going by `slice … --restart`, which reads its mailbox first (to_slice, RISA-2823).
  */
 const ORCHESTRATORS = [
-  [["T"], 21781],
-  [["T", "--auto"], 22444],
-  [["T", "--resume"], 24031],
-  [["T", "--resume", "--auto"], 24902],
-  [["fixes-x"], 22958],
-  [["fixes-x", "--auto"], 23633],
+  [["T"], 22204],
+  [["T", "--auto"], 22867],
+  [["T", "--resume"], 24454],
+  [["T", "--resume", "--auto"], 25325],
+  [["fixes-x"], 23399],
+  [["fixes-x", "--auto"], 24074],
 ];
 
 // The slice prompt's rules, in every variant the prompt record renders (ddd-command-router-1-5-2, slice 2).
@@ -56,15 +58,20 @@ const SLICE_KEPT = [
   "**A fix request is these steps and nothing else:**",
 ];
 
-/** The slice variants the record renders: each one's arguments and its length before the trim. */
+/**
+ * The slice variants the record renders: each one's arguments and its length before the trim.
+ * T's and W's rose by 100 for the stderr line saying why the topic's backlog items couldn't be
+ * read (the throwaway repo has no backlog/: slice.sh, RISA-2776); fixes-x 1's had the room. Each
+ * --continue rose by that line and by its mailbox-first bullet (386 for T, 401 for fixes-x, RISA-2823).
+ */
 const SLICES = [
-  [["T", "1"], 6965],
-  [["T", "1", "--continue"], 8072],
-  [["T", "2"], 6775],
-  [["T", "3"], 7135],
-  [["W", "2"], 6973],
+  [["T", "1"], 7065],
+  [["T", "1", "--continue"], 8558],
+  [["T", "2"], 6875],
+  [["T", "3"], 7235],
+  [["W", "2"], 7073],
   [["fixes-x", "1"], 7083],
-  [["fixes-x", "1", "--continue"], 8202],
+  [["fixes-x", "1", "--continue"], 8694],
 ];
 
 // The hotfix prompt's rules (ddd-command-router-1-5-2, slice 3): in every render, then the ask-first
@@ -90,11 +97,12 @@ const HOTFIX_RUN_THROUGH_KEPT = [...HOTFIX_KEPT, "never to the user (no AskUserQ
 /**
  * The hotfix variants the record renders: each one's arguments, its ceiling (the length before the
  * trim, direct-messaging's mail line included; +250 for the temp-files rule, RISA-2522) and its kept phrases.
+ * The run-through's rose by 111 for its bye at once after its own rm, which takes its mailbox (RISA-2841).
  */
 const HOTFIXES = [
   [["h"], 6902, HOTFIX_ASK_FIRST_KEPT],
   [["h", "the menu closes twice"], 6956, HOTFIX_ASK_FIRST_KEPT],
-  [["r", "the menu closes twice"], 5640, HOTFIX_RUN_THROUGH_KEPT],
+  [["r", "the menu closes twice"], 5751, HOTFIX_RUN_THROUGH_KEPT],
 ];
 
 // The plan prompt's rules (ddd-command-router-1-5-2, slice 6): in every render, then the --auto renders' own.
