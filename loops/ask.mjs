@@ -172,6 +172,7 @@ import {
   TENDER_LINE,
   TENDER_MIN,
   age,
+  answeredLine,
   answerAsk,
   clearShown,
   clock,
@@ -784,12 +785,6 @@ async function asks(argv) {
     );
   } else console.log(formatAsks(ranked, now));
 }
-
-/** An answered ask's answer, for --show (a defaulted one's formatAsk already says); "" otherwise. */
-const answeredLine = (/** @type {any} */ a, /** @type {number} */ now) =>
-  a.answeredAt && !a.defaulted
-    ? `\n    → answered "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago`
-    : "";
 
 /**
  * `asks --full` and `asks --show <id>` (RISA-1703): leave out the reports the state has moved

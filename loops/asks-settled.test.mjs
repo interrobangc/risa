@@ -3,8 +3,11 @@
 import { describe, expect, it } from "vitest";
 import {
   answerAsk,
+  answeredLine,
   createAsk,
   decidedForYou,
+  decidedHow,
+  formatAsk,
   dismissAsk,
   formatAsks,
   formatAsksShort,
@@ -86,5 +89,29 @@ describe("decided for you", () => {
     answerAsk(dir, s.id, "1", { now: T0, settled: true });
     settleAsk(dir, d.id, { now: T0 + 3_600_000_000 });
     expect(asksPart(dir, { now: T0 })).toMatch(/2 decided for you/);
+  });
+});
+
+describe("a settled question reads as settled, once (RISA-3094)", () => {
+  it("gives a settled question the triager's reason, a defaulted one no answer", () => {
+    const dir = testTempDir("settled-");
+    const s = q(dir);
+    const d = q(dir);
+    answerAsk(dir, s.id, "1", { now: T0, settled: true });
+    settleAsk(dir, d.id, { now: T0 + 3_600_000_000 });
+    expect(decidedHow(getAsk(dir, s.id))).toBe("triager");
+    expect(decidedHow(getAsk(dir, d.id))).toBe("unanswered");
+  });
+
+  it("shows one answered line for a settled question, and one for a plain answer", () => {
+    const dir = testTempDir("settled-");
+    const s = q(dir);
+    const p = q(dir);
+    answerAsk(dir, s.id, "1", { now: T0, settled: true });
+    answerAsk(dir, p.id, "1", { now: T0 });
+    const arrows = (/** @type {any} */ a) =>
+      `${formatAsk(a, T0)}${answeredLine(a, T0)}`.split("\n").filter((l) => l.trim().startsWith("→")).length;
+    expect(arrows(getAsk(dir, s.id))).toBe(1);
+    expect(arrows(getAsk(dir, p.id))).toBe(1);
   });
 });
