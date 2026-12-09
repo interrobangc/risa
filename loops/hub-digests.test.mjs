@@ -14,7 +14,7 @@ import { digestsNow } from "./fleet-budget.mjs";
 import { digestOf, digestStep, digestText, statusFileFor } from "./fleet-digest.mjs";
 import { FleetError, fleetOf } from "./fleet.mjs";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./store/hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";

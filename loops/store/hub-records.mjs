@@ -1,5 +1,5 @@
 // The fleet's records on the hub (fleet-state-2-2): digests and machine records, each a
-// whole JSON document replaced on each write, in the hub's `records` table (loops/hub-ops.mjs
+// whole JSON document replaced on each write, in the hub's `records` table (loops/store/hub-ops.mjs
 // records.put, records.list, records.delete).
 //
 // putRecord, listRecords and dropRecord ask live-backend.mjs liveBackend(store, MARKERKIND)

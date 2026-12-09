@@ -23,7 +23,7 @@ import { IMPORTING, ON_HUB, updateMarker } from "./asks-store.mjs";
 import { createAsk } from "./asks.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./store/hub.mjs";
 import { tidy } from "./tidy.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 

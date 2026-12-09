@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { claimIn, homeStep } from "./fleet-claims.mjs";
 import { placeTick } from "./fleet-queue.mjs";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./store/hub.mjs";
 import { MARKER_FILE, QUIET_MS, markerText } from "./store/live-backend.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 

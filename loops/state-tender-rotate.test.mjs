@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { OPS, RECORD_KINDS } from "./hub-ops.mjs";
+import { OPS, RECORD_KINDS } from "./store/hub-ops.mjs";
 import {
   NEXT_KEY,
   NEXT_KIND,

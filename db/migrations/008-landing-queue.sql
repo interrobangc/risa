@@ -1,5 +1,5 @@
 -- The landing queue (landing-queue): who waits now for each project's main, one row per
--- project and branch, deleted when the entry leaves (loops/hub-ops.mjs landing.edit; the
+-- project and branch, deleted when the entry leaves (loops/store/hub-ops.mjs landing.edit; the
 -- rules in loops/landing/land-queue.ts). id is the order of arrival and the entry's fence, never
 -- reused; head_at is when it last became head (null while waiting); merging_at when it
 -- began its merge; noted_at when the coordinator was told.

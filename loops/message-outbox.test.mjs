@@ -23,7 +23,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./store/hub-ops.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "./store/live-backend.mjs";
 import { consoleTo, send, sendResult } from "./message.mjs";

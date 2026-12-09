@@ -1,5 +1,5 @@
 -- A project's asks on the hub (fleet-state-3): one row per project and id
--- (loops/hub-ops.mjs asks.*). ask is the whole ask document as its file holds it (its id
+-- (loops/store/hub-ops.mjs asks.*). ask is the whole ask document as its file holds it (its id
 -- included); kind, asked_at and done_at are copied from it for queries; machine is the one
 -- that filed or imported it; archived_at is set when the tidy archives it (nothing deletes an
 -- ask); rev is raised by each update, which names the rev it read.

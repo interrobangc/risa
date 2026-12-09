@@ -1,5 +1,5 @@
 // The bridge to the hub (fleet-state, RISA-1325): callers stay synchronous, so each call
-// is one child process (loops/hub-ops.mjs) that connects, runs the named operation and
+// is one child process (loops/store/hub-ops.mjs) that connects, runs the named operation and
 // prints its JSON result.
 //
 // hubCall(op, args, { env, timeoutMs, maxBuffer }) returns the operation's result, or throws:
@@ -10,7 +10,7 @@
 // from RISA_HUB_URL in ENV (default: this process's environment).
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HubDown, HubOld } from "./store/hub-db.mjs";
+import { HubDown, HubOld } from "./hub-db.mjs";
 
 const HUB_OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));
 /** How long one call may take, connect included. */
