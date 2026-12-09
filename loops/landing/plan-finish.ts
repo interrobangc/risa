@@ -26,8 +26,9 @@
 // CLI:
 //   node landing/plan-finish.ts <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check]
 //       finish TOPIC's plan; --check judges only, clearing nothing. Exit 1 with the
-//       reason on stderr on a refusal, 3 (CARD_EXIT) on a card refusal, 2 on a usage or
-//       read failure.
+//       reason on stderr on a refusal, then a line `refusal-code: <code>` (RefusalCode) for
+//       callers that branch on which refusal fired (RISA-3015); 3 (CARD_EXIT) on a card
+//       refusal, 2 on a usage or read failure.
 //   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
 //       (skeptics.mjs markPlanStart).
 // The skeptic dir is --skeptic-dir, else RISA_SKEPTIC_DIR, else the main checkout's
@@ -97,6 +98,12 @@ export type FinishInput = {
  */
 export type DraftRefusal = "draft-redesign" | "draft-no-verdict";
 
+/** Any non-card refusal's code: a draft's, no registry row and no branch, or plan files leaked. */
+export type RefusalCode = DraftRefusal | "no-row" | "plans-leak";
+
+/** The CLI's stderr line naming a refusal's code (after the reason). */
+export const REFUSAL_CODE_PREFIX = "refusal-code: ";
+
 /** finishPlan's result: ok with cleared, verdict and card, or a refusal with its reason, code and cause. */
 export type FinishResult = {
   ok: boolean;
@@ -104,7 +111,7 @@ export type FinishResult = {
   verdict?: Record<string, any> | null;
   card?: Record<string, any> | null;
   reason?: string;
-  code?: DraftRefusal;
+  code?: RefusalCode;
   cause?: "card";
 };
 
@@ -131,12 +138,14 @@ export function finishPlan({
   now = Date.now(),
 }: FinishInput): FinishResult {
   const row = rows().find((r) => r.topic === topic) ?? null;
-  if (!row && !branch) return { ok: false, reason: `${topic} has no registry row and no plan branch` };
+  if (!row && !branch)
+    return { ok: false, code: "no-row", reason: `${topic} has no registry row and no plan branch` };
   if (branch && planningStore(config) && home() === "store") {
     const leaked = plansLeak(repo, trunk, branch, config.paths.plans);
     if (leaked.length)
       return {
         ok: false,
+        code: "plans-leak",
         reason: `${branch} changes plan files, and ${topic}'s plans are the store's: ${leaked.join(", ")} (drop them from the branch)`,
       };
   }
@@ -252,6 +261,7 @@ function main(argv: string[]) {
   });
   if (!result.ok) {
     console.error(result.reason);
+    if (result.code) console.error(`${REFUSAL_CODE_PREFIX}${result.code}`);
     return result.cause === "card" ? CARD_EXIT : 1;
   }
   if (result.verdict)

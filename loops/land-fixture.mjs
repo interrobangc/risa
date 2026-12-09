@@ -13,6 +13,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -206,8 +207,9 @@ export function usePreparedLandRepo(prepare, { queue = false } = {}) {
       root = prepared;
       repo = join(prepared, "repo");
       try {
-        git("remote", "set-url", "origin", join(prepared, "origin.git"));
+        pointOrigin(prepared);
         prepare();
+        packObjects(repo);
       } finally {
         root = repo = undefined;
       }
@@ -229,7 +231,7 @@ function useRepoFrom(source, { queue }) {
     root = realpathSync(tempDir("land-"));
     repo = join(root, "repo");
     cpSync(template, root, { recursive: true });
-    git("remote", "set-url", "origin", join(root, "origin.git"));
+    pointOrigin(root);
     // The run log outside the throwaway repo, whose .loops/ isn't ignored: a log
     // there would be committed by a test's `git add -A`.
     process.env.RISA_RUN_LOG = join(root, "run-log.jsonl");
@@ -252,6 +254,24 @@ function useRepoFrom(source, { queue }) {
     removeTemp(root);
   });
 }
+
+// The copy at DIR's repo/ fetches from and pushes to DIR's own origin.git: its
+// .git/config's origin url rewritten in place, as `git remote set-url` would, without a
+// git process per test.
+const ORIGIN_URL = /(\[remote "origin"\]\n(?:\t[^\n]*\n)*?\turl = )[^\n]*/;
+function pointOrigin(dir) {
+  const file = join(dir, "repo", ".git", "config");
+  const text = readFileSync(file, "utf8");
+  if (!ORIGIN_URL.test(text)) throw new Error(`land-fixture: no origin url in ${file}`);
+  writeFileSync(
+    file,
+    text.replace(ORIGIN_URL, (_, head) => head + join(dir, "origin.git")),
+  );
+}
+
+// REPO's objects in one pack, not one file each: every test copies the repo and
+// removes it, and a few hundred loose objects were half of that copy's files.
+const packObjects = (dir) => execFileSync("git", ["-C", dir, "repack", "-adq"], { stdio: "pipe" });
 
 // What buildTemplate copies from this checkout, beside this file's own code:
 // loops/ and ci/ without their tests, db/ (the hub's migrations, which the landing
@@ -329,7 +349,9 @@ function pruneTemplates(base, keep) {
 }
 
 // What every test starts from, built under DIR: the config, the stub gh, the
-// bare origin and the repo with its base commit pushed, on dev.
+// bare origin and the repo with its base commit pushed, on dev. Git's sample hooks are
+// removed from both (their hooks/ dirs stay: tests add hooks there) and the repo's
+// objects packed, so each test's copy has fewer files to copy and remove.
 function buildTemplate(dir) {
   root = dir;
   repo = join(dir, "repo");
@@ -339,6 +361,8 @@ function buildTemplate(dir) {
   chmodSync(join(dir, "bin", "gh"), 0o755);
   execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(dir, "origin.git")]);
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+  for (const hooks of [join(dir, "origin.git", "hooks"), join(repo, ".git", "hooks")])
+    for (const name of readdirSync(hooks)) if (name.endsWith(".sample")) rmSync(join(hooks, name));
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
@@ -370,6 +394,7 @@ function buildTemplate(dir) {
   git("push", "-q", "origin", "dev");
   git("checkout", "-qb", "feature");
   git("checkout", "-q", "dev");
+  packObjects(repo);
   root = repo = undefined;
 }
 

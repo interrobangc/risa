@@ -49,12 +49,15 @@ import "./config-fixture.mjs";
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
+/** Risa's skeptic agents, after the prompt (skeptic-agents.ts, RISA-2324). */
+const AGENTS = ["--agents", JSON.stringify(skepticAgents())];
 /** The inbox's: its own settings file's low effort too. */
 const INBOX_SETTINGS = expect.stringMatching(
   /^\{.*"effortLevel":"low".*"disableClaudeAiConnectors":true.*\}$/,
 );
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
+import { skepticAgents } from "./skeptic-agents.ts";
 import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
@@ -571,6 +574,7 @@ describe("session.sh", () => {
       "--name",
       shown("prd-t", "prd", "prd-t"),
       "a prompt",
+      ...AGENTS,
       "",
     ]);
     const after = record("prd-t");
@@ -592,6 +596,7 @@ describe("session.sh", () => {
       "--permission-mode",
       "auto",
       "x",
+      ...AGENTS,
       "",
     ]);
     expect(record("plan-m")).toMatchObject({ managed: true, exit: 0 });
@@ -690,13 +695,20 @@ describe("liveness", () => {
   it("gives prd and plan sessions the context hook and a hotfix none, whatever it inherited", () => {
     const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
     expect(run("session.sh", ["prd-t", "--", "go"]).status).toBe(0);
-    expect(argsOf()).toEqual(["--settings", SETTINGS, "--permission-mode", "auto", "go"]);
+    expect(argsOf()).toEqual(["--settings", SETTINGS, "--permission-mode", "auto", "go", ...AGENTS]);
     expect(run("session.sh", ["plan-t", "--", "go"]).status).toBe(0);
-    expect(argsOf()).toEqual(["--settings", SETTINGS, "--permission-mode", "auto", "go"]);
+    expect(argsOf()).toEqual(["--settings", SETTINGS, "--permission-mode", "auto", "go", ...AGENTS]);
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
     expect(run("session.sh", ["hotfix-t", "--", "go"], inherited).status).toBe(0);
     // Only the conversation id it records (RISA-1186): no settings.
-    expect(argsOf()).toEqual(["--session-id", record("hotfix-t").session, "--permission-mode", "auto", "go"]);
+    expect(argsOf()).toEqual([
+      "--session-id",
+      record("hotfix-t").session,
+      "--permission-mode",
+      "auto",
+      "go",
+      ...AGENTS,
+    ]);
     const shown = join(root, "env-stub");
     writeFileSync(
       shown,
@@ -724,6 +736,7 @@ describe("liveness", () => {
         "--model",
         "opus",
         "go",
+        ...AGENTS,
       ]);
     }
   });

@@ -1,8 +1,9 @@
 // The hub form of the asks store (fleet-state-3 slice 3): asks folders marked `.on-hub`
-// (asks-store.mjs ON_HUB) on one `pglite:` hub, reached through hubCall's child (RISA_HUB_URL),
-// the store and the asks module's exports called in process; the working directory and a
-// dead hub in child processes. Each hub call is a child opening the folder, so the cases are
-// few and share their asks. All projects, machines and asks are fictional.
+// (asks-store.mjs ON_HUB) on one hub (freshHub: a test Postgres database or a `pglite:`
+// folder), reached through hubCall's child (RISA_HUB_URL), the store and the asks module's
+// exports called in process; the working directory and a dead hub in child processes. Each
+// hub call is a child process, so the cases are few and share their asks. All projects,
+// machines and asks are fictional.
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -21,9 +22,9 @@ import {
   tidyAsks,
   toPush,
 } from "./asks.mjs";
-import { connect, migrate } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { freshHub } from "./test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 // Every in-process hub call the store makes by default goes through defaultHub: counted here.
@@ -54,16 +55,10 @@ const CASE_MS = 180_000;
 const root = realpathSync(tempDir("asks-hub-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 let hub = "";
+let dropHub = async () => {};
 
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hub = `pglite:${folder}`;
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   mkdirSync(join(root, "home"));
   vi.stubEnv("HOME", join(root, "home"));
   vi.stubEnv("RISA_MACHINE_CONFIG", join(root, "home", "machine.json"));
@@ -72,6 +67,7 @@ beforeAll(async () => {
   vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
   // A new PGlite folder takes about 2 s, far more under a loaded check.
 }, 60_000);
+afterAll(() => dropHub());
 afterAll(() => {
   vi.unstubAllEnvs();
   removeTemp(root);

@@ -261,6 +261,9 @@ export function usage(n: Names): string {
     project-check             the project's own data through the core's readers (the config's paths, tier
                               data, check plan rules, CI lists, role docs, never list, gates, boundary);
                               one line per problem, exit 1 on any; the tooling tests and the check run it first
+    rules                     Risa's checks on this project: line limit, runtime dependencies, tests beside
+                              their modules, and silent catches through the project's own ESLint (tests left
+                              out); each named in checks.off is skipped; one line per failure, exit 1 on any
     init --name <slug> [--trunk <branch>] [--check <command>] [--prefix prd|slice|plan|hotfix=<prefix>]...
                               start a project's config in this repo: .risa/config.json (defaults for the rest),
                               its tier data, backlog, inbox and the skeptic brief's docs when missing, the
@@ -574,6 +577,7 @@ export function summaries(n: Names): Record<string, string> {
     prompt: "the first prompt for a session, or a skeptic's brief",
     doc: "a role's doc as its sessions read it, or one section; no role: the roles",
     "project-check": "the project's own data through the core's readers; a line per problem",
+    rules: "Risa's file checks and silent-catch rule on this project; checks.off skips one",
     queue: "put a topic first in the PRD registry: the dispatcher takes it next",
     "status-trim": "keep the plan's _Status_ short: move old hand-offs to the history",
     anchors: "check the plan's anchors (paths and symbols) exist on a ref",
