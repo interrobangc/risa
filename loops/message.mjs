@@ -171,7 +171,6 @@ import {
   SESSION_NAME_RULE,
   isLive,
   isSessionName,
-  launchInFlight,
   processOf,
   processProbe,
   readRecord,
@@ -179,6 +178,7 @@ import {
   readRecords,
 } from "./sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./coordinator.mjs";
+import { launchInFlight } from "./headless.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -1518,7 +1518,7 @@ export function namelessTest(name) {
  * a caller with a name but no record at that read is refused: the wait ends at once, so it
  * never adopts a same-named record made later (RISA-2824). Except a headless session's own
  * first wait, which may start before session.sh writes its record (RISA-3063): while its
- * launch is in flight (sessions.mjs launchInFlight: the start claim live and the launch's
+ * launch is in flight (headless.mjs launchInFlight: the start claim live and the launch's
  * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
  * PENDING_PASSES passes, and adopts only the record with that launchId; a launch gone
  * without it, another record, or the passes spent end it. Only a record missing, ended,
@@ -1537,7 +1537,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     read = readRecordStrict,
     probe = processProbe,
     warn = (l) => console.error(l),
-    inFlight = launchInFlight,
+    inFlight = (s, n, id) => launchInFlight(s, n, id, { warn }),
   } = deps;
   const sessions = sessionsDirOf(main, env);
   const launchId = env.RISA_SESSION_ID || "";
