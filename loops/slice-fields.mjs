@@ -29,9 +29,10 @@
 //   node slice-fields.mjs <n> [plan-file]   (the plan on stdin when no file)
 //     prints "Stack: …", "Reads: …", "Tests: …" and "Model: …" (and "Repo: …"
 //     when the slice gives one), warnings on stderr
-//   node slice-fields.mjs <n> [plan-file] --get stack|reads|tests|check|model|repo
+//   node slice-fields.mjs <n> [plan-file] --get stack|reads|tests|check|model|repo|build
 //     prints one field's value only (stack: yes or no; model: opus or sonnet;
-//     repo: the name, or an empty line)
+//     repo: the name, or an empty line; build: the body's **Build** paragraph,
+//     sliceBuild, or an empty line)
 // A slice's body is also read for line-number anchors (`file.mjs ~158`,
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
 // `anchors` (anchors.mjs) warns on each.
@@ -45,7 +46,7 @@ export const OPTIONAL_FIELDS = ["blocked by", "check", "model", "repo"];
 /** The models a slice may run on, the default first (haiku is a helper's, never a slice's). */
 export const MODELS = ["opus", "sonnet"];
 /** What `--get` prints. */
-const GETS = [...FIELDS, "check", "model", "repo"];
+const GETS = [...FIELDS, "check", "model", "repo", "build"];
 /** A Repo value: a project config's `name`, a lowercase slug. */
 export const REPO_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const KNOWN = [...FIELDS, ...OPTIONAL_FIELDS];
@@ -303,6 +304,24 @@ export function sliceSections(/** @type {string} */ planText) {
   return out;
 }
 
+/**
+ * Slice N's Build text: its body from the line opening `**Build` to the next line
+ * opening another bold label (`**Acceptance criteria:**`), or empty when it has none.
+ * check-hook.sh reads it for the quarantine ids the slice fixes (RISA-3054).
+ * @param {string} planText
+ * @param {string | number} n
+ */
+export function sliceBuild(planText, n) {
+  const section = sliceSections(planText).find((s) => s.n === Number(n));
+  if (!section) return "";
+  const lines = section.body.split("\n");
+  const start = lines.findIndex((l) => /^\*\*Build\b/.test(l));
+  if (start < 0) return "";
+  let end = start + 1;
+  while (end < lines.length && !/^\*\*[^*]+:\*\*/.test(lines[end])) end++;
+  return lines.slice(start, end).join("\n").trim();
+}
+
 const SHA = /\b[0-9a-f]{7,40}\b/;
 const DONE_STATE = /^\s*(?:merged|landed|done)\b/i;
 
@@ -430,6 +449,7 @@ function main(argv) {
   else if (get === "check") process.stdout.write(`${f.check.join(", ")}\n`);
   else if (get === "model") process.stdout.write(`${f.model}\n`);
   else if (get === "repo") process.stdout.write(`${f.repo ?? ""}\n`);
+  else if (get === "build") process.stdout.write(`${sliceBuild(text, n)}\n`);
   else process.stdout.write(`${formatFields(f)}\n`);
   return 0;
 }
