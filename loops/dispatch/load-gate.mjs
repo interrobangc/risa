@@ -22,8 +22,8 @@
 //
 // RISA_LOAD_FILE stands in for the reading (tests): the file's numbers are
 // the 1, 5 and 15 minute loads (one number alone is the 5-minute load).
-import { readFileSync } from "node:fs";
-import { availableParallelism, loadavg } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, homedir, loadavg } from "node:os";
 import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
 
@@ -137,6 +137,122 @@ export function readLoadGate(env = process.env, dir = process.cwd()) {
     load = Number.isFinite(l) ? l : null;
   }
   return loadGate({ load, cores: availableParallelism(), env, estimate: checkEstimate(env, dir) });
+}
+
+// The workers' share (RISA-2837): each check's Vitest run sized its pool alone (testWorkers in
+// test-limits.mjs: the cores less one over the 2 shared check slots, 7 on 16 cores), from a
+// load that lags its own start; with up to 5 check leases at once (2 shared, 2 load-free, 1
+// short) that was up to 35 workers, each spawning git, bash and node by the dozen, and the
+// load reached 76-82 on 16 cores. Now each run claims its workers in a machine-wide registry
+// (WORKERS_DIR: one file per Vitest process, its pid's name, its worker count inside) and
+// takes at most what the live runs before it leave of the cores less one, never fewer than
+// MIN_WORKERS: a lone run on an idle machine is sized as before.
+
+/**
+ * The fewest workers a run takes however full the share is. testWorkers (test-limits.mjs) imports
+ * it and workerBudget from here, one definition for both: this module stays light (lib.sh runs it
+ * for every check), and test-limits.mjs reaches the check budget's whole import graph.
+ */
+export const MIN_WORKERS = 2;
+
+/** The workers the machine's runs share: the cores less one (Vitest's own count), at least 1. */
+export const workerBudget = (/** @type {number} */ cores) => Math.max(1, cores - 1);
+
+/** A claim older than this is a reused pid's, never a live run's (checks stop at 2400 s). */
+const CLAIM_MAX_MS = 3 * 3600_000;
+
+/** The registry's folder: RISA_WORKERS_DIR, else ~/.risa/workers. */
+export function workersDir(env = process.env) {
+  return env.RISA_WORKERS_DIR || join(homedir(), ".risa", "workers");
+}
+
+/**
+ * The workers a new run takes: OWN (its own count; null for Vitest's, the cores less one) when
+ * no other run holds any, else at most the cores less one less the OTHERS' workers, at least
+ * MIN_WORKERS. Null (Vitest's own count) only when OWN is null and the share is untouched.
+ * @param {{ own: number | null, others: number, cores: number }} facts
+ * @returns {number | null}
+ */
+export function shareWorkers({ own, others, cores }) {
+  if (!(others > 0)) return own;
+  const budget = workerBudget(cores);
+  const mine = own ?? budget;
+  return Math.max(MIN_WORKERS, Math.min(mine, budget - others));
+}
+
+const alive = (/** @type {number} */ pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+  }
+};
+
+/**
+ * The workers the live runs in DIR hold, but SELF's; a dead run's claim (or a stale one) is
+ * removed on the way. A missing folder holds none; any other failure to read it is raised: read
+ * as none, every run would size its pool alone, the overload RISA-2837 ends. A claim being
+ * written (claimWorkers' temp file) is no claim yet; an unreadable one is removed, said on stderr.
+ * @param {string} dir @param {{ self?: number, now?: number }} [opts] @returns {number}
+ */
+export function workersInUse(dir, { self = process.pid, now = Date.now() } = {}) {
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return 0;
+    throw e;
+  }
+  let sum = 0;
+  for (const name of names) {
+    const pid = Number(name);
+    if (!Number.isInteger(pid) || pid <= 0 || pid === self) continue;
+    const file = join(dir, name);
+    let claim;
+    try {
+      claim = JSON.parse(readFileSync(file, "utf8"));
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") continue; // its run just ended
+      console.error(
+        `load-gate: removed the unreadable worker claim ${file}: ${/** @type {Error} */ (e).message}`,
+      );
+      rmSync(file, { force: true });
+      continue;
+    }
+    const n = Number(claim?.workers);
+    if (alive(pid) && Number.isFinite(claim?.at) && now - claim.at < CLAIM_MAX_MS && n > 0) sum += n;
+    else rmSync(file, { force: true });
+  }
+  return sum;
+}
+
+/**
+ * Claims this run's workers in DIR: OWN shared against the live runs (shareWorkers), written
+ * under PID (whole: a temp file renamed over it) until the process exits. A registry that can't
+ * be written leaves the share as read, said on stderr; one that can't be read is raised.
+ * @param {{ own: number | null, cores?: number, dir?: string, pid?: number, now?: number }} facts
+ * @returns {{ workers: number | null, others: number }}
+ */
+export function claimWorkers({
+  own,
+  cores = availableParallelism(),
+  dir = workersDir(),
+  pid = process.pid,
+  now = Date.now(),
+}) {
+  const others = workersInUse(dir, { self: pid, now });
+  const workers = shareWorkers({ own, others, cores });
+  const file = join(dir, String(pid));
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${file}.tmp`, JSON.stringify({ workers: workers ?? workerBudget(cores), at: now }));
+    renameSync(`${file}.tmp`, file);
+    if (pid === process.pid) process.once("exit", () => rmSync(file, { force: true }));
+  } catch (e) {
+    console.error(`load-gate: can't claim test workers in ${dir}: ${/** @type {Error} */ (e).message}`);
+  }
+  return { workers, others };
 }
 
 const fmt = (n) => (n === null ? "-" : String(Math.round(n * 100) / 100));

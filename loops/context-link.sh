@@ -18,8 +18,9 @@
 # why; the call still goes ahead. Claude Code reads the hook's stdout as one JSON object,
 # so beside output (the size step's reminder) the line joins that object's systemMessage
 # (RISA-2956). A capture file mktemp couldn't make says so the same way. Output that
-# isn't JSON can't take the line: the line goes out alone as a systemMessage, and this
-# script's stderr names the hook (RISA-2976). Other stderr is dropped.
+# isn't a JSON object (not JSON, RISA-2976, or an array, number, string or null,
+# RISA-2982) can't take the line: the line goes out alone as a systemMessage, and this
+# script's stderr names the hook. Other stderr is dropped.
 #
 #   sh context-link.sh <file> <args...>   node <file or the linked one> <args...>
 h=${1:-}
@@ -59,14 +60,19 @@ else {
   const line = l.find((x) => /^context:/.test(x)) ?? l.find((x) => /\bError\b/.test(x));
   if (line) note = `risa: the context hook failed open: ${line}`;
 }
-let obj = out ? null : {};
+let obj = {};
+let bad = "";
 try {
   if (out) obj = JSON.parse(out);
 } catch (err) {
-  process.stderr.write(`risa: context-link: the output of ${hook} is not JSON (${err.message})${note ? "; the failure note goes out alone" : ""}\n`);
-  if (note) obj = {};
+  bad = `is not JSON (${err.message})`;
 }
-if (note && obj && typeof obj === "object" && !Array.isArray(obj)) {
+if (!bad && (obj === null || typeof obj !== "object" || Array.isArray(obj))) bad = "is JSON but not a JSON object";
+if (bad) {
+  process.stderr.write(`risa: context-link: the output of ${hook} ${bad}${note ? "; the failure note goes out alone" : ""}\n`);
+  obj = note ? {} : null;
+}
+if (note && obj) {
   obj.systemMessage = obj.systemMessage ? `${obj.systemMessage}\n${note}` : note;
   process.stdout.write(JSON.stringify(obj) + "\n");
 } else if (out) process.stdout.write(out + "\n");

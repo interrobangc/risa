@@ -16,7 +16,7 @@ import { storeHooks } from "../asks-store.mjs";
 import { cardSection } from "../card-section.mjs";
 import { HubDown } from "../hub-db.mjs";
 import { root, repo, config, git, commit, useLandRepo } from "../land-fixture.mjs";
-import { finishPlan } from "./plan-finish.ts";
+import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../skeptics.mjs";
 import { testTempDir } from "../test-temp.mjs";
 
@@ -51,6 +51,12 @@ const landAs = (topic, flags, ...args) =>
     encoding: "utf8",
     env: { ...env, PRD_SET_LOG: log(), ROW_FLAGS: JSON.stringify(flags) },
   });
+/** The refusal code plan-finish.ts named on a refused landing's stderr, or null. */
+const codeOf = (r) =>
+  r.stderr
+    .split("\n")
+    .find((l) => l.startsWith(REFUSAL_CODE_PREFIX))
+    ?.slice(REFUSAL_CODE_PREFIX.length) ?? null;
 const backlog = (cwd, ...args) => spawnSync("node", [REAL_BACKLOG, ...args], { cwd, encoding: "utf8", env });
 /** The planner's checkout at .loops/plan-throwaway-x: detached at dev, or on BRANCH with FILES committed. */
 const checkout = (branch, files = {}) => {
@@ -118,7 +124,7 @@ describe("finishing a store topic's plan", () => {
     verdict("go", 150 * MIN);
     let r = land(["draft"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("prompt skeptic plan");
+    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
     expect(set()).toBe("");
 
     const { id } = verdict("go", 5 * MIN);
@@ -132,13 +138,13 @@ describe("finishing a store topic's plan", () => {
     checkout(null);
     let r = land(["draft"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("prompt skeptic plan");
+    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
 
     verdict("go", 20 * MIN);
     const { id } = verdict("send-back", 5 * MIN);
     r = land(["draft"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("prompt skeptic plan");
+    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
     expect(set()).toBe("");
 
     // The planner's second send-back: an ask --waits uses the record, and the row is held.
@@ -186,6 +192,7 @@ describe("finishing a store topic's plan", () => {
     git("-C", wt, "commit", "-qm", "leak");
     r = land(["draft"]);
     expect(r.status).toBe(1);
+    expect(codeOf(r), r.stderr).toBe("plans-leak");
     expect(r.stderr).toContain("plans/other-plan.md");
     expect(set()).toBe("throwaway-x flags-=draft\n");
   });
@@ -413,7 +420,7 @@ describe("the card gate at a plan's finish", () => {
   it("refuses a failed skeptic verdict first, with no card cause", () => {
     recordVerdict(sk, { kind: "plan", verdict: "send-back", why: "no", topic: "demo", now: T0 });
     const r = finish(["draft"], PRD);
-    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ ok: false, code: "draft-no-verdict" });
     expect(r.cause).toBeUndefined();
     expect(sets).toEqual([]);
   });
@@ -458,10 +465,15 @@ describe("the plan pass at a plan's finish", () => {
     }
   });
 
+  it("refuses with no verdict as draft-no-verdict", () => {
+    expect(finish()).toMatchObject({ ok: false, code: "draft-no-verdict" });
+    expect(sets).toEqual([]);
+  });
+
   it("refuses a pass-1 redesign, and finishes on the pass-2 redesign after it", () => {
     record("redesign", {}, 10);
     const r = finish();
-    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ ok: false, code: "draft-redesign" });
     expect(r.cause).toBeUndefined();
     expect(sets).toEqual([]);
 

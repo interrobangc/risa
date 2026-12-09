@@ -15,6 +15,7 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { TimedSequencer } from "./ci/test-shards.mjs";
+import { claimWorkers } from "./loops/dispatch/load-gate.mjs";
 import { testLimits, testLoad, testWorkers } from "./loops/test-limits.mjs";
 
 // Once, before any file: a git under the floor stops the run (loops/test-global-setup.mjs).
@@ -41,7 +42,17 @@ const { testTimeout, hookTimeout } = testLimits({ load });
 // CI's test job sets RISA_TEST_WORKERS (the runner's cores less one), read only here: the lease's
 // slot count (RISA_CHECK_SLOTS) stays unset, as tests spawning loops/lease.sh inherit it.
 const ciWorkers = Number.parseInt(process.env.RISA_TEST_WORKERS ?? "", 10);
-const workers = ciWorkers > 0 ? ciWorkers : testWorkers({ load });
+// Locally the run takes its share of the machine's workers against the other live runs
+// (claimWorkers in loops/dispatch/load-gate.mjs, RISA-2837), so concurrent checks together stay
+// near the core count; `vitest list` (a count, no workers) and a run nested in a test's
+// (VITEST_WORKER_ID set: Vitest sets VITEST itself before it reads this) claim nothing.
+const claims = !process.env.VITEST_WORKER_ID && !process.argv.includes("list");
+const workers =
+  ciWorkers > 0
+    ? ciWorkers
+    : claims
+      ? claimWorkers({ own: testWorkers({ load }) }).workers
+      : testWorkers({ load });
 // Only under --shard (CI), shards balanced by the durations table, each run longest first
 // (ci/test-shards.mjs); Vitest reads a sharding sequencer only from the root config. Local
 // runs keep Vitest's own order.
