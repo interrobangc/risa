@@ -19,7 +19,8 @@ function release(/** @type {string} */ root, /** @type {string} */ tag, /** @typ
   mkdirSync(join(dir, "loops"), { recursive: true });
   writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\n", { mode: 0o755 });
   copyFileSync(join(HERE, "context-link.sh"), join(dir, "loops", "context-link.sh"));
-  for (const f of ["context.mjs", "slice-context.mjs", "usage.mjs"])
+  mkdirSync(join(dir, "loops", "sessions"), { recursive: true });
+  for (const f of ["context.mjs", "sessions/slice-context.ts", "usage.mjs"])
     writeFileSync(
       join(dir, "loops", f),
       `import { appendFileSync, readFileSync } from "node:fs";\n` +
@@ -74,13 +75,13 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     expect(run(hookCommand, env, '{"n":2}').status).toBe(0);
     expect(run(statusCommand, env).status).toBe(0);
     // A slice's hook keeps its own file name in the new release.
-    const slice = { ...env, RISA_CONTEXT_HOOK: join(a, "loops", "slice-context.mjs") };
+    const slice = { ...env, RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "slice-context.ts") };
     expect(run(hookCommand, slice, '{"n":3}').status).toBe(0);
     expect(logOf(log)).toEqual([
       'v0.5.4 context.mjs hook {"n":1}',
       'v0.5.6 context.mjs hook {"n":2}',
       "v0.5.6 usage.mjs statusline {}",
-      'v0.5.6 slice-context.mjs hook {"n":3}',
+      'v0.5.6 sessions/slice-context.ts hook {"n":3}',
     ]);
   });
 
@@ -128,6 +129,59 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     rmSync(b, { recursive: true, force: true });
     expect(run(hookCommand, env).status).toBe(0);
     expect(logOf(log)).toEqual(["v0.5.4 context.mjs hook {}"]);
+  });
+});
+
+describe("a hook under loops/sessions/ (RISA-2084)", () => {
+  /** A release whose loops/sessions/x.ts logs its release; SESSIONS false leaves it out. */
+  const withHook = (/** @type {string} */ root, /** @type {string} */ tag, sessions = true) => {
+    const dir = release(root, tag, join(root, "log"));
+    if (sessions) {
+      mkdirSync(join(dir, "loops", "sessions"), { recursive: true });
+      copyFileSync(join(dir, "loops", "context.mjs"), join(dir, "loops", "sessions", "x.ts"));
+      writeFileSync(
+        join(dir, "loops", "sessions", "x.ts"),
+        readFileSync(join(dir, "loops", "context.mjs"), "utf8").replace("context.mjs", "sessions/x.ts"),
+      );
+    }
+    return dir;
+  };
+
+  it("follows a relink to the new release's file at the same path under loops/", () => {
+    const root = testTempDir("hook-link-");
+    const a = withHook(root, "v0.5.4");
+    const b = withHook(root, "v0.5.6");
+    const l = link(root, b);
+    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "x.ts"), RISA_CONTEXT_LINK: l };
+    expect(run(hookCommand, env, '{"n":1}').status).toBe(0);
+    expect(logOf(join(root, "log"))).toEqual(['v0.5.6 sessions/x.ts hook {"n":1}']);
+  });
+
+  it("runs itself when the new release has no such file", () => {
+    const root = testTempDir("hook-link-");
+    const a = withHook(root, "v0.5.4");
+    const b = withHook(root, "v0.5.6", false);
+    const l = link(root, b);
+    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "x.ts"), RISA_CONTEXT_LINK: l };
+    expect(run(hookCommand, env).status).toBe(0);
+    expect(logOf(join(root, "log"))).toEqual(["v0.5.4 sessions/x.ts hook {}"]);
+  });
+
+  it("the settings commands reach context-link.sh and usage.mjs in the hook's loops/ folder", () => {
+    const root = testTempDir("hook-link-");
+    const a = withHook(root, "v0.5.4");
+    // Stand-ins that print what they were called with.
+    writeFileSync(join(a, "loops", "context-link.sh"), 'echo "link $*"\n');
+    const env = { RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "x.ts") };
+    for (const f of ["context-settings.json", "inbox-settings.json"]) {
+      const s = settings(f);
+      const hook = run(s.hooks.PreToolUse[0].hooks[0].command, env);
+      expect(hook.stdout).toBe(`link ${join(a, "loops", "sessions", "x.ts")} hook\n`);
+      const status = run(s.statusLine.command, env);
+      expect(status.stdout).toBe(`link ${join(a, "loops", "usage.mjs")} statusline\n`);
+      const stop = run(s.hooks.StopFailure[0].hooks[0].command, env);
+      expect(stop.stdout).toBe(`link ${join(a, "loops", "usage.mjs")} stop-failure\n`);
+    }
   });
 });
 

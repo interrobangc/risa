@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { toolCmd } from "./config.mjs";
 import { gitInit } from "./git-init.mjs";
-import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./watch.mjs";
+import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./sessions/watch.ts";
 import { factsOf } from "./workers.mjs";
 import { tempDir } from "./test-temp.mjs";
 
@@ -46,8 +46,8 @@ const headlessRecord = (extra = {}) => ({
 });
 const facts = ({ heartbeats = [], records = [] } = {}) =>
   factsOf({ worktrees: [tree], heartbeats, leases: [], processes: [], records, now: NOW });
-const workers = (f, handoffs = {}) =>
-  watchFacts({ topic: "T", facts: f, plan: {}, asks: [], handoffs }).workers;
+const workers = (f, handoffs = {}, unread = {}) =>
+  watchFacts({ topic: "T", facts: f, plan: {}, asks: [], handoffs, unread }).workers;
 const run = (ws, extra = {}) =>
   decide({ now: NOW, workers: ws, orchestrator: null, marks: {}, usual: null, settings, ...extra });
 
@@ -152,6 +152,86 @@ describe("headless slices", () => {
   });
 });
 
+describe("a message waiting for a handed-off headless slice (RISA-3078)", () => {
+  // Handed off 30 minutes ago, its hand-off raised, idle since.
+  const idle = (record = headlessRecord(), unread = { 2: at(15) }) =>
+    workers(
+      facts({ heartbeats: record.live ? [sessionBeat(30)] : [], records: [record] }),
+      { 2: final(30) },
+      unread,
+    );
+  const raised = { handoffsRaised: { 2: at(30) } };
+
+  it("live, idle, a message unread past the unread age: a nudge naming its SendMessage, once", () => {
+    const w = run(idle(), raised).workers[0];
+    expect(w.action).toBe("nudge");
+    expect(w.reason).toMatch(/SendMessage to slice-T-2/);
+    const after = run(idle(), { ...raised, marks: { 2: [{ mark: "nudged", at: at(5) }] } });
+    expect(after.workers[0].action).toBe("none");
+    // Unread under the unread age: not yet.
+    expect(run(idle(headlessRecord(), { 2: at(2) }), raised).workers[0].action).toBe("none");
+  });
+
+  it("merged (its hand-off's head and its branch in the PRD branch) still reads as nudge", () => {
+    const f = facts({ heartbeats: [sessionBeat(30)], records: [headlessRecord()] });
+    const merged = (unread) =>
+      watchFacts({
+        topic: "T",
+        facts: f,
+        plan: {},
+        asks: [],
+        handoffs: { 2: final(30) },
+        handoffsMerged: { 2: true },
+        branchesMerged: { 2: true },
+        unread,
+      }).workers;
+    expect(run(merged({ 2: at(15) }), raised).workers[0].action).toBe("nudge");
+    expect(run(merged({}), raised).workers[0].action).toBe("none");
+  });
+
+  it("a fix round's plain-text stop after a raised hand-off, merged or not, still reads as nudge", () => {
+    const f = facts({ heartbeats: [sessionBeat(20)], records: [headlessRecord()] });
+    const stop = { ...final(20), firstFinalAt: at(60), text: "Fixed the blocker." };
+    const read = (unread, merged) =>
+      run(
+        watchFacts({
+          topic: "T",
+          facts: f,
+          plan: {},
+          asks: [],
+          handoffs: { 2: stop },
+          handoffsMerged: { 2: merged },
+          branchesMerged: { 2: merged },
+          unread,
+        }).workers,
+        { handoffsRaised: { 2: at(60) } },
+      ).workers[0].action;
+    for (const merged of [false, true]) {
+      expect(read({ 2: at(15) }, merged)).toBe("nudge");
+      expect(read({}, merged)).toBe("none");
+    }
+  });
+
+  it("with no unread message it reads as before", () => {
+    expect(run(idle(headlessRecord(), {}), raised).workers[0]).toMatchObject({
+      state: "quiet",
+      action: "none",
+    });
+  });
+
+  it("ended (its record `ended`, or its pid gone without it), a message unread: stopped, restart once (RISA-3016)", () => {
+    for (const ended of [headlessRecord({ ended: at(20) }), { ...headlessRecord(), live: false }]) {
+      const w = run(idle(ended), raised).workers[0];
+      expect(w).toMatchObject({ state: "stopped", action: "restart" });
+      expect(w.reason).toContain(`${toolCmd.prd} slice T 2 --restart`);
+      // No unread message: nothing to restart for; restarted after the message: not again.
+      expect(run(idle(ended, {}), raised).workers[0]).toMatchObject({ state: "stopped", action: "none" });
+      const marks = { 2: [{ mark: "restarted", at: at(5) }] };
+      expect(run(idle(ended), { ...raised, marks }).workers[0].action).toBe("none");
+    }
+  });
+});
+
 describe("the command", () => {
   let root, loops, sessions, watchDir;
   const env = () => ({
@@ -167,7 +247,7 @@ describe("the command", () => {
     RISA_WATCH_WAKE: "off",
   });
   const watch = (...args) =>
-    spawnSync("node", [join(HERE, "watch.mjs"), "T", ...args], { encoding: "utf8", env: env() });
+    spawnSync("node", [join(HERE, "sessions", "watch.ts"), "T", ...args], { encoding: "utf8", env: env() });
   const handoffFile = () => join(root, "main", ".loops", ".handoffs", "T", "2.json");
   const writeHandoff = (body) => {
     mkdirSync(dirname(handoffFile()), { recursive: true });

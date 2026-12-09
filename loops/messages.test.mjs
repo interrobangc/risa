@@ -9,12 +9,14 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CLAIM_STALE_MS,
   MAX_QUEUED,
   MAX_TEXT,
   MessageError,
@@ -39,7 +41,7 @@ import {
   verifyConsole,
 } from "./messages.mjs";
 import { age } from "./asks.mjs";
-import { fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
+import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -205,6 +207,39 @@ describe("the mailbox", () => {
     expect(listMessages(dir, { now: NOW }).every((m) => isShownTo(m, backlog) && isShownTo(m, null))).toBe(
       true,
     );
+  });
+
+  // RISA-2424: a stamp skipped only a message shown to its own WHO, so two readers that
+  // listed it before either stamped (the hook and a watch crossing) both printed it.
+  it("of two readers that listed a message before either stamped, only one stamps it; one stamped before the list still is", () => {
+    const dir = fresh();
+    const coordinator = { session: "coordinator", started: "2026-11-22T11:00:00.000Z" };
+    const backlog = { session: "backlog", started: "2026-11-22T11:30:00.000Z" };
+    createMessage(dir, local("crossing"));
+    const seenByHook = listMessages(dir, { now: NOW });
+    const seenByWatch = listMessages(dir, { now: NOW });
+    expect(markShown(dir, seenByWatch, backlog, NOW).map((m) => m.id)).toEqual(["m1"]);
+    expect(markShown(dir, seenByHook, coordinator, NOW)).toEqual([]);
+    expect(markDelivered(dir, seenByHook, NOW)).toEqual([]);
+    // A later list, after the stamp: still shown to the other session (RISA-1942).
+    expect(markShown(dir, listMessages(dir, { now: NOW }), coordinator, NOW).map((m) => m.id)).toEqual([
+      "m1",
+    ]);
+    expect(readdirSync(dir).filter((n) => /^\.m\d+\.shown-/.test(n))).toEqual([]);
+  });
+
+  it("a stamp whose claim another stamp holds skips the message; a claim left stale is taken over", () => {
+    const dir = fresh();
+    const backlog = { session: "backlog", started: "2026-11-22T11:30:00.000Z" };
+    createMessage(dir, local("held"));
+    const claim = join(dir, ".m1.shown-0");
+    writeFileSync(claim, "4242\n");
+    expect(markShown(dir, listMessages(dir, { now: NOW }), backlog, NOW)).toEqual([]);
+    expect(existsSync(claim)).toBe(true);
+    const old = (NOW - CLAIM_STALE_MS - 1000) / 1000;
+    utimesSync(claim, old, old);
+    expect(markShown(dir, listMessages(dir, { now: NOW }), backlog, NOW).map((m) => m.id)).toEqual(["m1"]);
+    expect(existsSync(claim)).toBe(false);
   });
 
   it("markDelivered stamps the named undelivered ones; markDone stamps doneAt and refuses an unknown or done id", () => {
@@ -400,11 +435,11 @@ describe("a wait whose session has ended", () => {
   const wait = ({ main, env, box }) =>
     waitForMessages(box, env, main, null, null, who, null, null, waitedSessionLive(main, env, who));
 
-  it("exits within one poll when its record is marked ended", async () => {
+  it("exits, taking nothing, when its record is marked ended", async () => {
     const t = setup({ pid: process.pid, started: STARTED, ended: new Date().toISOString() });
-    const begun = Date.now();
+    createMessage(t.box, { ...local("for the ended slice"), now: Date.now() });
     expect(await wait(t)).toBe("ended");
-    expect(Date.now() - begun).toBeLessThan(1000);
+    expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
   });
 
   it("exits when its pid is gone or its record is gone or replaced", async () => {
@@ -455,6 +490,103 @@ describe("a wait whose session has ended", () => {
       JSON.stringify({ pid: process.pid, ended: new Date().toISOString() }),
     );
     expect(await w).toBe("ended");
+  });
+
+  // RISA-2824: a named wait with no record at its start adopted the first same-named record made
+  // later, and so took a later session's mail.
+  it("a named wait with no record at its start ends, never adopting a same-named record made later", async () => {
+    const t = setup({ pid: process.pid, started: STARTED });
+    rmSync(join(t.sessions, `${who.session}.json`));
+    const live = waitedSessionLive(t.main, t.env, { session: who.session });
+    writeFileSync(
+      join(t.sessions, `${who.session}.json`),
+      JSON.stringify({ pid: process.pid, started: STARTED }),
+    );
+    createMessage(t.box, { ...local("for the later session"), now: Date.now() });
+    expect(await waitForMessages(t.box, t.env, t.main, null, null, null, null, null, live)).toBe("ended");
+    expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
+  });
+
+  // RISA-3063: session.sh writes a headless session's record only once its agents row shows, so
+  // the session's own first wait, started before that, was refused as if it had no session.
+  describe("a headless session's first wait, before its record", () => {
+    const LAUNCH = "6a1f0c2e-4b3d-4e5f-8a7b-9c0d1e2f3a4b";
+    const inFlight = () => {
+      const t = setup({});
+      rmSync(join(t.sessions, `${who.session}.json`));
+      writeFileSync(
+        join(t.sessions, `${who.session}.pending`),
+        JSON.stringify({ pid: process.pid, started: STARTED }),
+      );
+      mkdirSync(join(t.sessions, ".headless"));
+      writeFileSync(
+        join(t.sessions, ".headless", `${who.session}.settings.json`),
+        JSON.stringify({ env: { RISA_SESSION_ID: LAUNCH } }),
+      );
+      const env = { ...t.env, RISA_SESSION_ID: LAUNCH };
+      const live = waitedSessionLive(t.main, env, { session: who.session });
+      const landed = (launchId) => {
+        writeFileSync(
+          join(t.sessions, `${who.session}.json`),
+          JSON.stringify({ pid: process.pid, started: STARTED, launchId }),
+        );
+        rmSync(join(t.sessions, `${who.session}.pending`));
+        createMessage(t.box, { ...local("your first task"), now: Date.now() });
+      };
+      return {
+        ...t,
+        env,
+        landed,
+        wait: () => waitForMessages(t.box, env, t.main, null, null, null, null, null, live),
+      };
+    };
+
+    it("waits while its own launch is in flight, then takes its mail once the record shows", async () => {
+      const t = inFlight();
+      let settled = null;
+      const w = t.wait().then((how) => (settled = how));
+      await new Promise((r) => setTimeout(r, 150));
+      expect(settled).toBeNull();
+      t.landed(LAUNCH);
+      expect(await w).toBe("taken");
+      expect(listMessages(t.box).map((m) => !!m.deliveredAt)).toEqual([true]);
+    });
+
+    it("a settings file that isn't JSON is said, and the wait is refused", async () => {
+      const t = inFlight();
+      writeFileSync(join(t.sessions, ".headless", `${who.session}.settings.json`), "{ half");
+      const lines = [];
+      const live = waitedSessionLive(t.main, t.env, { session: who.session }, { warn: (l) => lines.push(l) });
+      expect(live()).toBe(false);
+      expect(lines).toHaveLength(1);
+    });
+
+    // RISA-3073: each mailbox change ran a pass, and 40 passes ended the wait in seconds.
+    it("bounds the wait by time, not passes: many passes go on, the deadline ends it, a record is adopted", () => {
+      const t = inFlight();
+      let clock = 1_000;
+      const now = () => clock;
+      const live = waitedSessionLive(t.main, t.env, { session: who.session }, { now });
+      for (let i = 0; i < 200; i++) expect(live()).toBe(true);
+      clock += PENDING_MS;
+      expect(live()).toBe(false);
+
+      clock = 1_000;
+      const adopts = waitedSessionLive(t.main, t.env, { session: who.session }, { now });
+      for (let i = 0; i < 200; i++) expect(adopts()).toBe(true);
+      t.landed(LAUNCH);
+      clock += PENDING_MS;
+      expect(adopts()).toBe(true);
+    });
+
+    it("never adopts a record another launch wrote", async () => {
+      const t = inFlight();
+      const w = t.wait();
+      await new Promise((r) => setTimeout(r, 150));
+      t.landed("0b9e8d7c-6f5a-4b3c-9d2e-1f0a9b8c7d6e");
+      expect(await w).toBe("ended");
+      expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
+    });
   });
 
   // RISA-2803: a failed record read or ps call read as "ended" and stopped a live session's wait.

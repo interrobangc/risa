@@ -4,10 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+- **The console's needs-you view:** a new hub read view, `fleet_read.asks_needs_user` (open questions marked as needing the user), and `asks_needs_user()` in `types/hub-read`; it reaches the hub with the release that carries it. A project does nothing. (RISA-2610)
+
 ## v0.19.0
 
-- **No bash command left in `prd.sh`:** `plan`, `inbox` and `hotfix` run as TypeScript (`loops/sessions/start-arms.ts`, `loops/sessions/hotfix-arm.ts`); names, flags, output and exit codes are unchanged, so a project does nothing. (RISA-2097)
+### Changes a project may need to act on
+
+- **The time gate never fails a check:** a quick or slice check past its cutoff now only warns, armed or not; the time gate's verdict is `ok`, `warn` or `unjudged`, never `fail`, the check's exit comes from its steps alone, and exit 125 (a time breach) is gone. `measures.<measure>.armed` still loads but no longer turns a breach into a fail. A CI script or tool that acts on a `fail` verdict or on exit 125 reads the `warn` verdict and its `WARN, … past the cutoff` line instead. (RISA-2910)
 - **The prompt golden check is gone:** `project-check.mjs` no longer checks a project's golden, and `--write-golden` and `--pin-golden` are unknown arguments (exit 2); the pin bump's brief loses its golden step. `paths.promptGolden` still loads but is ignored, with one stderr line saying so. A project that sets it removes the key (caretook) and may delete its golden file; removing the key from the config shape later will be a breaking change. (RISA-2879)
+
+### Other changes
+
+- **No bash command left in `prd.sh`:** `plan`, `inbox` and `hotfix` run as TypeScript (`loops/sessions/start-arms.ts`, `loops/sessions/hotfix-arm.ts`); names, flags, output and exit codes are unchanged, so a project does nothing. (RISA-2097)
 
 ## v0.18.1
 

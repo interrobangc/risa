@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # prompts/tender.sh: prompt.sh tender, the tender (queue-tender): the session whose only
 # job is keeping the lanes moving and the clerk's work, kind and Remote Control name
-# `tender`, in the main checkout on sonnet (open-session.mjs). Sourced by prompt.sh after
+# `tender`, in the main checkout on sonnet (sessions/open-session.ts). Sourced by prompt.sh after
 # shared.sh; it exits.
 # Its rules live here, not in a role doc: it follows `tend`'s list (sessions/tend.ts: the
 # steps nudge, answer, to-user, to-coordinator, restart, each marked with `tend --mark`,

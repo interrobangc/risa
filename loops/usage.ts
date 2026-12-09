@@ -337,8 +337,9 @@ export function usage(n: Names): string {
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
     asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 15, min)
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
-    answer <id> <n|text>      answer a question by its option's number or in words (wakes its --wait;
-                              refused once defaulted)
+    answer <id> <n|text> [--settled]   answer a question by its option's number or in words (wakes its
+                              --wait; refused once defaulted); --settled: a triager settles it, refused
+                              on a question marked as needing the user
     card <topic> [--ask <id> | --show]   attach the topic's card (its newest ask --card, answered with a go,
                               or unanswered and filed --no-wait on a no-card-wait row) to its PRD in this worktree
                               as a ## Card section; --ask: a question the user answered with a go, archived or not;
@@ -392,9 +393,11 @@ export function usage(n: Names): string {
                               --to addresses backlog, coordinator or a session by name (console and risa refused);
                               orchestrator:<topic> or a bare registry topic reaches prd-<topic>; a name nothing
                               live or registered here answers is refused
-    message --reply <id> "<text>"   answer a message of this session's mailbox (done ones too): to its sender's
-                              address, linked to it; marked done only once the reply is sent (a console message's
-                              reply goes to the console, once the messages cutover has run)
+    message --reply <id> [--box project|own] "<text>"   answer a message of this session's mailbox (done ones
+                              too): to its sender's address, linked to it; marked done once the reply is sent or
+                              queued (a failed drain is said, and the same reply again sends the queued one, never
+                              a second); an id in both the project mailbox and this session's own folder needs
+                              --box (a console message's reply goes to the console, once the messages cutover has run)
     message --sent [--json]   this session's sent messages: queued, delivered, read or dropped (the hub down: the
                               outbox's, queued); needs the messages cutover
     message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
@@ -403,6 +406,8 @@ export function usage(n: Names): string {
                               it verifies (console.key)
     messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
     messages --done <id>      mark one done
+    messages --held [--json]  the reports the tender holds, marking nothing; --json: each one's id, from, sentAt,
+                              ageSec, holder (tender) and handOverAt (when it becomes the coordinator's), [] for none
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
                               (the main backlog session keeps it running in the background)
 

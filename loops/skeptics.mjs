@@ -30,8 +30,8 @@
 // since its draft's start stamp (markPlanStart), used or not, of any age.
 // A code record is a fresh reviewer's verdict on a topic wave's merged tip (skeptic-placement):
 // `go`, `blockers` or the coordinator's `override`, bound to its 40-hex tip and its round
-// (codeRound: 1 for the first review since the topic's last landing, 2 for a later tip
-// descending from one reviewed since then). It is never spent and has no age limit.
+// (codeRound: 2 for a tip descending from blockers recorded since the topic's last landing,
+// else 1: a tip past a go is a new wave's round 1). It is never spent and has no age limit.
 // A go or blockers code record keeps every finding the answer listed (parseFindings: level,
 // place, what, and the slice a finding names: `slice <n>:`, required on a blocker when the brief
 // listed slices), so each follow-up is countable, never just the first (RISA-2748, RISA-2117).
@@ -701,15 +701,30 @@ const isAncestor = (repo, a, b) =>
   spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", a, b], { stdio: "ignore" }).status === 0;
 
 /**
- * The code review round TIP is on: 1 with no code record since the topic's last landing,
- * 2 when the tip descends from one reviewed since then, else 1 (a new wave's tip).
+ * The code review round TIP is on: 2 when the newest code record since the topic's last
+ * landing on a tip TIP descends from found blockers (a fix past them), else 1: no such
+ * record, or the newest was a go or override, so TIP's later code is a new wave's, reviewed
+ * whole (RISA-3079).
  * @param {string} dir @param {string} topic @param {string} tip @param {string} repo a checkout holding the tip
  * @returns {1 | 2}
  */
 export function codeRound(dir, topic, tip, repo) {
-  const tips = new Set(codeRecordsSince(dir, topic).map((r) => r.tip));
-  for (const t of tips) if (isAncestor(repo, t, tip)) return 2;
-  return 1;
+  const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
+  return last?.verdict === "blockers" ? 2 : 1;
+}
+
+/**
+ * Where TIP's round-1 code brief starts: the tip of the newest code record since the topic's
+ * last landing on a tip TIP descends from, when that record was a go on another tip not yet
+ * on the trunk (TRUNK, a ref in REPO); else null, and the brief starts from the trunk
+ * (RISA-3089). Code past a go already has its go: only the code since is reviewed.
+ * @param {string} dir @param {string} topic @param {string} tip @param {string} repo
+ * @param {string | undefined} trunk @returns {string | null}
+ */
+export function codeBriefBase(dir, topic, tip, repo, trunk) {
+  const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
+  if (last?.verdict !== "go" || last.tip === tip) return null;
+  return trunk != null && isAncestor(repo, last.tip, trunk) ? null : last.tip;
 }
 
 /**
@@ -940,7 +955,7 @@ Answer **restart** only when the agent is really stuck and a fresh \`--continue\
 
 **A step on the never list is always ask** (the session records it with \`--waits\`). Never list: ${r.neverList}.`,
   code: (r, { code }) =>
-    `You review a topic wave's merged code: the diff from the trunk to tip \`${code.tip}\`, round ${code.round}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
+    `You review a topic wave's merged code: the diff from ${code.from ? `\`${code.from}\`, the tip of its last go (the code up to it already has its go)` : "the trunk"} to tip \`${code.tip}\`, round ${code.round}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
 ${
   code.round >= 2
@@ -1129,14 +1144,15 @@ export const joinParts = (parts) => parts.map((p) => p.text).join("");
  * @param {"ask" | "land" | "plan" | "stall" | "hard" | "code"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
- *   code?: { tip: string, round: 1 | 2 | 3, diffStat: string, mergeSubjects?: string[] | null,
+ *   code?: { tip: string, round: 1 | 2 | 3, diffStat: string, from?: string | null, mergeSubjects?: string[] | null,
  *     rerun?: (n: number) => string | null, hot?: import("./card-gate.mjs").RunningHot } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2 or 3: the last round's blockers)
  *   code.hot: the running topics' hot files (card-gate.mjs's runningTopics), for item 8
- *   code: a code brief's tip, round, the diff's --stat from the trunk and the subjects of
+ *   code: a code brief's tip, round, the diff's --stat from the trunk (from `from`, the last go's
+ *     tip, when set: codeBriefBase) and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
@@ -1343,7 +1359,11 @@ ${allNote}${slices || `(\`${plan.topic}\`'s plan has no slice headings)`}
 
 `,
     },
-    { part: "diff", text: `## The diff\n\n${code.diffStat?.trim() || "(no diff stat)"}\n\n` },
+    {
+      part: "diff",
+      from: code.from ?? null,
+      text: `## The diff\n\n${code.from ? `From \`${code.from}\` (the last go) to \`${code.tip}\`:\n\n` : ""}${code.diffStat?.trim() || "(no diff stat)"}\n\n`,
+    },
     { part: "what-to-ask", text: `## What is worth asking\n\n${rules.whatToAsk}\n` },
     commandmentsBlock(principles),
     {

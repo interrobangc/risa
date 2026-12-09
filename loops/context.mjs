@@ -104,7 +104,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
-import { defaultDir, isLive, processOf, readRecord, readRecords } from "./sessions.mjs";
+import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { age, tenderLive } from "./asks.mjs";
 import {
@@ -744,8 +744,12 @@ export function sizeNote(
 // Any other recorded session (console-direct: an orchestrator, a planner, a slice with
 // its own record, a second backlog session) gets, at its own next call, the console and peer
 // messages waiting in its own mailbox (messages.mjs sessionMailbox), in sessionNote:
-// three at most, each stamped delivered and done at once (it has no `messages` command;
-// done files are pruned 5 days on). A subagent's call never gets any.
+// three at most, each stamped delivered (and shown to it), never done: its
+// `messages --done <id>` closes one (RISA-2493). One reader owns that mailbox: while a
+// `messages --wait` runs under the session's own process (messagesWaitUnder: a
+// `node …/message.mjs messages … --wait` among the record pid's descendants, one ps read,
+// taken only with mail waiting), the hook leaves the mail to the wait, printing and
+// stamping nothing; a ps read that fails counts as no wait. A subagent's call never gets any.
 
 /** How many waiting messages one call adds. */
 export const MESSAGES_PER_CALL = 3;
@@ -930,8 +934,9 @@ export function sessionNote(list, more, now = Date.now(), key = null, isWait = n
       : []),
     ...(more > 0 ? [`${more} more waiting: they come at your next tool calls.`] : []),
     consoleMail
-      ? `Act on them within your own role. Reply here, in your own conversation: the console shows it. Each is marked done already.`
-      : `Act on them within your own role. Each is marked done already.`,
+      ? `Act on them within your own role. Reply here, in your own conversation: the console shows it.`
+      : `Act on them within your own role.`,
+    `Once one is handled, mark it done: \`${toolCmd.prd} messages --done <id>\`.`,
   ].join("\n");
 }
 
@@ -990,10 +995,11 @@ function waitingMessages(
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {number} */ now,
   /** @type {{ session: string, started: string } | null} */ who = null,
+  /** @type {number} */ pid = 0,
 ) {
   const backlog = session.kind === "backlog" && name === "backlog";
   const coordinator = session.kind === "coordinator" && name === "coordinator";
-  if (!backlog && !coordinator) return ownSessionMessages(name, sessions, env, now);
+  if (!backlog && !coordinator) return ownSessionMessages(name, sessions, env, now, pid);
   if (backlog) {
     const own = backlogFolderMessages(sessions, env, now);
     if (own) return own;
@@ -1055,6 +1061,7 @@ function ownSessionMessages(
   /** @type {string} */ sessions,
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {number} */ now,
+  /** @type {number} */ pid,
 ) {
   // The project's mailbox has its own readers (above).
   if (name === "backlog") return null;
@@ -1063,6 +1070,8 @@ function ownSessionMessages(
     const dir = sessionMailbox(dirname(dirname(sessions)), name, env);
     const waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
     if (!waiting.length) return null;
+    // The session's own wait takes them (RISA-2493): one reader.
+    if (messagesWaitUnder(pid)) return null;
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
@@ -1076,7 +1085,50 @@ function ownSessionMessages(
   }
 }
 
-/** Stamp the messages delivered and shown to WHO (markShown; and done, for a session's own or the backlog's folder); the note for those this call stamped (another reader may have) and what it tells (noteGroups), or null. */
+/**
+ * Whether ARGS (a ps command line) is a `messages --wait` run: node, then message.mjs and
+ * `messages`, with `--wait` after it. A session whose prompt quotes the command runs claude, not node. Pure.
+ * @param {string | undefined} args
+ */
+export function isMessagesWait(args) {
+  const words = (args ?? "").trim().split(/\s+/);
+  if (basename(words[0] ?? "") !== "node") return false;
+  const i = words.findIndex((w) => basename(w) === "message.mjs");
+  return i > 0 && words[i + 1] === "messages" && words.slice(i + 2).includes("--wait");
+}
+
+/**
+ * Whether a `messages --wait` (isMessagesWait) runs among PID's descendants in TABLE (ps's,
+ * read once when not given): a session's background wait is its claude's grandchild, under
+ * the shell that runs it. A table that can't be read: none (the hook delivers, as with no wait).
+ * @param {number} pid @param {() => Map<number, { ppid: number, args: string }>} [table]
+ */
+export function messagesWaitUnder(pid, table = processTable) {
+  if (!pid) return false;
+  let rows;
+  try {
+    rows = table();
+  } catch {
+    // fallback: no process table, no wait seen: the hook delivers (RISA-2493)
+    return false;
+  }
+  /** @type {Map<number, number[]>} */
+  const kids = new Map();
+  for (const [p, row] of rows) kids.set(row.ppid, [...(kids.get(row.ppid) ?? []), p]);
+  const seen = new Set([pid]);
+  const todo = [pid];
+  while (todo.length) {
+    for (const c of kids.get(/** @type {number} */ (todo.pop())) ?? []) {
+      if (seen.has(c)) continue;
+      if (isMessagesWait(rows.get(c)?.args)) return true;
+      seen.add(c);
+      todo.push(c);
+    }
+  }
+  return false;
+}
+
+/** Stamp the messages delivered and shown to WHO (markShown; and done, for the backlog's folder); the note for those this call stamped (another reader may have) and what it tells (noteGroups), or null. */
 function deliverMessages(
   /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, session?: boolean, done?: boolean } | null} */ mail,
   /** @type {number} */ now,
@@ -1085,18 +1137,19 @@ function deliverMessages(
   if (!mail) return null;
   try {
     const stamped = new Set(
-      markShown(
-        mail.dir,
-        mail.list.map((m) => m.id),
-        who,
-        now,
-      ).map((m) => m.id),
+      // The records as listed: one another reader stamped since is left (RISA-2424).
+      markShown(mail.dir, mail.list, who, now).map((m) => m.id),
     );
     const list = mail.list.filter((m) => stamped.has(m.id));
     if (!list.length) return null;
     const groups = noteGroups(list, mail.more, mail.key, mail.isWait, Boolean(mail.session));
-    if (!mail.session && !mail.done)
-      return { note: messagesNote(list, mail.more, now, mail.key, mail.isWait), groups };
+    if (!mail.done)
+      return {
+        note: mail.session
+          ? sessionNote(list, mail.more, now, mail.key, mail.isWait)
+          : messagesNote(list, mail.more, now, mail.key, mail.isWait),
+        groups,
+      };
     for (const m of list) {
       try {
         markDone(mail.dir, m.id, now);
@@ -1104,8 +1157,7 @@ function deliverMessages(
         /* another reader finished it */
       }
     }
-    if (mail.done) return { note: messagesNote(list, mail.more, now, mail.key, mail.isWait, true), groups };
-    return { note: sessionNote(list, mail.more, now, mail.key, mail.isWait), groups };
+    return { note: messagesNote(list, mail.more, now, mail.key, mail.isWait, true), groups };
   } catch {
     return null;
   }
@@ -1161,7 +1213,7 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   // Messages, for the mailbox reader's own call; they never wait on the size step.
   // Shown to this session as a watch's are (messages.mjs markShown): its re-armed watch skips them.
   const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
-  const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who);
+  const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who, pid);
   /** @type {{ message: string | null, reason: Reason | null }} */
   let size = { message: null, reason: null };
   try {

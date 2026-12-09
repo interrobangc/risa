@@ -18,7 +18,7 @@ import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const ASK = new URL("./ask.mjs", import.meta.url).pathname;
-const WATCH = new URL("./watch.mjs", import.meta.url).pathname;
+const WATCH = new URL("./sessions/watch.ts", import.meta.url).pathname;
 const MIN = 60_000;
 // Each hub call is a child (the PGlite one opens the folder: about a second, more under load).
 const CASE_MS = 180_000;

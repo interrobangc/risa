@@ -133,12 +133,14 @@ export const fixesShare = (prds) => (prds > 1 ? prds - 1 : 1);
 export const SHARE_WHY = "fixes topics hold";
 
 /**
- * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[],
+ * @typedef {{ topic: string, flags?: string[], after?: string[], hot?: string[], hotPaths?: string[],
  *   state: string, waiting?: number, waitingIds?: string[], featureIds?: string[], open?: number,
  *   blocked?: number, review?: { hash: string } }} PickRow
  *   a `backlog prd list --json` row: state worked out, waiting (triaged) items
  *   counted (and their ids, and those of type feature), open ones (triaged or in-progress; none given: waiting), and
- *   blocked ones (waiting on another item; in neither count)
+ *   blocked ones (waiting on another item; in neither count); hotPaths: its hot list as paths, a
+ *   context:<name> claim expanded (RISA-1908), which the overlap rule and the park read (none, from
+ *   an older list: hot)
  * @typedef {{ name: string, branch: string, detached?: boolean }} PickWorktree
  *   a worktree in .loops: only prd/<topic> and plan/<topic> branches count, and a
  *   detached plan-<topic> checkout (a store topic's planner; branch "")
@@ -325,7 +327,9 @@ export function standingRun(facts, topic) {
   const row = rows.find((r) => r.topic === topic);
   if (!row?.flags?.includes("standing") || !row.waitingIds) return null;
   const running = runningTopics(facts);
-  const by = rows.filter((r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hot).some(Boolean));
+  const by = rows.filter(
+    (r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hotPaths ?? r.hot).some(Boolean),
+  );
   return {
     items: [...row.waitingIds],
     by: by.map((r) => r.topic),
@@ -701,7 +705,7 @@ export function pick(facts) {
     if (flags(r).includes("alone") && others.length)
       return `runs alone, and ${others.join(", ")} ${others.length > 1 ? "are" : "is"} running`;
     for (const o of runningRows) {
-      const hot = hotCollision(r.hot, o.hot);
+      const hot = hotCollision(r.hotPaths ?? r.hot, o.hotPaths ?? o.hot);
       if (hot) return `shares ${hot} with ${o.topic}`;
     }
     // A standing topic whose waiting items all wait outside it (a CI run, a declared wait) has
@@ -748,7 +752,8 @@ export function pick(facts) {
   // A planned row parked on a running topic's hot files can't start until that topic ends, so it
   // doesn't fill the lookahead (RISA-2735): left out, it would hold every plan behind a lane it
   // can't take.
-  const onHot = (/** @type {PickRow} */ r) => runningRows.some((o) => hotCollision(r.hot, o.hot));
+  const onHot = (/** @type {PickRow} */ r) =>
+    runningRows.some((o) => hotCollision(r.hotPaths ?? r.hot, o.hotPaths ?? o.hot));
   const lookaheadRows = planned.filter((r) => !flags(r).includes("standing") && !flags(r).includes("hold"));
   const waitingPlans = lookaheadRows.filter((r) => !onHot(r));
   const leftOut = lookaheadRows.length - waitingPlans.length;

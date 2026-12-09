@@ -54,11 +54,16 @@
 # Check files and the changed test files. Past RISA_SCRIPT_TESTS_CAP (12) tests
 # running its changed scripts, those wait for the wave's CI run (the guard tests
 # stay), with a line, the run marked capped (RISA-1802). A Check file the project's quarantine
-# list (paths.quarantine) names runs its quarantined tests (RISA-1409): the slice
-# is their fix. The check says so and exports RISA_QUARANTINE_RUN, the files
+# list (paths.quarantine) names runs its quarantined tests only when the slice is
+# their fix (RISA-1409, narrowed by RISA-3054): the slice's Build (slice-fields.mjs
+# --get build) names an entry's id (as written, or with the backlog's id prefix
+# or former one), or the slice's own changes against BASE change the entry's test
+# file. The check says so and exports RISA_QUARANTINE_RUN, those files
 # space-separated, which a project's quarantine setup honours by skipping none of
-# their tests (loops/test-quarantine.mjs); a quarantined test the Check field
-# doesn't name stays skipped.
+# their tests (loops/test-quarantine.mjs; a file runs whole, so an entry beside
+# one the slice fixes runs too). Every other quarantined test of a Check file
+# stays skipped, with one line naming its entries and why; a quarantined test the
+# Check field doesn't name stays skipped.
 #
 # The affected tests (RISA-1254): on a slice branch, a slice check whose plan
 # slice has no Check field, in a config that sets commands.affectedTests, runs
@@ -142,17 +147,20 @@ config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
   exit 2
 }
-# slice_field_raw → the slice's Check field as written (empty for none), when
-# this is a slice check on a slice branch whose plan reads; false otherwise.
-slice_field_raw() {
+# slice_get FIELD → the slice's FIELD (slice-fields.mjs --get: check, build, …)
+# as written (empty for none), when this is a slice check on a slice branch whose
+# plan reads; false otherwise.
+slice_get() {
   local branch rest plans
   [[ $mode == slice ]] || return 1
   branch=$(git branch --show-current 2>/dev/null)
   [[ $branch == "$slice_prefix"*/* ]] || return 1
   rest=${branch#"$slice_prefix"}
   plans=$(config_get paths.plans) || return 1
-  node "$here/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get check 2>/dev/null
+  node "$here/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get "$1" 2>/dev/null
 }
+# slice_field_raw → the slice's Check field as written (empty for none), as slice_get.
+slice_field_raw() { slice_get check; }
 # slice_field → the Check field, or empty when it is prose: neither files nor a
 # command whose first word runs from the checkout's top (a builtin or function,
 # a command on PATH, an executable path, or an assignment). A prose Check (`the
@@ -355,16 +363,28 @@ dedup() {
     [[ $seen == *" $f "* ]] || { echo "$f"; seen+="$f "; }
   done
 }
-# quarantined FILE…: those of FILE… the project's quarantine list
-# (paths.quarantine: <file><TAB><test><TAB><id> lines) names.
+# quarantined FILE…: the project's quarantine list's entries (paths.quarantine:
+# <file><TAB><test><TAB><id> lines) whose file is one of FILE…, as written, in
+# FILE…'s order.
 quarantined() {
-  local list listed f
+  local list lines f
   list=$(config_get paths.quarantine 2>/dev/null) || return 0
   [[ -f $top/$list ]] || return 0
-  listed=$(grep -Ev '^[[:space:]]*(#|$)' "$top/$list" | cut -f1)
-  for f; do
-    ! grep -qxF -- "$f" <<< "$listed" || echo "$f"
-  done
+  lines=$(grep -Ev '^[[:space:]]*(#|$)' "$top/$list")
+  for f; do awk -F'\t' -v f="$f" '$1 == f' <<< "$lines"; done
+}
+# fixes_id ID TEXT: whether TEXT (a slice's Build) names the backlog id ID, as
+# written or with the config's id prefix or former one (RISA-3054).
+fixes_id() {
+  local id=$1 pat prefix
+  [[ -n $id ]] || return 1
+  pat=$id
+  if [[ $id =~ ^[A-Za-z]*-?([0-9]+)$ ]]; then
+    for prefix in "$(config_get backlog.idPrefix 2>/dev/null)" "$(config_get backlog.formerIdPrefix 2>/dev/null)"; do
+      [[ -z $prefix ]] || pat+="|$prefix-${BASH_REMATCH[1]}"
+    done
+  fi
+  grep -qiE "(^|[^[:alnum:]-])($pat)([^[:alnum:]]|\$)" <<< "$2"
 }
 # all_tests: the repo's tracked test files, one per line.
 all_tests() { git -C "$top" ls-files -- '*.test.*' '*.spec.*'; }
@@ -642,14 +662,39 @@ if own=$(slice_check); then
     narrow=1 unit=(true) failed=()
   elif names_files "${entries[@]}"; then
     narrow=1 own_files=("${entries[@]}")
-    # A quarantined test the Check field names runs: the slice is its fix
-    # (RISA-1409). The projects' quarantine setups (loops/test-quarantine.mjs
-    # here) skip none of RISA_QUARANTINE_RUN's files' tests.
-    held=()
-    while IFS= read -r f; do [[ -z $f ]] || held+=("$f"); done <<< "$(quarantined "${own_files[@]}")"
+    # A quarantined test the Check field names runs only when the slice is its
+    # fix (RISA-1409, RISA-3054): its Build names the entry's id, or the slice
+    # changes the test file. The projects' quarantine setups (loops/test-quarantine.mjs
+    # here) skip none of RISA_QUARANTINE_RUN's files' tests. A failed read of
+    # the Build or the slice's changes runs them all, as before RISA-3054: a
+    # failed read never skips a test.
+    held=() kept=()
+    q_entries=$(quarantined "${own_files[@]}")
+    if [[ -n $q_entries ]]; then
+      q_failed=""
+      q_build=$(slice_get build) || q_failed="the slice's Build (slice-fields.mjs --get build)"
+      if ! q_changed=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") ||
+        ! q_changed=$(slice_own_changes "$top" "$base" <<< "$q_changed"); then
+        q_failed+="${q_failed:+ and }the slice's changes against $base"
+      fi
+      if [[ -n $q_failed ]]; then
+        echo "The check can't read $q_failed, so it can't tell which quarantined tests the slice fixes: every quarantined test of its Check files runs, and their failure fails the check."
+      fi
+      while IFS=$'\t' read -r f _ id; do
+        [[ -n $f && " ${held[*]} " != *" $f "* ]] || continue
+        if [[ -n $q_failed ]] || grep -qxF -- "$f" <<< "$q_changed" || fixes_id "$id" "$q_build"; then held+=("$f"); fi
+      done <<< "$q_entries"
+      while IFS=$'\t' read -r f _ id; do
+        [[ -z $f || " ${held[*]} " == *" $f "* ]] || kept+=("$f ($id)")
+      done <<< "$q_entries"
+    fi
     if ((${#held[@]})); then
       export RISA_QUARANTINE_RUN="${held[*]}"
-      echo "The quarantine list names ${held[*]}, which the slice's Check field names: the slice is its fix, so its quarantined tests run, and their failure fails the check."
+      echo "The quarantine list names ${held[*]}, which the slice's Check field names, and the slice is its fix (its Build names the entry's id, or it changes the file): its quarantined tests run, and their failure fails the check."
+    fi
+    if ((${#kept[@]})); then
+      kept_list=$(printf '%s, ' "${kept[@]}")
+      echo "The slice's Check field names quarantined tests it doesn't fix (its Build names no entry's id and it changes no such test file), so they stay skipped: ${kept_list%, }."
     fi
     if config_get commands.affectedTests > /dev/null 2>&1; then
       # The Check files and the affected tests of the changed files (RISA-1404):

@@ -1,4 +1,4 @@
-// `pnpm prd bye` (bye.mjs): the pure verdict, then the command against a
+// `pnpm prd bye` (sessions/bye.ts): the pure verdict, then the command against a
 // throwaway repo (with a bare origin) with the scripts copied in, a stub
 // claude (RISA_CLAUDE_BIN, named claude-stub so no walk up finds a real
 // claude) and temporary sessions, asks, notices and lease folders. Nothing here
@@ -8,15 +8,15 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAsk, dismissAsk, getAsk } from "./asks.mjs";
-import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.mjs";
-import { createNotice } from "./notices.mjs";
-import { writeRecord } from "./sessions.mjs";
-import "./config-fixture.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { createAsk, dismissAsk, getAsk } from "../asks.mjs";
+import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
+import { createNotice } from "../notices.mjs";
+import { writeRecord } from "../sessions.mjs";
+import "../config-fixture.mjs";
+import { BASE, scaledWait } from "../test-limits.mjs";
+import { copyBacklog } from "../test-backlog-files.mjs";
+import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).
@@ -250,6 +250,16 @@ describe("the verdict", () => {
     expect(jobsOf(table, 100, new Set([208])).map((j) => j.pid)).toEqual([204, 205]);
   });
 
+  it("counts no shell running the settings' ${RISA_CONTEXT_HOOK%/loops/*} command form as a background job", () => {
+    const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "\${RISA_CONTEXT_HOOK%/loops/*}/loops/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
+    const table = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [201, { ppid: 100, args: hook }],
+      [204, { ppid: 100, args: "bash -c sleep 30" }],
+    ]);
+    expect(jobsOf(table, 100).map((j) => j.pid)).toEqual([204]);
+  });
+
   it("counts no shell behind the context hook's guard, whatever it runs, but a job naming neither still counts", () => {
     const table = new Map([
       [100, { ppid: 1, args: "claude" }],
@@ -367,7 +377,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   // With session.sh's entry points, for the runs it starts.
   copyLoops(main, {
-    roots: ["loops/bye.mjs", "loops/message-pickup.mjs", ...SESSION_SH.roots],
+    roots: ["loops/sessions/bye.ts", "loops/message-pickup.mjs", ...SESSION_SH.roots],
     extra: ["prd.sh", "end-session.sh", ...SESSION_SH.extra],
   });
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.

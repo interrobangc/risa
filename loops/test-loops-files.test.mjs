@@ -28,7 +28,7 @@ describe("loopsFiles", () => {
   it("holds every loops/ module dispatch.mjs reaches, and their imports", () => {
     const files = loopsFiles();
     expect(files).toEqual(
-      expect.arrayContaining(["dispatch.mjs", "dispatch/dispatch-pick.mjs", "ask.mjs", "bye.mjs"]),
+      expect.arrayContaining(["dispatch.mjs", "dispatch/dispatch-pick.mjs", "ask.mjs", "sessions/bye.ts"]),
     );
     expect(files.some((f) => f.includes(".test."))).toBe(false);
     // Closed: each listed module's loops/ imports are listed too.
@@ -266,7 +266,7 @@ describe("the dispatcher fixtures", () => {
       "dispatch-fixture.mjs",
       "dispatch/dispatch-context.test.mjs",
       "dispatch-restart.test.mjs",
-      "bye.test.mjs",
+      "sessions/bye.test.mjs",
     ];
     const offenders = fixtures.filter((f) => {
       const text = readFileSync(join(ROOT, "loops", f), "utf8");

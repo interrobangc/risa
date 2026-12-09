@@ -148,6 +148,23 @@ describe("reply", () => {
     expect(doneAt(p.box, m.id)).toBeNull();
   });
 
+  it("a reply whose drain fails past the hub is said, and its retry sends that one reply", () => {
+    const p = project();
+    const m = peerMessage(p.box);
+    let fail = true;
+    p.answers["messages.sync"] = () => {
+      if (fail) throw new Error("fictional sync fault");
+      return { taken: [] };
+    };
+    expect(() => reply({ ...p.opts, id: m.id, text: "landed" })).toThrow(/fictional sync fault/);
+    expect(doneAt(p.box, m.id)).toEqual(expect.any(String));
+    fail = false;
+    reply({ ...p.opts, id: m.id, text: "landed" });
+    const ids = new Set(synced(p.calls).map((e) => e.id));
+    expect(ids.size).toBe(1);
+    expect(entries({ dir: p.outbox })).toHaveLength(1);
+  });
+
   it("refuses a reply to a notice from Risa, leaving it undone", () => {
     const p = project();
     const m = createMessage(p.box, {
@@ -228,9 +245,33 @@ describe("a named session's send and its reply", () => {
     const a = createMessage(ownMailbox(p.main, env), { ...mail, text: "the project's" });
     const b = createMessage(backlogMailbox(p.main), { ...mail, text: "the backlog's own" });
     expect(a.id).toBe(b.id);
-    expect(() => reply({ ...p.opts, env, id: a.id, text: "which?" })).toThrow(/both/);
+    expect(() => reply({ ...p.opts, env, id: a.id, text: "which?" })).toThrow(
+      /the project's.*the backlog's own/,
+    );
     expect(doneAt(ownMailbox(p.main, env), a.id)).toBeNull();
     expect(doneAt(backlogMailbox(p.main), b.id)).toBeNull();
+  });
+
+  it("with --box answers the named folder's message, linked, and marks only it done", () => {
+    const p = project(false);
+    const env = { ...p.env, RISA_SESSION_NAME: "backlog" };
+    const mail = { to: "sample", text: "a fictional ask" };
+    const a = createMessage(ownMailbox(p.main, env), {
+      ...mail,
+      from: { project: "sample", machine: "alpha", session: "prd-one" },
+    });
+    const b = createMessage(backlogMailbox(p.main), {
+      ...mail,
+      from: { project: "sample", machine: "alpha", session: "prd-two" },
+    });
+    const r = p.cli(["--reply", b.id, "--box", "own", "yes"], { RISA_SESSION_NAME: "backlog" });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(listMessages(sessionMailbox(p.main, "prd-two", env))).toMatchObject([
+      { inReplyTo: b.id, text: "yes" },
+    ]);
+    expect(doneAt(backlogMailbox(p.main), b.id)).toEqual(expect.any(String));
+    expect(doneAt(ownMailbox(p.main, env), a.id)).toBeNull();
   });
 });
 

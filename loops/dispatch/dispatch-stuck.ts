@@ -2,7 +2,7 @@
 // watch itself, so the tick (dispatch.mjs) does. Pure (transcriptNotifiedAt aside:
 // it reads a transcript's end): the tick gathers the session records, heartbeats
 // (heartbeat.mjs), the commands under each session, the asks and the watch's files
-// (watch.mjs), and acts.
+// (sessions/watch.ts), and acts.
 //
 // A live, managed, run-through (`auto`) orchestrator is stuck when any of:
 //   - notified (RISA-1033): its newest transcript event is a delivered notification
@@ -21,7 +21,7 @@
 //   - reopened (RISA-1303): its record says it was reopened on its conversation
 //     (its `reopened` marker, the time session.sh --headless --resume woke it:
 //     that command is `claude --bg <prompt>`, RISA-1313; else `--continue` or
-//     `--resume` in its command; reopenedAtOf: the opener, open-session.mjs, gives it
+//     `--resume` in its command; reopenedAtOf: the opener, sessions/open-session.ts, gives it
 //     a first message, and this is the backstop when it still takes none) and no
 //     heartbeat of its own came after that open (the marker, else its record's
 //     `started`) for RISA_STUCK_NOTIFIED_MIN; asked as `notified` is. A
@@ -308,7 +308,7 @@ export function transcriptNotifiedAt(file: unknown) {
 }
 const mins = (n: number) => `${Math.max(0, Math.round(n / MIN))}m`;
 
-/** A reopen's flags in a record's command: claude's --continue or --resume (open-session.mjs). */
+/** A reopen's flags in a record's command: claude's --continue or --resume (sessions/open-session.ts). */
 // An escaped space (printf %q's, inside the prompt) doesn't part arguments.
 const REOPEN = /(?:^|[^\\]\s)(?:--continue|--resume|-c|-r)(?:\s|$)/;
 

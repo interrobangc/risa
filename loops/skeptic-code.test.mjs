@@ -212,10 +212,11 @@ describe("rounds and the brief, in a repo", () => {
     wave2 = commit("wave2.txt");
   });
 
-  it("a fix tip after a go is round 2, and --round 1 on it is refused by record and brief", () => {
+  it("a fix tip after blockers is round 2, and --round 1 on it is refused by record and brief", () => {
     expect(codeRound(dir, "t", wave1, repo)).toBe(1);
     expect(record(wave1, 2).err).toMatch(/round 1, not 2/);
-    expect(record(wave1, 1).code).toBe(0);
+    const answer = evidence("blockers\nwhy\nblocker loops/x.mjs:1 slice 1: ONE\n");
+    expect(record(wave1, 1, "blockers", answer).code).toBe(0);
     expect(codeRound(dir, "t", fix, repo)).toBe(2);
     const refused = record(fix, 1);
     expect(refused.code).toBe(1);
@@ -271,7 +272,7 @@ describe("rounds and the brief, in a repo", () => {
   });
 
   it("the next wave's tip after the topic lands is round 1", () => {
-    code({ tip: wave1, round: 1 });
+    code({ tip: wave1, round: 1, verdict: "blockers" });
     expect(codeRound(dir, "t", wave2, repo)).toBe(2);
     markLanded(dir, "t", Date.now() + 1);
     expect(codeRound(dir, "t", wave2, repo)).toBe(1);
@@ -314,6 +315,19 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).not.toContain("loops/f11.mjs");
     expect(r.out).toMatch(/1 more path hint dropped/);
     expect(r.out).toContain("money, data loss, a live deploy, a new dependency; and when unsure.");
+  });
+
+  it("a round-1 brief past a go diffs only from the go's tip, naming it; with no go, from the trunk (RISA-3089)", () => {
+    const stat = (r) => r.out.split("## The diff")[1].split("## ")[0];
+    const whole = brief(wave2, 1);
+    expect(stat(whole)).toContain("wave1.txt");
+    expect(whole.out).not.toContain(wave1);
+    code({ tip: wave1, round: 1, verdict: "go" });
+    const since = brief(wave2, 1);
+    expect(since.err).toBe("");
+    expect(stat(since)).toContain("wave2.txt");
+    expect(stat(since)).not.toContain("wave1.txt");
+    expect(stat(since)).toContain(wave1);
   });
 
   it("round 2's brief carries the earlier round", () => {

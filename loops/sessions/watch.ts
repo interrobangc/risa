@@ -40,6 +40,19 @@
 // SendMessage name (the record's), its restart line `<tool> slice <topic> <n>
 // --restart`.
 //
+// A message waiting for a handed-off headless slice (RISA-3078): once it has handed off (a
+// final hand-off in, or its _Status_ handed off or merged, or its branch merged) a live
+// headless slice idles with no wait running, and a `risa message --to slice-<topic>-<n>` lands
+// in its own mailbox (messages.mjs sessionMailbox) with nothing to wake it. Its oldest unread
+// message (undone and not shown to its session, messages.mjs isShownTo by the record's name and
+// `started`) older than RISA_WATCH_UNREAD_MIN, with no command, lease or wait running, is
+// action nudge naming its SendMessage, once per message (a `nudged` mark after the message
+// is sent gives none). Risa itself can't wake an idle session: the SendMessage is the
+// orchestrator's. A headless slice whose session is gone (its record not live: `ended`, or its
+// pid gone without it) reads stopped, never unknown (RISA-3016); handed off with a message
+// unread in its mailbox it is action restart naming `<tool> slice <topic> <n> --restart` (its
+// mailbox is read once it restarts), once per message (a `restarted` mark after it: none).
+//
 // A slice's own running job (a `risa job` record whose id is named after its worktree,
 // `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`, or whose owner is the worktree's name; its
 // runner alive, dispatch/dispatch-stuck.ts liveJobs) counts as a running command: a slice check
@@ -90,6 +103,7 @@
 // RISA_WATCH_RESTART_MIN (10), RISA_WATCH_NO_PROGRESS_MIN (45),
 // RISA_WATCH_BUSY_STALE_MIN (90, no progress under a running child: a hung run),
 // RISA_WATCH_LEFT_MIN (60, a `left` mark's recheck without --until),
+// RISA_WATCH_UNREAD_MIN (10, a handed-off headless slice's unread message's age to nudge it),
 // RISA_WATCH_SLEEP_GAP (seconds, 600), RISA_WATCH_POLL (seconds, 60);
 // RISA_WATCH_WAKE=off ignores the wake time (tests).
 // `--wait` exits 0 with the actions once there is one, 75 at --timeout (14400 s).
@@ -100,33 +114,34 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isMain } from "./is-main.mjs";
-import { awaitsAnswer, getAsk, listAsks, shorten, span } from "./asks.mjs";
-import { readData, usualTime } from "./metrics.mjs";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
-import { isFinal, readHandoff } from "./slice-handoff.mjs";
-import { workerFacts } from "./workers.mjs";
-import { readRecords as readJobRecords, runnerAlive } from "./job.mjs";
-import { liveJobs } from "./dispatch/dispatch-stuck.ts";
-import { readBranchMerged } from "./sessions/slice-merged.ts";
-import { sayUnread } from "./dispatch/slice-budget.ts";
-import { branchKinds, toolCmd } from "./config.mjs";
+import { isMain } from "../is-main.mjs";
+import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
+import { readData, usualTime } from "../metrics.mjs";
+import { isLive, processOf, readRecords } from "../sessions.mjs";
+import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
+import { isFinal, readHandoff } from "../slice-handoff.mjs";
+import { workerFacts } from "../workers.mjs";
+import { readRecords as readJobRecords, runnerAlive } from "../job.mjs";
+import { liveJobs } from "../dispatch/dispatch-stuck.ts";
+import { readBranchMerged } from "./slice-merged.ts";
+import { sayUnread } from "../dispatch/slice-budget.ts";
+import { branchKinds, toolCmd } from "../config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
 export const STATES = ["ok", "slow", "quiet", "no-progress", "stopped", "unknown", "handoff-missing"];
 export const ACTIONS = ["none", "handoff", "nudge", "restart", "skeptic"];
 
 const MIN = 60_000;
-const ms = (/** @type {string | null | undefined} */ t) => {
+const ms = (t: string | null | undefined) => {
   const n = Date.parse(t ?? "");
   return Number.isNaN(n) ? null : n;
 };
-const iso = (/** @type {number} */ n) => new Date(n).toISOString();
-const ago = (/** @type {number} */ n) => span(Math.max(0, n));
+const iso = (n: number) => new Date(n).toISOString();
+const ago = (n: number) => span(Math.max(0, n));
 
 /** The settings from ENV, defaults filled in. */
-export function settingsFrom(/** @type {NodeJS.ProcessEnv} */ env = {}) {
-  const num = (/** @type {string} */ k, /** @type {number} */ d) => {
+export function settingsFrom(env: NodeJS.ProcessEnv = {}) {
+  const num = (k: string, d: number) => {
     const v = Number(env[k]);
     return env[k] && Number.isFinite(v) && v > 0 ? v : d;
   };
@@ -136,6 +151,7 @@ export function settingsFrom(/** @type {NodeJS.ProcessEnv} */ env = {}) {
     noProgressMin: num("RISA_WATCH_NO_PROGRESS_MIN", 45),
     busyStaleMin: num("RISA_WATCH_BUSY_STALE_MIN", 90),
     leftMin: num("RISA_WATCH_LEFT_MIN", 60),
+    unreadMin: num("RISA_WATCH_UNREAD_MIN", 10),
     sleepGapSec: num("RISA_WATCH_SLEEP_GAP", 600),
     pollSec: num("RISA_WATCH_POLL", 60),
   };
@@ -145,11 +161,13 @@ export function settingsFrom(/** @type {NodeJS.ProcessEnv} */ env = {}) {
  * This reading's clock reset. Pure. A gap over the sleep gap since the last reading
  * resets the clocks to now; else the last reset stands. A wake (kern.waketime)
  * later than both is the reset.
- * @param {{ lastReadingAt?: string | null, clockFrom?: string | null } | null} state
- * @param {number} now @param {number} sleepGapSec @param {number | null} [wokeAt]
- * @returns {{ clockFrom: number | null, gapSeconds: number | null }}
  */
-export function readingClock(state, now, sleepGapSec, wokeAt = null) {
+export function readingClock(
+  state: { lastReadingAt?: string | null; clockFrom?: string | null } | null,
+  now: number,
+  sleepGapSec: number,
+  wokeAt: number | null = null,
+): { clockFrom: number | null; gapSeconds: number | null } {
   const last = ms(state?.lastReadingAt);
   const gap = last === null ? null : Math.round((now - last) / 1000);
   let from = gap !== null && gap > sleepGapSec ? now : ms(state?.clockFrom);
@@ -158,9 +176,8 @@ export function readingClock(state, now, sleepGapSec, wokeAt = null) {
 }
 
 /** Each slice's _Status_ state from a plan's text: { "<n>": "<state>" }. Pure. */
-export function planStates(/** @type {string} */ text) {
-  /** @type {Record<string, string>} */
-  const out = {};
+export function planStates(text: string) {
+  const out: Record<string, string> = {};
   const status = /^## Status\s*$([\s\S]*?)(?=^## )/m.exec(`${text}\n## `)?.[1] ?? "";
   for (const line of status.split("\n")) {
     const cells = line.split("|").map((c) => c.trim());
@@ -170,7 +187,7 @@ export function planStates(/** @type {string} */ text) {
 }
 
 /** A `left` mark's recheck time from --until (an ISO time, or +<n>m / +<n>h), or null. Pure. */
-export function parseUntil(/** @type {string | undefined} */ until, /** @type {number} */ now) {
+export function parseUntil(until: string | undefined, now: number) {
   if (!until) return null;
   const rel = /^\+(\d+)([mh])$/.exec(until);
   if (rel) return iso(now + Number(rel[1]) * (rel[2] === "h" ? 60 : 1) * MIN);
@@ -178,24 +195,41 @@ export function parseUntil(/** @type {string | undefined} */ until, /** @type {n
   return abs === null ? null : iso(abs);
 }
 
-const escapeRe = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Whether a changed path is a migration (a risky step to restart over). */
-const isMigration = (/** @type {string} */ p) => /(^|\/)(migrations|drizzle)\//.test(p);
+const isMigration = (p: string) => /(^|\/)(migrations|drizzle)\//.test(p);
 
 /**
  * The watch's facts for TOPIC, from the worker reader's. Pure.
- * @param {{ topic: string, facts: ReturnType<typeof workerFacts>, plan: Record<string, string>,
- *   asks: any[], merging?: Record<string, boolean>, handoffs?: Record<string, any>,
- *   handoffsMerged?: Record<string, boolean>, branchesMerged?: Record<string, boolean>, jobs?: { id: string, owner?: string, state: string,
- *   watch?: { condition: string, tell: string } }[], checks?: Record<string, { head: string | null, checked: string | null }> }} input
  *   `asks`: the open questions of the topic; `handoffs`: each slice's hand-off file, by number;
  *   `handoffsMerged`: whether each slice's hand-off `head` is in its PRD branch, by number;
  *   `branchesMerged`: whether each slice's branch tip is merged into its PRD branch, by number;
  *   `mergedAt`: when each slice's branch last merged into its PRD branch (ISO), by number;
  *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs);
- *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number
+ *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number;
+ *   `unread`: a live headless slice's oldest unread message's `sentAt` (ISO), by number
  */
+export type WatchJob = {
+  id: string;
+  owner?: string;
+  state: string;
+  watch?: { condition: string; tell: string };
+};
+export type WatchFactsInput = {
+  topic: string;
+  facts: ReturnType<typeof workerFacts>;
+  plan: Record<string, string>;
+  asks: any[];
+  merging?: Record<string, boolean>;
+  handoffs?: Record<string, any>;
+  handoffsMerged?: Record<string, boolean>;
+  branchesMerged?: Record<string, boolean>;
+  mergedAt?: Record<string, string>;
+  jobs?: WatchJob[];
+  checks?: Record<string, { head: string | null; checked: string | null }>;
+  unread?: Record<string, string>;
+};
 export function watchFacts({
   topic,
   facts,
@@ -208,11 +242,11 @@ export function watchFacts({
   mergedAt = {},
   jobs = [],
   checks = {},
-}) {
+  unread = {},
+}: WatchFactsInput) {
   const re = new RegExp(`^${escapeRe(topic)}-(\\d+)$`);
   const workers = [];
-  /** @type {{ lastActivityAt: string | null, stopped: boolean, running: boolean } | null} */
-  let orchestrator = null;
+  let orchestrator: { lastActivityAt: string | null; stopped: boolean; running: boolean } | null = null;
   for (const f of facts) {
     if (f.name === topic) {
       const own = f.agents.filter((a) => !a.agent && a.session === `prd-${topic}`);
@@ -236,7 +270,7 @@ export function watchFacts({
     const migration = f.changes.find(isMigration);
     // The slice's own running job (RISA-1496): its id is named after the worktree, or its owner is.
     const jobId = new RegExp(`^${escapeRe(f.name)}-\\d{8}-\\d{6}-[0-9a-f]+$`);
-    const ours = (/** @type {(typeof jobs)[number]} */ j) =>
+    const ours = (j: (typeof jobs)[number]) =>
       j.state === "running" && (j.owner === f.name || jobId.test(j.id));
     const job = jobs.find((j) => !j.watch && ours(j));
     // Its running wait (RISA-1708), apart: a known wait, not a busy command.
@@ -263,11 +297,16 @@ export function watchFacts({
       n,
       name: f.name,
       status: plan[n] ?? null,
-      unknown: f.unknown,
+      // A headless slice whose session is gone has ended, its `ended` written or not (RISA-3016).
+      unknown: f.headless && !f.headless.live ? false : f.unknown,
       stopped: f.headless
-        ? f.stopped
+        ? !f.headless.live
         : !job && !wait && agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
       headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
+      ended:
+        f.headless && !f.headless.live
+          ? { name: f.headless.name, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` }
+          : null,
       handoff: h,
       handoffMissing: handoffMissing
         ? {
@@ -286,12 +325,17 @@ export function watchFacts({
       startedAt: firsts.length ? iso(Math.min(...firsts)) : null,
       lastActivityAt: f.lastActivityAt,
       lastProgressAt: f.lastProgressAt,
-      running: [...(job ? [`job ${job.id}`] : []), ...f.running.map((r) => r.command ?? r.tool ?? "?")],
+      running: [
+        ...(job ? [`job ${job.id}`] : []),
+        ...f.running.map((r: { command?: string; tool?: string }) => r.command ?? r.tool ?? "?"),
+      ],
       wait,
       leases: f.leases.map((l) => `${l.kind}${l.waiting ? " (queued)" : ""}`),
       dirty: f.changes.length > 0,
       risky: migration ? `a changed migration (${migration})` : merging[f.name] ? "a merge under way" : null,
       openAsk: asks.find((a) => names.test(a.text ?? ""))?.id ?? null,
+      // A headless slice's (RISA-3078): a live one's to wake, an ended one's to restart (RISA-3016).
+      unreadSince: f.headless ? (unread[n] ?? null) : null,
     });
   }
   return { workers, orchestrator };
@@ -299,20 +343,21 @@ export function watchFacts({
 
 /**
  * The watch decision. Pure.
- * @param {{
- *   now: number,
- *   workers: ReturnType<typeof watchFacts>["workers"],
- *   orchestrator: ReturnType<typeof watchFacts>["orchestrator"],
- *   marks: Record<string, { mark: string, at: string, until?: string | null, ask?: string | null }[]>,
- *   usual: { samples: number, slowestSeconds: number | null } | null,
- *   settings: ReturnType<typeof settingsFrom>,
- *   clockFrom?: number | null,
- *   askOpen?: (id: string) => boolean,
- *   raised?: string[],
- *   handoffsRaised?: Record<string, string>,
- * }} input `askOpen`: whether an `asked` mark's ask still awaits an answer (default: yes);
+ * `askOpen`: whether an `asked` mark's ask still awaits an answer (default: yes);
  *   `handoffsRaised`: each slice's hand-off `at` last raised
  */
+export type DecideInput = {
+  now: number;
+  workers: ReturnType<typeof watchFacts>["workers"];
+  orchestrator: ReturnType<typeof watchFacts>["orchestrator"];
+  marks: Record<string, { mark: string; at: string; until?: string | null; ask?: string | null }[]>;
+  usual: { samples: number; slowestSeconds: number | null } | null;
+  settings: ReturnType<typeof settingsFrom>;
+  clockFrom?: number | null;
+  askOpen?: (id: string) => boolean;
+  raised?: string[];
+  handoffsRaised?: Record<string, string>;
+};
 export function decide({
   now,
   workers,
@@ -324,16 +369,16 @@ export function decide({
   askOpen = () => true,
   raised = [],
   handoffsRaised = {},
-}) {
+}: DecideInput) {
   const quietMs = settings.quietMin * MIN;
   const restartMs = settings.restartMin * MIN;
   /** A clock, reset by a sleep: the later of T and the reset; null stays null. */
-  const eff = (/** @type {string | null | undefined} */ t) => {
+  const eff = (t: string | null | undefined) => {
     const n = ms(t);
     if (n === null) return clockFrom;
     return clockFrom === null ? n : Math.max(n, clockFrom);
   };
-  const isQuiet = (/** @type {number | null} */ last) => last !== null && now - last >= quietMs;
+  const isQuiet = (last: number | null) => last !== null && now - last >= quietMs;
 
   const out = workers.map((w) => {
     const base = { n: w.n, name: w.name };
@@ -341,8 +386,7 @@ export function decide({
     const last = eff(w.lastActivityAt);
     const first = ms(w.firstAt);
     const progress = Math.max(eff(w.lastProgressAt) ?? 0, first ?? 0) || null;
-    /** @type {{ state: string, since: number | null, reason: string }} */
-    let s;
+    let s: { state: string; since: number | null; reason: string };
     if (w.handoffMissing)
       s = {
         state: "handoff-missing",
@@ -352,7 +396,12 @@ export function decide({
           : "handoff missing: its headless session ended with no hand-off",
       };
     else if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
-    else if (w.stopped) s = { state: "stopped", since: last, reason: "its stop is recorded" };
+    else if (w.stopped)
+      s = {
+        state: "stopped",
+        since: last,
+        reason: w.ended ? "its headless session has ended" : "its stop is recorded",
+      };
     else if (w.wait)
       // A wait it declared (RISA-1708): a known wait, ahead of the busy and no-progress rules.
       s = { state: "ok", since: null, reason: `waiting on wait ${w.wait.id} (${w.wait.condition})` };
@@ -387,7 +436,7 @@ export function decide({
     else s = { state: "ok", since: null, reason: last === null ? "" : `last call ${ago(now - last)} ago` };
 
     /** How the action is taken, for a live headless slice. */
-    const how = (/** @type {string} */ action) =>
+    const how = (action: string) =>
       !w.headless
         ? ""
         : action === "nudge"
@@ -395,7 +444,7 @@ export function decide({
           : action === "restart"
             ? `restart with ${w.headless.restart}`
             : "";
-    const result = (/** @type {string} */ action, /** @type {string} */ why = "") => ({
+    const result = (action: string, why: string = "") => ({
       ...base,
       state: s.state,
       action,
@@ -405,14 +454,14 @@ export function decide({
 
     // A final hand-off newer than the one last raised comes before anything else.
     const h = w.handoff;
+    let resend = false;
     if (h?.final === true) {
       const hAt = ms(h.at);
       const before = ms(handoffsRaised[w.n]);
       const fresh = hAt !== null && (before === null || hAt > before);
       // A re-send (RISA-1443): its head is in the PRD branch and it was raised already or its
       // branch merged. A fresh one is raised though its head is in: a no-op slice (RISA-2532).
-      if (w.handoffMerged && (w.branchMerged || !fresh))
-        return result("none", `hand-off of ${String(h.head ?? "?").slice(0, 7)} already merged`);
+      resend = w.handoffMerged && (w.branchMerged || !fresh);
       // A fix round's interim stop (RISA-2645): newer than a hand-off acted on, no hand-off line.
       // Acted on: raised or read, the branch merged, or a mark set after the slice's first
       // final hand-off (RISA-2666; a nudge while it worked is no act on a hand-off).
@@ -427,12 +476,38 @@ export function decide({
       // doesn't, as its interim stops can't be told from it.
       const ownLine = h.via === "handback" || isFinal(h.text, w.n);
       const interim = !ownLine && hAt !== null && hAt > acted && Number.isFinite(acted);
-      if (fresh && !interim)
+      if (!resend && fresh && !interim)
         return {
           ...result("handoff", `its final hand-off is in (${h.at}): ${toolCmd.prd} watch --handoff ${w.n}`),
           handoffAt: h.at,
         };
     }
+
+    // A handed-off headless slice idle with a message unread past the unread age (RISA-3078):
+    // merged, a re-send or a fix round's interim stop alike; only a hand-off raised above is first.
+    const handedOff =
+      h?.final === true || w.branchMerged || Boolean(w.status && /handed off|merged/i.test(w.status));
+    const unreadAt = ms(w.unreadSince);
+    if (w.headless && handedOff && unreadAt !== null && !busy.length && !w.wait) {
+      const unreadFor = now - unreadAt;
+      const nudged = (marks[w.n] ?? []).some((m) => m.mark === "nudged" && (ms(m.at) ?? 0) >= unreadAt);
+      if (unreadFor >= settings.unreadMin * MIN)
+        return nudged
+          ? result("none", `nudged for its message unread ${ago(unreadFor)}`)
+          : result("nudge", `handed off and idle, a message unread for ${ago(unreadFor)}`);
+    }
+    // A handed-off headless slice whose session has ended, a message unread in its mailbox
+    // (RISA-3016): nothing reads it until it restarts, so restart it, once per message.
+    if (w.ended && handedOff && unreadAt !== null && !busy.length && !w.wait) {
+      const restarted = (marks[w.n] ?? []).some((m) => m.mark === "restarted" && (ms(m.at) ?? 0) >= unreadAt);
+      return restarted
+        ? result("none", "restart under way for its unread message")
+        : result(
+            "restart",
+            `restart with ${w.ended.restart}: a message unread for ${ago(now - unreadAt)} waits in its mailbox, read once it restarts`,
+          );
+    }
+    if (resend) return result("none", `hand-off of ${String(h?.head ?? "?").slice(0, 7)} already merged`);
 
     if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
     if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");
@@ -457,7 +532,7 @@ export function decide({
     if (w.openAsk) return result("none", `open ask ${w.openAsk}`);
 
     const all = [...(marks[w.n] ?? [])].sort((a, b) => (ms(a.at) ?? 0) - (ms(b.at) ?? 0));
-    const lastOf = (/** @type {typeof all} */ list, /** @type {string[]} */ kinds) =>
+    const lastOf = (list: typeof all, kinds: string[]) =>
       [...list].reverse().find((m) => kinds.includes(m.mark));
     const newest = all[all.length - 1];
     const left = lastOf(all, ["left"]);
@@ -524,8 +599,7 @@ export function decide({
       )
       .map((w) => w.n),
   );
-  /** @type {{ who: string, since: number }[]} */
-  const quiet = out
+  const quiet: { who: string; since: number }[] = out
     .filter((w) => w.state === "quiet" && !idle.has(w.n))
     .map((w) => ({ who: w.n, since: ms(w.since) ?? 0 }));
   if (orchQuiet && orchLast !== null) quiet.push({ who: "orchestrator", since: orchLast });
@@ -559,17 +633,16 @@ export function decide({
 }
 
 /** Whether a decision has something for the orchestrator to do now. */
-export const hasAction = (/** @type {ReturnType<typeof decide>} */ d) =>
+export const hasAction = (d: ReturnType<typeof decide>) =>
   d.workers.some((w) => w.action !== "none") || Boolean(d.finding && !d.finding.raised);
 
 // ---- files ----
 
-const topicDir = (/** @type {string} */ dir, /** @type {string} */ topic) => join(dir, topic);
+const topicDir = (dir: string, topic: string) => join(dir, topic);
 
 /** Every mark of TOPIC, by slice. A bad line is skipped. */
-export function readMarks(/** @type {string} */ dir, /** @type {string} */ topic) {
-  /** @type {Record<string, any[]>} */
-  const out = {};
+export function readMarks(dir: string, topic: string) {
+  const out: Record<string, any[]> = {};
   let text;
   try {
     text = readFileSync(join(topicDir(dir, topic), "marks.jsonl"), "utf8");
@@ -589,9 +662,16 @@ export function readMarks(/** @type {string} */ dir, /** @type {string} */ topic
 
 /** Append a mark (one line: an append never loses another writer's). */
 export function writeMark(
-  /** @type {string} */ dir,
-  /** @type {string} */ topic,
-  /** @type {{ slice: string, mark: string, at: string, until?: string | null, ask?: string | null, note?: string | null }} */ m,
+  dir: string,
+  topic: string,
+  m: {
+    slice: string;
+    mark: string;
+    at: string;
+    until?: string | null;
+    ask?: string | null;
+    note?: string | null;
+  },
 ) {
   mkdirSync(topicDir(dir, topic), { recursive: true });
   const clean = Object.fromEntries(Object.entries(m).filter(([, v]) => v !== null && v !== undefined));
@@ -599,7 +679,7 @@ export function writeMark(
 }
 
 /** The topic's state file, or null. */
-export function readState(/** @type {string} */ dir, /** @type {string} */ topic) {
+export function readState(dir: string, topic: string) {
   try {
     return JSON.parse(readFileSync(join(topicDir(dir, topic), "state.json"), "utf8"));
   } catch {
@@ -609,14 +689,13 @@ export function readState(/** @type {string} */ dir, /** @type {string} */ topic
 
 /** The state after a reading: its time, the reset, each pending action and since when. Pure. */
 export function nextState(
-  /** @type {any} */ prev,
-  /** @type {ReturnType<typeof decide>} */ d,
-  /** @type {number} */ now,
-  /** @type {number | null} */ clockFrom,
+  prev: any,
+  d: ReturnType<typeof decide>,
+  now: number,
+  clockFrom: number | null,
   { raise = false } = {},
 ) {
-  /** @type {Record<string, { action: string, since: string }>} */
-  const actions = {};
+  const actions: Record<string, { action: string; since: string }> = {};
   for (const w of d.workers) {
     if (w.action === "none") continue;
     const before = prev?.actions?.[w.n];
@@ -624,8 +703,7 @@ export function nextState(
   }
   let findings = Array.isArray(prev?.findings) ? prev.findings : [];
   if (raise && d.finding && !d.finding.raised) findings = [...findings, d.finding.key].slice(-20);
-  /** @type {Record<string, string>} */
-  const handoffs = { ...(prev?.handoffs ?? {}) };
+  const handoffs: Record<string, string> = { ...(prev?.handoffs ?? {}) };
   if (raise)
     for (const w of d.workers)
       if (w.action === "handoff" && "handoffAt" in w && w.handoffAt) handoffs[w.n] = String(w.handoffAt);
@@ -638,7 +716,7 @@ export function nextState(
   };
 }
 
-function writeState(/** @type {string} */ dir, /** @type {string} */ topic, /** @type {any} */ state) {
+function writeState(dir: string, topic: string, state: any) {
   try {
     mkdirSync(topicDir(dir, topic), { recursive: true });
     const file = join(topicDir(dir, topic), "state.json");
@@ -651,7 +729,7 @@ function writeState(/** @type {string} */ dir, /** @type {string} */ topic, /** 
 }
 
 /** macOS's last wake (sysctl kern.waketime), or null; RISA_WATCH_WAKE=off: none. */
-function wakeTime(/** @type {NodeJS.ProcessEnv} */ env) {
+function wakeTime(env: NodeJS.ProcessEnv) {
   if (env.RISA_WATCH_WAKE === "off") return null;
   try {
     const out = execFileSync("sysctl", ["-n", "kern.waketime"], {
@@ -666,7 +744,7 @@ function wakeTime(/** @type {NodeJS.ProcessEnv} */ env) {
 }
 
 /** Whether a worktree has a merge under way. */
-function mergingIn(/** @type {string} */ dir) {
+function mergingIn(dir: string) {
   try {
     execFileSync("git", ["-C", dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"], { stdio: "ignore" });
     return true;
@@ -676,7 +754,7 @@ function mergingIn(/** @type {string} */ dir) {
 }
 
 /** Whether HEAD is already in the topic's PRD branch (read in DIR); false on any error. */
-function mergedInto(/** @type {string} */ dir, /** @type {string} */ head, /** @type {string} */ topic) {
+function mergedInto(dir: string, head: string, topic: string) {
   try {
     execFileSync(
       "git",
@@ -696,14 +774,10 @@ function mergedInto(/** @type {string} */ dir, /** @type {string} */ head, /** @
  * the reading the slice budget shares), by number, and the
  * slices whose merge git couldn't read, each with git's error and counted not merged
  * (RISA-2796): the watch says so rather than reading a failure as "not merged".
- * @param {{ n: string, name: string, dir: string }[]} slices
- * @param {string} topic
  */
-export function readBranchesMerged(slices, topic) {
-  /** @type {Record<string, boolean>} */
-  const merged = {};
-  /** @type {{ slice: string, error: string }[]} */
-  const unread = [];
+export function readBranchesMerged(slices: { n: string; name: string; dir: string }[], topic: string) {
+  const merged: Record<string, boolean> = {};
+  const unread: { slice: string; error: string }[] = [];
   for (const s of slices) {
     const r = readBranchMerged(s.dir, branchKinds().branch("prd", topic));
     merged[s.n] = r.merged;
@@ -721,9 +795,9 @@ export function readBranchesMerged(slices, topic) {
  * merge below its fork, not its own (RISA-2666). Reads the newest 200 of each. Null with no
  * branch or reflog, and on any error.
  */
-export function sliceMergedAt(/** @type {string} */ dir, /** @type {string} */ topic) {
+export function sliceMergedAt(dir: string, topic: string) {
   try {
-    const git = (/** @type {string[]} */ args) =>
+    const git = (args: string[]) =>
       execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const ref = git(["symbolic-ref", "-q", "HEAD"]).trim();
     const fork = git(["log", "-g", "--format=%H", ref]).trim().split("\n").pop();
@@ -758,8 +832,8 @@ export function sliceMergedAt(/** @type {string} */ dir, /** @type {string} */ t
  * `*-checked` marker in its git dir, which `check` writes on a pass), each null when
  * unreadable (RISA-2557).
  */
-export function checkedHeadOf(/** @type {string} */ dir) {
-  const git = (/** @type {string[]} */ args) => {
+export function checkedHeadOf(dir: string) {
+  const git = (args: string[]) => {
     try {
       return execFileSync("git", ["-C", dir, ...args], {
         encoding: "utf8",
@@ -783,16 +857,24 @@ export function checkedHeadOf(/** @type {string} */ dir) {
 
 /**
  * One reading: gather, decide, write the state. Never throws on a failed write.
- * @param {{ topic: string, env: NodeJS.ProcessEnv, now?: number, raise?: boolean }} opts
  */
-export function reading({ topic, env, now = Date.now(), raise = false }) {
+export function reading({
+  topic,
+  env,
+  now = Date.now(),
+  raise = false,
+}: {
+  topic: string;
+  env: NodeJS.ProcessEnv;
+  now?: number;
+  raise?: boolean;
+}) {
   const settings = settingsFrom(env);
   const sessionsDir = env.RISA_SESSIONS_DIR ?? "";
   const loops = dirname(sessionsDir);
   const watchDir = env.RISA_WATCH_DIR || join(loops, ".watch");
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
-  /** @type {Map<number, string>} */
-  const live = new Map();
+  const live: Map<number, string> = new Map();
   const records = readRecords(sessionsDir).map(({ name, record }) => ({
     name,
     record,
@@ -814,27 +896,20 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
   } catch {
     /* no plan: no _Status_ states */
   }
-  /** @type {any[]} */
-  let asks = [];
+  let asks: any[] = [];
   try {
     asks = listAsks(asksDir).filter((a) => a.topic === topic && awaitsAnswer(a));
   } catch {
     /* unreadable asks: none known */
   }
-  /** @type {Record<string, boolean>} */
-  const merging = {};
+  const merging: Record<string, boolean> = {};
   for (const f of facts)
     if (f.branch.startsWith(branchKinds().branch("slice", topic, ""))) merging[f.name] = mergingIn(f.dir);
-  /** @type {Record<string, any>} */
-  const handoffs = {};
-  /** @type {Record<string, boolean>} */
-  const handoffsMerged = {};
-  /** @type {{ n: string, name: string, dir: string }[]} */
-  const slices = [];
-  /** @type {Record<string, string>} */
-  const mergedAt = {};
-  /** @type {Record<string, { head: string | null, checked: string | null }>} */
-  const checks = {};
+  const handoffs: Record<string, any> = {};
+  const handoffsMerged: Record<string, boolean> = {};
+  const slices: { n: string; name: string; dir: string }[] = [];
+  const mergedAt: Record<string, string> = {};
+  const checks: Record<string, { head: string | null; checked: string | null }> = {};
   for (const f of facts) {
     const n = f.branch.startsWith(branchKinds().branch("slice", topic, ""))
       ? /-(\d+)$/.exec(f.name)?.[1]
@@ -852,9 +927,22 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     if (n) checks[n] = checkedHeadOf(f.dir);
   }
   const { merged: branchesMerged, unread } = readBranchesMerged(slices, topic);
+  // A headless slice's oldest unread message (RISA-3078), from its record's own mailbox: live
+  // or ended (RISA-3016; watchFacts reads it only for a headless one).
+  const unreadMail: Record<string, string> = {};
+  for (const s of slices) {
+    const rec = records.find((r) => r.name === `slice-${s.name}`);
+    if (!rec) continue;
+    const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
+    // A missing mailbox lists none (messages.mjs); any other failure fails the reading (rule 7).
+    const oldest = listMessages(sessionMailbox(dirname(loops), rec.name, env), { now }).find(
+      (m: any) => !isShownTo(m, who),
+    );
+    if (oldest?.sentAt) unreadMail[s.n] = oldest.sentAt;
+  }
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
-  let jobs = /** @type {ReturnType<typeof liveJobs>} */ ([]);
+  let jobs: ReturnType<typeof liveJobs> = [];
   try {
     jobs = liveJobs(readJobRecords(env.RISA_JOBS_DIR || join(loops, ".jobs")), runnerAlive);
   } catch {
@@ -872,12 +960,13 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
     mergedAt,
     jobs,
     checks,
+    unread: unreadMail,
   });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),
     flakeLog: "",
-  });
+  } as Parameters<typeof readData>[0]);
   const prev = readState(watchDir, topic);
   const { clockFrom, gapSeconds } = readingClock(prev, now, settings.sleepGapSec, wakeTime(env));
   const d = decide({
@@ -911,7 +1000,7 @@ export function reading({ topic, env, now = Date.now(), raise = false }) {
 }
 
 /** The reading as text. */
-export function formatReading(/** @type {ReturnType<typeof reading>} */ r) {
+export function formatReading(r: ReturnType<typeof reading>) {
   const lines = [`WATCH ${r.topic} (state, action, why)`];
   if (r.gapSeconds !== null) lines.push(`clocks reset: ${ago(r.gapSeconds * 1000)} since the last reading`);
   if (!r.workers.length) lines.push("no slice worktree");
@@ -924,7 +1013,7 @@ export function formatReading(/** @type {ReturnType<typeof reading>} */ r) {
   return `${lines.join("\n")}\n`;
 }
 
-function usage(/** @type {string} */ why) {
+function usage(why: string) {
   console.error(`watch: ${why}
 usage: ${toolCmd.prd} watch [<topic>] [--json] [--wait [--timeout <s>]]
        ${toolCmd.prd} watch [<topic>] --mark <slice> nudged|replied|restarted|left|asked [--until <ISO|+30m>] [--ask <id>] [--note <text>]
@@ -932,18 +1021,15 @@ usage: ${toolCmd.prd} watch [<topic>] [--json] [--wait [--timeout <s>]]
   process.exit(2);
 }
 
-async function main(/** @type {string[]} */ argv) {
+async function main(argv: string[]) {
   const [topic, ...rest] = argv;
   if (!topic || topic.startsWith("-")) usage("name a topic");
   let json = false;
   let wait = false;
   let timeout = 14_400;
-  /** @type {string[] | null} */
-  let mark = null;
-  /** @type {string | null} */
-  let handoff = null;
-  /** @type {Record<string, string>} */
-  const opt = {};
+  let mark: string[] | null = null;
+  let handoff: string | null = null;
+  const opt: Record<string, string> = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--json") json = true;

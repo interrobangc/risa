@@ -174,6 +174,24 @@ describe("messages", () => {
     });
   });
 
+  it("--held --json lists each held report's sender, age, holder and hand-over time, [] with none held", () => {
+    const s = setup();
+    s.send("the release tag moved to v2");
+    s.send(REPORT);
+    withLive(s, () => {
+      const rows = JSON.parse(cli(s, ["--held", "--json"]).stdout);
+      expect(rows.map((r) => r.id)).toEqual(["m2"]);
+      const [r] = rows;
+      expect(r.from).toEqual(from);
+      expect(r.holder).toBe("tender");
+      expect(r.ageSec).toBeGreaterThanOrEqual(0);
+      expect(r.ageSec).toBeLessThan(REPORT_MIN * 60);
+      expect(Date.parse(r.handOverAt) - Date.parse(r.sentAt)).toBe(REPORT_MIN * 60_000);
+      expect(s.delivered()).toEqual([]);
+    });
+    expect(JSON.parse(cli(s, ["--held", "--json"]).stdout)).toEqual([]);
+  });
+
   it("--done marks a held report done", () => {
     const s = setup();
     s.send(REPORT);

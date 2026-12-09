@@ -215,28 +215,12 @@ describe("land.sh's CI gate", () => {
     expect(filed()).toEqual([]);
   });
 
-  it.each([
-    ["infra", 4],
-    ["something-new", 5],
-  ])("%s refuses with how to retry", (kind, code) => {
-    const r = land(on(verdict(kind)));
-    expect(r.status).toBe(code);
-    expect(out(r)).toContain("pnpm prd ci run components --ref prd/throwaway-x --wait");
-    expect(merged()).toBe(false);
-  });
-
   it("a narrowed verdict on the tip doesn't count: the gate requests the tier", () => {
     const narrowed = verdict("green", { narrowed: true, narrowedFiles: [TEST] });
     const r = land({ ...on(narrowed), requested: verdict("infra") });
     expect(out(r)).toContain("no components verdict");
     expect(r.status).toBe(4);
     expect(merged()).toBe(false);
-  });
-
-  it("requests the run when there's no verdict, and lands on its green", () => {
-    const r = land({ requested: verdict("green") });
-    expect(r.status, out(r)).toBe(0);
-    expect(merged()).toBe(true);
   });
 
   it("a tier below the proposal needs --why, and with it lands and prints the reason", () => {

@@ -34,6 +34,7 @@
     "loops/codex-review.fixtures",
     "ci/verdict.fixtures"
   ],
+  "strictContexts": ["asks", "checks", "config", "cost", "fleet", "prompts", "shared"],
   "checkJsSkip": [
     "backlog/backlog-move.mjs",
     "backlog/backlog.mjs",
@@ -82,7 +83,6 @@
     "loops/messages.mjs",
     "loops/metrics.mjs",
     "loops/notices.mjs",
-    "loops/open-session.mjs",
     "loops/run-group.mjs",
     "loops/run-log.mjs",
     "loops/service-landed.mjs",
@@ -97,7 +97,6 @@
     "loops/test-progress.mjs",
     "loops/test-temp.mjs",
     "loops/usage.mjs",
-    "loops/watch.mjs",
     "release/ship.mjs"
   ]
 }

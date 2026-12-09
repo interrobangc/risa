@@ -188,7 +188,7 @@ export const routes: Route[] = [
   }),
   script("open", "sessions", "loops/open-session.sh", { help: "self", gone: true }),
   script("end", "sessions", "loops/end-session.sh", { gone: true }),
-  node("bye", "sessions", "loops/bye.mjs", { help: "self", gone: true }),
+  node("bye", "sessions", "loops/sessions/bye.ts", { help: "self", gone: true }),
   script("rotate", "sessions", "loops/rotate.sh", { help: "self" }),
   node("context", "sessions", "loops/context.mjs"),
   node("session", "sessions", "loops/sessions/session-requests.ts", {

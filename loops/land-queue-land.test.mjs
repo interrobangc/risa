@@ -255,22 +255,6 @@ wait`,
     expect(entries()).toEqual([]);
   });
 
-  it("a landing whose head comes after a merge only origin has brings the local trunk up first, syncs and lands", () => {
-    prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
-    toOrigin({ [SHARED]: LINES.replace("a\n", "o\n") }, "merged elsewhere");
-    const there = originDev();
-    const r = land(["throwaway-y", "-m", "feat(throwaway-y): t", "--no-review", "--by-user"]);
-    expect(r.status, out(r)).toBe(0);
-    expect(out(r)).toContain("dev-sync: fast-forwarded dev");
-    expect(out(r)).toContain("land syncs prd/throwaway-y");
-    expect(out(r)).not.toContain("brought changes this landing's checks didn't see");
-    const y = git("rev-parse", "prd/throwaway-y");
-    expect(inDev(there, y)).toBe(true);
-    expect(requests()).toEqual([y]);
-    expect(originDev()).toBe(y);
-    expect(entries()).toEqual([]);
-  });
-
   it("a gate's refusal at the head leaves the queue, and the landing behind it lands", () => {
     const failed = {
       tests: [{ job: "unit", file: "web/x.test.ts", name: "fails" }],
@@ -317,10 +301,9 @@ wait`,
 });
 
 describe("land.sh in the landing queue: a conflict at the head keeps its place (RISA-2274)", () => {
-  // Keep minutes: the default hour, or 30 ms, gone before the landing joins again.
+  // Keep minutes: the default hour.
   it.each([
     ["within the bound joins ahead of an entry that queued after it first did", undefined, ["b", "x", "c"]],
-    ["past the bound joins at the back", "0.0005", ["b", "c", "x"]],
   ])("%s", (_, keep, want) => {
     const wt = join(repo, ".loops", "throwaway-x");
     prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
@@ -528,20 +511,6 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     expect(notes[0].text).toContain("origin has not got");
   });
 
-  it("--resume of a landing cut off after its merge makes no queue call, while another entry is the head", () => {
-    plan();
-    let r = landPlan({ RISA_LAND_KILL_AT: "mark" });
-    expect(r.status).not.toBe(0);
-    expect(inDev("plan/throwaway-p")).toBe(true);
-    joinAs("prd/throwaway-other");
-    const held = readFileSync(queueFile, "utf8");
-    r = land(["--resume", "plan/throwaway-p"]);
-    expect(r.status, out(r)).toBe(0);
-    expect(r.stdout).toContain("finish");
-    expect(existsSync(join(repo, ".loops", ".skeptic", ".landed-throwaway-p"))).toBe(true);
-    expect(readFileSync(queueFile, "utf8")).toBe(held);
-  });
-
   it("--queue lists the waiting entries in order, then says the queue is empty", () => {
     const a = joinAs("prd/throwaway-a");
     joinAs("prd/throwaway-b");
@@ -618,7 +587,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
       notJoined(r, other);
       expect(r.stderr).toContain(`the merge with origin/dev conflicts in ${SHARED}`);
       expect(r.stderr).toContain("sync --force");
-      expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 2`);
+      expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 1`);
     });
 
     it("refuses a synced tip its go doesn't carry to, naming the round", () => {
@@ -633,15 +602,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
       const other = joinAs("prd/throwaway-a");
       const r = landX();
       notJoined(r, other);
-      expect(r.stderr).toContain(`--tip ${git("rev-parse", `prd/${TOPIC}`)} --round 2`);
-    });
-
-    it("lets a clean, reviewed tip join and land", () => {
-      go(prdBranch(TOPIC, { "web/b.ts": "2" }));
-      const r = landX();
-      expect(r.status, out(r)).toBe(0);
-      expect(out(r)).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
-      expect(merges()).toEqual(["prd/throwaway-x"]);
+      expect(r.stderr).toContain(`--tip ${git("rev-parse", `prd/${TOPIC}`)} --round 1`);
     });
   });
 

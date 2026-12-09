@@ -96,7 +96,7 @@
 //                                     and `handedAt`), held for it RISA_COORDINATOR_MIN (15)
 //                                     minutes (asks.mjs heldFor), and puts one message in the
 //                                     project's own mailbox opening "The tender: ": the id, its
-//                                     session and question, `answer <id> "<option>"`, `asks
+//                                     session and question, `answer <id> "<option>" --settled`, `asks
 //                                     --to-user <id>` and when it reaches the user by itself.
 //                                     One line either way. No coordinator live: exit 1, nothing
 //                                     changed, naming `asks --to-user <id>`
@@ -106,7 +106,9 @@
 //                                     it started (one held for the tender or the coordinator counts
 //                                     once it no longer is), or whose relay turned overdue; never
 //                                     on a timer
-//   answer <id> <option number or text…>   (refused on a defaulted ask)
+//   answer <id> <option number or text…> [--settled]   (refused on a defaulted ask); --settled:
+//                                     a triager settles it (`settled: true`, listed as decided for
+//                                     you), refused on a question marked as needing the user
 //
 // The directory is RISA_ASKS_DIR (prd.sh sets the main checkout's
 // .loops/.asks). `ask` takes --session <name> (default RISA_SESSION, else
@@ -891,7 +893,7 @@ function handOverText(a, until, max) {
   const text = (/** @type {string} */ question) =>
     `The tender: I hand you ${a.id} (${a.topic}${a.session ? `, from ${a.session}` : ""}): ${question}` +
     (a.options.length ? ` Options: ${a.options.map((o, i) => `${i + 1}. ${o}`).join("; ")}.` : "") +
-    ` Answer it with ${toolCmd.prd} answer ${a.id} "<option>", or pass it to the user with ${toolCmd.prd} asks --to-user ${a.id}.` +
+    ` Answer it with ${toolCmd.prd} answer ${a.id} "<option>" --settled, or pass it to the user with ${toolCmd.prd} asks --to-user ${a.id}.` +
     ` Left alone, it reaches the user by itself at ${clock(until)}.`;
   const room = max - text("").length;
   const full = text(shorten(a.text, Math.max(40, room)));
@@ -943,11 +945,17 @@ async function move(dir) {
   for (const x of r.restart) console.log(x.line);
 }
 
+/**
+ * `answer <id> <option…> [--settled]`: --settled is a triager's settle (asks.mjs answerAsk's
+ * `settled`), refused on a question marked as needing the user.
+ * @param {string[]} argv
+ */
 function answer(argv) {
-  const [id, ...words] = argv;
-  if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text>`);
-  const a = answerAsk(dirOf(), id, words.join(" "), { now: nowOf() });
-  console.log(`${a.id} answered: ${a.answer}`);
+  const settled = argv.includes("--settled");
+  const [id, ...words] = argv.filter((w) => w !== "--settled");
+  if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
+  const a = answerAsk(dirOf(), id, words.join(" "), { now: nowOf(), ...(settled ? { settled } : {}) });
+  console.log(`${a.id} ${settled ? "settled" : "answered"}: ${a.answer}`);
 }
 
 const [cmd, ...argv] = process.argv.slice(2);

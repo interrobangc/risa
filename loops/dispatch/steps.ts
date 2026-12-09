@@ -270,7 +270,7 @@ const readJson = (file: string) => {
   }
 };
 
-/** A topic's watch marks (watch.mjs's marks.jsonl): { slice, at } lines; a bad line is skipped. */
+/** A topic's watch marks (sessions/watch.ts's marks.jsonl): { slice, at } lines; a bad line is skipped. */
 function watchMarks(file: string) {
   const out: { slice: string; at: string }[] = [];
   let text;

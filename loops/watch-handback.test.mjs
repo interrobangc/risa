@@ -304,7 +304,7 @@ function fixture(base = false, /** @type {"" | "remerged" | "stacked"} */ shape 
     RISA_WATCH_WAKE: "off",
   };
   const watch = (/** @type {string[]} */ ...args) =>
-    spawnSync("node", [join(HERE, "watch.mjs"), "T", ...args], { encoding: "utf8", env });
+    spawnSync("node", [join(HERE, "sessions", "watch.ts"), "T", ...args], { encoding: "utf8", env });
   return { main, tree, head, stop, watch };
 }
 

@@ -90,6 +90,34 @@ describe("the loader", () => {
     expect(cli(["get", "paths.promptGolden"], { RISA_CONFIG: file }).status).toBe(1);
   });
 
+  it("tells an ignored key only for the command's own config, never another fleet project's (RISA-3088)", () => {
+    const fleet = join(tmp, "fleet-3088");
+    const own = join(fleet, "sample-app", CONFIG_NAME);
+    const other = join(fleet, "sample-peer", CONFIG_NAME);
+    mkdirSync(dirname(own), { recursive: true });
+    mkdirSync(dirname(other), { recursive: true });
+    writeFileSync(own, JSON.stringify(changed(() => {})));
+    writeFileSync(other, JSON.stringify(changed((c) => (c.paths.promptGolden = "tools/prompt-golden.txt"))));
+    const load = (config, path) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config.mjs"))});
+           loadConfig(${path ? `{ path: ${JSON.stringify(path)} }` : ""});`,
+        ],
+        { encoding: "utf8", env: env({ RISA_CONFIG: config }) },
+      );
+    const peer = load(own, other);
+    expect(peer.status).toBe(0);
+    expect(peer.stderr).toBe("");
+    const self = load(other);
+    expect(self.status).toBe(0);
+    expect(self.stderr).toContain(`${other}: paths.promptGolden is ignored`);
+    expect(load(other, other).stderr).toContain("paths.promptGolden");
+  });
+
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
     expect(configPath({})).toBe(join(ROOT, CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
