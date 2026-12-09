@@ -246,7 +246,7 @@ describe("the CLI", () => {
     expect(r.code).toBe(0);
     expect(r.out.split("\n")).toEqual([
       "warn",
-      "Time gate unit: 6m30s (390 s); aim 5m00s, cutoff 6m00s: WARN, 30 s past the cutoff, not armed.",
+      "Time gate unit: 6m30s (390 s); aim 5m00s, cutoff 6m00s: WARN, 30 s past the cutoff.",
       "  slowest files:",
       "     200 s  lib/land.test.ts",
       "",
