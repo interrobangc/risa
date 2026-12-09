@@ -24,6 +24,27 @@ describe("killRefusal", () => {
     expect(refused.filter((c) => killRefusal(c) === null)).toEqual([]);
   });
 
+  it("refuses kill fed by a variable or loop a finder fills, and passes a pid, $! or a pid file (RISA-2927)", () => {
+    const refused = [
+      "for p in $(pgrep x); do kill $p; done",
+      "pids=$(pgrep x); kill $pids",
+      "pgrep x | while read p; do kill $p; done",
+      "ps aux | grep x | awk '{print $2}' | while read p; do kill -9 \"$p\"; done",
+      "pid=`pidof node` && kill ${pid}",
+      "while read p; do kill $p; done < <(pgrep -f x)",
+    ];
+    const passed = [
+      "kill 1234",
+      "sleep 9 & kill $!",
+      "kill $(cat x.pid)",
+      "pids=$(pgrep x); echo $pids",
+      "for p in $(pgrep x); do echo $p; done",
+      "pids=$(pgrep x); kill $!",
+    ];
+    expect(refused.filter((c) => killRefusal(c) === null)).toEqual([]);
+    expect(passed.filter((c) => killRefusal(c) !== null)).toEqual([]);
+  });
+
   it("passes a heredoc body that names pkill or killall", () => {
     const passed = [
       "cat > notes.md <<'EOF'\nkillall node is now refused\nEOF",

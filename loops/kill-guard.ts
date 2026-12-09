@@ -1,8 +1,9 @@
 // kill-guard.ts: the Bash commands a recorded session may not run because they kill by
 // pattern (RISA-2850). macOS pkill reads every word after the pattern as another pattern,
 // so `pkill -f "<x>" -n -U 501` matched every session on the machine. Refused: `pkill` or
-// `killall` as a command word, and `kill` fed by `pgrep` or `ps` (through `$(…)`,
-// backticks or `| xargs kill`). A heredoc body is data and is skipped. Plain `pgrep` and `kill <pid>` pass. The context hook
+// `killall` as a command word, and `kill` fed by `pgrep`, `pidof` or `ps` (through `$(…)`,
+// backticks or `| xargs kill`), or by a variable or loop one of them fills in the same
+// command line (`pids=$(pgrep x); kill $pids`, `for`/`while read` loops; RISA-2927). A heredoc body is data and is skipped. Plain `pgrep` and `kill <pid>` pass. The context hook
 // (context.mjs runHook) runs it as its own process on each PreToolUse Bash call and denies
 // what it refuses: no module a project runs from node_modules may reach a .ts file.
 //
@@ -20,7 +21,11 @@ interface Stage {
 /** The commands that kill by pattern, refused wherever they stand. */
 const BY_PATTERN = new Set(["pkill", "killall"]);
 /** The commands whose output names processes by a match. */
-const FINDERS = new Set(["pgrep", "ps"]);
+const FINDERS = new Set(["pgrep", "pidof", "ps"]);
+/** The commands that read a finder's output into a variable or a loop's variable. */
+const READERS = new Set(["read", "mapfile", "readarray", "for", "select", "done"]);
+/** Shell keywords before a stage's command word (`do kill $p`, `while read p`). */
+const KEYWORDS = new Set(["{", "}", "!", "do", "then", "else", "elif", "if", "while", "until"]);
 /** The shells whose `-c` text is a command of its own. */
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 /** Words that run the command after them (their own flags skipped). */
@@ -199,11 +204,7 @@ function commandWords(stage: Stage): string[] {
   const out: string[] = [];
   let i = 0;
   const words = stage.words;
-  while (
-    i < words.length &&
-    (words[i] === "{" || words[i] === "}" || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))
-  )
-    i++;
+  while (i < words.length && (KEYWORDS.has(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))) i++;
   while (i < words.length) {
     const name = base(words[i]);
     out.push(name);
@@ -237,9 +238,32 @@ function finds(command: string, depth: number): boolean {
   );
 }
 
+/** Whether a stage in PIPELINES fills a variable or a loop from a finder: an assignment or reader fed by one, or a reader piped from one. */
+function fillsFromFinder(pipelines: Stage[][], depth: number): boolean {
+  return pipelines.some((pipeline) =>
+    pipeline.some((stage, index) => {
+      const first = commandWords(stage)[0] ?? "";
+      const assigns = stage.words.some(
+        (w) => /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/.test(w) && w.includes(PLACEHOLDER),
+      );
+      if ((assigns || READERS.has(first)) && stage.subs.some((s) => finds(s, depth + 1))) return true;
+      return (
+        READERS.has(first) &&
+        pipeline.slice(0, index).some((s) => commandWords(s).some((n) => FINDERS.has(n)))
+      );
+    }),
+  );
+}
+
+/** Whether a kill's WORDS name a pid by a variable (`$p`, `${pids[@]}`), not `$!` or `$$`. */
+const killsByVariable = (words: string[]) =>
+  words.some((w) => /\$(\{?[A-Za-z_0-9@*#]|\{!)/.test(w.replace(/\$[!$]/g, "")));
+
 function refusal(command: string, depth: number): string | null {
   if (depth > 8) return null;
-  for (const pipeline of parse(command)) {
+  const pipelines = parse(command);
+  const filled = fillsFromFinder(pipelines, depth);
+  for (const pipeline of pipelines) {
     for (const [index, stage] of pipeline.entries()) {
       const names = commandWords(stage);
       const pattern = names.find((n) => BY_PATTERN.has(n));
@@ -248,6 +272,7 @@ function refusal(command: string, depth: number): string | null {
       if (names.includes("kill")) {
         const fed =
           stage.subs.some((s) => finds(s, depth + 1)) ||
+          (filled && killsByVariable(stage.words.slice(stage.words.indexOf("kill") + 1))) ||
           (names[0] === "xargs" &&
             pipeline.slice(0, index).some((s) => commandWords(s).some((n) => FINDERS.has(n))));
         if (fed)
