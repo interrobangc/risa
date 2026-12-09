@@ -119,7 +119,8 @@
 // `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
 // hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728). A
 // wait by a named session stops once that session has ended (waitedSessionLive: its
-// record gone, ended, replaced or its pid gone; or no record at its start, RISA-2824),
+// record gone, ended, replaced or its pid gone; or no record at its start, RISA-2824, unless
+// its own headless launch is still in flight: it waits for that record, RISA-3063),
 // printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
 // polls on nor takes mail (RISA-2744); a record
 // it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803).
@@ -170,6 +171,7 @@ import {
   SESSION_NAME_RULE,
   isLive,
   isSessionName,
+  launchInFlight,
   processOf,
   processProbe,
   readRecord,
@@ -185,6 +187,13 @@ export const WAIT_ENDED_EXIT = 3;
 export const POLL_MS = 1000;
 /** --wait's fallback read, in ms, while the mailbox folder is watched. */
 export const WATCH_POLL_MS = 15_000;
+
+/**
+ * The most passes a named wait with no record goes on for while its own headless launch is in
+ * flight (waitedSessionLive, RISA-3063): a bound on its signal, never a sleep. The launch's
+ * end bounds it first: its wrapper writes the record, or exits, within the row wait.
+ */
+export const PENDING_PASSES = 40;
 
 /**
  * @typedef {{ name: string, configName?: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
@@ -1507,19 +1516,31 @@ export function namelessTest(name) {
  * `started`, the record's own as first read (at the wait's start, else the first pass whose
  * read succeeds), so a caller with no `started` still stops with its session (RISA-2788);
  * a caller with a name but no record at that read is refused: the wait ends at once, so it
- * never adopts a same-named record made later (RISA-2824). Only a record missing, ended,
+ * never adopts a same-named record made later (RISA-2824). Except a headless session's own
+ * first wait, which may start before session.sh writes its record (RISA-3063): while its
+ * launch is in flight (sessions.mjs launchInFlight: the start claim live and the launch's
+ * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
+ * PENDING_PASSES passes, and adopts only the record with that launchId; a launch gone
+ * without it, another record, or the passes spent end it. Only a record missing, ended,
  * replaced or whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
  * @param {{ session: string, started?: string | null } | null} who
- * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void }} [deps]
+ * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void,
+ *   inFlight?: (sessions: string, name: string, launchId: string) => boolean }} [deps]
  * @returns {(() => boolean) | null}
  */
 export function waitedSessionLive(main, env, who, deps = {}) {
   if (!who?.session) return null;
-  const { read = readRecordStrict, probe = processProbe, warn = (l) => console.error(l) } = deps;
+  const {
+    read = readRecordStrict,
+    probe = processProbe,
+    warn = (l) => console.error(l),
+    inFlight = launchInFlight,
+  } = deps;
   const sessions = sessionsDirOf(main, env);
+  const launchId = env.RISA_SESSION_ID || "";
   const said = new Set();
   const note = (/** @type {string} */ cause) => {
     if (said.has(cause)) return;
@@ -1537,22 +1558,46 @@ export function waitedSessionLive(main, env, who, deps = {}) {
   };
   // The record the wait is for, by its `started` (null: a record with none), fixed by the
   // first read that succeeds: no record then is no session to wait for, and the wait ends
-  // at once, never adopting a same-named record made later (RISA-2824).
+  // at once, never adopting a same-named record made later (RISA-2824). Unless the wait's
+  // own headless launch is in flight (RISA-3063): then only the record with its launchId is
+  // adopted, the launch gone without one ends it, and so do PENDING_PASSES passes without.
   /** @type {string | null | undefined} */
   let started = who.started || undefined;
   let none = false;
+  let pending = false;
+  let passes = 0;
+  const ours = (/** @type {any} */ record) => !!launchId && record?.launchId === launchId;
+  /** Fixes `started` from GOT where it isn't yet; returns the record now read, or null. */
   const fix = (/** @type {{ record: any } | null} */ got) => {
-    if (!got || started !== undefined) return;
-    if (got.record) started = got.record.started ?? null;
-    else none = true;
+    if (!got) return null;
+    if (started !== undefined) return got.record;
+    if (got.record) {
+      if (pending && !ours(got.record)) none = true;
+      else started = got.record.started ?? null;
+      return got.record;
+    }
+    if (launchId && inFlight(sessions, who.session, launchId) && passes++ < PENDING_PASSES) {
+      pending = true;
+      return null;
+    }
+    // Its launch may have written the record and dropped its claim since the read above.
+    const again = launchId ? readIt() : null;
+    if (again?.record && ours(again.record)) {
+      started = again.record.started ?? null;
+      return again.record;
+    }
+    none = true;
+    return null;
   };
   if (started === undefined) fix(readIt());
   return () => {
     if (none) return false;
     const got = readIt();
     if (!got) return true;
-    fix(got);
-    const { record } = got;
+    const record = fix(got);
+    if (none) return false;
+    // Its own launch still in flight: no record yet to read (RISA-3063).
+    if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
     const now = Date.now();
