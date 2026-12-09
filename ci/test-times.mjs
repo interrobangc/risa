@@ -14,6 +14,9 @@
 //       --filesOnly --json`), lowers each tier's ceiling to its total plus TIER_MARGIN
 //       (never raises it; a tier with none starts there), prints each tier's total and
 //       ceiling, and warns on a tier over its ceiling as on a file over the ceiling.
+//       Either way the per-file ceiling is lowered to the slowest file's seconds plus
+//       TIER_MARGIN (never raised) and written with the table; with --check nothing is
+//       written and `per-file ceiling: <old> → <new> s` says what would be set.
 //   node ci/test-times.mjs walls --runs <n> [--since <sha>]
 //       the `test` job's wall seconds (the earliest shard start to the latest shard end)
 //       of the last n completed CI runs, any ref, whose test jobs all ran to success or
@@ -179,6 +182,17 @@ export function ratchet(/** @type {Table} */ table, /** @type {Record<string, nu
     }
   }
   return { ...table, tiers };
+}
+
+/**
+ * TABLE with its per-file ceiling lowered to the slowest file's seconds plus TIER_MARGIN,
+ * rounded up, never raised; a table without files is left as it was.
+ * @returns {Table}
+ */
+export function ratchetCeiling(/** @type {Table} */ table) {
+  const seconds = Object.values(table.files);
+  if (seconds.length === 0) return table;
+  return { ...table, ceiling: Math.min(table.ceiling, Math.ceil(Math.max(...seconds) * (1 + TIER_MARGIN))) };
 }
 
 /**
@@ -386,16 +400,24 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
     times = runTimes(deps, id);
   }
   const merged = mergeTimes(table, times, (p) => existsSync(join(deps.root, p)));
-  if (!merged.tiers) {
-    if (!argv.includes("--check")) writeFileSync(tablePath, `${JSON.stringify(merged, null, 2)}\n`);
-    return report(merged, deps.log);
-  }
+  const check = argv.includes("--check");
+  /** Writes NEXT (not with --check) and reports it, naming a per-file ceiling that changes (or would). */
+  const finish = (
+    /** @type {Table} */ next,
+    /** @type {Record<string, number>} */ totals = {},
+    /** @type {Breach[]} */ breaches = [],
+  ) => {
+    if (!check) writeFileSync(tablePath, `${JSON.stringify(next, null, 2)}\n`);
+    const code = report(next, deps.log, totals, breaches);
+    if (check || next.ceiling !== table.ceiling)
+      deps.log(`per-file ceiling: ${table.ceiling} → ${next.ceiling} s`);
+    return code;
+  };
+  if (!merged.tiers) return finish(ratchetCeiling(merged));
   const map = readTierMap(deps);
   const totals = tierTotals(merged.files, map);
   const breaches = tierBreaches(table, map, merged.files);
-  const next = ratchet(merged, totals);
-  if (!argv.includes("--check")) writeFileSync(tablePath, `${JSON.stringify(next, null, 2)}\n`);
-  return report(next, deps.log, totals, breaches);
+  return finish(ratchetCeiling(ratchet(merged, totals)), totals, breaches);
 }
 
 function walls(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
