@@ -1,8 +1,9 @@
 // The hub form of the asks store (fleet-state-3 slice 3): asks folders marked `.on-hub`
-// (asks-store.mjs ON_HUB) on one `pglite:` hub, reached through hubCall's child (RISA_HUB_URL),
-// the store and the asks module's exports called in process; the working directory and a
-// dead hub in child processes. Each hub call is a child opening the folder, so the cases are
-// few and share their asks. All projects, machines and asks are fictional.
+// (asks-store.mjs ON_HUB) on one hub (freshHub: a test Postgres database or a `pglite:`
+// folder), reached through hubCall's child (RISA_HUB_URL), the store and the asks module's
+// exports called in process; the working directory and a dead hub in child processes. Each
+// hub call is a child process, so the cases are few and share their asks. All projects, machines and asks are fictional.
+import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -55,15 +56,46 @@ const root = realpathSync(tempDir("asks-hub-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 let hub = "";
 
-beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
+let dropHub = async () => {};
+/**
+ * A migrated hub for this file: a fresh database on the test Postgres when RISA_TEST_PG_URL
+ * names one (its hub call is a tenth of a PGlite folder's, which each call's child opens),
+ * else a `pglite:` FOLDER. The database is dropped in afterAll (dropHub).
+ */
+async function freshHub(/** @type {string} */ folder) {
+  const server = process.env.RISA_TEST_PG_URL ?? "";
+  let url = `pglite:${folder}`;
+  if (server) {
+    const name = `risa_asks_${randomBytes(6).toString("hex")}`;
+    const admin = await connect(server);
+    try {
+      await admin.query(`create database ${name}`);
+    } finally {
+      await admin.end();
+    }
+    dropHub = async () => {
+      const db = await connect(server);
+      try {
+        await db.query(`drop database if exists ${name} with (force)`);
+      } finally {
+        await db.end();
+      }
+    };
+    const u = new URL(server);
+    u.pathname = `/${name}`;
+    url = u.toString();
+  }
+  const db = await connect(url);
   try {
     await migrate(db);
   } finally {
     await db.end();
   }
-  hub = `pglite:${folder}`;
+  return url;
+}
+
+beforeAll(async () => {
+  hub = await freshHub(join(root, "hub"));
   mkdirSync(join(root, "home"));
   vi.stubEnv("HOME", join(root, "home"));
   vi.stubEnv("RISA_MACHINE_CONFIG", join(root, "home", "machine.json"));
@@ -72,6 +104,7 @@ beforeAll(async () => {
   vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
   // A new PGlite folder takes about 2 s, far more under a loaded check.
 }, 60_000);
+afterAll(() => dropHub());
 afterAll(() => {
   vi.unstubAllEnvs();
   removeTemp(root);

@@ -1,9 +1,11 @@
-// The move (fleet-state-3 slice 4): moveAsks and the store called in process on one `pglite:`
-// hub through hubCall's child (RISA_HUB_URL), a synchronous fake hub for the hub that throws
-// and the hub without the table; the creates and changes racing a move run in child
+// The move (fleet-state-3 slice 4): moveAsks and the store called in process on one hub
+// (freshHub: a test Postgres database or a `pglite:` folder) through hubCall's child
+// (RISA_HUB_URL), a synchronous fake hub for the hub that throws and the hub without the
+// table; the creates and changes racing a move run in child
 // processes, steered by the store's test hooks and files in the test's folder. A child and
 // the move never call the hub at once (a PGlite folder opens in one process at a time). The
 // homes file is a temp bare repo's. All projects, machines and asks are fictional.
+import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -46,15 +48,46 @@ const put = (/** @type {string} */ repo, /** @type {string} */ file, /** @type {
     },
   );
 
-beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
+let dropHub = async () => {};
+/**
+ * A migrated hub for this file: a fresh database on the test Postgres when RISA_TEST_PG_URL
+ * names one (its hub call is a tenth of a PGlite folder's, which each call's child opens),
+ * else a `pglite:` FOLDER. The database is dropped in afterAll (dropHub).
+ */
+async function freshHub(/** @type {string} */ folder) {
+  const server = process.env.RISA_TEST_PG_URL ?? "";
+  let url = `pglite:${folder}`;
+  if (server) {
+    const name = `risa_asks_${randomBytes(6).toString("hex")}`;
+    const admin = await connect(server);
+    try {
+      await admin.query(`create database ${name}`);
+    } finally {
+      await admin.end();
+    }
+    dropHub = async () => {
+      const db = await connect(server);
+      try {
+        await db.query(`drop database if exists ${name} with (force)`);
+      } finally {
+        await db.end();
+      }
+    };
+    const u = new URL(server);
+    u.pathname = `/${name}`;
+    url = u.toString();
+  }
+  const db = await connect(url);
   try {
     await migrate(db);
   } finally {
     await db.end();
   }
-  hub = `pglite:${folder}`;
+  return url;
+}
+
+beforeAll(async () => {
+  hub = await freshHub(join(root, "hub"));
   for (const repo of [inbox, broken]) execFileSync("git", ["init", "-q", "--bare", "-b", "main", repo]);
   put(
     inbox,
@@ -71,6 +104,7 @@ beforeAll(async () => {
   vi.stubEnv("RISA_SESSIONS_DIR", "");
   vi.stubEnv("RISA_INBOX_STORE", join(root, "clones"));
 }, 120_000);
+afterAll(() => dropHub());
 afterAll(() => {
   vi.unstubAllEnvs();
   removeTemp(root);
