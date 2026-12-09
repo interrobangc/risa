@@ -5,7 +5,6 @@
 // processes, steered by the store's test hooks and files in the test's folder. A child and
 // the move never call the hub at once (a PGlite folder opens in one process at a time). The
 // homes file is a temp bare repo's. All projects, machines and asks are fictional.
-import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -17,9 +16,10 @@ import { IMPORTING, ON_HUB, readMarker } from "./asks-store.mjs";
 import { createAsk, getAsk, listAsks } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
 import { HOMES_FILE } from "./home.mjs";
-import { HubDown, HubOld, connect, migrate } from "./hub-db.mjs";
+import { HubDown, HubOld } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { freshHub } from "./test-hub.ts";
 import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));
@@ -36,6 +36,7 @@ const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const inbox = join(root, "inbox.git");
 const broken = join(root, "broken.git");
 let hub = "";
+let dropHub = async () => {};
 
 /** The store REPO's FILE as TEXT, written from a writer clone of its own. */
 const put = (/** @type {string} */ repo, /** @type {string} */ file, /** @type {string} */ text) =>
@@ -48,46 +49,8 @@ const put = (/** @type {string} */ repo, /** @type {string} */ file, /** @type {
     },
   );
 
-let dropHub = async () => {};
-/**
- * A migrated hub for this file: a fresh database on the test Postgres when RISA_TEST_PG_URL
- * names one (its hub call is a tenth of a PGlite folder's, which each call's child opens),
- * else a `pglite:` FOLDER. The database is dropped in afterAll (dropHub).
- */
-async function freshHub(/** @type {string} */ folder) {
-  const server = process.env.RISA_TEST_PG_URL ?? "";
-  let url = `pglite:${folder}`;
-  if (server) {
-    const name = `risa_asks_${randomBytes(6).toString("hex")}`;
-    const admin = await connect(server);
-    try {
-      await admin.query(`create database ${name}`);
-    } finally {
-      await admin.end();
-    }
-    dropHub = async () => {
-      const db = await connect(server);
-      try {
-        await db.query(`drop database if exists ${name} with (force)`);
-      } finally {
-        await db.end();
-      }
-    };
-    const u = new URL(server);
-    u.pathname = `/${name}`;
-    url = u.toString();
-  }
-  const db = await connect(url);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  return url;
-}
-
 beforeAll(async () => {
-  hub = await freshHub(join(root, "hub"));
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   for (const repo of [inbox, broken]) execFileSync("git", ["init", "-q", "--bare", "-b", "main", repo]);
   put(
     inbox,
