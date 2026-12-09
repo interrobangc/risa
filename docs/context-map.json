@@ -252,7 +252,7 @@
       "modules": [
         "loops/arms-record.ts",
         "loops/config-fixture.mjs",
-        "loops/dispatch-fixture.mjs",
+        "loops/dispatch/dispatch-fixture.mjs",
         "loops/git-init.mjs",
         "loops/land-fixture.mjs",
         "loops/test-support/land-gate-fixture.mjs",

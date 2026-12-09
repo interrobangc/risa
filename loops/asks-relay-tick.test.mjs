@@ -4,7 +4,7 @@
 // (asks.mjs fallbackPushes, handToDispatcher) and its tick pushes it through the helper,
 // as self-recovery-4's push step does (headless-push.test.mjs). The dispatcher's own asks
 // start no helper when `risa ask` printed the relay line. The throwaway repo and stub
-// opener are dispatch-fixture.mjs's; nothing real is started. All of it is fictional.
+// opener are dispatch/dispatch-fixture.mjs's; nothing real is started. All of it is fictional.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -21,7 +21,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch-fixture.mjs";
+} from "./dispatch/dispatch-fixture.mjs";
 
 const HELPER_SESSION = "dispatch-push";
 

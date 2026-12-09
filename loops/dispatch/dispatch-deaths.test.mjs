@@ -28,7 +28,7 @@ import {
   answer,
   askFile,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 

@@ -22,7 +22,7 @@ import {
   setClock,
   state,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { spawnGroup, testTempDir } from "../test-temp.mjs";
 import { tickProcesses } from "./facts.ts";
 import { landerWork, writeMarker } from "./lander-store.ts";

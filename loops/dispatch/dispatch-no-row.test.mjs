@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { noRowLines } from "../dispatch.mjs";
-import { ok, root, setRows, useDispatchRepo } from "../dispatch-fixture.mjs";
+import { ok, root, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 

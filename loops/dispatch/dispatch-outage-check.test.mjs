@@ -21,7 +21,7 @@ import {
   setClock,
   setRows,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { connect, migrate } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";

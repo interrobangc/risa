@@ -25,7 +25,7 @@ import {
   until,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 

@@ -26,7 +26,7 @@ import {
   sessions,
   T0,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 

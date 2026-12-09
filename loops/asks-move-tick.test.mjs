@@ -3,7 +3,7 @@
 // reports), a down hub in the tick, and the move's and the ownership checks' fixes
 // (RISA-1798, RISA-1805, RISA-1806, RISA-1807). One hub (freshHub: a test Postgres database
 // or a `pglite:` folder), migrated and closed in beforeAll, reached through hubCall's child
-// (RISA_HUB_URL); the tick runs in this process over dispatch-fixture.mjs's repo, whose
+// (RISA_HUB_URL); the tick runs in this process over dispatch/dispatch-fixture.mjs's repo, whose
 // copy of the store calls the hub through this file's hubCall (storeHooks.hub: the copy has
 // no hub child of its own). Projects, machines and asks are fictional.
 import {
@@ -23,7 +23,16 @@ import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.mjs";
 import { openAsksOf } from "./sessions/bye.ts";
 import { toolCmd } from "./config.mjs";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch/dispatch-pick.mjs";
-import { T0, asks, env, loops, main, scripts, setClock, useDispatchRepo } from "./dispatch-fixture.mjs";
+import {
+  T0,
+  asks,
+  env,
+  loops,
+  main,
+  scripts,
+  setClock,
+  useDispatchRepo,
+} from "./dispatch/dispatch-fixture.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { outageFile } from "./store/hub-outage.ts";

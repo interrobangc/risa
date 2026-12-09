@@ -18,7 +18,7 @@ import {
   setRows,
   until,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-temp.mjs";
 import { createHash } from "node:crypto";
 import { copyLoopsFolders } from "../test-loops-files.mjs";

@@ -22,7 +22,7 @@ import {
   useDispatchRepo,
   worktree,
   loops,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 
 describe("the machine config's headless", () => {
   it("accepts a list of plan, prd, slice and side, and refuses any other kind or a string", () => {
@@ -68,7 +68,7 @@ echo "started $1 headless"
 echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
 `;
   beforeAll(() => {
-    copyFileSync(join(HERE, "headless.mjs"), scripts("headless.mjs"));
+    copyFileSync(join(HERE, "..", "headless.mjs"), scripts("headless.mjs"));
     writeFileSync(scripts("session.sh"), SESSION_SH);
     writeFileSync(scripts("prompt.sh"), `#!/usr/bin/env bash\necho "the prompt"\n`);
     writeFileSync(join(root, "claude-log"), CLAUDE);
