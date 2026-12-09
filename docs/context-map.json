@@ -197,7 +197,6 @@
         "loops/ship-starter.mjs",
         "loops/ship.mjs",
         "loops/sync-changelog.mjs",
-        "loops/tag-proposal.mjs",
         "loops/unsynced.sh",
         "loops/workspace-steps.mjs",
         "loops/workspace.mjs",

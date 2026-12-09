@@ -41,7 +41,7 @@ import {
   workOffWhy,
 } from "./keep-alive.mjs";
 import { listReleases } from "../landing/releases.ts";
-import { answerStep, tagHere, tagStep } from "../tag-proposal.mjs";
+import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { claudeName } from "../host.mjs";
 import { isHeadless } from "../headless.mjs";

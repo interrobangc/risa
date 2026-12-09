@@ -662,7 +662,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/sync-plans-quiet.test.mjs",
     "loops/sync-plans-trunk-config.test.mjs",
     "loops/sync-plans.test.mjs",
-    "loops/tag-proposal.test.mjs",
+    "loops/landing/tag-proposal.test.mjs",
     "loops/tender-prompt.test.mjs",
     "loops/tender-session.test.mjs",
     "loops/test-global-setup.test.mjs",

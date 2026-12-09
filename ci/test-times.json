@@ -504,7 +504,7 @@
     "loops/sync-plans-quiet.test.mjs": 4.8,
     "loops/sync-plans-trunk-config.test.mjs": 0.6,
     "loops/sync-plans.test.mjs": 17.8,
-    "loops/tag-proposal.test.mjs": 1.2,
+    "loops/landing/tag-proposal.test.mjs": 1.2,
     "loops/tender-prompt.test.mjs": 2.6,
     "loops/tender-session.test.mjs": 1.7,
     "loops/test-backlog-files.test.mjs": 0.3,

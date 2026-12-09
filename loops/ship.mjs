@@ -56,7 +56,7 @@
 //                                and FOR (an item id) go to ship-starter.mjs starterProblem
 //                                after the version and config checks and before the lock
 //                                (a dry run skips it), with the facts it reads: lastShip, a
-//                                breaking commit since v<last> (tag-proposal.mjs
+//                                breaking commit since v<last> (landing/tag-proposal.ts
 //                                breakingSince), the item (backlog and archive) and whether
 //                                its id is among the subjects since v<last> (itemsBetween);
 //                                a refusal exits 2. The record keeps `by` and `for`; a
@@ -428,7 +428,7 @@ async function starterCheck(version, { by, forId, config, dir, git = runGit }) {
   let breaking = false;
   let inRange = true;
   if (tagged) {
-    const { breakingSince } = await import("./tag-proposal.mjs");
+    const { breakingSince } = await import("./landing/tag-proposal.ts");
     const messages = git(["log", "--format=%B%x00", `v${last}..HEAD`, "--"]).split("\0");
     breaking = breakingSince(messages.map((m) => m.replace(/^\n+/, "")));
     inRange = id !== null && itemsBetween(`v${last}`, "HEAD", { git, ids }).includes(id);
