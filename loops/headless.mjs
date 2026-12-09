@@ -278,7 +278,7 @@ export function recordFields(row, startedMs, configDir) {
 
 /**
  * Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure.
- * @param {{ headless?: unknown } | null | undefined} record
+ * @param {Record<string, any> | null | undefined} record
  */
 export const isHeadless = (record) => record?.headless === true || record?.headless === "true";
 
