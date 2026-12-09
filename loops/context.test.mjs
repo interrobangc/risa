@@ -24,6 +24,7 @@ import {
   messagesNote,
   planCarryOnLine,
   sessionNote,
+  runHook,
   storeTopic,
   sizeFromTranscript,
 } from "./context.mjs";
@@ -1687,5 +1688,27 @@ describe("storeTopic", () => {
     expect(storeTopic("t", on)).toBe(true);
     expect(storeTopic("u", on)).toBe(false);
     expect(storeTopic("t", off)).toBe(false);
+  });
+});
+
+// RISA-2850: a session's kill by pattern is denied before it runs, before the session lookup.
+describe("runHook's kill guard", () => {
+  const sessions = tempDir("risa-kill-guard-");
+  const env = { RISA_SESSION_NAME: "fixes-1", RISA_SESSIONS_DIR: sessions };
+  const call = (event, tool, command) =>
+    runHook(JSON.stringify({ hook_event_name: event, tool_name: tool, tool_input: { command } }), env, NOW);
+
+  it("denies a PreToolUse Bash pkill", () => {
+    const out = JSON.parse(call("PreToolUse", "Bash", "pkill -f x -n -U 501"));
+    expect(out.hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
+    expect(typeof out.hookSpecificOutput.permissionDecisionReason).toBe("string");
+  });
+
+  it("leaves a PostToolUse with the same command, a non-Bash tool and a plain kill as before", () => {
+    expect([
+      call("PostToolUse", "Bash", "pkill -f x"),
+      call("PreToolUse", "Read", "pkill -f x"),
+      call("PreToolUse", "Bash", "kill 123"),
+    ]).toEqual(["", "", ""]);
   });
 });

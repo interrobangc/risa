@@ -11,10 +11,12 @@
 // `syncedAt` on each the hub answers it accepted (its row may later be taken and deleted),
 // and naming the unstamped ones sent over KEEP_MS ago as `check`: the hub inserts none of them
 // and says which it holds. A stale entry stamped synced, or one the hub holds, leaves the
-// outbox quietly (it was sent; its row's state is the sender's view); any other (with the hub
-// down: every unstamped one) is removed unsent with
-// one log line and a drop notice filed in the sender's mailbox when its project has a checkout
-// here, else a line saying it can't (direct-messaging slice 9). With no entries it calls
+// outbox quietly (it was sent; its row's state is the sender's view). Any other is removed
+// with one log line and a drop notice filed in the sender's mailbox when its project has a
+// checkout here, else a line saying it can't (direct-messaging slice 9): with the hub down,
+// as dropped unsent (EXPIRY.dropped); with the hub's answer in hand, as unconfirmed
+// (EXPIRY.unconfirmed): a row taken after a lost sync ack is deleted after 7 days
+// (hub-ops.mjs messages.taken), so it may have been delivered (RISA-2479). With no entries it calls
 // nothing. The sync goes through viaHub (the claims'
 // degraded mode: its state file is the folder above the outbox, ~/.risa), which inserts
 // those the hub lacks (a lost hub's too), and removes the entries the hub says are taken.
@@ -36,6 +38,13 @@ export const OUTBOX = "outbox";
 export const KEEP_MS = 7 * 24 * 60 * 60_000;
 
 const SUFFIX = ".json";
+
+/** The notice reasons of a stale unstamped entry: the hub down (dropped), or not held by an answering hub (unconfirmed). */
+export const EXPIRY = Object.freeze({
+  dropped: "the hub didn't take it within 7 days, so this machine's outbox dropped it, unsent",
+  unconfirmed:
+    "the hub didn't confirm taking it within 7 days and no longer holds it, so this machine's outbox removed it, unconfirmed: it may have been delivered",
+});
 
 /** This machine's outbox folder. @param {NodeJS.ProcessEnv} [env] */
 export const outboxDir = (env = process.env) => join(cacheDir(env), OUTBOX);
@@ -121,20 +130,19 @@ export function checkoutHere(project, env = process.env) {
 }
 
 /**
- * The notice for outbox record R dropped unsent (messages.mjs dropNotice), filed in its
+ * The notice for outbox record R expired for REASON (an EXPIRY value; messages.mjs dropNotice), filed in its
  * sender's mailbox here: the sender project's checkout (CHECKOUTOF), its session's own folder
  * (sessionMailbox; none, or `coordinator`: the project mailbox). No checkout here, a session
  * name the mailbox refuses or a record naming no sender: one LOG line saying no notice is
  * filed. A dropped notice makes none (dropNotice logs).
- * @param {any} r @param {{ log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
+ * @param {any} r @param {string} reason @param {{ log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
  *   checkoutOf: (project: string, env: NodeJS.ProcessEnv) => string | null }} opts
  */
-function fileExpiryNotice(r, { log, now, env, checkoutOf }) {
+function fileExpiryNotice(r, reason, { log, now, env, checkoutOf }) {
   if (typeof r.from?.project !== "string" || typeof r.from?.machine !== "string") {
     log(`fleet: no notice for message ${r.id}: its record names no sender`);
     return;
   }
-  const reason = `the hub didn't take it within 7 days, so this machine's outbox dropped it, unsent`;
   const notice = dropNotice(r, reason, { project: r.from.project, machine: r.from.machine, now, log });
   if (!notice) return;
   let main;
@@ -170,8 +178,8 @@ function fileExpiryNotice(r, { log, now, env, checkoutOf }) {
 
 /**
  * Send the outbox to the hub: the fresh entries in one messages.sync, the taken ones
- * removed; the stale ones checked in it: those the hub holds removed, the rest (all of them
- * with the hub down) dropped unsent, each with its notice (fileExpiryNotice). A hub call
+ * removed; the stale ones checked in it: those the hub holds removed, the rest each with its
+ * notice (fileExpiryNotice): unconfirmed when the hub answered, dropped unsent when it is down. A hub call
  * that returns a promise (the pickup's) makes the result one.
  * @param {{ dir?: string, stateDir?: string, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, now?: number, env?: NodeJS.ProcessEnv,
@@ -203,14 +211,17 @@ export function drain({
   const unstamped = stale.filter((s) => !s.syncedAt);
   /**
    * Remove the stale entries: quietly those stamped synced and those the hub holds (HELD);
-   * the rest (every unstamped one with the hub down: HELD empty) each with its notice.
+   * the rest each with its notice: unconfirmed when the hub ANSWERED (it may have taken and
+   * deleted the row), dropped unsent when it is down (HELD empty).
    */
-  const expire = (/** @type {Set<string>} */ held) => {
+  const expire = (/** @type {Set<string>} */ held, /** @type {boolean} */ answered) => {
     for (const r of stale) {
       if (!r.syncedAt && !held.has(r.id)) {
-        fileExpiryNotice(r, { log, now, env, checkoutOf });
+        fileExpiryNotice(r, answered ? EXPIRY.unconfirmed : EXPIRY.dropped, { log, now, env, checkoutOf });
         log(
-          `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt}: dropped from the outbox, unsent`,
+          answered
+            ? `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt} as far as this machine knows, and the hub doesn't hold it: removed from the outbox, unconfirmed (it may have been delivered)`
+            : `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt}: dropped from the outbox, unsent`,
         );
       }
       remove(box, r.id);
@@ -232,7 +243,7 @@ export function drain({
     },
   );
   const done = (/** @type {{ down: boolean, result?: any }} */ r) => {
-    expire(new Set(r.down ? [] : (r.result?.held ?? [])));
+    expire(new Set(r.down ? [] : (r.result?.held ?? [])), !r.down);
     if (r.down) return /** @type {DrainResult} */ ({ sent: false, down: true });
     const taken = new Set(r.result?.taken ?? []);
     const accepted = new Set(r.result?.accepted ?? []);

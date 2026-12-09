@@ -14,7 +14,7 @@ done
 # names a session: lowercased, each other character a dash.
 session_base=$(basename "$main" | tr "[:upper:]" "[:lower:]" | tr -c "a-z0-9\\n" -)
 # How a fix request reaches a slice's agent: a subagent has no mailbox, a headless slice has.
-to_slice="SendMessage to a subagent; a headless slice: \`$prd_cmd message $project_name --to slice-$topic-<n> \"<text>\"\`"
+to_slice="SendMessage to a subagent; a headless slice: \`$prd_cmd message $project_name --to slice-$topic-<n> \"<text>\"\`, and when its session has ended, as a headless one does after its hand-off, then \`$prd_cmd slice $topic <n> --restart\`, which reads its mailbox first"
 # The watch's skeptic "ask": run-through files it in the queue; attended files it
 # while a go-between is live, else asks in the terminal.
 stall_file="file it naming \"slice <n>\" (\`$prd_cmd ask … --skeptic <id>\`), then mark \`asked --ask <id>\`"

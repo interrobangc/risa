@@ -91,11 +91,11 @@ describe("docs-budget.mjs as a script", () => {
     return spawnSync("node", [join(dir, "docs-budget.mjs")], { cwd: dir, encoding: "utf8" });
   };
 
-  it("exits 1 with the lines on an over-budget doc", () => {
+  it("warns with the lines on an over-budget doc, and exits 0 (RISA-2885)", () => {
     const r = script({ "orchestration.md": "x".repeat(BUDGETS["orchestration.md"] + 1) });
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(0);
     expect(r.stdout).toBe(
-      `loops/docs/orchestration.md: ${BUDGETS["orchestration.md"] + 1} B, over its ${BUDGETS["orchestration.md"]} B\n`,
+      `loops/docs/orchestration.md: ${BUDGETS["orchestration.md"] + 1} B, over its ${BUDGETS["orchestration.md"]} B (a warning)\n`,
     );
   });
 
@@ -148,12 +148,14 @@ describe("docs-budget.mjs as the docBudget hook (land <trunk> --head <ref> --rep
       limit: 30,
     });
 
-  it("exits 1 naming the doc, its size and its budget when the branch grows it past its budget", () => {
+  it("warns naming the doc, its size and its budget when the branch grows it past its budget, and exits 0", () => {
     const repo = repoWith({ "hub.md": "x".repeat(HUB - 10) });
     commitDocs(repo, { "hub.md": "x".repeat(HUB + 2) });
     const r = hook(repo);
-    expect(r.status).toBe(1);
-    expect(r.stdout).toContain(`loops/docs/hub.md: ${HUB + 2} B, over its ${HUB} B\n`);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(
+      `loops/docs/hub.md: ${HUB + 2} B, over its ${HUB} B (a warning: the branch grows it)\n`,
+    );
   });
 
   it("exits 0 on a branch that doesn't touch the docs", () => {
@@ -178,12 +180,12 @@ describe("docs-budget.mjs as the docBudget hook (land <trunk> --head <ref> --rep
     expect(shrunk.stdout).toContain(`loops/docs/hub.md: ${HUB + 20} B, over its ${HUB} B (a warning`);
   });
 
-  it("exits 1 on a doc with no budget at the head", () => {
+  it("warns of a doc with no budget at the head, and exits 0", () => {
     const repo = repoWith({ "hub.md": "within" });
     commitDocs(repo, { "stray.md": "no budget" });
     const r = hook(repo);
-    expect(r.status).toBe(1);
-    expect(r.stdout).toContain("loops/docs/stray.md: no budget");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("loops/docs/stray.md: 9 B, no budget");
   });
 
   it("takes the head's own budgets, so a branch may raise one and grow the doc", () => {
@@ -191,7 +193,9 @@ describe("docs-budget.mjs as the docBudget hook (land <trunk> --head <ref> --rep
     const raised = 'export const BUDGETS = { "hub.md": ' + (HUB + 100) + " };\n";
     writeFileSync(join(repo, "loops", "docs-budget.mjs"), raised);
     commitDocs(repo, { "hub.md": "x".repeat(HUB + 50) });
-    expect(hook(repo).status).toBe(0);
+    const r = hook(repo);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("over its");
   });
 
   it("exits with a code other than 0 or 1, and a line, when the head doesn't resolve", () => {

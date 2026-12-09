@@ -125,6 +125,8 @@ import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
 
 const require = createRequire(import.meta.url);
+/** This module's folder (loops/): the kill guard beside it. */
+const HERE = dirname(fileURLToPath(import.meta.url));
 const MIN_MS = 60_000;
 /** How much of a transcript's end is read first; it doubles until a usage is found. */
 const TAIL_BYTES = 256 * 1024;
@@ -1035,6 +1037,8 @@ function deliverMessages(
 
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export function runHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
+  const denied = killDenial(raw);
+  if (denied) return denied;
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
   if (!name || !sessions) return "";
@@ -1077,6 +1081,51 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   const additionalContext = [reminder, deliverMessages(mail, now, who)].filter(Boolean).join("\n\n");
   if (!additionalContext) return "";
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
+}
+
+/**
+ * A PreToolUse Bash call that kills by pattern (kill-guard.ts): the hook's deny decision,
+ * or "" (RISA-2850). The guard runs as its own process: a module backlog.mjs reaches
+ * imports no .ts, and a copy of the scripts without it has none. A guard that fails
+ * allows the call and says so on stderr.
+ * @param {string} raw
+ */
+function killDenial(raw) {
+  let command;
+  try {
+    const input = JSON.parse(raw);
+    if (input?.hook_event_name !== "PreToolUse" || input?.tool_name !== "Bash") return "";
+    command = input?.tool_input?.command;
+  } catch {
+    return "";
+  }
+  if (typeof command !== "string") return "";
+  let why;
+  try {
+    why = execFileSync(process.execPath, [join(HERE, "kill-guard.ts")], {
+      input: command,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+      timeout: 5000,
+    });
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    // The error's own line (`Error: Cannot find module …`), not the stack's first.
+    const lines = String(err?.stderr || err?.message || err)
+      .trim()
+      .split("\n");
+    const detail = lines.find((l) => /\bError\b/.test(l)) ?? lines[0];
+    process.stderr.write(`context: the kill guard failed, the call is allowed: ${detail}\n`);
+    return "";
+  }
+  if (!why) return "";
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: why,
+    },
+  });
 }
 
 /** The size step: the reminder for this call, or null. */
