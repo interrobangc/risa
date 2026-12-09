@@ -405,6 +405,8 @@ export function usage(n: Names): string {
                               it verifies (console.key)
     messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
     messages --done <id>      mark one done
+    messages --held [--json]  the reports the tender holds, marking nothing; --json: each one's id, from, sentAt,
+                              ageSec, holder (tender) and handOverAt (when it becomes the coordinator's), [] for none
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
                               (the main backlog session keeps it running in the background)
 
