@@ -40,12 +40,21 @@ prefs_doc=$(config_get paths.preferences 2>/dev/null || true)
 # orchestrator use it; the planner and the backlog word theirs their own way.
 prefs_read="the preferences"
 [[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
-[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
+prefs_source=prefs-doc
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || {
+  prefs_source=prefs-store
+  prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
+}
 # prefs_line → the bullet pointing the hotfix and the orchestrator at them (RISA-1679),
 # with a newline before it; none with no preferences doc configured.
 prefs_line=""
 [[ -z $prefs_doc ]] || prefs_line="
 - Read $prefs_read for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it."
+# prefs_section → the section for prefs_line, where a prompt prints it: prefs-doc, or
+# prefs-store when it names `prefs show`; none with no line.
+prefs_section() {
+  [[ -z $prefs_line ]] || section "$prefs_source"
+}
 # role_doc ROLE [SECTION] → the doc command that prints a role's doc (doc.mjs: the
 # generic doc and the project's additions, or its replacement), or one section of it.
 # A prompt names a role's doc only this way, never by its path.
@@ -103,8 +112,10 @@ mail_line="- **Your mail:** from your start, keep one \`$prd_cmd messages --wait
 # report_rule prints it as its second line, and the backlog's prompt carries it too, so
 # every session's prompt does.
 tmp_rule="- **Temp files go under \`\$TMPDIR\` only** (this session's own folder, which the Claude settings let you write; your scratchpad is there too): never write to \`/tmp\` or \`/private/tmp\` straight, where a write stops on a permission prompt nobody sees."
-# A message of just "bye" (prd bye, bye.mjs): the hand-over check, after the role doc's own checks.
+# A message of just "bye" (prd bye, bye.mjs): the hand-over check, after the role doc's own checks;
+# its section is bye.
 bye_line() {
+  section bye
   echo "- **A message of just 'bye'** (from the phone too): first the checks $1 names under _Bye_, then run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then run it again."
 }
 # The override rule (session-roles): a session the user tells to do one of the
