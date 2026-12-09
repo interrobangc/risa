@@ -32,7 +32,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import {
   CLAIMS_FILE,
   claimIn,

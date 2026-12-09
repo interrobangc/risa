@@ -24,7 +24,12 @@ import {
   renderAnswers,
 } from "./fleet-asks.mjs";
 import { digestOf, digestText } from "./fleet-digest.mjs";
-import { env as fixtureEnv, main as fixtureMain, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
+import {
+  env as fixtureEnv,
+  main as fixtureMain,
+  scripts,
+  useDispatchRepo,
+} from "./dispatch/dispatch-fixture.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 

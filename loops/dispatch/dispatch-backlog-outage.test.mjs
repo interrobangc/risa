@@ -23,7 +23,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { digestOf } from "../fleet-digest.mjs";
 
 // The in-process readers' backlog home: down when `home.down` (the hub's outage).

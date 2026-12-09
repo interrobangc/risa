@@ -17,7 +17,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { TAB_PROBE_EVERY_MS } from "./tick-steps.ts";
 
 useDispatchRepo();

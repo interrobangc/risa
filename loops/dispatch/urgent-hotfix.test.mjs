@@ -17,7 +17,7 @@ import {
   scripts,
   setRows,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
 
 useDispatchRepo();

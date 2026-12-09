@@ -263,7 +263,7 @@ describe("the dispatcher fixtures", () => {
     const listed = new RegExp(`${name}\\s*,\\s*${name}`);
     const copied = new RegExp(`copyFileSync\\([^;]*${name}`);
     const fixtures = [
-      "dispatch-fixture.mjs",
+      "dispatch/dispatch-fixture.mjs",
       "dispatch/dispatch-context.test.mjs",
       "dispatch/dispatch-restart.test.mjs",
       "sessions/bye.test.mjs",

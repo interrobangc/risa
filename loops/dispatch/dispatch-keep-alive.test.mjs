@@ -44,7 +44,7 @@ import {
   until,
   useDispatchRepo,
   CLAUDE,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 

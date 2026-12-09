@@ -24,7 +24,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { connect, migrate } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

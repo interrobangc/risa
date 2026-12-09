@@ -22,7 +22,7 @@ import {
   until,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { scaledWait } from "../test-limits.mjs";
 
 useDispatchRepo();
