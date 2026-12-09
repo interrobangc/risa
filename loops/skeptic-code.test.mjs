@@ -7,7 +7,6 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { markLanded } from "./landing/land-skeptic.ts";
 import {
   FINDING_LEVELS,
-  SkepticError,
   codeBriefRefusal,
   codeRound,
   formatRecords,
@@ -106,8 +105,8 @@ describe("the code record", () => {
 
   it.each([
     ["a short tip", { tip: "abc1234" }, /full tip/],
-    ["no round", { round: null }, SkepticError],
-    ["round 4", { round: 4 }, SkepticError],
+    ["no round", { round: null }, expect.objectContaining({ code: "round" })],
+    ["round 4", { round: 4 }, expect.objectContaining({ code: "round-4" })],
   ])("refuses %s and records nothing", (_, over, error) => {
     expect(() => code(over)).toThrow(error);
     expect(listRecords(dir)).toEqual([]);

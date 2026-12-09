@@ -14,6 +14,7 @@ import {
   briefParts,
   checkFable,
   checkRecord,
+  codeRoundRefusal,
   getRecord,
   listRecords,
   markPlanStart,
@@ -631,7 +632,8 @@ describe("the brief", () => {
     const plan = { topic: "t", text: null, prd: null };
     expect(refusal(() => parts("code", { code: CODE }))).toBe("plan-topic");
     expect(refusal(() => parts("code", { plan, code: { ...CODE, tip: "abc1234" } }))).toBe("tip");
-    expect(refusal(() => parts("code", { plan, code: { ...CODE, round: 3 } }))).toBe("round");
+    expect(refusal(() => parts("code", { plan, code: { ...CODE, round: 0 } }))).toBe("round");
+    expect(refusal(() => parts("code", { plan, code: { ...CODE, round: 4 } }))).toBe("round-4");
   });
 
   it("refuses docs that lost the never list", () => {
@@ -1002,6 +1004,7 @@ describe("a code review's round 3 (RISA-2916)", () => {
   const blockers = (tip, round) =>
     recordVerdict(dir, { kind: "code", verdict: "blockers", why: "w", topic: "t", tip, round });
   const rounds = () => listRecords(dir).map((r) => [r.verdict, r.round]);
+  const refused = (tip, round) => codeRoundRefusal(dir, "t", tip, repo, round)?.code ?? null;
 
   it("takes a round-3 brief and go on a fix past round-2 blockers, and refuses one past none, and round 4", () => {
     // The fixture's trunk is dev: a topic branch off it with a wave and its fixes.
@@ -1029,13 +1032,16 @@ describe("a code review's round 3 (RISA-2916)", () => {
 
     blockers(wave, 1);
     // Past only round-1 blockers: no round 3.
+    expect(refused(fix1, 3)).toBe("round-3-unblocked");
     expect(brief(fix1, 3)).not.toBe(0);
     expect(record(fix1, 3)).not.toBe(0);
     expect(rounds()).toEqual([["blockers", 1]]);
 
     blockers(fix1, 2);
     // The blocked tip itself is no fix past it.
+    expect(refused(fix1, 3)).toBe("round-3-unblocked");
     expect(record(fix1, 3)).not.toBe(0);
+    expect(refused(fix2, 3)).toBeNull();
     expect(brief(fix2, 3)).toBe(0);
     expect(record(fix2, 3)).toBe(0);
     expect(rounds()).toEqual([
@@ -1046,9 +1052,12 @@ describe("a code review's round 3 (RISA-2916)", () => {
     expect(codeGo(dir, "t", fix2, "dev", repo).ok).toBe(true);
 
     // Round 4 never runs: asked for, or a fix past round-3 blockers.
+    expect(refused(fix2, 4)).toBe("round-4");
+    expect(refusal(() => blockers(fix2, 4))).toBe("round-4");
     expect(brief(fix2, 4)).not.toBe(0);
     expect(record(fix2, 4)).not.toBe(0);
     blockers(fix2, 3);
+    expect(refused(fix3, 3)).toBe("round-4");
     expect(brief(fix3, 3)).not.toBe(0);
     expect(record(fix3, 3)).not.toBe(0);
     expect(listRecords(dir)).toHaveLength(4);
