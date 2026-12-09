@@ -23,7 +23,7 @@
 // The lock is `<releases>/.moving`, a folder made exclusively, its `owner` file naming the
 // holder's token; the job frees it. One older than 30 minutes is stale: taken over only
 // under the `.moving.takeover` mutex (exclusive too, stale itself after 2 minutes), its
-// staleness judged again inside, as ship.mjs's `.lock.takeover` does. The state is
+// staleness judged again inside, as ship.ts's `.lock.takeover` does. The state is
 // machine-wide, `<releases>/.move.json` (`{ version, attempts, at, failures, putOff }`),
 // read and written only under the lock, so every project's dispatcher shares it: a failure
 // counts once an hour per machine, and the third for one version sends one signal report

@@ -1,5 +1,5 @@
 // The ship's CI wait (RISA-1499): a ship phase refused because CI hasn't finished on
-// its commit waits for that run, then runs again (ship.mjs's runShip), instead of
+// its commit waits for that run, then runs again (ship.ts's runShip), instead of
 // failing the ship and leaving a ship-after-CI job to someone.
 //
 //   ciPending(tail)              pure: the short sha a refusal names, as release/ship.mjs's
