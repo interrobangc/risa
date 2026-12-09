@@ -288,14 +288,37 @@ describe("landedWithCode", () => {
     }
     git("checkout", "-q", "dev");
     git("merge", "-q", "--no-ff", "-m", "feat(hist): land", "prd/hist");
-    const plan = (rows) =>
+    const plan = (rows, top = 4) =>
       `# Plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n${rows}\n\n` +
-      [1, 2, 3, 4].map((n) => `## Slice ${n}: S${n}\n\nBody.\n`).join("\n");
+      Array.from({ length: top }, (_, i) => `## Slice ${i + 1}: S${i + 1}\n\nBody.\n`).join("\n");
     const landed = "| 1 | 1 | landed | a |";
     expect(slicesLeft(plan(landed))).toEqual(["2", "3", "4"]);
     expect(planLeft(repo, "prd/hist", "dev", plan(landed))).toEqual(["2"]);
     expect(planLeft(repo, "prd/hist", "dev", plan(`${landed}\n| 2 | 2 | landed | b |`))).toEqual([]);
     // A slice listed and never merged still blocks.
     expect(planLeft(repo, "prd/hist", "dev", plan(`${landed}\n| 2 | 2 | not started | |`))).toEqual(["2"]);
+
+    // Slice 5 merged, a redo reverted it (slice-session.ts revertMerges), and a wave landed
+    // before its rerun merged: still left; the rerun's merge, landed, finishes it.
+    const five = `${landed}\n| 2 | 2 | landed | b |\n| 5 | 3 | running | |`;
+    const slice5 = (msg) => {
+      git("checkout", "-q", "-B", "slice/hist/5", "prd/hist");
+      commit("s5.mjs", msg);
+      git("checkout", "-q", "prd/hist");
+      git("merge", "-q", "--no-ff", "-m", `feat(hist): five (slice 5, RISA-9)`, "slice/hist/5");
+    };
+    const land = () => {
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", "feat(hist): land", "prd/hist");
+    };
+    git("checkout", "-q", "prd/hist");
+    slice5("feat(hist): five (slice 5, RISA-9)");
+    commit("s5.mjs", "revert(hist): slice 5 reruns on opus");
+    land();
+    expect(planLeft(repo, "prd/hist", "dev", plan(five, 5))).toEqual(["5"]);
+    git("checkout", "-q", "prd/hist");
+    slice5("feat(hist): five again (slice 5, RISA-9)");
+    land();
+    expect(planLeft(repo, "prd/hist", "dev", plan(five, 5))).toEqual([]);
   });
 });

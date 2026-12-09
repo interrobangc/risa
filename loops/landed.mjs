@@ -32,9 +32,10 @@
 //     slice table to read. A row's Slice cell is read by its leading number
 //     (`5 Shell and poll hook` is slice 5).
 //   - planLeft(repo, branch, trunk, planText): slicesLeft, less each slice a
-//     landing of the branch brought the trunk (a subject scoped to the topic
-//     naming `(slice <n>`, or a merged slice/<topic>/<n>: RISA-3097, a trimmed
-//     row's heading read as unlisted; the history file is never read), but a
+//     landing of the branch brought the trunk (skeptics.mjs mergedSlices over
+//     its subjects, oldest first, less one a redo's revert took back out since:
+//     RISA-3097, a trimmed row's heading read as unlisted; the history file is
+//     never read), but a
 //     plan with no slice table reads as finished ([]) once a landing of the
 //     branch brought code (RISA-1197), else null: what landedTopics and rm both
 //     read (RISA-1205).
@@ -79,6 +80,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { branchKinds, loadConfig, planningStore } from "./config.mjs";
+import { mergedSlices, revertedSlices } from "./skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
@@ -254,24 +256,21 @@ function landedCode(repo, branch, t) {
 }
 
 /**
- * The slice numbers the branch's landings brought the trunk: a commit of a landing
- * (`<merge>^1..<merge>`) whose subject is scoped to TOPIC and names `(slice <n>`, or
- * that merged a `slice/<topic>/<n>` branch (never one merged into).
+ * The slice numbers the branch's landings brought the trunk: the commits of each landing
+ * (`<merge>^1..<merge>`), oldest first, a slice merge (skeptics.mjs mergedSlices) adding
+ * its slice and a redo's revert (revertedSlices) taking it back out until a later merge.
  * @param {string} repo @param {string} branch @param {string} topic @param {ReturnType<typeof trunkFacts>} t
  */
 function landedSlices(repo, branch, topic, t) {
   const own = ownLine(repo, branch, t);
-  const esc = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const merged = new RegExp(`(?<!into ['"]?)\\bslice/${esc}/(\\d+)\\b`, "g");
-  const scoped = new RegExp(`^\\w+\\(${esc}\\)!?:.*\\(slice (\\d+)\\b`);
-  /** @type {Set<string>} */
+  /** @type {Set<number>} */
   const out = new Set();
-  for (const parts of t.merges) {
+  for (const parts of [...t.merges].reverse()) {
     if (!parts.slice(2).some((p) => own.has(p))) continue;
-    for (const s of lines(tryGit(repo, ["log", "--format=%s", `${parts[0]}^1..${parts[0]}`, "--"]))) {
-      for (const m of s.matchAll(merged)) out.add(String(Number(m[1])));
-      const m = scoped.exec(s);
-      if (m) out.add(String(Number(m[1])));
+    const range = `${parts[0]}^1..${parts[0]}`;
+    for (const s of lines(tryGit(repo, ["log", "--reverse", "--format=%s", range, "--"]))) {
+      for (const n of mergedSlices([s], topic)) out.add(n);
+      for (const n of revertedSlices([s], topic)) out.delete(n);
     }
   }
   return out;
@@ -291,7 +290,7 @@ export function planLeft(repo, branch, trunk, planText, t = trunkFacts(repo, tru
   if (!left) return landedCode(repo, branch, t) ? [] : null;
   if (!left.length) return left;
   const landed = landedSlices(repo, branch, branch.slice(branch.lastIndexOf("/") + 1), t);
-  return left.filter((n) => !landed.has(String(Number(n))));
+  return left.filter((n) => !landed.has(Number(n)));
 }
 
 /**

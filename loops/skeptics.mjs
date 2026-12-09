@@ -1275,6 +1275,22 @@ export function mergedSlices(subjects, topic) {
 }
 
 /**
+ * The slice numbers a redo reverted, from subjects: sessions/slice-session.ts revertMerges
+ * writes `revert(<topic>): slice <n> reruns on opus` (RISA-3097). Pure.
+ * @param {string[]} subjects @param {string} topic
+ */
+export function revertedSlices(subjects, topic) {
+  const esc = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const revert = new RegExp(`^revert\\(${esc}\\)!?: slice (\\d+) reruns\\b`);
+  const out = new Set();
+  for (const s of subjects) {
+    const m = revert.exec(s);
+    if (m) out.add(Number(m[1]));
+  }
+  return out;
+}
+
+/**
  * The slices a code brief lists, each with its model: the rerun's first (RERUN, a slice's rerun
  * model or null: slice-redo.ts), else the plan's (sliceFields; opus when unmarked): those
  * the tip merged (mergedSlices), else all of them, with a note saying so (RISA-2808). No subjects
