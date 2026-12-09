@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import {
   T0,
   calls,
@@ -23,12 +23,12 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch-fixture.mjs";
-import { digestOf } from "./fleet-digest.mjs";
+} from "../dispatch-fixture.mjs";
+import { digestOf } from "../fleet-digest.mjs";
 
 // The in-process readers' backlog home: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));
-vi.mock("../backlog/backlog-home.mjs", async (load) => {
+vi.mock("../../backlog/backlog-home.mjs", async (load) => {
   const real = /** @type {any} */ (await load());
   const down = () => {
     throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { name: "HubDown" });
@@ -231,12 +231,12 @@ describe("the digest's running release", () => {
 describe("the in-process readers on an unreadable backlog", () => {
   it("the asks' tidy names no done or settled topic, and the done topics count none from the archive", async () => {
     home.down = true;
-    const { tidyFacts } = await import("./asks.mjs");
-    const { loadConfig } = await import("./config.mjs");
+    const { tidyFacts } = await import("../asks.mjs");
+    const { loadConfig } = await import("../config.mjs");
     const facts = await tidyFacts(main, { config: loadConfig().config });
     expect([...facts.doneTopics]).toEqual([]);
     expect([...facts.settledTopics]).toEqual([]);
-    const { doneTopicsFor } = await import("./dispatch.mjs");
+    const { doneTopicsFor } = await import("../dispatch.mjs");
     const rows = [
       { topic: "a", flags: ["done"], state: "done" },
       { topic: "b", flags: [], state: "planned" },

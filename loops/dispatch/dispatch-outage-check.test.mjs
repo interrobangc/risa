@@ -7,8 +7,8 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { moveAsks } from "./asks-import.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { moveAsks } from "../asks-import.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import {
   T0,
   asks,
@@ -21,10 +21,10 @@ import {
   setClock,
   setRows,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
-import { connect, migrate } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+} from "../dispatch-fixture.mjs";
+import { connect, migrate } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

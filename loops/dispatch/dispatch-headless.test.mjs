@@ -6,8 +6,8 @@ import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { sessionLine } from "./dispatch.mjs";
-import { headlessKinds, loadMachineConfig, machineProblems } from "./machine.mjs";
+import { sessionLine } from "../dispatch.mjs";
+import { headlessKinds, loadMachineConfig, machineProblems } from "../machine.mjs";
 import {
   HERE,
   T0,
@@ -22,7 +22,7 @@ import {
   useDispatchRepo,
   worktree,
   loops,
-} from "./dispatch-fixture.mjs";
+} from "../dispatch-fixture.mjs";
 
 describe("the machine config's headless", () => {
   it("accepts a list of plan, prd, slice and side, and refuses any other kind or a string", () => {

@@ -8,8 +8,8 @@
 import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { moveAsks } from "./asks-import.mjs";
-import { entries, put } from "./asks-queue.mjs";
+import { moveAsks } from "../asks-import.mjs";
+import { entries, put } from "../asks-queue.mjs";
 import {
   T0,
   asks,
@@ -24,14 +24,14 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch-fixture.mjs";
-import { connect, migrate } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { ROOT } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
-import { URGENT_TOPIC } from "./dispatch/urgent-hotfix.mjs";
+} from "../dispatch-fixture.mjs";
+import { connect, migrate } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { ROOT } from "../test-backlog-files.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { removeTemp, spawnGroup, tempDir } from "../test-temp.mjs";
+import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
