@@ -596,6 +596,8 @@ function isOwnConfig(file, env) {
     const ownRepo = repoOf(own);
     return ownRepo !== null && ownRepo === repoOf(file);
   } catch (e) {
+    if (toldUnsure.has(file)) return false;
+    toldUnsure.add(file);
     process.stderr.write(
       `${file}: could not tell whether it is this project's config (${e instanceof Error ? e.message : e}); its ignored keys go untold\n`,
     );
@@ -624,6 +626,9 @@ function repoOf(file) {
 
 /** The config files already told their ignored keys, so a process says it once each. */
 const toldIgnored = new Set();
+
+/** The config files already traced as not known own or not, so a process says it once each (RISA-3118). */
+const toldUnsure = new Set();
 
 /**
  * A valid config without the keys read and ignored (paths.promptGolden, RISA-2879), as a
