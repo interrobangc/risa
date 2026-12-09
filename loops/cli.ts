@@ -72,7 +72,7 @@ process.on("SIGPIPE", () => {});
 
 const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
-const { findRoute, helpAsked, parseRecord, unknownLine } = await import("./route.ts");
+const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await import("./route.ts");
 const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
 /** The help text (usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
 const helpText = () => import("./usage.ts");
@@ -256,7 +256,7 @@ if (route.notices && !(word === "check" && rest.includes("--times"))) {
 // 8. The start.
 if (route.kind === "pass") {
   env ??= startEnv(h);
-  for (const d of route.defaults) if (!env[d.name]) env[d.name] = `${h.loops}/${d.dir}`;
+  setDefaults(route.defaults, env, h.loops);
   const argv: string[] = [];
   if (route.passWord) argv.push(word);
   argv.push(...route.words);

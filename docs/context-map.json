@@ -23,6 +23,7 @@
         "loops/report.mjs",
         "loops/signal.mjs",
         "loops/skeptic-agents.ts",
+        "loops/skeptic-dir.ts",
         "loops/skeptic.mjs",
         "loops/skeptics.mjs"
       ]

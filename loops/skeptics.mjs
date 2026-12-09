@@ -61,14 +61,8 @@ const ID = /^s(\d+)$/;
 const ID_FILE = /^s(\d+)\.json$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-/**
- * The skeptic records' folder: RISA_SKEPTIC_DIR when set, else `<main>/.loops/.skeptic`. MAIN is
- * the main checkout, or a function giving it, called only with no override (RISA-3101).
- * routes.ts's and land.sh's shell defaults say the same.
- * @param {string | (() => string)} main @param {Record<string, string | undefined>} [env]
- */
-export const skepticDir = (main, env = process.env) =>
-  env.RISA_SKEPTIC_DIR || join(typeof main === "function" ? main() : main, ".loops", ".skeptic");
+/** The skeptic records' folder (skeptic-dir.ts holds the rule; land.sh's shell default says the same). */
+export { skepticDir } from "./skeptic-dir.ts";
 
 /** How long a verdict counts, in minutes (RISA_SKEPTIC_MAX_MIN). */
 export const DEFAULT_MAX_MIN = 60;

@@ -42,6 +42,15 @@ export const RECORD_FIELDS = [
   "config",
 ] as const;
 
+/** A pass entry's variable defaults into ENV: each unset (or empty) one becomes `<loops>/<dir>`. */
+export function setDefaults(
+  defaults: Default[],
+  env: Record<string, string | undefined>,
+  loops: string,
+): void {
+  for (const d of defaults) if (!env[d.name]) env[d.name] = `${loops}/${d.dir}`;
+}
+
 /** The farthest an unknown word may be from a command for `nearest` to name it. */
 export const NEAREST_MAX = 2;
 
