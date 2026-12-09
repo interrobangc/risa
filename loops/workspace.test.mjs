@@ -19,7 +19,7 @@ import { loadMachineConfig } from "./machine.mjs";
 import { processTable } from "./sessions.mjs";
 import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
 import { blockers, dryRunLines, main, otherMentions } from "./workspace.mjs";
-import { editJsonFile, migratePlan } from "./workspace-steps.mjs";
+import { editJsonFile, migratePlan } from "./landing/workspace-steps.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 

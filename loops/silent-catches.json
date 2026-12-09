@@ -133,6 +133,7 @@
   "loops/landing/pin-bump.ts": 1,
   "loops/landing/ship.ts": 3,
   "loops/landing/tag-proposal.ts": 2,
+  "loops/landing/workspace-steps.ts": 14,
   "loops/line-limit.mjs": 2,
   "loops/link-check.mjs": 4,
   "loops/live-backend.mjs": 4,
@@ -207,7 +208,6 @@
   "loops/types-link.mjs": 4,
   "loops/usage.mjs": 3,
   "loops/workers.mjs": 11,
-  "loops/workspace-steps.mjs": 14,
   "loops/workspace.mjs": 12,
   "release/ship.mjs": 3
 }

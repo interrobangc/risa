@@ -27,7 +27,7 @@ import { loadMachineConfig } from "./machine.mjs";
 import { processTable } from "./sessions.mjs";
 import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
 import { FLEET_DOC_MARKER, main } from "./workspace.mjs";
-import { autostartState, journalPath, migratePlan } from "./workspace-steps.mjs";
+import { autostartState, journalPath, migratePlan } from "./landing/workspace-steps.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OWN_LOOPS = join(ROOT, "loops");
