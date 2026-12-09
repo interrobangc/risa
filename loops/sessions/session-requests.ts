@@ -301,6 +301,7 @@ export function heldEditLine(brief: string, readPlan: PlanReader) {
   try {
     plan = readPlan(edit.topic);
   } catch {
+    // fallback: an unreadable plan files the task as before
     return null;
   }
   if (plan === null || !planHolds(plan, edit)) return null;
@@ -336,10 +337,12 @@ async function configPlanReader(): Promise<PlanReader> {
       try {
         return planText(config, main, topic, "plan");
       } catch {
+        // fallback: a plan that can't be read (no store, no copy) files the task as before
         return null;
       }
     };
   } catch {
+    // fallback: no config that loads, so no plan to check: the task is filed as before
     return () => null;
   }
 }
