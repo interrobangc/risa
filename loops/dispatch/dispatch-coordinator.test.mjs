@@ -13,8 +13,8 @@ import {
   hubConfigured,
   keepAliveDecision,
   keptKinds,
-} from "./dispatch/keep-alive.mjs";
-import { createRequest } from "./sessions/session-requests.ts";
+} from "./keep-alive.mjs";
+import { createRequest } from "../sessions/session-requests.ts";
 import {
   env,
   loops,
@@ -26,7 +26,7 @@ import {
   sessions,
   T0,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
+} from "../dispatch-fixture.mjs";
 
 useDispatchRepo();
 

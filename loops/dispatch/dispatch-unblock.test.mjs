@@ -5,7 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { digestOf } from "./fleet-digest.mjs";
+import { digestOf } from "../fleet-digest.mjs";
 import {
   calls,
   env as fixtureEnv,
@@ -15,7 +15,7 @@ import {
   setClock,
   T0,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
+} from "../dispatch-fixture.mjs";
 
 useDispatchRepo();
 

@@ -8,11 +8,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { newMail, runLoop, undeliveredIds } from "./dispatch.mjs";
-import { pickup } from "./message-pickup.mjs";
-import { appendQueue, createMessage, mailboxDir, markDelivered, storeFileFor } from "./messages.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
+import { pickup } from "../message-pickup.mjs";
+import { appendQueue, createMessage, mailboxDir, markDelivered, storeFileFor } from "../messages.mjs";
+import { tempDir, removeTemp } from "../test-temp.mjs";
 
 const STOP = new Error("stop");
 

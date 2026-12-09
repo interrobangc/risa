@@ -6,10 +6,10 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { HELPER_SESSION } from "./dispatch.mjs";
-import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { KEPT_KINDS, keepAliveDecision, keptKinds } from "./dispatch/keep-alive.mjs";
-import { loops, sessions, asks, openCalls, ok, T0, askFile, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { HELPER_SESSION } from "../dispatch.mjs";
+import { STUCK_SESSION } from "./dispatch-stuck.ts";
+import { KEPT_KINDS, keepAliveDecision, keptKinds } from "./keep-alive.mjs";
+import { loops, sessions, asks, openCalls, ok, T0, askFile, useDispatchRepo } from "../dispatch-fixture.mjs";
 
 useDispatchRepo();
 
