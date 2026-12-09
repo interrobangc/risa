@@ -83,7 +83,7 @@ describe("settingsFor a slice", () => {
     const added = s.hooks.Stop.at(-1);
     expect(handoffHook(added)).toBe(true);
     expect(added.hooks[0].command).toMatch(/^node ".*\/slice-handoff\.mjs" .*\|\| true$/);
-    expect(s.env.RISA_CONTEXT_HOOK).toBe(join(HERE, "slice-context.mjs"));
+    expect(s.env.RISA_CONTEXT_HOOK).toBe(join(HERE, "sessions", "slice-context.ts"));
     expect(s.env).toMatchObject({ RISA_SESSION_NAME: "slice-T-2", RISA_SESSION_PID: "" });
     // The base itself is left as it was.
     expect(base.hooks.Stop.some(handoffHook)).toBe(false);
@@ -197,7 +197,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
     expect(settings.env).toMatchObject({
       RISA_SESSION_NAME: "slice-T-2",
       RISA_SESSION_ID: rec.launchId,
-      RISA_CONTEXT_HOOK: join(tool, "loops/slice-context.mjs"),
+      RISA_CONTEXT_HOOK: join(tool, "loops/sessions/slice-context.ts"),
     });
   });
 });

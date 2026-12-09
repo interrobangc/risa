@@ -34,7 +34,7 @@
 //       and PATH of ENV. Only plan, prd, slice, side and hotfix run headless; any other
 //       kind throws. A slice (RISA-912) takes the prd kind's BASE, plus a Stop hook
 //       beside BASE's own (`node <loops>/slice-handoff.mjs`, the hand-off writer)
-//       and RISA_CONTEXT_HOOK set to <loops>/slice-context.mjs (its context hook).
+//       and RISA_CONTEXT_HOOK set to <loops>/sessions/slice-context.ts (its context hook).
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
 //       <loops>/job-agent.mjs stop-hook`, the job's result writer).
@@ -206,7 +206,7 @@ export function settingsFor(kind, base, env) {
   const baseEnv = base && typeof base.env === "object" && base.env ? base.env : {};
   const own = ownStopHook(kind);
   if (!own) return { ...(base ?? {}), env: { ...baseEnv, ...block } };
-  if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.mjs");
+  if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "sessions", "slice-context.ts");
   const hooks = /** @type {Record<string, unknown[]>} */ (
     base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}
   );
