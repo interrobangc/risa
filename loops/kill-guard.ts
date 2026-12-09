@@ -138,7 +138,7 @@ function parse(command: string): Stage[][] {
       word += next ?? "";
       inWord = true;
       i++;
-    } else if (ch === "<" && next === "<" && command[i + 2] !== "<") {
+    } else if (!quote && ch === "<" && next === "<" && command[i + 2] !== "<") {
       endWord();
       const doc = heredocWord(command, i + 2);
       heredocs.push(doc);
