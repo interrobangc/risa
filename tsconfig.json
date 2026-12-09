@@ -34,7 +34,7 @@
     "loops/codex-review.fixtures",
     "ci/verdict.fixtures"
   ],
-  "strictContexts": ["asks", "config", "fleet", "prompts", "shared"],
+  "strictContexts": ["asks", "checks", "config", "cost", "fleet", "prompts", "shared"],
   "checkJsSkip": [
     "backlog/backlog-move.mjs",
     "backlog/backlog.mjs",
