@@ -189,11 +189,13 @@ export const POLL_MS = 1000;
 export const WATCH_POLL_MS = 15_000;
 
 /**
- * The most passes a named wait with no record goes on for while its own headless launch is in
- * flight (waitedSessionLive, RISA-3063): a bound on its signal, never a sleep. The launch's
- * end bounds it first: its wrapper writes the record, or exits, within the row wait.
+ * The longest, in ms from the wait's start, a named wait with no record goes on for while its
+ * own headless launch is in flight (waitedSessionLive, RISA-3063): a bound on its signal, never
+ * a sleep. Time, not passes: every mailbox change runs a pass, so a busy mailbox spent a pass
+ * count in seconds (RISA-3073). The launch's end bounds it first: its wrapper writes the
+ * record, or exits, within the row wait.
  */
-export const PENDING_PASSES = 40;
+export const PENDING_MS = 120_000;
 
 /**
  * @typedef {{ name: string, configName?: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
@@ -1541,15 +1543,15 @@ export function namelessTest(name) {
  * first wait, which may start before session.sh writes its record (RISA-3063): while its
  * launch is in flight (headless.mjs launchInFlight: the start claim live and the launch's
  * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
- * PENDING_PASSES passes, and adopts only the record with that launchId; a launch gone
- * without it, another record, or the passes spent end it. Only a record missing, ended,
+ * PENDING_MS from its start (by NOW), and adopts only the record with that launchId; a launch
+ * gone without it, another record, or the deadline passed end it. Only a record missing, ended,
  * replaced or whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
  * @param {{ session: string, started?: string | null } | null} who
  * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void,
- *   inFlight?: (sessions: string, name: string, launchId: string) => boolean }} [deps]
+ *   inFlight?: (sessions: string, name: string, launchId: string) => boolean, now?: () => number }} [deps]
  * @returns {(() => boolean) | null}
  */
 export function waitedSessionLive(main, env, who, deps = {}) {
@@ -1559,6 +1561,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     probe = processProbe,
     warn = (l) => console.error(l),
     inFlight = (s, n, id) => launchInFlight(s, n, id, { warn }),
+    now: clock = Date.now,
   } = deps;
   const sessions = sessionsDirOf(main, env);
   const launchId = env.RISA_SESSION_ID || "";
@@ -1581,12 +1584,12 @@ export function waitedSessionLive(main, env, who, deps = {}) {
   // first read that succeeds: no record then is no session to wait for, and the wait ends
   // at once, never adopting a same-named record made later (RISA-2824). Unless the wait's
   // own headless launch is in flight (RISA-3063): then only the record with its launchId is
-  // adopted, the launch gone without one ends it, and so do PENDING_PASSES passes without.
+  // adopted, the launch gone without one ends it, and so does PENDING_MS from the start without.
   /** @type {string | null | undefined} */
   let started = who.started || undefined;
   let none = false;
   let pending = false;
-  let passes = 0;
+  const deadline = clock() + PENDING_MS;
   const ours = (/** @type {any} */ record) => !!launchId && record?.launchId === launchId;
   /** Fixes `started` from GOT where it isn't yet; returns the record now read, or null. */
   const fix = (/** @type {{ record: any } | null} */ got) => {
@@ -1597,7 +1600,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
       else started = got.record.started ?? null;
       return got.record;
     }
-    if (launchId && inFlight(sessions, who.session, launchId) && passes++ < PENDING_PASSES) {
+    if (launchId && clock() < deadline && inFlight(sessions, who.session, launchId)) {
       pending = true;
       return null;
     }
