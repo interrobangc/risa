@@ -105,7 +105,7 @@ describe("land's code-review gate on a topic wave", () => {
     git("checkout", "-q", "dev");
     r = landOn();
     refused(r);
-    expect(r.stderr).toContain("--round 2");
+    expect(r.stderr).toContain("--round 1");
   });
 
   it("carries a go over a ci/test-times.json refresh, and not when it changes another file too (RISA-2392)", () => {
