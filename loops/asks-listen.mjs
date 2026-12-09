@@ -3,7 +3,7 @@
 // on the hub, and the first two loops themselves.
 //
 // - asksWaiter({ project, env, connect }): one connection to the hub (connect and listen,
-//   loops/hub-db.mjs) listening on the `asks` channel, whose payload is the project an ask
+//   loops/store/hub-db.mjs) listening on the `asks` channel, whose payload is the project an ask
 //   was created, changed or archived in (hub-ops.mjs). next(ms) resolves "notified" once a
 //   notification names PROJECT, "listening" each time a listen starts (the first, and every
 //   reconnect: a change may have been missed), else "timeout" after MS; one waiting for the
@@ -25,7 +25,7 @@
 //   it) and the loop sleeps the poll. Once filed it prints "<q id> is filed as <a id>" once
 //   and waits on the hub id; an unanswered question with no push field (an attended asker's)
 //   prints the push and --wait lines for the hub id and returns 76.
-import { connect as connectHub, HubDown } from "./hub-db.mjs";
+import { connect as connectHub, HubDown } from "./store/hub-db.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
 import { asksProjectOf, drainQueue, storeFor } from "./asks-store.mjs";

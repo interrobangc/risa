@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, describe, expect, it } from "vitest";
 import { migrate, migrationFiles } from "../types/hub-migrate.mjs";
-import { migrate as hubMigrate, migrationFiles as hubFiles } from "./hub-db.mjs";
+import { migrate as hubMigrate, migrationFiles as hubFiles } from "./store/hub-db.mjs";
 
 const SOURCE = new URL("../types/hub-migrate.mjs", import.meta.url);
 const RELATIONS = `select table_schema || '.' || table_name || ':' || table_type as r

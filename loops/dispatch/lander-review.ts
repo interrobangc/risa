@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config.mjs";
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { LINES_KEPT } from "./lander-plan.ts";
 import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWave } from "./lander-store.ts";
 

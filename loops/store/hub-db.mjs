@@ -40,10 +40,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promote, sameServer, stagedUrl } from "./store/hub-rotate.mjs";
+import { promote, sameServer, stagedUrl } from "./hub-rotate.mjs";
 
 /** The release's own migration files. */
-export const MIGRATIONS_DIR = fileURLToPath(new URL("../db/migrations/", import.meta.url));
+export const MIGRATIONS_DIR = fileURLToPath(new URL("../../db/migrations/", import.meta.url));
 /** The lowest schema (migration number) this release needs. */
 export const LOWEST_SCHEMA = 3;
 /** Seconds a `postgres:` connect waits for the server. */
@@ -73,7 +73,7 @@ export class HubOld extends Error {
 export const redact = (url) => String(url).replace(/^([a-z]+:\/\/[^:/@]*):[^@]*@/i, "$1:***@");
 
 // The release folder (above loops/), for the install command a missing package names.
-const RELEASE_DIR = fileURLToPath(new URL("..", import.meta.url));
+const RELEASE_DIR = fileURLToPath(new URL("../..", import.meta.url));
 
 /** @param {string} pkg @param {string} fix what to run, as "run …" */
 async function load(pkg, fix) {
@@ -127,7 +127,7 @@ async function connectPostgres(url, open, env, staged) {
 async function openPostgres(url) {
   // Loaded here, not at the top: install.mjs's own run imports modules that reach this one
   // (release-cycle.mjs, through the asks module), and a static import back would never settle.
-  const { peerRepairLine } = await import("./install.mjs");
+  const { peerRepairLine } = await import("../install.mjs");
   const { default: postgres } = await load("postgres", peerRepairLine(RELEASE_DIR, "postgres"));
   const sql = postgres(url, { max: 1, connect_timeout: CONNECT_SECONDS, onnotice: false, idle_timeout: 0 });
   const face = (s) => ({

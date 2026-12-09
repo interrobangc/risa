@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 import { planningStore, storeNameOf } from "../loops/config.mjs";
 import { digestsNow } from "../loops/fleet-budget.mjs";
 import { MACHINE_SUFFIX } from "../loops/fleet-machine.mjs";
-import { versionBelow } from "../loops/hub-db.mjs";
+import { versionBelow } from "../loops/store/hub-db.mjs";
 import { listRecords } from "../loops/store/hub-records.mjs";
 import { runningRelease } from "../loops/pin.mjs";
 import { MoveRefused as Refused, confirmMove, importChecked } from "./backlog-confirm.mjs";

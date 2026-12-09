@@ -3,7 +3,7 @@
 // injected, plus the hub's records.put taking the new kinds on PGlite.
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config.mjs";
-import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import {
   itemsBetween,

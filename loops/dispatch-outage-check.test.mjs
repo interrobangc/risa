@@ -22,7 +22,7 @@ import {
   setRows,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { connect, migrate } from "./hub-db.mjs";
+import { connect, migrate } from "./store/hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 

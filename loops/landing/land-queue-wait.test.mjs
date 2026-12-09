@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
-import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import { LEASE_MS } from "./land-queue.ts";
 import { main } from "./land-queue-cli.ts";

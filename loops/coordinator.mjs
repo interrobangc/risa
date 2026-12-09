@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "./asks.mjs";
 import { loadConfigOrExit, toolCmd } from "./config.mjs";
-import { HubDown, HubOld, redact } from "./hub-db.mjs";
+import { HubDown, HubOld, redact } from "./store/hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { isMain } from "./is-main.mjs";
 import { hubEnv } from "./live-backend.mjs";

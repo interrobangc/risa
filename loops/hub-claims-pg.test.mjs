@@ -5,7 +5,7 @@
 // own on that server, a random name dropped after, so shards and reruns never meet.
 import { randomBytes } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { connect, migrate, migrationFiles } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";

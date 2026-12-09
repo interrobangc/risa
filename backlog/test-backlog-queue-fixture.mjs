@@ -27,7 +27,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
-import { connect, migrate } from "../loops/hub-db.mjs";
+import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/hub-ops.mjs";
 import { hubCall } from "../loops/hub.mjs";
 import { scaledWait } from "../loops/test-limits.mjs";

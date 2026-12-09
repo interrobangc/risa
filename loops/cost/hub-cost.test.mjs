@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { costKindsSchema, costRows, costSchema, costTopics, putCostRows } from "./hub-cost.ts";
-import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../hub-db.mjs";
+import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import { hubCall } from "../hub.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";

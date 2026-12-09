@@ -130,7 +130,7 @@ import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
-import { connect, migrate, migrationFiles, schemaOf } from "../loops/hub-db.mjs";
+import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-db.mjs";
 import {
   QueueDown,
   QueueRefused,

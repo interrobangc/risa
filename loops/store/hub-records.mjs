@@ -21,7 +21,7 @@
 // when one is configured (RISA_HUB_URL, else the machine's hub.url), so the console, which
 // reads the hub only, sees it. Best effort: a hub that can't serve is viaHub's one line
 // and { mirrored: false }; any other failure is thrown for the caller's line.
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "./hub-db.mjs";
 import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "../live-backend.mjs";
 import { HUB_VAR } from "../machine.mjs";
 

@@ -54,7 +54,7 @@ import { worktreesOf } from "../dispatch.mjs";
 import { laneStep, runningHere } from "../fleet-claims.mjs";
 import { targetOf } from "../fleet-digest.mjs";
 import { machineName } from "../home.mjs";
-import { connect as connectHub, migrate, redact, schemaOf } from "../hub-db.mjs";
+import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import { MARKER_FILE, parseMarker } from "../live-backend.mjs";
 import { configFor, loadMachineConfig } from "../machine.mjs";

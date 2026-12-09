@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } 
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
-import { connect, migrate } from "../loops/hub-db.mjs";
+import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/hub-ops.mjs";
 import { hubCall } from "../loops/hub.mjs";
 import { MAX_TEXT, listMessages } from "../loops/messages.mjs";

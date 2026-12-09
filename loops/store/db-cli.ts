@@ -68,7 +68,7 @@ import {
   migrationFiles,
   redact,
   schemaOf,
-} from "../hub-db.mjs";
+} from "./hub-db.mjs";
 import { hubCall } from "../hub.mjs";
 import { isMain } from "../is-main.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "../live-backend.mjs";
